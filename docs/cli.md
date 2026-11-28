@@ -1911,6 +1911,11 @@ document success may survive later failure: no cross-document rollback is
 promised. Retry reobserves every selected sequence and continues idempotently.
 For errors while preparing JSON, see [Common CLI Failures](#common-cli-failures).
 
+Apply no longer returns the `mcp_environment_unavailable` preflight error used
+in v0.7.2. Config-only work can proceed without the source. If a source is
+missing at delegate launch, the result reports `delegate_attempt_failed` with a
+`missing_env_ref` attempt; earlier configuration writes may already be committed.
+
 Reconciliation-ready planning failures and execution failures may also include
 `mcp_statuses`. These are passive facts collected during planning, not a fresh
 observation of the post-failure host state or proof of runtime readiness.
