@@ -49,6 +49,8 @@ After applicable carrier changes, compute the remaining order from fresh setting
 
 Ordinary apply SHALL not run the explicit [MCP probe](../effect-commands/spec.md#requirement-disclose-and-execute-only-the-selected-mcp-probe). Only an admitted Claude Code project MCP delegate can execute the exact locked server command during confirmed apply, with sanitized attempt results and bounded post-observation. That attempt does not qualify runtime readiness, authentication, tools, trust, package convergence or a future skip.
 
+Resolve the delegate's [environment references](../mcp-configuration/spec.md#requirement-resolve-environment-values-only-for-the-invocation-that-uses-them) at its launch boundary, after the required configuration work. An absent source prevents launch and is reported as a failed delegate attempt (`missing_env_ref`). Keep already committed configuration and report it separately from the attempt.
+
 #### Scenario: An OpenCode project row admits a separate explicit probe
 
 - **WHEN** the operator applies that row instead of probing it

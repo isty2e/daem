@@ -25,6 +25,7 @@ import (
 )
 
 func TestMCPPublicCLIApplyDelegatedRouteDryRunDisclosesDelegateActionWithoutAttempt(t *testing.T) {
+	unsetEnvForMCPDelegateTest(t, "CONTEXT7_API_TOKEN")
 	project := newMCPCLIProject(t)
 	spec := mcpManifestSpec{
 		Command: "npx",

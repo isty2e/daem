@@ -73,7 +73,6 @@ const (
 	FailureReasonCarrierAbsenceBlocked         FailureReason = "carrier_absence_blocked"
 	FailureReasonRelationOrderRiskExpanded     FailureReason = "relation_order_risk_expanded"
 	FailureReasonRelationOrderUnauthorized     FailureReason = "relation_order_not_authorized"
-	FailureReasonMCPEnvironmentUnavailable     FailureReason = "mcp_environment_unavailable"
 	FailureReasonMCPBackendTransition          FailureReason = "mcp_backend_transition_unsupported"
 	FailureReasonDelegateAttemptFailed         FailureReason = "delegate_attempt_failed"
 	FailureReasonHostRouteAttemptFailed        FailureReason = "host_route_attempt_failed"
@@ -265,13 +264,9 @@ func classifyFailureReason(err error, executionAttempted bool) FailureReason {
 		return FailureReasonRelationOrderUnauthorized
 	}
 
-	var missingEnvironment missingMCPEnvironmentSourcesError
 	var transition *readiness.MCPBackendTransitionError
 	if errors.As(err, &transition) {
 		return FailureReasonMCPBackendTransition
-	}
-	if errors.As(err, &missingEnvironment) {
-		return FailureReasonMCPEnvironmentUnavailable
 	}
 	var delegateFailure executedelegate.ExecutionError
 	if errors.As(err, &delegateFailure) {
@@ -435,8 +430,6 @@ func (failure Failure) reasonDetail() string {
 		return "extension order risk expanded after carrier changes"
 	case FailureReasonRelationOrderUnauthorized:
 		return "the updated extension order was not authorized"
-	case FailureReasonMCPEnvironmentUnavailable:
-		return "required MCP environment sources are unavailable"
 	case FailureReasonMCPBackendTransition:
 		if failure.backendTransition != nil {
 			return failure.backendTransition.Error()
@@ -487,7 +480,6 @@ type CommandInput struct {
 	TargetValues           []string
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
-	environmentPresent     environmentSourcePresence
 	nativeReplacement      *topologyprojection.AgentConfigKeySelection
 	persistenceBudget      *physicalwork.Budget
 	ownedRequalification   bool
@@ -686,14 +678,6 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 		return unavailablePreparedWrite(planned.result), err
 	}
 	if err := rejectBlockedRelationOrders(planned.assessment.ReservationReconciliation()); err != nil {
-		return unavailablePreparedWrite(planned.result), err
-	}
-	if err := preflightMCPEnvironmentSources(
-		ctx,
-		planned.context.RuntimeEnvironment,
-		planned.context.Selection,
-		input.environmentPresent,
-	); err != nil {
 		return unavailablePreparedWrite(planned.result), err
 	}
 	if err := retainProjectRootAuthority(&planned, root, rootCaptureErr); err != nil {

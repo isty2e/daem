@@ -576,14 +576,6 @@ func runMCPProviderPrerequisitePhase(
 			err,
 		)
 	}
-	if err := preflightMCPEnvironmentSources(
-		ctx,
-		underLease.context.RuntimeEnvironment,
-		underLease.context.Selection,
-		execution.request.environmentPresent,
-	); err != nil {
-		return result, err
-	}
 	if err := executionGuard.requireDeclarationsCurrent(
 		ctx,
 		"final MCP provider replan",

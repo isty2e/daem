@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -32,7 +33,18 @@ import (
 const piProviderSource = "npm:pi-mcp-adapter@^2.13.0"
 
 func TestExecuteInstallsPiMCPProviderBeforeConfigProjection(t *testing.T) {
-	root, manifestPath := writePiProviderMCPFixture(t)
+	const sourceName = "DAEM_TEST_PI_PROVIDER_MCP_SOURCE"
+	t.Setenv(sourceName, "present until provider install")
+	root, manifestPath := writePiProviderMCPFixtureWithServers(t, `
+[[mcp_server]]
+name = "context7"
+targets = ["pi"]
+scope = "project"
+transport = "stdio"
+command = "node"
+args = ["server.js"]
+env = { TOKEN = { from_env = "`+sourceName+`" } }
+`)
 	configPath := filepath.Join(root, aggregate.PiProjectMCPConfigPath)
 	var requests []subprocess.CommandRequest
 	executor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
@@ -42,6 +54,9 @@ func TestExecuteInstallsPiMCPProviderBeforeConfigProjection(t *testing.T) {
 				t.Fatalf("Pi MCP config existed before provider route: %v", err)
 			}
 			writePiProviderInstallation(t, root, "2.15.0")
+			if err := os.Unsetenv(sourceName); err != nil {
+				t.Fatalf("unset the runtime source before the provider replan: %v", err)
+			}
 			return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 0}
 		},
 	})
@@ -71,8 +86,20 @@ func TestExecuteInstallsPiMCPProviderBeforeConfigProjection(t *testing.T) {
 		result.MCPProjections[0].Provider().Version() != "2.15.0" {
 		t.Fatalf("MCPProjections = %#v, want current provider version 2.15.0", result.MCPProjections)
 	}
-	if _, err := os.Stat(configPath); err != nil {
-		t.Fatalf("Pi MCP config was not projected after provider verification: %v", err)
+	content, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("read Pi MCP config after provider verification: %v", err)
+	}
+	var config struct {
+		Servers map[string]struct {
+			Env map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(content, &config); err != nil {
+		t.Fatalf("decode Pi MCP config: %v", err)
+	}
+	if got := config.Servers["context7"].Env["TOKEN"]; got != "${"+sourceName+"}" {
+		t.Fatalf("projected TOKEN = %q, want the reference to %s", got, sourceName)
 	}
 }
 

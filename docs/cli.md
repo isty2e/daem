@@ -1748,6 +1748,11 @@ even when a prerequisite is also blocked. Their command, arguments, and
 environment-reference bindings remain disclosed. Passive observations and
 previous-attempt evidence do not become current execution outcomes or authority.
 
+Writing MCP config does not require the values named by `from_env`. If an
+admitted Claude Code project MCP command is scheduled, apply checks its
+sources at launch. A missing source yields a `missing_env_ref` delegate
+attempt without starting the server or undoing already committed configuration.
+
 For locked Pi and OpenCode extension order, apply settles required carrier
 changes first, re-reads the selected host files, and plans from that fresh
 state. Pi package order is treated as runtime precedence. OpenCode plugin-array
@@ -2374,10 +2379,11 @@ inherited process environment policy without values, descriptor-backed selected
 project work-directory policy, timeout,
 process/package/cache/network/auth/trust effects, cancellation and cleanup
 expectations, and non-claims. Execution launches the exact locked stdio command
-and attempts MCP initialize for supported rows. Interactive execution consumes
-the same immutable request that was disclosed; manifest or lockfile edits while
-confirmation is pending cannot substitute a different command. It never mutates
-the manifest, lockfile, state ownership, or host config.
+and attempts MCP initialize for supported rows. If a required source is absent
+from daem's environment, it reports the launcher as blocked without starting it.
+Interactive execution uses the request it disclosed; manifest or lockfile edits
+while confirmation is pending cannot substitute a different command. The probe
+does not mutate the manifest, lockfile, state ownership, or host config.
 
 Output remains dimensional: runtime launcher, protocol initialize,
 authentication, endpoint health, and tool inventory. No surface emits an

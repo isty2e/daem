@@ -124,13 +124,13 @@ JSON-family MCP and hook settings edits follow the shared
 | Antigravity CLI global | Same-name ambient requirements; no native `env` is written. |
 | Pi project/global | Aliases rendered as `${SOURCE}` in the recorded Native or Adapter config. |
 
-Lock and durable state retain names, never values. Apply checks fresh source
-presence before selected mutation; an empty present value is valid. Values are
-resolved later by the host/provider. Antigravity inherits its own process
-environment, which daem cannot establish for a future independent invocation;
-import cannot infer ambient names. Native Antigravity interpolation is rejected
-because it is passed literally, not expanded. Claude's own handling of an absent
-source is not a substitute for daem's presence check.
+Lock, state, and config retain references where the host format supports them,
+never resolved values. When a host launches from its config, it uses its own
+environment. Antigravity inherits that environment without a native `env`
+field. Import cannot infer its ambient names, and native Antigravity
+interpolation is rejected because the host passes it literally. See
+[Missing MCP Environment Sources](troubleshooting.md#missing-mcp-environment-sources)
+for daem-launched commands and `doctor` checks.
 
 These projections do not own the executable, package/cache, credentials, trust,
 session, runtime health, effective merged state, remote transports or bundled

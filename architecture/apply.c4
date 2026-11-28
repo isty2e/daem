@@ -38,6 +38,8 @@ views {
       The ordinary schedule after core work, with phases shown only when selected. Host command attempts, verified
       relation changes and terminal adoption are different outcomes. A newly observed order risk can stop the remaining
       work without reversing completed effects or extending a previous approval.
+      MCP config is published with references only. An absent source can fail the later executable delegate without
+      launching it or undoing committed config.
     '''
     link ../internal/workflow/apply/apply.go 'Ordinary continuation and delegated work'
     link ../internal/workflow/apply/effect_schedule_components.go 'Conditional schedule and terminal adoption'
@@ -50,8 +52,8 @@ views {
     daem.commands.apply -> daem.io.observe 'Qualify resulting relations where the route has an observer'
     daem.commands.apply -> daem.io.observe 'Reobserve relations before order'
     daem.commands.apply -> daem.owners.effect 'Converge admitted order; require fresh consent for new precedence risk'
-    daem.commands.apply -> daem.io.subprocess 'Run admitted executable delegate'
-    daem.io.subprocess -> server 'Attempt the locked Claude Code project MCP command'
+    daem.commands.apply -> daem.io.subprocess 'Resolve environment references for the admitted executable delegate'
+    daem.io.subprocess -> server 'Launch the locked Claude Code project MCP command if its sources are present'
     daem.commands.apply -> files.registries 'Settle terminal global adoption last'
   }
 

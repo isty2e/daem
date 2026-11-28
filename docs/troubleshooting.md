@@ -264,21 +264,21 @@ config contribution may also execute a disclosed MCP delegate or other action.
 
 ## Missing MCP Environment Sources
 
-A normal apply fails before host, state, or recovery mutation when a selected
-MCP declaration references a `from_env` source that is absent from the daem
-process environment. The error lists source names, never their values.
+`daem doctor` reports missing `from_env` variable names in the environment
+where it runs. It cannot check the environment of an agent or service that will
+start the server later.
 
-1. Export each reported source name in the same shell or service environment
-   that launches daem. An explicitly empty value is accepted as present.
-2. Retry `daem apply --dry-run` to review the plan; dry-run does not require the
-   runtime values.
-3. Run the normal apply again after the sources are present.
-4. If the binding is no longer wanted, remove it from the manifest, refresh the
-   lockfile, and apply the removal. A removed binding does not require its old
-   source.
+- If the agent starts the server, set the named variables in the agent's shell
+  or service environment. Locking, writing, and removing the config do not
+  require the values.
+- If `daem probe mcp-server` starts the server, or confirmed apply schedules a
+  Claude Code project MCP command, set the variables in the environment that
+  launches daem. A missing variable prevents that launch. A delegate failure
+  during apply can leave configuration already written, so check the reported
+  attempt and preview again before retrying.
 
-Do not put secret values directly in the manifest. `status` and `doctor` remain
-point-in-time diagnostics and do not replace the apply-time gate.
+Put the variable names, not their values, in the manifest. A defined empty
+value counts as present; that does not establish authentication.
 
 ## Pi MCP Provider Or Config Is Not Current
 
