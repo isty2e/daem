@@ -294,8 +294,8 @@ func TestNativeBlockedDelegatePersistsWithoutFabricatingInvocation(t *testing.T)
 	testkit.AssertNoRecoveryArtifacts(t, f.Workspace)
 }
 
-func TestNativeDelegateMissingSourceRetainsConfigAndSettlesProtection(t *testing.T) {
-	f := nativeDelegateFixture(t, target.ScopeProject, "current", "")
+func TestNativeDelegateMissingSourceRetainsConfigAndDefersRetirement(t *testing.T) {
+	f := nativeDelegateFixture(t, target.ScopeProject, "retiring", "")
 	if err := os.Unsetenv("DAEM_TEST_DELEGATE_SECRET"); err != nil {
 		t.Fatal(err)
 	}
@@ -328,6 +328,16 @@ func TestNativeDelegateMissingSourceRetainsConfigAndSettlesProtection(t *testing
 	paths, err := daempaths.Resolve(f.Manifest)
 	if err != nil {
 		t.Fatal(err)
+	}
+	state, err := statefile.Load(t.Context(), paths.StatefilePath)
+	if err != nil || !state.ContainsAgentConfig() {
+		t.Fatal("failed delegates did not defer native retirement", err)
+	}
+	var settings struct {
+		Theme string `json:"theme"`
+	}
+	if err := json.Unmarshal(testkit.ReadFile(t, f.Settings), &settings); err != nil || settings.Theme != "fixture-theme" {
+		t.Fatalf("native theme = %q, err=%v; want the still-managed value", settings.Theme, err)
 	}
 	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
 	if err != nil {

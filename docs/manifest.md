@@ -808,8 +808,8 @@ are preserved, not owned.
 
 Antigravity MCP requires `targets = ["antigravity-cli"]` and explicit `scope =
 "global"`. Only same-name references such as `env = { TOKEN = { from_env =
-"TOKEN" } }` are accepted: names are locked and checked before mutation, but no
-native env is written; the child inherits the CLI environment. Aliases and every
+"TOKEN" } }` are accepted. The lock records names, and the server inherits the
+environment of the Antigravity CLI that starts it. Aliases and every
 native `env` form are rejected, including literals, `${TOKEN}`, `$TOKEN` and
 `{env:TOKEN}`. Import infers no ambient references. Rejected managed fields
 include `serverUrl`, `url`, `headers`, `oauth`, `authProviderType`, `disabled`,
@@ -857,6 +857,7 @@ project delegate resolves them just before launch. Values are never added to the
 lockfile, statefile, recovery data, plan fingerprint, rendered config, or CLI
 output. See [Missing MCP Environment Sources](troubleshooting.md#missing-mcp-environment-sources)
 for how to check and supply the variables.
+
 Codex, OpenCode, and Antigravity CLI direct config projections have no
 delegated executable claim in this slice. Codex has no runtime probe in this
 slice. OpenCode runtime checks are

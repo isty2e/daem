@@ -1,8 +1,8 @@
 # Minimal Codex global MCP projection example.
 #
 # This example manages one mcp_servers entry inside ~/.codex/config.toml.
-# CODEX_TOKEN is checked for presence during apply and rendered by name only as
-# env_vars = ["CODEX_TOKEN"]; its value is never written by daem. This example
+# Apply writes env_vars = ["CODEX_TOKEN"] without needing its value. Set the
+# variable in the Codex environment when running the server. This example
 # does not run codex mcp, install packages, probe MCP runtime readiness, manage
 # auth/session state, support custom config roots, or cover plugin-provided MCP.
 

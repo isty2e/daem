@@ -108,8 +108,8 @@ views {
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
       A handoff or provider prerequisite, when selected, runs after the native prefix and before this continuation.
       The delegate's ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
-      coupled Pi order wait until afterward. A declined new precedence risk leaves the coupled change unwritten and does
-      not undo the already invoked delegate.
+      coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
+      risk leaves the coupled change unwritten and does not undo the already invoked delegate.
     '''
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'

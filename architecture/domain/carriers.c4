@@ -80,7 +80,7 @@ model {
       link ../../internal/topology/mcp/lower.go 'Launches-via edge'
     }
     credentialReference = domainObject 'Environment-name reference' 'Source variable name, not a credential value.' {
-      description 'The projection retains a source name, and the transport retains its child-name mapping. Neither planning nor publishing the binding resolves the value.'
+      description 'An MCP projection depends on a named environment source. The transport retains its mapping to the child variable. Planning and publishing the binding use only the names.'
       link ../../internal/topology/mcp/lower.go 'Depends-on edges from child bindings'
     }
   }

@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,4 +72,34 @@ targets = ["claude-code"]
 	}
 	assertApplyMCPConfigMissing(t, filepath.Join(root, aggregate.ClaudeProjectMCPConfigPath), "menv-test")
 	assertApplyMCPStateSubjectMissing(t, loadApplyStatefile(t, paths.StatefilePath), "menv-test")
+}
+
+func TestApplyRefusesEnvironmentMappingUnsupportedByPlacement(t *testing.T) {
+	const manifest = `version = 1
+targets = ["codex"]
+
+[[mcp_server]]
+name = "context7"
+scope = "project"
+transport = "stdio"
+command = "node"
+args = ["server.js"]
+`
+	root := t.TempDir()
+	paths := applyTestPaths(t, root)
+	writeApplyFile(t, paths.ManifestPath, manifest)
+	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: paths.ManifestPath}); err != nil {
+		t.Fatalf("lock supported binding: %v", err)
+	}
+	writeApplyFile(t, paths.ManifestPath, manifest+`env = { TOKEN = { from_env = "HOST_TOKEN" } }`+"\n")
+
+	prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: paths.ManifestPath})
+	defer prepared.Close()
+	var unsupported aggregate.MCPEnvReferenceAdmissionError
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("plan error = %v, want environment mapping admission failure", err)
+	}
+	if _, err := os.Stat(paths.StatefilePath); !os.IsNotExist(err) {
+		t.Fatalf("statefile stat error = %v, want absent after admission failure", err)
+	}
 }

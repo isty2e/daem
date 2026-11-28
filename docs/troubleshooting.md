@@ -274,8 +274,8 @@ start the server later.
 - If `daem probe mcp-server` starts the server, or confirmed apply schedules a
   Claude Code project MCP command, set the variables in the environment that
   launches daem. A missing variable prevents that launch. A delegate failure
-  during apply can leave configuration already written, so check the reported
-  attempt and preview again before retrying.
+  leaves configuration already written in place and stops work scheduled after
+  the delegates. Check the reported attempt and preview again before retrying.
 
 Put the variable names, not their values, in the manifest. A defined empty
 value counts as present; that does not establish authentication.
