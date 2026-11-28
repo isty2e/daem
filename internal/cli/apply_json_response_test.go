@@ -111,7 +111,13 @@ func TestApplyJSONDeliveryFailureDoesNotReplaceAttemptedDocument(t *testing.T) {
 			var stderr bytes.Buffer
 			args := []string{"apply", test.mode, "--json", "--manifest", manifest}
 
-			code := RunWithOptions(args, RunOptions{Context: t.Context(), Stdout: stdout, Stderr: &stderr})
+			var code int
+			if test.mode == "--dry-run" {
+				// The outer output guard would hide a second delivery attempt.
+				code = prepareInvocation(args, stdout, &stderr, commandOptions{context: t.Context()}).execute()
+			} else {
+				code = RunWithOptions(args, RunOptions{Context: t.Context(), Stdout: stdout, Stderr: &stderr})
+			}
 			if code != 1 || stdout.calls != 1 || strings.Count(stderr.String(), "\n") != 1 || strings.Contains(stderr.String(), "private writer detail") {
 				t.Fatalf("code=%d writes=%d stderr=%q", code, stdout.calls, &stderr)
 			}

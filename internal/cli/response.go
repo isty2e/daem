@@ -39,8 +39,8 @@ const (
 
 var errTerminalResponseSelected = errors.New("a terminal response is already selected")
 
-// commandResponse reserves result identity before projection or writing. Empty
-// or failed delivery cannot make an ordinary result eligible for replacement.
+// commandResponse reserves one terminal response family for the invocation.
+// An empty or failed delivery does not reopen that choice.
 type commandResponse struct {
 	command string
 	output  requestedOutput
