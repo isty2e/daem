@@ -64,6 +64,21 @@ func TestRunHelpIncludesPublicCommands(t *testing.T) {
 	}
 }
 
+func TestRunMissingSubcommandReportsMisuseOnStderr(t *testing.T) {
+	for _, group := range []string{"add", "list", "probe", "refresh", "remove", "unmanage"} {
+		t.Run(group, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			exitCode := runWithoutTerminal([]string{group}, &stdout, &stderr)
+			if exitCode != 2 || stdout.Len() != 0 {
+				t.Fatalf("exit=%d stdout=%q stderr=%q; want misuse with empty stdout", exitCode, &stdout, &stderr)
+			}
+			if !strings.Contains(stderr.String(), "subcommand") || !strings.Contains(stderr.String(), "daem help "+group) {
+				t.Fatalf("stderr=%q; want missing-subcommand diagnostic and scoped help command", &stderr)
+			}
+		})
+	}
+}
+
 func TestRunProbeHelpListsAdmittedRuntimeProbeTargets(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
