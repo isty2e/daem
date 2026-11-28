@@ -112,7 +112,8 @@ func commandHelpRequested(args []string) bool {
 
 func handleGroupHelp(group string, args []string, stdout io.Writer, stderr io.Writer) (bool, int) {
 	if len(args) == 0 {
-		printCommandUsage([]string{group}, stdout, 0)
+		fmt.Fprintf(stderr, "%s requires a subcommand\n", group)
+		printCommandHelpHint(stderr, []string{group})
 		return true, 2
 	}
 	if len(args) == 1 && commandHelpRequested(args) {

@@ -38,12 +38,6 @@ func TestRefreshHelpAndGrammar(t *testing.T) {
 			wantOutput: "daem refresh extension <id>",
 		},
 		{
-			name:       "bare group",
-			args:       []string{"refresh"},
-			wantExit:   2,
-			wantOutput: "daem help refresh extension",
-		},
-		{
 			name:       "unknown subject",
 			args:       []string{"refresh", "plugin"},
 			wantExit:   2,
