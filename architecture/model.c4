@@ -98,8 +98,13 @@ model {
 
     cli = area 'Process boundary' {
       run = component 'CLI composition' {
-        description 'Selects the command and its platform admission, owns terminal interaction, and wires process output, progress and cancellation.'
+        description '''
+          Selects the command and its platform admission, owns terminal interaction, and wires process output, progress and cancellation.
+          Owns terminal response selection for JSON invocations.
+        '''
         link ../internal/cli/run.go 'Dispatch and platform ingress'
+        link ../internal/cli/response.go 'Terminal response selection'
+        link ../openspec/specs/cli-protocol/spec.md 'CLI response contract'
         link ../internal/workflow/platform/assess.go 'Command-level platform assessment'
         link ../cmd/daem/signals.go 'Process signal lifecycle'
         link ../internal/cli/progress.go 'Progress composition'

@@ -581,6 +581,14 @@ command routes remain human usage errors. Startup failures and OS signals are
 not common CLI results. Once an ordinary family is chosen, its failed or blocked
 result remains in that family; projection, disclosure and output faults do not
 produce a replacement `cli_error`, even when no stdout bytes were delivered.
+
+If `apply --dry-run --json` or `apply --yes --json` fails while preparing JSON,
+before entering execution or attempting delivery, it returns one
+`cli_error` with `error.kind: "operation"` and exit `1`. A blocked plan or a
+partial apply result still uses its ordinary schema. After apply enters execution,
+it reports output failures on stderr without a replacement document, even if
+execution did not change anything.
+
 The common family makes no claim about effects: a command can fail after writes
 but before returning its ordinary result. Existing signal exit identities and
 [JSON stream exceptions](#json-stream-exceptions) still apply.
@@ -1896,6 +1904,7 @@ gives target, scope, class, physical sequence, `exact` / `converged` / `failed`
 / `not_attempted`, whether changed, and failure detail when present. Earlier
 document success may survive later failure: no cross-document rollback is
 promised. Retry reobserves every selected sequence and continues idempotently.
+For errors while preparing JSON, see [Common CLI Failures](#common-cli-failures).
 
 Reconciliation-ready planning failures and execution failures may also include
 `mcp_statuses`. These are passive facts collected during planning, not a fresh

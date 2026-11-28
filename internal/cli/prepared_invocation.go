@@ -53,7 +53,10 @@ func prepareInvocation(args []string, stdout, stderr io.Writer, options commandO
 	case "recover":
 		return prepareRecoverInvocation(args[1:], stdout, stderr, options)
 	case "apply":
-		return prepareApplyInvocation(args[1:], stdout, stderr, options)
+		return prepareApplyInvocation(args[1:], stdout, stderr, options, applyJSONRenderers{
+			plan:   clipresent.PrintPlanJSON,
+			result: clipresent.PrintApplyResultJSON,
+		})
 	case "probe":
 		if len(args) > 1 && args[1] == "mcp-server" {
 			return prepareProbeMCPInvocation(args[2:], stdout, stderr, options)

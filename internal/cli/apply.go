@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +28,12 @@ const (
 	applyFailureOutput       applyFailureStage = "output"
 )
 
-func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, options commandOptions) *preparedInvocation {
+type applyJSONRenderers struct {
+	plan   func(io.Writer, clipresent.PlanJSONInput) error
+	result func(io.Writer, clipresent.ApplyResultJSONInput) error
+}
+
+func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, options commandOptions, renderJSON applyJSONRenderers) *preparedInvocation {
 	flags := newCommandFlagSet([]string{"apply"}, stderr)
 
 	var targetValues targetFlagValues
@@ -93,13 +99,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				}
 				return response.failure(operationFailure, applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, planning.CommandResult, *verbose).WithPrefix("apply preview failed: ").WithGuidance(applyWorkflowGuidance(*manifestPath, planning.CommandResult, err)...))
 			}
-			if err := response.selectOrdinaryResult(); err != nil {
-				return response.failure(operationFailure, humanFailureDiagnostic(err))
-			}
 			mcpStatuses, err := clipresent.MCPStatusesFrom(planning.MCPProjections)
 			if err != nil {
-				printApplyFailure(stderr, err, applyFailureProjection, applyworkflow.CommandResult{}, *verbose)
-				return 1
+				return failApplyProjection(response, err, *verbose)
 			}
 
 			if arguments.output == requestedJSON {
@@ -115,17 +117,18 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					Diagnostics:          planning.Diagnostics,
 					MCPStatuses:          mcpStatuses,
 				}
-				if err := clipresent.PrintPlanJSON(stdout, jsonInput); err != nil {
-					markOutputFailureReported(stdout)
-					printApplyFailure(stderr, err, applyFailureOutput, applyworkflow.CommandResult{}, false)
-					return 1
-				}
+				exitCode := 0
 				if planning.Reconciliation.HasErrors() {
-					return 1
+					exitCode = 1
 				}
-				return 0
+				return finishPreparedApplyJSON(response, exitCode, func(output io.Writer) error {
+					return renderJSON.plan(output, jsonInput)
+				})
 			}
 
+			if err := response.selectOrdinaryResult(); err != nil {
+				return response.failure(operationFailure, humanFailureDiagnostic(err))
+			}
 			humanOptions := clipresent.HumanOptions{Verbose: *verbose}
 			printApplyPreviewPlan(stdout, planning.CommandResult, mcpStatuses, humanOptions)
 			if planning.Reconciliation.HasLockReadinessErrors() {
@@ -165,16 +168,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			ManageUnmanagedMatches: *manageExisting,
 		})
 		if err != nil {
-			if readinessPlanning.ReconciliationReady {
-				if err := response.selectOrdinaryResult(); err != nil {
-					return response.failure(operationFailure, humanFailureDiagnostic(err))
-				}
-			}
 			if arguments.output == requestedJSON && readinessPlanning.ReconciliationReady {
 				mcpStatuses, statusErr := clipresent.MCPStatusesFrom(readinessPlanning.MCPProjections)
 				if statusErr != nil {
-					printApplyFailure(stderr, statusErr, applyFailureProjection, applyworkflow.CommandResult{}, false)
-					return 1
+					return failApplyProjection(response, statusErr, false)
 				}
 				failure := applyworkflow.ClassifyFailure(err, readinessPlanning.CommandResult)
 				jsonInput := clipresent.ApplyResultJSONInput{
@@ -188,15 +185,17 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					Diagnostics:          readinessPlanning.Diagnostics,
 					Failure:              &failure,
 				}
-				if jsonErr := clipresent.PrintApplyResultJSON(stdout, jsonInput); jsonErr != nil {
-					markOutputFailureReported(stdout)
-					printApplyFailure(stderr, jsonErr, applyFailureOutput, applyworkflow.CommandResult{}, false)
-					return 1
-				}
-				return 1
+				return finishPreparedApplyJSON(response, 1, func(output io.Writer) error {
+					return renderJSON.result(output, jsonInput)
+				})
 			}
 			if arguments.output == requestedJSON {
 				return response.failure(operationFailure, applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, readinessPlanning.CommandResult, false).WithPrefix("apply failed: ").WithGuidance(applyWorkflowGuidance(*manifestPath, readinessPlanning.CommandResult, err)...))
+			}
+			if readinessPlanning.ReconciliationReady {
+				if selectErr := response.selectOrdinaryResult(); selectErr != nil {
+					return response.failure(operationFailure, humanFailureDiagnostic(selectErr))
+				}
 			}
 			diagnostic := applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, readinessPlanning.CommandResult, *verbose)
 			fmt.Fprintln(stderr, diagnostic.WithPrefix("apply failed: ").HumanText())
@@ -219,14 +218,25 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			return 1
 		}
 		defer readinessPlanning.Close()
+		mcpStatuses, err := clipresent.MCPStatusesFrom(readinessPlanning.MCPProjections)
+		if err != nil {
+			return failApplyProjection(response, err, *verbose)
+		}
+		if arguments.output == requestedJSON {
+			if err := renderJSON.result(io.Discard, clipresent.ApplyResultJSONInput{
+				ClaudeHookSettings:   readinessPlanning.ClaudeHookSettings,
+				PermissionProtection: readinessPlanning.PermissionProtection,
+				RecoveryCleanup:      readinessPlanning.RecoveryCleanup,
+				Reconciliation:       readinessPlanning.Reconciliation,
+			}); err != nil {
+				return failApplyProjection(response, err, false)
+			}
+		}
+		// Reserve the result before disclosing the plan or entering execution.
 		if err := response.selectOrdinaryResult(); err != nil {
 			return response.failure(operationFailure, humanFailureDiagnostic(err))
 		}
-		mcpStatuses, err := clipresent.MCPStatusesFrom(readinessPlanning.MCPProjections)
-		if err != nil {
-			printApplyFailure(stderr, err, applyFailureProjection, applyworkflow.CommandResult{}, *verbose)
-			return 1
-		}
+
 		relationActionsDisclosed := false
 		relationOrdersDisclosed := false
 		carrierAbsencesDisclosed := false
@@ -267,17 +277,6 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			clipresent.PrintDelegateActionsWithOptions(stdout, readinessPlanning.Reconciliation.Delegates(), humanOptions)
 		}
 
-		if arguments.output == requestedJSON {
-			if err := clipresent.PrintApplyResultJSON(io.Discard, clipresent.ApplyResultJSONInput{
-				ClaudeHookSettings:   readinessPlanning.ClaudeHookSettings,
-				PermissionProtection: readinessPlanning.PermissionProtection,
-				RecoveryCleanup:      readinessPlanning.RecoveryCleanup,
-				Reconciliation:       readinessPlanning.Reconciliation,
-			}); err != nil {
-				return response.failure(operationFailure, humanFailureDiagnostic(err).WithPrefix("apply refused: prepare JSON output: "))
-			}
-		}
-
 		progress := newApplyProgressRenderer(arguments.output == requestedJSON, stderr, options)
 		executeOptions := options.applyExecuteOptions
 		executeOptions.ExecuteEvents = progress.Sink()
@@ -315,10 +314,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					Failure:                &failure,
 				}
 				jsonInput.DelegateAttempts = delegateAttemptInputs
-				if jsonErr := clipresent.PrintApplyResultJSON(stdout, jsonInput); jsonErr != nil {
-					markOutputFailureReported(stdout)
-					printApplyFailure(stderr, jsonErr, applyFailureOutput, result, false)
-					return 1
+				if jsonErr := renderJSON.result(stdout, jsonInput); jsonErr != nil {
+					return failApplyJSONOutput(response, jsonErr, result)
 				}
 				return 1
 			}
@@ -362,10 +359,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				Diagnostics:            result.Diagnostics,
 			}
 			jsonInput.DelegateAttempts = delegateAttemptInputs
-			if err := clipresent.PrintApplyResultJSON(stdout, jsonInput); err != nil {
-				markOutputFailureReported(stdout)
-				printApplyFailure(stderr, err, applyFailureOutput, result, false)
-				return 1
+			if err := renderJSON.result(stdout, jsonInput); err != nil {
+				return failApplyJSONOutput(response, err, result)
 			}
 			return 0
 		}
@@ -407,6 +402,33 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 
 		return 0
 	}}
+}
+
+func finishPreparedApplyJSON(response *commandResponse, exitCode int, render func(io.Writer) error) int {
+	// Prepare the complete document without touching stdout. Selection is
+	// irrevocable once delivery is attempted, even if the writer accepts nothing.
+	var payload bytes.Buffer
+	if err := render(&payload); err != nil {
+		return failApplyProjection(response, err, false)
+	}
+	if err := response.ordinaryResult(func() error {
+		_, err := payload.WriteTo(response.stdout)
+		return err
+	}); err != nil {
+		return failApplyJSONOutput(response, err, applyworkflow.CommandResult{})
+	}
+	return exitCode
+}
+
+func failApplyProjection(response *commandResponse, err error, verbose bool) int {
+	diagnostic := applyFailureDiagnostic("", err, applyFailureProjection, applyworkflow.CommandResult{}, verbose)
+	return response.failure(operationFailure, diagnostic.WithPrefix("apply failed: "))
+}
+
+func failApplyJSONOutput(response *commandResponse, err error, result applyworkflow.CommandResult) int {
+	markOutputFailureReported(response.stdout)
+	printApplyFailure(response.stderr, err, applyFailureOutput, result, false)
+	return 1
 }
 
 func printApplyFailure(
