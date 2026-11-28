@@ -98,8 +98,13 @@ model {
 
     cli = area 'Process boundary' {
       run = component 'CLI composition' {
-        description 'Selects the command and its platform admission, owns terminal interaction, and wires process output, progress and cancellation.'
+        description '''
+          Selects the command and its platform admission, owns terminal interaction, and wires process output, progress and cancellation.
+          Apply checks JSON preparation before entering execution and prepares preview and refusal documents before stdout delivery.
+          A preparation failure can choose the common CLI error. Apply reserves the ordinary result before entering execution or attempting its delivery.
+        '''
         link ../internal/cli/run.go 'Dispatch and platform ingress'
+        link ../internal/cli/response.go 'Terminal response selection'
         link ../internal/workflow/platform/assess.go 'Command-level platform assessment'
         link ../cmd/daem/signals.go 'Process signal lifecycle'
         link ../internal/cli/progress.go 'Progress composition'
