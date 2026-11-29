@@ -395,6 +395,17 @@ func (effect AggregateEffect) DocumentAddress() aggregate.DocumentAddress {
 	return effect.documentAddress
 }
 
+// BindingDocuments returns the effect's document followed by its read-only
+// precondition documents.
+func (effect AggregateEffect) BindingDocuments() []aggregate.DocumentAddress {
+	documents := make([]aggregate.DocumentAddress, 1, 1+len(effect.preconditions))
+	documents[0] = effect.documentAddress
+	for _, precondition := range effect.preconditions {
+		documents = append(documents, precondition.DocumentAddress())
+	}
+	return documents
+}
+
 func (effect AggregateEffect) CodecContractID() aggregate.CodecContractID {
 	return effect.codecContractID
 }

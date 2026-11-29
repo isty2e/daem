@@ -138,6 +138,87 @@ ownership = "keys"
 	}
 }
 
+func TestNativeKeyAndIndependentGlobalOpenCodeMCPApply(t *testing.T) {
+	for _, name := range []string{"alternate absent", "alternate present"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			home := filepath.Join(root, "home")
+			testkit.SetDefaultRootEnv(t, root)
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			t.Setenv("OPENCODE_CONFIG_DIR", filepath.Join(root, "unused-opencode"))
+			if err := os.Mkdir(home, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			workspace := filepath.Join(root, "workspace")
+			manifest := filepath.Join(workspace, "daem.toml")
+			source := filepath.Join(workspace, "preferences.json")
+			const preferences = `{"theme":"dark"}`
+			testkit.WriteFile(t, workspace, "preferences.json", preferences)
+			testkit.WriteFile(t, workspace, "daem.toml", fmt.Sprintf(`version = 1
+targets = ["opencode"]
+
+[[mcp_server]]
+name = "search"
+scope = "global"
+transport = "stdio"
+command = "echo"
+
+[[agent_config]]
+id = "preferences"
+scope = "global"
+path = "tui.json"
+source = %q
+ownership = "keys"
+`, filepath.ToSlash(source)))
+
+			config := filepath.Join(home, ".config", "opencode")
+			mcp := filepath.Join(config, "opencode.json")
+			tui := filepath.Join(config, "tui.json")
+			alternate := filepath.Join(config, "opencode.jsonc")
+			nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+
+			if name == "alternate present" {
+				const existing = "// User-owned alternate\n{\"mcp\":{}}\n"
+				testkit.WriteFile(t, config, "opencode.jsonc", existing)
+				stdout := runMCPCLIExpect(t, 1, "refuse the alternate OpenCode configuration", "apply", "--manifest", manifest, "--yes", "--json")
+				result := clijson.DecodeApplyResult(t, []byte(stdout))
+				if !result.HasErrors || len(result.Errors) != 1 || result.Errors[0].Phase != "preflight" || result.Errors[0].Outcome != "refused" {
+					t.Fatalf("expected an alternate-config refusal before effects: %s", stdout)
+				}
+				blocked := false
+				for _, action := range result.Actions {
+					if action.Reason == "invalid_desired_output" && strings.Contains(action.Detail, "opencode.jsonc") {
+						blocked = true
+					}
+				}
+				if !blocked {
+					t.Fatalf("refusal did not identify the alternate OpenCode config: %s", stdout)
+				}
+				testkit.AssertFileContent(t, alternate, existing)
+				testkit.AssertPathMissing(t, mcp)
+				testkit.AssertPathMissing(t, tui)
+				testkit.AssertNoRecoveryArtifacts(t, workspace)
+				return
+			}
+
+			nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--dry-run")
+			testkit.AssertPathMissing(t, config)
+			runMCPCLIExpect(t, 0, "apply both OpenCode documents", "apply", "--manifest", manifest, "--yes")
+			nativefixture.RequireSharedValues(t, configdocument.JSON, testkit.ReadFile(t, mcp), `{"mcp":{"search":{"type":"local","command":["echo"]}}}`, true)
+			nativefixture.RequireSharedValues(t, configdocument.JSON, testkit.ReadFile(t, tui), preferences, true)
+
+			stdout := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes", "--json")
+			if result := clijson.DecodeApplyResult(t, []byte(stdout)); result.ActionCount != 0 || result.HasErrors {
+				t.Fatalf("repeating Apply should have no work: %s", stdout)
+			}
+			testkit.AssertPathMissing(t, alternate)
+			testkit.AssertNoRecoveryArtifacts(t, workspace)
+		})
+	}
+}
+
 func TestNativeKeyAndMCPShareAliasedDocument(t *testing.T) {
 	for _, name := range []string{"absent", "existing"} {
 		t.Run(name, func(t *testing.T) {
