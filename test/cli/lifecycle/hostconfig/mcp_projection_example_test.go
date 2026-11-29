@@ -35,6 +35,7 @@ const (
 type mcpPublicExampleCase struct {
 	filename         string
 	placementID      aggregate.MCPPlacementID
+	codec            aggregate.CodecContractID
 	wantDelegateRuns int
 	providerSource   string
 	providerVersion  string
@@ -48,6 +49,7 @@ var mcpPublicExampleCases = []mcpPublicExampleCase{
 	{filename: "codex-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementCodexProject},
 	{filename: "opencode-global-mcp-stdio.toml", placementID: aggregate.MCPPlacementOpenCodeGlobal},
 	{filename: "opencode-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementOpenCodeProject},
+	{filename: "pi-shared-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementPiProject, codec: aggregate.MCPCodecPiSharedStdio},
 	{
 		filename:        "pi-global-mcp-stdio.toml",
 		placementID:     aggregate.MCPPlacementPiGlobal,
@@ -73,6 +75,9 @@ func TestMCPPublicCLIExampleManifestsLockApplyAndReportStatus(t *testing.T) {
 			t.Setenv("CODEX_TOKEN", mcpPublicExampleSecretCanary)
 
 			operations, ok := mcptest.OperationsForPlacementID(test.placementID)
+			if test.codec != "" {
+				operations, ok = mcpcodec.ImplementedMCPPlacementOperationsForContract(test.placementID, test.codec)
+			}
 			if !ok {
 				t.Fatalf("implemented MCP placement operations %q not found", test.placementID)
 			}
@@ -475,7 +480,7 @@ func assertMCPPublicExampleStatusPayload(
 	}
 	assertMCPJSONDimensionInGroup(t, payload, "projection", projectionDimension, "projected", "")
 	assertMCPJSONDimensionInGroup(t, payload, "host", "same_scope_ownership", "managed", "")
-	if placement.Target() != target.TargetPi {
+	if placement.Target() != target.TargetPi || placement.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
 		assertMCPJSONDimensionInGroup(t, payload, "host", "effective_shadowing", "unobserved", "EFFECTIVE_OBSERVER_UNSUPPORTED")
 	}
 	if test.providerVersion != "" {

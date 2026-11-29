@@ -39,9 +39,10 @@ func TestDocumentParticipantUsesMCPGrammarAndParentRewriteArea(t *testing.T) {
 			case target.TargetAntigravityCLI:
 				entry = `{"command":"managed","args":[]}`
 			case target.TargetPi:
-				if placement.CodecContractID() == aggregate.MCPCodecPiNativeStdio {
+				switch placement.CodecContractID() {
+				case aggregate.MCPCodecPiNativeStdio:
 					entry = `{"command":"managed","args":[],"env":{},"enabled":true,"exposure":"codemode"}`
-				} else {
+				case aggregate.MCPCodecPiAdapterStdio:
 					entry = `{"command":"managed","args":[],"env":{},"lifecycle":"lazy","disabled":false}`
 				}
 			}

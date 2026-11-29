@@ -16,9 +16,9 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestRunAddPiMCPServerDryRunJSONShowsPairedDeclarationsAndTrust(t *testing.T) {
+func TestRunAddPiMCPServerDryRunJSONShowsSharedDeclarationWithoutProbing(t *testing.T) {
 	project := newMCPCLIProject(t)
-	installNativeVersionFixture(t, project.root, "0.85.1")
+	log := installNativeVersionFixture(t, project.root, "0.85.1")
 	original := "version = 1\ntargets = [\"pi\"]\n"
 	testkit.WriteFile(t, project.root, "daem.toml", original)
 
@@ -46,7 +46,6 @@ func TestRunAddPiMCPServerDryRunJSONShowsPairedDeclarationsAndTrust(t *testing.T
 			ChangeKind    string `json:"change_kind"`
 			ManifestBlock string `json:"manifest_block"`
 		}
-		Warnings []string `json:"warnings"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
 		t.Fatalf("Unmarshal returned error: %v; stdout = %q", err, stdout.String())
@@ -61,23 +60,20 @@ func TestRunAddPiMCPServerDryRunJSONShowsPairedDeclarationsAndTrust(t *testing.T
 	}
 	change := payload.Changes[0]
 	for _, want := range []string{
-		"append extension and mcp_server resources",
-		"[[extension]]",
-		`id = "pi-mcp-adapter-project"`,
-		`source = { host_source = "npm:pi-mcp-adapter@^2.13.0" }`,
+		"append mcp_server resource",
 		"[[mcp_server]]",
 		`name = "context7"`,
 		`scope = "project"`,
+		`backend = "shared"`,
 	} {
 		if !strings.Contains(change.ChangeKind+"\n"+change.ManifestBlock, want) {
 			t.Fatalf("change = %#v, want %q", change, want)
 		}
 	}
-	if len(payload.Warnings) != 2 ||
-		!strings.Contains(payload.Warnings[0], "until the project is trusted") ||
-		!strings.Contains(payload.Warnings[1], "adapter authoring was retained") {
-		t.Fatalf("Warnings = %#v, want project trust and version-fallback warnings", payload.Warnings)
+	if strings.Contains(change.ManifestBlock, "[[extension]]") {
+		t.Fatal("a shared declaration selected and added a runtime package")
 	}
+	testkit.AssertPathMissing(t, log)
 	testkit.AssertFileContent(t, project.manifestPath, original)
 	testkit.AssertPathMissing(t, project.lockfilePath)
 	testkit.AssertPathMissing(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath))
@@ -86,7 +82,7 @@ func TestRunAddPiMCPServerDryRunJSONShowsPairedDeclarationsAndTrust(t *testing.T
 func TestRunAddPiMCPServerWritesPairedManifestAndLockOnly(t *testing.T) {
 	project := newMCPCLIProject(t)
 	installNativeVersionFixture(t, project.root, "0.85.1")
-	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
+	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n"+legacyPiAuthoringPeer)
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -120,18 +116,14 @@ func TestRunAddPiMCPServerWritesPairedManifestAndLockOnly(t *testing.T) {
 		extensions[0].Source().Ref() != "npm:pi-mcp-adapter@^2.13.0" {
 		t.Fatalf("Extensions = %#v, want one bounded Pi provider", extensions)
 	}
-	if servers := normalized.MCPServers(); len(servers) != 1 {
-		t.Fatalf("MCPServers = %#v, want context7", servers)
+	if servers := normalized.MCPServers(); len(servers) != 2 {
+		t.Fatalf("MCPServers = %#v, want legacy peer and context7", servers)
 	} else {
-		testkit.AssertSingleMCPStdioBinding(
-			t,
-			servers[0],
-			"context7",
-			target.TargetPi,
-			target.ScopeProject,
-			"node",
-			[]string{"server.js"},
-		)
+		for _, server := range servers {
+			if server.ID().Name() == "context7" {
+				testkit.AssertSingleMCPStdioBinding(t, server, "context7", target.TargetPi, target.ScopeProject, "node", []string{"server.js"})
+			}
+		}
 	}
 	locked, err := lockfile.Load(t.Context(), project.lockfilePath)
 	if err != nil {
@@ -144,7 +136,7 @@ func TestRunAddPiMCPServerWritesPairedManifestAndLockOnly(t *testing.T) {
 func TestRunAddPiGlobalMCPServerWritesBoundedPairedManifestAndLock(t *testing.T) {
 	project := newMCPCLIProject(t)
 	installNativeVersionFixture(t, project.root, "0.85.1")
-	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
+	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n"+strings.Replace(legacyPiAuthoringPeer, `scope = "project"`, `scope = "global"`, 1))
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -206,7 +198,7 @@ carrier = "pi-package"
 targets = ["pi"]
 scope = "global"
 source = { host_source = "npm:pi-mcp-adapter@2.15.0" }
-`
+` + legacyPiAuthoringPeer
 	testkit.WriteFile(t, project.root, "daem.toml", original)
 
 	var stdout bytes.Buffer
@@ -364,3 +356,11 @@ scope = "project"
 source = { host_source = "npm:pi-mcp-adapter@^2.13.0" }
 `
 }
+
+const legacyPiAuthoringPeer = `
+[[mcp_server]]
+name = "retained"
+scope = "project"
+transport = "stdio"
+command = "node"
+`

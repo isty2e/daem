@@ -10,94 +10,76 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func piMCPAuthoringIntent(content []byte, header declaration.ManifestHeader, key mcpServerAuthoringKey) (desiredmcp.Backend, bool, error) {
-	if key.target != target.TargetPi {
-		return "", false, nil
-	}
-	authoringProfile, ok := profile.MCPProviderAuthoringProfileForTarget(key.target)
-	if !ok {
-		return "", false, fmt.Errorf("Pi MCP provider authoring profile is missing")
-	}
-	providers, err := declaredMCPProviderContributions(content, header, authoringProfile)
-	if err != nil {
-		return "", false, err
-	}
+func piMCPAuthoringBackend(content []byte, header declaration.ManifestHeader) (desiredmcp.Backend, error) {
 	blocks, err := declarationcodec.ScanMCPServerBlocks(content)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	var existing desiredmcp.Backend
 	var contracts []profile.PiMCPContract
 	for _, block := range blocks {
 		existingKey, err := mcpServerAuthoringKeyFor(block.Server, header, "existing mcp_server")
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 		if existingKey.target == target.TargetPi {
 			backend, err := desiredmcp.ParseBackend(existingKey.target, block.Server.Backend)
 			if err != nil {
-				return "", false, err
+				return "", err
 			}
 			contract, err := profile.PiMCPContractForBackend(backend)
 			if err != nil {
-				return "", false, err
+				return "", err
 			}
 			contracts = append(contracts, contract)
 			existing = backend
 		}
 	}
-	if err := profile.AdmitPiMCPContext(contracts, len(providers) != 0); err != nil {
-		return "", false, err
+	if err := profile.AdmitPiMCPContext(contracts, false); err != nil {
+		return "", err
 	}
-	return existing, len(providers) != 0, nil
+	if existing == "" {
+		return desiredmcp.BackendShared, nil
+	}
+	return existing, nil
 }
 
-func requiresPiVersionForAuthoring(document ManifestDocument, request AddMCPServerRequest) (bool, error) {
-	if err := document.validateOriginal(); err != nil {
-		return false, err
-	}
-	header, err := declaration.DecodeManifestHeader(document.Content)
-	if err != nil {
-		return false, err
-	}
-	server, err := MCPServerFromAddRequest(request, header, document.Paths.ManifestOrigin)
-	if err != nil {
-		return false, err
-	}
-	key, err := mcpServerAuthoringKeyFor(server, header, "incoming mcp_server")
-	if err != nil {
-		return false, err
-	}
-	existing, provider, err := piMCPAuthoringIntent(document.Content, header, key)
-	return key.target == target.TargetPi && existing == "" && !provider, err
-}
-
-func planSelectedMCPAuthoring(content []byte, header declaration.ManifestHeader, server declarationcodec.MCPServer, key mcpServerAuthoringKey, version profile.PiMCPVersion) (declarationcodec.MCPServer, mcpProviderAuthoringPlan, error) {
+func planSelectedMCPAuthoring(content []byte, header declaration.ManifestHeader, server declarationcodec.MCPServer, key mcpServerAuthoringKey) (declarationcodec.MCPServer, mcpProviderAuthoringPlan, error) {
 	if key.target != target.TargetPi {
 		plan, err := planMCPProviderAuthoring(content, header, key.target, key.scope)
 		return server, plan, err
 	}
-	existing, provider, err := piMCPAuthoringIntent(content, header, key)
+	backend, err := piMCPAuthoringBackend(content, header)
 	if err != nil {
 		return server, mcpProviderAuthoringPlan{}, err
 	}
-	contract, err := profile.SelectPiMCPContract(existing, provider, version)
-	if err != nil {
-		return server, mcpProviderAuthoringPlan{}, err
-	}
-
-	if !contract.RequiresProvider() {
-		server.Backend = string(contract.Backend())
+	switch backend {
+	case desiredmcp.BackendShared:
+		server.Backend = string(backend)
+		return server, mcpProviderAuthoringPlan{}, validateCanonicalMCPServerAuthoring(server)
+	case desiredmcp.BackendNative:
+		authoringProfile, ok := profile.MCPProviderAuthoringProfileForTarget(key.target)
+		if !ok {
+			return server, mcpProviderAuthoringPlan{}, fmt.Errorf("Pi MCP provider authoring profile is missing")
+		}
+		providers, err := declaredMCPProviderContributions(content, header, authoringProfile)
+		if err != nil {
+			return server, mcpProviderAuthoringPlan{}, err
+		}
+		if len(providers) != 0 {
+			return server, mcpProviderAuthoringPlan{}, fmt.Errorf("legacy native Pi MCP declarations cannot coexist with an explicit pi-mcp-adapter provider")
+		}
+		server.Backend = string(backend)
 		if err := validateCanonicalMCPServerAuthoring(server); err != nil {
 			return server, mcpProviderAuthoringPlan{}, err
 		}
 		return server, mcpProviderAuthoringPlan{warnings: []string{
 			"Pi MCP records the native backend; enabled servers connect at host startup, and project activation remains subject to Pi trust and builtin selection",
 		}}, nil
+	case desiredmcp.BackendAdapter:
+		plan, err := planMCPProviderAuthoring(content, header, key.target, key.scope)
+		return server, plan, err
+	default:
+		return server, mcpProviderAuthoringPlan{}, fmt.Errorf("unsupported Pi MCP authoring backend %q", backend)
 	}
-	plan, err := planMCPProviderAuthoring(content, header, key.target, key.scope)
-	if err == nil && existing == "" && !provider && !version.NativeCompatible() {
-		plan.warnings = append(plan.warnings, "Pi version is unavailable or outside the admitted native range; adapter authoring was retained without claiming native capability")
-	}
-	return server, plan, err
 }

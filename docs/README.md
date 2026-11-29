@@ -42,9 +42,10 @@ Use these guides for examples and entry points. The
 - [Skill placement](../examples/skill-placement.toml) — default and supported
   alternative roots.
 - [Extension order](../examples/extension-order.toml).
-- Pi Native MCP: [project](../examples/pi-native-project-mcp-stdio.toml) and
+- [Shared Pi MCP](../examples/pi-shared-project-mcp-stdio.toml): configure a server without selecting its reader.
+- Legacy Pi Native MCP: [project](../examples/pi-native-project-mcp-stdio.toml) and
   [global](../examples/pi-native-global-mcp-stdio.toml).
-- Pi Adapter MCP: [project](../examples/pi-project-mcp-stdio.toml) and
+- Legacy Pi Adapter MCP: [project](../examples/pi-project-mcp-stdio.toml) and
   [global](../examples/pi-global-mcp-stdio.toml), using an explicit provider.
 
 ## Contribute

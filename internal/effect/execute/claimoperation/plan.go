@@ -127,9 +127,6 @@ func PlanAggregates(
 			if err != nil {
 				return Plan{}, fmt.Errorf("existing global aggregate projection for %q footprint %s: %w", key.Destination, key.ScopeLabel(), err)
 			}
-			if projection.Kind() == effectpreparation.AggregateEffectRecord {
-				continue
-			}
 			var transition ownershipmutation.ClaimTransition
 			if projection.Kind() == effectpreparation.AggregateEffectRemove {
 				transition, err = ownershipmutation.NewReleaseTransition(claim)

@@ -151,7 +151,7 @@ func (group StateGroup) validateExpectedProjection(codecs aggregate.CodecCatalog
 		return err
 	}
 	state, found := snapshot.State(contract)
-	if !found || !state.Present() || state.CanonicalProjection() != expected {
+	if !found || !state.Present() || state.DeclaredProjection() != expected {
 		return fmt.Errorf("selected after baseline differs from the actual expected image")
 	}
 	return nil

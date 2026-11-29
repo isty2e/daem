@@ -1,7 +1,6 @@
 package mcpcodec
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 
@@ -195,10 +194,7 @@ func (codec mcpProjectionCodec) ClassifyContributionOccupancy(
 		return aggregate.ContributionOccupancySet{}, err
 	}
 	occupancy := aggregate.ContributionAbsent
-	if state.Present() && bytes.Equal(
-		[]byte(state.CanonicalProjection()),
-		[]byte(items[0].Contribution().CanonicalContribution()),
-	) {
+	if state.Present() && state.DeclaredProjection() == items[0].Contribution().CanonicalContribution() {
 		occupancy = aggregate.ContributionPresent
 	}
 	return aggregate.NewUniformContributionOccupancySet(contributions, occupancy)
@@ -484,6 +480,16 @@ func mcpSnapshotFromObservation(
 		)
 		if err != nil {
 			return aggregate.Snapshot{}, err
+		}
+		if present && projection.contract.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
+			declared, err := piSharedDeclaredProjection(projection.contract, projection.serverID, canonical)
+			if err != nil {
+				return aggregate.Snapshot{}, err
+			}
+			state, err = state.WithDeclaredProjection(string(declared))
+			if err != nil {
+				return aggregate.Snapshot{}, err
+			}
 		}
 		states = append(states, state)
 	}

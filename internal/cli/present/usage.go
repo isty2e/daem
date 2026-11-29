@@ -346,9 +346,8 @@ func helpPages(context UsageContext) map[string]helpPage {
 		[]helpRow{
 			{"", "Admitted target/scope pairs: " + context.MCPAuthoringPlacements + "."},
 			{"", "Target omission succeeds only when the manifest identifies one admitted row."},
-			{"", "For Pi, add reuses the backend of existing Pi servers. If none exist, a declared pi-mcp-adapter selects Adapter."},
-			{"", "With neither declared, add selects Native for observable stable Pi >=1.0.2,<2.0.0; unavailable or incompatible versions select Adapter."},
-			{"", "Only Adapter authoring adds a missing pi-mcp-adapter package. Preview reports host startup, project trust or global sharing consequences."},
+			{"", "For Pi, add writes the shared form without selecting a runtime. Existing Pi declarations keep their recorded form."},
+			{"", "Only an existing legacy Adapter context can cause add to declare a missing pi-mcp-adapter provider."},
 			{"", "Environment mappings follow the selected placement's rules. Repeating add requires the complete matching map; it does not edit existing servers."},
 			{"", "Explicit backends and non-stdio transports are manifest-only. Writes by default."},
 		},

@@ -153,8 +153,11 @@ func CanonicalMCPBindingContribution(
 		if err != nil {
 			return nil, err
 		}
-		if placement.CodecContractID() == aggregate.MCPCodecPiNativeStdio {
+		switch placement.CodecContractID() {
+		case aggregate.MCPCodecPiNativeStdio:
 			return canonicalPiNativeServerEntry(serverID, command, args, env)
+		case aggregate.MCPCodecPiSharedStdio:
+			return canonicalPiSharedServerEntry(placement.ID(), serverID, command, args, env)
 		}
 		return CanonicalPiMCPAdapterServerEntry(PiMCPAdapterServerProjection{
 			ServerID:        serverID,

@@ -242,8 +242,12 @@ func ImplementedMCPPlacementOperationsForContract(id aggregate.MCPPlacementID, c
 	if !ok {
 		return MCPPlacementOperations{}, false
 	}
-	if codec == aggregate.MCPCodecPiNativeStdio {
+	switch codec {
+	case aggregate.MCPCodecPiNativeStdio:
 		operations, err := newPiNativePlacementOperations(placement)
+		return operations, err == nil
+	case aggregate.MCPCodecPiSharedStdio:
+		operations, err := newPiSharedPlacementOperations(placement)
 		return operations, err == nil
 	}
 	operations, ok := ImplementedMCPPlacementOperationsForPlacement(id)
@@ -253,7 +257,7 @@ func ImplementedMCPPlacementOperationsForContract(id aggregate.MCPPlacementID, c
 // MCPCodecContractImplemented reports whether at least one implemented
 // placement is backed by codecContractID.
 func MCPCodecContractImplemented(codecContractID aggregate.CodecContractID) bool {
-	if codecContractID == aggregate.MCPCodecPiNativeStdio {
+	if codecContractID == aggregate.MCPCodecPiNativeStdio || codecContractID == aggregate.MCPCodecPiSharedStdio {
 		_, ok := ImplementedMCPPlacementOperationsForContract(aggregate.MCPPlacementPiProject, codecContractID)
 		return ok
 	}

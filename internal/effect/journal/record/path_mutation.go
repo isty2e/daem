@@ -123,6 +123,16 @@ func (mutation CaptureMutation) AggregateContract() (aggregate.ProjectionContrac
 	return mutation.facts.AggregateContract.Clone(), true
 }
 
+// RetainsAggregateContent identifies a state-only record with an unchanged
+// projection, document and mode on both sides of the ordinary journal row.
+func (mutation CaptureMutation) RetainsAggregateContent() bool {
+	facts := mutation.facts
+	return facts.AggregateContract != nil && facts.Kind == CaptureRecord &&
+		facts.LiveExists && facts.ExpectedExists && facts.LiveHash == facts.DesiredHash &&
+		facts.LivePathExists && facts.ExpectedPathExists && facts.LivePathHash == facts.ExpectedPathHash &&
+		facts.LivePathMode == facts.ExpectedPathMode
+}
+
 func (mutation CaptureMutation) PreviousSubject() (topology.SubjectID, bool) {
 	if mutation.facts.PreviousState == nil {
 		return topology.SubjectID{}, false

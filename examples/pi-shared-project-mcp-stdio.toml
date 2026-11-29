@@ -1,0 +1,16 @@
+# Write project .pi/mcp.json without selecting or installing an MCP reader.
+# Project trust and server startup are managed by Pi. Only the environment
+# variable's name is declared; set its value in the environment that runs Pi.
+
+version = 1
+targets = ["pi"]
+
+[[mcp_server]]
+name = "context7"
+targets = ["pi"]
+scope = "project"
+backend = "shared"
+transport = "stdio"
+command = "npx"
+args = ["-y", "@upstash/context7-mcp@1.2.3"]
+env = { CONTEXT7_API_TOKEN = { from_env = "CONTEXT7_API_TOKEN" } }

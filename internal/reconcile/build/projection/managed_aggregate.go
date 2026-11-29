@@ -176,9 +176,13 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 		group.desired = append(group.desired, contribution)
 	}
 	for subject, state := range states {
-		group, err := aggregateGroup(groups, state.Contribution().Contract())
-		if err != nil {
-			return nil, fmt.Errorf("managed aggregate subject %q: %w", subject, err)
+		prior := state.Contribution().Contract()
+		group := groups[prior.Address()]
+		if group == nil || !aggregate.IsPiMCPSharedTransition(prior, group.contract) {
+			group, err = aggregateGroup(groups, prior)
+			if err != nil {
+				return nil, fmt.Errorf("managed aggregate subject %q: %w", subject, err)
+			}
 		}
 		group.previous = append(group.previous, state)
 	}

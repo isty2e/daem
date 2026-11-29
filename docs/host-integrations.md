@@ -122,7 +122,7 @@ JSON-family MCP and hook settings edits follow the shared
 | OpenCode project | None; command/args only. |
 | OpenCode global | Aliases rendered as `{env:SOURCE}` in strict `opencode.json`. |
 | Antigravity CLI global | Same-name ambient requirements; no native `env` is written. |
-| Pi project/global | Aliases rendered as `${SOURCE}` in the recorded Native or Adapter config. |
+| Pi project/global | Aliases rendered as `${SOURCE}` in shared or legacy config. |
 
 Lock, state, and config retain references where the host format supports them,
 never resolved values. When a host launches from its config, it uses its own
@@ -137,23 +137,50 @@ session, runtime health, effective merged state, remote transports or bundled
 MCP. Pi's explicit provider has its own extension relation; removing an MCP row
 removes only its config contribution and retains the provider declaration.
 
+#### Pi MCP
+
+For new Pi bindings, use `backend = "shared"`, as in the [project example](../examples/pi-shared-project-mcp-stdio.toml).
+Daem writes the stdio command,
+ordered arguments and symbolic environment references to the selected file.
+New entries omit `exposure` and `lifecycle`. Pi 1.0.2 defaults to `codemode`;
+the inspected Adapter versions, 2.13.0 and 2.15.0, default to `lazy` but may
+still connect during initial setup. Updating an existing shared entry preserves
+its explicit enablement, exposure and lifecycle options. Daem leaves entries
+with unsupported settings such as per-tool exposure rules unmanaged.
+
+The reader need not be known for daem to write the file. An independently
+declared `pi-mcp-adapter` package follows the normal Pi extension lifecycle,
+including explicit prereleases or a newer major. `daem doctor --target pi`
+reports the reader evidence it can obtain from settings and installed package
+metadata. If both the agent-root and project file contain the same name,
+inspect the overlap before relying on a particular definition. In the selected
+file, daem refuses a different unmanaged same-name definition instead of
+replacing it. Trust and actual startup remain with Pi.
+
+##### Switching Existing Pi Entries To The Shared Form
+
+1. In the manifest, set `backend = "shared"` on the existing Pi MCP bindings.
+   Keep the names, scopes, commands, arguments and environment references as
+   they were. Leave any provider declarations in place.
+2. Run `daem lock`, then `daem apply --target pi --dry-run` and review the
+   management changes. Apply the reviewed transition. Daem checks the same
+   host entry against both the old record and the shared declaration, then
+   records the new form without rewriting the Pi MCP file. If the old entry
+   has drifted, restore the previously managed definition before retrying.
+3. Apply additions or edits to the same file after the transition. Changing an
+   entry's form does not require removing the Adapter or changing Pi settings.
+
 #### Pi Native And Adapter
 
-The declaration's Pi-only backend selects a fixed file contract. Omission means
-Adapter, including on newer Pi installations. An existing homogeneous Pi binding
-cohort determines the backend for a newly added server, across names and scopes,
-without another version query. Only the first automatic choice without Pi bindings
-or an explicit Adapter provider observes one isolated, bounded `pi --version`
-result, choosing Native for a stable
-`>=1.0.2,<2.0.0` version; unavailable or incompatible evidence retains Adapter
-with a diagnostic. Status and apply qualify that recorded choice and never switch it.
+These are the legacy file contracts. Omission continues to mean Adapter,
+including on newer Pi installations. Status and apply qualify the recorded
+choice without changing it.
 
 All Pi bindings in one declared or loaded-lock context must use the same backend.
 Native cannot coexist with a declared admitted Adapter provider, even if no
 Adapter binding references that provider. Previous and retiring contracts remain
-separate from the current context and retain their recorded codecs. Changing a
-managed entry's desired backend in place is unsupported; see
-[Moving From Adapter To Native](#moving-from-adapter-to-native).
+separate from the current context and retain their recorded codecs. To move
+between the two legacy forms, see [Moving From Adapter To Native](#moving-from-adapter-to-native).
 
 Native writes strict JSON in the Pi agent-root `mcp.json` or project
 `.pi/mcp.json`. Only those two files participate. A trusted project's full
@@ -294,12 +321,10 @@ Retire the old ownership before authoring the new backend:
    declarations. Daem does not turn filters into Native admission or remove
    unrelated settings. Package caches need not be deleted merely to retire the
    MCP config contribution.
-3. With no remaining Pi bindings or Adapter provider intent, use a supported stable
-   Pi `>=1.0.2,<2.0.0` to add the servers again with their original command and args.
-   For the [Native project example](../examples/pi-native-project-mcp-stdio.toml):
-   `daem add mcp-server context7 npx --arg=-y --arg=@upstash/context7-mcp@1.2.3 --target pi --scope project`.
-   Check that authoring recorded `backend = "native"`; otherwise do not treat its
-   Adapter fallback as a migration. Restore any desired environment references.
+3. With no remaining Pi bindings or Adapter provider intent, declare the servers
+   again with `backend = "native"`, their original stdio values and the desired
+   environment references. See the [Native project example](../examples/pi-native-project-mcp-stdio.toml).
+   Run `daem lock`. Legacy Native qualification still requires stable Pi `>=1.0.2,<2.0.0`.
 4. Review `daem apply --target pi --dry-run`, then apply and run
    `daem status --target pi --check`. Native connection and trust remain Pi's
    responsibility, not proof supplied by config convergence.

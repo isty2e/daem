@@ -70,6 +70,24 @@ func Observe(input Input) (ObservationSet, error) {
 	nativeVersionObserved := false
 	nativeQualifiedScopes := make(map[target.Scope]mcpobserve.HostPrerequisiteObservation)
 	hostPrerequisites := make(map[topology.SubjectID]mcpobserve.HostPrerequisiteObservation)
+	resolvePiRoot := func() error {
+		if !piResolved {
+			piAgentRoot, piRootErr = pihostpath.ResolveAgentRoot(pihostpath.AgentRootInput{WorkDir: input.WorkDir})
+			piResolved = true
+		}
+		return piRootErr
+	}
+	validateSharedDestination := func(contribution aggregate.ManagedContribution) error {
+		if err := resolvePiRoot(); err != nil {
+			return err
+		}
+		path, err := input.ResolveDestination(contribution.AggregateRoot())
+		if err != nil {
+			return err
+		}
+		_, err = newPiNativeSourceContext(contribution.Scope(), input.WorkDir, piAgentRoot, path)
+		return err
+	}
 
 	observeProjection := func(
 		projection aggregate.SubjectContribution,
@@ -97,12 +115,8 @@ func Observe(input Input) (ObservationSet, error) {
 			if !admitted {
 				return mcpeffective.Observation{}, fmt.Errorf("recorded Pi MCP codec has no admitted contract")
 			}
-			if !piResolved {
-				piAgentRoot, piRootErr = pihostpath.ResolveAgentRoot(pihostpath.AgentRootInput{WorkDir: input.WorkDir})
-				piResolved = true
-			}
-			if piRootErr != nil {
-				return mcpeffective.Observation{}, fmt.Errorf("resolve Pi agent root for MCP effective observation: %w", piRootErr)
+			if err := resolvePiRoot(); err != nil {
+				return mcpeffective.Observation{}, fmt.Errorf("resolve Pi agent root for MCP effective observation: %w", err)
 			}
 			selectedPath, err := input.ResolveDestination(
 				projection.Contribution().AggregateRoot(),
@@ -213,6 +227,12 @@ func Observe(input Input) (ObservationSet, error) {
 				subject,
 			)
 		}
+		if projection.Contribution().CodecContractID() == aggregate.MCPCodecPiSharedStdio {
+			if err := validateSharedDestination(projection.Contribution()); err != nil {
+				return ObservationSet{}, err
+			}
+			continue
+		}
 		observation, err := observeProjection(projection, false)
 		if err != nil {
 			return ObservationSet{}, err
@@ -228,6 +248,12 @@ func Observe(input Input) (ObservationSet, error) {
 			)
 		}
 		if !view.SupportsObservation(catalog.ObservationEffectiveConfiguration) {
+			continue
+		}
+		if projection.Contribution().CodecContractID() == aggregate.MCPCodecPiSharedStdio {
+			if err := validateSharedDestination(projection.Contribution()); err != nil {
+				return ObservationSet{}, err
+			}
 			continue
 		}
 		observation, err := observeProjection(projection, true)

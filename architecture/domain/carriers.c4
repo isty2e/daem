@@ -51,9 +51,9 @@ model {
       description '''
         MCP lowering names one projection per binding. It adds an executable dependency and any environment-name
         references. The lock stores a managed aggregate contribution for the binding; these dependencies do not add
-        artifact rows. Pi Native and Adapter use the same structural identity and physical MCP destination for
-        the same name and scope, but different codecs. Native has no provider foreign key. Lock refuses mixed
-        Pi backends or Native alongside a declared Adapter; the backend selection does not convert existing entries.
+        artifact rows. Shared Pi settings use the same destinations as the legacy Native and Adapter codecs.
+        Only a legacy Adapter binding has a provider foreign key. An explicit transition verifies both views of
+        the same entry and updates the management row without rewriting the file or releasing its ownership.
       '''
       link ../../internal/topology/mcp/lower.go 'Projection, launcher, credentials and provider edges'
       link ../../internal/realization/lock/mcp_contract.go 'Binding replay and provider validation'
@@ -223,9 +223,9 @@ views 'Domain model' {
     title 'MCP bindings, provider contributions, and launch identity'
     order 6
     description '''
-      A binding has an aggregate lock row, not an executable artifact. Trace the Adapter branch through its exact
-      contribution foreign key to the declared Pi Adapter carrier. Native uses the same destination with a different
-      codec and no provider branch. Launcher, environment references, and delegated execution are separate from provider choice.
+      A binding has an aggregate lock row, not an executable artifact. The provider edge remains for legacy Adapter
+      bindings. A shared Pi row records the file contract without choosing a reader or establishing an installation.
+      Launcher, environment references and delegated execution remain separate from provider choice.
     '''
     link ../../internal/realization/lock/build/mcp_subjects_test.go 'Provider-mediated and standalone lock rows'
     include daem.owners.desired.mcpServer, daem.owners.topology.mcpProjection, daem.owners.topology.executableDependency,

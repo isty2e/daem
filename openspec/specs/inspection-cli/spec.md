@@ -67,6 +67,8 @@ Owner `permission_protection` is independent of `--target`. An omitted field can
 
 Typed check status differs from ordinary diagnostic severity. Human default output lists warnings, errors, skipped and unsupported checks and counts successes; verbose expands success evidence. Warnings/skips/unsupported checks alone do not fail the command. Errors fail. JSON retains all typed checks and the separate reported error status.
 
+For selected shared Pi MCP declarations, report [passive reader evidence](../pi-mcp/spec.md#requirement-publish-shared-pi-mcp-settings-without-selecting-a-reader) without running `pi --version` or treating the evidence as publication authority.
+
 #### Scenario: A storage scratch check succeeds
 
 - **WHEN** doctor verifies a disposable operation on an admitted root

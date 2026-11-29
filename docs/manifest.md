@@ -671,7 +671,7 @@ contracts at each of its project/global placements:
   `~/.config/opencode/opencode.json` as `type = "local"` with `command` and
   `args`, plus optional exact child-to-source environment references lowered to
   `{env:SOURCE}` strings.
-- Pi project scope, using the recorded Native or Adapter contract and
+- Pi project scope, using the recorded shared, legacy Native, or legacy Adapter contract and
   rendered into project `.pi/mcp.json` under `/mcpServers/<name>`.
 - Pi explicit global scope, using the same recorded contract and rendered
   into `mcp.json` under the current Pi agent root, `~/.pi/agent` by default or
@@ -690,10 +690,16 @@ rendered into host config and modeled as a non-owned executable requirement, but
 they are not package installation, provisioning, runtime readiness, or cleanup
 syntax.
 
-Pi bindings record `backend = "native"` or `backend = "adapter"`. An omitted
-Pi backend permanently means Adapter; upgrading Pi never changes existing
-declarations. The field is rejected on other targets. Native and Adapter
-declarations cannot be combined in one Pi session context.
+For a new Pi server, set `backend = "shared"`. This writes the declared stdio
+values without choosing the reader or requiring an Adapter extension. Daem
+omits reader defaults on new entries and preserves supported explicit options
+already in the file. See [Pi MCP](host-integrations.md#pi-mcp) for defaults,
+runtime diagnostics and the transition from an existing setup.
+
+The two legacy forms are `backend = "native"` and `backend = "adapter"`.
+Omission continues to mean legacy Adapter; upgrading Pi never changes an
+existing declaration. The field is Pi-only, and a declared Pi context uses one
+form at a time.
 
 Native qualification requires an observable stable Pi version `>=1.0.2,<2.0.0`
 for status and before apply publication. Failures are per-binding
@@ -718,9 +724,8 @@ It neither edits those settings nor falls back to Adapter. Pi owns project
 trust and startup connections; codemode controls tool exposure, not lazy
 server startup. See the [Native project](../examples/pi-native-project-mcp-stdio.toml)
 and [global](../examples/pi-native-global-mcp-stdio.toml) examples.
-Changing a managed binding's backend in place is unsupported. Follow
-[Moving From Adapter To Native](host-integrations.md#moving-from-adapter-to-native)
-to retire the old codec and provider intent before re-authoring.
+To keep the current entry while moving to shared settings, follow
+[Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
 
 Each Adapter binding must correlate with one explicit `[[extension]]` using `carrier = "pi-package"`,
 target `pi`, the same scope or a reusable explicit-global scope, and an exact
@@ -826,18 +831,9 @@ for source-name and complete-repeat rules. Manifest editing and accepted import
 remain alternatives; Antigravity import does not infer ambient references,
 and project Codex/OpenCode reject env references.
 
-For the first automatic Pi choice without existing Pi bindings or an explicit
-Adapter provider, add observes one bounded, isolated `pi --version`
-result and records Native when admitted. Missing, malformed or incompatible
-version evidence retains Adapter authoring with a diagnostic; cancellation
-fails instead. An existing homogeneous Pi cohort supplies a new server's backend
-across names and scopes without another version query; explicit provider intent
-also takes precedence. Later lock/apply never reselect the backend.
-
-Adapter add creates/reuses an explicit scoped `pi-mcp-adapter`: project prefers
-project provider, otherwise one unambiguous explicit-global provider; global
-requires global provider. Ambiguous/incompatible providers fail before
-manifest/lock changes. MCP removal retains any provider declaration. Helpers
+Pi add uses shared settings in a new context and retains the form of existing
+Pi bindings. See [MCP add](cli.md#other-add-resources) for legacy provider
+authoring. MCP removal retains any provider declaration. Helpers
 update manifest/adjacent lock together, never host config, server execution,
 package installation, credentials or trust/approval. Remove deletes the whole
 declaration; later apply removes only its managed projection, retaining
@@ -1912,9 +1908,9 @@ summarized in [Feature Support](features.md) and the owning host contracts.
 
 - MCP remains limited to the supported Codex, Claude Code, OpenCode, Pi, and
   Antigravity CLI stdio slices and their documented project/global destinations,
-  environment-reference rules, and rejection conditions. Pi Adapter requires
-  an explicit admitted `pi-mcp-adapter`; Native uses the recorded builtin
-  contract. Pi import and automatic backend migration are unsupported.
+  environment-reference rules, and rejection conditions. Shared Pi settings
+  leave reader choice to Pi; the original Native and Adapter contracts remain
+  available for existing records. Pi import and automatic migration are unsupported.
   Import does not infer ambient names. Config
   convergence, provider version, trust, approval, runtime readiness, endpoint
   health, tool inventory/policy, credentials, package/cache ownership, and

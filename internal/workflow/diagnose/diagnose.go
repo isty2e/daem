@@ -132,6 +132,7 @@ func remainingChecks(
 				selection,
 			)...)
 			checks = append(checks, diagnose.MCPExecutableRequirementChecks(loadedManifest.facts.MCPServers(), selection)...)
+			checks = append(checks, diagnose.PiMCPReaderChecks(ctx, paths.ManifestRoot, paths.ProjectPlacementAllowed(), loadedManifest.facts.MCPServers(), selection)...)
 		}
 	}
 	environment := diagnose.EnvironmentChecks

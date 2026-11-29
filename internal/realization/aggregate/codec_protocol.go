@@ -85,6 +85,7 @@ type ProjectionState struct {
 	parentPresent       bool
 	present             bool
 	canonicalProjection string
+	declaredProjection  string
 	blockingAncestor    output.KeyPath
 }
 
@@ -146,6 +147,26 @@ func (state ProjectionState) Contract() ProjectionContract {
 func (state ProjectionState) ParentPresent() bool         { return state.parentPresent }
 func (state ProjectionState) Present() bool               { return state.present }
 func (state ProjectionState) CanonicalProjection() string { return state.canonicalProjection }
+
+// WithDeclaredProjection retains the codec's comparison value when an observed
+// entry also contains user-controlled values needed for restoration.
+func (state ProjectionState) WithDeclaredProjection(value string) (ProjectionState, error) {
+	if !state.present || value == "" || !utf8.ValidString(value) {
+		return ProjectionState{}, fmt.Errorf("declaration comparison requires a present projection and canonical UTF-8 content")
+	}
+	if value != state.canonicalProjection {
+		state.declaredProjection = value
+	}
+	return state, nil
+}
+
+// DeclaredProjection is used for desired/baseline comparison, not recovery.
+func (state ProjectionState) DeclaredProjection() string {
+	if state.declaredProjection != "" {
+		return state.declaredProjection
+	}
+	return state.canonicalProjection
+}
 
 // Snapshot is fresh selected projection evidence for one document and codec.
 type Snapshot struct {

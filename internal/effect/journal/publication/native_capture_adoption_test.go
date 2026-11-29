@@ -14,8 +14,10 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -108,4 +110,82 @@ func TestNativeCaptureWholeRecordCoversOnlyItsOwnExactKeyRetirement(t *testing.T
 			}
 		})
 	}
+}
+
+func TestNativeCapturePiSharedTransitionRequiresItsOwnUnchangedDocument(t *testing.T) {
+	const stdio = `{"command":"node","args":[],"env":{}}`
+	const native = `{"command":"node","args":[],"env":{},"enabled":true,"exposure":"codemode"}`
+	const original = `{"mcpServers":{"migrate":` + native + `,"neighbor":` + stdio + `}}`
+	const edited = `{"settings":{"outside":true},"mcpServers":{"migrate":` + native + `,"neighbor":` + stdio + `}}`
+	before := selectionState(t, piMCPCaptureRow(t, "migrate", aggregate.MCPCodecPiNativeStdio, native))
+	live := aggregate.ExistingDocument([]byte(original))
+	codec, ok := mcpcodec.For(aggregate.MCPCodecPiSharedStdio)
+	if !ok {
+		t.Fatal("shared Pi codec is missing")
+	}
+
+	for _, scenario := range []struct {
+		name    string
+		server  string
+		expects string
+		allowed bool
+	}{
+		{name: "same entry and file", server: "migrate", expects: original, allowed: true},
+		{name: "different entry", server: "neighbor", expects: original},
+		{name: "changed file outside entry", server: "migrate", expects: edited},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			row := piMCPCaptureRow(t, scenario.server, aggregate.MCPCodecPiSharedStdio, stdio)
+			contract := row.Contribution().Contract()
+			selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{contract})
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed, failure := codec.Read(live, selection)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			expectedDocument := aggregate.ExistingDocument([]byte(scenario.expects))
+			expectedState, failure := codec.Read(expectedDocument, selection)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			expected, err := aggregate.NewRestoredDocument(expectedDocument, expectedState)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mutation, err := journalrecord.NewManagedAggregateMutation(journalrecord.AggregateMutationRecord, row.Subject(), contract, live, observed, expected, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mutations, err := journalrecord.NormalizeCaptureMutations(nil, []journalrecord.ManagedAggregateMutation{mutation}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validateNativeCaptureWork(before, selectionState(t, row), nil, mutations, nil); (err == nil) != scenario.allowed {
+				t.Fatalf("shared Record coverage allowed = %t, want %t: %v", err == nil, scenario.allowed, err)
+			}
+		})
+	}
+}
+
+func piMCPCaptureRow(t *testing.T, server string, codec aggregate.CodecContractID, canonical string) durable.ManagedAggregateState {
+	t.Helper()
+	placement, ok := aggregate.MCPPlacementForCodec(aggregate.MCPPlacementPiProject, codec)
+	if !ok {
+		t.Fatalf("Pi project placement is missing for %s", codec)
+	}
+	contribution, err := placement.Contribution(server, canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, err := topologymcp.ProjectionSubject(placement.Target(), placement.Scope(), server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := durable.NewManagedAggregateState(subject, contribution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
 }

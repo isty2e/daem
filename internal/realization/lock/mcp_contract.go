@@ -288,8 +288,21 @@ func mcpProjectionLockSpecForCodec(id aggregate.MCPPlacementID, codec aggregate.
 		return mcpProjectionLockSpec{}, false
 	}
 	spec.Placement = selected
-	spec.Label = "native Pi MCP"
 	spec.ProviderRequired = piContract.RequiresProvider()
+	if codec == aggregate.MCPCodecPiSharedStdio {
+		spec.Label = "shared Pi MCP"
+		spec.WritePreconditions = []string{"ambient-executable", "runtime-env-references", "no-secret-material", "owned-stdio-entry-or-eligible-adoption"}
+		spec.RemovePreconditions = []string{"managed_binding_baseline", "shared_config_strict_json"}
+		spec.ReplayExclusions = []ReplayExclusion{
+			{Component: "Pi MCP reader selection, version and project trust", Reason: ReplayExclusionHostApproval},
+			{Component: "launcher executable and runtime environment", Reason: ReplayExclusionRuntimeDependency},
+			{Component: "endpoint health and server startup", Reason: ReplayExclusionRuntimeReadiness},
+			{Component: "runtime tool inventory", Reason: ReplayExclusionToolInventory},
+		}
+		return spec, true
+	}
+
+	spec.Label = "native Pi MCP"
 	spec.WritePreconditions = []string{"ambient-executable", "no-native-install-or-cleanup-step", "native-pi-mcp-host-qualified", "runtime-env-references", "no-secret-material", "no-server-lifecycle-control"}
 	spec.RemovePreconditions = []string{
 		"managed_binding_baseline",
@@ -391,7 +404,7 @@ func mcpRouteContract(placement aggregate.MCPPlacement, operation profile.Operat
 	if !ok {
 		return RouteContractRef{}, fmt.Errorf("MCP placement %q has no unique %s route", placement.ID(), operation)
 	}
-	if placement.CodecContractID() == aggregate.MCPCodecPiNativeStdio {
+	if placement.CodecContractID() == aggregate.MCPCodecPiNativeStdio || placement.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
 		return RouteContractRef{RouteID: route.RouteID(), AdapterContractVersion: string(placement.CodecContractID())}, nil
 	}
 	return RouteContractRef{

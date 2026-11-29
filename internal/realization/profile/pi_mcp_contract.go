@@ -2,6 +2,7 @@ package profile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
@@ -44,7 +45,7 @@ type PiMCPContract struct {
 // PiMCPContractForBackend admits an explicit backend, independent of current host facts.
 func PiMCPContractForBackend(backend desiredmcp.Backend) (PiMCPContract, error) {
 	switch backend {
-	case desiredmcp.BackendNative, desiredmcp.BackendAdapter:
+	case desiredmcp.BackendNative, desiredmcp.BackendAdapter, desiredmcp.BackendShared:
 		return PiMCPContract{backend: backend}, nil
 	default:
 		return PiMCPContract{}, fmt.Errorf("unsupported Pi MCP backend %q", backend)
@@ -58,27 +59,11 @@ func PiMCPContractForCodec(codec aggregate.CodecContractID) (PiMCPContract, bool
 		return PiMCPContract{backend: desiredmcp.BackendNative}, true
 	case aggregate.MCPCodecPiAdapterStdio:
 		return PiMCPContract{backend: desiredmcp.BackendAdapter}, true
+	case aggregate.MCPCodecPiSharedStdio:
+		return PiMCPContract{backend: desiredmcp.BackendShared}, true
 	default:
 		return PiMCPContract{}, false
 	}
-}
-
-// SelectPiMCPContract preserves existing intent before considering automatic version selection.
-func SelectPiMCPContract(existing desiredmcp.Backend, explicitProvider bool, version PiMCPVersion) (PiMCPContract, error) {
-	if existing != "" {
-		contract, err := PiMCPContractForBackend(existing)
-		if err != nil {
-			return PiMCPContract{}, err
-		}
-		if err := AdmitPiMCPContext([]PiMCPContract{contract}, explicitProvider); err != nil {
-			return PiMCPContract{}, err
-		}
-		return contract, nil
-	}
-	if explicitProvider || !version.NativeCompatible() {
-		return PiMCPContract{backend: desiredmcp.BackendAdapter}, nil
-	}
-	return PiMCPContract{backend: desiredmcp.BackendNative}, nil
 }
 
 func (contract PiMCPContract) Backend() desiredmcp.Backend { return contract.backend }
@@ -91,6 +76,14 @@ func (contract PiMCPContract) RequiresProvider() bool {
 	return contract.backend == desiredmcp.BackendAdapter
 }
 
+// HasLegacyPiMCPBindings reports whether declaration admission uses the old
+// provider or builtin contracts; shared file publication does not use them.
+func HasLegacyPiMCPBindings(contracts []PiMCPContract) bool {
+	return slices.ContainsFunc(contracts, func(contract PiMCPContract) bool {
+		return contract.backend == desiredmcp.BackendNative || contract.backend == desiredmcp.BackendAdapter
+	})
+}
+
 // AdmitPiMCPContext checks compatibility of one current Pi binding/provider cohort.
 func AdmitPiMCPContext(contracts []PiMCPContract, adapterDeclared bool) error {
 	var selected desiredmcp.Backend
@@ -99,7 +92,7 @@ func AdmitPiMCPContext(contracts []PiMCPContract, adapterDeclared bool) error {
 			return err
 		}
 		if selected != "" && selected != contract.backend {
-			return fmt.Errorf("mixed native and adapter Pi MCP declarations are unsupported; existing bindings were not converted")
+			return fmt.Errorf("mixed Pi MCP configuration forms are unsupported; existing bindings were not converted")
 		}
 		if contract.backend == desiredmcp.BackendNative && adapterDeclared {
 			return fmt.Errorf("native Pi MCP cannot be combined with a declared pi-mcp-adapter")

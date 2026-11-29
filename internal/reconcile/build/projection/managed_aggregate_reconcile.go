@@ -149,9 +149,10 @@ func reconcileAggregateDocumentSemantics(
 	projections := make([]aggregateProjectionDecision, 0, len(groups))
 	intents := make([]aggregate.ProjectionIntent, 0, len(groups))
 	preBlocked := false
+	sharedTransition := false
 	for _, group := range groups {
 		current := currentByAddress[group.contract.Address()]
-		projection, intent, err := prepareAggregateProjection(codec, group, current, replacement)
+		projection, intent, err := prepareAggregateProjection(codec, group, current, replacement, evidence.Document(), codecs)
 		if err != nil {
 			return aggregateDecision{}, err
 		}
@@ -160,6 +161,7 @@ func reconcileAggregateDocumentSemantics(
 			preBlocked = true
 			continue
 		}
+		sharedTransition = sharedTransition || hasPiMCPSharedTransition(projection)
 		intents = append(intents, intent)
 	}
 	if preBlocked {
@@ -189,6 +191,10 @@ func reconcileAggregateDocumentSemantics(
 			projections,
 			evidence,
 		), nil
+	}
+	if sharedTransition && !rendered.Document().Equal(evidence.Document()) {
+		return blockedAggregateDocument(groups, documentAddress, decisionSelection.CodecContractID(), reconcile.ReasonInvalidDesiredState,
+			"transition existing Pi MCP entries without changing this file; apply additions and other entry changes separately"), nil
 	}
 	expectedByAddress := make(map[aggregate.ProjectionAddress]aggregate.ProjectionState, len(projections))
 	for _, state := range rendered.Expected().States() {
@@ -287,12 +293,10 @@ func prepareAggregateProjection(
 	group aggregateGroupInput,
 	current aggregate.ProjectionState,
 	replacement *topologyprojection.AgentConfigKeySelection,
+	document aggregate.Document,
+	codecs aggregate.CodecCatalog,
 ) (aggregateProjectionDecision, aggregate.ProjectionIntent, error) {
 	desired, err := aggregateContributionSet(group.desired)
-	if err != nil {
-		return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
-	}
-	previous, err := aggregateStateContributionSet(group.previous)
 	if err != nil {
 		return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
 	}
@@ -305,7 +309,19 @@ func prepareAggregateProjection(
 	if len(group.blocked) != 0 {
 		return blockAggregateProjectionFromFacts(projection, group), aggregate.ProjectionIntent{}, nil
 	}
-	if previous != nil {
+	if hasPiMCPSharedTransition(projection) {
+		reason, detail, err := checkPiMCPSharedTransition(projection, document, codecs)
+		if err != nil {
+			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+		}
+		if reason != "" {
+			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
+		}
+	} else if len(group.previous) != 0 {
+		previous, err := aggregateStateContributionSet(group.previous)
+		if err != nil {
+			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+		}
 		previousProjection, err := codec.CanonicalProjection(*previous)
 		if err != nil {
 			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err

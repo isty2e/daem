@@ -4,7 +4,9 @@ views {
     description '''
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Output inventory uses a different Readiness entry point; it does not call Status.
-      This assessment cannot authorize host writes. Native Pi qualification can make an isolated version observation.
+      This assessment cannot authorize host writes. Only legacy Native Pi qualification can make an isolated version observation;
+      shared Pi settings do not use reader qualification. An explicit legacy-to-shared transition plans a record-only
+      aggregate action after verifying both contracts against one document observation.
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
     link ../internal/workflow/apply/command.go 'Apply preview'

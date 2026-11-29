@@ -233,22 +233,32 @@ func observeAggregateDocuments(
 ) (aggregateDocumentObservations, error) {
 	contractsByDocument := make(map[aggregate.DocumentCodecKey]map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
 	contractsByAddress := make(map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
+	piDocumentCodecs := make(map[aggregate.DocumentAddress]aggregate.CodecContractID)
 	addContract := func(contract aggregate.ProjectionContract) error {
 		address := contract.Address()
 		if !selection.Includes(address.Document().Target()) {
 			return nil
+		}
+		if previous, duplicate := contractsByAddress[address]; duplicate && !previous.Equal(contract) {
+			if aggregate.IsPiMCPSharedTransition(contract, previous) {
+				return nil
+			}
+			if err := piMCPBackendTransition(contract, previous); err != nil {
+				return err
+			}
+			return fmt.Errorf("aggregate document contains contract drift at %q", address.KeyPath().String())
+		}
+		if _, pi := profile.PiMCPContractForCodec(contract.CodecContractID()); pi {
+			if previous, present := piDocumentCodecs[address.Document()]; present && previous != contract.CodecContractID() {
+				return fmt.Errorf("Pi MCP document %q mixes managed configuration forms; transition its existing entries together before adding or removing entries", address.Document().AggregateRoot())
+			}
+			piDocumentCodecs[address.Document()] = contract.CodecContractID()
 		}
 		document := contract.DocumentCodecKey()
 		contracts := contractsByDocument[document]
 		if contracts == nil {
 			contracts = make(map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
 			contractsByDocument[document] = contracts
-		}
-		if previous, duplicate := contractsByAddress[address]; duplicate && !previous.Equal(contract) {
-			if err := piMCPBackendTransition(contract, previous); err != nil {
-				return err
-			}
-			return fmt.Errorf("aggregate document contains contract drift at %q", address.KeyPath().String())
 		}
 		contractsByAddress[address] = contract.Clone()
 		contracts[address] = contract.Clone()
