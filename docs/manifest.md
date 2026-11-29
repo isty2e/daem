@@ -808,8 +808,8 @@ are preserved, not owned.
 
 Antigravity MCP requires `targets = ["antigravity-cli"]` and explicit `scope =
 "global"`. Only same-name references such as `env = { TOKEN = { from_env =
-"TOKEN" } }` are accepted: names are locked and checked before mutation, but no
-native env is written; the child inherits the CLI environment. Aliases and every
+"TOKEN" } }` are accepted. The lock records names, and the server inherits the
+environment of the Antigravity CLI that starts it. Aliases and every
 native `env` form are rejected, including literals, `${TOKEN}`, `$TOKEN` and
 `{env:TOKEN}`. Import infers no ambient references. Rejected managed fields
 include `serverUrl`, `url`, `headers`, `oauth`, `authProviderType`, `disabled`,
@@ -850,23 +850,14 @@ convergence. Claude project locks delegated executable identity with
 child/source pairs; Claude global locks `${SOURCE}` mapping; Codex global locks
 canonical `env_vars` names. Values remain runtime-only, never locked.
 
-Lock and dry-run validate only symbolic names and supported mappings; they do
-not require those names to be present in the current process environment.
-Before a normal apply can mutate anything, daem requires every source used by
-the selected desired MCP bindings to be present. It repeats that presence check
-before acquiring mutation authority and after rebuilding the plan under the
-lease. An empty value counts as present. The check also applies when a selected
-binding is already current, but not after that binding has been removed from
-the desired manifest. Missing-source diagnostics are sorted, deduplicated,
-bounded, and contain source names only. Claude project values are resolved
-again only for delegated subprocess launch; Claude global and Codex global
-values are resolved later by the host when it launches the configured server.
-Antigravity values are inherited from the environment of the Antigravity CLI
-process that starts the server; daem cannot prove the environment of a future
-independently launched process.
-Values are never added to the
+Lock and apply validate names and supported mappings. They do not need the
+values to write or remove a binding. A host launching from its config resolves
+the references in its own environment. A `daem` probe or an admitted Claude Code
+project delegate resolves them just before launch. Values are never added to the
 lockfile, statefile, recovery data, plan fingerprint, rendered config, or CLI
-output.
+output. See [Missing MCP Environment Sources](troubleshooting.md#missing-mcp-environment-sources)
+for how to check and supply the variables.
+
 Codex, OpenCode, and Antigravity CLI direct config projections have no
 delegated executable claim in this slice. Codex has no runtime probe in this
 slice. OpenCode runtime checks are

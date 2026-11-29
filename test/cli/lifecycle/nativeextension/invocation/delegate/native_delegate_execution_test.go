@@ -13,10 +13,16 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	"github.com/isty2e/daem/internal/assurance/statefile"
+	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	"github.com/isty2e/daem/internal/target"
+	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -284,6 +290,62 @@ func TestNativeBlockedDelegatePersistsWithoutFabricatingInvocation(t *testing.T)
 	f.Require(t, "apply", "--dry-run", "--json")
 	if _, err := os.Stat(os.Getenv("DAEM_TEST_DELEGATE_CALLS")); !os.IsNotExist(err) {
 		t.Fatal("dry run invoked a delegate", err)
+	}
+	testkit.AssertNoRecoveryArtifacts(t, f.Workspace)
+}
+
+func TestNativeDelegateMissingSourceRetainsConfigAndDefersRetirement(t *testing.T) {
+	f := nativeDelegateFixture(t, target.ScopeProject, "retiring", "")
+	if err := os.Unsetenv("DAEM_TEST_DELEGATE_SECRET"); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := f.Run("apply", "--yes", "--json")
+	if code != 1 || stderr != "" {
+		t.Fatalf("apply exit=%d stdout=%q stderr=%q, want a failed apply result", code, stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	clijson.RequireApplyFailure(t, result, applyworkflow.FailureReasonDelegateAttemptFailed, applyworkflow.FailurePhaseExecution, applyworkflow.FailureOutcomeIncomplete)
+	if len(result.DelegateAttempts) != 2 {
+		t.Fatalf("delegate attempts = %#v, want one for each scheduled binding", result.DelegateAttempts)
+	}
+	for _, attempt := range result.DelegateAttempts {
+		if attempt.Reason != string(durableattempt.DelegateReasonMissingEnvRef) || attempt.ExitCode != nil {
+			t.Fatalf("attempt = %#v, want missing source without process exit", attempt)
+		}
+	}
+	if _, err := os.Stat(os.Getenv("DAEM_TEST_DELEGATE_CALLS")); !os.IsNotExist(err) {
+		t.Fatalf("missing source did not prevent launch: %v", err)
+	}
+
+	config := testkit.ReadFile(t, filepath.Join(f.Workspace, aggregate.ClaudeProjectMCPConfigPath))
+	for _, name := range []string{"first", "second"} {
+		entry, present, err := mcpcodec.ExtractClaudeProjectMCPServerProjection(config, name)
+		if err != nil || !present || entry.Env["API_TOKEN"] != "${DAEM_TEST_DELEGATE_SECRET}" {
+			t.Fatalf("projection for %s = %#v, present=%t, err=%v; want the committed reference", name, entry, present, err)
+		}
+	}
+	paths, err := daempaths.Resolve(f.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := statefile.Load(t.Context(), paths.StatefilePath)
+	if err != nil || !state.ContainsAgentConfig() {
+		t.Fatal("failed delegates did not defer native retirement", err)
+	}
+	var settings struct {
+		Theme string `json:"theme"`
+	}
+	if err := json.Unmarshal(testkit.ReadFile(t, f.Settings), &settings); err != nil || settings.Theme != "fixture-theme" {
+		t.Fatalf("native theme = %q, err=%v; want the still-managed value", settings.Theme, err)
+	}
+	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := store.LoadProtectionRegistry(t.Context())
+	if err != nil || len(registry.PendingProtections()) != 0 {
+		t.Fatal("attempts that did not launch left pending protection", err)
 	}
 	testkit.AssertNoRecoveryArtifacts(t, f.Workspace)
 }

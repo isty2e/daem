@@ -51,13 +51,6 @@ func TestClassifyFailureDerivesClosedPublicFacts(t *testing.T) {
 			outcome: FailureOutcomeRefused,
 		},
 		{
-			name:    "missing environment",
-			err:     missingMCPEnvironmentSourcesError{names: []string{"PRIVATE_TOKEN"}},
-			reason:  FailureReasonMCPEnvironmentUnavailable,
-			phase:   FailurePhasePreflight,
-			outcome: FailureOutcomeRefused,
-		},
-		{
 			name:    "relation order risk",
 			err:     errors.Join(ErrRelationOrderRiskExpansion, errors.New("/private/path")),
 			reason:  FailureReasonRelationOrderRiskExpanded,

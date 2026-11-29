@@ -80,7 +80,7 @@ model {
       link ../../internal/topology/mcp/lower.go 'Launches-via edge'
     }
     credentialReference = domainObject 'Environment-name reference' 'Source variable name, not a credential value.' {
-      description 'An MCP projection depends on a subject naming a host environment source. The transport separately retains the mapping to child slots.'
+      description 'An MCP projection depends on a named environment source. The transport retains its mapping to the child variable. Planning and publishing the binding use only the names.'
       link ../../internal/topology/mcp/lower.go 'Depends-on edges from child bindings'
     }
   }
@@ -105,7 +105,8 @@ model {
       description '''
         `delegate.DelegatePlan` identifies the executable invocation independently of an extension host route.
         Package references and pin policy are derived from argv and may describe only part of a floating input.
-        Lock can attach a plan to the admitted Claude Code project MCP route. An explicit probe instead operates
+        Lock can attach a plan to the admitted Claude Code project MCP route. The launcher resolves its environment
+        references at execution; those values are not plan facts. An explicit probe instead operates
         on its own request and deadline; probing is not a substitute for acquiring an installed claim.
       '''
       link ../../internal/realization/delegate/plan.go 'Canonical invocation and package facts'

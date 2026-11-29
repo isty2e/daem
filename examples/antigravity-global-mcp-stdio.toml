@@ -1,10 +1,10 @@
 # Minimal Antigravity CLI global MCP projection example.
 #
 # This example manages one command/args mcpServers entry inside
-# ~/.gemini/config/mcp_config.json. CONTEXT7_API_TOKEN is locked by name and
-# checked for current presence during apply, but native `env` is omitted so the
-# server inherits it from the Antigravity CLI process environment. Import of
-# the command/args-only native entry cannot infer this ambient requirement.
+# ~/.gemini/config/mcp_config.json. The lock records the name CONTEXT7_API_TOKEN.
+# Apply does not need its value or write an env entry. The server inherits the
+# variable from the Antigravity CLI process. Import cannot infer that requirement
+# from a native entry containing only command and args.
 # This example does not install packages, probe /mcp, manage auth/session state,
 # support project-local Antigravity MCP, or cover Antigravity IDE.
 

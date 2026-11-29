@@ -49,16 +49,18 @@ For OpenCode MCP, the selected primary is strict JSON. An existing cataloged JSO
 - **WHEN** an OpenCode MCP import relied on the absence of that alternate and it appears before publication
 - **THEN** the import no longer uses the preview's source evidence, even if the manifest would otherwise be unchanged
 
-### Requirement: Check selected environment names without storing values
+### Requirement: Resolve environment values only for the invocation that uses them
 
-Lock and dry-run SHALL validate symbolic references and admitted mappings without requiring live environment values. A normal apply checks that every required source name of each selected desired binding is present, before mutation authority and again after its under-lease plan rebuild. An empty value is present. This check includes already-current selected bindings, not declarations that have been removed. Diagnostics list bounded, sorted, deduplicated source names without values.
+Lock and apply SHALL validate environment names and supported mappings without looking up values to plan, publish, or remove an MCP binding. Installing its provider also does not require those values. Published configuration contains only the references admitted by the host format.
 
-Environment values are runtime-only, not lock, state, recovery, rendered config, fingerprint or output data. Claude project values are resolved for delegated launch; a host launching from a direct config resolves later. Antigravity inherits the invoking host's environment; observing daem's environment does not establish that of a future host process. Doctor can inspect executable and variable prerequisites without invoking the binding.
+Doctor reports missing source names from the environment it inspects without launching the binding. That observation does not establish a future host's environment or authentication. An admitted probe or executable delegate SHALL resolve the selected request's references before launch and not start the server if a source is absent. A defined empty value counts as present. Hosts that launch a server independently use their own environment; Antigravity inherits it without a native env field.
 
-#### Scenario: A current selected binding lacks its named source
+Resolved values are runtime-only. They SHALL NOT appear in lock, state, recovery, rendered config, fingerprints, or output.
 
-- **WHEN** an already-current binding requires an environment source that is absent during normal apply
-- **THEN** apply reports the missing source even though it would not otherwise rewrite the binding
+#### Scenario: A current binding lacks its source during an unrelated update
+
+- **WHEN** an apply updates an instruction and a selected, already-current MCP binding refers to an absent source without scheduling a launch
+- **THEN** the absent source does not block the instruction update or change the MCP binding
 
 ### Requirement: Distinguish direct package evidence from reproducibility
 

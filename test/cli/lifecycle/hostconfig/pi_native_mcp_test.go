@@ -56,7 +56,7 @@ func TestPiNativeMCPAuthoringRecordsOnceAndRegeneratesWithoutPi(t *testing.T) {
 func TestPiNativeMCPApplyConvergesAndRemovesWithMissingPi(t *testing.T) {
 	project := newMCPCLIProject(t)
 	log := installNativeVersionFixture(t, project.root, "1.0.2")
-	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
+	unsetEnvForMCPDelegateTest(t, "SOURCE_TOKEN")
 	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
 	testkit.WriteFile(t, project.root, aggregate.PiProjectMCPConfigPath, `{"unmanaged":true,"mcpServers":{"manual":{"command":"echo","env":{"TOKEN":"host-only"}}}}`)
 	runMCPLock(t, project)

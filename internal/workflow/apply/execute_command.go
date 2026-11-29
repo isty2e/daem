@@ -138,14 +138,6 @@ func executeWithDependencies(
 	); err != nil {
 		return disclose(planned), err
 	}
-	if err := preflightMCPEnvironmentSources(
-		ctx,
-		planned.context.RuntimeEnvironment,
-		planned.context.Selection,
-		execution.request.environmentPresent,
-	); err != nil {
-		return disclose(planned), err
-	}
 
 	var metadataErr error
 	revalidateState := func(ctx context.Context) error {
@@ -303,14 +295,6 @@ func executeWithDependencies(
 	}
 	if covered, err := leases.CoversPhysicalAuthority(currentAuthority.documentWrites); err != nil || !covered {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
-	if err := preflightMCPEnvironmentSources(
-		ctx,
-		current.context.RuntimeEnvironment,
-		current.context.Selection,
-		execution.request.environmentPresent,
-	); err != nil {
-		return disclose(current), err
 	}
 	providerActions, err := prepareMCPProviderPrerequisiteActions(
 		current,

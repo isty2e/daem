@@ -1748,6 +1748,11 @@ even when a prerequisite is also blocked. Their command, arguments, and
 environment-reference bindings remain disclosed. Passive observations and
 previous-attempt evidence do not become current execution outcomes or authority.
 
+Writing MCP config does not require the values named by `from_env`. If an
+admitted Claude Code project MCP command is scheduled, apply checks its
+sources at launch. A missing source yields a `missing_env_ref` delegate
+attempt without starting the server or undoing already committed configuration.
+
 For locked Pi and OpenCode extension order, apply settles required carrier
 changes first, re-reads the selected host files, and plans from that fresh
 state. Pi package order is treated as runtime precedence. OpenCode plugin-array
@@ -1905,6 +1910,11 @@ gives target, scope, class, physical sequence, `exact` / `converged` / `failed`
 document success may survive later failure: no cross-document rollback is
 promised. Retry reobserves every selected sequence and continues idempotently.
 For errors while preparing JSON, see [Common CLI Failures](#common-cli-failures).
+
+Apply no longer returns the `mcp_environment_unavailable` preflight error used
+in v0.7.2. Config-only work can proceed without the source. If a source is
+missing at delegate launch, the result reports `delegate_attempt_failed` with a
+`missing_env_ref` attempt; earlier configuration writes may already be committed.
 
 Reconciliation-ready planning failures and execution failures may also include
 `mcp_statuses`. These are passive facts collected during planning, not a fresh
@@ -2374,10 +2384,11 @@ inherited process environment policy without values, descriptor-backed selected
 project work-directory policy, timeout,
 process/package/cache/network/auth/trust effects, cancellation and cleanup
 expectations, and non-claims. Execution launches the exact locked stdio command
-and attempts MCP initialize for supported rows. Interactive execution consumes
-the same immutable request that was disclosed; manifest or lockfile edits while
-confirmation is pending cannot substitute a different command. It never mutates
-the manifest, lockfile, state ownership, or host config.
+and attempts MCP initialize for supported rows. If a required source is absent
+from daem's environment, it reports the launcher as blocked without starting it.
+Interactive execution uses the request it disclosed; manifest or lockfile edits
+while confirmation is pending cannot substitute a different command. The probe
+does not mutate the manifest, lockfile, state ownership, or host config.
 
 Output remains dimensional: runtime launcher, protocol initialize,
 authentication, endpoint health, and tool inventory. No surface emits an
