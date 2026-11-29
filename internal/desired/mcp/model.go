@@ -52,7 +52,7 @@ func NewBinding(selected target.Target, scope target.Scope, transport Transport,
 
 // NewBindingWithBackend constructs a binding with its selected implementation already recorded.
 func NewBindingWithBackend(selected target.Target, scope target.Scope, transport Transport, onAbsent OnAbsent, backend Backend) (Binding, error) {
-	if backend != BackendNative && (backend != BackendAdapter || selected != target.TargetPi) {
+	if backend != BackendNative && (selected != target.TargetPi || (backend != BackendAdapter && backend != BackendShared)) {
 		return Binding{}, fmt.Errorf("unsupported MCP backend %q for target %q", backend, selected)
 	}
 	parsedTarget, err := target.ParseTarget(string(selected))

@@ -282,14 +282,20 @@ value counts as present; that does not establish authentication.
 
 ## Pi MCP Provider Or Config Is Not Current
 
-Pi MCP uses its recorded Native or Adapter backend; an omitted backend means
-Adapter. Start with:
+Start with the recorded form. `backend = "shared"` writes configuration
+independently of the reader; an omitted backend means legacy Adapter.
 
 ```bash
 daem status --target pi --verbose
 daem apply --target pi --dry-run --diff
 ```
 
+- If shared settings are current but the server does not appear in Pi, run
+  `daem doctor --target pi`. Check whether the builtin is excluded, whether
+  there's an Adapter installation, and whether the same name appears at both
+  scopes. These checks use settings and installed metadata without running Pi.
+- To move a legacy entry to the shared form without removing it from the file,
+  follow [Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
 - For Native, `host_prerequisite = unqualified` reports an unobservable/incompatible
   Pi version, disabled/unobserved builtin, configured Adapter intent or unobserved
   settings. Inspect its reason and detail; daem neither repairs settings nor
@@ -303,17 +309,15 @@ daem apply --target pi --dry-run --diff
   qualification does not execute npm/pnpm/Bun location queries. See
   [Pi Native And Adapter](host-integrations.md#pi-native-and-adapter) for the
   bounded source-intent checks.
-- Editing a managed entry's backend directly is not migration. A stored/desired
-  codec mismatch reports the affected binding and leaves its config untouched.
-  Follow [Moving From Adapter To Native](host-integrations.md#moving-from-adapter-to-native)
-  to retire old ownership and unused provider intent before adding Native rows.
+- To switch between the two legacy forms, follow
+  [Moving From Adapter To Native](host-integrations.md#moving-from-adapter-to-native).
 - For Adapter, `provider_prerequisite` reports package presence and the freshly observed
   exact version separately from config projection. Supported stable versions
   are `>=2.13.0` and `<3.0.0`; `2.15.0` is the deeply inspected artifact, not a
   permanently pinned version.
 - A project provider may require Pi project trust before it loads. A global
   provider can read project MCP layers even under `pi --no-approve`; an
-  unowned eager entry may execute before trust. Daem authors lazy entries but
+  unowned eager entry may execute before trust. Legacy Adapter entries use `lazy`; daem
   does not sanitize other project MCP files. Review `.mcp.json` and
   `.pi/mcp.json` before using a global provider.
 - A conflicting `effective_shadowing` names a higher-layer same-name definition.

@@ -987,24 +987,16 @@ diagnostics. This is not a guarantee that all misplaced input disappears:
 accepted as a `--manifest` path can appear in later path diagnostics. Output
 suppression does not erase shell history, process arguments or external records.
 
-For the first automatic `--target pi` choice without existing Pi bindings or an
-explicit Adapter provider, add observes one bounded `pi --version`
-result in disposable agent and working directories. Stable `>=1.0.2,<2.0.0`
-evidence selects and records `backend = "native"` without a package. Missing,
-malformed or incompatible evidence retains Adapter with a diagnostic;
-cancellation is an error. An existing homogeneous Pi cohort determines new
-servers' backend across names and scopes without another version query. Explicit
-provider intent also takes precedence. Lock regeneration and apply never reselect
-the backend; apply still qualifies the recorded Native choice before publication.
+Without existing Pi bindings, `--target pi` records `backend = "shared"`.
+Add does not query Pi, choose a reader or declare a package for the shared form.
+An existing Pi context keeps its recorded form for new bindings. If you plan
+to extend an existing setup with shared declarations, first follow
+[Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
 
-For Adapter, add ensures that one compatible explicit `pi-mcp-adapter` package
-is declared at the selected scope. The default provider
-selector is `npm:pi-mcp-adapter@^2.13.0`; the admitted profile accepts stable
-`2.x` versions from `2.13.0` onward and rejects unbounded selectors,
-prereleases, and major `3`. Project add may reuse one unambiguous explicit
-global provider and reports that sharing consequence. This authoring step still
-changes only the manifest and lockfile; apply owns delegated Pi installation
-and config projection.
+An explicit `pi-mcp-adapter` package follows the usual extension rules when
+used with shared entries. For a legacy Adapter context, add still supplies a
+missing scoped provider with `npm:pi-mcp-adapter@^2.13.0` or reuses an eligible
+declared provider. Add changes only the manifest and lockfile.
 
 Extension source is one opaque operand validated against the selected target's
 supported carrier row. Registry and host-source spelling are not separate CLI

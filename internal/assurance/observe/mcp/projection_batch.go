@@ -94,7 +94,7 @@ func ClassifyLockedProjections(input LockedProjectionBatchInput) ([]LockedProjec
 		if err != nil {
 			return nil, fmt.Errorf("MCP projection %q delegate attempt classification: %w", subject.Key(), err)
 		}
-		shadowing, err := shadowingForSubject(input.Shadowing, subject, view)
+		shadowing, err := shadowingForSubject(input.Shadowing, subject, view, contribution.CodecContractID())
 		if err != nil {
 			return nil, fmt.Errorf("MCP projection %q effective evidence: %w", subject.Key(), err)
 		}
@@ -190,8 +190,9 @@ func shadowingForSubject(
 	shadowing map[topology.SubjectID]ShadowState,
 	subject topology.SubjectID,
 	view catalog.SurfaceView,
+	codec aggregate.CodecContractID,
 ) (ShadowState, error) {
-	if !view.SupportsObservation(catalog.ObservationEffectiveConfiguration) {
+	if !view.SupportsObservation(catalog.ObservationEffectiveConfiguration) || codec == aggregate.MCPCodecPiSharedStdio {
 		if _, present := shadowing[subject]; present {
 			return "", fmt.Errorf("unsupported effective observer carries observation evidence")
 		}

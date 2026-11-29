@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Declare and reconcile an admitted stdio server binding. This is not a package installer or a statement that an agent has started or can use a server. [Pi MCP](../pi-mcp/spec.md) defines Pi's two distinct contracts; explicit runtime probes are a separate operation.
+Declare and reconcile an admitted stdio server binding. This is not a package installer or a statement that an agent has started or can use a server. [Pi MCP](../pi-mcp/spec.md) defines shared publication and the retained legacy contracts; explicit runtime probes are a separate operation.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Daem SHALL write only the exact selected config contribution, preserving unrelat
 | Codex | Project `.codex/config.toml` or global `~/.codex/config.toml`, `mcp_servers.<name>` | No project env. Global same-name `env_vars`, sorted and deduplicated. A native string name, an object with `name`, and an object with `name` and `source = "local"` import equivalently. |
 | Claude Code | Project `.mcp.json` or global top-level `~/.claude.json` `mcpServers` | Aliases; global values must be exact `${SOURCE}`, not literals, default expansion or compound interpolation. |
 | OpenCode | Project or default user `opencode.json`, strict JSON `/mcp/<name>` with local type | No project env. Global `environment` values must be exact `{env:SOURCE}`, not shell, file or compound interpolation. |
-| Pi | Project `.pi/mcp.json` or user `mcp.json` at the Pi agent root | The recorded Native or Adapter codec and its aliases. |
+| Pi | Project `.pi/mcp.json` or user `mcp.json` at the Pi agent root | Symbolic `${SOURCE}` aliases; the recorded shared or legacy file contract. |
 | Antigravity CLI | Global `~/.gemini/config/mcp_config.json` only | Same-name ambient names recorded in the lock. No native `env`, including interpolated forms, and no aliases. |
 
 Known or unowned sibling auth/session/trust fields are not owned by naming a server. In a managed entry the host-specific accepted shapes do not admit arbitrary remote URLs, OAuth, headers, `cwd`, timeout, enablement, or tool-policy keys. Pi's supported enablement/default fields are defined separately.

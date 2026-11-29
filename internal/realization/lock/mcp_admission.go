@@ -141,8 +141,8 @@ func validateMCPProviderContributionCollection(index lockedCollectionIndex) erro
 }
 
 func validatePiMCPContextCollection(index lockedCollectionIndex) error {
-	if len(index.piMCPContracts) == 0 {
-		return nil
+	if !profile.HasLegacyPiMCPBindings(index.piMCPContracts) {
+		return profile.AdmitPiMCPContext(index.piMCPContracts, false)
 	}
 	adapterDeclared := false
 	for _, carrier := range index.delegatedCarriers {

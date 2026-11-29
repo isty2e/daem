@@ -59,13 +59,18 @@ func MCPSubjects(
 		return nil, err
 	}
 
-	providerCandidates, err := mcpProviderContributions(extensions)
-	if err != nil {
-		return nil, err
+	var providerCandidates []extensiontopology.Contribution
+	if profile.HasLegacyPiMCPBindings(piContracts) {
+		var err error
+		providerCandidates, err = mcpProviderContributions(extensions)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := profile.AdmitPiMCPContext(piContracts, len(providerCandidates) != 0); err != nil {
 		return nil, err
 	}
+
 	providerSelections, selectedProviders, err := selectMCPProviders(servers, providerCandidates)
 	if err != nil {
 		return nil, err

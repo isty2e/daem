@@ -168,13 +168,12 @@ See [Hook Assets](manifest.md#hook-assets).
 
 ### MCP Server Bindings
 
-MCP bindings configure stdio command/args, not executable provisioning. Removing
-a binding leaves runtime/package residue. Pi records a Native or Adapter
-contract; omitted backend preserves legacy Adapter meaning. Adapter needs an
-explicit admitted `pi-mcp-adapter`; Native does not. Version and config facts
-do not prove trust, activation or readiness.
-See the [project](../examples/pi-project-mcp-stdio.toml) and
-[global](../examples/pi-global-mcp-stdio.toml) examples.
+MCP bindings configure stdio commands, arguments and environment references.
+Removing a binding leaves its executable and packages in place. In [shared Pi
+settings](../examples/pi-shared-project-mcp-stdio.toml), the binding specifies
+what to write while Pi selects the reader. Existing Native and Adapter records
+keep their file contracts. See [Pi MCP](host-integrations.md#pi-mcp) for reader
+diagnostics and the transition.
 
 `probe mcp-server` is an explicit bounded runtime check; confirmed Claude Code
 project apply may also run the locked command. Past success does not replace

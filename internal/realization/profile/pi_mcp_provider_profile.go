@@ -183,6 +183,12 @@ func validatePiMCPProviderCurrentVersion(version string) error {
 	return nil
 }
 
+// PiMCPAdapterVersionVerified reports the existing stable compatibility range
+// without producing a provider contribution or a codec qualification.
+func PiMCPAdapterVersionVerified(version string) bool {
+	return validatePiMCPProviderCurrentVersion(version) == nil
+}
+
 func canonicalStableNPMVersion(version string) (string, error) {
 	if version == "" || strings.TrimSpace(version) != version || strings.HasPrefix(version, "v") {
 		return "", fmt.Errorf("version %q must be a canonical unprefixed semantic version", version)

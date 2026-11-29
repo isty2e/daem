@@ -14,7 +14,7 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeMCPAuthoringRecordsOnceAndRegeneratesWithoutPi(t *testing.T) {
+func TestPiSharedMCPAuthoringAndRelockingDoNotQueryPi(t *testing.T) {
 	project := newMCPCLIProject(t)
 	log := installNativeVersionFixture(t, project.root, "1.0.2")
 	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
@@ -22,13 +22,10 @@ func TestPiNativeMCPAuthoringRecordsOnceAndRegeneratesWithoutPi(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("add = %d, %s, %s", exit, stdout, stderr)
 	}
-	calls := string(testkit.ReadFile(t, log))
-	if calls != "--version\n" {
-		t.Fatalf("version observation was not invocation-local: %q", calls)
-	}
+	testkit.AssertPathMissing(t, log)
 	manifest, err := declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
-	if err != nil || len(manifest.Extensions()) != 0 || len(manifest.MCPServers()) != 1 || manifest.MCPServers()[0].Bindings()[0].Backend() != desiredmcp.BackendNative {
-		t.Fatalf("native manifest = %#v, %v", manifest, err)
+	if err != nil || len(manifest.Extensions()) != 0 || len(manifest.MCPServers()) != 1 || manifest.MCPServers()[0].Bindings()[0].Backend() != desiredmcp.BackendShared {
+		t.Fatalf("shared manifest = %#v, %v", manifest, err)
 	}
 	before := testkit.ReadFile(t, project.lockfilePath)
 	locked, err := lockfile.Load(t.Context(), project.lockfilePath)
@@ -36,14 +33,14 @@ func TestPiNativeMCPAuthoringRecordsOnceAndRegeneratesWithoutPi(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(locked.Locked.Subjects()) != 1 {
-		t.Fatalf("native has fictional package subjects: %#v", locked.Locked.Subjects())
+		t.Fatalf("shared settings have fictional package subjects: %#v", locked.Locked.Subjects())
 	}
 	projection, present, err := locked.Locked.Subjects()[0].ManagedAggregateContribution()
-	if err != nil || !present || projection.Contribution().CodecContractID() != aggregate.MCPCodecPiNativeStdio {
-		t.Fatalf("recorded native projection = %#v, %v", projection, err)
+	if err != nil || !present || projection.Contribution().CodecContractID() != aggregate.MCPCodecPiSharedStdio {
+		t.Fatalf("recorded shared projection = %#v, %v", projection, err)
 	}
 	if _, provider := locked.Locked.Subjects()[0].MCPProviderContribution(); provider {
-		t.Fatal("native has an adapter dependency")
+		t.Fatal("shared settings have an adapter dependency")
 	}
 	testkit.AssertPathMissing(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath))
 	t.Setenv("PATH", t.TempDir())

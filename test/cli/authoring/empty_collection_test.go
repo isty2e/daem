@@ -43,7 +43,7 @@ func TestAddFirstResourceToExplicitEmptyCollections(t *testing.T) {
 		{name: "hook", args: []string{"add", "hook", "demo", "PostToolUse", "must-not-run-daem-test", "--target", "claude-code"}, counts: [5]int{0, 0, 1}},
 		{name: "extension", args: []string{"add", "extension", "demo", "npm:@acme/demo@1.0.0", "--target", "pi", "--scope", "project"}, counts: [5]int{0, 0, 0, 1}},
 		{name: "MCP", args: []string{"add", "mcp-server", "demo", "must-not-run-daem-test", "--target", "claude-code", "--scope", "project"}, counts: [5]int{0, 0, 0, 0, 1}},
-		{name: "MCP with Pi provider", args: []string{"add", "mcp-server", "demo", "must-not-run-daem-test", "--target", "pi", "--scope", "project"}, counts: [5]int{0, 0, 0, 1, 1}},
+		{name: "shared Pi MCP", args: []string{"add", "mcp-server", "demo", "must-not-run-daem-test", "--target", "pi", "--scope", "project"}, counts: [5]int{0, 0, 0, 0, 1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root, run := emptyCollectionAuthoringCLI(t)

@@ -27,7 +27,7 @@ func TestPiMCPAuthoringAddsExplicitScopedProviderAndBinding(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			change, err := BuildAddMCPServerChange(
-				ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n")},
+				legacyPiProviderManifest(""),
 				AddMCPServerRequest{
 					Name:    "context7",
 					Command: "npx",
@@ -62,9 +62,7 @@ func TestPiMCPAuthoringAddsExplicitScopedProviderAndBinding(t *testing.T) {
 					t.Fatalf("ManifestBlock = %s, want %q", change.ManifestBlock, want)
 				}
 			}
-			if len(change.Warnings) != 2 ||
-				!strings.Contains(change.Warnings[0].Detail, test.wantWarning) ||
-				!strings.Contains(change.Warnings[1].Detail, "adapter authoring was retained") {
+			if len(change.Warnings) != 1 || !strings.Contains(change.Warnings[0].Detail, test.wantWarning) {
 				t.Fatalf("Warnings = %#v, want %q", change.Warnings, test.wantWarning)
 			}
 		})
@@ -76,7 +74,7 @@ func TestPiMCPAuthoringUsesProjectFirstAndExplicitGlobalFallback(t *testing.T) {
 	project := piProviderExtensionBlock("project-provider", "project", "npm:pi-mcp-adapter@^2.13.0")
 
 	projectPreferred, err := BuildAddMCPServerChange(
-		ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n\n" + global + "\n" + project)},
+		legacyPiProviderManifest(global+"\n"+project),
 		AddMCPServerRequest{
 			Name: "context7", Command: "node", Args: []string{"server.js"},
 			Targets: []string{"pi"}, Scope: "project",
@@ -94,7 +92,7 @@ func TestPiMCPAuthoringUsesProjectFirstAndExplicitGlobalFallback(t *testing.T) {
 	}
 
 	globalFallback, err := BuildAddMCPServerChange(
-		ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n\n" + global)},
+		legacyPiProviderManifest(global),
 		AddMCPServerRequest{
 			Name: "context7", Command: "node", Args: []string{"server.js"},
 			Targets: []string{"pi"}, Scope: "project",
@@ -119,7 +117,7 @@ func TestPiMCPAuthoringCreatesMissingGlobalAlongsideProjectProvider(t *testing.T
 		"npm:pi-mcp-adapter@^2.13.0",
 	)
 	change, err := BuildAddMCPServerChange(
-		ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n\n" + project)},
+		legacyPiProviderManifest(project),
 		AddMCPServerRequest{
 			Name: "context7", Command: "node", Args: []string{"server.js"},
 			Targets: []string{"pi"}, Scope: "global",
@@ -138,7 +136,7 @@ func TestPiMCPAuthoringRejectsAmbiguousWinningProviders(t *testing.T) {
 	first := piProviderExtensionBlock("provider-a", "project", "npm:pi-mcp-adapter@^2.13.0")
 	second := piProviderExtensionBlock("provider-b", "project", "npm:pi-mcp-adapter@2.15.0")
 	_, err := BuildAddMCPServerChange(
-		ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n\n" + first + "\n" + second)},
+		legacyPiProviderManifest(first+"\n"+second),
 		AddMCPServerRequest{
 			Name: "context7", Command: "node", Args: []string{"server.js"},
 			Targets: []string{"pi"}, Scope: "project",
@@ -156,7 +154,7 @@ func TestPiMCPAuthoringIgnoresUnrelatedPiPackage(t *testing.T) {
 		"npm:pi-theme@1.0.0",
 	)
 	change, err := BuildAddMCPServerChange(
-		ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n\n" + unrelated)},
+		legacyPiProviderManifest(unrelated),
 		AddMCPServerRequest{
 			Name: "context7", Command: "node", Args: []string{"server.js"},
 			Targets: []string{"pi"}, Scope: "project",
@@ -183,7 +181,7 @@ func TestPiMCPAuthoringRejectsInvalidExplicitProviderSources(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			provider := piProviderExtensionBlock("provider", "project", source)
 			_, err := BuildAddMCPServerChange(
-				ManifestDocument{Content: []byte("version = 1\ntargets = [\"pi\"]\n\n" + provider)},
+				legacyPiProviderManifest(provider),
 				AddMCPServerRequest{
 					Name: "context7", Command: "node", Args: []string{"server.js"},
 					Targets: []string{"pi"}, Scope: "project",
@@ -252,6 +250,19 @@ args = ["server.js"]
 		!strings.Contains(string(content), `id = "pi-mcp-adapter-project"`) {
 		t.Fatalf("Content = %s, want only provider declaration retained", content)
 	}
+}
+
+func legacyPiProviderManifest(extensions string) ManifestDocument {
+	return ManifestDocument{Content: []byte(`version = 1
+targets = ["pi"]
+
+[[mcp_server]]
+name = "retained"
+scope = "project"
+transport = "stdio"
+command = "node"
+
+` + extensions)}
 }
 
 func piProviderExtensionBlock(id string, scope string, source string) string {

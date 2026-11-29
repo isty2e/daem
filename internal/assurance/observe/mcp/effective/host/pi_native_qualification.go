@@ -24,20 +24,33 @@ func (reader configFileReader) qualifyPiNativeSettings(ctx context.Context, cont
 	if err := contract.QualifyNativeVersion(version); err != nil {
 		return err
 	}
+	selection, adapterDeclared, err := reader.observePiMCPSelection(ctx, workDir, agentRoot, true)
+	if err != nil {
+		return err
+	}
+	return contract.QualifyNativeHost(profile.PiNativeHostFacts{
+		Version: version, Scope: scope, BuiltinSelection: selection, AdapterDeclared: adapterDeclared,
+	})
+}
+
+// ObservePiMCPSelection reads settings evidence without consulting the Pi executable.
+func ObservePiMCPSelection(ctx context.Context, workDir, agentRoot string, includeProject bool) (profile.PiMCPBuiltinSelection, bool, error) {
+	return configFileReader(nil).observePiMCPSelection(ctx, workDir, agentRoot, includeProject)
+}
+
+func (reader configFileReader) observePiMCPSelection(ctx context.Context, workDir, agentRoot string, includeProject bool) (profile.PiMCPBuiltinSelection, bool, error) {
 	global, err := reader.observePiNativeSettings(ctx, filepath.Join(agentRoot, "settings.json"))
 	if err != nil {
-		return err
+		return profile.PiMCPBuiltinSelection{}, false, err
 	}
-	project, err := reader.observePiNativeSettings(ctx, filepath.Join(workDir, ".pi", "settings.json"))
-	if err != nil {
-		return err
+	var project piNativeSettings
+	if includeProject {
+		project, err = reader.observePiNativeSettings(ctx, filepath.Join(workDir, ".pi", "settings.json"))
+		if err != nil {
+			return profile.PiMCPBuiltinSelection{}, false, err
+		}
 	}
-
-	return contract.QualifyNativeHost(profile.PiNativeHostFacts{
-		Version: version, Scope: scope,
-		BuiltinSelection: profile.ResolvePiMCPBuiltinSelection(global.extensionEntries, project.extensionEntries),
-		AdapterDeclared:  global.adapterDeclared || project.adapterDeclared,
-	})
+	return profile.ResolvePiMCPBuiltinSelection(global.extensionEntries, project.extensionEntries), global.adapterDeclared || project.adapterDeclared, nil
 }
 
 func nativeHostPrerequisite(err error) (mcpobserve.HostPrerequisiteObservation, error) {

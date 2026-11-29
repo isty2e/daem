@@ -9,7 +9,10 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-const MCPCodecPiNativeStdio CodecContractID = "pi-native-mcp-stdio-v1"
+const (
+	MCPCodecPiNativeStdio CodecContractID = "pi-native-mcp-stdio-v1"
+	MCPCodecPiSharedStdio CodecContractID = "pi-shared-mcp-stdio-v1"
+)
 
 var piNativeServerName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -20,15 +23,25 @@ func PiMCPProjectionCodec(backend desiredmcp.Backend) CodecContractID {
 		return MCPCodecPiNativeStdio
 	case desiredmcp.BackendAdapter:
 		return MCPCodecPiAdapterStdio
+	case desiredmcp.BackendShared:
+		return MCPCodecPiSharedStdio
 	default:
 		return ""
 	}
 }
 
+// IsPiMCPSharedTransition identifies the sole allowed change of codec at one
+// managed entry. It does not attest to file contents or grant write authority.
+func IsPiMCPSharedTransition(previous, desired ProjectionContract) bool {
+	return previous.Address() == desired.Address() &&
+		(previous.CodecContractID() == MCPCodecPiNativeStdio || previous.CodecContractID() == MCPCodecPiAdapterStdio) &&
+		desired.CodecContractID() == MCPCodecPiSharedStdio
+}
+
 // PiNativeMCPNamespace validates the name and projects its upstream tool namespace.
 func PiNativeMCPNamespace(name string) (string, error) {
 	if !piNativeServerName.MatchString(name) {
-		return "", fmt.Errorf("native Pi MCP server name must contain only letters, digits, underscores and hyphens")
+		return "", fmt.Errorf("Pi MCP server name must contain only letters, digits, underscores and hyphens to fit the builtin tool namespace")
 	}
 	return strings.ReplaceAll(name, "-", "_"), nil
 }
@@ -42,7 +55,7 @@ func AdmitPiNativeMCPNamespaces(names []string) error {
 			return err
 		}
 		if existing, present := seen[namespace]; present && existing != name {
-			return fmt.Errorf("native Pi MCP server names %q and %q collide after hyphen normalization", existing, name)
+			return fmt.Errorf("Pi MCP server names %q and %q collide in the builtin tool namespace after hyphen normalization", existing, name)
 		}
 		seen[namespace] = name
 	}
@@ -53,11 +66,13 @@ func AdmitPiNativeMCPNamespaces(names []string) error {
 func ImplementedMCPContracts() []MCPPlacement {
 	contracts := ImplementedMCPPlacements()
 	for _, id := range []MCPPlacementID{MCPPlacementPiProject, MCPPlacementPiGlobal} {
-		placement, ok := MCPPlacementForCodec(id, MCPCodecPiNativeStdio)
-		if !ok {
-			panic("native Pi MCP contract has no physical placement")
+		for _, codec := range []CodecContractID{MCPCodecPiNativeStdio, MCPCodecPiSharedStdio} {
+			placement, ok := MCPPlacementForCodec(id, codec)
+			if !ok {
+				panic("Pi MCP contract has no physical placement")
+			}
+			contracts = append(contracts, placement)
 		}
-		contracts = append(contracts, placement)
 	}
 	return contracts
 }
@@ -71,11 +86,18 @@ func MCPPlacementForCodec(id MCPPlacementID, codec CodecContractID) (MCPPlacemen
 	if codec == placement.CodecContractID() {
 		return placement, true
 	}
-	if placement.Target() != target.TargetPi || codec != MCPCodecPiNativeStdio {
+	if placement.Target() != target.TargetPi {
 		return MCPPlacement{}, false
 	}
 
+	switch codec {
+	case MCPCodecPiNativeStdio:
+		placement.comparedFields = canonicalTokenSet([]string{"command", "args", "env", "enabled", "exposure"})
+	case MCPCodecPiSharedStdio:
+		placement.comparedFields = canonicalTokenSet([]string{"command", "args", "env"})
+	default:
+		return MCPPlacement{}, false
+	}
 	placement.codecContractID = codec
-	placement.comparedFields = canonicalTokenSet([]string{"command", "args", "env", "enabled", "exposure"})
 	return placement, true
 }

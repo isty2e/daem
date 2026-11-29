@@ -115,24 +115,20 @@ func TestPiNativeNewPeerInheritsRecordedCohortWithoutVersionQuery(t *testing.T) 
 	for _, version := range []string{"", "2.0.0"} {
 		t.Run("host-"+version, func(t *testing.T) {
 			project := newMCPCLIProject(t)
-			log := installNativeVersionFixture(t, project.root, "1.0.2")
-			testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
-			exit, stdout, stderr := runMCPCLI(t, "add", "mcp-server", "first", "fixture-server", "--manifest", project.manifestPath, "--target", "pi", "--scope", "project")
-			if exit != 0 {
-				t.Fatalf("first authoring = %d, %s, %s", exit, stdout, stderr)
-			}
+			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
+			runMCPLock(t, project)
+			log := filepath.Join(project.root, "pi-calls.txt")
 			if version == "" {
 				t.Setenv("PATH", t.TempDir())
 			} else {
-				installNativeVersionFixture(t, project.root, version)
+				log = installNativeVersionFixture(t, project.root, version)
 			}
-			beforeCalls := string(testkit.ReadFile(t, log))
 
-			exit, stdout, stderr = runMCPCLI(t, "add", "mcp-server", "second", "fixture-server", "--manifest", project.manifestPath, "--target", "pi", "--scope", "global")
+			exit, stdout, stderr := runMCPCLI(t, "add", "mcp-server", "second", "fixture-server", "--manifest", project.manifestPath, "--target", "pi", "--scope", "global")
 			if exit != 0 {
 				t.Fatalf("cohort authoring = %d, %s, %s", exit, stdout, stderr)
 			}
-			testkit.AssertFileContent(t, log, beforeCalls)
+			testkit.AssertPathMissing(t, log)
 			manifest, err := declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
 			if err != nil || len(manifest.MCPServers()) != 2 || len(manifest.Extensions()) != 0 {
 				t.Fatalf("authoring changed the cohort: %v", err)
@@ -193,7 +189,8 @@ func TestPiNativeManualMigrationRetiresAdapterBeforeAuthoringNative(t *testing.T
 	testkit.WriteFile(t, project.root, ".pi/settings.json", `{}`)
 	runMCPCLIExpect(t, 0, "settle absent provider", "apply", "--manifest", project.manifestPath, "--target", "pi", "--yes")
 	installNativeVersionFixture(t, project.root, "1.0.2")
-	runMCPCLIExpect(t, 0, "author Native after retirement", "add", "mcp-server", "context7", "node", "--arg", "server.js", "--manifest", project.manifestPath, "--target", "pi", "--scope", "project")
+	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
+	runMCPLock(t, project)
 	manifest, err = declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
 	if err != nil || len(manifest.Extensions()) != 0 || len(manifest.MCPServers()) != 1 || manifest.MCPServers()[0].Bindings()[0].Backend() != desiredmcp.BackendNative {
 		t.Fatalf("retired cohort did not permit Native authoring: %v", err)

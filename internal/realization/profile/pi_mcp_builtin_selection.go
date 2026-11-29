@@ -73,6 +73,13 @@ func (selection PiMCPBuiltinSelection) requireEnabled(scope target.Scope) error 
 	return nil
 }
 
+// BuiltinEnabled reports whether the modeled settings select the builtin for
+// the requested scope. It does not describe installed or active runtime code.
+func (selection PiMCPBuiltinSelection) BuiltinEnabled(scope target.Scope) (enabled bool, observed bool) {
+	err := selection.requireEnabled(scope)
+	return err == nil, err == nil || err == ErrPiNativeBuiltinDisabled
+}
+
 func applyPiMCPBuiltinMatch(current piMCPBuiltinState, match piMCPBuiltinMatch, desired piMCPBuiltinState) piMCPBuiltinState {
 	switch match {
 	case piMCPBuiltinNoMatch:

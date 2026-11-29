@@ -86,7 +86,7 @@ func ObserveAggregateProjectionSummaries(
 			switch {
 			case projection.Absent():
 				summary = observerelation.ObservationMissing
-			case projection.CanonicalProjection() == contribution.Contribution().CanonicalContribution():
+			case projection.DeclaredProjection() == contribution.Contribution().CanonicalContribution():
 				summary = observerelation.ObservationPresent
 			}
 		} else if _, failed := failures[address]; !failed {

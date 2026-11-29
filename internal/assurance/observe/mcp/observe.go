@@ -100,7 +100,7 @@ func projectionObservationFromAggregate(
 		return observation
 	}
 	observation.Equivalent =
-		input.Projection.CanonicalProjection() == contribution.CanonicalContribution()
+		input.Projection.DeclaredProjection() == contribution.CanonicalContribution()
 	if ownership.State == OwnershipUnmanagedSameName {
 		observation.State = ProjectionUnmanagedSameName
 		observation.Reason = ReasonRoutePreexistingUnowned

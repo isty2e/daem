@@ -40,6 +40,7 @@ type Recover struct {
 		Targets     []string `json:"targets"`
 		Scope       string   `json:"scope"`
 		Destination string   `json:"destination"`
+		ContentPath string   `json:"content_path"`
 		ContentKind string   `json:"content_kind"`
 		BackupPath  string   `json:"backup_path"`
 		BackupHash  string   `json:"backup_hash"`

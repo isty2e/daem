@@ -28,7 +28,7 @@ func classifyAggregateProjection(
 	}
 	sameProjection := projection.before.SameManagedProjection(projection.expected)
 	if replacement == nil && projection.hasManagedBaseline &&
-		projection.before.CanonicalProjection() != projection.managedBaseline &&
+		projection.before.DeclaredProjection() != projection.managedBaseline &&
 		!sameProjection {
 		return blockAggregateProjection(
 			projection,
@@ -93,6 +93,9 @@ func classifyAggregateProjection(
 		case hadBefore && hasAfter && !before.Equal(after):
 			if sameProjection {
 				delta.kind, delta.reason = reconcile.AggregateRecord, reconcile.ReasonStateStale
+				if aggregate.IsPiMCPSharedTransition(before.Contract(), after.Contract()) {
+					delta.detail = "record shared Pi MCP management without changing the config file"
+				}
 			} else {
 				delta.kind, delta.reason = reconcile.AggregateReplace, reconcile.ReasonContentChanged
 			}

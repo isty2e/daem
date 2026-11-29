@@ -8,7 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func TestPiNativeVersionSelectionAndFixedIntent(t *testing.T) {
+func TestPiNativeVersionEvidence(t *testing.T) {
 	for _, test := range []struct {
 		output string
 		native bool
@@ -28,24 +28,10 @@ func TestPiNativeVersionSelectionAndFixedIntent(t *testing.T) {
 	} {
 		t.Run(test.output, func(t *testing.T) {
 			version := ObservePiMCPVersion(test.output)
-			selected, err := SelectPiMCPContract("", false, version)
-			if err != nil || (selected.Backend() == desiredmcp.BackendNative) != test.native {
-				t.Fatalf("selection = %q, %v; native = %t", selected.Backend(), err, test.native)
-			}
-			for _, backend := range []desiredmcp.Backend{desiredmcp.BackendAdapter, desiredmcp.BackendNative} {
-				fixed, err := SelectPiMCPContract(backend, false, version)
-				if err != nil || fixed.Backend() != backend {
-					t.Fatalf("fixed %q = %q, %v", backend, fixed.Backend(), err)
-				}
-			}
-			provider, err := SelectPiMCPContract("", true, version)
-			if err != nil || provider.Backend() != desiredmcp.BackendAdapter {
-				t.Fatalf("explicit provider selection = %q, %v", provider.Backend(), err)
+			if version.NativeCompatible() != test.native {
+				t.Fatalf("legacy native version %q compatibility = %t, want %t", test.output, version.NativeCompatible(), test.native)
 			}
 		})
-	}
-	if _, err := SelectPiMCPContract(desiredmcp.BackendNative, true, ObservePiMCPVersion("1.0.2")); err == nil {
-		t.Fatal("native plus explicit adapter was accepted")
 	}
 	if _, err := PiMCPContractForBackend("invented"); err == nil {
 		t.Fatal("unknown backend was accepted")
