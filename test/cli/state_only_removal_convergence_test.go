@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
 func TestStateOnlyManagedOutputsRemainVisibleAndConvergeAfterLastDeclarationRemoval(t *testing.T) {
@@ -228,68 +229,68 @@ func TestAuthoringRemovalOfLastInstructionConvergesThroughStatusInventoryAndAppl
 	}
 }
 
-func TestStateOnlyRemovalPreservesMissingAndDriftedSafetyFailures(t *testing.T) {
-	tests := []struct {
+func TestApplyRetiresAbsentStateOnlyInstructionButRefusesDrift(t *testing.T) {
+	for _, tc := range []struct {
 		name        string
-		liveContent string
-		stateHash   string
-		wantReason  string
+		replacement string
+		exit        int
+		kind        string
+		reason      string
 	}{
-		{
-			name:       "missing output",
-			stateHash:  "sha256:missing-baseline",
-			wantReason: "reason=missing_output",
-		},
-		{
-			name:        "drifted output",
-			liveContent: "edited after apply\n",
-			stateHash:   "sha256:old-baseline",
-			wantReason:  "reason=drifted_output",
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
+		{name: "already absent", kind: "record", reason: "removed_from_manifest"},
+		{name: "drifted", replacement: "edited after apply\n", exit: 1, kind: "error", reason: "drifted_output"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			manifestPath := filepath.Join(root, "daem.toml")
-			statefilePath := filepath.Join(root, ".daem", "state.json")
+			statePath := filepath.Join(root, ".daem", "state.json")
+			outputPath := filepath.Join(root, "AGENTS.md")
 			testkit.WriteFile(t, root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")
 			testkit.WriteLockfile(t, filepath.Join(root, "daem.lock.toml"), testkit.ExactSupplyLockfile(t))
-			if test.liveContent != "" {
-				testkit.WriteFile(t, root, "AGENTS.md", test.liveContent)
-			}
-			testkit.WriteStatefile(t, statefilePath, testkit.Snapshot(
+			testkit.WriteFile(t, root, "AGENTS.md", "installed instructions\n")
+			baseline := testkit.HashPath(t, outputPath)
+			testkit.WriteStatefile(t, statePath, testkit.Snapshot(
 				t,
-				testkit.InstructionPathState(t, "removed", []string{"codex"}, "project", "AGENTS.md", test.stateHash),
+				testkit.InstructionPathState(t, "removed", []string{"codex"}, "project", "AGENTS.md", baseline),
 			))
-			stateBefore, err := os.ReadFile(statefilePath)
-			if err != nil {
-				t.Fatalf("read state before dry-run: %v", err)
+			stateBefore := testkit.ReadFile(t, statePath)
+			if err := os.Remove(outputPath); err != nil {
+				t.Fatal(err)
+			}
+			if tc.replacement != "" {
+				testkit.WriteFile(t, root, "AGENTS.md", tc.replacement)
 			}
 
-			var stdout bytes.Buffer
-			var stderr bytes.Buffer
-			exitCode := testkit.RunVerboseCLI(
-				[]string{"apply", "--manifest", manifestPath, "--target", "codex", "--dry-run"},
-				&stdout,
-				&stderr,
+			exit, stdout, stderr := testkit.RunCapturedCLI(
+				"apply", "--manifest", manifestPath, "--target", "codex", "--yes", "--json",
 			)
-			if exitCode != 1 || stderr.Len() != 0 {
-				t.Fatalf("apply exit=%d stdout=%q stderr=%q, want safety failure", exitCode, stdout.String(), stderr.String())
+			if exit != tc.exit || stderr != "" {
+				t.Fatalf("apply exit=%d stdout=%q stderr=%q, want exit %d and empty stderr", exit, stdout, stderr, tc.exit)
 			}
-			if !strings.Contains(stdout.String(), test.wantReason) {
-				t.Fatalf("apply stdout=%q, want %q", stdout.String(), test.wantReason)
+			result := clijson.DecodeApplyResult(t, []byte(stdout))
+			if result.HasErrors != (tc.exit != 0) || len(result.Actions) != 1 {
+				t.Fatalf("unexpected apply result: %+v", result)
+			}
+			action := result.Actions[0]
+			if action.ResourceID != "instruction/removed" || action.Kind != tc.kind || action.Reason != tc.reason {
+				t.Fatalf("apply action = %+v, want %s/%s for removed instruction", action, tc.kind, tc.reason)
 			}
 
-			stateAfter, err := os.ReadFile(statefilePath)
+			testkit.AssertNoRecoveryArtifacts(t, root)
+			if tc.replacement != "" {
+				testkit.AssertFileContent(t, outputPath, tc.replacement)
+				if !bytes.Equal(testkit.ReadFile(t, statePath), stateBefore) {
+					t.Fatal("drift refusal changed the statefile")
+				}
+				return
+			}
+			testkit.AssertPathMissing(t, outputPath)
+			state, err := statefile.Load(t.Context(), statePath)
 			if err != nil {
-				t.Fatalf("read state after dry-run: %v", err)
+				t.Fatal(err)
 			}
-			if !bytes.Equal(stateAfter, stateBefore) {
-				t.Fatal("state-only safety failure mutated statefile")
-			}
-			if test.liveContent != "" {
-				testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), test.liveContent)
+			if len(state.ManagedPaths()) != 0 {
+				t.Fatalf("retired instruction remains managed: %v", state.ManagedPaths())
 			}
 		})
 	}
