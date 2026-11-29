@@ -107,7 +107,7 @@ the configured root:
 | `XDG_CONFIG_HOME` | `~/.config/daem` | Default user manifest | User manifest and adjacent lockfile |
 | `XDG_STATE_HOME` | `~/.local/state/daem` | Default user manifest, in every selection mode | Statefile and recovery journals |
 | `XDG_CACHE_HOME` | `~/.cache/daem` | Default user manifest, in every selection mode | Resolved source cache |
-| `XDG_DATA_HOME` | `~/.local/share/daem` | Every selected workspace | Shared output-ownership and carrier-claim registries |
+| `XDG_DATA_HOME` | `~/.local/share/daem` | Every selected workspace | Shared output-ownership and carrier-claim registries, global hook assets |
 
 Selecting the default user manifest through `--manifest`, cwd discovery, or
 fallback uses the same state, recovery and cache roots under unchanged HOME/XDG
@@ -138,16 +138,35 @@ Changing an applicable root selects a different storage namespace. In
 particular, changing `XDG_CONFIG_HOME` selects a different implicit user
 manifest and lockfile, while changing `XDG_STATE_HOME` can make prior
 user-workspace managed state and recovery journals unavailable to the selected
-operation. Changing `XDG_DATA_HOME` selects different shared ownership and
-carrier-claim records; the root itself does not grant authority.
+operation. Changing `XDG_DATA_HOME` selects different shared registries and a
+different global hook-asset store; the root itself does not grant authority.
 `XDG_CACHE_HOME` changes reuse only; cache contents never grant ownership or
 current-state authority.
 
-These variables select daem-owned storage. Host-specific variables such as
-`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `OPENCODE_CONFIG`,
-`OPENCODE_CONFIG_DIR`, and `PI_CODING_AGENT_DIR` select host-owned observation
-or placement surfaces. They do not relocate daem's manifest, state, cache, or
-data roots.
+### Host Configuration Paths
+
+Host variables such as `CODEX_HOME` affect the paths used by particular host
+integrations. They do not change daem's manifest, state, cache, or data roots.
+
+- **Pi:** `PI_CODING_AGENT_DIR` selects the global `mcp.json` and the root for
+  global [`agent_config`](manifest.md#agent-configuration), normally `~/.pi/agent`.
+  Project MCP and agent configuration stay under `.pi/` next to the manifest.
+  By default, global instructions still go to `~/.pi/agent/AGENTS.md` and
+  global skills to `~/.pi/agent/skills/`.
+- **OpenCode:** `OPENCODE_CONFIG` and `OPENCODE_CONFIG_DIR` do not redirect
+  managed MCP or `agent_config` writes. Daem considers the directory named by
+  `OPENCODE_CONFIG_DIR` when checking for native-file conflicts. Global
+  `agent_config` uses `opencode/` under `XDG_CONFIG_HOME`, defaulting to
+  `~/.config/opencode`. Global MCP, instructions, and default skill placement
+  use home-relative paths under `~/.config/opencode`.
+  When a plan includes global `opencode.json` through both MCP and
+  `agent_config`, daem refuses it if the two routes resolve to different files.
+- **Claude Code:** Global `agent_config` uses `CLAUDE_CONFIG_DIR`, or
+  `~/.claude` if the variable is unset. Daem selects the profile the same way
+  when it first manages global hooks, then follows the
+  [recorded settings file](manifest.md#hooks) even if the variable changes.
+  Global MCP targets `~/.claude.json`. Default global instruction and skill
+  paths remain `~/.claude/CLAUDE.md` and `~/.claude/skills/`.
 
 ## Shared Selection
 
@@ -1465,7 +1484,7 @@ Resource families select their destinations differently:
 | Instructions | The target default, or a supported target-specific `render_to`. |
 | Skills and skill groups | The target default, or a supported target-specific `install_to`; the skill name is appended below that root. |
 | Hooks | The target and scope select a config file. For [global Claude Code hooks](manifest.md#hooks), `apply` keeps the settings file chosen at first installation. |
-| Hook assets | Daem's fixed private same-scope asset store. |
+| Hook assets | Daem's [asset store for the selected scope](manifest.md#hook-assets). |
 | MCP servers | The target and scope select one fixed supported config file. |
 | Extensions | The target, scope, and source select delegated host routes rather than a daem write path. |
 
