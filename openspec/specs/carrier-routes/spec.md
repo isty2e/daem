@@ -14,14 +14,21 @@ For explicit-global `codex-plugin`, daem SHALL observe the exact `[plugins."<plu
 | --- | --- | --- |
 | Install | `codex plugin add <plugin>@<marketplace> --json` | Fresh exact config presence supports a claim and a later converged no-op, not an exact artifact claim. |
 | Refresh | `codex plugin marketplace upgrade <marketplace> --json` | Can change the marketplace snapshot and sibling caches, retaining partial changes on failure. Either changed or unchanged revisions are `attempted_unverified`. An unsupported marketplace fails without a substitute route. |
-| Remove | `codex plugin remove <plugin>@<marketplace> --json` | Requires absence of the exact relation and selected `plugins/cache/<marketplace>/<plugin>` path in Codex's root. Cache removal precedes config removal; effects may be partial. Already-absent config before a pending uninstall can settle the claim without invoking Codex or removing orphan cache. |
+| Remove | `codex plugin remove <plugin>@<marketplace> --json` | A pending removal settles only when fresh evidence satisfies its recorded requirements: the exact config entry and the selected `plugins/cache/<marketplace>/<plugin>` path in Codex's root must both be absent. Cache removal precedes config removal; effects may be partial. |
+
+With no pending removal, fresh absence of the exact config entry can settle just the claim, without running the uninstall route or deleting an orphan cache.
 
 Removal retains marketplace registration and snapshot, sibling and other-marketplace state, credentials, trust and unrelated stores. Doctor may inspect bounded configured `.codex-plugin/plugin.json` cache manifests. Each enumerated contribution has its provider, kind/key, identity and source or blocker reason with `source_artifact_inspection`, `current = non-current`, and `freshness = fresh`; it does not prove a current installed contribution or authorize managing it separately.
 
 #### Scenario: The exact Codex relation is already absent before removal
 
-- **WHEN** a fresh observation proves the selected config entry absent and there is no pending uninstall that needs coupled proof
-- **THEN** the claim can retire without using that absence as permission to delete an orphan cache
+- **WHEN** a fresh observation proves the selected config entry absent and there is no pending removal for that relation
+- **THEN** retire only the claim without running the uninstall route or deleting an orphan cache
+
+#### Scenario: The config entry is gone after an interrupted uninstall
+
+- **WHEN** removal is pending and a fresh observation shows the config entry absent but cannot establish that the selected cache path is absent
+- **THEN** retain the pending removal and claim rather than treating config absence as completion
 
 ### Requirement: Settle Claude Code plugins by exact selected scope
 

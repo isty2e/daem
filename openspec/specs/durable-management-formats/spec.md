@@ -8,7 +8,7 @@ Define how to interpret recorded management and recovery evidence across compati
 
 ### Requirement: Select the statefile encoding from the facts it must retain
 
-Daem SHALL keep installed baselines, native document commits, pending carrier operations, claims and bounded attempt history distinct. A host-route diagnostic retains the latest request per subject, target, scope and route ID; a different request hash replaces that diagnostic. Process outcome and post-attempt working-directory authority are separate. Diagnostic records do not establish current installation or runtime readiness.
+Daem SHALL keep installed baselines, native document commits, pending carrier operations, claims and bounded attempt history distinct. Host-route history retains the most recently recorded attempt per subject, target, scope, operation kind and route ID. A new attempt with the same key replaces the prior row; the request hash is not part of the key. Process outcome and post-attempt working-directory authority are separate. Diagnostic records do not establish current installation or runtime readiness.
 
 The current writer selects its encoding by the facts recorded, not by the latest version number:
 
@@ -19,7 +19,7 @@ The current writer selects its encoding by the facts recorded, not by the latest
 | Legacy baselines with selected Claude global hook settings path | v12 | v13 |
 | Other state using legacy baselines | v10 | v11 |
 
-One snapshot may include both installed and older digests. Statefile v10 introduced RFC 6901 `key_path` for aggregate contributions. V8 and v9 remain readable without a rewrite; the v8 reader translates the old combined process/working-directory reason. A recorded lookup location is distinct from the filesystem comparison identity. Existing usable legacy files may keep their encoding; files may have different versions, but one registry uses one encoding. After writing new facts, including `pending_pin` or `pin_transition_observed` in an unchanged claim format, use a binary that understands them.
+One snapshot may include both installed and older digests. Statefile v10 introduced RFC 6901 `key_path` for aggregate contributions. V8 and v9 remain readable without a rewrite; the v8 reader translates the old combined process/working-directory reason. A recorded lookup location is distinct from the filesystem comparison identity. Existing usable legacy files may keep their encoding; files may have different versions, but one registry uses one encoding.
 
 The optional `native_document_commit` advances only on a real native file mutation that would otherwise leave recorded state unchanged. It distinguishes rollback from finalization. A no-op does not advance it.
 
@@ -39,6 +39,19 @@ Accept retired statefile v7 only when all seven known fact arrays are present an
 - **WHEN** a v1 registry contains a claim rather than a present empty array
 - **THEN** daem refuses authority rather than treating the registry as empty or upgrading its claim by inference
 
+### Requirement: Preserve durable facts when choosing an encoding version
+
+When adding a durable fact or changing the meaning of a recorded value, daem MAY keep the encoding version only if every earlier reader that accepts that version and can encounter the record either interprets it correctly and preserves its facts on any rewrite, or rejects the record before using it for mutation or recovery.
+
+If an affected reader meets neither condition or its behavior cannot be established, daem SHALL choose a new version that the affected readers reject. A new version can also make a refusal report an unsupported format instead of an unknown field or value. A matching version number does not establish downgrade compatibility.
+
+Pi pin transitions added `pending_pin` to claims without changing statefile v9 or carrier claim registry v2. When `apply` loads those records, the readers immediately before the change (`bc215a13^`) reject `pending_pin` as an unknown field and `pin_transition_observed` as an unsupported provenance value. This example establishes the behavior of those readers only. Use a binary that understands the recorded facts rather than editing the record to bypass refusal.
+
+#### Scenario: An earlier reader would drop a new fact on rewrite
+
+- **WHEN** a new fact must survive rewriting and an earlier reader would accept the unchanged version but discard the fact
+- **THEN** write the record with a version that reader rejects
+
 ### Requirement: Use the journal format that supports its recovery obligations
 
 Recovery SHALL interpret the recorded evidence with the matching codec, independently of the current physical statefile encoding. Ordinary format 15 uses canonical Snapshot v10 for its recovery fingerprints. Current readers recognize ordinary v15, v18, v20 and v23, and native v16, v17, v19, v21, v22 and v24. Native v16 is an older selected-document variant; v17 binds native host documents and roots.
@@ -51,7 +64,7 @@ Recovery SHALL interpret the recorded evidence with the matching codec, independ
 | Whole-file configuration permissions that require the newer native rule | — | v22 |
 | Claim release for a global contribution already confirmed absent | v23 | v24 |
 
-Choose the applicable form covering combined obligations, not merely the newest version. The whole-file permission form lets rollback preserve a surviving file's permissions and use the recorded before-mode when it has to recreate the file. When a journal has obligations an older reader cannot honor, use an encoding that reader rejects. Native management release journals use a separate release-only record in v17, or v21 for installed-content evidence. Current daem blocks every pre-v15 journal and neither adopts nor rewrites it.
+Choose the applicable form covering combined obligations, not merely the newest version. The whole-file permission form lets rollback preserve a surviving file's permissions and use the recorded before-mode when it has to recreate the file. Apply the [durable fact compatibility rule](#requirement-preserve-durable-facts-when-choosing-an-encoding-version) to new recovery obligations. Native management release journals use a separate release-only record in v17, or v21 for installed-content evidence. Current daem blocks every pre-v15 journal and neither adopts nor rewrites it.
 
 If using the writer of a v10 Linux journal, independently establish that capture was in the current boot and that no relevant filesystem was unmounted or remounted. That writer can accept a reused legacy mount witness. If continuity cannot be established, preserve the journal, backups and host state rather than using the older binary to bypass refusal. Other historic recovery and state retirement guidance belongs in [Troubleshooting](../../../docs/troubleshooting.md#pre-10-durable-authority-schemas).
 
