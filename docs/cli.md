@@ -150,16 +150,21 @@ integrations. They do not change daem's manifest, state, cache, or data roots.
 
 - **Pi:** `PI_CODING_AGENT_DIR` selects the global `mcp.json` and the root for
   global [`agent_config`](manifest.md#agent-configuration), normally `~/.pi/agent`.
-  Project MCP and agent configuration stay under the project's `.pi/`.
-  Home-relative global instruction and skill paths do not move with the agent root.
+  Project MCP and agent configuration stay under `.pi/` next to the manifest.
+  By default, global instructions still go to `~/.pi/agent/AGENTS.md` and
+  global skills to `~/.pi/agent/skills/`.
 - **OpenCode:** `OPENCODE_CONFIG` and `OPENCODE_CONFIG_DIR` do not redirect
-  managed MCP or `agent_config` writes. Daem can check the additional directory
-  for native-file conflicts. Global `agent_config` uses `opencode/` under
-  `XDG_CONFIG_HOME`, defaulting to `~/.config/opencode`. Global MCP, instructions,
-  and default skill placement use home-relative paths under `~/.config/opencode`.
-- **Claude Code hooks:** `CLAUDE_CONFIG_DIR` selects the profile when daem first
+  managed MCP or `agent_config` writes. Daem considers the directory named by
+  `OPENCODE_CONFIG_DIR` when checking for native-file conflicts. Global
+  `agent_config` uses `opencode/` under `XDG_CONFIG_HOME`, defaulting to
+  `~/.config/opencode`. Global MCP, instructions, and default skill placement
+  use home-relative paths under `~/.config/opencode`.
+  When a plan includes global `opencode.json` through both MCP and
+  `agent_config`, daem refuses it if the two routes resolve to different files.
+- **Claude Code:** `CLAUDE_CONFIG_DIR` selects the profile when daem first
   manages a global hook set. Later changes follow the [recorded settings file](manifest.md#hooks),
-  even if the shell selects a different profile.
+  even if the shell selects a different profile. The global MCP destination
+  stays at `~/.claude.json`.
 
 ## Shared Selection
 

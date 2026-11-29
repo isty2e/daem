@@ -75,8 +75,8 @@ Supported `scope` values:
 - `global`
 
 To declare a global [MCP server](#mcp-servers) or [extension carrier](#extension-carriers),
-set `scope = "global"` on the declaration itself. Neither inherits global scope
-from `[defaults]`.
+set `scope = "global"` on the declaration itself. If `defaults.scope = "global"`,
+omitting `scope` in either declaration is an error.
 
 Supported `install_mode` values:
 
@@ -800,17 +800,17 @@ env-object keys, custom roots, `cwd`, HTTP/auth/session/tool-policy and plugin
 MCP are unsupported.
 
 Claude Code MCP requires effective `targets = ["claude-code"]` and project or
-explicit global scope. In both project and global config, each `env` value must
-be an exact `${SOURCE}` reference: `CHILD = { from_env = "SOURCE" }` in the
-manifest's `env` table renders as `"CHILD": "${SOURCE}"`. The global add helper
-needs `--scope global`. See [`add`](cli.md#add) for the `--env-from CHILD=SOURCE`
-option.
+explicit global scope. Daem supports only exact `${SOURCE}` values in `env` in
+both scopes. For example, `CHILD = { from_env = "SOURCE" }` in the manifest's
+`env` table renders as `"CHILD": "${SOURCE}"`. The global add helper needs
+`--scope global`. See [`add`](cli.md#add) for the `--env-from CHILD=SOURCE` option.
 
 Literal env values, `${NAME:-default}`, compound values, `user_config`
 interpolation and malformed names are rejected in both scopes. Daem also
 rejects unsupported managed settings such as remote transports, headers, `cwd`,
-timeouts, and authentication, session, trust or tool-policy fields. Unrelated
-top-level config, `projects`, and same-name entries in other files are preserved.
+timeouts, and authentication, session, trust or tool-policy fields. Daem limits
+its edits to the selected entries, preserving unrelated top-level data such as
+`projects` in `~/.claude.json`.
 
 Antigravity MCP requires `targets = ["antigravity-cli"]` and explicit `scope =
 "global"`. Only same-name references such as `env = { TOKEN = { from_env =
