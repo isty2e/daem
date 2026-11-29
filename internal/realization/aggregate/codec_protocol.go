@@ -87,6 +87,7 @@ type ProjectionState struct {
 	canonicalProjection string
 	declaredProjection  string
 	blockingAncestor    output.KeyPath
+	emptyHookContainer  bool
 }
 
 // NewProjectionState constructs one selected codec observation.
@@ -271,8 +272,9 @@ func (snapshot Snapshot) SameManagedProjection(other Snapshot) bool {
 // ProjectionIntent pairs fresh before evidence with desired contributions.
 // A nil desired set means remove the selected projection.
 type ProjectionIntent struct {
-	before  ProjectionState
-	desired *ContributionSet
+	before          ProjectionState
+	desired         *ContributionSet
+	retainsObserved bool
 }
 
 // NewProjectionIntent constructs one address-correlated before/after intent.
@@ -297,6 +299,20 @@ func NewProjectionIntent(before ProjectionState, desired *ContributionSet) (Proj
 	copy := canonicalDesired
 	return ProjectionIntent{before: cloneProjectionState(before), desired: &copy}, nil
 }
+
+// NewAbsentProjectionRetirement preserves the observed selection while
+// removing its management. An empty Hooks container is not a handler.
+func NewAbsentProjectionRetirement(before ProjectionState) (ProjectionIntent, error) {
+	if err := before.Validate(); err != nil {
+		return ProjectionIntent{}, err
+	}
+	if !before.Absent() && !before.EmptyHookContainer() {
+		return ProjectionIntent{}, fmt.Errorf("absent retirement requires an absent selection or an empty Hooks container")
+	}
+	return ProjectionIntent{before: cloneProjectionState(before), retainsObserved: true}, nil
+}
+
+func (intent ProjectionIntent) RetainsObserved() bool { return intent.retainsObserved }
 
 func (intent ProjectionIntent) Before() ProjectionState { return cloneProjectionState(intent.before) }
 
@@ -325,7 +341,13 @@ func NewPlan(before Snapshot, intents []ProjectionIntent) (Plan, error) {
 	}
 	byAddress := make(map[ProjectionAddress]ProjectionIntent, len(intents))
 	for index, intent := range intents {
-		canonicalIntent, err := NewProjectionIntent(intent.before, intent.desired)
+		var canonicalIntent ProjectionIntent
+		var err error
+		if intent.retainsObserved {
+			canonicalIntent, err = NewAbsentProjectionRetirement(intent.before)
+		} else {
+			canonicalIntent, err = NewProjectionIntent(intent.before, intent.desired)
+		}
 		if err != nil {
 			return Plan{}, fmt.Errorf("aggregate plan intent[%d]: %w", index, err)
 		}
@@ -466,7 +488,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 }
 
 func cloneProjectionIntent(intent ProjectionIntent) ProjectionIntent {
-	result := ProjectionIntent{before: cloneProjectionState(intent.before)}
+	result := ProjectionIntent{before: cloneProjectionState(intent.before), retainsObserved: intent.retainsObserved}
 	if intent.desired != nil {
 		copy := ContributionSet{items: intent.desired.Contributions()}
 		result.desired = &copy
@@ -517,6 +539,12 @@ func validateExpectedProjectionStates(plan Plan, expected Snapshot) error {
 		state, present := byAddress[intent.before.contract.address]
 		if !present || !state.contract.Equal(intent.before.contract) {
 			return fmt.Errorf("rendered document expected snapshot differs from the plan contract")
+		}
+		if intent.retainsObserved {
+			if !intent.before.SelectedValueEqual(state) {
+				return fmt.Errorf("rendered document changes a retained projection")
+			}
+			continue
 		}
 		if intent.desired == nil && state.present && !plan.RetainsStructuralContainer(state.contract.address) {
 			return fmt.Errorf("rendered document retains a projection planned for removal")

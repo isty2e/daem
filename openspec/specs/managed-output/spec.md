@@ -12,7 +12,7 @@ Daem SHALL create a missing desired output when the route is admitted, but refus
 
 For an already managed path, match current content to the installed baseline before updating or removing an old output. At the same destination, an independently produced exact desired output can be recorded when the route qualifies it; daem does not rewrite the output to establish that match. A move checks the old path against the recorded baseline and requires an absent new destination. Even a new destination matching the desired bytes cannot be adopted as part of the move.
 
-A missing desired path can be recreated. Under current retirement rules, an absent installed instruction, skill or hook asset instead blocks removal (`missing_output`) or a move (`drifted_output`). A missing managed hook or MCP projection being retired also blocks instead of authorizing absent retirement. [Native document lifecycle](../native-document-lifecycle/spec.md) specifies the absent key and dedicated-file exceptions. For a copied output shared by consumer targets of one declaration, check the live baseline before dropping any selected consumer; retain the output while another consumer remains.
+A missing desired path can be recreated. For a copied output shared by consumer targets of one declaration, check the live baseline before dropping any selected consumer; retain the output while another consumer remains. See [qualified absence](#requirement-retire-management-after-confirming-absence) for retirement and [native document lifecycle](../native-document-lifecycle/spec.md) for native move rules.
 
 Report `drifted_output` for a conflicting managed baseline and `unmanaged_output_exists` for an occupied unowned destination without qualified adoption. Do not offer a content diff as if a blocked plan could write. No general force, automatic baseline restore, or use of `recover` to rewrite ordinary drift is provided. A hash is evidence, not a backup.
 
@@ -25,6 +25,27 @@ Report `drifted_output` for a conflicting managed baseline and `unmanaged_output
 
 - **WHEN** a managed file at the same destination exactly matches the newly locked desired output, with the required evidence, but state still records the old output
 - **THEN** an admitted apply can record the current baseline without rewriting the file
+
+### Requirement: Retire management after confirming absence
+
+When fresh evidence proves that a removed output is absent at its recorded placement, daem SHALL retire its record without changing host content. Release a claim only when no managed consumer or contribution still uses it. This applies to paths and independently identifiable contributions in shared documents. Unreadable or ambiguous evidence, an unproved namespace, a conflicting claim, or a pending operation does not qualify.
+
+#### Scenario: An instruction file or copied skill has already been deleted
+
+- **WHEN** its declaration is removed and apply confirms absence at the recorded placement
+- **THEN** apply retires its record and any applicable claim without touching the path
+- **AND** a repeat apply has no retirement work
+
+#### Scenario: One managed contribution is missing from a shared document
+
+- **WHEN** the contribution is no longer declared and daem can independently confirm its absence
+- **THEN** apply retires its record without rewriting the document for that retirement
+- **AND** the surviving contributions retain their records and any shared claim
+
+#### Scenario: A replacement appears before settlement
+
+- **WHEN** daem observes a replacement at the recorded placement before committing the retirement
+- **THEN** apply refuses the retirement without deleting the replacement or releasing ownership
 
 ### Requirement: Compare installed content without undoing permission changes
 

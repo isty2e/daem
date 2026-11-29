@@ -88,6 +88,7 @@ func classifyAggregateProjection(
 			delta.kind, delta.reason = reconcile.AggregateCreate, reconcile.ReasonMissingOutput
 		case hadBefore && !hasAfter:
 			delta.kind, delta.reason = reconcile.AggregateRemove, reconcile.ReasonRemovedFromManifest
+			_, delta.retiresAbsent = projection.absentSubjects[subject]
 		case hadBefore && hasAfter && before.Equal(after):
 			delta.kind, delta.reason = reconcile.AggregateNoOp, reconcile.ReasonAlreadyCurrent
 		case hadBefore && hasAfter && !before.Equal(after):

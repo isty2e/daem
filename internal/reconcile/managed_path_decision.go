@@ -460,14 +460,13 @@ func validateManagedPathDecision(decision ManagedPathDecision) error {
 	}
 	if decision.Kind() == ManagedPathRetireAbsent {
 		previous := facts.previous
-		if !aggregate.IsAgentConfigDocumentSubject(facts.subject) || previous == nil ||
+		if previous == nil || previous.Subject() != facts.subject ||
 			previous.Scope() != facts.scope || previous.Destination() != facts.destination ||
-			previous.ContentKind() != realization.PathProjectionFile || facts.contentKind != previous.ContentKind() ||
-			previous.PermissionPolicy() != realization.PathPermissionsExact || facts.permissionPolicy != previous.PermissionPolicy() ||
-			len(previous.ConsumerTargets()) != 1 || len(facts.consumerTargets) != 0 ||
+			previous.ContentKind() != facts.contentKind || previous.PermissionPolicy() != facts.permissionPolicy ||
+			len(facts.consumerTargets) != 0 ||
 			(facts.reason != ReasonRemovedFromManifest && facts.reason != ReasonStateStale) || facts.placementMode != "" ||
 			facts.desiredHash != "" || facts.liveHash != "" || facts.desiredFileMode != 0 || facts.liveFileMode != 0 {
-			return fmt.Errorf("absent retirement requires a previously owned agent configuration file and no live or desired image")
+			return fmt.Errorf("absent retirement requires a previously managed path and no live or desired image")
 		}
 	}
 	return nil

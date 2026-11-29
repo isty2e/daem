@@ -104,7 +104,7 @@ func (schedule ManagedPathSchedule) WriteCount() int {
 	count := 0
 	for _, phase := range []ManagedPathPhase{ManagedPathPublishPhase, ManagedPathRetirePhase} {
 		for operation := range schedule.Operations(phase) {
-			if operation.effect.Kind() != effectpreparation.ManagedPathEffectRecord {
+			if operation.effect.MutatesHost() {
 				count++
 			}
 		}

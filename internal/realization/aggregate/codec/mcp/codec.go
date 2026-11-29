@@ -224,6 +224,13 @@ func (codec mcpProjectionCodec) Render(document aggregate.Document, plan aggrega
 	if failure != nil {
 		return aggregate.RenderedDocument{}, failure
 	}
+	if len(mutations) == 0 {
+		rendered, err := aggregate.NewRenderedDocument(document, plan, plan.Before())
+		if err != nil {
+			return aggregate.RenderedDocument{}, mcpCodecFailure(err, aggregate.CodecFailureCanonicalInvalid, "")
+		}
+		return rendered, nil
+	}
 	content, err := operations.FoldMutations(source, mutations)
 	if err != nil {
 		return aggregate.RenderedDocument{}, mcpCodecFailure(err, aggregate.CodecFailureCanonicalInvalid, "")
@@ -416,6 +423,9 @@ func mcpMutationsForPlan(
 	}
 	mutations := make([]MCPProjectionMutation, 0, len(intents))
 	for index, intent := range intents {
+		if intent.RetainsObserved() {
+			continue
+		}
 		projection := selected[index]
 		before := intent.Before()
 		if !before.Contract().Equal(projection.contract) {

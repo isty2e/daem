@@ -55,7 +55,7 @@ func nativeOrdinaryApplyFor(input NativeApplyInput, work nativeApplyWork, operat
 
 func bindNativeOrdinaryApply(ctx context.Context, input NativeApplyInput, work nativeApplyWork, authority *operation) error {
 	for _, effect := range work.managed {
-		if err := authority.bindPhysicalAuthority(effect.Scope(), effect.Destination(), effect.ConsumerTargets()); err != nil {
+		if err := authority.bindPhysicalAuthority(effect.Scope(), effect.Destination(), effect.BindingConsumers()); err != nil {
 			return err
 		}
 		if previous, exists := effect.PreviousState(); exists && (previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination()) {

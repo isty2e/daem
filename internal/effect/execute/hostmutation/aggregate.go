@@ -219,15 +219,48 @@ func (operation *Operation) verifyAggregatePostcondition(
 	if !current.Equal(expectedDocument) {
 		return fmt.Errorf("aggregate document postcondition differs from rendered candidate")
 	}
-	selection, err := effect.Rendered().Expected().Selection()
+	return verifyAggregateSnapshot(codec, current, effect.Rendered().Expected())
+}
+
+// VerifyAbsentAggregateRetirements rechecks selected values before State publication.
+func (operation *Operation) VerifyAbsentAggregateRetirements(
+	ctx context.Context,
+	effects []effectpreparation.AggregateEffect,
+	codecs aggregate.CodecCatalog,
+) error {
+	for _, effect := range effects {
+		if !effect.HasAbsentRetirements() {
+			continue
+		}
+		destination, err := operation.destinations.Resolve(effect.Scope(), effect.Destination())
+		if err != nil {
+			return err
+		}
+		codec, ok := codecs.Lookup(effect.CodecContractID())
+		if !ok {
+			return fmt.Errorf("aggregate codec %q is not admitted", effect.CodecContractID())
+		}
+		current, _, err := operation.ReadDocument(ctx, destination, codec.MaximumDocumentBytes())
+		if err != nil {
+			return err
+		}
+		if err := verifyAggregateSnapshot(codec, current, effect.Rendered().Expected()); err != nil {
+			return fmt.Errorf("recheck absent retirement at %q: %w", effect.Destination(), err)
+		}
+	}
+	return nil
+}
+
+func verifyAggregateSnapshot(codec aggregate.Codec, document aggregate.Document, expected aggregate.Snapshot) error {
+	selection, err := expected.Selection()
 	if err != nil {
 		return err
 	}
-	snapshot, failure := codec.Read(current, selection)
+	snapshot, failure := codec.Read(document, selection)
 	if failure != nil {
 		return failure
 	}
-	if !snapshot.Equal(effect.Rendered().Expected()) {
+	if !snapshot.Equal(expected) {
 		return fmt.Errorf("aggregate selected projection postcondition failed")
 	}
 	return nil

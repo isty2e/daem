@@ -15,10 +15,11 @@ import (
 type AggregateMutationKind string
 
 const (
-	AggregateMutationCreate  AggregateMutationKind = "create"
-	AggregateMutationReplace AggregateMutationKind = "replace"
-	AggregateMutationRemove  AggregateMutationKind = "remove"
-	AggregateMutationRecord  AggregateMutationKind = "record"
+	AggregateMutationCreate       AggregateMutationKind = "create"
+	AggregateMutationReplace      AggregateMutationKind = "replace"
+	AggregateMutationRemove       AggregateMutationKind = "remove"
+	AggregateMutationRecord       AggregateMutationKind = "record"
+	AggregateMutationRetireAbsent AggregateMutationKind = "retire_absent"
 )
 
 // ManagedAggregateMutation is a journal-capture request for one physical
@@ -99,7 +100,7 @@ func NewManagedAggregateMutation(
 
 func (mutation ManagedAggregateMutation) validate() error {
 	switch mutation.kind {
-	case AggregateMutationCreate, AggregateMutationReplace, AggregateMutationRemove, AggregateMutationRecord:
+	case AggregateMutationCreate, AggregateMutationReplace, AggregateMutationRemove, AggregateMutationRecord, AggregateMutationRetireAbsent:
 	default:
 		return fmt.Errorf("managed aggregate journal mutation kind %q is unsupported", mutation.kind)
 	}
@@ -120,7 +121,11 @@ func (mutation ManagedAggregateMutation) validate() error {
 	if !present || mutation.expected.Document().Exists() != mutation.expected.Expected().DocumentExisted() {
 		return fmt.Errorf("managed aggregate expected document does not cover its contract")
 	}
-	if err := validateAggregateMutationTransition(
+	if mutation.kind == AggregateMutationRetireAbsent {
+		if !(beforeState.Absent() || beforeState.EmptyHookContainer()) || !beforeState.SelectedValueEqual(expectedState) {
+			return fmt.Errorf("absent aggregate retirement changes the selected value or has live content")
+		}
+	} else if err := validateAggregateMutationTransition(
 		mutation.kind,
 		beforeState.Present(),
 		expectedState.Present(),

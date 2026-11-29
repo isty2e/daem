@@ -102,13 +102,7 @@ func newMutationAuthorityWithProjectionEffects(
 		return nil, err
 	}
 	for _, effect := range managedPaths {
-		consumers := effect.ConsumerTargets()
-		if len(consumers) == 0 {
-			if previous, present := effect.PreviousState(); present {
-				consumers = previous.ConsumerTargets()
-			}
-		}
-		if err := authority.bindPhysicalAuthority(effect.Scope(), effect.Destination(), consumers); err != nil {
+		if err := authority.bindPhysicalAuthority(effect.Scope(), effect.Destination(), effect.BindingConsumers()); err != nil {
 			_ = authority.close()
 			return nil, err
 		}

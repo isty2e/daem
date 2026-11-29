@@ -184,7 +184,7 @@ func (record native17JournalRecord) reconstruct(ctx context.Context, codec durab
 	if err := body.validateRemovalCoverage(); err != nil {
 		return Native{}, err
 	}
-	legacy := recoveryJournal{OperationID: body.OperationID, Entries: body.Entries, StatefileBefore: before, StatefileAfter: after, ClaimTransitions: body.ClaimTransitions, ProvisionalAcquires: body.ProvisionalAcquires, RemovalIntents: body.RemovalIntents}
+	legacy := recoveryJournal{Version: body.Version, OperationID: body.OperationID, Entries: body.Entries, StatefileBefore: before, StatefileAfter: after, ClaimTransitions: body.ClaimTransitions, ProvisionalAcquires: body.ProvisionalAcquires, RemovalIntents: body.RemovalIntents}
 	if len(body.Entries) != 0 || len(groups) == 0 {
 		if err := validateRecoveryJournalRelationships(legacy); err != nil {
 			return Native{}, err

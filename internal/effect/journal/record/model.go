@@ -81,6 +81,7 @@ type recoveryEntry struct {
 	StateExpectedAfter     recoveryManagedMembership  `json:"state_expected_after"`
 	Aggregate              *recoveryAggregateContract `json:"aggregate,omitempty"`
 	StateIndependent       bool                       `json:"state_independent,omitempty"`
+	RetiresAbsentAggregate bool                       `json:"retires_absent_aggregate,omitempty"`
 }
 
 type recoveryManagedMembership struct {

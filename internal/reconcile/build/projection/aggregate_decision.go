@@ -37,21 +37,23 @@ type aggregateProjectionDecision struct {
 	previous           []durable.ManagedAggregateState
 	managedBaseline    string
 	hasManagedBaseline bool
+	absentSubjects     map[topology.SubjectID]struct{}
 	before             aggregate.ProjectionState
 	expected           aggregate.ProjectionState
 	deltas             []aggregateSubjectDelta
 }
 
 type aggregateSubjectDelta struct {
-	subject     topology.SubjectID
-	contract    aggregate.ProjectionContract
-	previous    aggregate.ManagedContribution
-	hasPrevious bool
-	occupancy   aggregate.ContributionOccupancyState
-	kind        reconcile.AggregateDecisionKind
-	reason      reconcile.ActionReason
-	detail      string
-	mutatesHost bool
+	subject       topology.SubjectID
+	contract      aggregate.ProjectionContract
+	previous      aggregate.ManagedContribution
+	hasPrevious   bool
+	occupancy     aggregate.ContributionOccupancyState
+	kind          reconcile.AggregateDecisionKind
+	reason        reconcile.ActionReason
+	detail        string
+	mutatesHost   bool
+	retiresAbsent bool
 }
 
 func canonicalAggregateDecisions(values []aggregateDecision) ([]reconcile.AggregateDecision, error) {
@@ -97,14 +99,15 @@ func (projection aggregateProjectionDecision) canonicalInput() reconcile.Aggrega
 			previous = &copy
 		}
 		subjects = append(subjects, reconcile.AggregateSubjectDecisionInput{
-			Subject:     delta.subject,
-			Contract:    delta.contract,
-			Previous:    previous,
-			Occupancy:   delta.occupancy,
-			Kind:        delta.kind,
-			Reason:      delta.reason,
-			Detail:      delta.detail,
-			MutatesHost: delta.mutatesHost,
+			Subject:       delta.subject,
+			Contract:      delta.contract,
+			Previous:      previous,
+			Occupancy:     delta.occupancy,
+			Kind:          delta.kind,
+			Reason:        delta.reason,
+			Detail:        delta.detail,
+			MutatesHost:   delta.mutatesHost,
+			RetiresAbsent: delta.retiresAbsent,
 		})
 	}
 	return reconcile.AggregateProjectionDecisionInput{

@@ -11,7 +11,7 @@ func ForwardEffectNodes(builder *operationplan.EffectStructureBuilder, managed M
 	for operation := range managed.Operations(ManagedPathPublishPhase) {
 		effect := operation.Effect()
 		prefix := operation.ScheduleReference()
-		if effect.Kind() == effectpreparation.ManagedPathEffectRecord {
+		if !effect.MutatesHost() {
 			nodes = append(nodes, applyprogram.CheckedStep(builder, prefix+"/record", operationplan.EffectStepObservation))
 		} else {
 			nodes = append(nodes, applyprogram.ForwardObligation(builder, prefix, operationplan.EffectStepPersistence))
@@ -32,7 +32,7 @@ func ForwardEffectNodes(builder *operationplan.EffectStructureBuilder, managed M
 		nodes = append(nodes, promotions.ForKeys(builder, ProvisionalAcquireKeysForAggregate(effect))...)
 	}
 	for operation := range managed.Operations(ManagedPathRetirePhase) {
-		if operation.Effect().Kind() == effectpreparation.ManagedPathEffectRecord {
+		if !operation.Effect().MutatesHost() {
 			continue
 		}
 		nodes = append(nodes, applyprogram.ForwardObligation(builder, operation.ScheduleReference(), operationplan.EffectStepPersistence))

@@ -75,7 +75,11 @@ func usesInstalledEvidence(before, after durable.Snapshot, entries []recoveryEnt
 }
 
 func validateInstalledEvidenceVersion(version int, before, after durable.Snapshot, entries []recoveryEntry) error {
-	if version != ordinaryInstalledVersion && version != nativeInstalledVersion && version != nativeWholeModeVersion && usesInstalledEvidence(before, after, entries) {
+	switch version {
+	case ordinaryInstalledVersion, nativeInstalledVersion, nativeWholeModeVersion, ordinaryAbsentRetirementVersion, nativeAbsentRetirementVersion:
+		return nil
+	}
+	if usesInstalledEvidence(before, after, entries) {
 		return fmt.Errorf("recovery journal version %d cannot carry installed-content evidence", version)
 	}
 	return nil
@@ -98,7 +102,9 @@ func (material OrdinaryEvidence) EncodeOrdinary(statefileBefore, statefileAfter 
 		Entries: material.entries, StatefileBefore: material.before, StatefileAfter: material.after,
 		ClaimTransitions: material.claims, ProvisionalAcquires: material.provisional, RemovalIntents: material.removals,
 	}
-	if usesInstalledEvidence(material.before, material.after, material.entries) {
+	if usesAbsentAggregateRetirement(journal.Entries) {
+		journal.Version = ordinaryAbsentRetirementVersion
+	} else if usesInstalledEvidence(material.before, material.after, material.entries) {
 		journal.Version = ordinaryInstalledVersion
 	} else if restoresRemovedProjectionRoot(journal.Entries) {
 		journal.Version = ordinaryRootRestoreVersion
@@ -122,6 +128,12 @@ func (journal Native) WithOrdinaryEvidence(material OrdinaryEvidence) (Native, e
 			return Native{}, fmt.Errorf("installed-content evidence requires a bound native journal")
 		}
 		record.Version = max(record.Version, nativeInstalledVersion)
+	}
+	if usesAbsentAggregateRetirement(material.entries) {
+		if journal.current == nil {
+			return Native{}, fmt.Errorf("absent aggregate retirement requires a bound native journal")
+		}
+		record.Version = max(record.Version, nativeAbsentRetirementVersion)
 	}
 	record.Entries = append([]recoveryEntry{}, material.entries...)
 	record.ClaimTransitions = append([]recoveryClaimTransition{}, material.claims...)

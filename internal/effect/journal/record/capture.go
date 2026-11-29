@@ -156,7 +156,8 @@ func (draft *OrdinaryDraft) SupplyBefore(before recovery.BeforePathState) error 
 		Scope: string(action.Scope), Path: action.Destination.String(), ContentPath: string(action.ContentPath), ContentKind: string(action.ContentKind),
 		Before: persistedBeforePathState(before), ExpectedAfter: persistedExpectedPathState(expected),
 		StateBeforeIdentity: stateBeforeIdentityFromAction(action), StateBefore: stateBefore, StateExpectedAfter: stateExpected,
-		StateIndependent: action.StateIndependent,
+		StateIndependent:       action.StateIndependent,
+		RetiresAbsentAggregate: action.Kind == CaptureRetireAbsent && action.AggregateContract != nil && action.Scope == target.ScopeGlobal,
 	}
 	draft.phase = ordinaryRecordBinding
 	return nil

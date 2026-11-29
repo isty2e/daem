@@ -95,7 +95,7 @@ func printAggregateRows(output io.Writer, decisions []reconcile.AggregateSubject
 		printNativeKeyLocation(output, decision)
 		if decision.IsBlocked() {
 			fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
-		} else if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentKey() &&
+		} else if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentOutput() &&
 			decision.Detail() != "" {
 			fmt.Fprintln(
 				output,
@@ -109,7 +109,7 @@ func printVerboseAggregateRows(output io.Writer, decisions []reconcile.Aggregate
 	for _, decision := range decisions {
 		identityLabel, identityValue := projectionIdentityLabel(decision.Subject())
 		label := aggregatePublicKind(decision)
-		if decision.RetiresAbsentKey() {
+		if decision.RetiresAbsentOutput() {
 			label = absentRetirementLabel
 		}
 		fmt.Fprintf(
@@ -135,6 +135,11 @@ func printVerboseAggregateRows(output io.Writer, decisions []reconcile.Aggregate
 }
 
 func aggregatePublicKind(decision reconcile.AggregateSubjectDecision) string {
+	if decision.RetiresAbsentOutput() {
+		if _, _, nativeKey := topologyprojection.AgentConfigKeyIdentity(decision.Subject()); !nativeKey {
+			return "record"
+		}
+	}
 	switch decision.Kind() {
 	case reconcile.AggregateBlocked:
 		return "error"
@@ -166,7 +171,7 @@ const (
 )
 
 func aggregateLabel(decision reconcile.AggregateSubjectDecision) string {
-	if decision.RetiresAbsentKey() {
+	if decision.RetiresAbsentOutput() {
 		return absentRetirementLabel
 	}
 	if decision.Kind() == reconcile.AggregateRecord {

@@ -138,7 +138,7 @@ func addManagedPathRemovalDemands(
 			return err
 		}
 		return add(effect.Scope(), effect.Destination(), expected)
-	case effectpreparation.ManagedPathEffectRecord:
+	case effectpreparation.ManagedPathEffectRecord, effectpreparation.ManagedPathEffectRetireAbsent:
 		return nil
 	default:
 		return fmt.Errorf("unsupported managed path effect kind %q", effect.Kind())

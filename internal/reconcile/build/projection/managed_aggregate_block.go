@@ -159,7 +159,7 @@ func (decision *aggregateDecision) enableHostMutation() {
 			projection.kind == reconcile.AggregateRemove
 		for deltaIndex := range projection.deltas {
 			delta := &projection.deltas[deltaIndex]
-			delta.mutatesHost = projectionMutatesHost &&
+			delta.mutatesHost = projectionMutatesHost && !delta.retiresAbsent &&
 				delta.kind != reconcile.AggregateNoOp &&
 				delta.kind != reconcile.AggregateRecord &&
 				delta.kind != reconcile.AggregateBlocked

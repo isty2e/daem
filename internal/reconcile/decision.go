@@ -112,10 +112,9 @@ func (decision AggregateSubjectDecision) MutatesHost() bool {
 	return decision.delta.mutatesHost
 }
 
-// RetiresAbsentKey identifies removal intent for a key that is absent in both
-// images, even if another subject blocks the shared document.
-func (decision AggregateSubjectDecision) RetiresAbsentKey() bool {
-	return decision.delta.retiresAbsentKey
+// RetiresAbsentOutput identifies retirement without a change to the subject's value.
+func (decision AggregateSubjectDecision) RetiresAbsentOutput() bool {
+	return decision.delta.retiresAbsent
 }
 
 func (decision AggregateSubjectDecision) MutatesState() bool {

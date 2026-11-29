@@ -41,7 +41,7 @@ Accept retired statefile v7 only when all seven known fact arrays are present an
 
 ### Requirement: Use the journal format that supports its recovery obligations
 
-Recovery SHALL interpret the recorded evidence with the matching codec, independently of the current physical statefile encoding. Ordinary format 15 uses canonical Snapshot v10 for its recovery fingerprints. Current readers recognize ordinary v15, v18 and v20, and native v16, v17, v19, v21 and v22. Native v16 is an older selected-document variant; v17 binds native host documents and roots.
+Recovery SHALL interpret the recorded evidence with the matching codec, independently of the current physical statefile encoding. Ordinary format 15 uses canonical Snapshot v10 for its recovery fingerprints. Current readers recognize ordinary v15, v18, v20 and v23, and native v16, v17, v19, v21, v22 and v24. Native v16 is an older selected-document variant; v17 binds native host documents and roots.
 
 | Required evidence | Current ordinary encoding | Current native or mixed encoding |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ Recovery SHALL interpret the recorded evidence with the matching codec, independ
 | Recreation of an ordinary projection root deleted by the operation | v18 | v19 |
 | Installed-content evidence, including applicable separate tree restoration modes | v20 | v21 |
 | Whole-file configuration permissions that require the newer native rule | — | v22 |
+| Claim release for a global contribution already confirmed absent | v23 | v24 |
 
 Choose the applicable form covering combined obligations, not merely the newest version. The whole-file permission form lets rollback preserve a surviving file's permissions and use the recorded before-mode when it has to recreate the file. When a journal has obligations an older reader cannot honor, use an encoding that reader rejects. Native management release journals use a separate release-only record in v17, or v21 for installed-content evidence. Current daem blocks every pre-v15 journal and neither adopts nor rewrites it.
 
@@ -58,6 +59,12 @@ If using the writer of a v10 Linux journal, independently establish that capture
 
 - **WHEN** an interrupted removal records the newer projection-root restoration format
 - **THEN** that reader refuses the journal instead of offering an incomplete rollback
+
+#### Scenario: A previously managed global contribution is already absent
+
+- **WHEN** an interrupted apply records an absent global contribution's retirement and claim release
+- **THEN** recovery uses the corresponding v23 or v24 format, including any other required recovery evidence
+- **AND** a reader without support for that format refuses the journal
 
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
