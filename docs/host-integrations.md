@@ -497,7 +497,12 @@ malformed selected data blocks. An external exact row needs explicit adoption.
 | --- | --- | --- |
 | Install | `codex plugin add <plugin>@<marketplace> --json` | Fresh exact config presence establishes the claim; a later converged apply is a no-op. No exact cache/artifact or contribution claim. |
 | Refresh | `codex plugin marketplace upgrade <marketplace> --json` | Marketplace-wide, not plugin-local: may replace its Git snapshot and refresh sibling caches. Changed and unchanged revisions both return `attempted_unverified`. Non-upgrade-capable marketplaces fail; no plugin-add follow-up or alternate marketplace. Partial snapshot/cache changes remain. |
-| Managed removal | `codex plugin remove <plugin>@<marketplace> --json` | Requires fresh absence of both the exact config relation and `$CODEX_HOME/plugins/cache/<marketplace>/<plugin>`. Cache removal precedes config removal; partial effects stay retryable. Config already absent before a pending attempt retires the claim without invocation, deliberately retaining orphan cache. |
+| Managed removal | `codex plugin remove <plugin>@<marketplace> --json` | A pending removal settles only after a fresh check finds both the exact config entry and `$CODEX_HOME/plugins/cache/<marketplace>/<plugin>` absent. Cache removal precedes config removal, so an interruption can leave partial effects. |
+
+If the exact config entry is already absent and no removal is pending, Apply can
+retire the claim without running `codex plugin remove` or deleting an orphan
+cache. Once removal is pending, keep the claim until both checks pass.
+See the [Codex removal contract](../openspec/specs/carrier-routes/spec.md#requirement-use-only-the-selected-global-codex-marketplace-relation).
 
 Removal retains marketplace registration/snapshot, other marketplaces' same-name
 plugins, siblings/caches, credentials, trust/sessions, unrelated config and
