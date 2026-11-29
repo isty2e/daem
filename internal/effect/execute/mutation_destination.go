@@ -125,16 +125,7 @@ func newMutationAuthorityWithProjectionEffects(
 		}
 	}
 	for _, effect := range aggregates {
-		if err := authority.bindPhysicalAuthority(
-			effect.Scope(),
-			effect.Destination(),
-			[]target.Target{effect.Target()},
-		); err != nil {
-			_ = authority.close()
-			return nil, err
-		}
-		for _, precondition := range effect.OperationPreconditions() {
-			document := precondition.DocumentAddress()
+		for _, document := range effect.BindingDocuments() {
 			if err := authority.bindPhysicalAuthority(
 				document.Scope(),
 				document.AggregateRoot(),

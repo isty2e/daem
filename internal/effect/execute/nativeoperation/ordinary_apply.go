@@ -70,8 +70,14 @@ func bindNativeOrdinaryApply(ctx context.Context, input NativeApplyInput, work n
 		}
 	}
 	for _, effect := range work.ordinaryAggregates {
-		if err := authority.bindPhysicalAuthority(effect.Scope(), effect.Destination(), []target.Target{effect.Target()}); err != nil {
-			return err
+		for _, document := range effect.BindingDocuments() {
+			if err := authority.bindPhysicalAuthority(
+				document.Scope(),
+				document.AggregateRoot(),
+				[]target.Target{document.Target()},
+			); err != nil {
+				return err
+			}
 		}
 	}
 	return ctx.Err()
