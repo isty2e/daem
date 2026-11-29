@@ -107,7 +107,7 @@ the configured root:
 | `XDG_CONFIG_HOME` | `~/.config/daem` | Default user manifest | User manifest and adjacent lockfile |
 | `XDG_STATE_HOME` | `~/.local/state/daem` | Default user manifest, in every selection mode | Statefile and recovery journals |
 | `XDG_CACHE_HOME` | `~/.cache/daem` | Default user manifest, in every selection mode | Resolved source cache |
-| `XDG_DATA_HOME` | `~/.local/share/daem` | Every selected workspace | Shared output-ownership and carrier-claim registries |
+| `XDG_DATA_HOME` | `~/.local/share/daem` | Every selected workspace | Shared output-ownership and carrier-claim registries, global hook assets |
 
 Selecting the default user manifest through `--manifest`, cwd discovery, or
 fallback uses the same state, recovery and cache roots under unchanged HOME/XDG
@@ -138,8 +138,8 @@ Changing an applicable root selects a different storage namespace. In
 particular, changing `XDG_CONFIG_HOME` selects a different implicit user
 manifest and lockfile, while changing `XDG_STATE_HOME` can make prior
 user-workspace managed state and recovery journals unavailable to the selected
-operation. Changing `XDG_DATA_HOME` selects different shared ownership and
-carrier-claim records; the root itself does not grant authority.
+operation. Changing `XDG_DATA_HOME` selects different shared registries and a
+different global hook-asset store; the root itself does not grant authority.
 `XDG_CACHE_HOME` changes reuse only; cache contents never grant ownership or
 current-state authority.
 
@@ -161,10 +161,12 @@ integrations. They do not change daem's manifest, state, cache, or data roots.
   use home-relative paths under `~/.config/opencode`.
   When a plan includes global `opencode.json` through both MCP and
   `agent_config`, daem refuses it if the two routes resolve to different files.
-- **Claude Code:** `CLAUDE_CONFIG_DIR` selects the profile when daem first
-  manages a global hook set. Later changes follow the [recorded settings file](manifest.md#hooks),
-  even if the shell selects a different profile. The global MCP destination
-  stays at `~/.claude.json`.
+- **Claude Code:** Global `agent_config` uses `CLAUDE_CONFIG_DIR`, or
+  `~/.claude` if the variable is unset. Daem selects the profile the same way
+  when it first manages global hooks, then follows the
+  [recorded settings file](manifest.md#hooks) even if the variable changes.
+  Global MCP targets `~/.claude.json`. Default global instruction and skill
+  paths remain `~/.claude/CLAUDE.md` and `~/.claude/skills/`.
 
 ## Shared Selection
 
