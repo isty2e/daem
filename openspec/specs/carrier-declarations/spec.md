@@ -18,7 +18,7 @@ An extension SHALL have a stable ID and exactly one effective target matching it
 | `pi-package` | `pi` | project or explicit global | `{ host_source = "<host-native-source>" }` |
 | `antigravity-cli-plugin` | `antigravity-cli` | explicit global only | `{ host_source = "<host-native-source>" }` |
 
-Defaults do not authorize global carrier mutation. Claude Code public `global` lowers to host `user` only at invocation; public `scope = "user"` is rejected and Claude Code `local` is deferred. Codex project is unsupported (`host-unavailable`). Pi direct extension resources are not the Pi package relation. A declaration chooses one source form, never both.
+A global `[[extension]]` SHALL set `scope = "global"` on the declaration itself, even if the manifest defaults to global. Claude Code public `global` lowers to host `user` only at invocation; public `scope = "user"` is rejected and Claude Code `local` is deferred. Codex project is unsupported (`host-unavailable`). Pi direct extension resources are not the Pi package relation. A declaration chooses one source form, never both.
 
 #### Scenario: Inherit a set of several targets
 

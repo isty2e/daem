@@ -143,11 +143,23 @@ carrier-claim records; the root itself does not grant authority.
 `XDG_CACHE_HOME` changes reuse only; cache contents never grant ownership or
 current-state authority.
 
-These variables select daem-owned storage. Host-specific variables such as
-`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `OPENCODE_CONFIG`,
-`OPENCODE_CONFIG_DIR`, and `PI_CODING_AGENT_DIR` select host-owned observation
-or placement surfaces. They do not relocate daem's manifest, state, cache, or
-data roots.
+### Host Configuration Paths
+
+Host variables such as `CODEX_HOME` affect the paths used by particular host
+integrations. They do not change daem's manifest, state, cache, or data roots.
+
+- **Pi:** `PI_CODING_AGENT_DIR` selects the global `mcp.json` and the root for
+  global [`agent_config`](manifest.md#agent-configuration), normally `~/.pi/agent`.
+  Project MCP and agent configuration stay under the project's `.pi/`.
+  Home-relative global instruction and skill paths do not move with the agent root.
+- **OpenCode:** `OPENCODE_CONFIG` and `OPENCODE_CONFIG_DIR` do not redirect
+  managed MCP or `agent_config` writes. Daem can check the additional directory
+  for native-file conflicts. Global `agent_config` uses `opencode/` under
+  `XDG_CONFIG_HOME`, defaulting to `~/.config/opencode`. Global MCP, instructions,
+  and default skill placement use home-relative paths under `~/.config/opencode`.
+- **Claude Code hooks:** `CLAUDE_CONFIG_DIR` selects the profile when daem first
+  manages a global hook set. Later changes follow the [recorded settings file](manifest.md#hooks),
+  even if the shell selects a different profile.
 
 ## Shared Selection
 
@@ -1465,7 +1477,7 @@ Resource families select their destinations differently:
 | Instructions | The target default, or a supported target-specific `render_to`. |
 | Skills and skill groups | The target default, or a supported target-specific `install_to`; the skill name is appended below that root. |
 | Hooks | The target and scope select a config file. For [global Claude Code hooks](manifest.md#hooks), `apply` keeps the settings file chosen at first installation. |
-| Hook assets | Daem's fixed private same-scope asset store. |
+| Hook assets | Daem's [asset store for the selected scope](manifest.md#hook-assets). |
 | MCP servers | The target and scope select one fixed supported config file. |
 | Extensions | The target, scope, and source select delegated host routes rather than a daem write path. |
 

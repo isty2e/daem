@@ -24,8 +24,8 @@ Daem SHALL write only the exact selected config contribution, preserving unrelat
 | Host | Selected configuration | Environment form |
 | --- | --- | --- |
 | Codex | Project `.codex/config.toml` or global `~/.codex/config.toml`, `mcp_servers.<name>` | No project env. Global same-name `env_vars`, sorted and deduplicated. A native string name, an object with `name`, and an object with `name` and `source = "local"` import equivalently. |
-| Claude Code | Project `.mcp.json` or global top-level `~/.claude.json` `mcpServers` | Aliases; global values must be exact `${SOURCE}`, not literals, default expansion or compound interpolation. |
-| OpenCode | Project or default user `opencode.json`, strict JSON `/mcp/<name>` with local type | No project env. Global `environment` values must be exact `{env:SOURCE}`, not shell, file or compound interpolation. |
+| Claude Code | Project `.mcp.json` or global top-level `~/.claude.json` `mcpServers` | In both scopes, each `env` value must be an exact `${SOURCE}` reference, not a literal, default expansion or compound interpolation. |
+| OpenCode | Project `opencode.json` or global `~/.config/opencode/opencode.json`, strict JSON `/mcp/<name>` with local type | No project env. Global `environment` values must be exact `{env:SOURCE}`, not shell, file or compound interpolation. |
 | Pi | Project `.pi/mcp.json` or user `mcp.json` at the Pi agent root | Symbolic `${SOURCE}` aliases; the recorded shared or legacy file contract. |
 | Antigravity CLI | Global `~/.gemini/config/mcp_config.json` only | Same-name ambient names recorded in the lock. No native `env`, including interpolated forms, and no aliases. |
 

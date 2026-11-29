@@ -118,7 +118,7 @@ JSON-family MCP and hook settings edits follow the shared
 | --- | --- |
 | Codex project | None; command/args only. |
 | Codex global | Same-name references rendered as `env_vars`. |
-| Claude Code project/global | Child/source aliases; global values render as `${SOURCE}`. |
+| Claude Code project/global | Child/source aliases rendered as exact `${SOURCE}` values. |
 | OpenCode project | None; command/args only. |
 | OpenCode global | Aliases rendered as `{env:SOURCE}` in strict `opencode.json`. |
 | Antigravity CLI global | Same-name ambient requirements; no native `env` is written. |

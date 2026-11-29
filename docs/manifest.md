@@ -74,6 +74,10 @@ Supported `scope` values:
 - `project`
 - `global`
 
+To declare a global [MCP server](#mcp-servers) or [extension carrier](#extension-carriers),
+set `scope = "global"` on the declaration itself. Neither inherits global scope
+from `[defaults]`.
+
 Supported `install_mode` values:
 
 - `copy`
@@ -653,18 +657,16 @@ for it.
 form. Author an exact absolute path directly in the manifest, or obtain it
 through `daem import`.
 
-`[[mcp_server]]` supports nine stdio placements. Pi has two distinct file
-contracts at each of its project/global placements:
+Each supported `[[mcp_server]]` stdio placement selects one configuration file:
 
 - Codex project scope, rendered into project `.codex/config.toml` under
   `/mcp_servers/<name>` with `command` and `args` only.
 - Codex explicit global scope, rendered into `~/.codex/config.toml` under
   `/mcp_servers/<name>` with `command`, `args`, and same-name `env_vars`.
 - Claude Code project scope, rendered into project `.mcp.json` with `command`,
-  `args`, and structured `env` references.
+  `args`, and optional `env` aliases.
 - Claude Code explicit global scope, rendered into top-level `~/.claude.json`
-  under `/mcpServers/<name>` with `command`, `args`, and exact aliased
-  `${SOURCE}` `env` references.
+  under `/mcpServers/<name>` with the same stdio fields and `env` aliases.
 - OpenCode project scope, rendered into strict project `opencode.json` as
   `type = "local"` with `command` and `args` only.
 - OpenCode explicit global scope, rendered into strict default user
@@ -798,18 +800,17 @@ env-object keys, custom roots, `cwd`, HTTP/auth/session/tool-policy and plugin
 MCP are unsupported.
 
 Claude Code MCP requires effective `targets = ["claude-code"]` and project or
-explicit row-local global scope. Project `.mcp.json` accepts structured env
-references; global top-level `~/.claude.json` `/mcpServers/<name>` uses
-command/args and exact `"CHILD": "${SOURCE}"`. The global add helper needs
-`--scope global`; supported env references can use `--env-from CHILD=SOURCE`,
-manifest editing or accepted native import. See the [add contract](cli.md#add)
-for the CLI-only source-name convention.
-Global native values must be exact `${VALID_NAME}`. Literals,
-`${NAME:-default}`, compounds, `user_config` interpolation, malformed names,
-local/project state, OAuth/session/trust, HTTP/remote, headers, `cwd`,
-timeout/tool-policy and unknown managed fields are rejected. Unrelated top-level
-config, `projects`, OAuth/session/trust siblings and same-name project shadows
-are preserved, not owned.
+explicit global scope. In both project and global config, each `env` value must
+be an exact `${SOURCE}` reference: `CHILD = { from_env = "SOURCE" }` in the
+manifest's `env` table renders as `"CHILD": "${SOURCE}"`. The global add helper
+needs `--scope global`. See [`add`](cli.md#add) for the `--env-from CHILD=SOURCE`
+option.
+
+Literal env values, `${NAME:-default}`, compound values, `user_config`
+interpolation and malformed names are rejected in both scopes. Daem also
+rejects unsupported managed settings such as remote transports, headers, `cwd`,
+timeouts, and authentication, session, trust or tool-policy fields. Unrelated
+top-level config, `projects`, and same-name entries in other files are preserved.
 
 Antigravity MCP requires `targets = ["antigravity-cli"]` and explicit `scope =
 "global"`. Only same-name references such as `env = { TOKEN = { from_env =
@@ -1001,7 +1002,7 @@ Documented hook host paths:
 | `claude-code` | `.claude/settings.json` | `settings.json` in the selected Claude profile (see below) | implemented |
 | `codex` | `.codex/hooks.json` | `~/.codex/hooks.json` | implemented |
 
-The first time daem installs global Claude Code hooks for a manifest, it uses
+When daem first manages global Claude Code hooks for a manifest, it uses
 `CLAUDE_CONFIG_DIR` from daem's environment, or `~/.claude` if unset.
 `daem apply --dry-run` shows the actual settings file; after installation,
 `daem list outputs` shows it as `resolved_path`. If the profile directory is a
@@ -1079,19 +1080,29 @@ Fields:
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | table key | string | yes | none | Stable asset identity used by lockfile, statefile, placeholders, and removal. |
-| `source` | string or table | yes | none | Source location for the file bytes. A plain string is shorthand for a local source path. |
+| `source` | string or table | yes | none | A plain string is shorthand for a local source. Local source paths must be absolute at global scope. |
 | `kind` | string | yes | none | Must be `file` in the current implementation slice. |
 | `scope` | string | no | `defaults.scope` | Asset install scope. A hook may reference only an asset with the same effective scope. |
 | `executable` | boolean | no | `false` | Create a new asset with mode `0700` when true, or `0600` when false. |
+
+Daem stores project assets under `.daem/hook-assets/` in the selected project
+root. On Unix, global assets go under `$XDG_DATA_HOME/daem/hook-assets/`, or
+`~/.local/share/daem/hook-assets/` when `XDG_DATA_HOME` is unset or empty.
+
+Use `{hook_file:<name>}` in hook commands rather than constructing a file path.
+To find an installed asset, run [`daem list outputs`](cli.md#list) in the same
+workspace and look for its managed row, for example `resource="hook_asset/guard"`.
+The row's `path` is relative to the project root or starts with `@data/`, which
+stands for [daem's data directory](cli.md#daem-storage-roots).
 
 Current validation rules:
 
 - `kind = "file"` is required. Directory assets, `entrypoint`,
   `{hook_dir:<name>}`, plugin-bundled hooks, standalone executable tools, and
   command path rewriting are not current product surfaces.
-- A selected supported Codex or Claude Code hook may reference a selected
-  same-scope hook asset with `{hook_file:<name>}`. Missing, malformed,
-  cross-scope, or unsupported placeholders fail before host mutation.
+- Codex and Claude Code hooks of the same effective scope can share an asset
+  through `{hook_file:<name>}`. Missing, malformed, cross-scope, or unsupported
+  references fail before host mutation.
 - Lock records the source and materialized asset identities, executable flag,
   scope, declaration provenance, and creation mode. Changing `executable`
   selects a different installation path. At an existing path, daem leaves the
