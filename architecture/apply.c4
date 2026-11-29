@@ -2,7 +2,7 @@ views {
   dynamic view directApply {
     title 'Authorized journaled Apply'
     description '''
-      An ordinary direct write with a current plan and no cleanup, metadata conversion or provider prerequisite.
+      Ordinary direct work with a current plan and no cleanup, metadata conversion or provider prerequisite.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
@@ -27,6 +27,7 @@ views {
     daem.owners.effect -> daem.io.journal 'Publish complete before/after evidence before claims or covered writes'
     daem.owners.effect -> files.registries 'Reserve applicable output claims'
     daem.owners.effect -> daem.io.storage 'Perform qualified writes and verify outcomes'
+    daem.owners.effect -> daem.io.observe 'Recheck qualified absence for any management-only retirement'
     daem.owners.effect -> files.state 'Commit installed state'
     daem.owners.effect -> files.registries 'Finalize applicable ownership transitions'
     daem.owners.effect -> daem.io.journal 'Retire settled evidence'

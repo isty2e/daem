@@ -245,7 +245,7 @@ func reconcileAggregateDocumentSemantics(
 		rendered, err = aggregate.NewRenderedDocument(
 			evidence.Document(),
 			codecPlan,
-			rendered.Expected(),
+			evidence.Snapshot(),
 		)
 		if err != nil {
 			return aggregateDecision{}, fmt.Errorf(
@@ -254,6 +254,10 @@ func reconcileAggregateDocumentSemantics(
 			)
 		}
 		decision.rendered = rendered
+		for index := range decision.projections {
+			projection := &decision.projections[index]
+			projection.expected = projection.before
+		}
 	}
 	decision.enableHostMutation()
 	return decision, nil
@@ -329,12 +333,23 @@ func prepareAggregateProjection(
 		projection.managedBaseline = previousProjection
 		projection.hasManagedBaseline = true
 		_, native := aggregate.AgentConfigSyntaxForCodec(group.contract.CodecContractID())
-		if replacement == nil && !current.Present() && (!native || desired != nil) {
+		absentRetirement := len(group.relocating) == 0 && desired == nil && (current.Absent() || current.EmptyHookContainer())
+		if replacement == nil && !current.Present() && (!native || desired != nil) && !absentRetirement {
 			return blockAggregateProjection(
 				projection,
 				reconcile.ReasonMissingOutput,
 				"managed aggregate projection is missing",
 			), aggregate.ProjectionIntent{}, nil
+		}
+		if replacement == nil && current.DeclaredProjection() != previousProjection {
+			projection.absentSubjects, err = qualifiedAggregateAbsences(codec, current, *previous, desired, group.relocating)
+			if err != nil {
+				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+			}
+		}
+		if replacement == nil && absentRetirement && !native {
+			intent, err := aggregate.NewAbsentProjectionRetirement(current)
+			return projection, intent, err
 		}
 	}
 	intent, err := aggregate.NewProjectionIntent(current, desired)

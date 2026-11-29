@@ -249,16 +249,30 @@ func (codec hookJSONCodec) Read(document aggregate.Document, selection aggregate
 	}
 	hooks, present := settings["hooks"]
 	canonical := ""
+	empty := false
 	if present {
-		canonicalValue, err := canonicalHookProjection(hooks)
+		observed, canonicalValue, err := parseHookProjection(hooks)
 		if err != nil {
 			return aggregate.Snapshot{}, hookCodecFailure(aggregate.CodecFailureSelectedShapeUnsupported)
 		}
 		canonical = canonicalValue
+		empty = true
+		for _, groups := range observed {
+			if len(groups) != 0 {
+				empty = false
+				break
+			}
+		}
 	}
 	state, err := aggregate.NewProjectionState(contract, true, present, canonical)
 	if err != nil {
 		return aggregate.Snapshot{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
+	}
+	if empty {
+		state, err = state.WithEmptyHookContainer()
+		if err != nil {
+			return aggregate.Snapshot{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
+		}
 	}
 	snapshot, err := aggregate.NewSnapshot(true, selection, []aggregate.ProjectionState{state})
 	if err != nil {
@@ -366,6 +380,13 @@ func (codec hookJSONCodec) Render(document aggregate.Document, plan aggregate.Pl
 	}
 
 	intent := plan.Intents()[0]
+	if intent.RetainsObserved() {
+		rendered, err := aggregate.NewRenderedDocument(document, plan, plan.Before())
+		if err != nil {
+			return aggregate.RenderedDocument{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
+		}
+		return rendered, nil
+	}
 	desired, desiredPresent := intent.Desired()
 	canonicalProjection := ""
 	if desiredPresent {

@@ -105,10 +105,11 @@ func (constraint AggregateSubjectConstraint) Detail() string {
 }
 
 type aggregateGroupInput struct {
-	contract aggregate.ProjectionContract
-	desired  []aggregate.SubjectContribution
-	previous []durable.ManagedAggregateState
-	blocked  map[topology.SubjectID]aggregateBlockedSubject
+	contract   aggregate.ProjectionContract
+	desired    []aggregate.SubjectContribution
+	previous   []durable.ManagedAggregateState
+	relocating map[topology.SubjectID]struct{}
+	blocked    map[topology.SubjectID]aggregateBlockedSubject
 }
 
 type aggregateBlockedSubject struct {
@@ -175,6 +176,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 		}
 		group.desired = append(group.desired, contribution)
 	}
+	relocating := relocatingAggregateSubjects(input.Desired, input.States)
 	for subject, state := range states {
 		prior := state.Contribution().Contract()
 		group := groups[prior.Address()]
@@ -185,6 +187,12 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 			}
 		}
 		group.previous = append(group.previous, state)
+		if _, moving := relocating[subject]; moving {
+			if group.relocating == nil {
+				group.relocating = make(map[topology.SubjectID]struct{})
+			}
+			group.relocating[subject] = struct{}{}
+		}
 	}
 	blockedBySubject := make(map[topology.SubjectID]aggregateBlockedSubject, len(blocked))
 	for _, fact := range blocked {

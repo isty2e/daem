@@ -67,7 +67,7 @@ func TestRunApplyOwnershipEdgeCases(t *testing.T) {
 			},
 		},
 		{
-			name: "dry-run reports missing managed removed output as blocked evidence",
+			name: "dry-run shows absent retirement alongside an unmanaged output blocker",
 			setup: func(t *testing.T, tempDir string, manifestPath string, lockfilePath string, statefilePath string) []string {
 				writeApplyOwnershipActiveFixture(t, tempDir, manifestPath, lockfilePath)
 				testkit.WriteStatefile(t, statefilePath, testkit.Snapshot(
@@ -79,7 +79,9 @@ func TestRunApplyOwnershipEdgeCases(t *testing.T) {
 			wantExit: 1,
 			wantStdout: []string{
 				"dry-run: 2 output entries",
-				`error resource="instruction/removed" target=claude-code scope=project destination="CLAUDE.md" mode= reason=missing_output detail="managed output is missing" safety=missing_evidence`,
+				`error resource="instruction/active"`,
+				`reason=unmanaged_output_exists`,
+				`retire management of missing output resource="instruction/removed"`,
 			},
 			reject: []string{
 				`delete resource="instruction/removed"`,

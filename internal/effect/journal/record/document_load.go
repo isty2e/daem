@@ -43,7 +43,7 @@ func (journal Native) validateExpectedBaselines(ctx context.Context, indexes jou
 		images = append(images, identity)
 	}
 	modeBaseline := journaldocument.RecordedStateMode
-	if journal.record.Version == nativeWholeModeVersion {
+	if journal.record.Version == nativeWholeModeVersion || journal.record.Version == nativeAbsentRetirementVersion {
 		modeBaseline = journaldocument.PreserveExistingMode
 	}
 	return indexes.ValidateExpectedBaselines(ctx, groups, codecs, images, modeBaseline)

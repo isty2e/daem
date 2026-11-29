@@ -337,6 +337,9 @@ func validateRecoveryJournalRelationships(journal recoveryJournal) error {
 			return fmt.Errorf("recovery provisional_acquire_intents[%d] operation id differs from journal", index)
 		}
 	}
+	if err := validateAbsentAggregateRetirements(journal); err != nil {
+		return err
+	}
 	if err := validateRecoveryClaimCoverage(
 		journal.Entries,
 		claimTransitions,

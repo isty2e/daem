@@ -211,12 +211,12 @@ func (effect ManagedPathEffect) Validate() error {
 		return nil
 	}
 	if effect.Kind() == ManagedPathEffectRetireAbsent {
-		if !aggregate.IsAgentConfigDocumentSubject(facts.subject) || facts.previous == nil ||
+		if facts.previous == nil || facts.previous.Subject() != facts.subject ||
 			facts.previous.Scope() != facts.scope || facts.previous.Destination() != facts.destination ||
-			len(facts.previous.ConsumerTargets()) != 1 || len(facts.consumerTargets) != 0 ||
-			facts.desiredHash != "" || facts.liveHash != "" ||
+			facts.previous.ContentKind() != facts.contentKind || facts.previous.PermissionPolicy() != facts.permissionPolicy ||
+			len(facts.consumerTargets) != 0 || facts.desiredHash != "" || facts.liveHash != "" ||
 			facts.desiredFileMode != 0 || facts.liveFileMode != 0 {
-			return fmt.Errorf("absent retirement requires a prior managed agent configuration file without a live or desired image")
+			return fmt.Errorf("absent retirement requires a previously managed path and no live or desired image")
 		}
 		return nil
 	}
@@ -306,6 +306,15 @@ func (effect ManagedPathEffect) DropsManagedState() bool {
 	return effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectRetireAbsent
 }
 
+func (effect ManagedPathEffect) MutatesHost() bool {
+	switch effect.Kind() {
+	case ManagedPathEffectCreate, ManagedPathEffectReplace, ManagedPathEffectRemove:
+		return true
+	default:
+		return false
+	}
+}
+
 func (effect ManagedPathEffect) RetiresAbsentPrevious() bool {
 	return effect.replace != nil && effect.replace.retiresAbsentPrevious
 }
@@ -314,6 +323,18 @@ func (effect ManagedPathEffect) Subject() topology.SubjectID { return effect.fac
 func (effect ManagedPathEffect) ConsumerTargets() []target.Target {
 	return append([]target.Target(nil), effect.facts().consumerTargets...)
 }
+
+// BindingConsumers includes the recorded consumers when the entire output retires.
+func (effect ManagedPathEffect) BindingConsumers() []target.Target {
+	if consumers := effect.ConsumerTargets(); len(consumers) != 0 {
+		return consumers
+	}
+	if previous, present := effect.PreviousState(); present {
+		return previous.ConsumerTargets()
+	}
+	return nil
+}
+
 func (effect ManagedPathEffect) Scope() target.Scope             { return effect.facts().scope }
 func (effect ManagedPathEffect) Destination() output.Destination { return effect.facts().destination }
 
@@ -410,6 +431,11 @@ func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.M
 				return nil, fmt.Errorf("managed path effect[%d] remove lacks previous state", index)
 			}
 			mutation, err = journalrecord.NewManagedPathRemoveMutation(previous, effect.LiveHash())
+		case ManagedPathEffectRetireAbsent:
+			if aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
+				return nil, fmt.Errorf("absent native document retirement requires native publication")
+			}
+			mutation, err = journalrecord.NewManagedPathAbsentRetirement(previous)
 		case ManagedPathEffectRecord:
 			expectedMode := effect.DesiredFileMode()
 			if effect.ContentKind() == realization.PathProjectionFile && !aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {

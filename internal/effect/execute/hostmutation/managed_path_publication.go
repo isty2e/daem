@@ -16,12 +16,8 @@ func (operation *Operation) ApplyManagedPathStep(ctx context.Context, step Manag
 		return EffectNotStarted, fmt.Errorf("managed path operation is required")
 	}
 	effect := step.effect
-	if effect.Kind() == effectpreparation.ManagedPathEffectRecord {
-		destination, err := operation.destinations.Resolve(effect.Scope(), effect.Destination())
-		if err != nil {
-			return EffectNotStarted, err
-		}
-		if err := operation.verifyInstalledPath(ctx, destination, true, effect.LiveHash(), effect.ContentKind()); err != nil {
+	if !effect.MutatesHost() {
+		if err := operation.verifyManagedPathRecord(ctx, effect); err != nil {
 			return EffectNotStarted, err
 		}
 		return EffectExpectedAfter, nil
@@ -33,6 +29,27 @@ func (operation *Operation) ApplyManagedPathStep(ctx context.Context, step Manag
 		return operation.retireManagedPathRelocation(ctx, effect)
 	}
 	return operation.applyManagedPathMutation(ctx, effect, payloads)
+}
+
+// VerifyAbsentManagedPathRetirements rechecks absence before State publication.
+func (operation *Operation) VerifyAbsentManagedPathRetirements(ctx context.Context, effects []effectpreparation.ManagedPathEffect) error {
+	for _, effect := range effects {
+		if effect.Kind() == effectpreparation.ManagedPathEffectRetireAbsent {
+			if err := operation.verifyManagedPathRecord(ctx, effect); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (operation *Operation) verifyManagedPathRecord(ctx context.Context, effect effectpreparation.ManagedPathEffect) error {
+	destination, err := operation.destinations.Resolve(effect.Scope(), effect.Destination())
+	if err != nil {
+		return err
+	}
+	expectPresent := effect.Kind() == effectpreparation.ManagedPathEffectRecord
+	return operation.verifyInstalledPath(ctx, destination, expectPresent, effect.LiveHash(), effect.ContentKind())
 }
 
 func (operation *Operation) applyManagedPathMutation(ctx context.Context, effect effectpreparation.ManagedPathEffect, payloads payload.PayloadSet) (EffectProgress, error) {

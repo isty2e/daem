@@ -56,7 +56,7 @@ func captureProjectContentPathRecoveryBeforePath(
 	contentPathBaselines *recoveryContentPathBaselineCache,
 	work *ordinaryCaptureWork,
 ) (recovery.BeforePathState, int, error) {
-	if action.Kind() == journalrecord.CaptureCreate {
+	if action.Kind() == journalrecord.CaptureCreate || action.Kind() == journalrecord.CaptureRetireAbsent && !action.LiveExists() {
 		if action.LiveExists() {
 			return recovery.BeforePathState{}, backupIndex, fmt.Errorf(
 				"live observation for %q content path %q exists before create action",

@@ -64,7 +64,9 @@ model {
         refusal. An exact but unmanaged existing path can be recorded only with `apply --manage-existing`
         (`managed_existing`). At an already recorded location, matching live content can update a stale baseline,
         permission policy or exact mode, or consumer set (`state_stale`). Neither kind of record writes host content.
-        Moving a managed output uses separate evidence for the previous and replacement locations.
+        A removed output already absent at its recorded placement retires State and its claim without deleting
+        or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses
+        separate evidence for the previous and replacement locations.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
       link ../../internal/reconcile/build/projection/managed_path_reconcile.go 'Baseline, drift, and movement'
@@ -73,8 +75,9 @@ model {
       description '''
         An `AggregateDecision` retains target/scope, document/codec, and one or more projection decisions.
         The projection decisions keep observed/expected evidence and subject-specific membership changes. For
-        example, deleting one managed hook member does not authorize deleting its shared settings file or erasing
-        unrelated config. Distinct codec decisions can be composed after physical placement is qualified.
+        example, a known absent hook member can retire from State without editing the document. Other members
+        keep their ownership, and an empty Hooks container is preserved. Distinct codec decisions can be composed
+        after physical placement is qualified.
       '''
       link ../../internal/reconcile/managed_aggregate.go 'Aggregate decision and subject deltas'
       link ../../internal/realization/aggregate/compose/document.go 'Shared document composition'

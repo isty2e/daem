@@ -1720,6 +1720,14 @@ plan and asks once. Non-interactive apply requires `--yes`. Every selected
 supported config action and delegated route is ordinary apply work; there is no
 separate route-attempt mode.
 
+If you delete a managed file or an entry in a shared configuration and then
+remove its declaration, apply can clear its management record without
+recreating or deleting host content. It checks that the output is still
+absent at its recorded location. The last managed consumer or contribution
+releases the corresponding claim; other consumers keep theirs. Status shows
+the outstanding retirement until apply settles it. This does not uninstall
+host packages or prove that a host process has stopped using a configuration.
+
 If only cleanup remains for an already-retired apply journal or a completed
 update of the selected manifest and default lockfile, `apply --dry-run` reports
 that cleanup before the planned actions. Confirmed apply clears the verified
@@ -1851,10 +1859,10 @@ order only; Pi rows describe runtime precedence. A carrier install or removal
 that must settle first is reported as `conditional_after_carrier_change`
 instead of an executable order mutation.
 
-In `actions`, removing a managed agent configuration key uses `kind: "delete"`
-and `reason: "removed_from_manifest"` even if the key is already absent. When
-the declaration of an already absent dedicated file is removed, apply reports
-`kind: "record"` with the same reason and no requested file mode. Moving an
+In `actions`, retiring an already absent managed path, Hook contribution or
+MCP entry uses `kind: "record"` and `reason: "removed_from_manifest"`. Managed
+agent configuration keys retain their `kind: "delete"` classification for
+removal from management even if the key is already absent. Moving an
 absent dedicated file within one agent uses `kind: "update"` with the old
 placement in `previous_state`. Moving across agents reports the old record
 separately with `kind: "record"` and `reason: "state_stale"`. Human output

@@ -57,9 +57,10 @@ type AggregateProjectionEffect struct {
 // AggregateSubjectEffect is one state-mutating subject transition. No-op
 // subjects never enter execution.
 type AggregateSubjectEffect struct {
-	kind     AggregateEffectKind
-	subject  topology.SubjectID
-	contract aggregate.ProjectionContract
+	kind          AggregateEffectKind
+	subject       topology.SubjectID
+	contract      aggregate.ProjectionContract
+	retiresAbsent bool
 }
 
 // AggregateEffects admits ordinary executable and state-recording decisions.
@@ -157,6 +158,7 @@ func aggregateProjectionEffect(
 		}
 		subjects = append(subjects, AggregateSubjectEffect{
 			kind: subjectKind, subject: decision.Subject(), contract: decision.Contract(),
+			retiresAbsent: decision.RetiresAbsentOutput(),
 		})
 	}
 	effect := AggregateProjectionEffect{
@@ -270,7 +272,7 @@ func (projection AggregateProjectionEffect) validate(
 		!aggregateProjectionStatesEqual(projection.expected, expected) {
 		return fmt.Errorf("aggregate projection effect differs from document snapshot")
 	}
-	if projection.expected.Present() != (projection.desired != nil) {
+	if !projection.RetiresAbsentProjection() && projection.expected.Present() != (projection.desired != nil) {
 		return fmt.Errorf("aggregate projection desired presence differs from expected state")
 	}
 	if _, native := aggregate.AgentConfigSyntaxForCodec(projection.contract.CodecContractID()); native {
@@ -292,10 +294,9 @@ func (projection AggregateProjectionEffect) validate(
 			}
 		}
 	}
-	if _, native := aggregate.AgentConfigSyntaxForCodec(projection.contract.CodecContractID()); native &&
-		projection.kind == AggregateEffectRecord && !before.Present() && !expected.Present() {
+	if projection.RetiresAbsentProjection() {
 		if len(projection.previous) == 0 || len(projection.subjects) != len(projection.previous) {
-			return fmt.Errorf("native absent retirement requires exact prior subject coverage")
+			return fmt.Errorf("absent aggregate retirement requires exact prior subject coverage")
 		}
 		remaining := make(map[topology.SubjectID]struct{}, len(projection.previous))
 		for _, state := range projection.previous {
@@ -303,12 +304,12 @@ func (projection AggregateProjectionEffect) validate(
 		}
 		for _, subject := range projection.subjects {
 			if _, present := remaining[subject.subject]; !present || subject.kind != AggregateEffectRemove {
-				return fmt.Errorf("native absent retirement requires one removal per prior subject")
+				return fmt.Errorf("absent aggregate retirement requires one removal per prior subject")
 			}
 			delete(remaining, subject.subject)
 		}
 		if len(remaining) != 0 {
-			return fmt.Errorf("native absent retirement omits a prior subject")
+			return fmt.Errorf("absent aggregate retirement omits a prior subject")
 		}
 		return nil
 	}
@@ -492,6 +493,28 @@ func (projection AggregateProjectionEffect) MutatesHost() bool {
 		projection.kind == AggregateEffectRemove
 }
 
+// RetiresAbsentProjection releases all management of a missing selection or
+// a Hooks container with no handlers, while preserving its observed value.
+func (projection AggregateProjectionEffect) RetiresAbsentProjection() bool {
+	return projection.kind == AggregateEffectRecord && projection.desired == nil &&
+		(projection.before.Absent() || projection.before.EmptyHookContainer()) &&
+		projection.before.SelectedValueEqual(projection.expected)
+}
+
+func (effect AggregateEffect) HasAbsentRetirements() bool {
+	for _, projection := range effect.projections {
+		if projection.RetiresAbsentProjection() {
+			return true
+		}
+		for _, subject := range projection.subjects {
+			if subject.retiresAbsent {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (projection AggregateProjectionEffect) IsJournaled() bool {
 	return len(projection.subjects) != 0
 }
@@ -519,7 +542,7 @@ func AggregateJournalMutations(effects []AggregateEffect) ([]journalrecord.Manag
 				continue
 			}
 			subjects := projection.Subjects()
-			kind, err := aggregateJournalMutationKind(projection.Kind())
+			kind, err := aggregateJournalMutationKind(projection)
 			if err != nil {
 				return nil, fmt.Errorf(
 					"aggregate effect[%d] projection[%d]: %w",
@@ -551,7 +574,11 @@ func AggregateJournalMutations(effects []AggregateEffect) ([]journalrecord.Manag
 	return mutations, nil
 }
 
-func aggregateJournalMutationKind(kind AggregateEffectKind) (journalrecord.AggregateMutationKind, error) {
+func aggregateJournalMutationKind(projection AggregateProjectionEffect) (journalrecord.AggregateMutationKind, error) {
+	if projection.RetiresAbsentProjection() {
+		return journalrecord.AggregateMutationRetireAbsent, nil
+	}
+	kind := projection.Kind()
 	switch kind {
 	case AggregateEffectCreate:
 		return journalrecord.AggregateMutationCreate, nil

@@ -26,14 +26,15 @@ const (
 // AggregateSubjectDecisionInput contains one logical contribution transition
 // inside an enclosing projection decision.
 type AggregateSubjectDecisionInput struct {
-	Subject     topology.SubjectID
-	Contract    aggregate.ProjectionContract
-	Previous    *aggregate.ManagedContribution
-	Occupancy   aggregate.ContributionOccupancyState
-	Kind        AggregateDecisionKind
-	Reason      ActionReason
-	Detail      string
-	MutatesHost bool
+	Subject       topology.SubjectID
+	Contract      aggregate.ProjectionContract
+	Previous      *aggregate.ManagedContribution
+	Occupancy     aggregate.ContributionOccupancyState
+	Kind          AggregateDecisionKind
+	Reason        ActionReason
+	Detail        string
+	MutatesHost   bool
+	RetiresAbsent bool
 }
 
 // AggregateProjectionDecisionInput contains one complete semantic projection
@@ -108,16 +109,16 @@ type AggregateProjectionDecision struct {
 // aggregateSubjectDelta separates one logical contribution transition from
 // the enclosing physical aggregate write.
 type aggregateSubjectDelta struct {
-	subject          topology.SubjectID
-	contract         aggregate.ProjectionContract
-	previous         aggregate.ManagedContribution
-	hasPrevious      bool
-	occupancy        aggregate.ContributionOccupancyState
-	kind             AggregateDecisionKind
-	reason           ActionReason
-	detail           string
-	mutatesHost      bool
-	retiresAbsentKey bool
+	subject       topology.SubjectID
+	contract      aggregate.ProjectionContract
+	previous      aggregate.ManagedContribution
+	hasPrevious   bool
+	occupancy     aggregate.ContributionOccupancyState
+	kind          AggregateDecisionKind
+	reason        ActionReason
+	detail        string
+	mutatesHost   bool
+	retiresAbsent bool
 }
 
 // NewAggregateDecision constructs and validates one immutable physical
@@ -214,17 +215,20 @@ func newAggregateProjectionDecision(input AggregateProjectionDecisionInput) (Agg
 				return AggregateProjectionDecision{}, fmt.Errorf("subject[%d] previous contribution: %w", subjectIndex, err)
 			}
 		}
+		if subjectInput.RetiresAbsent && (subjectInput.Kind != AggregateRemove || subjectInput.MutatesHost || !hasPrevious) {
+			return AggregateProjectionDecision{}, fmt.Errorf("subject[%d] absent retirement requires prior management and does not write", subjectIndex)
+		}
 		deltas = append(deltas, aggregateSubjectDelta{
-			subject:          subjectInput.Subject,
-			contract:         subjectInput.Contract,
-			previous:         previous,
-			hasPrevious:      hasPrevious,
-			occupancy:        subjectInput.Occupancy,
-			kind:             subjectInput.Kind,
-			reason:           subjectInput.Reason,
-			detail:           subjectInput.Detail,
-			mutatesHost:      subjectInput.MutatesHost,
-			retiresAbsentKey: absentKey && subjectInput.Kind == AggregateRemove,
+			subject:       subjectInput.Subject,
+			contract:      subjectInput.Contract,
+			previous:      previous,
+			hasPrevious:   hasPrevious,
+			occupancy:     subjectInput.Occupancy,
+			kind:          subjectInput.Kind,
+			reason:        subjectInput.Reason,
+			detail:        subjectInput.Detail,
+			mutatesHost:   subjectInput.MutatesHost,
+			retiresAbsent: subjectInput.RetiresAbsent || absentKey && subjectInput.Kind == AggregateRemove,
 		})
 	}
 	desired := input.Desired

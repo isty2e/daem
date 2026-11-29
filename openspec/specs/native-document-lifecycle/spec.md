@@ -19,7 +19,7 @@ When removing managed keys, retain the containing file and structural parents, i
 
 ### Requirement: Retire or move dedicated documents without writing a drifted old path
 
-Daem SHALL delete a removed dedicated document only when its live content matches the recorded baseline. A removed native key that is already absent, or a removed dedicated file already absent, can retire its management record without writing that setting or file. Dropping a selection does not authorize deletion of a changed value. Host-preserving `unmanage` releases a declaration as a whole; it is not a per-key removal command.
+Daem SHALL delete a removed dedicated document only when its live content matches the recorded baseline. A removed native key or dedicated file that is already absent follows the [managed output retirement rule](../managed-output/spec.md#requirement-retire-management-after-confirming-absence). Dropping a selection does not authorize deletion of a changed value. Host-preserving `unmanage` releases a declaration as a whole; it is not a per-key removal command.
 
 A dedicated file can move with the same ID under a newly locked path, target, or scope, with a distinct admitted and absent destination. When the old file is already absent, a qualified move can create the new file from the locked source and retire the old claim without writing the previous path. A move across targets with `--target` requires both targets for a single apply. An alias of the same physical file is not a move. A conflicting old baseline or any occupied new destination still blocks the move.
 

@@ -625,6 +625,14 @@ func applyWithOptions(
 	var commit statefileoperation.Outcome
 	commitAttempted := false
 	commitErr := statefileGate.ApplyEffect(func() error {
+		host := mutationAuthority.hostMutation()
+		if err := host.VerifyAbsentManagedPathRetirements(ctx, input.ManagedPathEffects); err != nil {
+			return err
+		}
+		if err := host.VerifyAbsentAggregateRetirements(ctx, input.AggregateEffects, input.Codecs); err != nil {
+			return err
+		}
+
 		events.Emit(executionevent.StatefileWriteStarted, executionevent.StageStatefileWrite, nil, nil)
 		commitAttempted = true
 		commit = options.statefileCommit(

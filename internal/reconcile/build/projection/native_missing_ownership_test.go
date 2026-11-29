@@ -18,10 +18,11 @@ import (
 	nativecodec "github.com/isty2e/daem/internal/realization/aggregate/codec/native"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-func TestNativeAbsentRetirementDoesNotAdmitDesiredRecreationOrOrdinaryAbsence(t *testing.T) {
+func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *testing.T) {
 	_, sets := nativeOwnershipDocumentFixture(t, `{"a":2,"z":2}`, "@pi-agent/extension-settings/test.json")
 	set := sets[0]
 	item := set.Contributions()[0]
@@ -81,13 +82,16 @@ func TestNativeAbsentRetirementDoesNotAdmitDesiredRecreationOrOrdinaryAbsence(t 
 	if !present {
 		t.Fatal("ordinary fixture codec is missing")
 	}
-	prior := aggregateGroupInput{contract: ordinary.contract, previous: []durable.ManagedAggregateState{ordinaryRow}}
+	prior := aggregateGroupInput{
+		contract: ordinary.contract, previous: []durable.ManagedAggregateState{ordinaryRow},
+		relocating: map[topology.SubjectID]struct{}{ordinaryRow.Subject(): {}},
+	}
 	refused, _, err := prepareAggregateProjection(ordinaryCodec, prior, ordinaryCurrent, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
 	if err != nil || refused.Kind() != reconcile.AggregateBlocked || refused.Reason() != reconcile.ReasonMissingOutput {
-		t.Fatal("native absence settlement widened ordinary missing-baseline behavior", err)
+		t.Fatal("absent retirement accepted an ordinary relocation with no prior live baseline", err)
 	}
 	if _, err := aggregate.NewProjectionIntent(ordinaryCurrent, nil); err == nil {
-		t.Fatal("native intent admission widened fixed-codec absent removal")
+		t.Fatal("a plain removal intent still requires a live ordinary projection")
 	}
 }
 

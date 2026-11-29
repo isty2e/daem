@@ -78,7 +78,7 @@ func PlanManagedPaths(
 			return Plan{}, fmt.Errorf("existing global managed path %q: %w", effect.Destination(), err)
 		}
 		var transition ownershipmutation.ClaimTransition
-		if effect.Kind() == effectpreparation.ManagedPathEffectRemove {
+		if effect.DropsManagedState() {
 			transition, err = ownershipmutation.NewReleaseTransition(claim)
 		} else {
 			transition, err = ownershipmutation.NewRetainTransition(claim)
@@ -128,7 +128,7 @@ func PlanAggregates(
 				return Plan{}, fmt.Errorf("existing global aggregate projection for %q footprint %s: %w", key.Destination, key.ScopeLabel(), err)
 			}
 			var transition ownershipmutation.ClaimTransition
-			if projection.Kind() == effectpreparation.AggregateEffectRemove {
+			if projection.Kind() == effectpreparation.AggregateEffectRemove || projection.RetiresAbsentProjection() {
 				transition, err = ownershipmutation.NewReleaseTransition(claim)
 			} else {
 				transition, err = ownershipmutation.NewRetainTransition(claim)

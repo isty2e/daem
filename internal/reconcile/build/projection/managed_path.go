@@ -8,8 +8,10 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -334,11 +336,15 @@ func buildManagedPathDecisions(
 			facts.LiveFileMode = current.FileMode()
 		}
 		retirementReason, retiring := input.AbsentAgentConfigRetirements[subject]
+		if !aggregate.IsAgentConfigDocumentSubject(subject) {
+			retirementReason, retiring = reconcile.ReasonRemovedFromManifest, true
+		}
 		var decision managedPathDecision
 		switch {
 		case !current.Exists() && len(remaining) == 0 && retiring:
 			facts.ConsumerTargets = nil
 			facts.DesiredHash, facts.DesiredFileMode = "", 0
+			facts.DesiredMembers = artifact.TreeMembers{}
 			decision = newManagedPathDecision(facts, reconcile.ManagedPathRetireAbsent, retirementReason, "")
 		case !current.Exists():
 			decision = newManagedPathBlocked(facts, reconcile.ReasonMissingOutput, "managed output is missing")

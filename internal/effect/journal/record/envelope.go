@@ -23,10 +23,15 @@ const (
 	ordinaryInstalledVersion   = 20
 	nativeInstalledVersion     = 21
 	nativeWholeModeVersion     = 22
+	// Older readers cannot derive a global aggregate claim release from an
+	// unchanged host observation.
+	ordinaryAbsentRetirementVersion = 23
+	nativeAbsentRetirementVersion   = 24
 )
 
 func SupportsOrdinaryVersion(version int) bool {
-	return version == OrdinaryVersion || version == ordinaryRootRestoreVersion || version == ordinaryInstalledVersion
+	return version == OrdinaryVersion || version == ordinaryRootRestoreVersion ||
+		version == ordinaryInstalledVersion || version == ordinaryAbsentRetirementVersion
 }
 
 func SupportsNativeVersion(version int) bool {
@@ -34,7 +39,8 @@ func SupportsNativeVersion(version int) bool {
 }
 
 func boundNativeHostVersion(version int) bool {
-	return version == native17Version || version == nativeRootRestoreVersion || version == nativeInstalledVersion || version == nativeWholeModeVersion
+	return version == native17Version || version == nativeRootRestoreVersion || version == nativeInstalledVersion ||
+		version == nativeWholeModeVersion || version == nativeAbsentRetirementVersion
 }
 
 // Fingerprint identifies exact serialized bytes, not validation or host authority.

@@ -61,9 +61,9 @@ func captureRecoveryBeforePath(
 			work,
 		)
 	}
-	if action.Kind() == journalrecord.CaptureCreate {
+	if action.Kind() == journalrecord.CaptureCreate || action.Kind() == journalrecord.CaptureRetireAbsent {
 		if action.LiveExists() {
-			return recovery.BeforePathState{}, backupIndex, fmt.Errorf("live observation for %q exists before create action", action.Destination())
+			return recovery.BeforePathState{}, backupIndex, fmt.Errorf("live observation for %q exists before %s", action.Destination(), action.Kind())
 		}
 		if !action.LivePathExists() {
 			if action.Scope() == target.ScopeProject {
@@ -210,7 +210,7 @@ func captureContentPathRecoveryBeforePath(
 	contentPathBaselines *recoveryContentPathBaselineCache,
 	work *ordinaryCaptureWork,
 ) (recovery.BeforePathState, int, error) {
-	if action.Kind() == journalrecord.CaptureCreate {
+	if action.Kind() == journalrecord.CaptureCreate || action.Kind() == journalrecord.CaptureRetireAbsent && !action.LiveExists() {
 		if action.LiveExists() {
 			return recovery.BeforePathState{}, backupIndex, fmt.Errorf("live observation for %q content path %q exists before create action", action.Destination(), action.ContentPath())
 		}
