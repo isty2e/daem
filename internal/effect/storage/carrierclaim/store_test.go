@@ -705,7 +705,7 @@ func TestStoreAdmitsOnlyExactEmptyRetiredV1Registry(t *testing.T) {
 			want:    "use the daem version that wrote it",
 		},
 		{name: "unknown legacy field", content: `{"version":1,"claims":[],"future":true}`, want: "unknown field"},
-		{name: "future version", content: `{"version":4,"claims":[],"future":true}`, want: "written by a newer daem"},
+		{name: "future version", content: `{"version":6,"claims":[],"future":true}`, want: "written by a newer daem"},
 		{
 			name:    "case-variant empty override",
 			content: `{"version":1,"claims":[{"owner":{"statefile_key":"/tmp/state.json"}}],"CLAIMS":[]}`,

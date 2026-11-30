@@ -47,7 +47,7 @@ func decodeRegistryDocument(content []byte) (registryDocument, error) {
 	if err != nil {
 		return registryDocument{}, err
 	}
-	if version == locatedRegistryVersion {
+	if isLocatedRegistry(version) {
 		image, err := UnmarshalImage(content)
 		if err != nil {
 			return registryDocument{}, err

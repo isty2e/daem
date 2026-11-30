@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -179,6 +180,7 @@ type PendingCarrierInstall struct {
 	owner          stateauthority.Authority
 	identity       ManagedCarrierIdentity
 	installRequest realizationdelegate.Request
+	codexHome      pathauthority.Reference
 }
 
 // NewPendingCarrierInstall constructs exact pre-effect correlation state.
@@ -209,7 +211,16 @@ func (pending PendingCarrierInstall) Validate() error {
 	if err := pending.installRequest.Validate(); err != nil {
 		return fmt.Errorf("pending carrier install request: %w", err)
 	}
-	return nil
+	return validateCodexHome(pending.identity, pending.codexHome)
+}
+
+// WithOwner preserves the original correlation and home through state transfer.
+func (pending PendingCarrierInstall) WithOwner(owner stateauthority.Authority) (PendingCarrierInstall, error) {
+	pending.owner = owner
+	if err := pending.Validate(); err != nil {
+		return PendingCarrierInstall{}, err
+	}
+	return pending, nil
 }
 
 // Owner returns the state authority that observed absence and requested install.
@@ -246,7 +257,7 @@ func (pending PendingCarrierInstall) Compare(other PendingCarrierInstall) int {
 func (pending PendingCarrierInstall) ExactEqual(other PendingCarrierInstall) bool {
 	return pending.owner.ExactEqual(other.owner) &&
 		pending.identity.ExactEqual(other.identity) &&
-		pending.installRequest.Equal(other.installRequest)
+		pending.installRequest.Equal(other.installRequest) && pending.codexHome.Equal(other.codexHome)
 }
 
 // MatchesLockedRecord checks the exact acquisition identity without treating

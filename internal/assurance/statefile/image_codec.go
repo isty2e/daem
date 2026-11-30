@@ -19,11 +19,13 @@ const (
 	locatedInstalledVersion      = 15
 	treeMembersSnapshotVersion   = 16
 	locatedTreeMembersVersion    = 17
+	codexHomeSnapshotVersion     = 18
+	locatedCodexHomeVersion      = 19
 	stateImageFactSchemaVersion  = snapshotVersion
 )
 
 func isLocatedSnapshot(version int) bool {
-	return version == locatedSnapshotVersion || version == locatedHookPlacementVersion || version == locatedInstalledVersion || version == locatedTreeMembersVersion
+	return version == locatedSnapshotVersion || version == locatedHookPlacementVersion || version == locatedInstalledVersion || version == locatedTreeMembersVersion || version == locatedCodexHomeVersion
 }
 
 type stateImageRecord struct {
@@ -52,7 +54,9 @@ func marshalImage(image StateImage, codec snapshotCodec) ([]byte, error) {
 		return nil, err
 	}
 	version := locatedSnapshotVersion
-	if image.Snapshot().HasTreeMembers() {
+	if image.Snapshot().HasRecordedCodexHome() {
+		version = locatedCodexHomeVersion
+	} else if image.Snapshot().HasTreeMembers() {
 		version = locatedTreeMembersVersion
 	} else if image.Snapshot().HasInstalledHashes() {
 		version = locatedInstalledVersion
@@ -89,7 +93,9 @@ func unmarshalImage(content []byte, codec snapshotCodec) (StateImage, error) {
 		return StateImage{}, fmt.Errorf("statefile reference: %w", err)
 	}
 	factsVersion := stateImageFactSchemaVersion
-	if record.Version == locatedTreeMembersVersion {
+	if record.Version == locatedCodexHomeVersion {
+		factsVersion = codexHomeSnapshotVersion
+	} else if record.Version == locatedTreeMembersVersion {
 		factsVersion = treeMembersSnapshotVersion
 	} else if record.Version == locatedInstalledVersion {
 		factsVersion = installedSnapshotVersion

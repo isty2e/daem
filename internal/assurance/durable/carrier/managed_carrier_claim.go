@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -32,6 +33,7 @@ type ManagedCarrierClaim struct {
 	installRequest realizationdelegate.Request
 	provenance     ClaimProvenance
 	pendingPin     *pinTarget
+	codexHome      pathauthority.Reference
 }
 
 // NewManagedCarrierClaim reconstructs one exact durable claim.
@@ -88,7 +90,8 @@ func ClaimAfterObservedInstall(
 		}
 		if claim.Owner().ExactEqual(pending.Owner()) &&
 			claim.Identity().ExactEqual(pending.Identity()) &&
-			claim.InstallRequest().Equal(pending.InstallRequest()) {
+			claim.InstallRequest().Equal(pending.InstallRequest()) &&
+			claim.CodexHome().Equal(pending.CodexHome()) {
 			matched = claim
 			hasMatched = true
 			continue
@@ -100,12 +103,16 @@ func ClaimAfterObservedInstall(
 	if hasMatched {
 		return matched, nil
 	}
-	return NewManagedCarrierClaim(
+	claim, err := NewManagedCarrierClaim(
 		pending.Owner(),
 		pending.Identity(),
 		pending.InstallRequest(),
 		ClaimProvenanceInstalledObserved,
 	)
+	if err != nil || pending.CodexHome().IsZero() {
+		return claim, err
+	}
+	return claim.WithCodexHome(pending.CodexHome())
 }
 
 // ClaimFromObservedAdoption creates state-only management authority for one
@@ -242,6 +249,9 @@ func (claim ManagedCarrierClaim) Validate() error {
 	default:
 		return fmt.Errorf("unsupported managed carrier claim provenance %q", claim.provenance)
 	}
+	if err := validateCodexHome(claim.identity, claim.codexHome); err != nil {
+		return err
+	}
 	if pending, present := claim.PendingPinTransition(); present {
 		return pending.Validate()
 	}
@@ -287,7 +297,7 @@ func (claim ManagedCarrierClaim) ExactEqual(other ManagedCarrierClaim) bool {
 	return claim.owner.ExactEqual(other.owner) &&
 		claim.identity.ExactEqual(other.identity) &&
 		claim.installRequest.Equal(other.installRequest) &&
-		claim.provenance == other.provenance && claim.pendingPinEqual(other)
+		claim.provenance == other.provenance && claim.codexHome.Equal(other.codexHome) && claim.pendingPinEqual(other)
 }
 
 // SameAcquisition reports whether two claims describe the same owner, carrier
@@ -296,7 +306,7 @@ func (claim ManagedCarrierClaim) ExactEqual(other ManagedCarrierClaim) bool {
 func (claim ManagedCarrierClaim) SameAcquisition(other ManagedCarrierClaim) bool {
 	return claim.owner.ExactEqual(other.owner) &&
 		claim.identity.ExactEqual(other.identity) &&
-		claim.installRequest.Equal(other.installRequest) && claim.pendingPinEqual(other)
+		claim.installRequest.Equal(other.installRequest) && claim.codexHome.Equal(other.codexHome) && claim.pendingPinEqual(other)
 }
 
 // MatchesLockedRecord checks exact current lock identity without treating it as
