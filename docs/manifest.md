@@ -146,12 +146,16 @@ Git source:
 source = { git = "https://github.com/owner/repo.git", path = "skills/oracle", ref = "main" }
 ```
 
-Use `refs/heads/main` when the name `main` identifies both a branch and a tag;
-use a full commit ID to avoid following a moving ref. On a lock write, daem
-can reuse a full remote commit pin without contacting the remote when it can
-verify the requested content in the cache for that repository. Missing objects
-still require access to the remote, and branch and tag selectors are resolved
-afresh. `daem lock --dry-run` and `daem outdated` use a temporary cache.
+Use `refs/heads/main` when the name `main` identifies both a branch and a tag.
+Use a full commit ID to avoid following a moving ref. When a command uses the
+persistent source cache, as `daem lock` does by default, it can resolve a full
+remote commit pin without contacting the remote if it can verify the requested
+content in that repository's cache. Daem still resolves branch and tag names
+afresh. `daem lock --dry-run` and `daem outdated` use temporary caches instead.
+
+A cache miss still requires access to the remote. If daem already has the
+commit but needs to retrieve missing objects, that fetch requires Git with
+`fetch --refetch`.
 
 Prefer a subdirectory when only part of a Git repository should be installed.
 On a single skill, `path = "."` makes the whole repository root the artifact,

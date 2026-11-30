@@ -41,7 +41,7 @@ Symbolic names exclude leading or trailing `/`, `//`, `..`, `@{`, whitespace, `~
 
 ### Requirement: Reuse a qualified cache for a pinned Git commit
 
-For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Acquire missing data from the declared remote. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly. `lock --dry-run` and `outdated` use temporary caches.
+For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Try the declared remote when cache data is missing. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly. `lock --dry-run` and `outdated` use temporary caches.
 
 #### Scenario: A cached exact remote pin is available with no network
 
@@ -51,7 +51,7 @@ For a full remote commit pin, daem SHALL try the qualified cache for the declare
 #### Scenario: A pinned commit lacks an object needed for export
 
 - **WHEN** the qualified cache has the pinned commit but lacks an object needed to prepare its archive
-- **THEN** daem uses the declared remote before producing the export, without selecting a different commit
+- **THEN** daem asks Git to replenish the objects from the declared remote without selecting a different commit; replenishment requires `git fetch --refetch`
 
 #### Scenario: The selected path is absent from an exact Git commit
 

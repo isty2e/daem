@@ -219,6 +219,33 @@ func TestRemotePinRejectsRepositoryAuthorityWithoutTransport(t *testing.T) {
 	}
 }
 
+func TestRemotePinRejectsDamagedCommitWithoutTransport(t *testing.T) {
+	_, origin, transport, resolver := setupPinnedRemote(t, gitObjectFormatSHA1)
+	writeGitTestFile(t, origin, "file", "exact source\n")
+	commit := commitAll(t, origin, "seed exact source")
+	sourceSpec := mustGitSource(t, pinnedTestLocator, "file", commit)
+	if _, err := resolver.Resolve(t.Context(), sourceSpec, noOperationOptions); err != nil {
+		t.Fatal(err)
+	}
+
+	cache := resolver.repositoryPath(pinnedTestLocator)
+	object := filepath.Join(cache, "objects", commit[:2], commit[2:])
+	if err := os.Remove(object); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(object, []byte("damaged loose object\n"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+
+	before := transport.Contacts(t)
+	if _, err := resolver.Resolve(t.Context(), sourceSpec, noOperationOptions); err == nil {
+		t.Fatal("resolved from a repository with a damaged commit object")
+	}
+	if transport.Contacts(t) != before {
+		t.Fatal("a damaged commit was treated as a missing object and attempted transport")
+	}
+}
+
 func setupPinnedRemote(t *testing.T, format gitObjectFormat) (root, origin string, transport gittransport.SSH, resolver Resolver) {
 	t.Helper()
 	if runtime.GOOS == "windows" {

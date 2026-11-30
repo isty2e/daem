@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -316,6 +317,7 @@ func (handle *repositoryHandle) consumeLocalGit(ctx context.Context, input strin
 		return err
 	}
 	disableGitTransport(command)
+	disableGitInspectionTracing(command)
 	if input != "" {
 		command.Stdin = strings.NewReader(input)
 	}
@@ -325,4 +327,12 @@ func (handle *repositoryHandle) consumeLocalGit(ctx context.Context, input strin
 
 func disableGitTransport(command *exec.Cmd) {
 	command.Env = append(command.Env, "GIT_ALLOW_PROTOCOL=")
+}
+
+func disableGitInspectionTracing(command *exec.Cmd) {
+	command.Env = slices.DeleteFunc(command.Env, func(entry string) bool {
+		return strings.HasPrefix(entry, "GIT_TRACE")
+	})
+	// Trace2 can also be enabled through system or global configuration.
+	command.Env = append(command.Env, "GIT_TRACE2=0", "GIT_TRACE2_EVENT=0", "GIT_TRACE2_PERF=0")
 }

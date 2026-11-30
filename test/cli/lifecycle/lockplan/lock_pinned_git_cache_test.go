@@ -37,6 +37,11 @@ include = ["glob:*"]
 targets = ["codex"]
 `)
 
+	testkit.WriteFile(t, root, "gitconfig", "[trace2]\n\teventTarget = 1\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "gitconfig"))
+	t.Setenv("GIT_TRACE", "1")
+	t.Setenv("GIT_TRACE2_EVENT", "")
+
 	lock := []string{"lock", "--manifest", manifest}
 	if code, _, stderr := testkit.RunCapturedCLI(lock...); code != 0 {
 		t.Fatalf("cold lock exited %d: %s", code, stderr)
