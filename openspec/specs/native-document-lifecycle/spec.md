@@ -30,11 +30,16 @@ A dedicated file can move with the same ID under a newly locked path, target, or
 
 ### Requirement: Transition key and whole-document ownership explicitly
 
-A whole-to-keys transition SHALL retain the same declaration ID, target, scope and destination. Retain only the keys supplied by the selected source; released content remains in the file. Empty selection releases the whole-file claim without deleting the file. If the whole file has drifted, the values that will remain managed must match the locked key source; an approved capture can first align a writable local source with the live values. Make further desired value changes after the switch.
+A whole-to-keys transition SHALL retain the same declaration ID, target, scope and destination. Retain only the keys supplied by the selected source; released content remains in the file. Empty selection releases the whole-file claim without deleting the file. If the live file matches its recorded whole-file baseline, the transition can bring the selected keys to their locked values in the same apply. If the whole file has changed, even only in formatting, every retained key must already match the locked source. In that case the transition changes management without rewriting the file. An approved capture can first align a writable local source with the live values. Make any further desired-value edits after narrowing a changed file.
 
 Before state commit, rollback of narrowing can restore exact prior file bytes when the current file still matches the post-write bytes. If released content changed after the write but selected facts still qualify, restore only selected values and preserve external edits to released values and unrelated comments. A third selected value refuses recovery. Keep current permissions. After state commit, finalize without replaying host writes.
 
 The reverse transition keeps the same declaration ID, target, scope and destination. It requires `apply --manage-existing` and an existing whole file exactly matching the locked dedicated source, including comments and formatting. It replaces exactly that declaration's key records with whole ownership without rewriting bytes or changing mode. A missing file, content mismatch, conflict, or another document participant's authority blocks widening.
+
+#### Scenario: A matching whole-file baseline allows changes to retained keys
+
+- **WHEN** the live file still matches the whole-file baseline and the locked source changes a retained key
+- **THEN** apply can update that key during narrowing without changing released values
 
 #### Scenario: A narrowed file has a new edit outside the retained keys
 

@@ -8,7 +8,7 @@ Define the evidence that makes a planned effect legal and keeps it within the se
 
 ### Requirement: Bind effects to the selected work and current authority
 
-Before its first external or visible effect, an operation SHALL qualify the selected paths and routes, acquire the applicable leases, and reserve sufficient physical work. Compare physical conflicts as well as logical owners; declared path spelling, an unrelated lease, or a current observation alone does not authorize a write. A proven exclusive branch can reserve the greatest reachable demand without summing mutually exclusive work.
+Before its first external or visible effect, an operation SHALL qualify the selected paths and routes, acquire the applicable leases, and reserve sufficient physical work for reachable effects. Refuse before effects if the reservation cannot fit the applicable limits. Compare physical conflicts as well as logical owners; declared path spelling, an unrelated lease, or a current observation alone does not authorize a write. For branches proven to be mutually exclusive, the current compiler can reserve the maximum in each work category rather than adding up the demands of those branches.
 
 Revalidate the applicable declaration, lock, destination, project root, permission and storage evidence at the operation's boundaries. This includes post-effect or pre-publication checks where a change could invalidate a continued effect or durable successor. Do not broaden approved work, use an exhausted reservation, or reconstruct a spent reservation from an earlier plan. Compensation for an already attempted effect uses the owning operation's evidence.
 

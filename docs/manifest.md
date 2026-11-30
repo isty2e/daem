@@ -1334,8 +1334,8 @@ needed. Empty directory scaffolding can remain after removal or rollback.
 Codex `config.toml` and global `<name>.config.toml` files use TOML. Pi
 `settings.json` uses strict JSON; global `models.json` permits line comments.
 For other configuration paths, `.json`, `.jsonc` and `.toml` select their matching
-grammar; specify `syntax` for a path without a recognized extension. A known
-host document cannot override its required grammar.
+grammar. Key ownership requires a supported grammar: specify `syntax` if daem
+cannot infer one. A known host document cannot override its required grammar.
 
 ### Ownership And Limits
 
@@ -1345,13 +1345,12 @@ value, not individual array elements. Multiple declarations may share a document
 only with nonoverlapping ownership. Whole-file ownership cannot overlap key
 ownership of the same physical file, including aliases.
 
-Use dedicated resources for reserved configuration: Codex `mcp_servers`, `hooks`,
-`plugins` and `marketplaces`, Claude Code `hooks` and `enabledPlugins`, OpenCode `plugin`,
-and Pi `packages`, `extensions` and `skills` cannot be authored through
-`agent_config`. Host-owned authentication, runtime/cache,
-package code and loader-control paths are also reserved. These exclusions do not
-certify other keys as safe for credentials; do not put secrets in source files or
-locks.
+Both ownership modes exclude reserved files and directory trees, such as those
+used for authentication, runtime data, caches, installed packages and loading
+controls. In shared settings, use dedicated resources for reserved keys such
+as Codex `mcp_servers` and Claude Code `hooks`. See the [ownership rules](../openspec/specs/agent-configuration/spec.md#requirement-own-values-without-claiming-their-surrounding-document)
+and their linked host profiles for the full restrictions. Do not put secrets
+in source files or locks, even for keys that are not reserved.
 
 Daem creates shared settings files with `0600`. If the file already exists,
 editing or removing a managed hook, MCP server, or configuration key preserves
@@ -1435,25 +1434,23 @@ whole-source match.
 
 ### JSON-Family Editing
 
-Structured JSON, JSONC and JSON-with-line-comments edits use each object's local
-layout rather than formatting the whole document. New keys follow its inline or
-multiline spacing and indentation. New parent objects inherit the containing
-layout; an empty `{}` has no local layout evidence and also inherits, with a
-two-space multiline default at the root. Retained keys are not reordered or
-reindented. A nonempty object's trailing-comma preference survives key addition
-and removal. An emptied object keeps no record of its removed members' indentation,
-colon spacing or comma preference; whitespace before its closing brace can remain.
-Filling an empty `{}` and later removing its last child can therefore leave a
-generated line break inside it.
+Structured JSON, JSONC and JSON-with-line-comments edits use the object's local
+layout rather than formatting the whole document. Unedited keys are not
+reordered or reindented. A nonempty object's trailing-comma preference survives
+key addition and removal. The current renderer uses the containing layout
+for new objects that have no style of their own, with a two-space multiline
+default at the root. It does not keep the layout preferences of removed members
+once an object is empty; adding a child to `{}` and then removing it can leave
+a line break inside the object.
 
 Writing a changed whole object value, including an MCP server body, serializes
 that selected value again; its keys may be reordered and literals respelled.
-Nested objects use their original same-path layout
-when available, but arrays and objects inside arrays remain compact, even when
-an array's value did not change. Comments are retained, not semantically attached
-to particular values, and their placement can change. Recovery does not promise
-to reproduce earlier formatting. An unchanged assignment is skipped even when
-a separate assignment in the same edit changes another key.
+The current renderer uses the original layout at the same path for nested
+objects when available. It writes arrays and the objects inside them in
+compact form, even if an array within the changed value did not change.
+Comments are retained, but they can move because they are not attached to
+particular values. Recovery does not promise to reproduce earlier formatting.
+An unchanged assignment is skipped even when another assignment changes.
 
 Retained CRLF line-comment endings are preserved. A lone CR terminating a line comment
 is normalized to LF by the shared parser when editing; an unchanged document
@@ -1461,8 +1458,11 @@ retains its original bytes. An edited document without a final LF may gain one.
 
 ### Whole Files And Ownership Changes
 
-Use `ownership = "document"` for a dedicated file such as `prefs.toml` or
-`prefs.jsonc`. Apply creates a missing file with mode `0600`. Source updates
+Use `ownership = "document"` for an eligible dedicated file such as
+`prefs.toml` or `prefs.jsonc`. A file with a supported grammar still has to
+parse in that grammar. An admitted file without an inferred or explicit
+grammar, such as a Pi agent Markdown file, is managed as bytes without parsing
+its contents. Apply creates a missing file with mode `0600`. Source updates
 replace the managed contents and preserve the file's current permissions.
 Changing only its permissions does not trigger an update or block removal.
 Removing the declaration deletes the file if its contents still match the
@@ -1483,15 +1483,21 @@ To retain only selected keys from a managed whole file, keep the declaration's
 you want in the source. Released keys stay in the host file; an empty selection
 releases the whole file without deleting it.
 
-If the host file has changed since the last whole-file apply, the retained
-values must match the source before the switch. For a writable local source in `vendor` mode,
+If the live bytes still match the recorded whole-file version, apply can
+update the retained keys to their locked values while it switches ownership.
+If the bytes have changed, even just in formatting, the retained keys must
+already match the locked source; in that case, apply changes ownership without
+rewriting the file.
+
+If a writable local source in `vendor` mode needs to match new live values first,
 `daem import agent-config <id> --update-source --dry-run --json` previews
 replacing the selected source values with the values now on disk. To approve
 noninteractively, replace `--dry-run` with `--yes --expect-plan <fingerprint>`
-using the `fingerprint` from that preview.
+using the `fingerprint` from that preview. Make any further desired-value
+changes after narrowing the changed file.
 
 Run `daem lock`, preview with `daem apply --dry-run`, and apply to finish the
-switch. Make any further changes to the desired values after the switch.
+switch.
 
 Interrupted narrowing follows the existing state-commit boundary. Before commit,
 if the file still has the recorded post-apply bytes, rollback restores the exact

@@ -8,17 +8,12 @@ Define how daem reads a declaration and resolves its defaults. The [TOML decoder
 
 ### Requirement: Read a versioned declaration
 
-Daem SHALL accept integer `version = 1` as the manifest schema, not a daem release version. It SHALL reject unknown fields, invalid TOML types, and declarations that cannot form a valid resource. The current schema rejects `[[skill_set]]`, `[[local_parameter]]`, `[[package_runner]]` and `[[executable_artifact]]` as unknown fields. It reads a [bounded, stable regular-file referent](../../../internal/declarationartifact/artifact.go) and applies the decoder's TOML structure bounds. Recognizing a resource or target name does not imply that every operation on it is supported.
+Daem SHALL accept integer `version = 1` as the manifest schema, not a daem release version. It SHALL reject unknown fields, invalid TOML types, and declarations that cannot form a valid resource. It reads a [bounded, stable regular-file referent](../../../internal/declarationartifact/artifact.go) and applies the decoder's TOML structure bounds. Recognizing a resource or target name does not imply that every operation on it is supported.
 
 #### Scenario: An editor accepts a non-integer version
 
 - **WHEN** a manifest has `version = 1.0`
 - **THEN** daem rejects it even if an editor's schema check accepts the value
-
-#### Scenario: A skill group uses unrecognized syntax
-
-- **WHEN** a manifest uses `[[skill_set]]` instead of the admitted `[[skill_group]]` form
-- **THEN** daem reports an unknown field rather than silently ignoring the declaration
 
 ### Requirement: Resolve defaults without broadening a declaration
 
