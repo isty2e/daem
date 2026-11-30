@@ -41,9 +41,9 @@ An absolute root uses native name lookup and may resolve a case variant on a cas
 
 The bundled installer for daem's published GitHub releases SHALL check platform before downloading or changing the destination. A translated x86-64 macOS shell qualifies for the Apple silicon artifact only with Rosetta evidence. The selected release defaults to latest stable and the destination to `~/.local/bin`; explicit version and directory options override discovery. The installer requires normal Unix tools, not Go or sudo, and does not edit shell profiles. This contract is for the published release installer, not for third-party distribution or source builds.
 
-Before replacement, verify the matching SHA-256 entry, one executable `daem` archive member, and staged build identity against the release: tag, resolved revision, committer time, toolchain, native target, Git VCS and clean source. Admission and validation failures preserve current and previous executables; cleanup of temporary files is attempted on exit. These checks share the release provider's authority; neither a checksum nor a tag proves publisher provenance or immutability.
+Before publishing an installed or upgraded executable, verify the archive against its published SHA-256 entry and require exactly one archive member: a regular executable named `daem`. Verify that the staged executable matches the selected release tag, its resolved commit, and the selected native target. The [install guide](../../../docs/install.md#what-the-installer-checks) lists the required build-identity checks. Admission and validation failures preserve current and previous executables; cleanup of temporary files is attempted on exit. These checks share the release provider's authority; neither a checksum nor a tag proves publisher provenance or immutability.
 
-An upgrade retains a previous executable unless the installed bytes are unchanged. Backup and final replacement are not one transaction: after backup publication a final-write failure can leave current and previous identical. Offline rollback selects a valid previous executable (including a source build), conflicts with `--version`, and does not restore data written by a newer daem. Executable changes do not rewrite manifests, locks, settings, state, or journals.
+An upgrade retains a previous executable unless the installed bytes are unchanged. Backup and final replacement are not one transaction: after backup publication a final-write failure can leave current and previous identical. Offline rollback runs `version --json` on a staged copy of `daem.previous`, which can be a source build. A failed check reports the failure and leaves the current executable unchanged. The installer does not print the check's stdout. On success it reports the restored executable and that managed data was not rolled back. `--rollback` conflicts with `--version`. Executable changes do not rewrite manifests, locks, settings, state, or journals.
 
 #### Scenario: The archive checksum matches but the staged binary has the wrong revision
 
@@ -54,3 +54,8 @@ An upgrade retains a previous executable unless the installed bytes are unchange
 
 - **WHEN** the prior executable is selected
 - **THEN** the installer restores only that executable; format compatibility is evaluated by the invoked daem, not restored by the installer
+
+#### Scenario: The previous executable fails its rollback check
+
+- **WHEN** the staged previous executable exits unsuccessfully from `version --json`
+- **THEN** the installer reports the failure without printing the check's stdout or replacing the current executable

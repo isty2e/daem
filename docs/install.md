@@ -48,7 +48,7 @@ translated x86-64 macOS shell selects Apple silicon only with
 `sysctl.proc_translated=1`; Intel Macs remain unsupported. The binary also
 checks its runtime floor.
 
-Before replacing an executable, the installer checks:
+For a new installation or an upgrade, the installer checks:
 
 - The downloaded archive matches its exact SHA-256 checksum entry.
 - The archive has exactly one entry: a regular executable named `daem`.
@@ -145,8 +145,12 @@ Restore `daem.previous` without network access:
 sh daem-install.sh --rollback
 ```
 
-The previous executable must pass `version --json`, including when it is a
-source build. `--rollback` cannot be combined with `--version`.
+Before replacing the installed executable, the installer runs `version --json`
+on a staged copy of `daem.previous`, including for source builds. It does not
+print the check's JSON. If the check fails, the installer reports the failure
+and leaves the current executable in place. On success, it reports the restored
+path and notes that managed data was not rolled back. `--rollback` cannot be
+combined with `--version`.
 
 Rollback restores only the executable. Manifests, lockfiles, statefiles, recovery
 journals, shared ownership records, and host changes remain in place. If you

@@ -498,7 +498,7 @@ daem_install_rollback() {
   daem_install_destination
   install -m 0755 "$DAEM_BIN.previous" "$DAEM_DEST_STAGE/daem" ||
     daem_install_fail 'cannot prepare the previous executable; current executable unchanged'
-  "$DAEM_DEST_STAGE/daem" version --json ||
+  "$DAEM_DEST_STAGE/daem" version --json >/dev/null ||
     daem_install_fail 'previous executable did not report its identity; current executable unchanged'
   mv -f "$DAEM_DEST_STAGE/daem" "$DAEM_BIN" ||
     daem_install_fail 'cannot restore the previous executable'

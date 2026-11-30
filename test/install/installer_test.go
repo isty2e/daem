@@ -35,7 +35,14 @@ func TestInstallerInstallUpgradeRepeatAndOfflineRollback(t *testing.T) {
 	fixture.server.Close()
 	poison := filepath.Join(fixture.root, "observations", "offline-network-attempt")
 	writeFixtureFile(t, filepath.Join(fixture.root, "adapters", "curl"), []byte("#!/bin/sh\nprintf attempted > "+shellQuote(poison)+"\nexit 99\n"), 0o700)
-	fixture.run(t, true, "--rollback")
+	output := fixture.run(t, true, "--rollback")
+	if strings.Contains(output, fixtureRevision) {
+		t.Fatalf("rollback printed the previous executable's identity: %q", output)
+	}
+	if !strings.Contains(output, current) || !strings.Contains(output, "Managed data was not rolled back") {
+		t.Fatalf("rollback did not report the restored executable and data boundary: %q", output)
+	}
+
 	assertFile(t, current, fixture.releases[fixtureVersion].binary)
 	assertFile(t, previous, fixture.releases[fixtureVersion].binary)
 	assertAbsent(t, poison)
@@ -271,12 +278,28 @@ func TestInstallerTerminationCleansStagingAndPreservesExecutables(t *testing.T) 
 func TestInstallerRollbackFailurePreservesCurrent(t *testing.T) {
 	fixture := newInstallerFixture(t, "")
 	current := filepath.Join(fixture.binDir, "daem")
+	previous := current + ".previous"
 	writeFixtureFile(t, current, []byte("retained"), 0o755)
 	fixture.run(t, false, "--rollback")
 	assertFile(t, current, []byte("retained"))
-	writeFixtureFile(t, current+".previous", []byte("#!/bin/sh\nexit 1\n"), 0o755)
-	fixture.run(t, false, "--rollback")
+
+	failingExecutable := []byte(`#!/bin/sh
+[ "$*" = 'version --json' ] || exit 2
+printf '%s\n' 'rollback probe stdout'
+printf '%s\n' 'cannot report fixture identity' >&2
+exit 1
+`)
+	writeFixtureFile(t, previous, failingExecutable, 0o755)
+	output := fixture.run(t, false, "--rollback")
+	if strings.Contains(output, "rollback probe stdout") || !strings.Contains(output, "cannot report fixture identity") {
+		t.Fatalf("rollback did not suppress probe stdout and retain its error: %q", output)
+	}
+	if !strings.Contains(output, "previous executable did not report its identity") {
+		t.Fatalf("installer did not explain the failed identity check: %q", output)
+	}
+
 	assertFile(t, current, []byte("retained"))
+	assertFile(t, previous, failingExecutable)
 	if fixture.requestCount("") != 0 {
 		t.Fatal("rollback contacted a release endpoint")
 	}
