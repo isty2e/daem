@@ -29,6 +29,7 @@ func TestCaptureRefusesSourceAliasingUnselectedHostThroughLiteralRoot(t *testing
 		t.Fatal(err)
 	}
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, link+"/../native")
+	fixture.reselectPaths(t)
 	fixture.host = filepath.Join(actual, "capture.jsonc")
 	fixture.source = filepath.Join(actual, "unselected.json")
 	source := []byte(`{"nested":{"a":1,"missing":2},"unselected":7}`)

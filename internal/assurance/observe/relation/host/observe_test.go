@@ -375,8 +375,12 @@ func TestObserveCodexPluginsUsesExactGlobalConfigRelation(t *testing.T) {
 	}
 
 	key := mustCodexCorrelationKey(t, "documents@official")
+	paths, err := daempaths.Resolve(filepath.Join(t.TempDir(), "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	spec, err := observeCodexPlugins(
-		Input{},
+		Input{Paths: paths},
 		[]carrierRecord{{
 			key:     key,
 			carrier: desiredextension.CarrierCodexPlugin,
@@ -408,9 +412,13 @@ func TestCodexPluginsUseRetainedReaderAndKeepAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := mustCodexCorrelationKey(t, "documents@official")
+	paths, err := daempaths.Resolve(filepath.Join(t.TempDir(), "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, exists := range []bool{false, true} {
 		calls := 0
-		spec, err := observeCodexPlugins(Input{context: t.Context(), ReadFile: func(ctx context.Context, path string, maximum int64) ([]byte, bool, error) {
+		spec, err := observeCodexPlugins(Input{Paths: paths, context: t.Context(), ReadFile: func(ctx context.Context, path string, maximum int64) ([]byte, bool, error) {
 			calls++
 			if !exists {
 				return nil, false, nil

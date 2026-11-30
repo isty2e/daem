@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/findings"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -125,16 +126,19 @@ func environmentChecks(
 		}
 		checks = append(checks, targetChecks(ctx, homeDirectory, paths.ManifestRoot, projectPlacementAllowed, target, resourceKinds)...)
 	}
-	if includePassivePluginDiagnostics {
+	if includePassivePluginDiagnostics && selection.Includes(targetpkg.TargetCodex) {
 		if observation == hostObservationIndependent {
-			if selection.Includes(targetpkg.TargetCodex) {
-				checks = append(checks, unsupportedCheck(
-					"codex_plugin",
-					"descriptor-relative Codex plugin observation cannot be honored on this platform",
-				))
-			}
+			checks = append(checks, unsupportedCheck(
+				"codex_plugin",
+				"descriptor-relative Codex plugin observation cannot be honored on this platform",
+			))
 		} else {
-			checks = append(checks, CodexPluginChecks(ctx, homeDirectory, selection)...)
+			selected, err := observecodexplugin.ResolveSelectedHostPaths(paths)
+			if err != nil {
+				checks = append(checks, warnCheck("target=codex plugin_config", fmt.Sprintf("observe-only Codex plugin config unavailable: %v", err)))
+			} else {
+				checks = append(checks, CodexPluginChecks(ctx, selected.ConfigPath(), selection)...)
+			}
 		}
 	}
 

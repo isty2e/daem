@@ -2,7 +2,7 @@ package codexplugin
 
 import (
 	"context"
-	"strings"
+	"path/filepath"
 
 	observeconfig "github.com/isty2e/daem/internal/assurance/observe/config"
 	observecontribution "github.com/isty2e/daem/internal/assurance/observe/contribution"
@@ -12,7 +12,6 @@ import (
 // observation. Config keys and contribution source inspection share one budget.
 func ObserveConfiguredPluginDiagnostics(
 	ctx context.Context,
-	homeDirectory string,
 	configPath string,
 ) (observeconfig.Observation, []observecontribution.SourceContributionObservation, error) {
 	if ctx == nil {
@@ -28,7 +27,7 @@ func ObserveConfiguredPluginDiagnostics(
 	}
 	return observation, observeConfiguredPluginContributions(
 		ctx,
-		strings.TrimSpace(homeDirectory),
+		filepath.Dir(configPath),
 		observation,
 		budget,
 		false,

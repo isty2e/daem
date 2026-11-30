@@ -149,6 +149,9 @@ current-state authority.
 Host variables such as `CODEX_HOME` affect the paths used by particular host
 integrations. They do not change daem's manifest, state, cache, or data roots.
 
+- **Codex:** `daem doctor` reads the plugin configuration and cache under
+  `CODEX_HOME` when set, otherwise under `~/.codex`.
+
 - **Pi:** `PI_CODING_AGENT_DIR` selects the global `mcp.json` and the root for
   global [`agent_config`](manifest.md#agent-configuration), normally `~/.pi/agent`.
   Project MCP and agent configuration stay under `.pi/` next to the manifest.

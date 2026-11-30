@@ -156,7 +156,7 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, o
 }
 
 func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
-	locations, err := nativehostpath.CaptureLocations(paths.ManifestRoot)
+	locations, err := nativehostpath.CaptureLocationsForPaths(paths)
 	if err != nil {
 		return nil, err
 	}

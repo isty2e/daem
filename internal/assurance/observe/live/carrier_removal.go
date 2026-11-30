@@ -118,7 +118,7 @@ func ObserveCarrierRemoval(
 				assurancehostroute.ResultReasonObservationUnavailable,
 			)
 		}
-		paths, err := observecodexplugin.ResolveHostPathsForWorkDir(input.Paths.ManifestRoot)
+		paths, err := observecodexplugin.ResolveSelectedHostPaths(input.Paths)
 		if err != nil {
 			return assurancehostroute.ObservationUnavailable(
 				assurancehostroute.ResultReasonObservationUnavailable,

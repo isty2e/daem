@@ -277,7 +277,7 @@ func observeNativeAdmissionForPlan(ctx context.Context, planned *commandPlan) er
 	if err != nil {
 		return err
 	}
-	admission, err := nativeoperation.ObserveForwardDocumentPhases(ctx, planned.context.Paths.ManifestRoot, assessment.NativeApproval, destinationResolver(planned.context.Paths).Resolve, budget, phases...)
+	admission, err := nativeoperation.ObserveForwardDocumentPhases(ctx, planned.context.Paths, assessment.NativeApproval, destinationResolver(planned.context.Paths).Resolve, budget, phases...)
 	if err != nil {
 		var conflict *nativeoperation.WholeDocumentConflict
 		if errors.As(err, &conflict) {
@@ -374,7 +374,8 @@ func nativeApplyInputFor(current commandPlan) (nativeoperation.NativeApplyInput,
 			OwnerReference: current.assessment.OwnerReference,
 			Codecs:         current.nativePlan.codecs, StateCodec: current.nativePlan.stateCodec, StatefileCodec: current.nativePlan.statefileCodec, Filesystem: storagecommit.Adapter{}, OwnershipRegistryBinder: ownershipstore.BindRooted,
 		},
-		Preparation: current.nativePlan.state, Documents: *input.Documents, Registry: input.Registry, Budget: input.Budget, RecoveryCodecs: nativePersistenceCodecs,
+		Preparation: current.nativePlan.state, Documents: *input.Documents, Registry: input.Registry, Budget: input.Budget,
+		LocationInputs: current.context.Paths, RecoveryCodecs: nativePersistenceCodecs,
 	}, nil
 }
 

@@ -25,6 +25,7 @@ enabled = false
 source = "https://token@example.invalid/repo.git"
 `)
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", "")
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
 	doctorenv.WithFakeGit(t, "git version test")
@@ -74,6 +75,7 @@ enabled = true
 		t.Fatalf("Chmod returned error: %v", err)
 	}
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("PATH", binDir)
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
@@ -99,8 +101,9 @@ enabled = true
 func TestRunDoctorJSONReportsCodexPluginSourceDeclaredContributions(t *testing.T) {
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
-	pluginRoot := filepath.Join(homeDir, ".codex", "plugins", "cache", "market", "alpha", "local")
-	testkit.WriteFile(t, homeDir, filepath.Join(".codex", "config.toml"), `
+	codexHome := filepath.Join(tempDir, "selected-codex")
+	pluginRoot := filepath.Join(codexHome, "plugins", "cache", "market", "alpha", "local")
+	testkit.WriteFile(t, codexHome, "config.toml", `
 [plugins."alpha@market"]
 enabled = true
 `)
@@ -118,6 +121,8 @@ enabled = true
 	testkit.WriteFile(t, pluginRoot, filepath.Join("skills", "review", "SKILL.md"), "---\nname: review\n---\n")
 	testkit.WriteFile(t, pluginRoot, ".app.json", `{"secret": "must-not-leak"}`)
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", codexHome)
+	testkit.WriteFile(t, homeDir, filepath.Join(".codex", "config.toml"), "[plugins.\"unselected@market\"]\n")
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
 	doctorenv.WithFakeGit(t, "git version test")
@@ -149,7 +154,7 @@ enabled = true
 	}
 	findDoctorJSONCheck(t, payload, "ok", `target=codex plugin_contribution provided_by="alpha@market" kind=app key="alpha"`)
 	findDoctorJSONCheck(t, payload, "ok", `target=codex plugin_contribution provided_by="alpha@market" kind=skill key="review"`)
-	for _, forbidden := range []string{"SECRET_TOKEN", "must-not-leak", `"installed"`, `"enabled"`, `"ready"`, `"loaded"`, `"converged"`, `"managed"`} {
+	for _, forbidden := range []string{"SECRET_TOKEN", "must-not-leak", "unselected@market", `"installed"`, `"enabled"`, `"ready"`, `"loaded"`, `"converged"`, `"managed"`} {
 		if strings.Contains(stdout.String(), forbidden) {
 			t.Fatalf("doctor JSON leaked forbidden content %q:\n%s", forbidden, stdout.String())
 		}
@@ -172,6 +177,7 @@ source = { path = "AGENTS.md", mode = "vendor" }
 targets = ["codex"]
 `)
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", "")
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
 	doctorenv.WithFakeGit(t, "git version test")
