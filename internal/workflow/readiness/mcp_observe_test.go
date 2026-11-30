@@ -125,7 +125,7 @@ func TestNativeAggregatePreconditionsUseTheirOwnObservedDocument(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				observations, err := observeAggregateDocuments(t.Context(), resolve, []aggregate.SubjectContribution{desired}, nil, selection, catalog,
+				observations, err := observeAggregateDocuments(t.Context(), resolve, []aggregate.SubjectContribution{desired}, nil, selection, catalog, nil,
 					nativeAssessmentSources{input: &NativeAssessmentInput{Documents: &documents, Budget: fixture.observation.Budget}})
 				if err != nil || len(observations.preconditions) != 1 || observations.preconditions[0].Satisfied() != primaryExists {
 					t.Fatal("alternate-document precondition used the primary or a different epoch", observations.preconditions, err)
@@ -140,7 +140,7 @@ func TestNativeAggregatePreconditionsUseTheirOwnObservedDocument(t *testing.T) {
 						}
 						return resolve(destination)
 					}
-					observations, err := observeAggregateDocuments(t.Context(), differentAlternate, []aggregate.SubjectContribution{desired}, nil, selection, catalog,
+					observations, err := observeAggregateDocuments(t.Context(), differentAlternate, []aggregate.SubjectContribution{desired}, nil, selection, catalog, nil,
 						nativeAssessmentSources{input: &NativeAssessmentInput{Documents: &documents, Budget: fixture.observation.Budget}})
 					if !errors.Is(err, errOrdinaryNativeSourceMismatch) || len(observations.evidence) != 0 || len(observations.failures) != 0 || len(observations.preconditions) != 0 {
 						t.Fatal("alternate-document source mismatch returned partial observations", observations, err)

@@ -54,6 +54,7 @@ func ObserveAggregateProjectionSummaries(
 		currentState.ManagedAggregates(),
 		selection,
 		codecs,
+		nil,
 	)
 	if err != nil {
 		return nil, err

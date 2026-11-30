@@ -213,6 +213,7 @@ func buildAssessment(
 		hookEncoder,
 		mcpEncoder,
 		codecs,
+		physicalBudget,
 		native...,
 	)
 	if err != nil {

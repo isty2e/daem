@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/filesnapshot"
@@ -12,6 +13,7 @@ import (
 
 type configRead struct {
 	document    aggregate.Document
+	mode        os.FileMode
 	unavailable observe.DocumentReadUnavailable
 }
 

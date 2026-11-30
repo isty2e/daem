@@ -13,6 +13,8 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/filesnapshot"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
@@ -67,6 +69,7 @@ func buildManagedAggregatePlanningInputs(
 	hookEncoder commandhook.ContributionEncoder,
 	mcpEncoder lockrefine.MCPContributionEncoder,
 	codecs aggregate.CodecCatalog,
+	physicalBudget *physicalwork.Budget,
 	native ...nativeAssessmentSources,
 ) (managedAggregatePlanningInputs, error) {
 	lowered, err := topologyhook.Lower(environment.HookAssets(), environment.Hooks())
@@ -148,6 +151,10 @@ func buildManagedAggregatePlanningInputs(
 	if len(native) != 0 && native[0].preparation != nil {
 		states = native[0].preparation.RemainingManagedAggregates()
 	}
+	var pathBudget rootedpath.PhysicalTraversalBudget
+	if physicalBudget != nil {
+		pathBudget = physicalBudget
+	}
 	observations, err := observeAggregateDocuments(
 		ctx,
 		resolver,
@@ -155,6 +162,7 @@ func buildManagedAggregatePlanningInputs(
 		states,
 		selection,
 		codecs,
+		pathBudget,
 		native...,
 	)
 	if err != nil {
@@ -229,6 +237,7 @@ func observeAggregateDocuments(
 	states []durable.ManagedAggregateState,
 	selection targetselection.Selection,
 	codecs aggregate.CodecCatalog,
+	codexPathBudget rootedpath.PhysicalTraversalBudget,
 	native ...nativeAssessmentSources,
 ) (aggregateDocumentObservations, error) {
 	contractsByDocument := make(map[aggregate.DocumentCodecKey]map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
@@ -384,26 +393,27 @@ func observeAggregateDocuments(
 			if err != nil {
 				return aggregateDocumentObservations{}, fmt.Errorf("resolve aggregate document %q: %w", logical, err)
 			}
-			document, mode, err = readAggregateDocument(ctx, physical, codec.MaximumDocumentBytes())
-			codex := address.DocumentAddress().Target() == target.TargetCodex
+			var read configRead
+			if address.DocumentAddress().Target() == target.TargetCodex {
+				read, err = result.readCodexAggregateDocument(ctx, physical, codec.MaximumDocumentBytes(), codexPathBudget)
+			} else {
+				read.document, read.mode, err = readAggregateDocument(ctx, physical, codec.MaximumDocumentBytes())
+			}
 			if err != nil {
-				if reason, local := ordinaryDocumentUnavailable(err); codex && local && ctx.Err() == nil {
-					failed, err := observe.NewUnavailableAggregateObservation(selected, reason)
-					if err != nil {
-						return aggregateDocumentObservations{}, err
-					}
-					result.failures = append(result.failures, failed)
-					result.codexReads[physical] = configRead{unavailable: reason}
-					continue
-				}
 				if errors.Is(err, filesnapshot.ErrNotRegular) || errors.Is(err, filesnapshot.ErrSymlink) {
 					return aggregateDocumentObservations{}, &observe.AggregateDocumentTypeError{Address: address.DocumentAddress()}
 				}
 				return aggregateDocumentObservations{}, fmt.Errorf("read aggregate document %q: %w", logical, err)
 			}
-			if codex {
-				result.codexReads[physical] = configRead{document: document}
+			if read.unavailable != "" {
+				failed, err := observe.NewUnavailableAggregateObservation(selected, read.unavailable)
+				if err != nil {
+					return aggregateDocumentObservations{}, err
+				}
+				result.failures = append(result.failures, failed)
+				continue
 			}
+			document, mode = read.document, read.mode
 		}
 		snapshot, failure := codec.Read(document, selected)
 		if failure != nil {
