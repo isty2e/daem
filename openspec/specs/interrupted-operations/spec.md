@@ -36,11 +36,12 @@ Validate exact private locations, parent namespace and identity, durability and 
 | Work scope | Current limit |
 | --- | --- |
 | Removal intents per journal | 4,096, with at most before and expected-after whole-path states per intent |
-| Each planning pass and bound execution lifecycle | 90,112 namespace/slot observations; 67,108,864 root/path component visits; 400,000 recursive entry visits; 16 GiB regular-file content |
 | One bound physical path | 256 components |
 | One recovery tree | 100,000 entries, 64 descendant-directory levels, 4 GiB |
 
-One planning budget includes guarded host paths, backups, cleanup and authority observations, including alias resolution. Separate maxima need not compose. Reserve reachable work before effects, charge unknown exact work at its admitted maximum, verify backup content during restoration, and refuse growth beyond the fresh cleanup ceiling, even if that ceiling is zero.
+One planning budget includes guarded host paths, backups, cleanup and authority observations, including alias resolution. Separate maxima need not compose. Before the first recovery effect, qualify and reserve sufficient work for all reachable effects; refuse to proceed if the work cannot fit the budget. Verify backup content during restoration, and refuse growth beyond the fresh cleanup ceiling, even if that ceiling is zero. A budget failure does not grant partial authority or justify discarding unsettled evidence.
+
+The [current work budget](../../../internal/effect/physicalwork/budget.go) counts namespace and slot observations per removal intent and includes [extra observation passes for native recovery](../../../internal/effect/physicalwork/capture.go). Each allocation limits the work charged across its passes to 400,000 recursive entry visits and 16 GiB of regular-file content. Root and path component visits have a limit of 67,108,864, which can be shared across allocations. Unknown costs are charged at their admitted maximum. These totals bound work, not the size of a single recovery tree.
 
 #### Scenario: A clean-before journal has cleanup in a lost parent namespace
 

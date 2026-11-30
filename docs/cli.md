@@ -1818,13 +1818,16 @@ claim. Antigravity CLI external rows remain source-inexact because current host
 state does not retain their declared marketplace source.
 
 `apply --dry-run --diff` emits one diff per physical file: singular `target` for
-one consumer, complete canonical `targets` for a shared file, never a primary
-consumer. Collection allows 4 MiB total current-plus-desired payload per file,
-16 MiB per operation and 4,096 managed-path decisions. Content overflow is an
-explicit omission; remaining decisions are one operation-level omission count.
-Cancellation is checked before each decision/content read and between rendered
-files. Rendering admits 250,000 LCS cells per file and 16,000,000 per report;
-exhaustion produces one aggregate textual-diff omission count.
+one consumer or the complete canonical `targets` for a shared file. Collection
+allows up to 4 MiB of combined current and desired content per file, 16 MiB per
+operation, and 4,096 managed-path decisions. It marks omitted content and reports
+the count of uninspected decisions if the decision limit is reached.
+Collection and rendering honor cancellation.
+
+The [current rendering budget](../openspec/specs/effect-commands/spec.md#requirement-preview-the-complete-selected-apply-work)
+limits text comparison separately from the content limits. When rendering
+exceeds its budget, the report marks affected files and counts textual diffs
+omitted after the report-wide budget runs out.
 
 Apply also rejects any host mutation path that equals, contains, or is contained
 by a local source consumed by the same manifest. Such an operation would mutate

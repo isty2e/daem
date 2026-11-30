@@ -69,19 +69,19 @@ Each child's locked provenance is correlated with the group declaration, not its
 
 ### Requirement: Bound group expansion without accepting a partial selection
 
-Daem SHALL enforce the [listing](../../../internal/supply/source/root_listing_budget.go) and [expansion](../../../internal/desired/skill/expansion_budget.go) budgets for one complete phase across Git and local groups. Canonical roots count once; all declarations and observed direct entries count, including files and links that cannot be selected. An earlier selection is not refunded by later exclusion. Matching observes cancellation. The bounds are policy, not manifest fields:
+Daem SHALL bound listing and expansion of selector-backed Git and local groups across the entire phase and honor cancellation. Each group counts toward the group limit and each canonical root counts once. All observed direct entries count, including files and links that cannot be selected. The [listing limits](../../../internal/supply/source/root_listing_budget.go) and size and count limits for expansion are inclusive; they are not manifest fields.
 
 | Resource | Limit |
 | --- | ---: |
 | Group declarations and distinct listed roots, separately | 1,024 each |
 | Direct entries | 100,000 |
 | Direct-entry names in aggregate; one name | 32 MiB; 4 KiB |
-| Selectors; pattern data per group | 128; 64 KiB |
-| Match evaluations | 1,000,000 |
-| Matcher work, `pattern bytes × (name bytes + 1)` per evaluation | 134,217,728 units |
-| Newly selected skills | 4,096 |
+| Selectors and total pattern bytes per group, including both `include` and `exclude` | 128 selectors; 64 KiB |
+| Include selections across the phase (distinct names per group, counted before exclusions) | 4,096 |
 
-Exact limits pass. Exceeding a bound fails the lock without a partial selection. A local doctor overflow reports the omitted selector-expanded checks and can still check direct skills.
+Exceeding a capacity or work budget fails lock generation without a partial selection. A local doctor overflow reports the omitted selector-expanded checks and can still check direct skills.
+
+The [current expansion budget](../../../internal/desired/skill/expansion_budget.go) also caps matcher work at 1,000,000 evaluations and 134,217,728 work units per phase, charging `pattern bytes × (name bytes + 1)` per evaluation. These are work counters, so being within the listed capacities does not guarantee that matching will finish within budget.
 
 #### Scenario: Two individually small groups exceed their combined budget
 
