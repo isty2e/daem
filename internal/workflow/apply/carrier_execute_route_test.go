@@ -507,6 +507,50 @@ func TestExecuteWithOptionsRunsAdmittedCodexHostRouteAndPersistsObservedPresent(
 	}
 }
 
+func TestCodexApplyKeepsApprovedDefaultWhenHomeIsCreatedAfterPlanning(t *testing.T) {
+	root, manifest, _, _, _, _ := writeApplyCodexPluginCarrierCommandFixture(t)
+	host, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", host)
+	t.Setenv("CODEX_HOME", "")
+	home := filepath.Join(host, ".codex")
+	planned, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer planned.Close()
+
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	executor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
+		Runner: func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
+			calls++
+			var childHome string
+			for _, entry := range request.Env {
+				if value, found := strings.CutPrefix(entry, "CODEX_HOME="); found {
+					childHome = value
+				}
+			}
+			if childHome != home {
+				t.Fatalf("child Codex home = %q, want the approved %q", childHome, home)
+			}
+			writeApplyFile(t, filepath.Join(home, "config.toml"), "[plugins.\"documents@openai-primary-runtime\"]\nenabled=true\n")
+			return subprocess.CommandResult{Started: true, HasExitCode: true}
+		},
+	})
+	result, err := ExecuteWithOptions(t.Context(), planned, ExecuteOptions{HostRouteExecutor: executor, PlanWasDisclosed: true})
+	if err != nil || calls != 1 || len(result.HostRouteAttempts) != 1 {
+		t.Fatalf("same-home creation changed the approved work: calls=%d err=%v", calls, err)
+	}
+	if result.HostRouteAttempts[0].ResultClass() != durableattempt.HostRouteResultAttemptedObservedPresent {
+		t.Fatalf("installed relation was not observed in its approved home: %v", result.HostRouteAttempts)
+	}
+}
+
 func TestExecuteWithOptionsPersistsAttemptWhenPostRouteObservationIsInvalid(t *testing.T) {
 	tests := []struct {
 		name        string
