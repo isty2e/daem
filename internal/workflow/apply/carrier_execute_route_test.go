@@ -14,18 +14,21 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
+	"github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/target"
+	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -504,6 +507,112 @@ func TestExecuteWithOptionsRunsAdmittedCodexHostRouteAndPersistsObservedPresent(
 	assertApplyGlobalManagedCarrierClaim(t, root, locked.Locked.Subjects()[0])
 	if len(result.DelegateAttempts) != 0 {
 		t.Fatalf("DelegateAttempts = %#v, want none for carrier host route", result.DelegateAttempts)
+	}
+}
+
+func TestApplyDoesNotSettleUnselectedLocatedCodexPendingInstall(t *testing.T) {
+	root, manifest, _, _, locked, _ := writeApplyCodexPluginCarrierCommandFixture(t)
+	t.Setenv("HOME", root)
+	t.Setenv("CODEX_HOME", "")
+	writeApplyFile(t, filepath.Join(root, ".codex", "config.toml"), "[plugins.\"documents@openai-primary-runtime\"]\nenabled=true\n")
+	writeApplyFile(t, filepath.Join(root, "instructions.md"), "Independent instructions.\n")
+	content, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestContent := strings.Replace(string(content), `targets = ["codex"]`, `targets = ["codex", "claude-code"]`, 1)
+	manifestContent = strings.Replace(manifestContent, "[[extension]]\n", "[[extension]]\ntargets = [\"codex\"]\n", 1)
+	writeApplyFile(t, manifest, manifestContent+`
+
+[instructions.project]
+source = "instructions.md"
+targets = ["claude-code"]
+`)
+	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
+		t.Fatal(err)
+	}
+	paths := applyTestPaths(t, root)
+	home, err := codexplugin.ObserveHome(t.Context(), paths, physicalwork.NewPathBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := locked.Locked.Subjects()[0]
+	owner, err := stateauthority.New(mustObservedPathAuthority(t, paths.StatefilePath), paths.ManifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(record)
+	if err != nil || !admitted {
+		t.Fatalf("Codex fixture was not admitted: %v", err)
+	}
+	request, err := lock.DelegatedOperationRequest(record, lock.OperationInstall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := durablecarrier.NewPendingCarrierInstall(owner, identity, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err = pending.WithCodexHome(home.Reference())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := durablecarrier.NewManagedCarrierClaim(owner, identity, request, durablecarrier.ClaimProvenanceInstalledObserved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err = claim.WithCodexHome(home.Reference())
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := durable.NewSnapshot(durable.SnapshotInput{PendingCarrierInstalls: []durablecarrier.PendingCarrierInstall{pending}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeApplyStatefile(t, paths.StatefilePath, current)
+	store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statefile, err := mutation.ObserveDirectoryEntryAuthority(paths.StatefilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerReference, exact := statefile.Reference()
+	if !exact {
+		t.Fatal("expected an exact statefile reference")
+	}
+	if _, err := store.Upsert(t.Context(), claim, ownerReference); err != nil {
+		t.Fatal(err)
+	}
+
+	apply := func(selected string) {
+		t.Helper()
+		planned, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest, TargetValues: []string{selected}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer planned.Close()
+		_, err = ExecuteWithOptions(t.Context(), planned, ExecuteOptions{
+			HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
+				Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+					t.Fatal("registry-first settlement must not invoke the host")
+					return subprocess.CommandResult{}
+				},
+			}),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	apply("claude-code")
+	if facts := loadApplyStatefile(t, paths.StatefilePath).PendingCarrierInstalls(); len(facts) != 1 || !facts[0].ExactEqual(pending) {
+		t.Fatalf("independent apply did not preserve the exact Codex pending install: %v", facts)
+	}
+	apply("codex")
+	if facts := loadApplyStatefile(t, paths.StatefilePath).PendingCarrierInstalls(); len(facts) != 0 {
+		t.Fatalf("selected same-home settlement left pending Codex work: %v", facts)
 	}
 }
 

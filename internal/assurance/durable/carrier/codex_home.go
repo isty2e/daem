@@ -7,6 +7,12 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+// CodexHomeQualifies requires positive identity at both ends. The locator may
+// have a different spelling; qualification does not replace the recorded one.
+func CodexHomeQualifies(recorded, observed pathauthority.Reference) bool {
+	return !recorded.IsZero() && !observed.IsZero() && recorded.Identity().Equal(observed.Identity())
+}
+
 // CodexHome is the recorded home namespace of this claim. A zero reference on
 // a Codex record means the original home was not recorded.
 func (claim ManagedCarrierClaim) CodexHome() pathauthority.Reference { return claim.codexHome }

@@ -36,8 +36,10 @@ func deriveApplyStateTransition(input ApplyInput) (applyStateTransition, error) 
 	if err != nil {
 		return applyStateTransition{}, err
 	}
-	nextState, globalCarrierStateChanged, err := nextState.WithConvergedGlobalCarrierClaims(
+	nextState, globalCarrierStateChanged, err := effectpreparation.ConvergeCommittedGlobalCarrierInstalls(
+		nextState,
 		input.GlobalCarrierClaims,
+		input.ConfirmedRelationActions,
 	)
 	if err != nil {
 		return applyStateTransition{}, err
