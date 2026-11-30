@@ -53,57 +53,61 @@ func (resolver Resolver) resolveRepositorySnapshot(
 	sourceID artifact.SourceID,
 	options acquisition.OperationOptions,
 ) (repositoryResolution, error) {
+	return resolver.withRepositoryCache(ctx, gitSource.Locator(), sourceSpec, sourceID, options, func(root *rootedpath.CapturedRoot) (repositoryResolution, error) {
+		if isRemotePin(gitSource) {
+			snapshot, found, err := resolver.cachedCommit(ctx, root, gitSource)
+			if err != nil {
+				return repositoryResolution{}, err
+			}
+			if found {
+				options.Emit(acquisition.EventCacheHit, sourceSpec, sourceID, artifact.ResolvedRef(snapshot.commit), nil)
+				return snapshot, nil
+			}
+		}
+
+		repository, err := resolver.ensureRepository(ctx, root, gitSource, sourceSpec, sourceID, options)
+		if err != nil {
+			return repositoryResolution{}, err
+		}
+		commit, err := resolver.resolveCommit(ctx, repository, gitSource.Ref(), sourceSpec, sourceID, options)
+		if err != nil {
+			return repositoryResolution{}, err
+		}
+		return repositoryResolution{repository: repository, commit: commit}, nil
+	})
+}
+
+func (resolver Resolver) withRepositoryCache(
+	ctx context.Context,
+	locator source.GitLocator,
+	sourceSpec source.Source,
+	sourceID artifact.SourceID,
+	options acquisition.OperationOptions,
+	use func(*rootedpath.CapturedRoot) (repositoryResolution, error),
+) (repositoryResolution, error) {
 	state, err := resolver.requireState()
 	if err != nil {
 		return repositoryResolution{}, err
 	}
-
-	locator := gitSource.Locator().String()
-	key, err := cacheKeyForGitRepo(locator)
+	key, err := cacheKeyForGitRepo(locator.String())
 	if err != nil {
 		return repositoryResolution{}, err
 	}
 
-	var resolution repositoryResolution
 	cacheRoot, err := resolver.captureCacheRoot(ctx)
 	if err != nil {
 		return repositoryResolution{}, err
 	}
 	options.Emit(acquisition.EventCacheWait, sourceSpec, sourceID, "", nil)
-	lockErr := state.repoLocker.WithAfterWaitBlocked(state.testAfterRepoLockWaitBlocked).DoRooted(
-		ctx,
-		cacheRoot,
-		key,
-		func() error {
-			repository, err := resolver.ensureRepository(
-				ctx,
-				cacheRoot,
-				gitSource,
-				sourceSpec,
-				sourceID,
-				options,
-			)
-			if err != nil {
-				return err
-			}
-
-			commit, err := resolver.resolveCommit(ctx, repository, gitSource.Ref(), sourceSpec, sourceID, options)
-			if err != nil {
-				return err
-			}
-
-			resolution = repositoryResolution{
-				repository: repository,
-				commit:     commit,
-			}
-			return nil
-		},
-	)
-	closeErr := cacheRoot.Close()
-	if lockErr != nil || closeErr != nil {
-		return repositoryResolution{}, errors.Join(lockErr, closeErr)
+	var resolution repositoryResolution
+	lockErr := state.repoLocker.WithAfterWaitBlocked(state.testAfterRepoLockWaitBlocked).DoRooted(ctx, cacheRoot, key, func() error {
+		var err error
+		resolution, err = use(cacheRoot)
+		return err
+	})
+	if err := errors.Join(lockErr, cacheRoot.Close()); err != nil {
+		return repositoryResolution{}, err
 	}
-
 	return resolution, nil
 }
 

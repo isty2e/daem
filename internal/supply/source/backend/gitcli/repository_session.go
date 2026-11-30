@@ -12,6 +12,7 @@ import (
 type repositorySnapshotKey struct {
 	locator      string
 	canonicalRef string
+	refetch      pinnedRefetch
 }
 
 type repositorySnapshotSession struct {

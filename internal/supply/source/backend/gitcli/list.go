@@ -18,7 +18,7 @@ func (resolver Resolver) ListSourceRoot(
 	ctx context.Context,
 	sourceSpec source.Source,
 	options acquisition.OperationOptions,
-) (listing source.RootListing, returnErr error) {
+) (source.RootListing, error) {
 	if ctx == nil {
 		return source.RootListing{}, fmt.Errorf("git root listing context is required")
 	}
@@ -34,71 +34,104 @@ func (resolver Resolver) ListSourceRoot(
 	if err != nil {
 		return source.RootListing{}, err
 	}
-
-	gitPath := gitSource.RepositoryPath().String()
-	budget := options.RootListingBudget()
-
 	snapshot, err := resolver.resolveRepositoryCommit(ctx, gitSource, sourceSpec, sourceID, options)
 	if err != nil {
 		return source.RootListing{}, err
 	}
+
+	gitPath := gitSource.RepositoryPath().String()
+	budget := options.RootListingBudget()
+	if !isRemotePin(gitSource) {
+		listing, _, err := resolver.listSnapshot(ctx, snapshot, gitPath, false, sourceSpec, budget)
+		return listing, err
+	}
+
+	var listing source.RootListing
+	if err := resolver.qualifyPinnedObjects(ctx, snapshot, sourceSpec, sourceID, options, func() (bool, error) {
+		var missing bool
+		var err error
+		listing, missing, err = resolver.listSnapshot(ctx, snapshot, gitPath, true, sourceSpec, budget)
+		return missing, err
+	}); err != nil {
+		return source.RootListing{}, err
+	}
+	return listing, nil
+}
+
+func (resolver Resolver) listSnapshot(
+	ctx context.Context,
+	snapshot repositoryResolution,
+	gitPath string,
+	pinned bool,
+	sourceSpec source.Source,
+	budget *source.RootListingBudget,
+) (listing source.RootListing, missing bool, returnErr error) {
 	handle, err := resolver.openVerifiedRepository(ctx, snapshot.repository)
 	if err != nil {
-		return source.RootListing{}, err
+		return source.RootListing{}, false, err
 	}
 	defer func() {
 		returnErr = errors.Join(returnErr, handle.Close())
 	}()
 
 	objectName := gitObjectName(snapshot.commit, gitPath)
-	objectKindOutput, err := handle.gitOutput(ctx, inspectObjectArgs(objectName)...)
-	if err != nil {
-		return source.RootListing{}, fmt.Errorf("git source path %q does not exist at %s", gitPath, snapshot.commit)
-	}
-
-	switch objectKind := strings.TrimSpace(objectKindOutput); objectKind {
-	case "tree":
-		childNames, err := handle.listTreeDirectories(ctx, objectName, budget)
+	var objectKind string
+	if pinned {
+		object, present, err := handle.pinnedListingObject(ctx, snapshot.commit, gitPath)
+		if err != nil || !present {
+			return source.RootListing{}, !present && err == nil, err
+		}
+		objectName, objectKind = object.id, object.kind
+	} else {
+		output, err := handle.gitOutput(ctx, inspectObjectArgs(objectName)...)
 		if err != nil {
-			return source.RootListing{}, fmt.Errorf("list git source path %q at %s: %w", gitPath, snapshot.commit, err)
+			return source.RootListing{}, false, absentGitPath(snapshot.commit, gitPath)
 		}
-		if err := ctx.Err(); err != nil {
-			return source.RootListing{}, err
-		}
+		objectKind = strings.TrimSpace(output)
+	}
 
-		return source.NewRootListing(
-			sourceSpec,
-			artifact.ResolvedRef(snapshot.commit),
-			artifact.ArtifactKindDirectory,
-			childNames,
-		)
+	var childNames []string
+	var artifactKind artifact.ArtifactKind
+	switch objectKind {
+	case "tree":
+		childNames, err = handle.listTreeDirectories(ctx, objectName, budget, pinned)
+		if err != nil {
+			return source.RootListing{}, false, fmt.Errorf("list git source path %q at %s: %w", gitPath, snapshot.commit, err)
+		}
+		artifactKind = artifact.ArtifactKindDirectory
 	case "blob":
-		return source.NewRootListing(sourceSpec, artifact.ResolvedRef(snapshot.commit), artifact.ArtifactKindFile, nil)
+		artifactKind = artifact.ArtifactKindFile
 	default:
-		return source.RootListing{}, fmt.Errorf(
-			"git source path %q at %s has unsupported object kind %q",
-			gitPath,
-			snapshot.commit,
-			objectKind,
+		return source.RootListing{}, false, fmt.Errorf(
+			"git source path %q at %s has unsupported object kind %q", gitPath, snapshot.commit, objectKind,
 		)
 	}
+	if err := ctx.Err(); err != nil {
+		return source.RootListing{}, false, err
+	}
+	listing, err = source.NewRootListing(sourceSpec, artifact.ResolvedRef(snapshot.commit), artifactKind, childNames)
+	return listing, false, err
 }
 
 func (handle *repositoryHandle) listTreeDirectories(
 	ctx context.Context,
 	objectName string,
 	budget *source.RootListingBudget,
+	pinned bool,
 ) ([]string, error) {
 	var childNames []string
-	err := handle.consumeGitOutput(ctx, func(output io.Reader) error {
+	read := func(output io.Reader) error {
 		var err error
 		childNames, err = readGitTreeDirectories(output, budget)
 		return err
-	}, listTreeArgs(objectName)...)
-	if err != nil {
-		return nil, err
 	}
-	return childNames, nil
+	args := listTreeArgs(objectName)
+	if pinned {
+		err := handle.consumeLocalGit(ctx, "", read, args...)
+		return childNames, err
+	}
+	err := handle.consumeGitOutput(ctx, read, args...)
+	return childNames, err
 }
 
 func readGitTreeDirectories(
@@ -124,35 +157,38 @@ func readGitTreeDirectories(
 			return nil, readErr
 		}
 
-		name, directory, err := parseGitTreeRecord(record[:len(record)-1])
+		entry, err := parseGitTreeRecord(record[:len(record)-1])
 		if err != nil {
 			return nil, err
 		}
-		if err := budget.AdmitEntryName(len(name)); err != nil {
+		if err := budget.AdmitEntryName(len(entry.name)); err != nil {
 			return nil, err
 		}
-		if directory {
-			childNames = append(childNames, name)
+		if entry.object.kind == "tree" {
+			childNames = append(childNames, entry.name)
 		}
 	}
 }
 
-func parseGitTreeRecord(record []byte) (name string, directory bool, err error) {
-	metadata, nameBytes, ok := strings.Cut(string(record), "\t")
-	if !ok || len(nameBytes) == 0 {
-		return "", false, fmt.Errorf("git tree listing contains a malformed record")
+type gitTreeEntry struct {
+	name   string
+	object gitObject
+}
+
+func parseGitTreeRecord(record []byte) (gitTreeEntry, error) {
+	metadata, name, ok := strings.Cut(string(record), "\t")
+	if !ok || len(name) == 0 {
+		return gitTreeEntry{}, fmt.Errorf("git tree listing contains a malformed record")
 	}
 	fields := strings.Fields(metadata)
 	if len(fields) != 3 || fields[0] == "" || fields[2] == "" {
-		return "", false, fmt.Errorf("git tree listing contains malformed metadata")
+		return gitTreeEntry{}, fmt.Errorf("git tree listing contains malformed metadata")
 	}
 	switch fields[1] {
-	case "tree":
-		return nameBytes, true, nil
-	case "blob", "commit":
-		return nameBytes, false, nil
+	case "tree", "blob", "commit":
+		return gitTreeEntry{name: name, object: gitObject{kind: fields[1], id: fields[2]}}, nil
 	default:
-		return "", false, fmt.Errorf("git tree listing contains unsupported object kind %q", fields[1])
+		return gitTreeEntry{}, fmt.Errorf("git tree listing contains unsupported object kind %q", fields[1])
 	}
 }
 

@@ -350,7 +350,10 @@ model {
         link ../internal/realization/aggregate/codec 'Aggregate codecs'
       }
       source = component 'Source acquisition' {
-        description 'Opens rooted local or remote artifact views through source backends, and keeps cache policy at the boundary.'
+        description '''
+          Source backends open rooted local or remote artifact views and own cache policy. A full remote Git commit
+          pin can use a qualified cached snapshot or export for its locator; symbolic selectors resolve freshly.
+        '''
         link ../internal/supply/source/resolution 'Source resolver'
         link ../internal/supply/source/backend 'Backend implementations'
       }

@@ -1294,7 +1294,8 @@ daem lock [--manifest <path>] [--dry-run] [--json|--verbose]
 Lock parses and normalizes the whole manifest, resolves and validates lockable
 sources, expands skill-group selectors, computes replayable skill repairs when
 authorized, and writes `daem.lock.toml` beside the selected manifest. It writes
-by default.
+by default. A lock write can reuse [a cached full Git commit pin](manifest.md#sources)
+without contacting the remote.
 
 `--dry-run` resolves sources from the selected manifest and compares with the
 lockfile as it stands when a comparison is available. It does not check or

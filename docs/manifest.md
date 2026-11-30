@@ -147,10 +147,16 @@ source = { git = "https://github.com/owner/repo.git", path = "skills/oracle", re
 ```
 
 Use `refs/heads/main` when the name `main` identifies both a branch and a tag;
-use a full commit ID to avoid following a moving ref. Prefer a subdirectory
-when only part of a Git repository should be installed. `path = "."` on a single
-skill makes the whole repository root the artifact, including files outside
-`SKILL.md`. Keep Git credentials in the Git/SSH environment. See
+use a full commit ID to avoid following a moving ref. On a lock write, daem
+can reuse a full remote commit pin without contacting the remote when it can
+verify the requested content in the cache for that repository. Missing objects
+still require access to the remote, and branch and tag selectors are resolved
+afresh. `daem lock --dry-run` and `daem outdated` use a temporary cache.
+
+Prefer a subdirectory when only part of a Git repository should be installed.
+On a single skill, `path = "."` makes the whole repository root the artifact,
+including files outside `SKILL.md`. Keep Git credentials in the Git/SSH
+environment. See
 [Git source acquisition](../openspec/specs/source-acquisition/spec.md#requirement-admit-only-the-supported-git-locator-forms)
 for exact locator, path, ref and locked identity rules.
 
