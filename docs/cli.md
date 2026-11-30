@@ -820,9 +820,10 @@ run `lock`, `apply --manage-existing --dry-run`, then `apply --manage-existing`.
 After an update, run `lock`, `apply --dry-run`, then ordinary `apply`. Inspect the
 printed manifest-scoped commands. If the manifest operand cannot be disclosed,
 the next step asks you to use the same manifest instead of printing the command.
-Capturing during a whole-to-keys handoff
-replaces old desired source values; it does not save those values for automatic
-restoration. Complete narrowing before making a separate desired-value update.
+When [switching a changed file from whole-file to key ownership](manifest.md#whole-files-and-ownership-changes),
+capture replaces the selected values in the source; it does not save the old
+desired values for automatic restoration. Finish switching ownership before
+making further changes to the desired values.
 
 Capture and recovery both return `command: "import agent-config"`. In JSON
 schema 3, `operation` identifies the work; `mode` tells whether it ran:
