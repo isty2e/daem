@@ -42,8 +42,7 @@ func ordinaryDocumentUnavailable(err error) (observe.DocumentReadUnavailable, bo
 	if errors.Is(err, filesnapshot.ErrNotRegular) {
 		return observe.DocumentReadWrongType, true
 	}
-	var pathError *os.PathError
-	if errors.As(err, &pathError) && pathError.Op == "open" && errors.Is(pathError, os.ErrPermission) {
+	if errors.Is(err, filesnapshot.ErrOpenPermission) {
 		return observe.DocumentReadPermission, true
 	}
 	return "", false

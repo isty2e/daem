@@ -1,6 +1,7 @@
 package status
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,14 +61,21 @@ command = "local-fixture"
 }
 
 func TestStatusKeepsIndependentRowsWhenCodexInventoryIsUnreadable(t *testing.T) {
+	const (
+		malformed = iota
+		directory
+		openDenied
+	)
 	for _, tc := range []struct {
 		name         string
-		wrongType    bool
+		failure      int
 		retainedKeys bool
 	}{
 		{name: "malformed TOML"},
-		{name: "directory", wrongType: true},
-		{name: "retained Native keys and a directory", wrongType: true, retainedKeys: true},
+		{name: "directory", failure: directory},
+		{name: "retained Native keys and a directory", failure: directory, retainedKeys: true},
+		{name: "permission denied", failure: openDenied},
+		{name: "retained Native keys and permission denied", failure: openDenied, retainedKeys: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -79,11 +87,26 @@ func TestStatusKeepsIndependentRowsWhenCodexInventoryIsUnreadable(t *testing.T) 
 			} {
 				t.Setenv(name, path)
 			}
-			if tc.wrongType {
-				if err := os.MkdirAll(filepath.Join(root, ".codex", "config.toml"), 0o700); err != nil {
+			config := filepath.Join(root, ".codex", "config.toml")
+			switch tc.failure {
+			case directory:
+				if err := os.MkdirAll(config, 0o700); err != nil {
 					t.Fatal(err)
 				}
-			} else {
+			case openDenied:
+				writeTestFile(t, root, ".codex/config.toml", "model='local'\n")
+				if err := os.Chmod(config, 0); err != nil {
+					t.Fatal(err)
+				}
+				file, err := os.Open(config)
+				if err == nil {
+					_ = file.Close()
+					t.Skip("platform or executing identity does not enforce the mode restriction")
+				}
+				if !errors.Is(err, os.ErrPermission) {
+					t.Fatal(err)
+				}
+			default:
 				writeTestFile(t, root, ".codex/config.toml", "[plugins.\n")
 			}
 
@@ -150,7 +173,7 @@ ownership = "keys"
 			if blockedDocuments == 0 {
 				t.Fatal("selected Codex document work did not report a blocker")
 			}
-			if tc.wrongType {
+			if tc.failure != malformed {
 				found := false
 				for _, row := range result.MCPProjections {
 					if row.Target() == target.TargetCodex {

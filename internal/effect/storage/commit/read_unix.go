@@ -231,6 +231,13 @@ func readRegularFileSnapshotWithin(
 	}
 	fd, _, err := anchor.openExpected(anchor.base, path, expected)
 	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			if _, _, verifyErr := anchor.requireExpected(anchor.base, path, expected); verifyErr == nil {
+				err = fmt.Errorf("%w: %w", mutationfs.ErrRegularFileOpenPermission, err)
+			} else {
+				err = errors.Join(err, verifyErr)
+			}
+		}
 		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	defer unix.Close(fd)

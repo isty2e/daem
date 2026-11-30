@@ -2,6 +2,10 @@ package filesystem
 
 import "errors"
 
+// ErrRegularFileOpenPermission identifies a read refused before payload I/O
+// when the already-qualified final regular entry still matches.
+var ErrRegularFileOpenPermission = errors.New("permission to read the file was denied")
+
 // FailureKind is the strongest conclusion an Effect caller may draw after a
 // guarded filesystem operation fails.
 type FailureKind string
