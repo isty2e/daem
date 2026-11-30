@@ -23,7 +23,7 @@ func requireNoPendingPinRefresh(ctx context.Context, paths daempaths.Paths, stat
 	if err != nil {
 		return true, err
 	}
-	registry, err := store.LoadForSelectedAuthority(ctx, paths.StatefilePath, paths.ManifestPath)
+	registry, _, err := store.LoadForSelectedAuthority(ctx, paths.StatefilePath, paths.ManifestPath)
 	if err != nil {
 		return true, err
 	}

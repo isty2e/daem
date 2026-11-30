@@ -267,10 +267,11 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	observedClaims := append(currentState.ManagedCarrierClaims(), globalCarrierClaims.ClaimsForOwner(ownershipResult.Owner)...)
 	carrierObservation := relationhost.Input{
 		Paths:                paths,
 		Lockfile:             locked,
-		ManagedCarrierClaims: allCarrierClaims,
+		ManagedCarrierClaims: observedClaims,
 		Selection:            selection,
 		ReadFile:             configReader,
 	}

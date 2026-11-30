@@ -27,6 +27,13 @@ type Input struct {
 	PathBudget           rootedpath.PhysicalTraversalBudget
 	ReadFile             func(context.Context, string, int64) ([]byte, bool, error)
 	context              context.Context
+	reportUnavailable    bool
+}
+
+// ObserveForAssessment keeps scoped unavailable Codex evidence in a multi-resource plan.
+func ObserveForAssessment(ctx context.Context, input Input) (relationobserve.Batch, error) {
+	input.reportUnavailable = true
+	return Observe(ctx, input)
 }
 
 // Observe reads admitted host-private inventories and returns only generic

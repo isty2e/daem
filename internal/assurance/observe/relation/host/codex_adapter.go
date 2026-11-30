@@ -1,6 +1,8 @@
 package relationhost
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
 	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
@@ -24,7 +26,10 @@ func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.
 	}
 	observation, err := observecodexplugin.ObserveSelectedConfig(input.context, input.Paths, budget, input.ReadFile)
 	if err != nil {
-		return relationobserve.BatchSpec{}, err
+		if !input.canReportUnavailableCodex(err) {
+			return relationobserve.BatchSpec{}, err
+		}
+		return codexUnavailableCorrelations(records), nil
 	}
 	authorityPath, err := relationobserve.NewAuthorityPath(
 		observation.ConfigPath(),
@@ -49,7 +54,10 @@ func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.
 		}
 		result, err := observation.Correlate(record.key)
 		if err != nil {
-			return relationobserve.BatchSpec{}, err
+			if !input.canReportUnavailableCodex(err) {
+				return relationobserve.BatchSpec{}, err
+			}
+			result = unavailableCodexCorrelation(record.key).Result
 		}
 		spec.Correlations = append(spec.Correlations, relationobserve.Correlation{
 			Key:    record.key,
@@ -57,4 +65,23 @@ func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.
 		})
 	}
 	return spec, nil
+}
+
+func (input Input) canReportUnavailableCodex(err error) bool {
+	var unavailable observecodexplugin.InventoryUnavailable
+	return input.reportUnavailable && input.context.Err() == nil &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		errors.As(err, &unavailable)
+}
+
+func codexUnavailableCorrelations(records []carrierRecord) relationobserve.BatchSpec {
+	spec := relationobserve.BatchSpec{Correlations: make([]relationobserve.Correlation, 0, len(records))}
+	for _, record := range records {
+		spec.Correlations = append(spec.Correlations, unavailableCodexCorrelation(record.key))
+	}
+	return spec
+}
+
+func unavailableCodexCorrelation(key relationobserve.CorrelationKey) relationobserve.Correlation {
+	return relationobserve.Correlation{Key: key, Result: relationobserve.Correlate(key.ExpectedRelation(), relationobserve.UnavailableInventory())}
 }

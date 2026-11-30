@@ -7,6 +7,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
@@ -247,6 +248,13 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 	if err != nil {
 		return RelationAction{}, err
 	}
+	// An unsuccessful Codex inventory read is not the optional absence of an
+	// inventory. Do not present selected work as ready when it cannot be read.
+	if input.CarrierIdentity.Target() == target.TargetCodex &&
+		input.Correlation.State() == observerelation.StateUnavailableEvidence {
+		kind, execution = ActionBlock, ExecutionBlocked
+	}
+
 	return RelationAction{
 		basis:           ActionBasisLockedRelation,
 		kind:            kind,

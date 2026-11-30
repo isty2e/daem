@@ -139,6 +139,11 @@ func UnsupportedInventory() Inventory {
 	}
 }
 
+// UnavailableInventory represents a supported read that did not establish any rows.
+func UnavailableInventory() Inventory {
+	return Inventory{availability: InventoryUnavailable, freshness: EvidenceFresh}
+}
+
 // NewInventory validates and constructs a passive inventory batch.
 func NewInventory(spec InventorySpec) (Inventory, error) {
 	if err := validateAvailability(spec.Availability); err != nil {

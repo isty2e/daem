@@ -16,6 +16,24 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 )
 
+// InventoryUnavailable means that Codex inventory could not establish a
+// relation fact. It is separate from an enclosing operation's failure.
+type InventoryUnavailable struct{ cause error }
+
+func (failure InventoryUnavailable) Error() string { return failure.cause.Error() }
+func (failure InventoryUnavailable) Unwrap() error { return failure.cause }
+
+type inventoryPathBudget struct {
+	rootedpath.PhysicalTraversalBudget
+	refused bool
+}
+
+func (budget *inventoryPathBudget) AdmitPathComponents(count int) error {
+	err := budget.PhysicalTraversalBudget.AdmitPathComponents(count)
+	budget.refused = budget.refused || err != nil
+	return err
+}
+
 // SelectedConfigObservation ties plugin correlation to the namespace used for
 // the config read, without granting authority to install or remove a plugin.
 type SelectedConfigObservation struct {
@@ -49,21 +67,31 @@ func ObserveSelectedConfig(
 	}
 	selected, err := codexhostpath.SelectedHome(paths)
 	if err != nil {
-		return SelectedConfigObservation{}, err
+		return SelectedConfigObservation{}, InventoryUnavailable{cause: err}
+	}
+	if budget == nil {
+		return SelectedConfigObservation{}, fmt.Errorf("Codex config observation requires a path budget")
+	}
+	admission := inventoryPathBudget{PhysicalTraversalBudget: budget}
+	pathFailure := func(err error) error {
+		if admission.refused {
+			return err
+		}
+		return InventoryUnavailable{cause: err}
 	}
 
 	const depth = physicalwork.MaximumPhysicalPathDepth
-	resolved, err := rootedpath.ResolveRootSelectorBounded(selected.Locator(), depth, budget)
+	resolved, err := rootedpath.ResolveRootSelectorBounded(selected.Locator(), depth, &admission)
 	if err != nil {
-		return SelectedConfigObservation{}, fmt.Errorf("resolve %s Codex home: %w", selected.Source(), err)
+		return SelectedConfigObservation{}, pathFailure(fmt.Errorf("resolve %s Codex home: %w", selected.Source(), err))
 	}
-	observed, err := mutation.ObserveDirectoryEntryAuthorityBounded(resolved, depth, budget)
+	observed, err := mutation.ObserveDirectoryEntryAuthorityBounded(resolved, depth, &admission)
 	if err != nil {
-		return SelectedConfigObservation{}, fmt.Errorf("observe Codex home namespace %q: %w", resolved, err)
+		return SelectedConfigObservation{}, pathFailure(fmt.Errorf("observe Codex home namespace %q: %w", resolved, err))
 	}
 	home, exact := observed.Reference()
 	if !exact {
-		return SelectedConfigObservation{}, fmt.Errorf("Codex home %q has no exact namespace", resolved)
+		return SelectedConfigObservation{}, InventoryUnavailable{cause: fmt.Errorf("Codex home %q has no exact namespace", resolved)}
 	}
 
 	result := SelectedConfigObservation{home: home}
@@ -71,19 +99,19 @@ func ObserveSelectedConfig(
 	switch {
 	case err == nil:
 		if !info.IsDir() {
-			return SelectedConfigObservation{}, fmt.Errorf("%s Codex home %q is not a directory", selected.Source(), home.Locator())
+			return SelectedConfigObservation{}, InventoryUnavailable{cause: fmt.Errorf("%s Codex home %q is not a directory", selected.Source(), home.Locator())}
 		}
 		result.config, err = ObserveConfigFileWithReader(ctx, result.ConfigPath(), read)
 	case !selected.Configured() && errors.Is(err, os.ErrNotExist):
 		result.config, err = configObservation(result.ConfigPath(), false, observeconfig.EntrySetNotDeclared, nil)
 	default:
-		return SelectedConfigObservation{}, fmt.Errorf("inspect %s Codex home: %w", selected.Source(), err)
+		return SelectedConfigObservation{}, InventoryUnavailable{cause: fmt.Errorf("inspect %s Codex home: %w", selected.Source(), err)}
+	}
+	if cancellation := ctx.Err(); cancellation != nil {
+		return SelectedConfigObservation{}, cancellation
 	}
 	if err != nil {
-		return SelectedConfigObservation{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return SelectedConfigObservation{}, err
+		return SelectedConfigObservation{}, InventoryUnavailable{cause: err}
 	}
 	return result, nil
 }

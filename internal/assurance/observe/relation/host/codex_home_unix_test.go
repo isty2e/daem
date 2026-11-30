@@ -94,6 +94,22 @@ func TestCodexObservationOfAnAbsentHome(t *testing.T) {
 	}
 }
 
+func TestCodexAssessmentDoesNotLocalizeSharedBudgetRefusal(t *testing.T) {
+	project := t.TempDir()
+	t.Setenv("CODEX_HOME", t.TempDir())
+	input, _ := codexClaimObservation(t, project)
+	refusal := errors.New("shared path work unavailable")
+	input.PathBudget = refusingPathBudget{refusal}
+
+	if _, err := ObserveForAssessment(t.Context(), input); !errors.Is(err, refusal) {
+		t.Fatalf("assessment hid the operation-wide path refusal: %v", err)
+	}
+}
+
+type refusingPathBudget struct{ err error }
+
+func (budget refusingPathBudget) AdmitPathComponents(int) error { return budget.err }
+
 func codexClaimObservation(t *testing.T, root string) (Input, relationobserve.CorrelationKey) {
 	t.Helper()
 	manifest := filepath.Join(root, "daem.toml")

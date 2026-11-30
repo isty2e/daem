@@ -79,7 +79,7 @@ func defaultRelationObserver(
 	if err != nil {
 		return RelationObservation{}, err
 	}
-	globalClaims, err := carrierClaimsStore.LoadForSelectedAuthority(
+	globalClaims, _, err := carrierClaimsStore.LoadForSelectedAuthority(
 		ctx,
 		input.Paths.StatefilePath,
 		input.Paths.ManifestPath,

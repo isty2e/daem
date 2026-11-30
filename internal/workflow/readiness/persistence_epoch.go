@@ -6,6 +6,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
@@ -19,6 +20,7 @@ type PersistenceEpoch struct {
 	physicalStateCodec  statefile.PhysicalCodec
 	missingState        statefile.MissingState
 	globalCarrierClaims durablecarrier.GlobalCarrierClaims
+	owner               stateauthority.Authority
 	physicalBudget      *physicalwork.Budget
 	initialized         bool
 }
@@ -33,8 +35,9 @@ func NewPersistenceEpochWithBudget(currentState durable.Snapshot, globalCarrierC
 
 // NewPersistenceEpochWithPhysicalState retains the physical selection from the
 // same State read as the canonical facts, without rereading or replenishing work.
-func NewPersistenceEpochWithPhysicalState(state statefile.PhysicalState, claims durablecarrier.GlobalCarrierClaims, budget *physicalwork.Budget) PersistenceEpoch {
+func NewPersistenceEpochWithPhysicalState(state statefile.PhysicalState, claims durablecarrier.GlobalCarrierClaims, owner stateauthority.Authority, budget *physicalwork.Budget) PersistenceEpoch {
 	epoch := NewPersistenceEpochWithBudget(state.Snapshot(), claims, budget)
+	epoch.owner = owner
 	epoch.physicalStateCodec = state.Codec()
 	epoch.missingState, _ = state.Missing()
 	return epoch
@@ -57,6 +60,12 @@ func (epoch PersistenceEpoch) Snapshot() (durable.Snapshot, error) {
 func (epoch PersistenceEpoch) CarrierClaims() (durablecarrier.GlobalCarrierClaims, error) {
 	_, claims, err := epoch.facts()
 	return claims, err
+}
+
+// OwnedGlobalCarrierClaims is the working scope; CarrierClaims keeps the full
+// registry for shared effects.
+func (epoch PersistenceEpoch) OwnedGlobalCarrierClaims() []durablecarrier.ManagedCarrierClaim {
+	return epoch.globalCarrierClaims.ClaimsForOwner(epoch.owner)
 }
 
 func (epoch PersistenceEpoch) PhysicalBudget() (*physicalwork.Budget, error) {
@@ -91,7 +100,7 @@ func loadPersistenceEpoch(
 	if err != nil {
 		return PersistenceEpoch{}, err
 	}
-	globalCarrierClaims, err := carrierClaimsStore.LoadForSelectedAuthority(
+	globalCarrierClaims, owner, err := carrierClaimsStore.LoadForSelectedAuthority(
 		ctx,
 		paths.StatefilePath,
 		paths.ManifestPath,
@@ -99,7 +108,7 @@ func loadPersistenceEpoch(
 	if err != nil {
 		return PersistenceEpoch{}, err
 	}
-	return NewPersistenceEpochWithPhysicalState(state, globalCarrierClaims, nil), nil
+	return NewPersistenceEpochWithPhysicalState(state, globalCarrierClaims, owner, nil), nil
 }
 
 func (epoch PersistenceEpoch) facts() (

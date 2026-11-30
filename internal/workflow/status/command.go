@@ -190,16 +190,11 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 	if err != nil {
 		return commandInputs{}, result, err
 	}
-	globalCarrierClaims, err := persistenceEpoch.CarrierClaims()
-	if err != nil {
-		return commandInputs{}, result, err
-	}
-
 	availableTargets, err := readiness.FromManifestLockAndState(
 		environment,
 		locked,
 		currentState,
-		globalCarrierClaims,
+		persistenceEpoch.OwnedGlobalCarrierClaims(),
 	)
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)
