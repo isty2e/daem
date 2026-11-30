@@ -8,11 +8,13 @@ import (
 	observlive "github.com/isty2e/daem/internal/assurance/observe/live"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
+	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
@@ -21,6 +23,7 @@ func passiveHostRouteObserver(
 	paths daempaths.Paths,
 	locked lock.File,
 	selection targetselection.Selection,
+	codexHome pathauthority.Reference,
 ) HostRouteObserver {
 	return func(
 		ctx context.Context,
@@ -56,6 +59,11 @@ func passiveHostRouteObserver(
 		if err != nil {
 			return assurancehostroute.ObservationUnavailable(assurancehostroute.ResultReasonObservationParseFailed)
 		}
+		selectedHome := observations.CodexHome()
+		if identity.Target() == target.TargetCodex && !codexHome.IsZero() &&
+			!codexHome.Identity().Equal(selectedHome.Identity()) {
+			return assurancehostroute.ObservationUnavailable(assurancehostroute.ResultReasonObservationUnavailable)
+		}
 		correlation, ok := observations.Correlation(onlyCorrelation)
 		if !ok {
 			return assurancehostroute.ObservationUnavailable(assurancehostroute.ResultReasonObservationUnsupported)
@@ -82,7 +90,7 @@ func passiveCarrierRemovalBaselineObserver(
 	}
 }
 
-func passiveCarrierRemovalObserver(paths daempaths.Paths) CarrierRemovalObserver {
+func passiveCarrierRemovalObserver(paths daempaths.Paths, home pathauthority.Reference) CarrierRemovalObserver {
 	return func(
 		ctx context.Context,
 		pending durablecarrier.PendingCarrierRemoval,
@@ -91,8 +99,9 @@ func passiveCarrierRemovalObserver(paths daempaths.Paths) CarrierRemovalObserver
 		return observlive.ObserveCarrierRemoval(
 			ctx,
 			observlive.CarrierRemovalInput{
-				Paths:   paths,
-				Pending: pending,
+				Paths:     paths,
+				Pending:   pending,
+				CodexHome: home,
 			},
 		)
 	}

@@ -10,6 +10,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observepostcondition "github.com/isty2e/daem/internal/assurance/observe/postcondition"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -38,16 +39,19 @@ func ObserveRemoval(
 	paths daempaths.Paths,
 	budget rootedpath.PhysicalTraversalBudget,
 	pending durablecarrier.PendingCarrierRemoval,
+	planned pathauthority.Reference,
 ) (relationobserve.CorrelationResult, observepostcondition.Set, error) {
 	observation, err := ObserveSelectedConfig(ctx, paths, budget, nil)
 	if err != nil {
 		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, err
 	}
-	recorded := pending.Claim().CodexHome()
-	if selected := observation.Home(); !recorded.IsZero() && !recorded.Identity().Equal(selected.Identity()) {
-		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, fmt.Errorf(
-			"Codex removal home changed: recorded %q, selected %q", recorded.Locator(), selected.Locator(),
-		)
+	selected := observation.Home()
+	for _, expected := range []pathauthority.Reference{planned, pending.Claim().CodexHome()} {
+		if !expected.IsZero() && !expected.Identity().Equal(selected.Identity()) {
+			return relationobserve.CorrelationResult{}, observepostcondition.Set{}, fmt.Errorf(
+				"Codex removal home changed: expected %q, selected %q", expected.Locator(), selected.Locator(),
+			)
+		}
 	}
 
 	key, err := relationobserve.NewCorrelationKey(pending.Identity().RelationSubject(), pending.Identity().ExpectedRelation())

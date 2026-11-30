@@ -9,6 +9,7 @@ import (
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	executeeffect "github.com/isty2e/daem/internal/effect/execute"
+
 	"github.com/isty2e/daem/internal/effect/metadataconversion"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -17,6 +18,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/subprocess"
+	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
 
 const attemptPersistenceTimeout = 5 * time.Second
@@ -173,7 +175,8 @@ func Execute(
 	if err != nil {
 		return staleBeforeAttempt(result, errors.Join(mutation.StalePlanError{}, err))
 	}
-	if !execution.planned.missingState.Equal(current.missingState) || !execution.planned.fingerprint.Equal(current.fingerprint) ||
+	if !execution.planned.codexHome.Identity().Equal(current.codexHome.Identity()) ||
+		!execution.planned.missingState.Equal(current.missingState) || !execution.planned.fingerprint.Equal(current.fingerprint) ||
 		!execution.planned.authority.authorityFingerprint.Equal(
 			current.authority.authorityFingerprint,
 		) {
@@ -253,6 +256,9 @@ func Execute(
 		commandOptions.OutputLimit = current.command.attempt.OutputLimit
 	}
 	executor := subprocess.NewCommandExecutor(commandOptions)
+	if !current.codexHome.IsZero() {
+		executor = nativeconfig.BindCodexHome(executor, current.paths, current.codexHome)
+	}
 	if err := forwardExecution.ConsumeLifecycle(
 		refreshStepInvokeExternal,
 		operationplan.EffectStepExternal,
@@ -337,8 +343,9 @@ func Execute(
 				assurancehostroute.ResultReasonObservationUnavailable,
 			)
 			result.Observation = nil
-		case !postObservation.Present:
-			postObservationErr = fmt.Errorf("required post-attempt relation evidence is unavailable")
+		case !postObservation.Present || (!current.codexHome.IsZero() &&
+			!current.codexHome.Identity().Equal(postObservation.CodexHome.Identity())):
+			postObservationErr = fmt.Errorf("required post-attempt relation evidence is unavailable in the qualified home")
 			observationFact = assurancehostroute.ObservationUnavailable(
 				assurancehostroute.ResultReasonObservationUnavailable,
 			)

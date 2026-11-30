@@ -11,6 +11,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/configrelation"
@@ -21,10 +22,13 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/operationplan"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/subprocess"
+	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
 
 // CarrierRemovalObserver returns current exact relation and effect facts for
@@ -55,6 +59,8 @@ type carrierRemovalGlobalClaimRemover func(
 // Input supplies already-authorized operation facts and effect capabilities.
 // It does not perform planning or host-specific route selection.
 type carrierRemovalInput struct {
+	Paths                     daempaths.Paths
+	CodexHome                 pathauthority.Reference
 	StatePath                 string
 	SelectedRoot              string
 	Current                   durable.Snapshot
@@ -609,8 +615,19 @@ func runOne(
 	if err := ensureStateAuthority(preparedRef+"/statefile", closeBinding); err != nil {
 		return err
 	}
+	home := pathauthority.Reference{}
+	executor := input.Executor
+	if action.Target() == target.TargetCodex && !input.CodexHome.IsZero() {
+		home = input.CodexHome
+		executor = nativeconfig.BindCodexHome(executor, input.Paths, home)
+	}
 	var pending durablecarrier.PendingCarrierRemoval
 	prepareCorrelation := func(ctx context.Context, budget *physicalwork.Budget) error {
+		if !home.IsZero() {
+			if _, err := nativeconfig.RequireCodexHome(ctx, input.Paths, home); err != nil {
+				return errors.Join(err, closeBinding())
+			}
+		}
 		if err := scheduledCarrierRemovalStatefilePublication(
 			execution,
 			preparedRef+"/statefile/pending",
@@ -677,7 +694,7 @@ func runOne(
 	if input.NativeInvocations != nil {
 		bindingOwned = false
 		var observed bool
-		attempt, observed, releaseErr = input.NativeInvocations.execute(ctx, input.Executor, command.AttemptRequest(), binding, prepareCorrelation)
+		attempt, observed, releaseErr = input.NativeInvocations.execute(ctx, executor, command.AttemptRequest(), binding, prepareCorrelation)
 		if !observed {
 			return errors.Join(fmt.Errorf("protected carrier removal did not issue a command"), releaseErr)
 		}
@@ -686,7 +703,7 @@ func runOne(
 			return err
 		}
 		transferred := false
-		attempt = input.Executor.ExecuteInWorkingDirectory(ctx, command.AttemptRequest(), func() (subprocess.WorkingDirectoryBinding, error) {
+		attempt = executor.ExecuteInWorkingDirectory(ctx, command.AttemptRequest(), func() (subprocess.WorkingDirectoryBinding, error) {
 			transferred = true
 			bindingOwned = false
 			return binding, nil

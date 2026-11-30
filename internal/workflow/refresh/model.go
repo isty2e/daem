@@ -13,6 +13,7 @@ import (
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -200,6 +201,7 @@ type ObservationRequest struct {
 // RelationObservation contains one exact correlation and every passive host
 // inventory path consumed to produce it.
 type RelationObservation struct {
+	CodexHome      pathauthority.Reference
 	Result         observerelation.CorrelationResult
 	Present        bool
 	AuthorityPaths []observerelation.AuthorityPath
@@ -308,6 +310,7 @@ func commandResultDisclosure(
 }
 
 type plan struct {
+	codexHome          pathauthority.Reference
 	result             CommandResult
 	paths              daempaths.Paths
 	lockfile           lock.File

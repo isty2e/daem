@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -62,7 +63,7 @@ func TestPiPinTransitionPreservesManagementAtMetadataFailureFrontiers(t *testing
 			calls := 0
 			options := applyDelegateRunOptions(t, paths, runOptions{
 				acceptVisibilityChanges: func(context.Context) error { return nil },
-				HostRouteObserver:       passiveHostRouteObserver(paths, fixture.locked, selection),
+				HostRouteObserver:       passiveHostRouteObserver(paths, fixture.locked, selection, pathauthority.Reference{}),
 				HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
 					Clock: fixedApplyHostRouteClock,
 					Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {

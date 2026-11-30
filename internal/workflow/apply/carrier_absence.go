@@ -508,6 +508,8 @@ func runCarrierClaimRetirements(
 		}, err
 	}
 	removalInput := carrierRemovalInput{
+		Paths:                  paths,
+		CodexHome:              relationObservations.CodexHome(),
 		StatePath:              stateResult.StatePath,
 		SelectedRoot:           paths.ManifestRoot,
 		Current:                stateResult.State,

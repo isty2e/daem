@@ -10,6 +10,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observepostcondition "github.com/isty2e/daem/internal/assurance/observe/postcondition"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
@@ -105,10 +106,10 @@ func TestObserveRemovalDoesNotSettleFromAnotherHome(t *testing.T) {
 	}
 
 	otherPaths := loadPaths(otherHome)
-	if _, evidence, err := ObserveRemoval(t.Context(), otherPaths, physicalwork.NewPathBudget(), pending); err == nil || len(evidence.Evidence()) != 0 {
+	if _, evidence, err := ObserveRemoval(t.Context(), otherPaths, physicalwork.NewPathBudget(), pending, pathauthority.Reference{}); err == nil || len(evidence.Evidence()) != 0 {
 		t.Fatalf("absence in another home yielded removal evidence: %v, %v", evidence.Evidence(), err)
 	}
-	correlation, evidence, err := ObserveRemoval(t.Context(), recordedPaths, physicalwork.NewPathBudget(), pending)
+	correlation, evidence, err := ObserveRemoval(t.Context(), recordedPaths, physicalwork.NewPathBudget(), pending, pathauthority.Reference{})
 	if err != nil {
 		t.Fatal(err)
 	}

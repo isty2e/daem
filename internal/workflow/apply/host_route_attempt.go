@@ -24,6 +24,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/subprocess"
+	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
 
 func runHostRoutesAndPersistAttemptRecords(
@@ -428,9 +429,19 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 				bindErr,
 			)
 		}
+		home := item.action.CodexHome()
+		executor := options.HostRouteExecutor
+		if !home.IsZero() {
+			executor = nativeconfig.BindCodexHome(executor, paths, home)
+		}
 		var entry *rootedpath.EntryAuthority
 		var entryErr error
 		prepareCorrelation := func(ctx context.Context, budget *physicalwork.Budget) error {
+			if !home.IsZero() {
+				if _, err := nativeconfig.RequireCodexHome(ctx, paths, home); err != nil {
+					return err
+				}
+			}
 			entry, err := stateAuthority.EntryForCommit()
 			if err != nil {
 				return err
@@ -454,7 +465,7 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 		if options.nativeInvocations != nil {
 			var observed bool
 			attemptedPhase = phase
-			attempt, observed, bindingReleaseErr = options.nativeInvocations.execute(ctx, options.HostRouteExecutor, item.command.AttemptRequest(), binding, prepareCorrelation)
+			attempt, observed, bindingReleaseErr = options.nativeInvocations.execute(ctx, executor, item.command.AttemptRequest(), binding, prepareCorrelation)
 			if bindingReleaseErr != nil {
 				if observed {
 					classified, classifyErr := assurancehostroute.ClassifyResult(assurancehostroute.ResultInput{
@@ -476,7 +487,7 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 			if err := prepareCorrelation(ctx, nil); err != nil {
 				return nextState, globalCarrierClaims, records, errors.Join(err, binding.Close())
 			}
-			attempt, bindingReleaseErr = executeHostRouteAttempt(ctx, options.HostRouteExecutor, item.command.AttemptRequest(), binding)
+			attempt, bindingReleaseErr = executeHostRouteAttempt(ctx, executor, item.command.AttemptRequest(), binding)
 		}
 		attemptedPhase = phase
 		if authorityErr := stateAuthority.Validate(ctx); authorityErr != nil {

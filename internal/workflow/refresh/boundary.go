@@ -100,6 +100,7 @@ func defaultRelationObserver(
 	}
 	result, present := batch.Correlation(onlyCorrelation)
 	return RelationObservation{
+		CodexHome:      batch.CodexHome(),
 		Result:         result,
 		Present:        present,
 		AuthorityPaths: batch.AuthorityPaths(),

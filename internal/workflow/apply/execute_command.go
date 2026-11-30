@@ -499,11 +499,12 @@ func executeWithDependencies(
 			current.context.Paths,
 			current.context.Lockfile,
 			current.context.Selection,
+			current.assessment.RelationObservations.CodexHome(),
 		)
 	}
 	carrierRemovalObserver := options.CarrierRemovalObserver
 	if carrierRemovalObserver == nil {
-		carrierRemovalObserver = passiveCarrierRemovalObserver(current.context.Paths)
+		carrierRemovalObserver = passiveCarrierRemovalObserver(current.context.Paths, current.assessment.RelationObservations.CodexHome())
 	}
 	carrierRemovalBaselineObserver := options.CarrierRemovalBaselineObserver
 	if carrierRemovalBaselineObserver == nil {

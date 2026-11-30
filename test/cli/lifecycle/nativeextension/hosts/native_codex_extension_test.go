@@ -56,6 +56,9 @@ if [ "$1" = --version ]; then printf 'codex-cli 0.145.0\n'; exit 0; fi
 operation="$2"
 if [ "$operation" = marketplace ]; then
   [ "$#" -eq 5 ] && [ "$3" = upgrade ] && [ "$4" = openai-primary-runtime ] && [ "$5" = --json ] || exit 97
+  if [ -n "${DAEM_TEST_CODEX_REQUIRED_HOME:-}" ]; then
+    [ "$CODEX_HOME" = "$DAEM_TEST_CODEX_REQUIRED_HOME" ] || exit 98
+  fi
   operation=refresh
 else
   [ "$#" -eq 4 ] && [ "$3" = documents@openai-primary-runtime ] && [ "$4" = --json ] || exit 97
@@ -338,6 +341,12 @@ func TestNativeCodexMarketplaceRefreshUsesProtectedCurrentKeys(t *testing.T) {
 			fixture := newNativeCodexFixture(t, scope, "")
 			fixture.require(t, "apply", "--yes")
 			testkit.WriteFile(t, filepath.Dir(fixture.payload), filepath.Base(fixture.payload), fixture.withPlugin+"[marketplaces.openai-primary-runtime]\nsource='/updated-marketplace'\n")
+			home := filepath.Dir(fixture.config)
+			if err := os.Symlink(home, filepath.Join(fixture.workspace, "selected-codex")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CODEX_HOME", "selected-codex")
+			t.Setenv("DAEM_TEST_CODEX_REQUIRED_HOME", home)
 			fixture.require(t, "refresh", "extension", "documents", "--dry-run", "--json")
 			fixture.require(t, "refresh", "extension", "documents", "--yes", "--json")
 			store, err := ownershipstore.New(fixture.launchRegistry)

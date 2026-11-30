@@ -45,6 +45,13 @@ func NewCommandExecutor(options CommandOptions) CommandExecutor {
 	}
 }
 
+// WithEnvironmentBinding returns an executor that qualifies and overrides only
+// this command's child environment, after working-directory qualification.
+func (executor CommandExecutor) WithEnvironmentBinding(bind CommandEnvironmentBinding) CommandExecutor {
+	executor.bindEnv = bind
+	return executor
+}
+
 // Execute runs one already-authorized command attempt without a
 // descriptor-backed working directory. Lexical WorkDir remains diagnostic
 // input and never authorizes a child process directory.
@@ -83,7 +90,7 @@ func (executor CommandExecutor) execute(
 	if outputLimit <= 0 {
 		outputLimit = executor.outputLimit
 	}
-	env, secrets, missing := executor.resolveEnv(request.EnvRefs)
+	env, missing := executor.resolveEnv(request.EnvRefs)
 	finalized := false
 	finalize := func() {
 		if !finalized && beforeCapture != nil {
@@ -93,7 +100,7 @@ func (executor CommandExecutor) execute(
 	}
 	finish := func(runnerInvoked bool, reason CommandReason, raw CommandResult) CommandAttemptResult {
 		finalize()
-		capture := sanitizeCapture(raw, secrets, outputLimit)
+		capture := sanitizeCapture(raw, env.SecretValues(), outputLimit)
 		return newCommandAttemptResult(attemptedAt, runnerInvoked, reason, raw, capture)
 	}
 	workDirFailure := func(err error) CommandAttemptResult {
@@ -109,6 +116,17 @@ func (executor CommandExecutor) execute(
 		return finish(false, CommandReasonMissingEnvRef, raw)
 	}
 
+	bindEnvironment := func() (CommandAttemptResult, bool) {
+		if executor.bindEnv == nil {
+			return CommandAttemptResult{}, true
+		}
+		bound, err := executor.bindEnv(ctx, env)
+		if err != nil {
+			return finish(false, CommandReasonRunnerError, CommandResult{RunnerSetupFailed: true, Err: err}), false
+		}
+		env = bound
+		return CommandAttemptResult{}, true
+	}
 	var nativeWorkDir *os.File
 	if bind != nil {
 		binding, err := bind()
@@ -135,8 +153,11 @@ func (executor CommandExecutor) execute(
 		defer directory.Close()
 		nativeWorkDir = directory
 
+		if failure, ok := bindEnvironment(); !ok {
+			return failure
+		}
 		runCtx, cancel := context.WithTimeout(ctx, executor.timeout)
-		raw := executor.run(runCtx, request, env, outputLimit, nativeWorkDir)
+		raw := executor.run(runCtx, request, env.Entries(), outputLimit, nativeWorkDir)
 		cancel()
 		finalize()
 		processReason := classifyCommandResult(raw)
@@ -147,9 +168,12 @@ func (executor CommandExecutor) execute(
 		return finish(true, processReason, raw)
 	}
 
+	if failure, ok := bindEnvironment(); !ok {
+		return failure
+	}
 	runCtx, cancel := context.WithTimeout(ctx, executor.timeout)
 	defer cancel()
-	raw := executor.run(runCtx, request, env, outputLimit, nativeWorkDir)
+	raw := executor.run(runCtx, request, env.Entries(), outputLimit, nativeWorkDir)
 	return finish(true, classifyCommandResult(raw), raw)
 }
 
@@ -198,10 +222,11 @@ func (executor CommandExecutor) withDefaults() CommandExecutor {
 		Clock:       executor.clock,
 	})
 	normalized.nativeRunner = executor.runner == nil || executor.nativeRunner
+	normalized.bindEnv = executor.bindEnv
 	return normalized
 }
 
-func (executor CommandExecutor) resolveEnv(envRefs []CommandEnvRef) ([]string, []string, []string) {
+func (executor CommandExecutor) resolveEnv(envRefs []CommandEnvRef) (ChildEnvironmentSnapshot, []string) {
 	env := InheritedChildEnvironment()
 	missing := make([]string, 0)
 	seen := make(map[string]struct{}, len(envRefs))
@@ -231,7 +256,7 @@ func (executor CommandExecutor) resolveEnv(envRefs []CommandEnvRef) ([]string, [
 		env = env.WithSecret(name, value)
 	}
 	sort.Strings(missing)
-	return env.Entries(), env.SecretValues(), missing
+	return env, missing
 }
 
 func classifyCommandResult(result CommandResult) CommandReason {

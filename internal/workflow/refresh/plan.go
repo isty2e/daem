@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
@@ -368,6 +370,7 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
 	}
 
+	var codexHome pathauthority.Reference
 	var preObservation *observerelation.CorrelationResult
 	var authorityPaths []observerelation.AuthorityPath
 	if posture == PostureRequireCurrent {
@@ -387,6 +390,7 @@ func planAtPathsWithBarrier(
 		}
 		observed := observation.Result
 		preObservation = &observed
+		codexHome = observation.CodexHome
 		authorityPaths, err = canonicalObservationAuthorityPaths(observation.AuthorityPaths)
 		if err != nil {
 			return refusedPlan(result, ReasonObservationUnavailable, err, "report the invalid passive observer authority")
@@ -415,6 +419,10 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonRefreshUnsupported, fmt.Errorf("refresh adapter changed the selected working directory"), "report the incompatible refresh adapter")
 	}
 	result.Disclosure = commandResultDisclosure(command, timeout)
+	if !codexHome.IsZero() && !slices.Contains(result.Disclosure.Invocation.EnvNames, daempaths.CodexHomeEnvironmentVariable) {
+		result.Disclosure.Invocation.EnvNames = append(result.Disclosure.Invocation.EnvNames, daempaths.CodexHomeEnvironmentVariable)
+		slices.Sort(result.Disclosure.Invocation.EnvNames)
+	}
 	result.Route.ExecutionSubject = command.disclosure.ExecutionSubject()
 	result.ResultClass = ResultPlanned
 	hooks, err := nativeconfig.InstalledClaudeHookSettings(paths, currentState)
@@ -423,6 +431,7 @@ func planAtPathsWithBarrier(
 	}
 	paths.ClaudeHookSettings = hooks.Path()
 	planned := plan{
+		codexHome:          codexHome,
 		result:             result,
 		paths:              paths,
 		lockfile:           locked,

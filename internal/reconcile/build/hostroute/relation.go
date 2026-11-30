@@ -6,10 +6,12 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -63,6 +65,7 @@ func BuildRelationActions(input RelationInput) ([]reconciliation.RelationAction,
 			matchesPendingInstall(item.contract, input.CurrentOwner, input.PendingInstalls),
 			matchesManagedClaim(item.contract, input.CurrentOwner, input.ManagedClaims),
 			codexRelationLocation(input, item, correlation),
+			input.Observations.CodexHome(),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier relation %q: %w", item.contract.SubjectID().Key(), err)
@@ -114,6 +117,7 @@ func buildCarrierRelationAction(
 	pendingInstall bool,
 	managedClaim bool,
 	location reconciliation.CodexRelationLocation,
+	codexHome pathauthority.Reference,
 ) (reconciliation.RelationAction, error) {
 	realization, ok := item.contract.Realization()
 	if !ok {
@@ -130,8 +134,12 @@ func buildCarrierRelationAction(
 	if !admitted {
 		return reconciliation.RelationAction{}, fmt.Errorf("carrier relation plan requires admitted carrier identity")
 	}
+	if carrierIdentity.Target() != target.TargetCodex {
+		codexHome = pathauthority.Reference{}
+	}
 	return reconciliation.NewRelationAction(reconciliation.RelationActionInput{
 		CarrierIdentity:       carrierIdentity,
+		CodexHome:             codexHome,
 		RouteRequest:          relation.RouteRequest(),
 		Correlation:           correlation,
 		RouteAdmission:        admission,

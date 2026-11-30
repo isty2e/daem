@@ -27,6 +27,10 @@ import (
 
 func TestCodexPluginDesiredAbsenceRemovesExactManagedRelationAndCache(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
+	if err := os.Symlink(fixture.codexHome, filepath.Join(fixture.root, "home-link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", "home-link")
 	fixture.install(t)
 	fixture.assertClaimCount(t, 1)
 	fixture.removeDeclaration(t)
@@ -36,6 +40,21 @@ func TestCodexPluginDesiredAbsenceRemovesExactManagedRelationAndCache(t *testing
 		t.Fatalf("lifecycle requests = %#v, want install and remove", fixture.requests)
 	}
 	fixture.assertRequest(t, fixture.requests[1], "remove")
+	home, err := filepath.EvalSymlinks(fixture.codexHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range fixture.requests {
+		var selection []string
+		for _, entry := range request.Env {
+			if strings.HasPrefix(entry, "CODEX_HOME=") {
+				selection = append(selection, entry)
+			}
+		}
+		if len(selection) != 1 || selection[0] != "CODEX_HOME="+home {
+			t.Fatalf("Codex child did not receive its qualified home: %v", selection)
+		}
+	}
 	fixture.assertClaimCount(t, 0)
 	fixture.assertPendingRemovalCount(t, 0)
 	fixture.assertRemovalBoundaries(t)
@@ -97,6 +116,7 @@ command = "true"
 
 func TestCodexWrongTypeDocumentDoesNotStopExplicitClaudeApply(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
+	t.Setenv("HOME", fixture.root)
 	t.Setenv("CODEX_HOME", "")
 	home, err := os.UserHomeDir()
 	if err != nil {

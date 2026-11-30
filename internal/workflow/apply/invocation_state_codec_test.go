@@ -9,6 +9,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -187,7 +188,7 @@ func TestInvocationStateCodecPreservesNativeStateAroundPinTransition(t *testing.
 				journalStateCodec:       journalCodec,
 				physicalStateCodec:      codec,
 				acceptVisibilityChanges: func(context.Context) error { return nil },
-				HostRouteObserver:       passiveHostRouteObserver(paths, fixture.locked, selection),
+				HostRouteObserver:       passiveHostRouteObserver(paths, fixture.locked, selection, pathauthority.Reference{}),
 				HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
 					Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
 						calls++

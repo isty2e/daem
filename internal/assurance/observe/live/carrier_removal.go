@@ -11,6 +11,7 @@ import (
 	observepipackage "github.com/isty2e/daem/internal/assurance/observe/pipackage"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -81,8 +82,9 @@ func CaptureCarrierRemovalBaselines(
 // CarrierRemovalInput selects one concrete current host boundary after a
 // delegated removal or during pending-removal settlement.
 type CarrierRemovalInput struct {
-	Paths   daempaths.Paths
-	Pending durablecarrier.PendingCarrierRemoval
+	Paths     daempaths.Paths
+	Pending   durablecarrier.PendingCarrierRemoval
+	CodexHome pathauthority.Reference
 }
 
 // ObserveCarrierRemoval dispatches one durable pending removal to its concrete
@@ -118,6 +120,7 @@ func ObserveCarrierRemoval(
 			input.Paths,
 			physicalwork.NewPathBudget(),
 			input.Pending,
+			input.CodexHome,
 		)
 		if err != nil {
 			return assurancehostroute.ObservationUnavailable(

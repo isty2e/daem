@@ -72,6 +72,7 @@ type carrierClaimFingerprintFacts struct {
 }
 
 type relationFingerprintFacts struct {
+	CodexHome            pathAuthorityFingerprintFacts
 	PinChange            *relationPinFingerprintFacts
 	Basis                reconcile.RelationActionBasis
 	Kind                 reconcile.RelationActionKind
@@ -416,6 +417,7 @@ func relationFingerprintRow(action reconcile.RelationAction) relationFingerprint
 	admission := action.RouteAdmission()
 	return relationFingerprintFacts{
 		PinChange:            relationPinFingerprint(action),
+		CodexHome:            pathAuthorityFingerprintFactsFor(action.CodexHome().Identity()),
 		Basis:                action.Basis(),
 		Kind:                 action.Kind(),
 		Subject:              action.Subject(),

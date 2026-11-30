@@ -7,6 +7,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/relation"
@@ -199,11 +200,13 @@ type RelationActionInput struct {
 	ManagedClaimPresent   bool
 	LockBlock             RelationReasonCode
 	CodexLocation         CodexRelationLocation
+	CodexHome             pathauthority.Reference
 }
 
 // RelationAction is a planner fact for one managed relation.
 type RelationAction struct {
 	basis           RelationActionBasis
+	codexHome       pathauthority.Reference
 	kind            RelationActionKind
 	carrierIdentity durablecarrier.ManagedCarrierIdentity
 	routeRequest    realizationdelegate.Request
@@ -286,6 +289,15 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		return RelationAction{}, fmt.Errorf("unsupported Codex relation location decision %q", input.CodexLocation)
 	}
 
+	if !input.CodexHome.IsZero() {
+		if input.CarrierIdentity.Target() != target.TargetCodex {
+			return RelationAction{}, fmt.Errorf("non-Codex relation cannot carry a Codex home")
+		}
+		if err := input.CodexHome.Validate(); err != nil {
+			return RelationAction{}, err
+		}
+	}
+
 	basis := ActionBasisLockedRelation
 	switch input.LockBlock {
 	case ReasonNone:
@@ -301,6 +313,7 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 
 	return RelationAction{
 		basis:           basis,
+		codexHome:       input.CodexHome,
 		kind:            kind,
 		carrierIdentity: input.CarrierIdentity,
 		routeRequest:    input.RouteRequest,
@@ -320,6 +333,9 @@ func (action RelationAction) Kind() RelationActionKind {
 func (action RelationAction) Subject() topology.SubjectID {
 	return action.carrierIdentity.RelationSubject()
 }
+
+// CodexHome returns the observed home used for this relation's effects.
+func (action RelationAction) CodexHome() pathauthority.Reference { return action.codexHome }
 
 // Target returns the host target selected for this action.
 func (action RelationAction) Target() target.Target {
