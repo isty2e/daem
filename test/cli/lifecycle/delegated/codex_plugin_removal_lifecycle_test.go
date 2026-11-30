@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,6 +92,65 @@ command = "true"
 	if checkExit != 1 || report.CheckClean == nil || *report.CheckClean ||
 		len(report.RelationActions) != 1 || report.RelationActions[0].Kind != "retain" {
 		t.Fatalf("status did not show retained management separately from a clean observation: %s; %s", statusOut.String(), statusErr.String())
+	}
+}
+
+func TestCodexWrongTypeDocumentDoesNotStopExplicitClaudeApply(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	t.Setenv("CODEX_HOME", "")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(fixture.root, "preferences.toml")
+	testkit.WriteFile(t, fixture.root, "preferences.toml", "model='local'\n")
+	testkit.WriteFile(t, fixture.root, "daem.toml", fmt.Sprintf(`version = 1
+targets = ["claude-code", "codex"]
+
+[[agent_config]]
+id = "preferences"
+targets = ["codex"]
+scope = "global"
+source = %q
+path = "config.toml"
+ownership = "keys"
+
+[[mcp_server]]
+name = "independent-server"
+targets = ["claude-code"]
+scope = "project"
+transport = "stdio"
+command = "true"
+`, source))
+	runExtensionAuthoringLock(t, fixture.manifestPath, filepath.Join(fixture.root, "daem.lock.toml"))
+
+	config := filepath.Join(home, ".codex", "config.toml")
+	if err := os.MkdirAll(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	claudeConfig := filepath.Join(fixture.root, ".mcp.json")
+
+	var stdout, stderr bytes.Buffer
+	args := []string{"apply", "--manifest", fixture.manifestPath, "--yes", "--json"}
+	exit := testkit.RunVerboseCLI(args, &stdout, &stderr)
+	if exit != 1 {
+		t.Fatalf("apply admitted a selected document it could not read: exit=%d stdout=%q stderr=%q", exit, stdout.String(), stderr.String())
+	}
+	testkit.AssertPathMissing(t, claudeConfig)
+
+	stdout.Reset()
+	stderr.Reset()
+	exit = testkit.RunVerboseCLI(append(args, "--target", "claude-code"), &stdout, &stderr)
+	if exit != 0 {
+		t.Fatalf("independent apply exit=%d stdout=%q stderr=%q", exit, stdout.String(), stderr.String())
+	}
+	content, err := os.ReadFile(claudeConfig)
+	if err != nil || !bytes.Contains(content, []byte("independent-server")) {
+		t.Fatalf("selected Claude configuration not applied: %q, %v", content, err)
+	}
+	info, err := os.Stat(config)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("Codex destination changed: %v, %v", info, err)
 	}
 }
 

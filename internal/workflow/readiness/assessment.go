@@ -252,6 +252,10 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
+	if err != nil {
+		return Assessment{}, err
+	}
 	mcpEffective, err := observeProviderEffectiveMCP(
 		ctx,
 		paths,
@@ -260,12 +264,8 @@ func buildAssessment(
 		currentState,
 		selection,
 		codecs,
-		native,
+		configReader,
 	)
-	if err != nil {
-		return Assessment{}, err
-	}
-	configReader, err := nativeConfigReader(native)
 	if err != nil {
 		return Assessment{}, err
 	}

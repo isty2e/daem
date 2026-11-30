@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/filesnapshot"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -36,7 +37,17 @@ func observeAggregatePrecondition(
 	}
 }
 
-var errAggregateDocumentNotRegular = errors.New("aggregate destination is not a regular file")
+// An open error here follows inspection of the final entry by filesnapshot.
+func ordinaryDocumentUnavailable(err error) (observe.DocumentReadUnavailable, bool) {
+	if errors.Is(err, filesnapshot.ErrNotRegular) {
+		return observe.DocumentReadWrongType, true
+	}
+	var pathError *os.PathError
+	if errors.As(err, &pathError) && pathError.Op == "open" && errors.Is(pathError, os.ErrPermission) {
+		return observe.DocumentReadPermission, true
+	}
+	return "", false
+}
 
 func readAggregateDocument(
 	ctx context.Context,
@@ -47,9 +58,7 @@ func readAggregateDocument(
 	if !exists && err == nil {
 		return aggregate.AbsentDocument(), 0, nil
 	}
-	if errors.Is(err, filesnapshot.ErrNotRegular) || errors.Is(err, filesnapshot.ErrSymlink) {
-		return aggregate.Document{}, 0, errAggregateDocumentNotRegular
-	}
+
 	if err != nil {
 		return aggregate.Document{}, 0, err
 	}

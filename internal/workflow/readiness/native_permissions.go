@@ -73,6 +73,9 @@ func requireNativeSourcePermissions(sources []lockobserve.NativeSourceObservatio
 	byAddress := nativeClaimNamespaces(documents)
 	history := recordedNativeFootprints(before)
 	for _, source := range sources {
+		if nativeSourceDocumentUnavailable(documents, source.SourceContract()) {
+			continue
+		}
 		if err := requireNativeProjectionPermissions(source.SourceContract(), source.Projections(), byAddress, history); err != nil {
 			return err
 		}

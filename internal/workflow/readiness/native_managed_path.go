@@ -37,6 +37,9 @@ func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationRe
 		if request.ContentKind != realization.PathProjectionFile || len(native) == 0 || native[0].input == nil || native[0].input.Documents == nil {
 			return nil, fmt.Errorf("native whole-file observation requires its selected document batch")
 		}
+		if native[0].input.wholeFileUnavailable(request.Subject, request.Destination) {
+			continue
+		}
 		selected, err := native[0].input.wholeFileAlias(request.Subject, request.Destination)
 		if err != nil {
 			return nil, err
@@ -64,6 +67,23 @@ func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationRe
 		return cmp.Compare(left.Destination().String(), right.Destination().String())
 	})
 	return result, nil
+}
+
+// wholeFileUnavailable prevents a failed read from becoming a missing file.
+func (input *NativeAssessmentInput) wholeFileUnavailable(subject topology.SubjectID, destination output.Destination) bool {
+	identity, native := topologyprojection.EntityID(subject)
+	if !native || input == nil || input.Documents == nil {
+		return false
+	}
+	for _, document := range input.Documents.Evidence().UnavailableDocuments() {
+		for _, address := range document.Addresses() {
+			expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
+			if err == nil && expected == subject && address.AggregateRoot() == destination {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // wholeFileAlias returns the selected lookup route for one native whole-file

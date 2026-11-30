@@ -45,7 +45,8 @@ func TestAggregateFailureObservationRetainsCompleteNativeDiagnostic(t *testing.T
 		if observation.Location() != location || observation.Reason() != aggregate.CodecFailureDuplicateKey {
 			t.Fatal("observed diagnostic reinterpreted native identity or aliased mutable input")
 		}
-		if !observation.Document().Equal(document) || observation.Selection().DocumentAddress() != selection.DocumentAddress() {
+		observed, readable := observation.Document()
+		if !readable || !observed.Equal(document) || observation.Selection().DocumentAddress() != selection.DocumentAddress() {
 			t.Fatal("failed observation lost document/selection correlation")
 		}
 		if strings.Contains(observation.Error(), "HOST_VALUE_CANARY") || strings.ContainsAny(observation.Error(), "\n\x00") {

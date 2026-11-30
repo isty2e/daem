@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
@@ -132,6 +133,9 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	}
 
 	requireDocument := func(address aggregate.DocumentAddress) error {
+		if _, unavailable := nativeDocumentUnavailable(facts.input, address); unavailable {
+			return nil
+		}
 		if _, _, present := retainedNativeDocument([]nativeAssessmentSources{facts}, address); !present {
 			return fmt.Errorf("native aggregate requires its retained rooted document observation")
 		}
@@ -183,6 +187,9 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 		if !selection.Includes(address.Document().Target()) {
 			continue
 		}
+		if _, unavailable := nativeDocumentUnavailable(native, address.Document()); unavailable {
+			continue
+		}
 		if _, _, retained := native.Documents.Evidence().Document(address.Document()); retained {
 			nativeProjections = append(nativeProjections, address)
 		} else {
@@ -191,7 +198,11 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	}
 	var ordinaryStates []durable.ManagedAggregateState
 	for _, state := range before.ManagedAggregates() {
-		if _, _, retained := native.Documents.Evidence().Document(state.Contribution().Contract().Address().Document()); !retained {
+		address := state.Contribution().Contract().Address().Document()
+		if _, unavailable := nativeDocumentUnavailable(native, address); unavailable {
+			continue
+		}
+		if _, _, retained := native.Documents.Evidence().Document(address); !retained {
 			ordinaryStates = append(ordinaryStates, state)
 		}
 	}
@@ -201,6 +212,9 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	for index, request := range managed.requests {
 		if !aggregate.IsAgentConfigDocumentSubject(request.Subject) {
 			ordinaryPaths = append(ordinaryPaths, managed.ownership[index])
+			continue
+		}
+		if native.wholeFileUnavailable(request.Subject, request.Destination) {
 			continue
 		}
 		selected, err := native.wholeFileAlias(request.Subject, request.Destination)
@@ -260,4 +274,24 @@ func retainedNativeDocument(native []nativeAssessmentSources, address aggregate.
 		return aggregate.Document{}, nil, false
 	}
 	return native[0].input.Documents.Evidence().Document(address)
+}
+
+func nativeDocumentUnavailable(input *NativeAssessmentInput, address aggregate.DocumentAddress) (*journalnamespace.UnavailableDocument, bool) {
+	if input == nil || input.Documents == nil {
+		return nil, false
+	}
+	return input.Documents.Evidence().UnavailableDocument(address)
+}
+
+func nativeSourceDocumentUnavailable(documents *journalpublication.NativeDocumentObservationBatch, source lock.LockedSubjectContract) bool {
+	placement, present := source.AgentConfigPlacement()
+	if !present {
+		return false
+	}
+	address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
+	if err != nil {
+		return false
+	}
+	_, unavailable := documents.Evidence().UnavailableDocument(address)
+	return unavailable
 }

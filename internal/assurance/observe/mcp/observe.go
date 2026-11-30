@@ -18,7 +18,8 @@ func ObserveAggregateProjection(
 	if err != nil {
 		return AggregateProjectionObservation{}, err
 	}
-	if input.Observed == (input.FailureReason != "") {
+	if input.Observed == (input.FailureReason != "" || input.ReadUnavailable) ||
+		(input.ReadUnavailable && input.FailureReason != "") {
 		return AggregateProjectionObservation{}, fmt.Errorf("MCP aggregate observation requires exactly one success or failure fact")
 	}
 	if input.Observed && !input.Projection.Contract().Equal(contribution.Contract()) {
@@ -77,6 +78,11 @@ func projectionObservationFromAggregate(
 	if input.UnsupportedAlternateConfig {
 		observation.State = ProjectionUnsupported
 		observation.Reason = ReasonUnsupportedAlternateConfig
+		return observation
+	}
+	if input.ReadUnavailable {
+		observation.State = ProjectionUnsupported
+		observation.Reason = ReasonConfigUnavailable
 		return observation
 	}
 	if input.FailureReason != "" {

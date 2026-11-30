@@ -12,6 +12,7 @@ import (
 
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -484,7 +485,7 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 		return DocumentNamespace{}, closeErr
 	}
 	if observeErr == nil && (identity == nil || identity.Kind() != mutationfs.EntryKindFile) {
-		return DocumentNamespace{}, fmt.Errorf("native document referent is not a regular file or absent entry")
+		return DocumentNamespace{}, newUnavailableDocument(result, observe.DocumentReadWrongType)
 	}
 	if err := ctx.Err(); err != nil {
 		return DocumentNamespace{}, err

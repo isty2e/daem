@@ -134,6 +134,9 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		if err != nil {
 			return NativeSourcePreparation{}, err
 		}
+		if _, unavailable := input.Documents.Evidence().UnavailableDocument(alias); unavailable {
+			continue
+		}
 		current, _, observed := input.Documents.Evidence().Document(alias)
 		if !observed {
 			return NativeSourcePreparation{}, fmt.Errorf("native narrowing has no retained document observation")
@@ -166,6 +169,9 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 			owner, _, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
 			return native && owner == source.SourceContract().EntityID()
 		}) {
+			continue
+		}
+		if nativeSourceDocumentUnavailable(&input.Documents, source.SourceContract()) {
 			continue
 		}
 		adoption, err := PrepareNativeWholeAdoption(ctx, NativeWholeAdoptionInput{

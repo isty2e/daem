@@ -16,12 +16,23 @@ type AggregateEvidence struct {
 	fileMode os.FileMode
 }
 
-// AggregateObservationFailure is one fresh document read whose selected codec
-// observation could not produce exact AggregateEvidence.
+// DocumentReadUnavailable is a localized failed read, not an absent document.
+// It carries neither a file image nor path authority.
+type DocumentReadUnavailable string
+
+const (
+	DocumentReadWrongType  DocumentReadUnavailable = "expected a regular configuration file"
+	DocumentReadPermission DocumentReadUnavailable = "cannot open the configuration file for reading"
+)
+
+func (reason DocumentReadUnavailable) Error() string { return string(reason) }
+
+// AggregateObservationFailure keeps failed reads and codec failures distinct.
 type AggregateObservationFailure struct {
-	document  aggregate.Document
-	selection aggregate.Selection
-	failure   aggregate.CodecFailure
+	document     aggregate.Document
+	selection    aggregate.Selection
+	codecFailure *aggregate.CodecFailure
+	unavailable  DocumentReadUnavailable
 }
 
 // AggregateDocumentTypeError identifies an ordinary output whose final entry
@@ -112,20 +123,33 @@ func NewAggregateObservationFailure(
 	if err := failure.Validate(); err != nil {
 		return AggregateObservationFailure{}, err
 	}
-	return AggregateObservationFailure{
-		document:  document,
-		selection: canonicalSelection,
-		failure:   *failure,
-	}, nil
+	copy := *failure
+	return AggregateObservationFailure{document: document, selection: canonicalSelection, codecFailure: &copy}, nil
+}
+
+// NewUnavailableAggregateObservation records a failed read without inventing a file image.
+func NewUnavailableAggregateObservation(selection aggregate.Selection, reason DocumentReadUnavailable) (AggregateObservationFailure, error) {
+	switch reason {
+	case DocumentReadWrongType, DocumentReadPermission:
+	default:
+		return AggregateObservationFailure{}, fmt.Errorf("unsupported document read failure")
+	}
+	canonical, err := aggregate.NewSelection(selection.Contracts())
+	if err != nil {
+		return AggregateObservationFailure{}, err
+	}
+	return AggregateObservationFailure{selection: canonical, unavailable: reason}, nil
 }
 
 func (failure AggregateObservationFailure) Address() aggregate.DocumentAddress {
 	return failure.selection.DocumentAddress()
 }
 
-func (failure AggregateObservationFailure) Document() aggregate.Document {
-	return failure.document
+func (failure AggregateObservationFailure) Document() (aggregate.Document, bool) {
+	return failure.document, failure.codecFailure != nil
 }
+
+func (failure AggregateObservationFailure) ReadUnavailable() bool { return failure.unavailable != "" }
 
 func (failure AggregateObservationFailure) Selection() aggregate.Selection {
 	selection, _ := aggregate.NewSelection(failure.selection.Contracts())
@@ -133,15 +157,24 @@ func (failure AggregateObservationFailure) Selection() aggregate.Selection {
 }
 
 func (failure AggregateObservationFailure) Reason() aggregate.CodecFailureReason {
-	return failure.failure.Reason()
+	if failure.codecFailure == nil {
+		return ""
+	}
+	return failure.codecFailure.Reason()
 }
 
 func (failure AggregateObservationFailure) Location() output.KeyPath {
-	return failure.failure.Location()
+	if failure.codecFailure == nil {
+		return output.KeyPath{}
+	}
+	return failure.codecFailure.Location()
 }
 
 func (failure AggregateObservationFailure) Error() string {
-	return failure.failure.Error()
+	if failure.codecFailure == nil {
+		return failure.unavailable.Error()
+	}
+	return failure.codecFailure.Error()
 }
 
 func (failure AggregateObservationFailure) DocumentCodecKey() aggregate.DocumentCodecKey {

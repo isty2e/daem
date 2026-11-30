@@ -13,23 +13,23 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/filesnapshot"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile"
+	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 )
 
 type managedAggregatePlanningInputs struct {
-	expected      []lock.LockedSubjectContract
-	desired       []aggregate.SubjectContribution
-	states        []durable.ManagedAggregateState
-	evidence      []observe.AggregateEvidence
-	failures      []observe.AggregateObservationFailure
-	preconditions []observe.AggregatePreconditionEvidence
+	expected []lock.LockedSubjectContract
+	desired  []aggregate.SubjectContribution
+	states   []durable.ManagedAggregateState
+	aggregateDocumentObservations
 }
 
 func (input managedAggregatePlanningInputs) ownershipProjections() []aggregate.ProjectionAddress {
@@ -54,6 +54,7 @@ type aggregateDocumentObservations struct {
 	evidence      []observe.AggregateEvidence
 	failures      []observe.AggregateObservationFailure
 	preconditions []observe.AggregatePreconditionEvidence
+	codexReads    map[string]configRead
 }
 
 func buildManagedAggregatePlanningInputs(
@@ -161,8 +162,7 @@ func buildManagedAggregatePlanningInputs(
 	}
 	return managedAggregatePlanningInputs{
 		expected: expected, desired: desiredContributions, states: states,
-		evidence: observations.evidence, failures: observations.failures,
-		preconditions: observations.preconditions,
+		aggregateDocumentObservations: observations,
 	}, nil
 }
 
@@ -298,6 +298,7 @@ func observeAggregateDocuments(
 		evidence:      make([]observe.AggregateEvidence, 0, len(documents)),
 		failures:      make([]observe.AggregateObservationFailure, 0),
 		preconditions: make([]observe.AggregatePreconditionEvidence, 0),
+		codexReads:    make(map[string]configRead),
 	}
 	for _, address := range documents {
 		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
@@ -308,6 +309,16 @@ func observeAggregateDocuments(
 		selected, err := aggregate.NewSelection(contracts)
 		if err != nil {
 			return aggregateDocumentObservations{}, err
+		}
+		if len(native) != 0 {
+			if unavailable, present := nativeDocumentUnavailable(native[0].input, address.DocumentAddress()); present {
+				failed, err := observe.NewUnavailableAggregateObservation(selected, unavailable.Reason())
+				if err != nil {
+					return aggregateDocumentObservations{}, err
+				}
+				result.failures = append(result.failures, failed)
+				continue
+			}
 		}
 		codec, ok := codecs.Lookup(selected.CodecContractID())
 		if !ok {
@@ -374,11 +385,24 @@ func observeAggregateDocuments(
 				return aggregateDocumentObservations{}, fmt.Errorf("resolve aggregate document %q: %w", logical, err)
 			}
 			document, mode, err = readAggregateDocument(ctx, physical, codec.MaximumDocumentBytes())
+			codex := address.DocumentAddress().Target() == target.TargetCodex
 			if err != nil {
-				if errors.Is(err, errAggregateDocumentNotRegular) {
+				if reason, local := ordinaryDocumentUnavailable(err); codex && local && ctx.Err() == nil {
+					failed, err := observe.NewUnavailableAggregateObservation(selected, reason)
+					if err != nil {
+						return aggregateDocumentObservations{}, err
+					}
+					result.failures = append(result.failures, failed)
+					result.codexReads[physical] = configRead{unavailable: reason}
+					continue
+				}
+				if errors.Is(err, filesnapshot.ErrNotRegular) || errors.Is(err, filesnapshot.ErrSymlink) {
 					return aggregateDocumentObservations{}, &observe.AggregateDocumentTypeError{Address: address.DocumentAddress()}
 				}
 				return aggregateDocumentObservations{}, fmt.Errorf("read aggregate document %q: %w", logical, err)
+			}
+			if codex {
+				result.codexReads[physical] = configRead{document: document}
 			}
 		}
 		snapshot, failure := codec.Read(document, selected)

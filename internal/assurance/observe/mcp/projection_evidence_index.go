@@ -11,6 +11,7 @@ type aggregateProjectionObservation struct {
 	state                      aggregate.ProjectionState
 	observed                   bool
 	failureReason              aggregate.CodecFailureReason
+	readUnavailable            bool
 	unsupportedAlternateConfig bool
 }
 
@@ -90,6 +91,9 @@ func (index aggregateObservationIndex) projection(
 		}
 		if !covered {
 			return aggregateProjectionObservation{}, fmt.Errorf("failed observation does not cover locked projection")
+		}
+		if failure.ReadUnavailable() {
+			return aggregateProjectionObservation{readUnavailable: true}, nil
 		}
 		reason := failure.Reason()
 		if !failure.Location().IsRoot() &&
