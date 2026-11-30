@@ -44,7 +44,7 @@ func AgentConfigCaptureDisclosure(ctx context.Context, plan *workflowadopt.Agent
 }
 
 func captureNextSteps(manifest string, initial bool) ([]string, error) {
-	disclosable := checkAgentConfigIdentifier("manifest", manifest) == nil
+	disclosable := checkExactDisclosureIdentifier("manifest", manifest) == nil
 	var steps []string
 	for _, command := range [][]string{{"lock"}, {"apply", "--dry-run"}, {"apply"}} {
 		args := command[1:]
@@ -81,10 +81,10 @@ type captureReferenceJSON struct {
 func captureJSONReferences(readers []workflowadopt.AgentConfigSourceReference) ([]captureReferenceJSON, error) {
 	refs := make([]captureReferenceJSON, 0, len(readers))
 	for i, reader := range readers {
-		if err := checkAgentConfigIdentifier(fmt.Sprintf("known_references[%d].resource", i), reader.Resource); err != nil {
+		if err := checkExactDisclosureIdentifier(fmt.Sprintf("known_references[%d].resource", i), reader.Resource); err != nil {
 			return nil, err
 		}
-		if err := checkAgentConfigIdentifier(fmt.Sprintf("known_references[%d].path", i), reader.Path); err != nil {
+		if err := checkExactDisclosureIdentifier(fmt.Sprintf("known_references[%d].path", i), reader.Path); err != nil {
 			return nil, err
 		}
 		refs = append(refs, captureReferenceJSON{reader.Resource, reader.Path})
@@ -95,7 +95,7 @@ func captureJSONReferences(readers []workflowadopt.AgentConfigSourceReference) (
 func (disclosure captureDisclosure) JSON(mode string) ([]byte, error) {
 	plan := disclosure.plan
 	name := plan.Config().ID().Name()
-	if err := checkAgentConfigIdentifier("declaration", name); err != nil {
+	if err := checkExactDisclosureIdentifier("declaration", name); err != nil {
 		return nil, err
 	}
 	if err := checkCaptureSource(plan.SourcePath(), plan.SourceReferent()); err != nil {
@@ -143,10 +143,10 @@ func (disclosure captureDisclosure) JSON(mode string) ([]byte, error) {
 }
 
 func checkCaptureSource(source, referent string) error {
-	if err := checkAgentConfigIdentifier("source", source); err != nil {
+	if err := checkExactDisclosureIdentifier("source", source); err != nil {
 		return err
 	}
-	return checkAgentConfigIdentifier("referent", referent)
+	return checkExactDisclosureIdentifier("referent", referent)
 }
 
 func printCaptureReaders(out io.Writer, readers []workflowadopt.AgentConfigSourceReference) error {

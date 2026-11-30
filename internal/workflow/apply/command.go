@@ -938,7 +938,14 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 		)
 		if action.Decision() == carrierabsence.DecisionBlockLocation {
 			observation, _ := action.Observation()
-			return codexHomeRefusal(refusal, action.Claim().CodexHome(), action.CodexHome(), observation.Result.State())
+			recorded, selected := action.Claim().CodexHome(), action.CodexHome()
+			refusal = codexHomeRefusal(refusal, recorded, selected, observation.Result.State())
+			_, pending := action.PendingRemoval()
+			if recorded.IsZero() && !selected.IsZero() && !pending &&
+				observation.Result.State() != relationobserve.StateUnavailableEvidence {
+				return fmt.Errorf("%w; to keep managing this plugin, see daem help attach extension and select its original home", refusal)
+			}
+			return refusal
 		}
 		return refusal
 	}

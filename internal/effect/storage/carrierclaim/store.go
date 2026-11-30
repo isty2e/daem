@@ -259,6 +259,29 @@ func (store Store) RetireAllIfCurrent(
 	return next, nil
 }
 
+func (store Store) commitSuccessorIfCurrent(ctx context.Context, expected, next durablecarrier.GlobalCarrierClaims) (durablecarrier.GlobalCarrierClaims, error) {
+	if ctx == nil {
+		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("carrier claim registry context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, err
+	}
+	current, identity, exists, err := store.loadForCommit(ctx)
+	if err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, err
+	}
+	if !current.registry.Equal(expected) {
+		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("carrier claim registry changed since confirmed observation")
+	}
+	if current.registry.Equal(next) {
+		return current.registry, nil
+	}
+	if err := store.commitRegistry(ctx, current, next, nil, identity, exists); err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, err
+	}
+	return next, nil
+}
+
 func (store Store) commitRegistry(
 	ctx context.Context,
 	current registryDocument,

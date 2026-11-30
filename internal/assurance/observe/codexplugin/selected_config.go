@@ -63,6 +63,22 @@ func ObserveSelectedConfig(
 	if err != nil {
 		return SelectedConfigObservation{}, err
 	}
+	return home.ObserveConfig(ctx, read)
+}
+
+// ObserveConfig reads the plugin configuration at this observed namespace.
+func (home HomeObservation) ObserveConfig(
+	ctx context.Context,
+	read func(context.Context, string, int64) ([]byte, bool, error),
+) (SelectedConfigObservation, error) {
+	if ctx == nil || home.reference.IsZero() {
+		return SelectedConfigObservation{}, fmt.Errorf("Codex config observation requires context and an observed home")
+	}
+	if err := ctx.Err(); err != nil {
+		return SelectedConfigObservation{}, err
+	}
+
+	var err error
 	result := SelectedConfigObservation{home: home.Reference()}
 	if home.Exists() {
 		result.config, err = ObserveConfigFileWithReader(ctx, result.ConfigPath(), read)
@@ -99,6 +115,18 @@ func ObserveHome(ctx context.Context, paths daempaths.Paths, budget rootedpath.P
 	selected, err := codexhostpath.SelectedHome(paths)
 	if err != nil {
 		return HomeObservation{}, InventoryUnavailable{cause: err}
+	}
+	return ObserveHomeAt(ctx, selected, budget)
+}
+
+// ObserveHomeAt qualifies a previously selected locator, including an
+// explicitly supplied original home for metadata attachment.
+func ObserveHomeAt(ctx context.Context, selected codexhostpath.Home, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
+	if ctx == nil || selected.Locator() == "" {
+		return HomeObservation{}, fmt.Errorf("Codex home observation requires context and a selected location")
+	}
+	if err := ctx.Err(); err != nil {
+		return HomeObservation{}, err
 	}
 	if budget == nil {
 		return HomeObservation{}, fmt.Errorf("Codex config observation requires a path budget")

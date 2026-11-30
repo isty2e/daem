@@ -4,11 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/credentialtext"
@@ -26,6 +28,29 @@ const (
 	maximumIdentityDisclosureBytes       = 256
 	maximumCarrierDerivedDisclosureBytes = 1024
 )
+
+// Machine identifiers are exact or withheld with the entire result. Errors
+// name only the wire field: the rejected spelling may itself be a credential.
+func checkExactDisclosureIdentifier(field, value string) error {
+	if !utf8.ValidString(value) {
+		return fmt.Errorf("%s cannot be represented as a UTF-8 JSON identifier", field)
+	}
+	if isProtectedDisclosureIdentifier(value) {
+		return fmt.Errorf("%s cannot be disclosed as an exact JSON identifier", field)
+	}
+	return nil
+}
+
+func isProtectedDisclosureIdentifier(value string) bool {
+	if _, protected := credentialtext.Redact(value, errorEvidenceRedactionMarker, nil); protected {
+		return true
+	}
+	if escaped := Escape(value); escaped != value {
+		_, protected := credentialtext.Redact(escaped, errorEvidenceRedactionMarker, nil)
+		return protected
+	}
+	return false
+}
 
 type identityDisclosure struct {
 	value    string
