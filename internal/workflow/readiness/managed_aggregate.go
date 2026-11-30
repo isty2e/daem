@@ -309,6 +309,7 @@ func observeAggregateDocuments(
 		preconditions: make([]observe.AggregatePreconditionEvidence, 0),
 		codexReads:    make(map[string]configRead),
 	}
+	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
 	for _, address := range documents {
 		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		contracts := make([]aggregate.ProjectionContract, 0, len(contractsByDocument[address]))
@@ -378,6 +379,19 @@ func observeAggregateDocuments(
 			}
 			result.preconditions = append(result.preconditions, observed)
 		}
+		logical := address.DocumentAddress().AggregateRoot()
+		if err := liveobserve.ValidateAggregateReadPreconditions(ctx, logical, resolver, readHookConfig); err != nil {
+			var unavailable observe.UnavailableDocumentPrerequisite
+			if !errors.As(err, &unavailable) {
+				return aggregateDocumentObservations{}, err
+			}
+			failed, err := observe.NewUnavailableAggregatePrerequisite(selected, unavailable)
+			if err != nil {
+				return aggregateDocumentObservations{}, err
+			}
+			result.failures = append(result.failures, failed)
+			continue
+		}
 		document := retained
 		var mode os.FileMode
 		if hasRetained {
@@ -385,17 +399,13 @@ func observeAggregateDocuments(
 				mode = retainedMode.FileMode()
 			}
 		} else {
-			logical := address.DocumentAddress().AggregateRoot()
-			if err := liveobserve.ValidateAggregateReadPreconditions(ctx, logical, resolver); err != nil {
-				return aggregateDocumentObservations{}, err
-			}
 			physical, err := resolver(logical)
 			if err != nil {
 				return aggregateDocumentObservations{}, fmt.Errorf("resolve aggregate document %q: %w", logical, err)
 			}
 			var read configRead
 			if address.DocumentAddress().Target() == target.TargetCodex {
-				read, err = result.readCodexAggregateDocument(ctx, physical, codec.MaximumDocumentBytes(), codexPathBudget)
+				read, err = result.readCodexAggregateDocument(ctx, physical, codec.MaximumDocumentBytes(), codexPathBudget, nil)
 			} else {
 				read.document, read.mode, err = readAggregateDocument(ctx, physical, codec.MaximumDocumentBytes())
 			}

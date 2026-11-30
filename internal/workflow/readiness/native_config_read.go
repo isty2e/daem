@@ -3,7 +3,6 @@ package readiness
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
@@ -21,9 +20,8 @@ func nativeConfigReader(native []nativeAssessmentSources) (func(context.Context,
 	return assessmentConfigReader(native, nil)
 }
 
-func assessmentConfigReader(native []nativeAssessmentSources, ordinary map[string]configRead) (func(context.Context, string, int64) ([]byte, bool, error), error) {
-	documents := make(map[string]configRead, len(ordinary))
-	maps.Copy(documents, ordinary)
+func nativeConfigReads(native []nativeAssessmentSources) (map[string]configRead, error) {
+	documents := make(map[string]configRead)
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
 		batch := native[0].input.Documents
 		for _, unavailable := range batch.Evidence().UnavailableDocuments() {
@@ -47,7 +45,25 @@ func assessmentConfigReader(native []nativeAssessmentSources, ordinary map[strin
 			}
 		}
 	}
-	if len(documents) == 0 {
+	return documents, nil
+}
+
+func (read configRead) contents(maximumBytes int64) ([]byte, bool, error) {
+	if read.unavailable != "" {
+		return nil, false, read.unavailable
+	}
+	if maximumBytes <= 0 || read.document.ContentSize() > maximumBytes {
+		return nil, false, filesnapshot.ErrLimitExceeded
+	}
+	return read.document.Content(), read.document.Exists(), nil
+}
+
+func assessmentConfigReader(native []nativeAssessmentSources, ordinary map[string]configRead) (func(context.Context, string, int64) ([]byte, bool, error), error) {
+	documents, err := nativeConfigReads(native)
+	if err != nil {
+		return nil, err
+	}
+	if len(documents) == 0 && len(ordinary) == 0 {
 		return nil, nil
 	}
 	return func(ctx context.Context, path string, maximumBytes int64) ([]byte, bool, error) {
@@ -55,14 +71,10 @@ func assessmentConfigReader(native []nativeAssessmentSources, ordinary map[strin
 			return nil, false, err
 		}
 		if read, retained := documents[path]; retained {
-			if read.unavailable != "" {
-				return nil, false, read.unavailable
-			}
-			document := read.document
-			if maximumBytes <= 0 || document.ContentSize() > maximumBytes {
-				return nil, false, filesnapshot.ErrLimitExceeded
-			}
-			return document.Content(), document.Exists(), nil
+			return read.contents(maximumBytes)
+		}
+		if read, retained := ordinary[path]; retained {
+			return read.contents(maximumBytes)
 		}
 		return filesnapshot.ReadRegularFileContext(ctx, path, maximumBytes)
 	}, nil

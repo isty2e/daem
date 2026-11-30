@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/isty2e/daem/internal/assurance/observe"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -22,7 +21,7 @@ func observeAggregatePrecondition(
 ) (bool, error) {
 	document := precondition.DocumentAddress()
 	logical := document.AggregateRoot()
-	if err := liveobserve.ValidateAggregateReadPreconditions(ctx, logical, resolver); err != nil {
+	if err := liveobserve.ValidateAggregateReadPreconditions(ctx, logical, resolver, nil); err != nil {
 		return false, err
 	}
 	physical, err := resolver(logical)
@@ -45,9 +44,13 @@ func (observations *aggregateDocumentObservations) readCodexAggregateDocument(
 	path string,
 	maximumBytes int64,
 	budget rootedpath.PhysicalTraversalBudget,
+	nativeReads map[string]configRead,
 ) (configRead, error) {
 	if err := ctx.Err(); err != nil {
 		return configRead{}, err
+	}
+	if read, retained := nativeReads[path]; retained {
+		return read, nil
 	}
 	physical := path
 	read, retained := observations.codexReads[path]
@@ -59,13 +62,16 @@ func (observations *aggregateDocumentObservations) readCodexAggregateDocument(
 			return configRead{}, err
 		}
 		physical = filepath.Join(parent, filepath.Base(path))
+		if read, retained := nativeReads[physical]; retained {
+			return read, nil
+		}
 		read, retained = observations.codexReads[physical]
 	}
 	if !retained {
 		var err error
 		read.document, read.mode, err = readAggregateDocument(ctx, physical, maximumBytes)
 		if err != nil {
-			if reason, local := ordinaryDocumentUnavailable(err); local && ctx.Err() == nil {
+			if reason := liveobserve.ConfigurationReadUnavailable(err); reason != "" && ctx.Err() == nil {
 				read = configRead{unavailable: reason}
 			} else {
 				return configRead{}, err
@@ -83,15 +89,29 @@ func (observations *aggregateDocumentObservations) readCodexAggregateDocument(
 	return read, nil
 }
 
-// An open error here follows inspection of the final entry by filesnapshot.
-func ordinaryDocumentUnavailable(err error) (observe.DocumentReadUnavailable, bool) {
-	if errors.Is(err, filesnapshot.ErrNotRegular) {
-		return observe.DocumentReadWrongType, true
+func (observations *aggregateDocumentObservations) codexHookConfigReader(
+	budget rootedpath.PhysicalTraversalBudget,
+	native []nativeAssessmentSources,
+) func(context.Context, string, int64) ([]byte, bool, error) {
+	var nativeReads map[string]configRead
+	return func(ctx context.Context, path string, maximumBytes int64) ([]byte, bool, error) {
+		if nativeReads == nil {
+			var err error
+			nativeReads, err = nativeConfigReads(native)
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		read, err := observations.readCodexAggregateDocument(ctx, path, maximumBytes, budget, nativeReads)
+		if errors.Is(err, filesnapshot.ErrSymlink) {
+			// Only this read-only prerequisite follows a final symlink.
+			return liveobserve.ReadCodexInlineConfigReferent(ctx, path, maximumBytes)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return read.contents(maximumBytes)
 	}
-	if errors.Is(err, filesnapshot.ErrOpenPermission) {
-		return observe.DocumentReadPermission, true
-	}
-	return "", false
 }
 
 func readAggregateDocument(
