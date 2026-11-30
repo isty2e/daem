@@ -36,6 +36,7 @@ const (
 	DecisionBlockStale           Decision = "block_stale"
 	DecisionBlockShared          Decision = "block_shared"
 	DecisionBlockUnobserved      Decision = "block_unobserved"
+	DecisionBlockLocation        Decision = "block_location"
 	DecisionBlockRoute           Decision = "block_route"
 	DecisionBlockTransition      Decision = "block_transition"
 )
@@ -50,27 +51,29 @@ func (desired DesiredRelationState) RequestsRetirement() bool {
 // selected state authority. Occupancy may include claims owned by other
 // manifests, but it must contain this exact claim as a consumer.
 type ActionInput struct {
-	Claim       durablecarrier.ManagedCarrierClaim
-	Desired     DesiredRelationState
-	Observation observerelation.Correlation
-	Occupancy   durablecarrier.CarrierOccupancy
-	Route       RouteAdmission
-	Pending     *durablecarrier.PendingCarrierRemoval
+	Claim               durablecarrier.ManagedCarrierClaim
+	Desired             DesiredRelationState
+	Observation         observerelation.Correlation
+	Occupancy           durablecarrier.CarrierOccupancy
+	Route               RouteAdmission
+	Pending             *durablecarrier.PendingCarrierRemoval
+	LocationUnqualified bool
 }
 
 // Action is one immutable, pure carrier-absence decision. It owns
 // classification only; observation, route realization, execution, persistence,
 // confirmation, and presentation remain outside this model.
 type Action struct {
-	claim          durablecarrier.ManagedCarrierClaim
-	desired        DesiredRelationState
-	observation    observerelation.Correlation
-	hasObservation bool
-	occupancy      durablecarrier.CarrierOccupancy
-	route          RouteAdmission
-	pending        durablecarrier.PendingCarrierRemoval
-	hasPending     bool
-	decision       Decision
+	claim               durablecarrier.ManagedCarrierClaim
+	desired             DesiredRelationState
+	observation         observerelation.Correlation
+	hasObservation      bool
+	occupancy           durablecarrier.CarrierOccupancy
+	route               RouteAdmission
+	pending             durablecarrier.PendingCarrierRemoval
+	hasPending          bool
+	decision            Decision
+	locationUnqualified bool
 }
 
 // NewAction validates canonical inputs and classifies one managed claim.
@@ -90,6 +93,10 @@ func NewAction(input ActionInput) (Action, error) {
 	if err := input.Route.Validate(); err != nil {
 		return Action{}, fmt.Errorf("carrier absence route: %w", err)
 	}
+	if input.LocationUnqualified &&
+		(!input.Desired.RequestsRetirement() || input.Claim.Identity().Target() != target.TargetCodex) {
+		return Action{}, fmt.Errorf("unqualified location requires a Codex retirement request")
+	}
 	if input.Pending != nil {
 		if err := input.Pending.Validate(); err != nil {
 			return Action{}, fmt.Errorf("carrier absence pending removal: %w", err)
@@ -100,10 +107,11 @@ func NewAction(input ActionInput) (Action, error) {
 	}
 
 	action := Action{
-		claim:     input.Claim,
-		desired:   input.Desired,
-		occupancy: input.Occupancy,
-		route:     input.Route,
+		claim:               input.Claim,
+		desired:             input.Desired,
+		occupancy:           input.Occupancy,
+		route:               input.Route,
+		locationUnqualified: input.LocationUnqualified,
 	}
 	if input.Pending != nil {
 		action.pending = *input.Pending
@@ -130,6 +138,13 @@ func NewAction(input ActionInput) (Action, error) {
 		}
 		action.observation = input.Observation
 		action.hasObservation = true
+		if input.LocationUnqualified {
+			if input.Route.Status() != RouteUnavailable {
+				return Action{}, fmt.Errorf("unqualified carrier location cannot carry a removal route")
+			}
+			action.decision = DecisionBlockLocation
+			break
+		}
 		action.decision = classifyAbsence(
 			input.Claim.Identity(),
 			input.Observation.Result,
@@ -148,12 +163,13 @@ func NewAction(input ActionInput) (Action, error) {
 // Validate rejects zero or forged actions.
 func (action Action) Validate() error {
 	rebuilt, err := NewAction(ActionInput{
-		Claim:       action.claim,
-		Desired:     action.desired,
-		Observation: action.observation,
-		Occupancy:   action.occupancy,
-		Route:       action.route,
-		Pending:     pendingPointer(action.pending, action.hasPending),
+		Claim:               action.claim,
+		Desired:             action.desired,
+		Observation:         action.observation,
+		Occupancy:           action.occupancy,
+		Route:               action.route,
+		Pending:             pendingPointer(action.pending, action.hasPending),
+		LocationUnqualified: action.locationUnqualified,
 	})
 	if err != nil {
 		return err
@@ -248,6 +264,7 @@ func (action Action) BlocksOrdinaryApply() bool {
 		DecisionBlockStale,
 		DecisionBlockShared,
 		DecisionBlockUnobserved,
+		DecisionBlockLocation,
 		DecisionBlockRoute,
 		DecisionBlockTransition:
 		return true

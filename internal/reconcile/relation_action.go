@@ -21,6 +21,7 @@ const (
 	ActionCreate          RelationActionKind = "create"
 	ActionAttempt         RelationActionKind = "attempt"
 	ActionNoOp            RelationActionKind = "no_op"
+	ActionRetain          RelationActionKind = "retain"
 	ActionBlock           RelationActionKind = "block"
 	ActionObserveOnly     RelationActionKind = "observe_only"
 	ActionAssistCandidate RelationActionKind = "assist_candidate"
@@ -62,6 +63,10 @@ const (
 	ReasonManagedKeyDrift             RelationReasonCode = "managed_key_drift"
 	ReasonAmbiguousRelation           RelationReasonCode = "ambiguous_relation"
 	ReasonRelationEvidenceUnavailable RelationReasonCode = "relation_evidence_unavailable"
+	ReasonCarrierLockMissing          RelationReasonCode = "carrier_lock_missing"
+	ReasonCarrierLockStale            RelationReasonCode = "carrier_lock_stale"
+	ReasonCodexClaimRetained          RelationReasonCode = "codex_claim_retained"
+	ReasonCodexHomeUnqualified        RelationReasonCode = "codex_home_unqualified"
 )
 
 // RelationRouteAdmissionRow identifies the route-admission contract row selected for an action.
@@ -175,6 +180,15 @@ func (decision RelationRouteAdmissionDecision) AllowsHostRouteInvocation() bool 
 	}
 }
 
+// CodexRelationLocation restricts a relation without replacing its observation.
+type CodexRelationLocation string
+
+const (
+	CodexLocationOrdinary CodexRelationLocation = ""
+	CodexLocationRetain   CodexRelationLocation = "retain"
+	CodexLocationBlocked  CodexRelationLocation = "blocked"
+)
+
 // RelationActionInput contains locked desired relation facts and current passive correlation.
 type RelationActionInput struct {
 	CarrierIdentity       durablecarrier.ManagedCarrierIdentity
@@ -183,6 +197,8 @@ type RelationActionInput struct {
 	RouteAdmission        RelationRouteAdmissionDecision
 	PendingInstallPresent bool
 	ManagedClaimPresent   bool
+	LockBlock             RelationReasonCode
+	CodexLocation         CodexRelationLocation
 }
 
 // RelationAction is a planner fact for one managed relation.
@@ -254,9 +270,37 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		input.Correlation.State() == observerelation.StateUnavailableEvidence {
 		kind, execution = ActionBlock, ExecutionBlocked
 	}
+	if input.CodexLocation != CodexLocationOrdinary && input.CarrierIdentity.Target() != target.TargetCodex {
+		return RelationAction{}, fmt.Errorf("non-Codex relation cannot carry a Codex location decision")
+	}
+	switch input.CodexLocation {
+	case CodexLocationOrdinary:
+	case CodexLocationRetain:
+		if !input.ManagedClaimPresent || input.PendingInstallPresent {
+			return RelationAction{}, fmt.Errorf("retaining a Codex relation requires a settled claim")
+		}
+		kind, execution, reason = ActionRetain, ExecutionNoMutation, ReasonCodexClaimRetained
+	case CodexLocationBlocked:
+		kind, execution, reason = ActionBlock, ExecutionBlocked, ReasonCodexHomeUnqualified
+	default:
+		return RelationAction{}, fmt.Errorf("unsupported Codex relation location decision %q", input.CodexLocation)
+	}
+
+	basis := ActionBasisLockedRelation
+	switch input.LockBlock {
+	case ReasonNone:
+	case ReasonCarrierLockMissing, ReasonCarrierLockStale:
+		if input.RouteAdmission.AllowsHostRouteInvocation() {
+			return RelationAction{}, fmt.Errorf("unlocked declaration cannot carry an admitted route")
+		}
+		basis = ActionBasisUnlockedDeclaration
+		kind, execution, reason = ActionBlock, ExecutionBlocked, input.LockBlock
+	default:
+		return RelationAction{}, fmt.Errorf("unsupported carrier lock blocker %q", input.LockBlock)
+	}
 
 	return RelationAction{
-		basis:           ActionBasisLockedRelation,
+		basis:           basis,
 		kind:            kind,
 		carrierIdentity: input.CarrierIdentity,
 		routeRequest:    input.RouteRequest,

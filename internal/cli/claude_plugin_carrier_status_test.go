@@ -208,9 +208,13 @@ func cliClaudePluginCarrierAdoptionAction(
 	if err != nil {
 		t.Fatalf("stateauthority.New: %v", err)
 	}
+	intents, err := reconcilehostroute.NewCarrierIntents(locked, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	actions, err := reconcilehostroute.BuildCarrierAdoptionActions(
 		reconcilehostroute.CarrierAdoptionInput{
-			Locked:          locked,
+			Intents:         intents,
 			SelectedTargets: selection,
 			Observations:    observations,
 			CurrentOwner:    owner,
@@ -278,8 +282,12 @@ func cliClaudePluginCarrierCommandResultForSubject(
 	if err != nil {
 		t.Fatalf("stateauthority.New returned error: %v", err)
 	}
+	intents, err := reconcilehostroute.NewCarrierIntents(locked, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	actions, err := reconcilehostroute.BuildRelationActions(reconcilehostroute.RelationInput{
-		Locked:          locked,
+		Intents:         intents,
 		SelectedTargets: selection,
 		Observations:    observations,
 		CurrentOwner:    owner,

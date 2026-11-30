@@ -45,6 +45,79 @@ func TestCodexPluginDesiredAbsenceRemovesExactManagedRelationAndCache(t *testing
 	}
 }
 
+func TestCodexUnreadableInventoryKeepsUnchangedClaimAndAllowsIndependentApply(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.install(t)
+	before := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
+
+	manifest := strings.Replace(codexGlobalRemovalManifest(), `targets = ["codex"]`, `targets = ["codex", "claude-code"]`, 1)
+	manifest = strings.Replace(manifest, `carrier = "codex-plugin"`, "carrier = \"codex-plugin\"\ntargets = [\"codex\"]", 1)
+	manifest += `
+[[mcp_server]]
+name = "independent-server"
+targets = ["claude-code"]
+scope = "project"
+transport = "stdio"
+command = "true"
+`
+	testkit.WriteFile(t, fixture.root, "daem.toml", manifest)
+	runExtensionAuthoringLock(t, fixture.manifestPath, filepath.Join(fixture.root, "daem.lock.toml"))
+
+	const malformed = "[plugins.\n"
+	testkit.WriteFile(t, fixture.codexHome, "config.toml", malformed)
+	exitCode, stdout, stderr := fixture.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatal("unchanged Codex management invoked a host route")
+		return subprocess.CommandResult{}
+	})
+	if exitCode != 0 || stderr != "" {
+		t.Fatalf("independent apply exit=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
+	}
+	config, err := os.ReadFile(filepath.Join(fixture.root, ".mcp.json"))
+	if err != nil || !bytes.Contains(config, []byte("independent-server")) {
+		t.Fatalf("independent Claude MCP change was not applied: %q, %v", config, err)
+	}
+	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(claims) != 1 || !claims[0].ExactEqual(before) {
+		t.Fatalf("unreadable Codex config changed the prior claim: %v", claims)
+	}
+	testkit.AssertFileContent(t, fixture.configPath, malformed)
+
+	var statusOut, statusErr bytes.Buffer
+	checkExit := testkit.RunVerboseCLI(
+		[]string{"status", "--manifest", fixture.manifestPath, "--check", "--json"},
+		&statusOut, &statusErr,
+	)
+	report := clijson.DecodePlan(t, statusOut.Bytes())
+	if checkExit != 1 || report.CheckClean == nil || *report.CheckClean ||
+		len(report.RelationActions) != 1 || report.RelationActions[0].Kind != "retain" {
+		t.Fatalf("status did not show retained management separately from a clean observation: %s; %s", statusOut.String(), statusErr.String())
+	}
+}
+
+func TestCodexOldLockCannotRetireUnlocatedClaimAfterDeclarationOmission(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.install(t)
+
+	// Simulate an ordinary manifest edit that did not update the lock yet.
+	testkit.WriteFile(t, fixture.root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")
+	otherHome := filepath.Join(fixture.root, "other-codex-home")
+	if err := os.Mkdir(otherHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", otherHome)
+	exitCode, stdout, stderr := fixture.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatal("old lock allowed an effect outside recorded authority")
+		return subprocess.CommandResult{}
+	})
+	if exitCode != 1 || stderr != "" || !strings.Contains(stdout, "block_location") {
+		t.Fatalf("unqualified retirement exit=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
+	}
+	fixture.assertClaimCount(t, 1)
+	fixture.assertPendingRemovalCount(t, 0)
+	fixture.assertSelectedPresent(t)
+	testkit.AssertPathMissing(t, filepath.Join(otherHome, "config.toml"))
+}
+
 func TestCodexPluginFailedCommandWithVerifiedAbsenceConverges(t *testing.T) {
 	results := []struct {
 		name   string

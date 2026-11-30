@@ -429,6 +429,7 @@ func TestSnapshotConvergesOnlyMatchingRecordedCodexHome(t *testing.T) {
 		{name: "different recorded home", pending: locatedPending, claim: otherClaim},
 		{name: "claim home unrecorded", pending: locatedPending, claim: claim},
 		{name: "pending home unrecorded", pending: pending, claim: committed},
+		{name: "both homes unrecorded", pending: pending, claim: claim},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			current, err := durable.NewSnapshot(durable.SnapshotInput{
@@ -451,7 +452,7 @@ func TestSnapshotConvergesOnlyMatchingRecordedCodexHome(t *testing.T) {
 					t.Fatal("committed claim at the recorded home did not clear its pending install")
 				}
 			} else if changed || !next.Equal(current) {
-				t.Fatal("a claim without the same recorded home cleared the pending install")
+				t.Fatal("a claim without matching recorded home authority cleared the pending install")
 			}
 		})
 	}

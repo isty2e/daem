@@ -232,7 +232,7 @@ func commitObservedGlobalCarrierClaimWithContinuation(
 					},
 				)
 			},
-			publishStatefile: func(nextRegistry durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
+			publishStatefile: func(durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
 				next := current
 				err := scheduledCarrierRemovalStatefilePublication(
 					execution,
@@ -242,12 +242,16 @@ func commitObservedGlobalCarrierClaimWithContinuation(
 						if entryErr != nil {
 							return entryErr
 						}
-						next, entryErr = execute.CommitConvergedGlobalCarrierClaims(
+						pending, matched := effectpreparation.MatchPendingCarrierInstall(current, action)
+						if !matched || !pending.MatchesClaimAcquisition(claim) {
+							return fmt.Errorf("committed carrier claim does not match the selected pending install")
+						}
+						next, entryErr = execute.CommitObservedGlobalCarrierClaim(
 							ctx,
 							storagecommit.Adapter{},
 							entry,
 							current,
-							nextRegistry,
+							pending,
 							options.physicalStateCodec,
 						)
 						return entryErr

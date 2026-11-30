@@ -379,9 +379,13 @@ func validateRelationAction(action RelationAction) error {
 		return err
 	}
 	switch action.Basis() {
-	case ActionBasisLockedRelation:
+	case ActionBasisLockedRelation, ActionBasisUnlockedDeclaration:
 		if action.RelationSubjectKey() == "" {
-			return fmt.Errorf("locked relation action requires relation subject key")
+			return fmt.Errorf("relation action requires relation subject key")
+		}
+		if action.Basis() == ActionBasisUnlockedDeclaration &&
+			(!action.BlocksOrdinaryApply() || action.RouteAdmission().AllowsHostRouteInvocation()) {
+			return fmt.Errorf("unlocked declaration cannot admit an effect")
 		}
 		return validateRouteAdmission(action.RouteAdmission())
 	default:

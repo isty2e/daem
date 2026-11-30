@@ -126,19 +126,19 @@ func CommitObservedProjectCarrierClaim(
 	return next, nil
 }
 
-// CommitConvergedGlobalCarrierClaims clears local pending facts whose exact
-// global claims have already committed.
-func CommitConvergedGlobalCarrierClaims(
+// CommitObservedGlobalCarrierClaim clears only the install fact whose observed
+// completion was committed by the caller.
+func CommitObservedGlobalCarrierClaim(
 	ctx context.Context,
 	filesystem mutationfs.RootedStore,
 	authority *rootedpath.EntryAuthority,
 	current durable.Snapshot,
-	registry durablecarrier.GlobalCarrierClaims,
+	pending durablecarrier.PendingCarrierInstall,
 	stateEncoder statefile.PhysicalCodec,
 ) (durable.Snapshot, error) {
-	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry)
+	next, changed, err := current.WithoutPendingCarrierInstall(pending)
 	if err != nil {
-		return durable.Snapshot{}, fmt.Errorf("converge global carrier claims: %w", err)
+		return durable.Snapshot{}, fmt.Errorf("clear observed global carrier install: %w", err)
 	}
 	if !changed {
 		return current, nil

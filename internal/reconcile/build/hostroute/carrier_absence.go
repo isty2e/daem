@@ -7,9 +7,10 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	lock "github.com/isty2e/daem/internal/realization/lock"
+
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
@@ -23,7 +24,7 @@ type CarrierRemovalRouteResolver func(
 // CarrierAbsenceInput separates current-authority candidates from the complete
 // claim set used to derive daem-known occupancy.
 type CarrierAbsenceInput struct {
-	Locked          lock.File
+	Intents         CarrierIntents
 	SelectedTargets reconcile.SelectedTargets
 	Observations    relationobserve.Batch
 	CurrentOwner    stateauthority.Authority
@@ -39,10 +40,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 	if err := input.CurrentOwner.Validate(); err != nil {
 		return nil, fmt.Errorf("carrier absence current owner: %w", err)
 	}
-	records, err := selectedCarrierRelationRecords(input.Locked, input.SelectedTargets)
-	if err != nil {
-		return nil, err
-	}
+	records := input.Intents.selected(input.SelectedTargets)
 	claims, err := canonicalCarrierClaims(input.AllClaims)
 	if err != nil {
 		return nil, err
@@ -67,11 +65,21 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 			continue
 		}
 		desired := desiredStateForClaim(claim, records)
+		recordedHome := claim.CodexHome()
+		selectedHome := input.Observations.CodexHome()
+		_, oldLock := input.Intents.lockedCodex[claim.Identity().RelationSubject()]
+		// Until home-bound actuation is available, an omitted declaration
+		// does not qualify a new removal path through its old lock row.
+		unqualified := desired.RequestsRetirement() && claim.Identity().Target() == target.TargetCodex &&
+			((oldLock && desired == carrierabsence.DesiredAbsent) ||
+				locatedInAnotherCodexHome(recordedHome, selectedHome))
+
 		actionInput := carrierabsence.ActionInput{
-			Claim:     claim,
-			Desired:   desired,
-			Occupancy: occupancies[claim.Identity().Carrier()],
-			Route:     carrierabsence.UnavailableRoute(),
+			Claim:               claim,
+			Desired:             desired,
+			Occupancy:           occupancies[claim.Identity().Carrier()],
+			Route:               carrierabsence.UnavailableRoute(),
+			LocationUnqualified: unqualified,
 		}
 		if pending, present := pendingByClaim[carrierClaimKey(claim)]; present {
 			actionInput.Pending = &pending
@@ -82,7 +90,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 				return nil, fmt.Errorf("plan carrier absence observation[%d]: %w", index, err)
 			}
 			actionInput.Observation = observation
-			if carrierabsence.ObservationAdmitsRouteResolution(
+			if !unqualified && carrierabsence.ObservationAdmitsRouteResolution(
 				claim.Identity(),
 				observation.Result,
 			) &&
@@ -225,6 +233,9 @@ func desiredStateForClaim(
 	}
 	for _, item := range records {
 		if item.contract.SubjectID() == claim.Identity().RelationSubject() {
+			if item.lockBlock != reconcile.ReasonNone {
+				return carrierabsence.DesiredTransitionConflict
+			}
 			if _, err := claim.PinTransitionTo(item.contract); err == nil {
 				return carrierabsence.DesiredRetained
 			}

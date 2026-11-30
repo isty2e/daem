@@ -107,6 +107,12 @@ func writeApplyCodexPluginCarrierCommandFixture(
 	writeApplyFile(t, manifestPath, `
 version = 1
 targets = ["codex"]
+
+[[extension]]
+id = "documents-managed"
+carrier = "codex-plugin"
+scope = "global"
+source = { marketplace = "documents@openai-primary-runtime" }
 `)
 	locked, subject := applyExtensionDerivedCodexPluginCarrierLockfile(t)
 	writeApplyLockfile(t, lockfilePath, locked)

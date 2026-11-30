@@ -18,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
+	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -29,6 +30,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -267,10 +269,24 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	var declaredCodex []desiredextension.Extension
+	for _, declaration := range environment.Extensions() {
+		if declaration.Target() == target.TargetCodex && selection.Includes(target.TargetCodex) {
+			declaredCodex = append(declaredCodex, declaration)
+		}
+	}
+	codexContracts, err := lockrefine.Extensions(declaredCodex)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("normalize declared Codex extensions: %w", err)
+	}
+	carrierIntents, err := reconcilehostroute.NewCarrierIntents(locked, codexContracts)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("plan current carrier intent: %w", err)
+	}
+
 	observedClaims := append(currentState.ManagedCarrierClaims(), globalCarrierClaims.ClaimsForOwner(ownershipResult.Owner)...)
 	carrierObservation := relationhost.Input{
 		Paths:                paths,
-		Lockfile:             locked,
 		ManagedCarrierClaims: observedClaims,
 		Selection:            selection,
 		ReadFile:             configReader,
@@ -278,7 +294,7 @@ func buildAssessment(
 	if physicalBudget != nil {
 		carrierObservation.PathBudget = physicalBudget
 	}
-	relationObservations, err := resolveCarrierObservations(ctx, carrierObservation, providedRelationObservations)
+	relationObservations, err := resolveCarrierObservations(ctx, carrierObservation, carrierIntents.ObservableContracts(), providedRelationObservations)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("inspect carrier relation inventory: %w", err)
 	}
@@ -299,6 +315,7 @@ func buildAssessment(
 		paths:                  paths,
 		environment:            environment,
 		locked:                 locked,
+		carrierIntents:         carrierIntents,
 		selection:              selection,
 		selectedTargets:        selectedTargets,
 		supplyObservations:     supplyObservations,

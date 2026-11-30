@@ -26,6 +26,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -57,6 +58,13 @@ type CommandResult struct {
 // CheckClean evaluates the status --check predicate for this observation.
 // It does not certify runtime readiness or permission to apply.
 func (result CommandResult) CheckClean() bool {
+	for _, action := range result.Reconciliation.Relations() {
+		if action.Target() == target.TargetCodex &&
+			action.CorrelationState() == relationobserve.StateUnavailableEvidence {
+			return false
+		}
+	}
+
 	return result.PermissionProtection.KnownClear() && !result.LockfileMissing &&
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&

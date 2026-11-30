@@ -101,7 +101,7 @@ func TestCodexAssessmentDoesNotLocalizeSharedBudgetRefusal(t *testing.T) {
 	refusal := errors.New("shared path work unavailable")
 	input.PathBudget = refusingPathBudget{refusal}
 
-	if _, err := ObserveForAssessment(t.Context(), input); !errors.Is(err, refusal) {
+	if _, err := ObserveForAssessment(t.Context(), input, nil); !errors.Is(err, refusal) {
 		t.Fatalf("assessment hid the operation-wide path refusal: %v", err)
 	}
 }

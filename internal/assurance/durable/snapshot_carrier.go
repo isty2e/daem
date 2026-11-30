@@ -5,6 +5,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/target"
 )
 
 func validateSnapshotCarrierFacts(
@@ -394,8 +395,8 @@ func (snapshot Snapshot) WithoutManagedCarrierClaim(
 }
 
 // WithConvergedGlobalCarrierClaims removes only local pending installs whose
-// exact global claim has already committed. This completes interrupted
-// registry-first promotion without inferring ownership from partial identity.
+// exact global claim has already committed. An unlocated Codex claim cannot
+// distinguish an earlier install at one home from unfinished work at another.
 func (snapshot Snapshot) WithConvergedGlobalCarrierClaims(
 	registry durablecarrier.GlobalCarrierClaims,
 ) (Snapshot, bool, error) {
@@ -404,6 +405,11 @@ func (snapshot Snapshot) WithConvergedGlobalCarrierClaims(
 	next := make([]durablecarrier.PendingCarrierInstall, 0, len(pending))
 	changed := false
 	for _, candidate := range pending {
+		if candidate.Identity().Target() == target.TargetCodex && candidate.CodexHome().IsZero() {
+			next = append(next, candidate)
+			continue
+		}
+
 		matched := false
 		for _, claim := range globalClaims {
 			if claim.RequireStable() == nil && candidate.MatchesClaimAcquisition(claim) {

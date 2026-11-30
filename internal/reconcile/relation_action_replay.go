@@ -8,8 +8,8 @@ import "fmt"
 // host relation. The relation postcondition remains separate from the
 // dependent artifact's postcondition.
 func (action RelationAction) ReplayInstallRoute() (RelationAction, error) {
-	if action.BlocksOrdinaryApply() {
-		return RelationAction{}, fmt.Errorf("blocked carrier relation cannot replay its install route")
+	if action.BlocksOrdinaryApply() || action.Kind() == ActionRetain {
+		return RelationAction{}, fmt.Errorf("blocked or retained carrier relation cannot replay its install route")
 	}
 	if !action.admission.AllowsHostRouteInvocation() {
 		return RelationAction{}, fmt.Errorf("carrier relation does not admit host-route invocation")

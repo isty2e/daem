@@ -5,7 +5,9 @@ import (
 	"io"
 	"strings"
 
+	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 )
 
 type relationActionJSON struct {
@@ -202,6 +204,13 @@ func printRelationActionSummary(output io.Writer, action reconciliation.Relation
 	case reconciliation.ActionNoOp:
 		fmt.Fprintf(output, "  - no change planned for extension relation %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
 		return
+	case reconciliation.ActionRetain:
+		if action.EvidenceAvailability() == relationobserve.InventoryUnavailable {
+			fmt.Fprintf(output, "  - retained existing Codex management for %s; check the selected Codex home and config.toml to verify this plugin\n", reference)
+		} else {
+			fmt.Fprintf(output, "  - retained existing Codex management for %s; selected home evidence: %s\n", reference, strings.ReplaceAll(string(action.CorrelationState()), "_", " "))
+		}
+		return
 	case reconciliation.ActionObserveOnly:
 		fmt.Fprintf(output, "  - observe extension relation only %s target=%s scope=%s: %s\n", reference, action.Target(), action.Scope(), strings.ReplaceAll(string(action.Reason()), "_", " "))
 		return
@@ -225,10 +234,24 @@ func printRelationActionSummary(output io.Writer, action reconciliation.Relation
 			return
 		}
 		if action.BlocksOrdinaryApply() {
-			fmt.Fprintf(output, "  - blocked %s target=%s scope=%s: %s\n", reference, action.Target(), action.Scope(), strings.ReplaceAll(string(action.Reason()), "_", " "))
+			fmt.Fprintf(output, "  - blocked %s target=%s scope=%s: %s\n", reference, action.Target(), action.Scope(), relationBlockDetail(action))
 			return
 		}
 	}
 
 	fmt.Fprintf(output, "  - relation action kind=%q %s target=%s scope=%s\n", action.Kind(), reference, action.Target(), action.Scope())
+}
+
+func relationBlockDetail(action reconciliation.RelationAction) string {
+	switch action.Reason() {
+	case reconciliation.ReasonCarrierLockMissing, reconciliation.ReasonCarrierLockStale:
+		return "the current extension declaration is not locked; run daem lock"
+	case reconciliation.ReasonRelationEvidenceUnavailable:
+		if action.Target() == target.TargetCodex {
+			return "could not verify this plugin; check the selected Codex home and config.toml"
+		}
+	case reconciliation.ReasonCodexHomeUnqualified:
+		return "this change needs the recorded Codex home; check the selected home"
+	}
+	return strings.ReplaceAll(string(action.Reason()), "_", " ")
 }

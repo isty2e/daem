@@ -31,14 +31,18 @@ type Input struct {
 }
 
 // ObserveForAssessment keeps scoped unavailable Codex evidence in a multi-resource plan.
-func ObserveForAssessment(ctx context.Context, input Input) (relationobserve.Batch, error) {
+func ObserveForAssessment(ctx context.Context, input Input, contracts []lock.LockedSubjectContract) (relationobserve.Batch, error) {
 	input.reportUnavailable = true
-	return Observe(ctx, input)
+	return observeContracts(ctx, input, contracts)
 }
 
 // Observe reads admitted host-private inventories and returns only generic
 // current-relation facts plus the paths consumed to derive them.
 func Observe(ctx context.Context, input Input) (relationobserve.Batch, error) {
+	return observeContracts(ctx, input, input.Lockfile.Locked.Subjects())
+}
+
+func observeContracts(ctx context.Context, input Input, contracts []lock.LockedSubjectContract) (relationobserve.Batch, error) {
 	if ctx == nil {
 		return relationobserve.Batch{}, fmt.Errorf("relation observation context is required")
 	}
@@ -48,7 +52,7 @@ func Observe(ctx context.Context, input Input) (relationobserve.Batch, error) {
 	input.context = ctx
 
 	records, err := selectedCarrierRecords(
-		input.Lockfile,
+		contracts,
 		input.ManagedCarrierClaims,
 		input.Selection,
 	)
@@ -134,11 +138,11 @@ func newObserverCatalog(observers []passiveObserver) ([]passiveObserver, error) 
 }
 
 func selectedCarrierRecords(
-	locked lock.File,
+	contracts []lock.LockedSubjectContract,
 	claims []durablecarrier.ManagedCarrierClaim,
 	selection targetselection.Selection,
 ) ([]carrierRecord, error) {
-	records := make([]carrierRecord, 0, len(locked.Locked.Subjects())+len(claims))
+	records := make([]carrierRecord, 0, len(contracts)+len(claims))
 	byKey := make(map[relationobserve.CorrelationKey]int)
 	appendIdentity := func(
 		identity durablecarrier.ManagedCarrierIdentity,
@@ -178,7 +182,7 @@ func selectedCarrierRecords(
 		})
 		return nil
 	}
-	for _, contract := range locked.Locked.Subjects() {
+	for _, contract := range contracts {
 		identity, ok, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(contract)
 		if err != nil {
 			return nil, err

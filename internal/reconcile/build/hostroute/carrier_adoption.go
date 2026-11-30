@@ -11,16 +11,18 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
+	"github.com/isty2e/daem/internal/topology"
 )
 
 // CarrierAdoptionInput contains the current pure facts needed to classify
 // explicit external-carrier adoption. StoreAvailable means both selected-scope
 // claim stores required by the assessment were loaded successfully.
 type CarrierAdoptionInput struct {
-	Locked          lock.File
+	Intents         CarrierIntents
 	SelectedTargets reconcile.SelectedTargets
 	Observations    relationobserve.Batch
 	CurrentOwner    stateauthority.Authority
+	Relations       []reconcile.RelationAction
 	AllClaims       []durablecarrier.ManagedCarrierClaim
 	ManageExisting  bool
 	StoreAvailable  bool
@@ -39,12 +41,17 @@ func BuildCarrierAdoptionActions(
 			return nil, fmt.Errorf("carrier adoption claim[%d]: %w", index, err)
 		}
 	}
-	records, err := selectedCarrierRelationRecords(input.Locked, input.SelectedTargets)
-	if err != nil {
-		return nil, err
-	}
+	records := input.Intents.selected(input.SelectedTargets)
 	actions := make([]carrieradoption.Action, 0, len(records))
+	withoutAdoption := make(map[topology.SubjectID]bool)
+	for _, action := range input.Relations {
+		withoutAdoption[action.Subject()] = action.Kind() == reconcile.ActionRetain ||
+			action.Reason() == reconcile.ReasonCodexHomeUnqualified
+	}
 	for _, item := range records {
+		if item.lockBlock != reconcile.ReasonNone || withoutAdoption[item.contract.SubjectID()] {
+			continue
+		}
 		retainedPinChange := false
 		for _, claim := range input.AllClaims {
 			if !claim.Owner().Equal(input.CurrentOwner) {
@@ -97,7 +104,7 @@ func BuildCarrierAdoptionActions(
 				err,
 			)
 		}
-		installAdmission, err := carrierRelationInstallAdmission(item.contract)
+		installAdmission, err := carrierRelationInstallAdmission(item.contract, reconcile.ReasonNone)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q install admission: %w",
