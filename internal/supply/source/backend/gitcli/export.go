@@ -109,13 +109,24 @@ func (resolver Resolver) buildArtifactEntry(
 	sourceID artifact.SourceID,
 	options acquisition.OperationOptions,
 ) (artifact.ContentHash, artifact.ArtifactKind, error) {
+	gitSource, _ := sourceSpec.Git()
+	pinned := isRemotePin(gitSource)
+	if pinned {
+		snapshot := repositoryResolution{repository: repository, commit: commit}
+		if err := resolver.qualifyPinnedObjects(ctx, snapshot, sourceSpec, sourceID, options, func() (bool, error) {
+			return resolver.checkPinnedArchive(ctx, snapshot, gitPath)
+		}); err != nil {
+			return "", "", err
+		}
+	}
+
 	contentRoot := filepath.Join(entryRoot, "content")
 	if err := os.MkdirAll(contentRoot, 0o700); err != nil {
 		return "", "", fmt.Errorf("create git artifact content directory %q: %w", contentRoot, err)
 	}
 
 	options.Emit(acquisition.EventExport, sourceSpec, sourceID, artifact.ResolvedRef(commit), nil)
-	if err := resolver.extractGitArchive(ctx, repository, commit, gitPath, contentRoot); err != nil {
+	if err := resolver.extractGitArchive(ctx, repository, commit, gitPath, contentRoot, pinned); err != nil {
 		return "", "", fmt.Errorf("export git source path %q at %s: %w", gitPath, commit, err)
 	}
 
@@ -150,6 +161,7 @@ func (resolver Resolver) extractGitArchive(
 	commit string,
 	gitPath string,
 	outputRoot string,
+	pinned bool,
 ) error {
 	handle, err := resolver.openVerifiedRepository(ctx, repository)
 	if err != nil {
@@ -158,6 +170,9 @@ func (resolver Resolver) extractGitArchive(
 	command, finish, err := handle.prepareCommand(ctx, archiveArgs(commit, gitPath))
 	if err != nil {
 		return errors.Join(err, handle.Close())
+	}
+	if pinned {
+		disableGitTransport(command)
 	}
 	runErr := extractGitArchiveCommand(ctx, command, outputRoot)
 	return errors.Join(runErr, finish(), handle.Close())

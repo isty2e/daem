@@ -109,8 +109,8 @@ model {
   extend daem.owners.supply {
     declaredSource = domainObject 'Declared source' 'Git, local, or S3 provenance before resolution.' {
       description '''
-        `source.Source` selects a typed locator and source options. A Git ref or an unversioned object can resolve to
-        different content on a later lock. A host carrier source is a different type of intent; it does not turn a
+        `source.Source` selects a typed locator and source options. A symbolic Git ref or an unversioned object
+        can resolve differently on a later lock. A host carrier source is a different type of intent; it does not turn a
         host installer or package into an exact Supply artifact.
       '''
       link ../../internal/supply/source/source.go 'Typed source provenance'

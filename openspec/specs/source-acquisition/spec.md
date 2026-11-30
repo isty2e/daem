@@ -27,7 +27,7 @@ Daem SHALL validate nonempty UTF-8 locator, path and ref text without surroundin
 
 The artifact `path` SHALL be clean POSIX, slash-separated, relative and non-escaping; `.` selects the root and backslashes are rejected. Daem rejects Git exports containing links or escaping entries. A ref must be an unqualified branch/tag that matches exactly one candidate, a qualified `refs/heads/` or `refs/tags/` name, or a full 40- or 64-hex object ID. Abbreviations, pseudo-refs, revision expressions, refspecs and option-shaped selectors are rejected.
 
-Symbolic names exclude leading or trailing `/`, `//`, `..`, `@{`, whitespace, `~`, `^`, `:`, `?`, `*`, `[`, backslash, trailing `.`, components starting with `.`, and components ending in `.lock`. The stored Git identity is `git:locator=<query-escaped-locator>&path=<query-escaped-path>&ref=<query-escaped-canonical-selector>` in that order; selectors use `name:`, `branch:`, `tag:` or `commit:` with a lower-case full object ID. The resolved commit is separate. Older delimiter-based Git identities require lock regeneration, not an alias.
+Symbolic names exclude leading or trailing `/`, `//`, `..`, `@{`, whitespace, `~`, `^`, `:`, `?`, `*`, `[`, backslash, trailing `.`, components starting with `.`, and components ending in `.lock`. The lock identifies the declared locator, selected repository path, and requested selector separately from the resolved commit. Branch and tag selectors are distinct from unqualified names; full object IDs are canonicalized to lowercase. The [lockfile codec](../../../internal/realization/lockfile) owns the exact stored spelling. Older delimiter-based Git identities require lock regeneration, not an alias.
 
 #### Scenario: A branch and a tag share a name
 
@@ -38,6 +38,25 @@ Symbolic names exclude leading or trailing `/`, `//`, `..`, `@{`, whitespace, `~
 
 - **WHEN** the same admitted branch selector resolves to a new commit on a later lock
 - **THEN** the source identity stays the same while `resolved_ref` records the new commit
+
+### Requirement: Reuse a qualified cache for a pinned Git commit
+
+For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Try the declared remote when cache data is missing. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly. `lock --dry-run` and `outdated` use temporary caches.
+
+#### Scenario: A cached exact remote pin is available with no network
+
+- **WHEN** the repository cache qualifies the requested full commit and can supply the requested path
+- **THEN** daem resolves the request without asking the remote for its format or fetching, and verifies the exact artifact
+
+#### Scenario: A pinned commit lacks an object needed for export
+
+- **WHEN** the qualified cache has the pinned commit but lacks an object needed to prepare its archive
+- **THEN** daem asks Git to replenish the objects from the declared remote without selecting a different commit; replenishment requires `git fetch --refetch`
+
+#### Scenario: The selected path is absent from an exact Git commit
+
+- **WHEN** the cached commit's tree proves that the selected path is absent
+- **THEN** daem reports a source path error without refreshing the remote
 
 ### Requirement: Observe Git format at the declared source
 

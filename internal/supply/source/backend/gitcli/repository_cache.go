@@ -151,7 +151,7 @@ func validateGitCacheNamespaces(ctx context.Context, root *rootedpath.CapturedRo
 	return nil
 }
 
-func (resolver Resolver) ensureRepositoryCacheEntry(
+func repositoryCacheEntryExists(
 	ctx context.Context,
 	root *rootedpath.CapturedRoot,
 	repository cachedRepository,
@@ -159,30 +159,48 @@ func (resolver Resolver) ensureRepositoryCacheEntry(
 	if root == nil {
 		return false, fmt.Errorf("git source cache root authority is required")
 	}
+	destination, err := repositoryCacheDestination(root, repository, "")
+	if err != nil {
+		return false, err
+	}
+	capability, err := root.Acquire(destination)
+	if err != nil {
+		return false, err
+	}
+	identity, err := storagecommit.CaptureRootedEntryIdentity(ctx, capability)
+	if closeErr := capability.Close(); closeErr != nil {
+		return false, errors.Join(err, closeErr)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect git repository cache entry: %w", err)
+	}
+	if identity.Kind() != mutationfs.EntryKindDirectory {
+		return false, fmt.Errorf("git repository cache entry is not a directory")
+	}
+	if err := verifyRepositoryCacheRecord(ctx, root, repository); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (resolver Resolver) ensureRepositoryCacheEntry(
+	ctx context.Context,
+	root *rootedpath.CapturedRoot,
+	repository cachedRepository,
+) (bool, error) {
+	exists, err := repositoryCacheEntryExists(ctx, root, repository)
+	if err != nil || exists {
+		return false, err
+	}
+
 	repositoryDestination, err := repositoryCacheDestination(root, repository, "")
 	if err != nil {
 		return false, err
 	}
 	capability, err := root.Acquire(repositoryDestination)
-	if err != nil {
-		return false, err
-	}
-	identity, err := storagecommit.CaptureRootedEntryIdentity(ctx, capability)
-	_ = capability.Close()
-	switch {
-	case err == nil:
-		if identity.Kind() != mutationfs.EntryKindDirectory {
-			return false, fmt.Errorf("git repository cache entry is not a directory")
-		}
-		if err := verifyRepositoryCacheRecord(ctx, root, repository); err != nil {
-			return false, err
-		}
-		return false, nil
-	case !errors.Is(err, fs.ErrNotExist):
-		return false, fmt.Errorf("inspect git repository cache entry: %w", err)
-	}
-
-	capability, err = root.Acquire(repositoryDestination)
 	if err != nil {
 		return false, err
 	}

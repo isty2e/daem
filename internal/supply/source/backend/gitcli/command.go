@@ -500,6 +500,10 @@ func runGitOutput(ctx context.Context, command *exec.Cmd) ([]byte, error) {
 }
 
 func runGitReader(ctx context.Context, command *exec.Cmd, consume func(io.Reader) error) error {
+	return runGitCapture(ctx, command, consume, false)
+}
+
+func runGitCapture(ctx context.Context, command *exec.Cmd, consume func(io.Reader) error, requireQuietStderr bool) error {
 	if consume == nil {
 		return fmt.Errorf("git stdout consumer is required")
 	}
@@ -526,6 +530,13 @@ func runGitReader(ctx context.Context, command *exec.Cmd, consume func(io.Reader
 	runErr = joinGitProcessGroupResidual(runErr, "git", result)
 	if runErr != nil {
 		return runErr
+	}
+
+	if requireQuietStderr {
+		stderr := process.diagnostic.String()
+		if stderr != "" || process.diagnostic.Truncated() {
+			return gitCommandErrorWithCapture(process.diagnosticPolicy, errors.New("unexpected Git inspection diagnostics"), stderr, process.diagnostic.Truncated())
+		}
 	}
 	return nil
 }
