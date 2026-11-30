@@ -18,9 +18,76 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 	workflowrecover "github.com/isty2e/daem/internal/workflow/recover"
 	workflowstatus "github.com/isty2e/daem/internal/workflow/status"
 )
+
+func TestUnreadableCodexConfigDoesNotHideProjectClaimOnGlobalFile(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		directory bool
+	}{
+		{name: "readable"},
+		{name: "not a regular file", directory: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			home, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			codex := filepath.Join(home, ".codex")
+			for name, path := range map[string]string{
+				"HOME": home, "CODEX_HOME": codex, "CLAUDE_CONFIG_DIR": filepath.Join(home, "claude"),
+				"XDG_DATA_HOME": filepath.Join(home, "data"), "XDG_STATE_HOME": filepath.Join(home, "state"),
+				"XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_CACHE_HOME": filepath.Join(home, "cache"),
+			} {
+				t.Setenv(name, path)
+			}
+			config := filepath.Join(codex, "config.toml")
+			if scenario.directory {
+				if err := os.MkdirAll(config, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeApplyFile(t, config, "model='existing'\n")
+			}
+			writeApplyFile(t, filepath.Join(home, "preferences.toml"), "model='wanted'\n")
+			manifest := filepath.Join(home, "daem.toml")
+			writeApplyFile(t, manifest, `version=1
+targets=['codex', 'claude-code']
+
+[[agent_config]]
+id='preferences'
+targets=['codex']
+scope='project'
+path='config.toml'
+source='preferences.toml'
+ownership='keys'
+
+[[mcp_server]]
+name='independent'
+targets=['claude-code']
+transport='stdio'
+command='fixture'
+`)
+			if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
+				t.Fatal(err)
+			}
+			_, statusErr := workflowstatus.Run(t.Context(), workflowstatus.CommandInput{ManifestPath: manifest})
+			planned, applyErr := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest})
+			if planned != nil {
+				defer planned.Close()
+			}
+			for operation, err := range map[string]error{"status": statusErr, "apply": applyErr} {
+				var refusal *readiness.NativeClaimRefusal
+				if !errors.As(err, &refusal) || refusal.Kind() != readiness.NativeClaimProjectGlobal {
+					t.Errorf("%s did not reject the project claim on global configuration: %v", operation, err)
+				}
+			}
+		})
+	}
+}
 
 func TestCodexMCPAndNativeKeysShareOnlyTheirSelectedPhysicalDocument(t *testing.T) {
 	for _, scenario := range []struct {
