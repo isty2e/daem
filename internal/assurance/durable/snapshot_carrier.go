@@ -110,9 +110,7 @@ func validateSnapshotCarrierFacts(
 		if !overlap {
 			continue
 		}
-		if claim.RequireStable() != nil || !pendingValue.Owner().ExactEqual(claim.Owner()) ||
-			!pendingValue.Identity().ExactEqual(claim.Identity()) ||
-			!pendingValue.InstallRequest().Equal(claim.InstallRequest()) {
+		if claim.RequireStable() != nil || !pendingValue.MatchesClaimAcquisition(claim) {
 			return fmt.Errorf(
 				"pending carrier install conflicts with managed carrier claim for the same owner relation",
 			)
@@ -336,9 +334,7 @@ func exactPendingCarrierIndex(
 	claim durablecarrier.ManagedCarrierClaim,
 ) int {
 	for index, candidate := range pending {
-		if candidate.Owner().ExactEqual(claim.Owner()) &&
-			candidate.Identity().ExactEqual(claim.Identity()) &&
-			candidate.InstallRequest().Equal(claim.InstallRequest()) {
+		if candidate.MatchesClaimAcquisition(claim) {
 			return index
 		}
 	}
@@ -410,9 +406,7 @@ func (snapshot Snapshot) WithConvergedGlobalCarrierClaims(
 	for _, candidate := range pending {
 		matched := false
 		for _, claim := range globalClaims {
-			if claim.RequireStable() == nil && candidate.Owner().ExactEqual(claim.Owner()) &&
-				candidate.Identity().ExactEqual(claim.Identity()) &&
-				candidate.InstallRequest().Equal(claim.InstallRequest()) {
+			if claim.RequireStable() == nil && candidate.MatchesClaimAcquisition(claim) {
 				matched = true
 				break
 			}

@@ -151,15 +151,17 @@ func (reason nativeSupportReason) repairInstruction() string {
 }
 
 func nativeAdoptionCompletedByPending(current durable.Snapshot, actions []reconcile.RelationAction, adoption carrieradoption.Action) bool {
-	if adoption.Result() != carrieradoption.ResultPresentUnclaimed && adoption.Result() != carrieradoption.ResultEligibleExactRelation {
+	proposed, present := adoption.ProposedClaim()
+	if !present {
 		return false
 	}
+
 	for _, action := range actions {
-		if !action.CarrierIdentity().ExactEqual(adoption.CarrierIdentity()) || !action.RouteRequest().Equal(adoption.AcquisitionRequest()) {
+		if !action.CarrierIdentity().ExactEqual(proposed.Identity()) || !action.RouteRequest().Equal(proposed.InstallRequest()) {
 			continue
 		}
 		pending, _, matched := effectpreparation.MatchPendingCarrierInstallCompletion(current, action)
-		if matched && pending.Owner().ExactEqual(adoption.CurrentOwner()) {
+		if matched && pending.MatchesClaimAcquisition(proposed) {
 			return true
 		}
 	}

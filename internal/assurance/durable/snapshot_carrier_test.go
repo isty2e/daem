@@ -1,14 +1,19 @@
 package durable_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
+	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/carrierfixture"
 )
 
 func TestSnapshotCanonicalizesProjectCarrierFacts(t *testing.T) {
@@ -367,5 +372,87 @@ func TestSnapshotConvergesOnlyExactRegistryFirstGlobalClaim(t *testing.T) {
 	unchanged, changed, err := current.WithConvergedGlobalCarrierClaims(foreignRegistry)
 	if err != nil || changed || !unchanged.Equal(current) {
 		t.Fatalf("foreign convergence = (%#v, %t, %v)", unchanged, changed, err)
+	}
+}
+
+func TestSnapshotConvergesOnlyMatchingRecordedCodexHome(t *testing.T) {
+	root := t.TempDir()
+	owner := mustAuthority(t, root, "daem.toml")
+	record := carrierfixture.CodexRecord(t, "documents")
+	identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(record)
+	if err != nil || !admitted {
+		t.Fatalf("Codex fixture was not admitted: %v", err)
+	}
+	request, err := lock.DelegatedOperationRequest(record, lock.OperationInstall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := durablecarrier.NewPendingCarrierInstall(owner, identity, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := durablecarrier.NewManagedCarrierClaim(owner, identity, request, durablecarrier.ClaimProvenanceInstalledObserved)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	home := func(name string) pathauthority.Reference {
+		t.Helper()
+		path := filepath.Join(root, name)
+		ref, err := pathauthority.NewReference(pathtest.Exact(path), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	original := home("original")
+	locatedPending, err := pending.WithCodexHome(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	committed, err := claim.WithCodexHome(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherClaim, err := claim.WithCodexHome(home("different"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name     string
+		pending  durablecarrier.PendingCarrierInstall
+		claim    durablecarrier.ManagedCarrierClaim
+		converge bool
+	}{
+		{name: "same recorded home", pending: locatedPending, claim: committed, converge: true},
+		{name: "different recorded home", pending: locatedPending, claim: otherClaim},
+		{name: "claim home unrecorded", pending: locatedPending, claim: claim},
+		{name: "pending home unrecorded", pending: pending, claim: committed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			current, err := durable.NewSnapshot(durable.SnapshotInput{
+				PendingCarrierInstalls: []durablecarrier.PendingCarrierInstall{test.pending},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, err := durablecarrier.NewGlobalCarrierClaims([]durablecarrier.ManagedCarrierClaim{test.claim})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			next, changed, err := current.WithConvergedGlobalCarrierClaims(registry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.converge {
+				if !changed || len(next.PendingCarrierInstalls()) != 0 {
+					t.Fatal("committed claim at the recorded home did not clear its pending install")
+				}
+			} else if changed || !next.Equal(current) {
+				t.Fatal("a claim without the same recorded home cleared the pending install")
+			}
+		})
 	}
 }

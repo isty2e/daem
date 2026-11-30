@@ -140,9 +140,7 @@ func completedByPendingInstall(
 	claim durablecarrier.ManagedCarrierClaim,
 ) bool {
 	for _, pending := range current.PendingCarrierInstalls() {
-		if pending.Owner().ExactEqual(claim.Owner()) &&
-			pending.Identity().ExactEqual(claim.Identity()) &&
-			pending.InstallRequest().Equal(claim.InstallRequest()) {
+		if pending.MatchesClaimAcquisition(claim) {
 			return true
 		}
 	}

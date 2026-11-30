@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
-	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -28,12 +27,9 @@ const (
 // ManagedCarrierClaim is durable delete-authority provenance for one exact
 // daem-managed carrier relation. It is not current host evidence.
 type ManagedCarrierClaim struct {
-	owner          stateauthority.Authority
-	identity       ManagedCarrierIdentity
-	installRequest realizationdelegate.Request
-	provenance     ClaimProvenance
-	pendingPin     *pinTarget
-	codexHome      pathauthority.Reference
+	carrierAcquisition
+	provenance ClaimProvenance
+	pendingPin *pinTarget
 }
 
 // NewManagedCarrierClaim reconstructs one exact durable claim.
@@ -44,10 +40,12 @@ func NewManagedCarrierClaim(
 	provenance ClaimProvenance,
 ) (ManagedCarrierClaim, error) {
 	claim := ManagedCarrierClaim{
-		owner:          owner,
-		identity:       identity,
-		installRequest: installRequest,
-		provenance:     provenance,
+		carrierAcquisition: carrierAcquisition{
+			owner:          owner,
+			identity:       identity,
+			installRequest: installRequest,
+		},
+		provenance: provenance,
 	}
 	if err := claim.Validate(); err != nil {
 		return ManagedCarrierClaim{}, err
@@ -88,10 +86,7 @@ func ClaimAfterObservedInstall(
 				"retained managed carrier claims duplicate one owner relation",
 			)
 		}
-		if claim.Owner().ExactEqual(pending.Owner()) &&
-			claim.Identity().ExactEqual(pending.Identity()) &&
-			claim.InstallRequest().Equal(pending.InstallRequest()) &&
-			claim.CodexHome().Equal(pending.CodexHome()) {
+		if pending.MatchesClaimAcquisition(claim) {
 			matched = claim
 			hasMatched = true
 			continue
@@ -294,19 +289,13 @@ func (claim ManagedCarrierClaim) Compare(other ManagedCarrierClaim) int {
 
 // ExactEqual reports complete persisted claim equality.
 func (claim ManagedCarrierClaim) ExactEqual(other ManagedCarrierClaim) bool {
-	return claim.owner.ExactEqual(other.owner) &&
-		claim.identity.ExactEqual(other.identity) &&
-		claim.installRequest.Equal(other.installRequest) &&
-		claim.provenance == other.provenance && claim.codexHome.Equal(other.codexHome) && claim.pendingPinEqual(other)
+	return claim.SameAcquisition(other) && claim.provenance == other.provenance
 }
 
-// SameAcquisition reports whether two claims describe the same owner, carrier
-// relation, and install request while intentionally ignoring first-acquisition
-// provenance.
+// SameAcquisition compares the recorded acquisition and any pending pin
+// transition while ignoring first-acquisition provenance.
 func (claim ManagedCarrierClaim) SameAcquisition(other ManagedCarrierClaim) bool {
-	return claim.owner.ExactEqual(other.owner) &&
-		claim.identity.ExactEqual(other.identity) &&
-		claim.installRequest.Equal(other.installRequest) && claim.codexHome.Equal(other.codexHome) && claim.pendingPinEqual(other)
+	return claim.carrierAcquisition.equal(other.carrierAcquisition) && claim.pendingPinEqual(other)
 }
 
 // MatchesLockedRecord checks exact current lock identity without treating it as

@@ -174,13 +174,26 @@ func (identity ManagedCarrierIdentity) MatchesLockedRecord(
 	return err == nil && request.Equal(install)
 }
 
-// PendingCarrierInstall is write-ahead correlation eligibility for one exact
-// observed-absent install. It is not a claim or evidence of current presence.
-type PendingCarrierInstall struct {
+// carrierAcquisition holds the recorded identity shared by a pending install
+// and its eventual claim. It grants neither completion nor current-state authority.
+type carrierAcquisition struct {
 	owner          stateauthority.Authority
 	identity       ManagedCarrierIdentity
 	installRequest realizationdelegate.Request
 	codexHome      pathauthority.Reference
+}
+
+func (acquisition carrierAcquisition) equal(other carrierAcquisition) bool {
+	return acquisition.owner.ExactEqual(other.owner) &&
+		acquisition.identity.ExactEqual(other.identity) &&
+		acquisition.installRequest.Equal(other.installRequest) &&
+		acquisition.codexHome.Equal(other.codexHome)
+}
+
+// PendingCarrierInstall is write-ahead correlation eligibility for one exact
+// observed-absent install. It is not a claim or evidence of current presence.
+type PendingCarrierInstall struct {
+	carrierAcquisition
 }
 
 // NewPendingCarrierInstall constructs exact pre-effect correlation state.
@@ -189,11 +202,11 @@ func NewPendingCarrierInstall(
 	identity ManagedCarrierIdentity,
 	installRequest realizationdelegate.Request,
 ) (PendingCarrierInstall, error) {
-	pending := PendingCarrierInstall{
+	pending := PendingCarrierInstall{carrierAcquisition: carrierAcquisition{
 		owner:          owner,
 		identity:       identity,
 		installRequest: installRequest,
-	}
+	}}
 	if err := pending.Validate(); err != nil {
 		return PendingCarrierInstall{}, err
 	}
@@ -255,9 +268,13 @@ func (pending PendingCarrierInstall) Compare(other PendingCarrierInstall) int {
 
 // ExactEqual reports complete persisted pending-state equality.
 func (pending PendingCarrierInstall) ExactEqual(other PendingCarrierInstall) bool {
-	return pending.owner.ExactEqual(other.owner) &&
-		pending.identity.ExactEqual(other.identity) &&
-		pending.installRequest.Equal(other.installRequest) && pending.codexHome.Equal(other.codexHome)
+	return pending.carrierAcquisition.equal(other.carrierAcquisition)
+}
+
+// MatchesClaimAcquisition compares the recorded acquisition, including any
+// retained Codex home, without establishing completion or claim stability.
+func (pending PendingCarrierInstall) MatchesClaimAcquisition(claim ManagedCarrierClaim) bool {
+	return pending.carrierAcquisition.equal(claim.carrierAcquisition)
 }
 
 // MatchesLockedRecord checks the exact acquisition identity without treating
