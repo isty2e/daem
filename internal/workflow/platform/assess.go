@@ -12,7 +12,7 @@ import (
 // RuntimeObserver obtains current runtime evidence without deciding admission.
 type RuntimeObserver func(context.Context) (platformsupport.RuntimeObservation, error)
 
-// Assess evaluates target policy before obtaining only the runtime evidence it requires.
+// Assess obtains the evidence needed for workspace runtime checks.
 func Assess(
 	ctx context.Context,
 	admission platformsupport.Admission,
@@ -23,9 +23,6 @@ func Assess(
 	}
 	if err := ctx.Err(); err != nil {
 		return platformsupport.PlatformAssessment{}, err
-	}
-	if err := admission.RequireSupported(); err != nil {
-		return platformsupport.AssessRuntime(admission, platformsupport.RuntimeObservation{}), nil
 	}
 	if _, required := admission.RuntimeRequirement(); !required {
 		return platformsupport.AssessRuntime(admission, platformsupport.RuntimeObservation{}), nil

@@ -8,27 +8,34 @@ Define where daem commands and release assets are supported. The [platform model
 
 ### Requirement: Separate platform admission from buildability
 
-Daem SHALL admit Apple silicon macOS 26 or later and `linux/amd64` as product targets. The product matrix lists `darwin/amd64`, `linux/arm64`, `linux/386`, and `windows/amd64` as compile-only and other non-admitted pairs as unverified. An adapter, a successful compile or a diagnostic path does not establish support. Release claims require the admitted row's native checks, CLI smoke, and artifact reproducibility evidence. Gated macOS commands require an observed product version of 26.0 or later; an unsupported version, malformed reading, failed observation or timeout does not qualify.
+Daem SHALL support the documented workflows on Apple silicon with macOS 26 or later and on `linux/amd64`, subject to each workflow's prerequisites. The product matrix lists `darwin/amd64`, `linux/arm64`, `linux/386`, and `windows/amd64` as compile-only and other non-release pairs as unverified. That matrix reports support and verification coverage; neither a successful compile nor a working adapter extends the supported targets or selects new release assets. Release claims still require native checks, CLI smoke, and artifact reproducibility evidence for the supported target.
 
-On unsupported platforms, `apply`, `import`, `init`, `lock`, `migrate`, `outdated`, `recover`, and `refresh` refuse before workspace lookup, resolution, confirmation, or effects, including dry-run. The same [entry gate](../../../internal/cli/run.go) applies to admitted effect-producing subjects of `add`, `remove`, `replace`, and `unmanage`. `list`, `status`, and explicit `probe` have no entry gate but refuse when their required storage, root, process, or host capabilities are unavailable. Help and offline version are available.
+Do not refuse a workflow just because its build is outside the supported matrix. Allow the ordinary workflow without a support guarantee when its runtime and implementation are available. If a required implementation is missing or a required check cannot be satisfied, report that reason before the affected effects. Platform preflight does not grant filesystem authority or waive trust, durability, or recovery checks.
+
+The [shared workspace preflight](../../../internal/cli/run.go) covers apply, import, init, lock, migrate, outdated, recover and refresh, and implemented authoring subjects of add, remove, replace and unmanage. These workflows and their previews require the workspace implementation for their protocol, not an isolated storage adapter. It is available on Linux and macOS builds; on macOS it requires an observed version of at least 26.0, including on Intel builds. Older versions and unavailable version evidence refuse at preflight. Other builds lack the full workspace implementation. Help and offline version remain available. List, status and explicit probe rely on their own checks rather than this preflight.
 
 #### Scenario: Try to preview metadata recovery on Windows
 
-- **WHEN** `migrate metadata --recover --dry-run` runs on a compile-only Windows build
-- **THEN** it reports platform refusal before examining that workspace's recovery work
+- **WHEN** `migrate metadata --recover --dry-run` runs on a Windows build without the required workspace recovery implementation
+- **THEN** it reports that missing implementation before examining the selected recovery work
+
+#### Scenario: Run a workspace command on a Linux ARM64 build
+
+- **WHEN** the ordinary workspace and command prerequisites are met
+- **THEN** the command proceeds without a product support guarantee; its compile-only lane is not a reason to refuse
 
 ### Requirement: Preserve the unsupported-platform diagnostic boundary
 
-`doctor` SHALL report the unsupported platform and keep independent path errors visible. It may report checks whose meaning is unchanged; checks requiring unavailable capabilities are skipped or unsupported rather than successful. It does not run Git, perform the MCP executable search, or run durable file-set/recovery inventory on an unadmitted platform. A platform finding is not erased by another diagnostic failure.
+`doctor` SHALL distinguish a supported target and runtime from an available workspace runtime without official support, and from missing workspace prerequisites. For the second case report a warning and run ordinary checks, including recovery barriers, as on supported builds. A warning about support alone is not a diagnostic failure. If workspace runtime prerequisites are unavailable, report the concrete error and retain independent path errors and checks. Show checks that cannot be performed as skipped or unsupported; do not invoke dependent file-set and recovery reads or host and storage probes from the independent path.
 
 #### Scenario: Both platform and workspace selection are invalid
 
-- **WHEN** an unadmitted invocation of doctor cannot resolve the selected manifest path
+- **WHEN** doctor cannot resolve the selected manifest path and the workspace runtime is unavailable
 - **THEN** it reports both reasons and does not present unavailable checks as completed
 
 ### Requirement: Qualify artifact paths for exact source operations
 
-On admitted Unix targets, an artifact view SHALL retain stable root/ancestor identity through reads, listings, hashing and copying. Use the required object incarnation and mount evidence for the platform. Darwin artifact reads require nonzero birth time or generation; Linux uses a mount ID and birth time or an opaque file handle. Comparing a handle does not require permission to reopen by handle. Missing the required evidence is not permission to infer identity from inode or path alone. Process-local read evidence does not confer mutation or durable recovery authority.
+A native Unix artifact view SHALL retain stable root/ancestor identity through reads, listings, hashing and copying. Use the required object incarnation and mount evidence for the platform. Darwin artifact reads require nonzero birth time or generation; Linux uses a mount ID and birth time or an opaque file handle. Comparing a handle does not require permission to reopen by handle. Missing the required evidence is not permission to infer identity from inode or path alone. Process-local read evidence does not confer mutation or durable recovery authority.
 
 An absolute root uses native name lookup and may resolve a case variant on a case-insensitive filesystem. Nested paths require exact stored spelling and unchanged identity. Ordinary locator traversal may resolve parent symlinks; no-follow views reject symlink components. Requiring exact supplied spelling for absolute roots would change compatibility and needs a separate decision. [Host filesystem mutation](../host-mutation/spec.md) defines journal continuity and filesystem write constraints.
 

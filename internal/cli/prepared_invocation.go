@@ -7,7 +7,7 @@ import (
 )
 
 // preparedInvocation retains invocation-local metadata and a resolved output
-// request before platform admission. Its execute closure owns all later effects.
+// request before workspace runtime preflight. Its execute closure owns all later effects.
 type preparedInvocation struct {
 	response *commandResponse
 	execute  func() int

@@ -30,7 +30,7 @@ func TestPlatformCheckReportsAdmittedTarget(t *testing.T) {
 	}
 }
 
-func TestPlatformCheckReportsCompileOnlyTargetAsError(t *testing.T) {
+func TestPlatformCheckReportsUnavailableWorkspaceImplementation(t *testing.T) {
 	admission, err := platformsupport.Lookup("windows", "amd64")
 	if err != nil {
 		t.Fatalf("Lookup returned error: %v", err)
@@ -42,7 +42,7 @@ func TestPlatformCheckReportsCompileOnlyTargetAsError(t *testing.T) {
 	for _, want := range []string{
 		"platform windows/amd64",
 		"verification=compile-only",
-		"admitted=darwin/arm64,linux/amd64",
+		"lacks the required workspace mutation and recovery implementation",
 	} {
 		if !strings.Contains(check.Detail, want) {
 			t.Fatalf("detail = %q, want %q", check.Detail, want)

@@ -8,44 +8,60 @@ import (
 	"github.com/isty2e/daem/internal/platformsupport"
 )
 
-func TestAssessObservesOnlyAdmittedTargetsWithRuntimeRequirements(t *testing.T) {
-	darwin := testAdmission(t, "darwin", "arm64")
-	minimum, required := darwin.RuntimeRequirement()
-	if !required {
-		t.Fatal("Darwin runtime requirement is missing")
-	}
-	observation, err := platformsupport.NewRuntimeObservation(minimum)
+func TestAssessObservesOnlyRuntimesThatRequireVersionEvidence(t *testing.T) {
+	version, err := platformsupport.ParseMacOSProductVersion("26.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
-	observer := func(context.Context) (platformsupport.RuntimeObservation, error) {
-		calls++
-		return observation, nil
-	}
-	assessment, err := Assess(context.Background(), darwin, observer)
-	if err != nil || !assessment.IsAdmitted() || calls != 1 {
-		t.Fatalf("Darwin assessment error=%v admitted=%t calls=%d", err, assessment.IsAdmitted(), calls)
+	observation, err := platformsupport.NewRuntimeObservation(version)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	for _, test := range []struct {
-		goos         string
-		goarch       string
-		wantAdmitted bool
+		goos     string
+		goarch   string
+		observes bool
+		allowed  bool
 	}{
-		{goos: "linux", goarch: "amd64", wantAdmitted: true},
+		{goos: "darwin", goarch: "arm64", observes: true, allowed: true},
+		{goos: "darwin", goarch: "amd64", observes: true, allowed: true},
+		{goos: "linux", goarch: "amd64", allowed: true},
+		{goos: "linux", goarch: "arm64", allowed: true},
 		{goos: "windows", goarch: "amd64"},
 	} {
-		assessment, err = Assess(context.Background(), testAdmission(t, test.goos, test.goarch), observer)
-		if err != nil {
-			t.Fatalf("Assess(%s/%s): %v", test.goos, test.goarch, err)
-		}
-		if assessment.IsAdmitted() != test.wantAdmitted {
-			t.Fatalf("Assess(%s/%s).IsAdmitted() = %t, want %t", test.goos, test.goarch, assessment.IsAdmitted(), test.wantAdmitted)
-		}
+		t.Run(test.goos+"/"+test.goarch, func(t *testing.T) {
+			calls := 0
+			observer := func(context.Context) (platformsupport.RuntimeObservation, error) {
+				calls++
+				return observation, nil
+			}
+			assessment, err := Assess(t.Context(), testAdmission(t, test.goos, test.goarch), observer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if calls > 1 || (calls == 1) != test.observes {
+				t.Fatalf("observer calls=%d, want observed=%t", calls, test.observes)
+			}
+			if err := assessment.RequireWorkspaceRuntime(); (err == nil) != test.allowed {
+				t.Fatalf("want allowed=%t, err=%v", test.allowed, err)
+			}
+		})
 	}
-	if calls != 1 {
-		t.Fatalf("observer calls = %d, want 1", calls)
+}
+
+func TestAssessRefusesIntelMacWhenVersionCannotBeObserved(t *testing.T) {
+	assessment, err := Assess(t.Context(), testAdmission(t, "darwin", "amd64"), func(context.Context) (platformsupport.RuntimeObservation, error) {
+		return platformsupport.NewRuntimeObservationFailure(platformsupport.RuntimeObservationInvalidOutput)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var runtimeError *platformsupport.UnsupportedRuntimeError
+	err = assessment.RequireWorkspaceRuntime()
+	if !errors.As(err, &runtimeError) || runtimeError.ObservationReason() != platformsupport.RuntimeObservationInvalidOutput {
+		t.Fatalf("expected refusal with the observed failure reason, got %v", err)
 	}
 }
 

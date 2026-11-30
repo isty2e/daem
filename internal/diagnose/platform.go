@@ -9,40 +9,46 @@ import (
 	"github.com/isty2e/daem/internal/platformsupport"
 )
 
-// PlatformCheck projects target and runtime admission into one doctor finding.
+// PlatformCheck distinguishes support status from workspace runtime refusal.
 func PlatformCheck(assessment platformsupport.PlatformAssessment) findings.Check {
 	admission := assessment.TargetAdmission()
-	if assessment.IsAdmitted() {
-		detail := fmt.Sprintf("%s is an admitted product target (verification=%s)", admission.Target(), admission.Verification())
-		if minimum, required := assessment.RuntimeRequirement(); required {
-			observed, _ := assessment.RuntimeObservation().Version()
-			detail = fmt.Sprintf(
-				"%s is an admitted product target (runtime=macOS %s; required>=%s; verification=%s)",
-				admission.Target(),
-				observed,
-				minimum,
-				admission.Verification(),
-			)
+	if err := assessment.RequireWorkspaceRuntime(); err != nil {
+		check := findings.ErrorCheck("platform", err.Error())
+		var runtimeError *platformsupport.UnsupportedRuntimeError
+		if errors.As(err, &runtimeError) {
+			if _, observed := runtimeError.ObservedVersion(); observed {
+				check.NextStep = "upgrade macOS to " + runtimeError.MinimumVersion().String() + " or newer"
+			} else {
+				check.NextStep = "verify /usr/bin/sw_vers --productVersion, then rerun daem doctor"
+			}
+			return check
 		}
-		return findings.OKCheck(
-			"platform",
-			detail,
-		)
-	}
-
-	err := assessment.RequireSupported()
-	check := findings.ErrorCheck("platform", err.Error())
-	var runtimeError *platformsupport.UnsupportedRuntimeError
-	if errors.As(err, &runtimeError) {
-		if _, observed := runtimeError.ObservedVersion(); observed {
-			check.NextStep = "upgrade macOS to " + runtimeError.MinimumVersion().String() + " or newer"
-		} else {
-			check.NextStep = "verify /usr/bin/sw_vers --productVersion, then rerun daem doctor"
-		}
+		check.NextStep = "run daem on an admitted platform: " + strings.Join(admittedPlatformNames(), ", ")
 		return check
 	}
-	check.NextStep = "run daem on an admitted platform: " + strings.Join(admittedPlatformNames(), ", ")
-	return check
+
+	supported := admission.IsAdmitted()
+	supportDetail := "is an admitted product target"
+	if !supported {
+		supportDetail = "can attempt workspace workflows without official support"
+	}
+
+	detail := fmt.Sprintf("%s %s (verification=%s)", admission.Target(), supportDetail, admission.Verification())
+	if minimum, required := assessment.RuntimeRequirement(); required {
+		observed, _ := assessment.RuntimeObservation().Version()
+		detail = fmt.Sprintf(
+			"%s %s (runtime=macOS %s; required>=%s; verification=%s)",
+			admission.Target(),
+			supportDetail,
+			observed,
+			minimum,
+			admission.Verification(),
+		)
+	}
+	if !supported {
+		return findings.WarnCheck("platform", detail)
+	}
+	return findings.OKCheck("platform", detail)
 }
 
 func admittedPlatformNames() []string {

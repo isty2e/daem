@@ -60,7 +60,7 @@ func Run(ctx context.Context, input Input, assessment platformsupport.PlatformAs
 		return result, nil
 	}
 	result.ManifestPath = paths.ManifestPath
-	if !assessment.IsAdmitted() {
+	if assessment.RequireWorkspaceRuntime() != nil {
 		result.PermissionProtection = ownershipobserve.UnsupportedProtections()
 		selection, checks := remainingChecks(ctx, input, paths, platformCheck, result.Selection, remainingCheckIndependent)
 		return finishDiagnose(ctx, result, selection, checks)
