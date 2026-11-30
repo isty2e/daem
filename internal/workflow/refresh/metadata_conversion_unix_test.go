@@ -377,7 +377,7 @@ func TestRefreshMetadataReplanRebindsGlobalPinRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	if !prepared.lifecycle.planned.pinClaimRegistry {
+	if !prepared.lifecycle.planned.readClaimRegistry {
 		t.Fatal("Pi Git fixture did not select global pin-registry evidence")
 	}
 	result, err := Execute(t.Context(), prepared, ExecuteOptions{CommandOptions: subprocess.CommandOptions{

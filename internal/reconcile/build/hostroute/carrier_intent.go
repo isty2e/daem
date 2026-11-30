@@ -6,21 +6,19 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
 )
 
 // CarrierIntents separates the current Codex declaration from the lock proof
 // needed to act on it. Other carrier families retain their lock-based planning.
 type CarrierIntents struct {
-	records     []carrierRelationRecord
-	lockedCodex map[topology.SubjectID]struct{}
+	records []carrierRelationRecord
 }
 
 // NewCarrierIntents uses normalized Codex declarations, not old lock rows, as
 // desired work. A declaration with missing or stale lock evidence stays visible
 // but cannot admit a route.
 func NewCarrierIntents(locked lock.File, codex []lock.LockedSubjectContract) (CarrierIntents, error) {
-	intents := CarrierIntents{lockedCodex: make(map[topology.SubjectID]struct{})}
+	var intents CarrierIntents
 	for _, contract := range locked.Locked.Subjects() {
 		record, ok, err := newCarrierRelationRecord(contract)
 		if err != nil {
@@ -29,9 +27,7 @@ func NewCarrierIntents(locked lock.File, codex []lock.LockedSubjectContract) (Ca
 		if !ok {
 			continue
 		}
-		if record.relation.Target() == target.TargetCodex {
-			intents.lockedCodex[contract.SubjectID()] = struct{}{}
-		} else {
+		if record.relation.Target() != target.TargetCodex {
 			intents.records = append(intents.records, record)
 		}
 	}

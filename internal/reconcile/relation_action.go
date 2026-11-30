@@ -201,12 +201,14 @@ type RelationActionInput struct {
 	LockBlock             RelationReasonCode
 	CodexLocation         CodexRelationLocation
 	CodexHome             pathauthority.Reference
+	RecordedCodexHome     pathauthority.Reference
 }
 
 // RelationAction is a planner fact for one managed relation.
 type RelationAction struct {
 	basis           RelationActionBasis
 	codexHome       pathauthority.Reference
+	recordedHome    pathauthority.Reference
 	kind            RelationActionKind
 	carrierIdentity durablecarrier.ManagedCarrierIdentity
 	routeRequest    realizationdelegate.Request
@@ -289,11 +291,14 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		return RelationAction{}, fmt.Errorf("unsupported Codex relation location decision %q", input.CodexLocation)
 	}
 
-	if !input.CodexHome.IsZero() {
+	for _, home := range []pathauthority.Reference{input.CodexHome, input.RecordedCodexHome} {
+		if home.IsZero() {
+			continue
+		}
 		if input.CarrierIdentity.Target() != target.TargetCodex {
 			return RelationAction{}, fmt.Errorf("non-Codex relation cannot carry a Codex home")
 		}
-		if err := input.CodexHome.Validate(); err != nil {
+		if err := home.Validate(); err != nil {
 			return RelationAction{}, err
 		}
 	}
@@ -314,6 +319,7 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 	return RelationAction{
 		basis:           basis,
 		codexHome:       input.CodexHome,
+		recordedHome:    input.RecordedCodexHome,
 		kind:            kind,
 		carrierIdentity: input.CarrierIdentity,
 		routeRequest:    input.RouteRequest,
@@ -336,6 +342,9 @@ func (action RelationAction) Subject() topology.SubjectID {
 
 // CodexHome returns the observed home used for this relation's effects.
 func (action RelationAction) CodexHome() pathauthority.Reference { return action.codexHome }
+
+// RecordedCodexHome is the retained location, if known, for this relation.
+func (action RelationAction) RecordedCodexHome() pathauthority.Reference { return action.recordedHome }
 
 // Target returns the host target selected for this action.
 func (action RelationAction) Target() target.Target {

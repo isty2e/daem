@@ -8,6 +8,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/extension"
@@ -917,6 +918,7 @@ func mustStatusObservationBatch(
 		t.Fatalf("observerelation.NewCorrelationKey returned error: %v", err)
 	}
 	batch, err := observerelation.NewBatch(observerelation.BatchSpec{
+		CodexHome: testCodexHome(t, subject.Target()),
 		Correlations: []observerelation.Correlation{{
 			Key:    key,
 			Result: correlation,
@@ -926,6 +928,19 @@ func mustStatusObservationBatch(
 		t.Fatalf("observerelation.NewBatch returned error: %v", err)
 	}
 	return batch
+}
+
+func testCodexHome(t *testing.T, host target.Target) pathauthority.Reference {
+	t.Helper()
+	if host != target.TargetCodex {
+		return pathauthority.Reference{}
+	}
+	path := filepath.Join(t.TempDir(), ".codex")
+	home, err := pathauthority.NewReference(pathtest.Exact(path), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return home
 }
 
 func mustStatusManagedRow(t *testing.T, subjectKey string, managedKey string) observeclaudeplugin.Row {

@@ -297,7 +297,7 @@ func TestCommitGlobalCarrierRetirementsRejectsAbsentExactClaim(t *testing.T) {
 	}
 	registry, count, err := commitGlobalCarrierRetirements(
 		context.Background(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		claims,
 		plan,
@@ -518,7 +518,7 @@ func TestCommitGlobalCarrierRetirementsCommitsOneExactStateOnlyBatch(t *testing.
 
 	next, count, err := commitGlobalCarrierRetirements(
 		t.Context(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		current,
 		[]durablecarrier.ManagedCarrierClaim{first, second},
 		func() globalCarrierSettlementPlan {

@@ -11,7 +11,6 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
-	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/configrelation"
@@ -60,7 +59,6 @@ type carrierRemovalGlobalClaimRemover func(
 // It does not perform planning or host-specific route selection.
 type carrierRemovalInput struct {
 	Paths                     daempaths.Paths
-	CodexHome                 pathauthority.Reference
 	StatePath                 string
 	SelectedRoot              string
 	Current                   durable.Snapshot
@@ -615,10 +613,9 @@ func runOne(
 	if err := ensureStateAuthority(preparedRef+"/statefile", closeBinding); err != nil {
 		return err
 	}
-	home := pathauthority.Reference{}
+	home := action.CodexHome()
 	executor := input.Executor
-	if action.Target() == target.TargetCodex && !input.CodexHome.IsZero() {
-		home = input.CodexHome
+	if action.Target() == target.TargetCodex {
 		executor = nativeconfig.BindCodexHome(executor, input.Paths, home)
 	}
 	var pending durablecarrier.PendingCarrierRemoval

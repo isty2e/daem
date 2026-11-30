@@ -321,7 +321,7 @@ type plan struct {
 	command            CommandSpec
 	preObservation     *observerelation.CorrelationResult
 	authorityPaths     []observerelation.AuthorityPath
-	pinClaimRegistry   bool
+	readClaimRegistry  bool
 	currentState       durable.Snapshot
 	physicalStateCodec statefile.PhysicalCodec
 	missingState       statefile.MissingState

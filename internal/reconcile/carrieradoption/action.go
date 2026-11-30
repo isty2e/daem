@@ -6,6 +6,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -34,6 +35,7 @@ type PlanIdentity string
 // locked carrier relation.
 type ActionInput struct {
 	Locked         lock.LockedSubjectContract
+	CodexHome      pathauthority.Reference
 	Observation    observerelation.CorrelationResult
 	CurrentOwner   stateauthority.Authority
 	Claims         []durablecarrier.ManagedCarrierClaim
@@ -46,6 +48,7 @@ type ActionInput struct {
 // request.
 type Action struct {
 	locked            lock.LockedSubjectContract
+	codexHome         pathauthority.Reference
 	identity          durablecarrier.ManagedCarrierIdentity
 	acquisition       realizationdelegate.Request
 	observation       observerelation.CorrelationResult
@@ -76,6 +79,14 @@ func NewAction(input ActionInput) (Action, error) {
 	if !admitted {
 		return Action{}, fmt.Errorf("carrier adoption requires a locked carrier relation")
 	}
+	if !input.CodexHome.IsZero() {
+		if identity.Target() != target.TargetCodex {
+			return Action{}, fmt.Errorf("only Codex carrier adoption can have a selected Codex home")
+		}
+		if err := input.CodexHome.Validate(); err != nil {
+			return Action{}, err
+		}
+	}
 	acquisition, err := lock.DelegatedOperationRequest(input.Locked, lock.OperationInstall)
 	if err != nil {
 		return Action{}, fmt.Errorf("carrier adoption acquisition request: %w", err)
@@ -102,6 +113,7 @@ func NewAction(input ActionInput) (Action, error) {
 
 	action := Action{
 		locked:            input.Locked,
+		codexHome:         input.CodexHome,
 		identity:          identity,
 		acquisition:       acquisition,
 		observation:       input.Observation,
@@ -137,6 +149,12 @@ func NewAction(input ActionInput) (Action, error) {
 			if err != nil {
 				return Action{}, fmt.Errorf("construct proposed adopted claim: %w", err)
 			}
+			if identity.Target() == target.TargetCodex {
+				proposed, err = proposed.WithCodexHome(input.CodexHome)
+				if err != nil {
+					return Action{}, fmt.Errorf("construct located adopted claim: %w", err)
+				}
+			}
 			action.result = ResultEligibleExactRelation
 			action.proposedClaim = proposed
 			action.hasProposedClaim = true
@@ -154,6 +172,7 @@ func NewAction(input ActionInput) (Action, error) {
 func (action Action) Validate() error {
 	rebuilt, err := NewAction(ActionInput{
 		Locked:         action.locked,
+		CodexHome:      action.codexHome,
 		Observation:    action.observation,
 		CurrentOwner:   action.owner,
 		Claims:         action.claims,

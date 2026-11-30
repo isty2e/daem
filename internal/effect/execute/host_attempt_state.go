@@ -22,6 +22,7 @@ import (
 
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
+	"github.com/isty2e/daem/internal/target"
 )
 
 // CommitPendingCarrierInstalls records exact write-ahead correlation
@@ -487,6 +488,19 @@ func pendingCarrierInstallForInvocation(
 	)
 	if err != nil {
 		return durablecarrier.PendingCarrierInstall{}, false, err
+	}
+	if action.Target() == target.TargetCodex {
+		home := action.CodexHome()
+		if recorded := action.RecordedCodexHome(); !recorded.IsZero() {
+			if !durablecarrier.CodexHomeQualifies(recorded, home) {
+				return durablecarrier.PendingCarrierInstall{}, false, fmt.Errorf("Codex install does not qualify its recorded home")
+			}
+			home = recorded
+		}
+		pending, err = pending.WithCodexHome(home)
+		if err != nil {
+			return durablecarrier.PendingCarrierInstall{}, false, err
+		}
 	}
 	return pending, true, nil
 }

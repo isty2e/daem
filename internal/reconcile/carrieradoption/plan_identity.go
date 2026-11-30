@@ -53,6 +53,7 @@ type claimFingerprint struct {
 	SourceNamespace         string
 	InstallRequest          realizationdelegate.Request
 	Provenance              durablecarrier.ClaimProvenance
+	CodexHome               *pathAuthorityFingerprint `json:",omitempty"`
 }
 
 type planFingerprint struct {
@@ -171,6 +172,12 @@ func statefileAuthorityFingerprintFor(authority stateauthority.Authority) pathAu
 func claimFingerprintFor(claim durablecarrier.ManagedCarrierClaim) claimFingerprint {
 	identity := claim.Identity()
 	expected := identity.ExpectedRelation()
+	var home *pathAuthorityFingerprint
+	if reference := claim.CodexHome(); !reference.IsZero() {
+		home = &pathAuthorityFingerprint{
+			Key: reference.Identity().Key(), SemanticsWitness: reference.Identity().Witness(),
+		}
+	}
 	return claimFingerprint{
 		OwnerStatefileAuthority: statefileAuthorityFingerprintFor(claim.Owner()),
 		OwnerManifestPath:       claim.Owner().ManifestPath(),
@@ -181,6 +188,7 @@ func claimFingerprintFor(claim durablecarrier.ManagedCarrierClaim) claimFingerpr
 		SourceNamespace:         identity.SourceNamespace(),
 		InstallRequest:          claim.InstallRequest(),
 		Provenance:              claim.Provenance(),
+		CodexHome:               home,
 	}
 }
 

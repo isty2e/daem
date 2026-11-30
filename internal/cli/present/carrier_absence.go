@@ -10,33 +10,34 @@ import (
 )
 
 type carrierAbsenceActionJSON struct {
-	Kind                        string           `json:"kind"`
-	Subject                     *planJSONSubject `json:"subject"`
-	CarrierSubject              *planJSONSubject `json:"carrier_subject"`
-	Target                      string           `json:"target"`
-	Scope                       string           `json:"scope"`
-	SourceNamespace             string           `json:"source_namespace"`
-	SourceNamespaceRedacted     bool             `json:"source_namespace_redacted,omitempty"`
-	RequestedOutcome            string           `json:"requested_outcome"`
-	SelectedAction              string           `json:"selected_action"`
-	Execution                   string           `json:"execution"`
-	CorrelationState            string           `json:"correlation_state,omitempty"`
-	CorrelationReason           string           `json:"correlation_reason,omitempty"`
-	EvidenceAvailability        string           `json:"evidence_availability,omitempty"`
-	EvidenceFreshness           string           `json:"evidence_freshness,omitempty"`
-	DaemKnownConsumerCount      int              `json:"daem_known_consumer_count"`
-	RemainingDaemKnownConsumers int              `json:"remaining_daem_known_consumers"`
-	RouteID                     string           `json:"route_id,omitempty"`
-	RouteRequestHash            string           `json:"route_request_hash,omitempty"`
-	PostconditionVerification   string           `json:"postcondition_verification,omitempty"`
-	RecoveryContract            string           `json:"recovery_contract,omitempty"`
-	RemovedEffects              []string         `json:"removed_effects,omitempty"`
-	RetainedEffects             []string         `json:"retained_effects,omitempty"`
-	NonClaims                   []string         `json:"non_claims"`
-	InvokesHostRoute            bool             `json:"invokes_host_route"`
-	RetiresClaim                bool             `json:"retires_claim"`
-	StateOnly                   bool             `json:"state_only"`
-	BlocksOrdinaryApply         bool             `json:"blocks_ordinary_apply"`
+	CodexHome                   *carrierCodexHomeJSON `json:"codex_home,omitempty"`
+	Kind                        string                `json:"kind"`
+	Subject                     *planJSONSubject      `json:"subject"`
+	CarrierSubject              *planJSONSubject      `json:"carrier_subject"`
+	Target                      string                `json:"target"`
+	Scope                       string                `json:"scope"`
+	SourceNamespace             string                `json:"source_namespace"`
+	SourceNamespaceRedacted     bool                  `json:"source_namespace_redacted,omitempty"`
+	RequestedOutcome            string                `json:"requested_outcome"`
+	SelectedAction              string                `json:"selected_action"`
+	Execution                   string                `json:"execution"`
+	CorrelationState            string                `json:"correlation_state,omitempty"`
+	CorrelationReason           string                `json:"correlation_reason,omitempty"`
+	EvidenceAvailability        string                `json:"evidence_availability,omitempty"`
+	EvidenceFreshness           string                `json:"evidence_freshness,omitempty"`
+	DaemKnownConsumerCount      int                   `json:"daem_known_consumer_count"`
+	RemainingDaemKnownConsumers int                   `json:"remaining_daem_known_consumers"`
+	RouteID                     string                `json:"route_id,omitempty"`
+	RouteRequestHash            string                `json:"route_request_hash,omitempty"`
+	PostconditionVerification   string                `json:"postcondition_verification,omitempty"`
+	RecoveryContract            string                `json:"recovery_contract,omitempty"`
+	RemovedEffects              []string              `json:"removed_effects,omitempty"`
+	RetainedEffects             []string              `json:"retained_effects,omitempty"`
+	NonClaims                   []string              `json:"non_claims"`
+	InvokesHostRoute            bool                  `json:"invokes_host_route"`
+	RetiresClaim                bool                  `json:"retires_claim"`
+	StateOnly                   bool                  `json:"state_only"`
+	BlocksOrdinaryApply         bool                  `json:"blocks_ordinary_apply"`
 }
 
 func carrierAbsenceJSONActions(
@@ -78,6 +79,9 @@ func carrierAbsenceJSONActions(
 			StateOnly:                   action.StateOnly(),
 			BlocksOrdinaryApply:         action.BlocksOrdinaryApply(),
 		}
+		if action.Decision() == carrierabsence.DecisionBlockLocation {
+			row.CodexHome = codexHomeDisclosure(action.Claim().CodexHome(), action.CodexHome())
+		}
 		if observed {
 			row.CorrelationState = string(observation.Result.State())
 			row.CorrelationReason = string(observation.Result.Reason())
@@ -106,6 +110,9 @@ func PrintCarrierAbsenceActionsWithOptions(
 	for _, action := range visible {
 		if !options.Verbose {
 			printCarrierAbsenceSummary(output, action)
+			if action.Decision() == carrierabsence.DecisionBlockLocation {
+				printCodexCarrierHomes(output, codexHomeDisclosure(action.Claim().CodexHome(), action.CodexHome()))
+			}
 			continue
 		}
 		row := carrierAbsenceJSONActions([]carrierabsence.Action{action})[0]
@@ -140,6 +147,7 @@ func PrintCarrierAbsenceActionsWithOptions(
 			row.StateOnly,
 			row.BlocksOrdinaryApply,
 		)
+		printCodexCarrierHomes(output, row.CodexHome)
 	}
 }
 

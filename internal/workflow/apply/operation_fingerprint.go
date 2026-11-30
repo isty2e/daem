@@ -60,6 +60,7 @@ type ownershipObservationFingerprintFacts struct {
 }
 
 type carrierClaimFingerprintFacts struct {
+	CodexHome          pathAuthorityFingerprintFacts `json:",omitzero"`
 	StatefileAuthority pathAuthorityFingerprintFacts
 	ManifestPath       string
 	CarrierSubject     topology.SubjectID
@@ -73,6 +74,7 @@ type carrierClaimFingerprintFacts struct {
 
 type relationFingerprintFacts struct {
 	CodexHome            pathAuthorityFingerprintFacts
+	RecordedCodexHome    pathAuthorityFingerprintFacts `json:",omitzero"`
 	PinChange            *relationPinFingerprintFacts
 	Basis                reconcile.RelationActionBasis
 	Kind                 reconcile.RelationActionKind
@@ -418,6 +420,7 @@ func relationFingerprintRow(action reconcile.RelationAction) relationFingerprint
 	return relationFingerprintFacts{
 		PinChange:            relationPinFingerprint(action),
 		CodexHome:            pathAuthorityFingerprintFactsFor(action.CodexHome().Identity()),
+		RecordedCodexHome:    pathAuthorityFingerprintFactsFor(action.RecordedCodexHome().Identity()),
 		Basis:                action.Basis(),
 		Kind:                 action.Kind(),
 		Subject:              action.Subject(),
@@ -538,6 +541,7 @@ func carrierClaimFingerprintFact(
 	relation := identity.ExpectedRelation()
 	return carrierClaimFingerprintFacts{
 		StatefileAuthority: pathAuthorityFingerprintFactsFor(claim.Owner().StatefileAuthority()),
+		CodexHome:          pathAuthorityFingerprintFactsFor(claim.CodexHome().Identity()),
 		ManifestPath:       claim.Owner().ManifestPath(),
 		CarrierSubject:     identity.CarrierSubject(),
 		RelationSubject:    identity.RelationSubject(),

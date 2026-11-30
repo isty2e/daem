@@ -27,6 +27,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/target"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
@@ -365,7 +366,7 @@ func planAtPathsWithBarrier(
 		ObservationPosture:     posture,
 	}
 
-	pinClaimRegistry, err := requireNoPendingPinRefresh(ctx, paths, currentState, contract)
+	readClaimRegistry, err := requireNoPendingPinRefresh(ctx, paths, currentState, contract)
 	if err != nil {
 		return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
 	}
@@ -405,6 +406,12 @@ func planAtPathsWithBarrier(
 			reason, remediation := observationRefusal(observed.State())
 			return refusedPlan(result, reason, fmt.Errorf("current relation state is %q", observed.State()), remediation)
 		}
+		if identity.Target() == target.TargetCodex {
+			readClaimRegistry = true
+			if err := qualifyCodexRefresh(ctx, paths, currentState, identity, codexHome); err != nil {
+				return refusedPlan(result, ReasonMutationAuthority, err, "select the recorded Codex home or resolve the selected plugin's unfinished management before retrying")
+			}
+		}
 	}
 
 	command, err := options.CommandBuilder(CommandBuildInput{
@@ -443,7 +450,7 @@ func planAtPathsWithBarrier(
 		command:            command,
 		preObservation:     preObservation,
 		authorityPaths:     authorityPaths,
-		pinClaimRegistry:   pinClaimRegistry,
+		readClaimRegistry:  readClaimRegistry,
 		currentState:       currentState,
 		physicalStateCodec: physicalState.Codec(),
 		missingState:       missing,

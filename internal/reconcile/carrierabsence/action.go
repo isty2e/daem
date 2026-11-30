@@ -7,6 +7,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -51,29 +52,29 @@ func (desired DesiredRelationState) RequestsRetirement() bool {
 // selected state authority. Occupancy may include claims owned by other
 // manifests, but it must contain this exact claim as a consumer.
 type ActionInput struct {
-	Claim               durablecarrier.ManagedCarrierClaim
-	Desired             DesiredRelationState
-	Observation         observerelation.Correlation
-	Occupancy           durablecarrier.CarrierOccupancy
-	Route               RouteAdmission
-	Pending             *durablecarrier.PendingCarrierRemoval
-	LocationUnqualified bool
+	Claim       durablecarrier.ManagedCarrierClaim
+	Desired     DesiredRelationState
+	Observation observerelation.Correlation
+	Occupancy   durablecarrier.CarrierOccupancy
+	Route       RouteAdmission
+	Pending     *durablecarrier.PendingCarrierRemoval
+	CodexHome   pathauthority.Reference
 }
 
 // Action is one immutable, pure carrier-absence decision. It owns
 // classification only; observation, route realization, execution, persistence,
 // confirmation, and presentation remain outside this model.
 type Action struct {
-	claim               durablecarrier.ManagedCarrierClaim
-	desired             DesiredRelationState
-	observation         observerelation.Correlation
-	hasObservation      bool
-	occupancy           durablecarrier.CarrierOccupancy
-	route               RouteAdmission
-	pending             durablecarrier.PendingCarrierRemoval
-	hasPending          bool
-	decision            Decision
-	locationUnqualified bool
+	claim          durablecarrier.ManagedCarrierClaim
+	desired        DesiredRelationState
+	observation    observerelation.Correlation
+	hasObservation bool
+	occupancy      durablecarrier.CarrierOccupancy
+	route          RouteAdmission
+	pending        durablecarrier.PendingCarrierRemoval
+	hasPending     bool
+	decision       Decision
+	codexHome      pathauthority.Reference
 }
 
 // NewAction validates canonical inputs and classifies one managed claim.
@@ -93,9 +94,13 @@ func NewAction(input ActionInput) (Action, error) {
 	if err := input.Route.Validate(); err != nil {
 		return Action{}, fmt.Errorf("carrier absence route: %w", err)
 	}
-	if input.LocationUnqualified &&
-		(!input.Desired.RequestsRetirement() || input.Claim.Identity().Target() != target.TargetCodex) {
-		return Action{}, fmt.Errorf("unqualified location requires a Codex retirement request")
+	if !input.CodexHome.IsZero() {
+		if input.Claim.Identity().Target() != target.TargetCodex {
+			return Action{}, fmt.Errorf("only a Codex carrier can have a selected Codex home")
+		}
+		if err := input.CodexHome.Validate(); err != nil {
+			return Action{}, err
+		}
 	}
 	if input.Pending != nil {
 		if err := input.Pending.Validate(); err != nil {
@@ -107,11 +112,11 @@ func NewAction(input ActionInput) (Action, error) {
 	}
 
 	action := Action{
-		claim:               input.Claim,
-		desired:             input.Desired,
-		occupancy:           input.Occupancy,
-		route:               input.Route,
-		locationUnqualified: input.LocationUnqualified,
+		claim:     input.Claim,
+		desired:   input.Desired,
+		occupancy: input.Occupancy,
+		route:     input.Route,
+		codexHome: input.CodexHome,
 	}
 	if input.Pending != nil {
 		action.pending = *input.Pending
@@ -138,7 +143,7 @@ func NewAction(input ActionInput) (Action, error) {
 		}
 		action.observation = input.Observation
 		action.hasObservation = true
-		if input.LocationUnqualified {
+		if input.Claim.Identity().Target() == target.TargetCodex && !durablecarrier.CodexHomeQualifies(input.Claim.CodexHome(), input.CodexHome) {
 			if input.Route.Status() != RouteUnavailable {
 				return Action{}, fmt.Errorf("unqualified carrier location cannot carry a removal route")
 			}
@@ -163,13 +168,13 @@ func NewAction(input ActionInput) (Action, error) {
 // Validate rejects zero or forged actions.
 func (action Action) Validate() error {
 	rebuilt, err := NewAction(ActionInput{
-		Claim:               action.claim,
-		Desired:             action.desired,
-		Observation:         action.observation,
-		Occupancy:           action.occupancy,
-		Route:               action.route,
-		Pending:             pendingPointer(action.pending, action.hasPending),
-		LocationUnqualified: action.locationUnqualified,
+		Claim:       action.claim,
+		Desired:     action.desired,
+		Observation: action.observation,
+		Occupancy:   action.occupancy,
+		Route:       action.route,
+		Pending:     pendingPointer(action.pending, action.hasPending),
+		CodexHome:   action.codexHome,
 	})
 	if err != nil {
 		return err
@@ -224,6 +229,9 @@ func (action Action) Desired() DesiredRelationState { return action.desired }
 
 // Decision returns the closed reconciliation outcome.
 func (action Action) Decision() Decision { return action.decision }
+
+// CodexHome is the selected physical namespace used to assess retirement.
+func (action Action) CodexHome() pathauthority.Reference { return action.codexHome }
 
 // Observation returns the exact keyed evidence consumed for desired absence.
 // Retain and transition decisions do not consume an observation.

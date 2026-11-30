@@ -257,7 +257,10 @@ func adoptionObservationBatch(
 	if err != nil {
 		t.Fatalf("NewCorrelationKey: %v", err)
 	}
+	realized, _ := contract.Realization()
+	route, _ := realized.DelegatedRelation()
 	batch, err := observerelation.NewBatch(observerelation.BatchSpec{
+		CodexHome: testCodexHome(t, route.Target()),
 		Correlations: []observerelation.Correlation{{
 			Key:    key,
 			Result: observerelation.Correlate(expected, inventory),

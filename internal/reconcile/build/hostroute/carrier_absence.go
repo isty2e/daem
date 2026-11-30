@@ -6,6 +6,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 
 	"github.com/isty2e/daem/internal/reconcile"
@@ -53,10 +54,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 	if err != nil {
 		return nil, err
 	}
-	occupancies, err := carrierOccupancies(claims)
-	if err != nil {
-		return nil, err
-	}
+	resolveOccupancy := carrierOccupancies(claims, input.Observations.CodexHome())
 
 	actions := make([]carrierabsence.Action, 0)
 	for index, claim := range claims {
@@ -65,21 +63,22 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 			continue
 		}
 		desired := desiredStateForClaim(claim, records)
-		recordedHome := claim.CodexHome()
-		selectedHome := input.Observations.CodexHome()
-		_, oldLock := input.Intents.lockedCodex[claim.Identity().RelationSubject()]
-		// Until home-bound actuation is available, an omitted declaration
-		// does not qualify a new removal path through its old lock row.
-		unqualified := desired.RequestsRetirement() && claim.Identity().Target() == target.TargetCodex &&
-			((oldLock && desired == carrierabsence.DesiredAbsent) ||
-				locatedInAnotherCodexHome(recordedHome, selectedHome))
+		var selectedHome pathauthority.Reference
+		if claim.Identity().Target() == target.TargetCodex {
+			selectedHome = input.Observations.CodexHome()
+		}
+		qualified := durablecarrier.CodexHomeQualifies(claim.CodexHome(), selectedHome)
+		occupancy, err := resolveOccupancy(claim.Identity().Carrier(), qualified)
+		if err != nil {
+			return nil, err
+		}
 
 		actionInput := carrierabsence.ActionInput{
-			Claim:               claim,
-			Desired:             desired,
-			Occupancy:           occupancies[claim.Identity().Carrier()],
-			Route:               carrierabsence.UnavailableRoute(),
-			LocationUnqualified: unqualified,
+			Claim:     claim,
+			Desired:   desired,
+			Occupancy: occupancy,
+			Route:     carrierabsence.UnavailableRoute(),
+			CodexHome: selectedHome,
 		}
 		if pending, present := pendingByClaim[carrierClaimKey(claim)]; present {
 			actionInput.Pending = &pending
@@ -90,10 +89,11 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 				return nil, fmt.Errorf("plan carrier absence observation[%d]: %w", index, err)
 			}
 			actionInput.Observation = observation
-			if !unqualified && carrierabsence.ObservationAdmitsRouteResolution(
-				claim.Identity(),
-				observation.Result,
-			) &&
+			if (claim.Identity().Target() != target.TargetCodex || qualified) &&
+				carrierabsence.ObservationAdmitsRouteResolution(
+					claim.Identity(),
+					observation.Result,
+				) &&
 				input.ResolveRoute != nil {
 				route, err := input.ResolveRoute(claim)
 				if err != nil {
@@ -205,21 +205,41 @@ func pendingCarrierRemovals(
 
 func carrierOccupancies(
 	claims []durablecarrier.ManagedCarrierClaim,
-) (map[extensiontopology.Carrier]durablecarrier.CarrierOccupancy, error) {
+	selected pathauthority.Reference,
+) func(extensiontopology.Carrier, bool) (durablecarrier.CarrierOccupancy, error) {
 	byCarrier := make(map[extensiontopology.Carrier][]durablecarrier.ManagedCarrierClaim)
 	for _, claim := range claims {
 		carrier := claim.Identity().Carrier()
 		byCarrier[carrier] = append(byCarrier[carrier], claim)
 	}
-	occupancies := make(map[extensiontopology.Carrier]durablecarrier.CarrierOccupancy, len(byCarrier))
-	for carrier, carrierClaims := range byCarrier {
-		occupancy, err := durablecarrier.NewCarrierOccupancy(carrier, carrierClaims)
-		if err != nil {
-			return nil, err
-		}
-		occupancies[carrier] = occupancy
+	type occupancyKey struct {
+		carrier          extensiontopology.Carrier
+		selectedHomeOnly bool
 	}
-	return occupancies, nil
+	occupancies := make(map[occupancyKey]durablecarrier.CarrierOccupancy)
+	return func(carrier extensiontopology.Carrier, selectedHomeOnly bool) (durablecarrier.CarrierOccupancy, error) {
+		key := occupancyKey{carrier: carrier, selectedHomeOnly: selectedHomeOnly}
+		if retained, present := occupancies[key]; present {
+			return retained, nil
+		}
+		carrierClaims := byCarrier[carrier]
+		if selectedHomeOnly {
+			affected := make([]durablecarrier.ManagedCarrierClaim, 0, len(carrierClaims))
+			for _, claim := range carrierClaims {
+				recorded := claim.CodexHome()
+				// Unlocated consumers remain possible occupants of this home.
+				if recorded.IsZero() || recorded.Identity().MayOverlap(selected.Identity()) {
+					affected = append(affected, claim)
+				}
+			}
+			carrierClaims = affected
+		}
+		occupancy, err := durablecarrier.NewCarrierOccupancy(carrier, carrierClaims)
+		if err == nil {
+			occupancies[key] = occupancy
+		}
+		return occupancy, err
+	}
 }
 
 func desiredStateForClaim(

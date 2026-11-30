@@ -96,6 +96,9 @@ func TestObserveRemovalDoesNotSettleFromAnotherHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := mustCodexPendingRemoval(t, root, "documents@official")
+	if _, evidence, err := ObserveRemoval(t.Context(), recordedPaths, physicalwork.NewPathBudget(), legacy, selected.Home()); err == nil || len(evidence.Evidence()) != 0 {
+		t.Fatalf("a known selected home inferred a legacy pending removal's original home: %v, %v", evidence.Evidence(), err)
+	}
 	claim, err := legacy.Claim().WithCodexHome(selected.Home())
 	if err != nil {
 		t.Fatal(err)

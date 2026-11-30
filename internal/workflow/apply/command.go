@@ -19,6 +19,7 @@ import (
 	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -871,7 +872,7 @@ func rejectBlockedRelationActions(result reconcile.Result) error {
 	if !blocked {
 		return nil
 	}
-	return fmt.Errorf(
+	refusal := fmt.Errorf(
 		"%w: subject=%s/%s/%s kind=%s reason=%s",
 		ErrRelationActionBlock,
 		action.Subject().Kind(),
@@ -880,6 +881,10 @@ func rejectBlockedRelationActions(result reconcile.Result) error {
 		action.Kind(),
 		action.Reason(),
 	)
+	if action.Reason() == reconcile.ReasonCodexHomeUnqualified {
+		return codexHomeRefusal(refusal, action.RecordedCodexHome(), action.CodexHome(), action.CorrelationState())
+	}
+	return refusal
 }
 
 func rejectBlockedRelationOrders(result reconcile.Result) error {
@@ -921,7 +926,7 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 		if !action.BlocksOrdinaryApply() {
 			continue
 		}
-		return fmt.Errorf(
+		refusal := fmt.Errorf(
 			"%w: subject=%s/%s/%s target=%s scope=%s decision=%s",
 			ErrCarrierAbsenceBlock,
 			action.Subject().Kind(),
@@ -931,8 +936,33 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 			action.Scope(),
 			action.Decision(),
 		)
+		if action.Decision() == carrierabsence.DecisionBlockLocation {
+			observation, _ := action.Observation()
+			return codexHomeRefusal(refusal, action.Claim().CodexHome(), action.CodexHome(), observation.Result.State())
+		}
+		return refusal
 	}
 	return nil
+}
+
+func codexHomeRefusal(cause error, recorded, selected pathauthority.Reference, state relationobserve.CorrelationState) error {
+	recordedLocation, selectedLocation := recorded.Locator(), selected.Locator()
+	if recorded.IsZero() {
+		recordedLocation = "not recorded"
+	}
+	if selected.IsZero() {
+		selectedLocation = "could not be verified"
+	}
+
+	cause = fmt.Errorf("%w; Codex home: recorded=%q selected=%q", cause, recordedLocation, selectedLocation)
+	switch {
+	case selected.IsZero() || state == relationobserve.StateUnavailableEvidence:
+		return fmt.Errorf("%w; check the selected Codex home and config.toml", cause)
+	case recorded.IsZero():
+		return fmt.Errorf("%w; use daem unmanage extension to release management without removing the plugin", cause)
+	default:
+		return fmt.Errorf("%w; select the recorded home to continue", cause)
+	}
 }
 
 func loadCommandInputsAtPaths(

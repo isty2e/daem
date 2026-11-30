@@ -6,11 +6,13 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -129,7 +131,12 @@ func BuildCarrierAdoptionActions(
 				err,
 			)
 		}
+		var codexHome pathauthority.Reference
+		if identity.Target() == target.TargetCodex {
+			codexHome = input.Observations.CodexHome()
+		}
 		action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
+			CodexHome:      codexHome,
 			Locked:         item.contract,
 			Observation:    correlation,
 			CurrentOwner:   input.CurrentOwner,

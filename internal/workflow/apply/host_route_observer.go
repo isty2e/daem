@@ -60,8 +60,7 @@ func passiveHostRouteObserver(
 			return assurancehostroute.ObservationUnavailable(assurancehostroute.ResultReasonObservationParseFailed)
 		}
 		selectedHome := observations.CodexHome()
-		if identity.Target() == target.TargetCodex && !codexHome.IsZero() &&
-			!codexHome.Identity().Equal(selectedHome.Identity()) {
+		if identity.Target() == target.TargetCodex && !durablecarrier.CodexHomeQualifies(codexHome, selectedHome) {
 			return assurancehostroute.ObservationUnavailable(assurancehostroute.ResultReasonObservationUnavailable)
 		}
 		correlation, ok := observations.Correlation(onlyCorrelation)

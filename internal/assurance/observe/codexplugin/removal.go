@@ -46,12 +46,12 @@ func ObserveRemoval(
 		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, err
 	}
 	selected := observation.Home()
-	for _, expected := range []pathauthority.Reference{planned, pending.Claim().CodexHome()} {
-		if !expected.IsZero() && !expected.Identity().Equal(selected.Identity()) {
-			return relationobserve.CorrelationResult{}, observepostcondition.Set{}, fmt.Errorf(
-				"Codex removal home changed: expected %q, selected %q", expected.Locator(), selected.Locator(),
-			)
-		}
+	recorded := pending.Claim().CodexHome()
+	if !durablecarrier.CodexHomeQualifies(recorded, selected) ||
+		(!planned.IsZero() && !durablecarrier.CodexHomeQualifies(planned, selected)) {
+		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, fmt.Errorf(
+			"Codex removal does not qualify its home: recorded %q, planned %q, selected %q", recorded.Locator(), planned.Locator(), selected.Locator(),
+		)
 	}
 
 	key, err := relationobserve.NewCorrelationKey(pending.Identity().RelationSubject(), pending.Identity().ExpectedRelation())

@@ -58,14 +58,16 @@ func BuildRelationActions(input RelationInput) ([]reconciliation.RelationAction,
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier relation %q observation identity: %w", item.contract.SubjectID().Key(), err)
 		}
+		location, recordedHome := codexRelationLocation(input, item, correlation)
 		action, err := buildCarrierRelationAction(
 			item,
 			correlation,
 			admission,
 			matchesPendingInstall(item.contract, input.CurrentOwner, input.PendingInstalls),
 			matchesManagedClaim(item.contract, input.CurrentOwner, input.ManagedClaims),
-			codexRelationLocation(input, item, correlation),
+			location,
 			input.Observations.CodexHome(),
+			recordedHome,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier relation %q: %w", item.contract.SubjectID().Key(), err)
@@ -118,6 +120,7 @@ func buildCarrierRelationAction(
 	managedClaim bool,
 	location reconciliation.CodexRelationLocation,
 	codexHome pathauthority.Reference,
+	recordedHome pathauthority.Reference,
 ) (reconciliation.RelationAction, error) {
 	realization, ok := item.contract.Realization()
 	if !ok {
@@ -140,6 +143,7 @@ func buildCarrierRelationAction(
 	return reconciliation.NewRelationAction(reconciliation.RelationActionInput{
 		CarrierIdentity:       carrierIdentity,
 		CodexHome:             codexHome,
+		RecordedCodexHome:     recordedHome,
 		RouteRequest:          relation.RouteRequest(),
 		Correlation:           correlation,
 		RouteAdmission:        admission,

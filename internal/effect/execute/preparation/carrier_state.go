@@ -15,9 +15,13 @@ import (
 // Promotion callers must select claim custody before matching pending evidence.
 func MatchPendingCarrierInstall(current durable.Snapshot, action reconciliation.RelationAction) (durablecarrier.PendingCarrierInstall, bool) {
 	for _, pending := range current.PendingCarrierInstalls() {
-		if pending.Identity().ExactEqual(action.CarrierIdentity()) && pending.InstallRequest().Equal(action.RouteRequest()) {
-			return pending, true
+		if !pending.Identity().ExactEqual(action.CarrierIdentity()) || !pending.InstallRequest().Equal(action.RouteRequest()) {
+			continue
 		}
+		if action.Target() == target.TargetCodex && !durablecarrier.CodexHomeQualifies(pending.CodexHome(), action.CodexHome()) {
+			continue
+		}
+		return pending, true
 	}
 	return durablecarrier.PendingCarrierInstall{}, false
 }
@@ -52,7 +56,7 @@ func ConvergeCommittedGlobalCarrierInstalls(
 			continue
 		}
 		pending, _, matched := MatchPendingCarrierInstallCompletion(current, action)
-		if matched && durablecarrier.CodexHomeQualifies(pending.CodexHome(), action.CodexHome()) {
+		if matched {
 			selected = append(selected, pending)
 		}
 	}

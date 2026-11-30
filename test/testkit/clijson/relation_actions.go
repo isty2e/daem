@@ -1,6 +1,12 @@
 package clijson
 
+type CodexHome struct {
+	Recorded *string `json:"recorded"`
+	Selected *string `json:"selected"`
+}
+
 type RelationAction struct {
+	CodexHome *CodexHome `json:"codex_home,omitempty"`
 	PinChange *struct {
 		FromSource         string   `json:"from_source"`
 		FromSourceRedacted bool     `json:"from_source_redacted"`
