@@ -98,8 +98,10 @@ func TestObservationOnlySubjectIsolatedToExactCarrierSubject(t *testing.T) {
 	claudeRecord := claudeLocked.Locked.Subjects()[0]
 	codexKey := relationCorrelationKeyForLockedRecord(t, codexRecord)
 	claudeKey := relationCorrelationKeyForLockedRecord(t, claudeRecord)
+	paths := resolveTestPaths(t, filepath.Join(t.TempDir(), "daem.toml"))
 
 	observations, err := relationhost.Observe(context.Background(), relationhost.Input{
+		Paths:           paths,
 		Lockfile:        mixedLocked,
 		Selection:       selection,
 		OnlyCorrelation: &codexKey,
@@ -122,6 +124,7 @@ func TestObservationOnlySubjectIsolatedToExactCarrierSubject(t *testing.T) {
 	}
 
 	if _, err := relationhost.Observe(context.Background(), relationhost.Input{
+		Paths:           paths,
 		Lockfile:        mixedLocked,
 		Selection:       selection,
 		OnlyCorrelation: &claudeKey,

@@ -12,6 +12,7 @@ import (
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
 	"github.com/isty2e/daem/internal/target"
@@ -112,21 +113,10 @@ func ObserveCarrierRemoval(
 		}
 		return assurancehostroute.CurrentObservation(correlation)
 	case desiredextension.CarrierCodexPlugin:
-		correlation, err := observeCarrierRemovalRelation(ctx, input)
-		if err != nil {
-			return assurancehostroute.ObservationUnavailable(
-				assurancehostroute.ResultReasonObservationUnavailable,
-			)
-		}
-		paths, err := observecodexplugin.ResolveSelectedHostPaths(input.Paths)
-		if err != nil {
-			return assurancehostroute.ObservationUnavailable(
-				assurancehostroute.ResultReasonObservationUnavailable,
-			)
-		}
-		evidence, err := observecodexplugin.ObserveRemovalEffects(
+		correlation, evidence, err := observecodexplugin.ObserveRemoval(
 			ctx,
-			paths,
+			input.Paths,
+			physicalwork.NewPathBudget(),
 			input.Pending,
 		)
 		if err != nil {

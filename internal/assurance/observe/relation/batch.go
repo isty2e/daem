@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -138,6 +139,7 @@ func (path AuthorityPath) Scope() target.Scope { return path.scope }
 type BatchSpec struct {
 	Correlations   []Correlation
 	AuthorityPaths []AuthorityPath
+	CodexHome      pathauthority.Reference
 }
 
 // Batch is an immutable current-observation batch keyed by exact relation
@@ -145,6 +147,7 @@ type BatchSpec struct {
 type Batch struct {
 	correlations   map[CorrelationKey]CorrelationResult
 	authorityPaths []AuthorityPath
+	codexHome      pathauthority.Reference
 }
 
 // NewBatch validates and constructs one current carrier observation batch.
@@ -184,8 +187,17 @@ func NewBatch(spec BatchSpec) (Batch, error) {
 		authorityPaths = append(authorityPaths, normalized)
 	}
 
-	return Batch{correlations: correlations, authorityPaths: authorityPaths}, nil
+	if !spec.CodexHome.IsZero() {
+		if err := spec.CodexHome.Validate(); err != nil {
+			return Batch{}, fmt.Errorf("relation observation Codex home: %w", err)
+		}
+	}
+	return Batch{correlations: correlations, authorityPaths: authorityPaths, codexHome: spec.CodexHome}, nil
 }
+
+// CodexHome is the observed Codex namespace, or zero if no Codex home was observed.
+// A reference retained in a prospective batch does not make the projection a fresh read.
+func (batch Batch) CodexHome() pathauthority.Reference { return batch.codexHome }
 
 // Correlation returns current evidence for one exact relation expectation.
 func (batch Batch) Correlation(key CorrelationKey) (CorrelationResult, bool) {
@@ -206,5 +218,6 @@ func (batch Batch) Clone() Batch {
 	return Batch{
 		correlations:   correlations,
 		authorityPaths: batch.AuthorityPaths(),
+		codexHome:      batch.codexHome,
 	}
 }

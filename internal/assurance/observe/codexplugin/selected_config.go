@@ -1,0 +1,89 @@
+package codexplugin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	observeconfig "github.com/isty2e/daem/internal/assurance/observe/config"
+	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/effect/mutation"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
+	codexhostpath "github.com/isty2e/daem/internal/output/hostpath/codex"
+	daempaths "github.com/isty2e/daem/internal/paths"
+)
+
+// SelectedConfigObservation ties plugin correlation to the namespace used for
+// the config read, without granting authority to install or remove a plugin.
+type SelectedConfigObservation struct {
+	home   pathauthority.Reference
+	config observeconfig.Observation
+}
+
+func (observation SelectedConfigObservation) Home() pathauthority.Reference {
+	return observation.home
+}
+
+func (observation SelectedConfigObservation) ConfigPath() string {
+	return (HostPaths{home: observation.home.Locator()}).ConfigPath()
+}
+
+func (observation SelectedConfigObservation) Correlate(key relationobserve.CorrelationKey) (relationobserve.CorrelationResult, error) {
+	return CorrelateConfig(key, observation.config)
+}
+
+func ObserveSelectedConfig(
+	ctx context.Context,
+	paths daempaths.Paths,
+	budget rootedpath.PhysicalTraversalBudget,
+	read func(context.Context, string, int64) ([]byte, bool, error),
+) (SelectedConfigObservation, error) {
+	if ctx == nil {
+		return SelectedConfigObservation{}, fmt.Errorf("Codex config observation requires context")
+	}
+	if err := ctx.Err(); err != nil {
+		return SelectedConfigObservation{}, err
+	}
+	selected, err := codexhostpath.SelectedHome(paths)
+	if err != nil {
+		return SelectedConfigObservation{}, err
+	}
+
+	const depth = physicalwork.MaximumPhysicalPathDepth
+	resolved, err := rootedpath.ResolveRootSelectorBounded(selected.Locator(), depth, budget)
+	if err != nil {
+		return SelectedConfigObservation{}, fmt.Errorf("resolve %s Codex home: %w", selected.Source(), err)
+	}
+	observed, err := mutation.ObserveDirectoryEntryAuthorityBounded(resolved, depth, budget)
+	if err != nil {
+		return SelectedConfigObservation{}, fmt.Errorf("observe Codex home namespace %q: %w", resolved, err)
+	}
+	home, exact := observed.Reference()
+	if !exact {
+		return SelectedConfigObservation{}, fmt.Errorf("Codex home %q has no exact namespace", resolved)
+	}
+
+	result := SelectedConfigObservation{home: home}
+	info, err := os.Lstat(home.Locator())
+	switch {
+	case err == nil:
+		if !info.IsDir() {
+			return SelectedConfigObservation{}, fmt.Errorf("%s Codex home %q is not a directory", selected.Source(), home.Locator())
+		}
+		result.config, err = ObserveConfigFileWithReader(ctx, result.ConfigPath(), read)
+	case !selected.Configured() && errors.Is(err, os.ErrNotExist):
+		result.config, err = configObservation(result.ConfigPath(), false, observeconfig.EntrySetNotDeclared, nil)
+	default:
+		return SelectedConfigObservation{}, fmt.Errorf("inspect %s Codex home: %w", selected.Source(), err)
+	}
+	if err != nil {
+		return SelectedConfigObservation{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return SelectedConfigObservation{}, err
+	}
+	return result, nil
+}
