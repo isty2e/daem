@@ -22,7 +22,7 @@ exit-code behavior.
 
 ## Find Your Symptom
 
-- Setup: [unsupported platform](#unsupported-platform),
+- Setup: [platform capability refused](#unsupported-platform),
   [missing or stale lockfile](#lockfile-is-missing-or-stale),
   [skipped import](#import-skipped-an-instruction-hook-or-mcp-file).
 - Ownership: [user-state selection changed](#user-state-selection-changed),
@@ -54,11 +54,12 @@ see [Durable Formats](../openspec/specs/durable-management-formats/spec.md).
 
 ## Unsupported Platform
 
-On an unsupported platform, `daem doctor` or `daem doctor --json` reports the
-platform error alongside path-resolution errors and any independent checks.
-Capability-bound checks are `unsupported`/`skipped`, not `ok`; durable
-file-set/recovery inventory is not invoked. Storage-backed commands remain
-unavailable; use an admitted [platform](platforms.md).
+When a required workspace capability is unavailable, `daem doctor` or
+`daem doctor --json` reports the reason alongside independent path errors and
+checks. Dependent checks, such as durable recovery inventory, are unsupported
+or skipped. Follow the reported remedy or use a build and runtime with the
+required [capability](platforms.md). A warning about lack of official support
+alone does not indicate a missing capability.
 
 ## User-State Selection Changed
 

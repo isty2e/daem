@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/platformsupport"
 )
 
-func TestRunCommandRejectsPlatformGatedFamiliesOnUnsupportedPlatform(t *testing.T) {
+func TestRunCommandRefusesWorkspaceFlowsWithoutTheImplementation(t *testing.T) {
 	admission := testPlatformAdmission(t, "windows", "amd64")
 	manifestPath := filepath.Join(t.TempDir(), "daem.toml")
 
@@ -31,9 +32,8 @@ func TestRunCommandRejectsPlatformGatedFamiliesOnUnsupportedPlatform(t *testing.
 				t.Fatalf("stdout = %q, want empty", stdout.String())
 			}
 			for _, want := range []string{
-				args[0] + " failed: platform windows/amd64 is not an admitted daem product target",
+				args[0] + " failed: platform windows/amd64 lacks the required workspace mutation and recovery implementation",
 				"verification=compile-only",
-				"admitted=darwin/arm64,linux/amd64",
 				"next: run daem doctor",
 			} {
 				if !strings.Contains(stderr.String(), want) {
@@ -45,28 +45,6 @@ func TestRunCommandRejectsPlatformGatedFamiliesOnUnsupportedPlatform(t *testing.
 
 	if _, err := os.Stat(manifestPath); !os.IsNotExist(err) {
 		t.Fatalf("unsupported preflight touched manifest: %v", err)
-	}
-}
-
-func TestRunCommandRejectsUnknownPlatformAcrossEveryGatedFamily(t *testing.T) {
-	admission := testPlatformAdmission(t, "plan9", "amd64")
-	for _, args := range platformGatedCommandExamples(filepath.Join(t.TempDir(), "daem.toml")) {
-		t.Run(args[0], func(t *testing.T) {
-			var stdout bytes.Buffer
-			var stderr bytes.Buffer
-			exitCode := runCommand(args, &stdout, &stderr, RunOptions{}, commandOptions{
-				context:           context.Background(),
-				platformAdmission: admission,
-			})
-			if exitCode != 1 || stdout.Len() != 0 {
-				t.Fatalf("exitCode=%d stdout=%q, want 1 and empty", exitCode, stdout.String())
-			}
-			for _, want := range []string{"platform plan9/amd64", "verification=unverified"} {
-				if !strings.Contains(stderr.String(), want) {
-					t.Fatalf("stderr = %q, want %q", stderr.String(), want)
-				}
-			}
-		})
 	}
 }
 
@@ -117,7 +95,7 @@ func TestRunCommandPreservesHelpOnUnsupportedPlatform(t *testing.T) {
 			if stdout.Len() == 0 {
 				t.Fatal("help produced no stdout")
 			}
-			if strings.Contains(stderr.String(), "not an admitted") {
+			if strings.Contains(stderr.String(), "lacks the required workspace") {
 				t.Fatalf("help was blocked by platform preflight: %q", stderr.String())
 			}
 		})
@@ -145,13 +123,13 @@ func TestRunCommandPreservesUnknownCommandDiagnosticsOnUnsupportedPlatform(t *te
 		if exitCode != 2 || !strings.Contains(stderr.String(), test.want) {
 			t.Fatalf("runCommand(%#v) = %d, stderr=%q; want usage error %q", test.args, exitCode, stderr.String(), test.want)
 		}
-		if strings.Contains(stderr.String(), "not an admitted") {
+		if strings.Contains(stderr.String(), "lacks the required workspace") {
 			t.Fatalf("unknown command was mislabeled as platform failure: %q", stderr.String())
 		}
 	}
 }
 
-func TestPlatformAdmissionClassifierCoversEveryFrozenRoute(t *testing.T) {
+func TestWorkspacePreflightScope(t *testing.T) {
 	gated := [][]string{
 		{"apply"},
 		{"import"},
@@ -171,8 +149,8 @@ func TestPlatformAdmissionClassifierCoversEveryFrozenRoute(t *testing.T) {
 	gated = append(gated, []string{"unmanage", "agent-config"})
 	gated = append(gated, []string{"import", "agent-config"}, []string{"replace", "agent-config"}, []string{"migrate", "metadata"})
 	for _, args := range gated {
-		if !requiresPlatformAdmission(args) {
-			t.Errorf("requiresPlatformAdmission(%#v) = false, want true", args)
+		if !requiresWorkspaceRuntime(args) {
+			t.Errorf("requiresWorkspaceRuntime(%#v) = false, want true", args)
 		}
 	}
 
@@ -195,13 +173,13 @@ func TestPlatformAdmissionClassifierCoversEveryFrozenRoute(t *testing.T) {
 		{"unmanage", "unknown"},
 	}
 	for _, args := range ungated {
-		if requiresPlatformAdmission(args) {
-			t.Errorf("requiresPlatformAdmission(%#v) = true, want false", args)
+		if requiresWorkspaceRuntime(args) {
+			t.Errorf("requiresWorkspaceRuntime(%#v) = true, want false", args)
 		}
 	}
 }
 
-func TestCommandAdmissionCatalogRoutesEveryRegisteredRoot(t *testing.T) {
+func TestRootCommandHelpDispatch(t *testing.T) {
 	examples := map[string][]string{
 		"--help":    {"--help"},
 		"--version": {"--version"},
@@ -225,17 +203,11 @@ func TestCommandAdmissionCatalogRoutesEveryRegisteredRoot(t *testing.T) {
 		"unmanage":  {"unmanage", "--help"},
 		"version":   {"version", "--help"},
 	}
-	if len(commandAdmissionCatalog) != len(examples) {
-		t.Fatalf("command admission catalog has %d entries, want %d", len(commandAdmissionCatalog), len(examples))
-	}
 	for command, args := range examples {
 		t.Run(command, func(t *testing.T) {
-			if _, ok := commandAdmissionCatalog[command]; !ok {
-				t.Fatalf("root command %q has no admission policy", command)
-			}
 			var stdout bytes.Buffer
 			var stderr bytes.Buffer
-			exitCode := runCommand(args, &stdout, &stderr, RunOptions{}, testAdmittedCommandOptions(t, "darwin", "arm64"))
+			exitCode := runCommand(args, &stdout, &stderr, RunOptions{}, testWorkspaceRuntimeOptions(t, "darwin", "arm64"))
 			if exitCode != 0 {
 				t.Fatalf("runCommand(%#v) = %d, stderr=%q", args, exitCode, stderr.String())
 			}
@@ -246,52 +218,37 @@ func TestCommandAdmissionCatalogRoutesEveryRegisteredRoot(t *testing.T) {
 	}
 }
 
-func TestPlatformPreflightUsesSupportPolicyNotBuildability(t *testing.T) {
-	tests := []struct {
-		goos             string
-		goarch           string
-		wantVerification string
-	}{
-		{goos: "darwin", goarch: "amd64", wantVerification: "compile-only"},
-		{goos: "linux", goarch: "arm64", wantVerification: "compile-only"},
-		{goos: "linux", goarch: "386", wantVerification: "compile-only"},
-		{goos: "windows", goarch: "amd64", wantVerification: "compile-only"},
-		{goos: "freebsd", goarch: "riscv64", wantVerification: "unverified"},
-	}
-	for _, test := range tests {
-		t.Run(test.goos+"-"+test.goarch, func(t *testing.T) {
-			var stderr bytes.Buffer
-			exitCode, rejected := rejectUnsupportedPlatform(
-				[]string{"lock"},
-				commandOptions{
-					context:           context.Background(),
-					platformAdmission: testPlatformAdmission(t, test.goos, test.goarch),
-				},
-				&stderr,
-			)
-			if !rejected || exitCode != 1 {
-				t.Fatalf("rejected=%t exitCode=%d, want true/1", rejected, exitCode)
+func TestWorkspaceCommandsCanRunOutsideTheSupportMatrix(t *testing.T) {
+	for _, target := range [][2]string{
+		{"linux", "amd64"},
+		{"linux", "arm64"},
+		{"linux", "riscv64"},
+		{"darwin", "amd64"},
+	} {
+		t.Run(strings.Join(target[:], "/"), func(t *testing.T) {
+			_, cwd := manifestHintWorkspace(t)
+			manifest := filepath.Join(cwd, "daem.toml")
+			var stdout, stderr bytes.Buffer
+			args := []string{"init", "--manifest", manifest, "--dry-run", "--json"}
+			if code := runCommand(args, &stdout, &stderr, RunOptions{}, testWorkspaceRuntimeOptions(t, target[0], target[1])); code != 0 {
+				t.Fatalf("init exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stderr.String(), "verification="+test.wantVerification) {
-				t.Fatalf("stderr = %q, want verification=%s", stderr.String(), test.wantVerification)
+
+			var result struct {
+				Mode   string `json:"mode"`
+				Action string `json:"action"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.Mode != "dry-run" || result.Action != "create" {
+				t.Fatalf("init preview = %q, decode error = %v", stdout.String(), err)
+			}
+			if _, err := os.Stat(manifest); !os.IsNotExist(err) {
+				t.Fatalf("init preview changed the manifest: %v", err)
 			}
 		})
 	}
-
-	for _, target := range [][2]string{{"darwin", "arm64"}, {"linux", "amd64"}} {
-		var stderr bytes.Buffer
-		exitCode, rejected := rejectUnsupportedPlatform(
-			[]string{"lock"},
-			testAdmittedCommandOptions(t, target[0], target[1]),
-			&stderr,
-		)
-		if rejected || exitCode != 0 || stderr.Len() != 0 {
-			t.Fatalf("admitted %s/%s rejected=%t exitCode=%d stderr=%q", target[0], target[1], rejected, exitCode, stderr.String())
-		}
-	}
 }
 
-func testAdmittedCommandOptions(t *testing.T, goos string, goarch string) commandOptions {
+func testWorkspaceRuntimeOptions(t *testing.T, goos string, goarch string) commandOptions {
 	t.Helper()
 	admission := testPlatformAdmission(t, goos, goarch)
 	var observation platformsupport.RuntimeObservation

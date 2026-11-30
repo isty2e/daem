@@ -99,7 +99,7 @@ model {
     cli = area 'Process boundary' {
       run = component 'CLI composition' {
         description '''
-          Selects the command and its platform admission, owns terminal interaction, and wires process output, progress and cancellation.
+          Selects the command and checks the workspace runtime where the workflow needs it. Owns terminal interaction, output, progress and cancellation.
           Owns terminal response selection for JSON invocations.
         '''
         link ../internal/cli/run.go 'Dispatch and platform ingress'
@@ -298,7 +298,7 @@ model {
       description '''
         Accepts normalized authority inputs, decisions, qualified current and durable evidence, and an opaque barrier identity.
         It owns fact validity, ordering and conflicts; domain steps and revision roles; exact identity projections; and typed effect
-        obligations with semantic demand for migrated lifecycles. Apply's private detail enters as opaque fragments. The compiler
+        obligations with semantic demand for migrated lifecycles. Apply\'s private detail enters as opaque fragments. The compiler
         serializes and hashes the enclosing fields. Workflows bind actual leases and revisions, including narrower file-set domains.
         Full, provider-stable and remaining Apply, Refresh, active Recovery and cleanup-only Recovery projections stay distinct.
         Exact parity includes diagnostic detail where it participates in identity. Combining or retiring a projection needs a
@@ -393,20 +393,20 @@ model {
         link ../internal/assurance/runtimeprobe 'Explicit probe runtime'
         link ../internal/subprocess 'Subprocess boundary'
       }
-      platform = component 'Platform admission and provenance' {
+      platform = component 'Workspace runtime and platform provenance' {
         description '''
-          Command admission, native file capabilities, and journal provenance are separate. Windows has native capability tests
-          without admitted product commands; the BSD filesnapshot/Codex jobs are compile-only. Snapshot and artifact admission do not
-          imply durable recovery authority.
+          Workspace preflight checks implementation and runtime independently of support and verification. It does not grant authority.
+          The CLI can start the ordinary workflow on a Linux ARM64 build without promising support. Windows native adapter tests and BSD
+          compile checks do not establish the full workspace implementation. Filesystem and journal owners still qualify the selected work.
 
           A blanket nonzero Darwin generation/birth-time check for mutation roots, durable provenance and StateDir remains deferred.
           In a macOS 26.6.2 probe, capture accepted a tuple with ATTR_CMN_CRTIME set to epoch zero, and StateDir revalidation
-          still rejected rename-and-recreate. This does not prove inode-reuse safety or every filesystem's missing-metadata
+          still rejected rename-and-recreate. This does not prove inode-reuse safety or every filesystem\'s missing-metadata
           behavior. The existing root and StateDir identity checks remain. Revisit on a supported unavailable-incarnation or
           missed-replacement reproduction, or an explicit nonzero-admission decision. Artifact admission is unchanged.
         '''
         link ../internal/workflow/platform/assess.go 'Platform workflow used at ingress and by Doctor'
-        link ../internal/platformsupport 'Product admission rules'
+        link ../internal/platformsupport 'Workspace runtime and product support rules'
         link ../openspec/specs/host-mutation/spec.md 'Filesystem and recovery guarantees'
         link ../.github/workflows/ci.yml 'Native capability and compile jobs'
       }

@@ -1,4 +1,4 @@
-// Package platform obtains runtime evidence required by platform admission.
+// Package platform obtains runtime evidence for workspace preflight.
 package platform
 
 import (

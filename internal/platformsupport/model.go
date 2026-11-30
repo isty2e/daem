@@ -1,4 +1,4 @@
-// Package platformsupport owns daem product-platform admission policy.
+// Package platformsupport owns product support, verification and workspace runtime policy.
 package platformsupport
 
 import (
@@ -86,12 +86,12 @@ func (admission Admission) Support() Support { return admission.support }
 // Verification returns the assigned repository verification lane.
 func (admission Admission) Verification() Verification { return admission.verification }
 
-// IsAdmitted reports whether the platform may run supported product workflows.
+// IsAdmitted reports whether this is an officially supported target.
 func (admission Admission) IsAdmitted() bool {
 	return admission.support == SupportAdmitted
 }
 
-// RequireSupported rejects a platform that is not admitted by product policy.
+// RequireSupported checks target membership for release validation, not command admission.
 func (admission Admission) RequireSupported() error {
 	if admission.IsAdmitted() {
 		return nil

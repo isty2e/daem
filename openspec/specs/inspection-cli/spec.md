@@ -63,7 +63,7 @@ Owner `permission_protection` is independent of `--target`. An omitted field can
 
 ### Requirement: Run passive diagnostics without invoking the host
 
-`doctor` SHALL check selected effective capabilities with a manifest or general prerequisites without one; `--all-targets` and explicit `--target` are alternatives. It never launches host CLIs, credential helpers, package managers, plugins or runtime/network probes. It can use bounded disposable scratch files or trees on admitted platforms; existing outputs and managed state are unchanged, and this does not prove concurrent exclusion or durability. An admitted active apply interruption blocks before host inspection. Unsupported platforms retain the platform finding and only checks with unchanged meaning.
+`doctor` SHALL check selected effective capabilities with a manifest or general prerequisites without one; `--all-targets` and explicit `--target` are alternatives. It never launches host CLIs, credential helpers, package managers, plugins or runtime/network probes. It can use bounded disposable scratch files or trees when the workspace runtime prerequisites are met. Existing outputs and managed state are unchanged, and this does not prove concurrent exclusion or durability. An active apply interruption on this path blocks before host inspection. When [workspace runtime prerequisites](../platform-and-distribution/spec.md#requirement-preserve-the-unsupported-platform-diagnostic-boundary) are unavailable, retain the platform finding and report only independent checks.
 
 Typed check status differs from ordinary diagnostic severity. Human default output lists warnings, errors, skipped and unsupported checks and counts successes; verbose expands success evidence. Warnings/skips/unsupported checks alone do not fail the command. Errors fail. JSON retains all typed checks and the separate reported error status.
 
@@ -71,5 +71,5 @@ For selected shared Pi MCP declarations, report [passive reader evidence](../pi-
 
 #### Scenario: A storage scratch check succeeds
 
-- **WHEN** doctor verifies a disposable operation on an admitted root
+- **WHEN** doctor verifies a disposable operation on a qualified root
 - **THEN** it can report that operation's result without claiming concurrent-writer or post-crash recovery guarantees

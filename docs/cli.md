@@ -55,9 +55,10 @@ additional arguments and there is no `-v` alias.
 
 ## Platform Support
 
-If a command reports an unsupported platform, use `daem version` and
-`daem doctor` (or `daem doctor --json`) to identify the build and diagnose the
-refusal. See [Platform Support](platforms.md) for setup and filesystem advice.
+If a command reports a missing platform prerequisite, use `daem version` and
+`daem doctor` (or `daem doctor --json`) to diagnose it. A warning about a build
+outside official support does not itself block work. See [Platform Support](platforms.md)
+for workflow prerequisites and the release matrix.
 
 ## Workspace Selection
 
@@ -2324,9 +2325,8 @@ without blocking normal commands. Repeating completed recovery or cleanup
 reports `none` without writing. Invalid active evidence is never bypassed as
 cleanup.
 Large inventories can require repeated cleanup batches. A batch does not claim
-to have inspected every directory entry. The
-[platform gate](../openspec/specs/platform-and-distribution/spec.md#requirement-separate-platform-admission-from-buildability)
-applies to `migrate metadata --recover`, including previews.
+to have inspected every directory entry. `migrate metadata --recover`, including
+its preview, needs the [workspace recovery implementation](../openspec/specs/platform-and-distribution/spec.md#requirement-separate-platform-admission-from-buildability).
 
 JSON uses `schema_version = 1`, `mode`, `action`, `manifest_path`, `data_dir`,
 `statefiles` and `targets`. `manifest_path` identifies the original selection in
@@ -2357,27 +2357,26 @@ diagnostics. `--all-targets` is mutually exclusive with `--target`.
 Doctor is passive. It never launches host CLIs, package managers, plugins, MCP
 servers, credential helpers, or network probes. It checks modeled paths,
 permissions, executable discovery, capability support, local skill
-compatibility, and available passive readiness facts. On admitted platforms,
-disposable scratch files and trees exercise publication, replacement, removal,
-artifact access, and recovery-provenance capture in selected cache, workspace,
-state, data, and target directories (or their nearest existing parents).
-Existing files and managed state are not changed. These checks do not certify
-server durability or concurrent-writer exclusion.
+compatibility, and available passive readiness facts. When the workspace
+runtime is available, disposable scratch files and trees exercise publication,
+replacement, removal, artifact access, and recovery-provenance capture in
+selected cache, workspace, state, data, and target directories (or their
+nearest existing parents). Existing files and managed state are not changed.
+These checks do not certify server durability or concurrent-writer exclusion.
 
-On a not-admitted platform, doctor keeps the platform error after successful
-path resolution. It still runs checks whose success meaning is unchanged, such
-as manifest syntax after the path is known, and names remaining
-capability-bound checks `unsupported` or `skipped`. It does not execute Git,
-search PATH for MCP executables, or invoke durable file-set or recovery
-inventory adapters. Host config grammar checks read a bounded regular-file
-snapshot and admit TOML/JSON structure before decoding. A path-resolution
-error is reported alongside the platform
-error. Human and JSON forms use the same finding and exit with status `1`.
+Doctor warns when the build is outside official support but can run workspace
+workflows. That warning does not skip the usual checks. An active interrupted
+apply still blocks diagnostics before live host inspection; run
+`daem recover --dry-run` to inspect the recovery work.
 
-On an admitted platform, doctor refuses human and JSON diagnostics while an
-interrupted apply journal is active, before reading live host or target
-configuration; run `daem recover --dry-run` first. On a not-admitted platform
-the recovery inventory is not invoked and the check is named `unsupported`.
+When the workspace runtime is unavailable, doctor reports the prerequisite
+that failed, alongside any independent path error. It still checks manifest
+syntax when it can resolve the path. Checks such as running Git, searching
+PATH for MCP executables, and reading durable file-set or recovery inventory
+are not attempted and are marked `unsupported` or `skipped`. Host config
+grammar checks read a bounded regular-file snapshot and admit TOML/JSON
+structure before decoding. The platform error causes exit status `1` in both
+human and JSON output.
 
 Default output prints ok/warn/error/skipped/unsupported totals plus every
 warning, error, skipped, and unsupported check. Successful `ok` checks are

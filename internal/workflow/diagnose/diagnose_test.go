@@ -61,6 +61,42 @@ func TestRunRefusesMalformedRecoveryBeforeDiagnosticChecks(t *testing.T) {
 	assertManifestStageCounts(t, counts, manifestStageCounts{})
 }
 
+func TestRunAvailableWorkspaceBuildWithoutSupportKeepsFullDiagnostics(t *testing.T) {
+	configureDoctorEnvironment(t)
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	manifestPath := filepath.Join(root, "daem.toml")
+	writeDoctorManifest(t, manifestPath, "version = 1\ntargets = [\"codex\"]\n")
+	admission, err := platformsupport.Lookup("linux", "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assessment := testPlatformAssessment(admission)
+	input := Input{ManifestPath: manifestPath, ManifestExplicit: true}
+
+	result, err := Run(t.Context(), input, assessment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCheckStatus(t, result.Checks, "platform", findings.CheckWarn)
+	assertCheckStatus(t, result.Checks, "manifest", findings.CheckOK)
+	assertCheckStatus(t, result.Checks, "git", findings.CheckOK)
+	if result.HasErrors {
+		t.Fatalf("lack of product support became a diagnostic error: %#v", result.Checks)
+	}
+
+	interruption := filepath.Join(root, ".daem", "recovery", "active-operation")
+	if err := os.MkdirAll(interruption, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Run(t.Context(), input, assessment); err == nil || !strings.Contains(err.Error(), "recovery inventory is blocked") || len(result.Checks) != 0 {
+		t.Fatalf("diagnosis bypassed the malformed recovery fence: result=%#v error=%v", result, err)
+	}
+}
+
 func TestRunUnsupportedPlatformReportsNamedRemainingChecks(t *testing.T) {
 	configureDoctorEnvironment(t)
 	admission, err := platformsupport.Lookup("windows", "amd64")

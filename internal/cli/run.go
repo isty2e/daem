@@ -54,51 +54,51 @@ type commandOptions struct {
 	buildIdentity         buildidentity.Identity
 }
 
-type platformAdmissionScope uint8
+type workspacePreflightScope uint8
 
 const (
-	platformAdmissionBypass platformAdmissionScope = iota
-	platformAdmissionWholeCommand
-	platformAdmissionSelectedSubject
+	workspacePreflightBypass workspacePreflightScope = iota
+	workspacePreflightWholeCommand
+	workspacePreflightSelectedSubject
 )
 
-type commandPlatformAdmission struct {
-	scope    platformAdmissionScope
+type commandWorkspacePreflight struct {
+	scope    workspacePreflightScope
 	subjects []string
 }
 
-// commandAdmissionCatalog is the ingress authority for public root-command
-// recognition and pre-dispatch platform admission.
-var commandAdmissionCatalog = map[string]commandPlatformAdmission{
+// commandRuntimeCatalog is the ingress authority for dispatch and workspace-runtime
+// preflight. Product support and release verification are independent.
+var commandRuntimeCatalog = map[string]commandWorkspacePreflight{
 	"--help":    {},
 	"--version": {},
 	"-h":        {},
 	"add": {
-		scope: platformAdmissionSelectedSubject,
+		scope: workspacePreflightSelectedSubject,
 		subjects: []string{
 			"extension", "instruction", "hook", agentConfigSubject, "mcp-server", "skill", "skill-group",
 		},
 	},
-	"replace":  {scope: platformAdmissionSelectedSubject, subjects: []string{agentConfigSubject}},
-	"apply":    {scope: platformAdmissionWholeCommand},
+	"replace":  {scope: workspacePreflightSelectedSubject, subjects: []string{agentConfigSubject}},
+	"apply":    {scope: workspacePreflightWholeCommand},
 	"doctor":   {},
 	"help":     {},
-	"import":   {scope: platformAdmissionWholeCommand},
-	"init":     {scope: platformAdmissionWholeCommand},
+	"import":   {scope: workspacePreflightWholeCommand},
+	"init":     {scope: workspacePreflightWholeCommand},
 	"list":     {},
-	"lock":     {scope: platformAdmissionWholeCommand},
-	"migrate":  {scope: platformAdmissionWholeCommand},
-	"outdated": {scope: platformAdmissionWholeCommand},
+	"lock":     {scope: workspacePreflightWholeCommand},
+	"migrate":  {scope: workspacePreflightWholeCommand},
+	"outdated": {scope: workspacePreflightWholeCommand},
 	"probe":    {},
-	"recover":  {scope: platformAdmissionWholeCommand},
-	"refresh":  {scope: platformAdmissionWholeCommand},
+	"recover":  {scope: workspacePreflightWholeCommand},
+	"refresh":  {scope: workspacePreflightWholeCommand},
 	"remove": {
-		scope:    platformAdmissionSelectedSubject,
+		scope:    workspacePreflightSelectedSubject,
 		subjects: []string{"extension", "instruction", "hook", agentConfigSubject, "mcp-server", "skill"},
 	},
 	"status": {},
 	"unmanage": {
-		scope:    platformAdmissionSelectedSubject,
+		scope:    workspacePreflightSelectedSubject,
 		subjects: []string{"extension", agentConfigSubject},
 	},
 	"version": {},
@@ -207,7 +207,7 @@ func markOutputFailureReported(output io.Writer) {
 }
 
 func runCommand(args []string, stdout io.Writer, stderr io.Writer, options RunOptions, commandInvocation commandOptions) int {
-	if _, recognized := commandAdmissionCatalog[args[0]]; !recognized {
+	if _, recognized := commandRuntimeCatalog[args[0]]; !recognized {
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 		fmt.Fprintln(stderr, "next: run daem help")
 		return 2
@@ -310,14 +310,14 @@ func runVersionAlias(args []string, stdout io.Writer, stderr io.Writer, commandI
 }
 
 func platformRefusal(args []string, options commandOptions) (clipresent.FailureDiagnostic, bool) {
-	if !requiresPlatformAdmission(args) || commandInvocationRequestsHelp(args[1:]) {
+	if !requiresWorkspaceRuntime(args) || commandInvocationRequestsHelp(args[1:]) {
 		return clipresent.FailureDiagnostic{}, false
 	}
 	assessment, err := options.assessPlatform()
 	if err != nil {
 		return humanFailureDiagnostic(err).WithPrefix(args[0] + " failed: observe platform runtime: "), true
 	}
-	if err := assessment.RequireSupported(); err != nil {
+	if err := assessment.RequireWorkspaceRuntime(); err != nil {
 		diagnostic := humanFailureDiagnostic(err).WithPrefix(args[0] + " failed: ")
 		if doctor, guidanceErr := clipresent.CommandGuidance([]string{"daem", "doctor"}, ""); guidanceErr == nil {
 			diagnostic = diagnostic.WithGuidance(doctor)
@@ -350,22 +350,22 @@ func humanFailureDiagnostic(err error) clipresent.FailureDiagnostic {
 	return clipresent.FailureDiagnosticFromError(err)
 }
 
-func requiresPlatformAdmission(args []string) bool {
+func requiresWorkspaceRuntime(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	policy, recognized := commandAdmissionCatalog[args[0]]
+	policy, recognized := commandRuntimeCatalog[args[0]]
 	if !recognized {
 		return false
 	}
 	return policy.requires(args[1:])
 }
 
-func (policy commandPlatformAdmission) requires(args []string) bool {
+func (policy commandWorkspacePreflight) requires(args []string) bool {
 	switch policy.scope {
-	case platformAdmissionWholeCommand:
+	case workspacePreflightWholeCommand:
 		return true
-	case platformAdmissionSelectedSubject:
+	case workspacePreflightSelectedSubject:
 		return len(args) > 0 && slices.Contains(policy.subjects, args[0])
 	default:
 		return false

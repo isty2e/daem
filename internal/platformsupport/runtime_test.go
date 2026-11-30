@@ -39,30 +39,32 @@ func TestParseMacOSProductVersionRejectsNonCanonicalInput(t *testing.T) {
 	}
 }
 
-func TestPlatformAssessmentRequiresExactMacOSRuntimeFloor(t *testing.T) {
-	admission := mustLookupAdmission(t, "darwin", "arm64")
+func TestWorkspaceRuntimeRequiresExactMacOSFloor(t *testing.T) {
 	tests := []struct {
-		version  string
-		admitted bool
+		version string
+		allowed bool
 	}{
 		{version: "25.9.9"},
-		{version: "26.0", admitted: true},
-		{version: "26.0.1", admitted: true},
-		{version: "27.0", admitted: true},
+		{version: "26.0", allowed: true},
+		{version: "26.0.1", allowed: true},
+		{version: "27.0", allowed: true},
 	}
 
-	for _, test := range tests {
-		version, err := ParseMacOSProductVersion(test.version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		observation, err := NewRuntimeObservation(version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assessment := AssessRuntime(admission, observation)
-		if assessment.IsAdmitted() != test.admitted {
-			t.Fatalf("macOS %s admitted = %t, want %t", test.version, assessment.IsAdmitted(), test.admitted)
+	for _, arch := range []string{"arm64", "amd64"} {
+		admission := mustLookupAdmission(t, "darwin", arch)
+		for _, test := range tests {
+			version, err := ParseMacOSProductVersion(test.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observation, err := NewRuntimeObservation(version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = AssessRuntime(admission, observation).RequireWorkspaceRuntime()
+			if (err == nil) != test.allowed {
+				t.Fatalf("%s, macOS %s: allowed=%t, err=%v", admission.Target(), test.version, test.allowed, err)
+			}
 		}
 	}
 }
@@ -77,10 +79,10 @@ func TestPlatformAssessmentReportsRuntimeEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = AssessRuntime(admission, observation).RequireSupported()
+	err = AssessRuntime(admission, observation).RequireWorkspaceRuntime()
 	var unsupported *UnsupportedRuntimeError
 	if !errors.As(err, &unsupported) {
-		t.Fatalf("RequireSupported error = %T %v", err, err)
+		t.Fatalf("RequireWorkspaceRuntime error = %T %v", err, err)
 	}
 	minimum := unsupported.MinimumVersion()
 	observed, ok := unsupported.ObservedVersion()
@@ -105,7 +107,7 @@ func TestPlatformAssessmentFailsClosedForEveryObservationFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = AssessRuntime(admission, observation).RequireSupported()
+		err = AssessRuntime(admission, observation).RequireWorkspaceRuntime()
 		var unsupported *UnsupportedRuntimeError
 		if !errors.As(err, &unsupported) || unsupported.ObservationReason() != reason {
 			t.Fatalf("reason %s error = %T %v", reason, err, err)
@@ -115,33 +117,34 @@ func TestPlatformAssessmentFailsClosedForEveryObservationFailure(t *testing.T) {
 		}
 	}
 
-	err := AssessRuntime(admission, RuntimeObservation{}).RequireSupported()
+	err := AssessRuntime(admission, RuntimeObservation{}).RequireWorkspaceRuntime()
 	var unsupported *UnsupportedRuntimeError
 	if !errors.As(err, &unsupported) || unsupported.ObservationReason() != RuntimeObservationNotObserved {
 		t.Fatalf("zero observation error = %T %v", err, err)
 	}
 }
 
-func TestPlatformAssessmentKeepsRuntimeAndTargetAdmissionIndependent(t *testing.T) {
-	linux := AssessRuntime(mustLookupAdmission(t, "linux", "amd64"), RuntimeObservation{})
-	if !linux.IsAdmitted() {
-		t.Fatalf("linux assessment error: %v", linux.RequireSupported())
+func TestWorkspaceRuntimeDoesNotImplyProductSupport(t *testing.T) {
+	linux := mustLookupAdmission(t, "linux", "arm64")
+	if err := AssessRuntime(linux, RuntimeObservation{}).RequireWorkspaceRuntime(); err != nil {
+		t.Fatalf("Linux workspace runtime: %v", err)
 	}
-	if _, required := linux.RuntimeRequirement(); required {
-		t.Fatal("linux unexpectedly requires macOS runtime evidence")
+	if err := linux.RequireSupported(); err == nil {
+		t.Fatal("Linux ARM64 was admitted for release")
 	}
 
-	unsupportedTarget := AssessRuntime(mustLookupAdmission(t, "windows", "amd64"), RuntimeObservation{})
-	err := unsupportedTarget.RequireSupported()
-	var targetError *UnsupportedError
-	var runtimeError *UnsupportedRuntimeError
-	if !errors.As(err, &targetError) || errors.As(err, &runtimeError) {
-		t.Fatalf("unsupported target error = %T %v", err, err)
+	for _, target := range [][2]string{{"windows", "amd64"}, {"freebsd", "riscv64"}} {
+		admission := mustLookupAdmission(t, target[0], target[1])
+		err := AssessRuntime(admission, RuntimeObservation{}).RequireWorkspaceRuntime()
+		var runtimeError *UnsupportedRuntimeError
+		if err == nil || errors.As(err, &runtimeError) {
+			t.Fatalf("%s: want a missing workspace implementation, got %v", admission.Target(), err)
+		}
 	}
 
 	var zero PlatformAssessment
-	if zero.IsAdmitted() || zero.RequireSupported() == nil {
-		t.Fatal("zero platform assessment passed admission")
+	if zero.RequireWorkspaceRuntime() == nil {
+		t.Fatal("zero platform assessment admitted workspace work")
 	}
 }
 

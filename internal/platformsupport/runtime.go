@@ -149,7 +149,7 @@ func (observation RuntimeObservation) Reason() RuntimeObservationReason {
 	return observation.reason
 }
 
-// PlatformAssessment combines static target admission with runtime evidence.
+// PlatformAssessment retains target support and the observed workspace runtime.
 type PlatformAssessment struct {
 	admission   Admission
 	observation RuntimeObservation
@@ -175,19 +175,21 @@ func (assessment PlatformAssessment) RuntimeRequirement() (MacOSProductVersion, 
 	return assessment.admission.RuntimeRequirement()
 }
 
-// IsAdmitted reports whether both static target policy and runtime evidence pass.
-func (assessment PlatformAssessment) IsAdmitted() bool {
-	return assessment.RequireSupported() == nil
-}
-
-// RequireSupported rejects unsupported targets and unsatisfied runtime floors.
-func (assessment PlatformAssessment) RequireSupported() error {
-	if err := assessment.admission.RequireSupported(); err != nil {
-		return err
+// RequireWorkspaceRuntime checks the implementation and runtime needed to
+// enter the workspace workflow. It does not grant authority for any effect.
+func (assessment PlatformAssessment) RequireWorkspaceRuntime() error {
+	target := assessment.admission.Target()
+	if target.OS() == "linux" {
+		return nil
 	}
+
 	minimum, required := assessment.RuntimeRequirement()
 	if !required {
-		return nil
+		return fmt.Errorf(
+			"platform %s lacks the required workspace mutation and recovery implementation (verification=%s)",
+			target,
+			assessment.admission.Verification(),
+		)
 	}
 	observed, ok := assessment.observation.Version()
 	if ok && observed.atLeast(minimum) {
@@ -257,9 +259,9 @@ func (err *UnsupportedRuntimeError) Error() string {
 	)
 }
 
-// RuntimeRequirement returns the runtime floor separate from target support.
+// RuntimeRequirement returns the macOS floor for workspace workflows, independent of target support.
 func (admission Admission) RuntimeRequirement() (MacOSProductVersion, bool) {
-	if admission.Target() != (Target{goos: "darwin", goarch: "arm64"}) {
+	if admission.Target().OS() != "darwin" {
 		return MacOSProductVersion{}, false
 	}
 	minimum, err := ParseMacOSProductVersion(minimumMacOSProductVersion)
