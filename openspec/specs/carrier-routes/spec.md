@@ -30,6 +30,20 @@ Removal retains marketplace registration and snapshot, sibling and other-marketp
 - **WHEN** removal is pending and a fresh observation shows the config entry absent but cannot establish that the selected cache path is absent
 - **THEN** retain the pending removal and claim rather than treating config absence as completion
 
+### Requirement: Refresh a Codex marketplace without overriding owned pending work
+
+An owned claim or pending fact for the selected relation SHALL qualify at its recorded home before refresh. A workspace's unfinished removal blocks a refresh of the same marketplace at that home. Disclose that refreshing may update sibling plugin caches. Refresh creates no claim and settles no pending work.
+
+#### Scenario: Marketplace refresh overlaps a recorded removal
+
+- **WHEN** the workspace has an unfinished removal in the selected Codex home and marketplace
+- **THEN** refuse that refresh before invoking Codex
+
+#### Scenario: Explicitly refresh an externally installed plugin
+
+- **WHEN** the selected plugin has exact live evidence and no owned management record
+- **THEN** an ordinary explicit refresh can proceed at that home; an unfinished sibling removal in a disjoint or unknown home does not by itself prevent refresh
+
 ### Requirement: Settle Claude Code plugins by exact selected scope
 
 For Claude Code, daem SHALL read the selected version-2 `plugins/installed_plugins.json` inventory without invoking the host for that observation. Project rows require a canonical match to the manifest root; global rows match only host user scope. Unselected schema drift and history neither defeat nor supply selected evidence. Host commands take `--scope project` or `--scope user` according to the locked scope.

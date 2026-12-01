@@ -2486,6 +2486,11 @@ possible, and daem does not add another marketplace, claim rollback, or
 reinterpret host refusal. See [host integrations](host-integrations.md) for
 route details.
 
+For a managed Codex plugin, select the home recorded for that plugin. An
+unfinished removal in the same home and marketplace also blocks refresh
+because the command can change sibling caches. You can refresh an externally
+installed plugin without taking it under management.
+
 OpenCode refresh supports project and explicit-global relations; scope controls
 whether `--global` is appended, and success remains `attempted_unverified`
 because observation does not prove package, version, or refresh convergence.

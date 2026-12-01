@@ -36,8 +36,7 @@ func replanAfterMetadataConversion(ctx context.Context, execution *preparedExecu
 	if err != nil {
 		return err
 	}
-	if !original.missingState.Equal(current.missingState) || !original.currentState.Equal(current.currentState) ||
-		!original.fingerprint.Equal(current.fingerprint) ||
+	if !original.sameApprovedWork(current) || !original.currentState.Equal(current.currentState) ||
 		!original.authority.authorityFingerprint.Equal(current.authority.authorityFingerprint) {
 		return mutation.StalePlanError{}
 	}

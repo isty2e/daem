@@ -24,6 +24,51 @@ import (
 	"github.com/isty2e/daem/test/testkit/execcheck"
 )
 
+func TestCodexRefreshDoesNotUseAnotherHomeOrOverlapRecordedRemoval(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.install(t)
+	refresh := func(id string, wantExit int) {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		calls := 0
+		options := clipkg.RunOptions{Stdout: &out, Stderr: &stderr}
+		options.RefreshExecuteOptions.CommandOptions.Runner = func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+			calls++
+			return subprocess.CommandResult{Started: true, HasExitCode: true}
+		}
+		exit := testkit.RunVerboseCLIWithOptions([]string{"refresh", "extension", id, "--manifest", fixture.manifestPath, "--yes", "--json"}, options)
+		if exit != wantExit || (calls == 1) != (wantExit == 0) || (wantExit != 0 && (calls != 0 || !strings.Contains(out.String(), "mutation_authority"))) {
+			t.Fatalf("refresh %s: exit=%d calls=%d report=%s stderr=%s", id, exit, calls, &out, &stderr)
+		}
+	}
+	refresh("documents", 0)
+	const plugin = "[plugins.\"documents@openai-primary-runtime\"]\nenabled=true\n"
+	other := filepath.Join(fixture.root, "other")
+	testkit.WriteFile(t, other, "config.toml", plugin)
+	t.Setenv("CODEX_HOME", other)
+	refresh("documents", 1)
+
+	t.Setenv("CODEX_HOME", fixture.codexHome)
+	fixture.removeDeclaration(t)
+	code, _, _ := fixture.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+		return subprocess.CommandResult{Started: true, HasExitCode: true}
+	})
+	if code == 0 {
+		t.Fatal("fixture removal unexpectedly completed without host effects")
+	}
+	fixture.assertPendingRemovalCount(t, 1)
+	testkit.WriteFile(t, fixture.root, "daem.toml", strings.ReplaceAll(codexGlobalRemovalManifest(), "documents", "sibling"))
+	runExtensionAuthoringLock(t, fixture.manifestPath, filepath.Join(fixture.root, "daem.lock.toml"))
+	const sibling = "[plugins.\"sibling@openai-primary-runtime\"]\nenabled=true\n"
+	testkit.WriteFile(t, fixture.codexHome, "config.toml", plugin+sibling)
+	refresh("sibling", 1)
+	testkit.WriteFile(t, other, "config.toml", sibling)
+	t.Setenv("CODEX_HOME", other)
+	refresh("sibling", 0)
+	fixture.assertPendingRemovalCount(t, 1)
+	fixture.assertClaimCount(t, 1)
+}
+
 func TestCodexIndependentInstallAtAnotherHomeDoesNotAuthorizeRemoval(t *testing.T) {
 	t.Run("stale lock", func(t *testing.T) { codexIndependentInstallAtAnotherHome(t, false) })
 	t.Run("updated lock", func(t *testing.T) { codexIndependentInstallAtAnotherHome(t, true) })
