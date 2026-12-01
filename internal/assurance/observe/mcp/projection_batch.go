@@ -103,6 +103,7 @@ func ClassifyLockedProjections(input LockedProjectionBatchInput) ([]LockedProjec
 			Projection:                 projection.state,
 			Observed:                   projection.observed,
 			FailureReason:              projection.failureReason,
+			ReadUnavailable:            projection.readUnavailable,
 			UnsupportedAlternateConfig: projection.unsupportedAlternateConfig,
 			Ownership:                  ownership,
 			Shadowing:                  shadowing,

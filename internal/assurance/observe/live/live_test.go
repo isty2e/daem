@@ -19,7 +19,7 @@ func TestRejectCodexInlineHooksConflictIsScopedToCodexHookDestinations(t *testin
 	err := ValidateAggregateReadPreconditions(context.Background(), outputtest.Parse(t, ".claude/settings.json"), func(destination output.Destination) (string, error) {
 		t.Fatalf("resolver called for non-Codex hook destination %q", destination)
 		return "", nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("rejectCodexInlineHooksConflict returned error for non-Codex destination: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestRejectCodexInlineHooksConflictChecksPairedConfigOnly(t *testing.T) {
 				writeTestFile(t, caseDir, test.configDestination, test.configContent)
 			}
 
-			err := ValidateAggregateReadPreconditions(context.Background(), test.hookDestination, testDestinationResolver(caseDir))
+			err := ValidateAggregateReadPreconditions(context.Background(), test.hookDestination, testDestinationResolver(caseDir), nil)
 			if test.wantError == "" {
 				if err != nil {
 					t.Fatalf("rejectCodexInlineHooksConflict returned error: %v", err)
@@ -95,7 +95,7 @@ func TestRejectCodexInlineHooksConflictChecksPairedConfigOnly(t *testing.T) {
 	missingResolution := func(destination output.Destination) (string, error) {
 		return "", fmt.Errorf("unexpected destination %q", destination)
 	}
-	if err := ValidateAggregateReadPreconditions(context.Background(), outputtest.Parse(t, ".codex/hooks.json"), missingResolution); err == nil {
+	if err := ValidateAggregateReadPreconditions(context.Background(), outputtest.Parse(t, ".codex/hooks.json"), missingResolution, nil); err == nil {
 		t.Fatal("rejectCodexInlineHooksConflict returned nil for resolver failure")
 	}
 }
@@ -113,7 +113,7 @@ func TestRejectCodexInlineHooksConflictBoundsTOMLBeforeDecode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := ValidateAggregateReadPreconditions(context.Background(), destination, testDestinationResolver(root))
+	err := ValidateAggregateReadPreconditions(context.Background(), destination, testDestinationResolver(root), nil)
 	if !errors.Is(err, tomlsyntax.ErrMaximumDepthExceeded) {
 		t.Fatalf("ValidateAggregateReadPreconditions(deep TOML) = %v, want depth rejection", err)
 	}
@@ -129,7 +129,7 @@ func TestRejectCodexInlineHooksConflictBoundsTOMLBeforeDecode(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	err = ValidateAggregateReadPreconditions(context.Background(), destination, testDestinationResolver(root))
+	err = ValidateAggregateReadPreconditions(context.Background(), destination, testDestinationResolver(root), nil)
 	if !errors.Is(err, filesnapshot.ErrLimitExceeded) {
 		t.Fatalf("ValidateAggregateReadPreconditions(oversized TOML) = %v, want byte-limit rejection", err)
 	}
@@ -159,6 +159,7 @@ func TestRejectCodexInlineHooksConflictPreservesReferentAndCancellationSemantics
 					context.Background(),
 					outputtest.Parse(t, test.hook),
 					testDestinationResolver(root),
+					nil,
 				); err != nil {
 					t.Fatalf("ValidateAggregateReadPreconditions(dangling %s config) = %v, want absence", test.name, err)
 				}
@@ -183,6 +184,7 @@ func TestRejectCodexInlineHooksConflictPreservesReferentAndCancellationSemantics
 			context.Background(),
 			outputtest.Parse(t, ".codex/hooks.json"),
 			testDestinationResolver(root),
+			nil,
 		); err != nil {
 			t.Fatalf("ValidateAggregateReadPreconditions(symlink) = %v, want nil", err)
 		}
@@ -198,6 +200,7 @@ func TestRejectCodexInlineHooksConflictPreservesReferentAndCancellationSemantics
 				t.Fatalf("resolver called after cancellation for %q", destination)
 				return "", nil
 			},
+			nil,
 		)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("ValidateAggregateReadPreconditions(canceled) = %v, want context.Canceled", err)

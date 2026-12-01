@@ -27,7 +27,7 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 		input.SourceEpoch = &epoch
 	}
 	operation.documents = &DocumentObservation{}
-	input.Native, err = observeRetainedDocumentInputs(ctx, input, operation.documents)
+	input.Native, err = observeRetainedDocumentInputs(ctx, input, input.NativeReplacement == nil, operation.documents)
 	if err != nil {
 		return readiness.Assessment{}, err
 	}

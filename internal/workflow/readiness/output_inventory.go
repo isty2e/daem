@@ -102,6 +102,7 @@ func AssessOutputInventory(
 		input.HookContributionEncoder,
 		input.MCPContributionEncoder,
 		input.Codecs,
+		nil,
 		native...,
 	)
 	if err != nil {

@@ -1,14 +1,18 @@
 package status
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
+	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 )
 
@@ -52,6 +56,146 @@ command = "local-fixture"
 	assertStatusMCPPlanSubject(t, result.Reconciliation.Aggregates(), "only-claude")
 	if actions := result.Reconciliation.Relations(); len(actions) != 0 {
 		t.Fatalf("unrelated carrier decisions: %v", actions)
+	}
+}
+
+func TestStatusKeepsIndependentRowsWhenCodexInventoryIsUnreadable(t *testing.T) {
+	const (
+		malformed = iota
+		directory
+		openDenied
+	)
+	for _, tc := range []struct {
+		name         string
+		failure      int
+		retainedKeys bool
+	}{
+		{name: "malformed TOML"},
+		{name: "directory", failure: directory},
+		{name: "retained Native keys and a directory", failure: directory, retainedKeys: true},
+		{name: "permission denied", failure: openDenied},
+		{name: "retained Native keys and permission denied", failure: openDenied, retainedKeys: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, path := range map[string]string{
+				"HOME": root, "CODEX_HOME": "",
+				"XDG_DATA_HOME": filepath.Join(root, "data"), "XDG_CONFIG_HOME": filepath.Join(root, "config"),
+				"XDG_STATE_HOME": filepath.Join(root, "state"), "XDG_CACHE_HOME": filepath.Join(root, "cache"),
+				"CLAUDE_CONFIG_DIR": filepath.Join(root, "claude"),
+			} {
+				t.Setenv(name, path)
+			}
+			config := filepath.Join(root, ".codex", "config.toml")
+			switch tc.failure {
+			case directory:
+				if err := os.MkdirAll(config, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			case openDenied:
+				writeTestFile(t, root, ".codex/config.toml", "model='local'\n")
+				if err := os.Chmod(config, 0); err != nil {
+					t.Fatal(err)
+				}
+				file, err := os.Open(config)
+				if err == nil {
+					_ = file.Close()
+					t.Skip("platform or executing identity does not enforce the mode restriction")
+				}
+				if !errors.Is(err, os.ErrPermission) {
+					t.Fatal(err)
+				}
+			default:
+				writeTestFile(t, root, ".codex/config.toml", "[plugins.\n")
+			}
+
+			project := filepath.Join(root, "project")
+			manifest := filepath.Join(project, "daem.toml")
+			declaration := `version = 1
+targets = ["claude-code", "codex"]
+
+[[extension]]
+id = "documents"
+carrier = "codex-plugin"
+targets = ["codex"]
+scope = "global"
+source = { marketplace = "documents@official" }
+
+[[mcp_server]]
+name = "only-claude"
+targets = ["claude-code"]
+transport = "stdio"
+command = "local-fixture"
+
+[[mcp_server]]
+name = "codex-global"
+targets = ["codex"]
+scope = "global"
+transport = "stdio"
+command = "local-fixture"
+`
+			if tc.retainedKeys {
+				source := filepath.Join(project, "preferences.toml")
+				writeTestFile(t, project, "preferences.toml", "model='local'\n")
+				declaration += fmt.Sprintf(`
+[[agent_config]]
+id = "preferences"
+targets = ["codex"]
+scope = "global"
+path = "config.toml"
+source = %q
+ownership = "keys"
+`, source)
+			}
+			writeTestFile(t, project, "daem.toml", declaration)
+			if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := Run(t.Context(), CommandInput{ManifestPath: manifest})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			assertStatusMCPPlanSubject(t, result.Reconciliation.Aggregates(), "only-claude")
+			blockedDocuments := 0
+			for _, action := range result.Reconciliation.Aggregates() {
+				if action.DocumentAddress().Target() != target.TargetCodex {
+					continue
+				}
+				if action.IsBlocked() || len(action.BlockedSubjects()) != 0 {
+					blockedDocuments++
+				}
+				if action.MutatesHost() || action.MutatesState() {
+					t.Fatalf("unreadable Codex config produced an effect: %s %v", action.Kind(), action.Subjects())
+				}
+			}
+			if blockedDocuments == 0 {
+				t.Fatal("selected Codex document work did not report a blocker")
+			}
+			if tc.failure != malformed {
+				found := false
+				for _, row := range result.MCPProjections {
+					if row.Target() == target.TargetCodex {
+						found = row.Current().Projection.Reason == mcpobserve.ReasonConfigUnavailable
+					}
+				}
+				if !found {
+					t.Fatal("Codex MCP projection did not report the failed document read")
+				}
+			}
+			action, blocked := result.Reconciliation.FirstBlockedRelation()
+			if !blocked || action.CorrelationState() != relationobserve.StateUnavailableEvidence {
+				t.Fatalf("unreadable Codex config did not leave an unavailable selected relation: %v", result.Reconciliation.Relations())
+			}
+
+			selected, err := Run(t.Context(), CommandInput{ManifestPath: manifest, TargetValues: []string{"codex"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if selected.CheckClean() {
+				t.Fatal("Codex status --check reported clean despite unreadable config")
+			}
+		})
 	}
 }
 

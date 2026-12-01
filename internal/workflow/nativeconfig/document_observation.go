@@ -52,7 +52,7 @@ func ObserveDocuments(ctx context.Context, input DocumentObservationInput) (*Doc
 		return nil, fmt.Errorf("native document observation context is required")
 	}
 	operation := &DocumentObservation{}
-	_, err := observeRetainedDocumentInputs(ctx, readiness.Input{Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch}, operation)
+	_, err := observeRetainedDocumentInputs(ctx, readiness.Input{Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch}, false, operation)
 	if err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
@@ -67,13 +67,13 @@ func ObserveSelectedDocuments(ctx context.Context, paths daempaths.Paths, epoch 
 		return nil, fmt.Errorf("selected native observation requires context, persistence and addresses")
 	}
 	operation := &DocumentObservation{}
-	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, operation); err != nil {
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, false, operation); err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
 	return operation, nil
 }
 
-func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, reportReadFailures bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
 	if input.PersistenceEpoch == nil {
 		return nil, fmt.Errorf("native observation requires its selected persistence epoch")
 	}
@@ -152,10 +152,10 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, o
 	if err != nil {
 		return nil, err
 	}
-	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, operation)
+	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, reportReadFailures, operation)
 }
 
-func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement, reportReadFailures bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
 	locations, err := nativehostpath.CaptureLocationsForPaths(paths)
 	if err != nil {
 		return nil, err
@@ -264,6 +264,7 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 		Owner: owner, Before: before, Aliases: addresses, OrdinaryAliases: ordinaryAliases, Roots: roots,
 		Protection: protection,
 		Filesystem: storagecommit.Adapter{}, Registry: registry, Limits: DocumentLimits(), Budget: budget,
+		ReportCodexReadFailures: reportReadFailures,
 	})
 	if err != nil {
 		return nil, err

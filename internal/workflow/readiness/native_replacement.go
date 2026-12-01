@@ -104,7 +104,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 		}
 	}
 	facts := nativeAssessmentSources{input: input.Native, sources: []lockobserve.NativeSourceObservation{source}}
-	observations, err := observeAggregateDocuments(ctx, input.Resolver, inputs.desired, inputs.states, input.Selection, input.Codecs, facts)
+	observations, err := observeAggregateDocuments(ctx, input.Resolver, inputs.desired, inputs.states, input.Selection, input.Codecs, nil, facts)
 	if err != nil {
 		return Assessment{}, err
 	}

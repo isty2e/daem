@@ -71,9 +71,10 @@ func reconcileAggregateDocumentSemantics(
 			return aggregateDecision{}, fmt.Errorf("aggregate failed observation: %w", err)
 		}
 		reason := reconcile.ReasonInvalidDesiredState
-		if manageUnmanagedMatches &&
-			failure.Document().Exists() &&
-			!aggregateGroupsHavePreviousState(groups) {
+		document, readable := failure.Document()
+		if failure.ReadUnavailable() {
+			reason = reconcile.ReasonMissingLiveObservation
+		} else if manageUnmanagedMatches && readable && document.Exists() && !aggregateGroupsHavePreviousState(groups) {
 			reason = reconcile.ReasonUnmanagedOutputExists
 		}
 		decision := blockedAggregateDocument(
