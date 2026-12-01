@@ -28,6 +28,9 @@ func Resolver(paths daempaths.Paths, resolveRoot func(string) (string, error)) h
 		if err != nil || matched {
 			return path, matched, err
 		}
+		if !paths.UsesLegacyCodexOutputs() {
+			destination, _ = codexhostpath.ManagedCoordinate(destination)
+		}
 		return codexOverride(destination)
 	})
 }

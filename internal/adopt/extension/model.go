@@ -9,6 +9,7 @@ import (
 
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -17,6 +18,7 @@ import (
 // merge-safe ID and order planning.
 type Input struct {
 	ManifestRoot string
+	Paths        daempaths.Paths
 	Targets      []target.Target
 	Scopes       []target.Scope
 	Existing     []desiredextension.Extension

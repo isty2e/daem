@@ -46,6 +46,7 @@ targets = ["codex", "claude-code"]
 }
 
 func TestRunStatusReadsGlobalCodexInstructionsUnderHome(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)

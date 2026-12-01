@@ -53,6 +53,8 @@ type Paths struct {
 	LegacyUserStateDir       string
 	ClaudeHookSettings       string
 	home                     homeSelection
+	codexHomeOverride        string
+	legacyCodexOutputs       bool
 }
 
 type homeSelection struct {
@@ -80,6 +82,24 @@ func (home homeSelection) resolve() (string, error) {
 func (paths Paths) UserHomeDir() (string, error) { return paths.home.resolve() }
 
 func (paths Paths) CodexHomeEnvironment() string { return paths.home.codexHome }
+
+func (paths Paths) CodexHomeOverride() string { return paths.codexHomeOverride }
+
+// WithCodexHomeOverride binds the freshly loaded declaration's literal selector.
+// An empty value clears a previous declaration's override during replan.
+func (paths Paths) WithCodexHomeOverride(value string) Paths {
+	paths.codexHomeOverride = value
+	return paths
+}
+
+// WithLegacyCodexOutputs preserves the literal user-home coordinates of
+// earlier ordinary recovery records. Forward observations do not use it.
+func (paths Paths) WithLegacyCodexOutputs(legacy bool) Paths {
+	paths.legacyCodexOutputs = legacy
+	return paths
+}
+
+func (paths Paths) UsesLegacyCodexOutputs() bool { return paths.legacyCodexOutputs }
 
 // Resolve expands an optional manifest path into daem's manifest, lock, state, cache, and recovery paths.
 func Resolve(manifestPath string) (Paths, error) {

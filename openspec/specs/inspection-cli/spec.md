@@ -47,6 +47,8 @@ Status does not mutate managed settings or state. It can observe the bounded Pi 
 
 If the selected Codex plugin home cannot be verified, or its inventory cannot be read or interpreted, report the affected plugin observations as unavailable and preserve independent results. An unchanged acquisition may retain its existing management without verifying the plugin at the selected home. Retention alone does not fail the check; unavailable evidence needed to check a selected plugin does.
 
+When selected Codex work shares a configuration document that cannot be read or parsed, report its dependent checks as unavailable, not absent. Preserve independently observed rows; an unavailable check on selected work makes `--check` nonclean.
+
 #### Scenario: A plan is pending but has no errors
 
 - **WHEN** a valid status report has one pending output, with no error-grade diagnostics

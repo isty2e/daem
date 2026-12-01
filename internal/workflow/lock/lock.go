@@ -216,7 +216,7 @@ func buildCommandResult(ctx context.Context, errorContext CommandError, input lo
 }
 
 func loadLockEnvironment(ctx context.Context, paths daempaths.Paths) (desired.Environment, error) {
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, _, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		return desired.Environment{}, fmt.Errorf("invalid manifest: %w", err)
 	}

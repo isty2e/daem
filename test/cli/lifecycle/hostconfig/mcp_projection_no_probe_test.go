@@ -101,6 +101,7 @@ func TestMCPPublicCLIDoesNotInvokeOpenCodeRuntimeProbeOnLifecyclePaths(t *testin
 }
 
 func TestMCPPublicCLIDoesNotInvokeCommandsOnGlobalProjectionLifecyclePaths(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tests := []struct {
 		name    string
 		target  string

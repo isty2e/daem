@@ -270,6 +270,7 @@ func TestRunImportReportsOversizedMCPDocumentWithoutPartialImport(t *testing.T) 
 }
 
 func TestRunImportDryRunImportsGlobalHookConfig(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)
@@ -301,7 +302,7 @@ func TestRunImportDryRunImportsGlobalHookConfig(t *testing.T) {
 		"import: 1 resource",
 		`resource="hook/codex_global_stop_1_1"`,
 		`scope=global`,
-		`live="~/.codex/hooks.json"`,
+		`live="` + filepath.Join(homeDir, ".codex", "hooks.json") + `"`,
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("stdout = %q, want %q", stdout.String(), want)

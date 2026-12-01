@@ -21,7 +21,7 @@ Daem SHALL resolve each selected target through the [instruction placement rows]
 
 | Target | Project output | Global output |
 | --- | --- | --- |
-| `codex` | `AGENTS.md` | `~/.codex/AGENTS.md` |
+| `codex` | `AGENTS.md` | `AGENTS.md` in the selected Codex home |
 | `claude-code` | `CLAUDE.md` | `~/.claude/CLAUDE.md` |
 | `opencode` | `AGENTS.md` | `~/.config/opencode/AGENTS.md` |
 | `pi` | `AGENTS.md` | `~/.pi/agent/AGENTS.md` |

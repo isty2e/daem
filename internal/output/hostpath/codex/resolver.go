@@ -96,6 +96,28 @@ func CaptureHome(workDir string) (Home, error) {
 
 // SelectedHome reads only the operation's captured inputs.
 func SelectedHome(paths daempaths.Paths) (Home, error) {
+	if override := paths.CodexHomeOverride(); override != "" {
+		if override == "~" || strings.HasPrefix(override, "~/") {
+			userHome, err := paths.UserHomeDir()
+			if err != nil {
+				return Home{}, err
+			}
+			if !filepath.IsAbs(userHome) {
+				return Home{}, fmt.Errorf("Codex manifest home with ~ requires an absolute user home")
+			}
+			if override == "~" {
+				override = userHome
+			} else {
+				override = userHome + string(filepath.Separator) + override[2:]
+			}
+		}
+		home, err := SelectHome(paths.ManifestRoot, "", override)
+		if err != nil {
+			return Home{}, err
+		}
+		home.source = "manifest codex_home"
+		return home, nil
+	}
 	configured := paths.CodexHomeEnvironment()
 	if configured != "" {
 		return SelectHome(paths.ManifestRoot, "", configured)
@@ -106,6 +128,17 @@ func SelectedHome(paths daempaths.Paths) (Home, error) {
 		return Home{}, err
 	}
 	return SelectHome(paths.ManifestRoot, userHome, "")
+}
+
+// ManagedCoordinate returns the forward Codex coordinate of a built-in
+// global output. The original destination remains the lock and State key.
+func ManagedCoordinate(destination output.Destination) (output.Destination, bool) {
+	if !destination.IsOrdinaryCodexOutput() {
+		return destination, false
+	}
+	child := strings.TrimPrefix(destination.RelativePath(), ".codex/")
+	coordinate, _ := output.NewDestination(output.RootCodexHome, child)
+	return coordinate, true
 }
 
 // DestinationOverride maps only Codex-home destinations to Codex's selected

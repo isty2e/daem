@@ -6,6 +6,7 @@ import (
 
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/topology"
@@ -14,6 +15,7 @@ import (
 // SnapshotInput is the complete set of durable assurance fact families.
 type SnapshotInput struct {
 	ClaudeHookSettings     ClaudeHookSettings
+	OrdinaryCodexHome      pathauthority.Reference
 	NativeDocumentCommit   uint64
 	ManagedPaths           []ManagedPathState
 	ManagedAggregates      []ManagedAggregateState
@@ -27,6 +29,7 @@ type SnapshotInput struct {
 // Snapshot is canonical non-current state used for correlation and history.
 type Snapshot struct {
 	claudeHookSettings     ClaudeHookSettings
+	ordinaryCodexHome      pathauthority.Reference
 	nativeDocumentCommit   uint64
 	managedPaths           []ManagedPathState
 	managedAggregates      []ManagedAggregateState
@@ -44,6 +47,7 @@ func EmptySnapshot() Snapshot { return Snapshot{} }
 func NewSnapshot(input SnapshotInput) (Snapshot, error) {
 	snapshot := Snapshot{
 		claudeHookSettings:     input.ClaudeHookSettings,
+		ordinaryCodexHome:      input.OrdinaryCodexHome,
 		nativeDocumentCommit:   input.NativeDocumentCommit,
 		managedPaths:           append([]ManagedPathState(nil), input.ManagedPaths...),
 		managedAggregates:      append([]ManagedAggregateState(nil), input.ManagedAggregates...),
@@ -61,6 +65,14 @@ func NewSnapshot(input SnapshotInput) (Snapshot, error) {
 }
 
 func (snapshot Snapshot) validate() error {
+	if !snapshot.ordinaryCodexHome.IsZero() {
+		if err := snapshot.ordinaryCodexHome.Validate(); err != nil {
+			return fmt.Errorf("ordinary Codex home: %w", err)
+		}
+		if !snapshot.HasOrdinaryCodexOutputs() {
+			return fmt.Errorf("ordinary Codex home requires a managed global Codex output")
+		}
+	}
 	if snapshot.claudeHookSettings.Path() != "" {
 		if _, present := snapshot.ClaudeGlobalHookMember(); !present {
 			return fmt.Errorf("Claude hook settings location requires a managed global hook")
@@ -223,6 +235,9 @@ func (snapshot Snapshot) HostRouteAttempts() []durableattempt.HostRouteAttempt {
 func (snapshot Snapshot) WithManagedProjections(paths []ManagedPathState, aggregates []ManagedAggregateState) (Snapshot, error) {
 	input := snapshot.input()
 	input.ManagedPaths, input.ManagedAggregates = paths, aggregates
+	if !hasOrdinaryCodexOutputs(paths, aggregates) {
+		input.OrdinaryCodexHome = pathauthority.Reference{}
+	}
 	if input.ClaudeHookSettings.Path() != "" {
 		if _, retained := claudeGlobalHookMember(aggregates); !retained {
 			input.ClaudeHookSettings = ClaudeHookSettings{}
@@ -233,9 +248,7 @@ func (snapshot Snapshot) WithManagedProjections(paths []ManagedPathState, aggreg
 
 // WithManagedPaths replaces the complete managed-path baseline family.
 func (snapshot Snapshot) WithManagedPaths(values []ManagedPathState) (Snapshot, error) {
-	input := snapshot.input()
-	input.ManagedPaths = values
-	return NewSnapshot(input)
+	return snapshot.WithManagedProjections(values, snapshot.managedAggregates)
 }
 
 // WithManagedAggregates replaces the complete aggregate baseline family.
@@ -280,7 +293,8 @@ func (snapshot Snapshot) WithHostRouteAttempts(values []durableattempt.HostRoute
 
 // Equal reports semantic equality across every ordered fact family.
 func (snapshot Snapshot) Equal(other Snapshot) bool {
-	if snapshot.nativeDocumentCommit != other.nativeDocumentCommit || snapshot.claudeHookSettings != other.claudeHookSettings {
+	if snapshot.nativeDocumentCommit != other.nativeDocumentCommit || snapshot.claudeHookSettings != other.claudeHookSettings ||
+		!snapshot.ordinaryCodexHome.Equal(other.ordinaryCodexHome) {
 		return false
 	}
 	if len(snapshot.managedPaths) != len(other.managedPaths) ||
@@ -333,6 +347,7 @@ func (snapshot Snapshot) Equal(other Snapshot) bool {
 func (snapshot Snapshot) input() SnapshotInput {
 	return SnapshotInput{
 		ClaudeHookSettings:     snapshot.claudeHookSettings,
+		OrdinaryCodexHome:      snapshot.ordinaryCodexHome,
 		NativeDocumentCommit:   snapshot.nativeDocumentCommit,
 		ManagedPaths:           snapshot.ManagedPaths(),
 		ManagedAggregates:      snapshot.ManagedAggregates(),

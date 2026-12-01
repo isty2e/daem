@@ -8,11 +8,15 @@ import (
 	adoptinstructions "github.com/isty2e/daem/internal/adopt/instructions"
 	adoptmcp "github.com/isty2e/daem/internal/adopt/mcp"
 	adoptskill "github.com/isty2e/daem/internal/adopt/skill"
+	physicalhostpath "github.com/isty2e/daem/internal/assurance/observe/hostpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	targetpkg "github.com/isty2e/daem/internal/target"
 )
 
 func importCandidates(
 	ctx context.Context,
+	paths daempaths.Paths,
 	sourceDirectory adoptmodel.SourceDirectory,
 	target targetpkg.Target,
 	scope targetpkg.Scope,
@@ -30,7 +34,8 @@ func importCandidates(
 	error,
 ) {
 	sources := make([]adoptmodel.Source, 0, 1)
-	instructionSources, err := adoptinstructions.Candidates(ctx, sourceDirectory, target, scope, skipped)
+	resolve := physicalhostpath.NewResolver(paths).ForBudget(physicalwork.NewPathBudget()).Resolve
+	instructionSources, err := adoptinstructions.Candidates(ctx, sourceDirectory, target, scope, resolve, skipped)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
@@ -50,12 +55,12 @@ func importCandidates(
 		return nil, nil, nil, nil, nil, nil, err
 	}
 
-	hooks, err := adopthook.Candidates(ctx, target, scope, skipped)
+	hooks, err := adopthook.Candidates(ctx, target, scope, resolve, skipped)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
 
-	mcpServers, mcpAuthorities, err := adoptmcp.Candidates(ctx, target, scope, skipped)
+	mcpServers, mcpAuthorities, err := adoptmcp.Candidates(ctx, target, scope, resolve, skipped)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}

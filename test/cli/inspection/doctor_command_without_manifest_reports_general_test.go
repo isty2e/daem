@@ -60,6 +60,7 @@ func TestRunDoctorWithoutManifestReportsGeneralDiagnostics(t *testing.T) {
 }
 
 func TestRunDoctorParsesSelectedTargetConfigs(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	testkit.WriteFile(t, homeDir, filepath.Join(".codex", "config.toml"), "model = \"gpt-5-codex\"\n")
@@ -89,6 +90,7 @@ func TestRunDoctorParsesSelectedTargetConfigs(t *testing.T) {
 }
 
 func TestRunDoctorReportsInvalidTargetConfigAsError(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	testkit.WriteFile(t, homeDir, filepath.Join(".codex", "config.toml"), "=\n")

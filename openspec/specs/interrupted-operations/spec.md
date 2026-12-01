@@ -99,3 +99,12 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 - **WHEN** recovery qualifies the remaining release of only the old management
 - **THEN** it leaves the new declaration, lock and host content unchanged and does not take a new owner's claim
+
+### Requirement: Use the recorded Codex destination to settle interrupted work
+
+Daem SHALL recover interrupted Codex work only using its recorded destination authority. A changed ambient or manifest home is not a substitute. Preserve an unlocated pending carrier record rather than inferring settlement from a different or unproven home.
+
+#### Scenario: The operator selects a new home after interruption
+
+- **WHEN** an interrupted operation has a recorded Codex destination and the current selection differs
+- **THEN** recovery uses the recorded authority subject to its qualification requirements

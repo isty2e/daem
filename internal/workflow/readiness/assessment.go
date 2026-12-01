@@ -20,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output/ownership"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -53,6 +54,7 @@ type Assessment struct {
 	Owner                  stateauthority.Authority
 	OwnerReference         pathauthority.Reference
 	Ownership              []observe.OwnershipObservation
+	OrdinaryCodexHome      pathauthority.Reference
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
 	NativeApproval         []journalobservation.ApprovalEvidence
@@ -253,6 +255,16 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	var placementBudget rootedpath.PhysicalTraversalBudget
+	if physicalBudget != nil {
+		placementBudget = physicalBudget
+	}
+	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, placementBudget)
+	if err != nil {
+		return Assessment{}, err
+	}
+	ownershipResult.Observations = qualifiedOwnership
+
 	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
 	if err != nil {
 		return Assessment{}, err
@@ -345,6 +357,7 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	assessment.OrdinaryCodexHome = ordinaryCodexHome
 	var retiring []durablecarrier.ManagedCarrierClaim
 	handoff, hasHandoff := assessment.Reconciliation.CarrierHandoff()
 	var handoffs reconcile.CarrierHandoffs

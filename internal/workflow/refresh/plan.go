@@ -280,7 +280,7 @@ func planAtPathsWithBarrier(
 	} else if err := recoverygate.RequireClear(ctx, paths); err != nil {
 		return journalAndFileSetRefusal(result, err)
 	}
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		return refusedPlan(result, ReasonManifestUnavailable, err, "fix the selected manifest and retry")
 	}

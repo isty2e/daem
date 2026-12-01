@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
-	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
+	physicalhostpath "github.com/isty2e/daem/internal/assurance/observe/hostpath"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/findings"
+	"github.com/isty2e/daem/internal/output"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/subprocess"
 	targetpkg "github.com/isty2e/daem/internal/target"
@@ -110,21 +112,34 @@ func environmentChecks(
 		return checks
 	}
 
-	homeDirectory, err := os.UserHomeDir()
+	homeDirectory, err := paths.UserHomeDir()
 	if err != nil {
 		checks = append(checks, errorCheck("home", fmt.Sprintf("resolve user home directory: %v", err)))
 		return checks
 	}
 
+	var codexConfig string
 	for _, target := range selection.Targets() {
 		if err := ctx.Err(); err != nil {
 			return checks
 		}
+		spec := targetSpecFor(homeDirectory, target)
+		if target == targetpkg.TargetCodex && (resourceKindSelected(resourceKinds, entity.KindHook) || includePassivePluginDiagnostics) {
+			destination, _ := output.NewDestination(output.RootCodexHome, "config.toml")
+			path, resolveErr := physicalhostpath.NewResolver(paths).Resolve(destination, physicalwork.NewPathBudget())
+			if resolveErr != nil {
+				checks = append(checks, warnCheck("target=codex config_file", fmt.Sprintf("selected Codex home unavailable: %v", resolveErr)))
+				spec = doctorTargetSpec{}
+			} else {
+				codexConfig = path
+				spec.ConfigRoot, spec.ConfigFiles[0].Path = filepath.Dir(path), path
+			}
+		}
 		if observation == hostObservationIndependent {
-			checks = append(checks, independentTargetChecks(ctx, homeDirectory, paths.ManifestRoot, projectPlacementAllowed, target, resourceKinds)...)
+			checks = append(checks, independentTargetChecks(ctx, paths.ManifestRoot, projectPlacementAllowed, target, resourceKinds, spec)...)
 			continue
 		}
-		checks = append(checks, targetChecks(ctx, homeDirectory, paths.ManifestRoot, projectPlacementAllowed, target, resourceKinds)...)
+		checks = append(checks, targetChecks(ctx, homeDirectory, paths.ManifestRoot, projectPlacementAllowed, target, resourceKinds, spec)...)
 	}
 	if includePassivePluginDiagnostics && selection.Includes(targetpkg.TargetCodex) {
 		if observation == hostObservationIndependent {
@@ -132,16 +147,10 @@ func environmentChecks(
 				"codex_plugin",
 				"descriptor-relative Codex plugin observation cannot be honored on this platform",
 			))
-		} else {
-			selected, err := observecodexplugin.ResolveSelectedHostPaths(paths)
-			if err != nil {
-				checks = append(checks, warnCheck("target=codex plugin_config", fmt.Sprintf("observe-only Codex plugin config unavailable: %v", err)))
-			} else {
-				checks = append(checks, CodexPluginChecks(ctx, selected.ConfigPath(), selection)...)
-			}
+		} else if codexConfig != "" {
+			checks = append(checks, CodexPluginChecks(ctx, codexConfig, selection)...)
 		}
 	}
-
 	return checks
 }
 

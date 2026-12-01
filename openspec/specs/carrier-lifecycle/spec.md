@@ -30,6 +30,52 @@ Adding or removing a declaration edits the manifest and lock, not the host. Omis
 - **WHEN** `--manage-existing` cannot prove the marketplace source of that installed relation
 - **THEN** it does not create a claim or invoke the host
 
+### Requirement: Select carrier work from the workspace that owns it
+
+Daem SHALL scope `status` and `apply` carrier work using the selected workspace's declarations and management records. Claims from other workspaces do not select targets or require host observations for this workspace. Keep those claims when deciding whether a shared effect would affect another known consumer.
+
+#### Scenario: Another workspace has a Codex plugin claim
+
+- **WHEN** the selected workspace has only Claude work and a different workspace has a Codex claim
+- **THEN** that claim does not cause the selected workspace's status or apply to look up a Codex home
+
+### Requirement: Derive current Codex plugin intent from the declaration
+
+The current declaration determines intent. A stale or missing lock SHALL NOT authorize an installation using the previous declaration. An old lock entry or an unsettled install is not removal authority. Disclose an affected relation whose selected lock cannot support its requested work.
+
+#### Scenario: An old lock still lists a removed declaration
+
+- **WHEN** the manifest no longer declares a Codex plugin but the lock still lists it
+- **THEN** do not treat the stale entry as a current request to install the plugin
+
+### Requirement: Retain unchanged Codex claims without moving them
+
+When the declared acquisition is unchanged, daem SHALL NOT install in a newly selected home or retire the old claim because the recorded home differs or is unknown. Report the selected and recorded locations, including an unknown recorded location. Distinguish retention from a claim of convergence in the selected home. Retaining an unchanged claim does not prevent unrelated selected work.
+
+#### Scenario: The selected home changes but the declaration does not
+
+- **WHEN** a settled Codex plugin's declaration and locked acquisition are unchanged and the current home differs from its recorded home
+- **THEN** do not install a duplicate or rebind the claim, and report the retained claim separately from work at the selected home
+
+### Requirement: Use Codex management records only at their qualified home
+
+Record the qualified selected home for a new install or explicit adoption. Daem SHALL qualify an existing record at its recorded home before any effect based on that record. If qualification fails, report the affected work without changing the host or record. Qualified same-home operation includes drift repair and preserves the retained home reference.
+
+#### Scenario: The selected home is empty while an unlocated removal is pending
+
+- **WHEN** a pending Codex removal has no recorded home and the selected home has no matching plugin
+- **THEN** absence at the selected home does not authorize settling that removal or discarding its records
+
+#### Scenario: An install committed its registry claim before interruption
+
+- **WHEN** selected pending work qualifies at the recorded home and its exact acquisition already committed
+- **THEN** retire the matching pending install and preserve other pending facts
+
+#### Scenario: Another workspace owns the same plugin
+
+- **WHEN** a qualified removal may affect another workspace's claim at this home or one with no recorded home
+- **THEN** keep the existing shared-consumer protection; a claim in a proven disjoint home does not block removal
+
 ### Requirement: Attach eligible legacy Codex records only with explicit location consent
 
 Daem SHALL attach only selected settled Codex records with exact positive evidence at the operator-confirmed original home, independent of declarations. Disclose each record's observation, the home, and future authority before one confirmation. Requalify the same selection before publishing only management metadata atomically. Leave pending work and absent or unknown observations unchanged. Apply or adoption consent does not authorize attachment.

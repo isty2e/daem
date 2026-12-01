@@ -1,9 +1,11 @@
-package managed
+package managed_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/isty2e/daem/internal/output/hostpath/managed"
 
 	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	"github.com/isty2e/daem/internal/output"
@@ -32,7 +34,7 @@ func TestResolverComposesHostRootsWithEveryGenericRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolver := Resolver(paths, nil)
+	resolver := managed.Resolver(paths, nil)
 
 	cases := []struct {
 		name     string
@@ -45,7 +47,7 @@ func TestResolverComposesHostRootsWithEveryGenericRoot(t *testing.T) {
 		{name: "project root", portable: ".pi/AGENTS.md", want: filepath.Join(projectRoot, ".pi", "AGENTS.md")},
 		{name: "home root", portable: "~/.agents/AGENTS.md", want: filepath.Join(home, ".agents", "AGENTS.md")},
 		{name: "old Pi home destination", portable: "~/.pi/agent/AGENTS.md", want: filepath.Join(home, ".pi", "agent", "AGENTS.md")},
-		{name: "old Codex home destination", portable: "~/.codex/config.toml", want: filepath.Join(home, ".codex", "config.toml")},
+		{name: "old Codex home destination", portable: "~/.codex/config.toml", want: filepath.Join(codexRoot, "config.toml")},
 		{name: "data root", portable: "@data/hook-assets/example", want: filepath.Join(dataRoot, "hook-assets", "example")},
 	}
 	for _, test := range cases {
@@ -75,7 +77,7 @@ func TestResolverKeepsHostRootErrorsTargetSpecific(t *testing.T) {
 
 	t.Setenv(pihostpath.AgentRootEnvironmentVariable, "file://%zz")
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, codexRoot)
-	resolver := Resolver(operationPaths(t, projectRoot), nil)
+	resolver := managed.Resolver(operationPaths(t, projectRoot), nil)
 	if _, err := resolver.Resolve(mustDestination(t, "@codex-home/config.toml")); err != nil {
 		t.Fatalf("invalid Pi root blocked Codex resolution: %v", err)
 	}
@@ -90,7 +92,7 @@ func TestResolverKeepsHostRootErrorsTargetSpecific(t *testing.T) {
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, "relative-codex-root")
 	invalid := operationPaths(t, projectRoot)
 	invalid.ManifestRoot = "relative-workdir"
-	resolver = Resolver(invalid, nil)
+	resolver = managed.Resolver(invalid, nil)
 	if _, err := resolver.Resolve(mustDestination(t, "@pi-agent/agents/reviewer.md")); err != nil {
 		t.Fatalf("invalid Codex work directory blocked Pi resolution: %v", err)
 	}
@@ -114,7 +116,7 @@ func TestCodexAdaptersUseTheCapturedRelativeHome(t *testing.T) {
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, filepath.Join(t.TempDir(), "different root"))
 	destination := mustDestination(t, "@codex-home/config.toml")
 	want := filepath.Join(root, "config.toml")
-	if got, err := Resolver(paths, nil).Resolve(destination); err != nil || got != want {
+	if got, err := managed.Resolver(paths, nil).Resolve(destination); err != nil || got != want {
 		t.Fatalf("managed config path = %q, %v; want %q", got, err, want)
 	}
 

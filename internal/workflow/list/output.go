@@ -38,7 +38,7 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 		return result, err
 	}
 
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		return result, fmt.Errorf("invalid manifest: %w", err)
 	}

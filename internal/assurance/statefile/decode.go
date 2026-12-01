@@ -110,6 +110,17 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 		}
 		input.ManagedAggregates = append(input.ManagedAggregates, state)
 	}
+	if persisted.OrdinaryCodexHome != nil {
+		if !withCodexHome {
+			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot contain an ordinary Codex home", persisted.Version)
+		}
+		home, err := pathreferencecodec.Decode(*persisted.OrdinaryCodexHome)
+		if err != nil {
+			return durable.Snapshot{}, fmt.Errorf("ordinary_codex_home: %w", err)
+		}
+		input.OrdinaryCodexHome = home
+	}
+
 	for index, row := range persisted.PendingCarrierInstalls {
 		if row.CodexHome != nil && !withCodexHome {
 			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot contain a pending Codex install home", persisted.Version)

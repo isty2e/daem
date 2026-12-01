@@ -49,6 +49,7 @@ func (defaults Defaults) validate() error {
 // Spec is constructor input for one canonical Environment.
 type Spec struct {
 	Targets      []target.Target
+	CodexHome    string
 	Defaults     Defaults
 	Skills       []skill.Skill
 	SkillSets    []skill.SkillSet
@@ -63,6 +64,7 @@ type Spec struct {
 // Environment is the immutable canonical desired aggregate root.
 type Environment struct {
 	targets      target.Set
+	codexHome    string
 	defaults     Defaults
 	skills       []skill.Skill
 	skillSets    []skill.SkillSet
@@ -80,12 +82,16 @@ func New(spec Spec) (Environment, error) {
 	if err != nil {
 		return Environment{}, fmt.Errorf("environment targets: %w", err)
 	}
+	if strings.ContainsRune(spec.CodexHome, '\x00') {
+		return Environment{}, fmt.Errorf("codex_home must not contain a NUL byte")
+	}
 	if err := spec.Defaults.validate(); err != nil {
 		return Environment{}, fmt.Errorf("environment defaults: %w", err)
 	}
 
 	environment := Environment{
 		targets:      targets,
+		codexHome:    spec.CodexHome,
 		defaults:     spec.Defaults,
 		skills:       append([]skill.Skill(nil), spec.Skills...),
 		skillSets:    append([]skill.SkillSet(nil), spec.SkillSets...),
@@ -267,7 +273,7 @@ func (environment Environment) Validate() error {
 
 func (environment Environment) spec() Spec {
 	return Spec{
-		Targets: environment.targets.Values(), Defaults: environment.defaults,
+		Targets: environment.targets.Values(), CodexHome: environment.codexHome, Defaults: environment.defaults,
 		Skills: environment.skills, SkillSets: environment.skillSets,
 		Hooks: environment.hooks, HookAssets: environment.hookAssets,
 		Instructions: environment.instructions, MCPServers: environment.mcpServers,
@@ -295,7 +301,7 @@ func (environment Environment) WithExtensions(values []extension.Extension) (Env
 func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error) {
 	for _, config := range environment.agentConfigs {
 		if config.ID() == id {
-			return New(Spec{Targets: []target.Target{config.Target()}, Defaults: environment.defaults, AgentConfigs: []agentconfig.Config{config}})
+			return New(Spec{Targets: []target.Target{config.Target()}, CodexHome: environment.codexHome, Defaults: environment.defaults, AgentConfigs: []agentconfig.Config{config}})
 		}
 	}
 	return Environment{}, fmt.Errorf("agent configuration declaration %q was not found", id)
@@ -304,11 +310,14 @@ func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error
 // AgentConfigsOnly retains native declarations and canonical defaults without
 // introducing source work for another resource family.
 func (environment Environment) AgentConfigsOnly() (Environment, error) {
-	return New(Spec{Targets: environment.Targets(), Defaults: environment.defaults, AgentConfigs: environment.AgentConfigs()})
+	return New(Spec{Targets: environment.Targets(), CodexHome: environment.codexHome, Defaults: environment.defaults, AgentConfigs: environment.AgentConfigs()})
 }
 
 // Targets returns normalized top-level targets in authored order.
 func (environment Environment) Targets() []target.Target { return environment.targets.Values() }
+
+// CodexHome is the authored literal selector, or empty if omitted.
+func (environment Environment) CodexHome() string { return environment.codexHome }
 
 // Skills returns a defensive copy of canonical direct and expanded Skills.
 func (environment Environment) Skills() []skill.Skill {

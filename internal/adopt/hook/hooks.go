@@ -58,15 +58,17 @@ type importHookHandler struct {
 
 type candidateHooks struct {
 	readRegularFile func(context.Context, string, int64) ([]byte, bool, error)
+	resolve         func(output.Destination) (string, error)
 }
 
 func Candidates(
 	ctx context.Context,
 	target targetpkg.Target,
 	scope targetpkg.Scope,
+	resolve func(output.Destination) (string, error),
 	skipped adopt.SkipEmitter,
 ) ([]adopt.Hook, error) {
-	return candidatesWithHooks(ctx, target, scope, skipped, candidateHooks{})
+	return candidatesWithHooks(ctx, target, scope, skipped, candidateHooks{resolve: resolve})
 }
 
 func candidatesWithHooks(
@@ -93,15 +95,24 @@ func candidatesWithHooks(
 		}
 		return nil, nil
 	}
-	inlineSkipped, err := importCodexInlineHookSkip(ctx, target, scope, liveDestination, readRegularFile)
+	resolve := func(destination output.Destination) (string, error) {
+		if hooks.resolve != nil && target == targetpkg.TargetCodex && scope == targetpkg.ScopeGlobal {
+			return hooks.resolve(destination)
+		}
+		return hookDestinationPath(destination, scope)
+	}
+	inlineSkipped, err := importCodexInlineHookSkip(ctx, target, liveDestination, resolve, readRegularFile)
 	if err != nil {
 		return nil, err
 	}
-	livePath, err := hookDestinationPath(liveDestination, scope)
+	livePath, err := resolve(liveDestination)
 	if err != nil {
 		return nil, err
 	}
 	liveDestinationValue := liveDestination.String()
+	if hooks.resolve != nil && target == targetpkg.TargetCodex && scope == targetpkg.ScopeGlobal {
+		liveDestinationValue = livePath
+	}
 	content, exists, err := readRegularFile(
 		ctx,
 		livePath,
@@ -148,8 +159,8 @@ func candidatesWithHooks(
 func importCodexInlineHookSkip(
 	ctx context.Context,
 	target targetpkg.Target,
-	scope targetpkg.Scope,
 	hookDestination output.Destination,
+	resolve func(output.Destination) (string, error),
 	readRegularFile func(context.Context, string, int64) ([]byte, bool, error),
 ) (adopt.Skipped, error) {
 	if target != targetpkg.TargetCodex {
@@ -159,7 +170,7 @@ func importCodexInlineHookSkip(
 	if !ok {
 		return adopt.Skipped{}, nil
 	}
-	configPath, err := hookDestinationPath(configDestination, scope)
+	configPath, err := resolve(configDestination)
 	if err != nil {
 		return adopt.Skipped{}, err
 	}

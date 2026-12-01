@@ -262,6 +262,9 @@ func enforceManagedPathOwnership(
 		if _, conflicted := conflicts[key]; conflicted {
 			return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "new global output overlaps another managed address")
 		}
+		if detail := observation.PlacementFailure(); detail != "" {
+			return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, detail)
+		}
 		if claim, claimed := observation.Claim().Get(); claimed {
 			return newManagedPathBlocked(
 				input,
@@ -282,6 +285,9 @@ func enforceManagedPathOwnership(
 	}
 	if _, conflicted := conflicts[key]; conflicted {
 		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "multiple outputs resolve to overlapping canonical managed addresses")
+	}
+	if detail := observation.PlacementFailure(); detail != "" {
+		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, detail)
 	}
 	_, claimed := observation.Claim().Get()
 	if !claimed {
@@ -304,6 +310,9 @@ func managedPathActiveClaimBlock(
 	owner stateauthority.Authority,
 	subject topology.SubjectID,
 ) (reconcile.ActionReason, string, bool) {
+	if detail := observation.PlacementFailure(); detail != "" {
+		return reconcile.ReasonOwnershipConflict, detail, true
+	}
 	claim, claimed := observation.Claim().Get()
 	if !claimed {
 		return reconcile.ReasonOwnershipClaimMissing, "managed global state has no durable ownership claim", true

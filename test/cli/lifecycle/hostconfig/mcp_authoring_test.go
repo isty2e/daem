@@ -154,6 +154,7 @@ func TestRunAddCodexMCPServerYesWritesManifestAndLockOnly(t *testing.T) {
 }
 
 func TestRunAddCodexGlobalMCPServerYesWritesManifestAndLockOnly(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	project := newMCPCLIProject(t)
 	t.Setenv("HOME", filepath.Join(project.root, "home"))
 	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")

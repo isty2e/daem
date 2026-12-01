@@ -150,8 +150,12 @@ current-state authority.
 Host variables such as `CODEX_HOME` affect the paths used by particular host
 integrations. They do not change daem's manifest, state, cache, or data roots.
 
-- **Codex:** `daem doctor` reads the plugin configuration and cache under
-  `CODEX_HOME` when set, otherwise under `~/.codex`.
+- **Codex:** The manifest's [`codex_home`](manifest.md#codex-home) takes
+  precedence over a nonempty `CODEX_HOME` and the default `~/.codex`. Daem
+  uses that home for global configuration, Doctor's plugin inspection, and
+  Codex commands it runs. Selecting another home neither moves managed files
+  nor installs another copy of an unchanged managed plugin. If an older daem
+  managed outputs at two homes, see [consolidating those outputs](troubleshooting.md#codex-outputs-are-recorded-at-different-homes).
 
 - **Pi:** `PI_CODING_AGENT_DIR` selects the global `mcp.json` and the root for
   global [`agent_config`](manifest.md#agent-configuration), normally `~/.pi/agent`.
@@ -2072,6 +2076,11 @@ selects and executes currently eligible work under the supplied options. It
 has no `--expect-plan`: the work may differ from an earlier preview even if
 the kind is unchanged. See
 [Approving a recovery plan](troubleshooting.md#approving-a-recovery-plan).
+
+For a journal from a nondefault Codex home, supply that original directory to
+recovery, for example `CODEX_HOME=/path/to/original-codex-home daem recover --dry-run`.
+Use the same location when you authorize recovery. The current manifest's
+`codex_home` does not redirect the journal.
 
 Apply-journal recovery leaves independent metadata transactions alone. See
 [interrupted manifest updates](troubleshooting.md#manifest-metadata-update-was-interrupted)

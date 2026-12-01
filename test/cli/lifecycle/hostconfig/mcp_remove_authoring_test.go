@@ -183,6 +183,7 @@ func TestRunRemoveCodexMCPServerYesWritesManifestAndLockOnly(t *testing.T) {
 }
 
 func TestRunRemoveCodexGlobalMCPServerYesWritesManifestAndLockOnly(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	project := newMCPCLIProject(t)
 	t.Setenv("HOME", filepath.Join(project.root, "home"))
 	original := codexGlobalMCPAuthoringManifest()

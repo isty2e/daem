@@ -23,9 +23,10 @@ const (
 )
 
 type manifestLoad struct {
-	stage manifestLoadStage
-	facts diagnose.ManifestFacts
-	err   error
+	stage     manifestLoadStage
+	facts     diagnose.ManifestFacts
+	codexHome string
+	err       error
 }
 
 type manifestLoader struct {
@@ -58,7 +59,7 @@ func (loader manifestLoader) load(ctx context.Context, path string) manifestLoad
 		return manifestLoad{stage: manifestLoadStageParseFailure, err: err}
 	}
 
-	return manifestLoad{stage: manifestLoadStageReady, facts: facts}
+	return manifestLoad{stage: manifestLoadStageReady, facts: facts, codexHome: normalized.CodexHome()}
 }
 
 func (loaded manifestLoad) ready() bool {

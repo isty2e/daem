@@ -13,7 +13,7 @@ A declaration SHALL identify one effective target, one scope, a unique ID, a can
 | Target | Project root | Global root |
 | --- | --- | --- |
 | `pi` | `.pi` | `PI_CODING_AGENT_DIR`, default `~/.pi/agent` |
-| `codex` | `.codex` | `CODEX_HOME`, default `~/.codex` |
+| `codex` | `.codex` | [Selected Codex home](../workspace-selection/spec.md#requirement-select-one-global-codex-home-per-operation) |
 | `claude-code` | `.claude` | `CLAUDE_CONFIG_DIR`, default `~/.claude` |
 | `opencode` | Manifest directory | `opencode` under `XDG_CONFIG_HOME`, default `~/.config/opencode` |
 | `antigravity-cli` | Unsupported | `~/.gemini/antigravity-cli` |

@@ -65,6 +65,7 @@ var mcpPublicExampleCases = []mcpPublicExampleCase{
 }
 
 func TestMCPPublicCLIExampleManifestsLockApplyAndReportStatus(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	for _, test := range mcpPublicExampleCases {
 		t.Run(test.filename, func(t *testing.T) {
 			project := newMCPCLIProject(t)

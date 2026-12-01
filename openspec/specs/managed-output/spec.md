@@ -80,3 +80,17 @@ An older hash-only skill record can match the complete tree or use a path list f
 
 - **WHEN** a hash-only installed-content record is verified against the live paths and kinds supplied by the locked release, despite extra entries
 - **THEN** the old baseline can qualify without a whole-tree match; no-op observation does not rewrite the statefile
+
+### Requirement: Keep recorded Codex outputs at their qualified location
+
+Daem SHALL keep global Codex outputs at their qualified location. A change to ordinary instructions, MCP or hooks records their shared home in State until the last output retires. Legacy records use the historical default and need matching physical claims. Reads and no-ops do not write a home. Qualify aliases to the same place. Report both locations when they differ; a claim at the selected home does not permit moving, duplicating, deleting or rebinding the original output.
+
+#### Scenario: A new home would place an instruction in another directory
+
+- **WHEN** an established managed Codex instruction resolves to a different physical destination under the current home selection
+- **THEN** daem reports the recorded and selected locations and alters neither
+
+#### Scenario: The selected address belongs to a different output of this workspace
+
+- **WHEN** the new home would use a claim from another output, even one with identical content
+- **THEN** the selected plan cannot change that output or the recorded Codex placement
