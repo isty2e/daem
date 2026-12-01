@@ -49,6 +49,17 @@ func codexIndependentInstallAtAnotherHome(t *testing.T, relock bool) {
 		t.Fatalf("retain exit=%d stdout=%s stderr=%s", retainExit, retainOut, retainErr)
 	}
 
+	retained := clijson.DecodeApplyResult(t, []byte(retainOut)).RelationActions
+	selectedHome, err := filepath.EvalSymlinks(otherHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(retained) != 1 || retained[0].Kind != "retain" || retained[0].CodexHome == nil ||
+		retained[0].CodexHome.Recorded == nil || *retained[0].CodexHome.Recorded != claims[0].CodexHome().Locator() ||
+		retained[0].CodexHome.Selected == nil || *retained[0].CodexHome.Selected != selectedHome {
+		t.Fatalf("retained management did not identify both homes: %v", retained)
+	}
+
 	const independent = "[plugins.\"documents@openai-primary-runtime\"]\nenabled = true\n"
 	testkit.WriteFile(t, otherHome, "config.toml", independent)
 	if relock {
@@ -69,11 +80,7 @@ func codexIndependentInstallAtAnotherHome(t *testing.T, relock bool) {
 		t.Fatalf("expected one blocked retirement, got %v", result.CarrierAbsences)
 	}
 	homes := result.CarrierAbsences[0].CodexHome
-	selected, err := filepath.EvalSymlinks(otherHome)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if homes == nil || homes.Recorded == nil || homes.Selected == nil || *homes.Recorded != claims[0].CodexHome().Locator() || *homes.Selected != selected {
+	if homes == nil || homes.Recorded == nil || homes.Selected == nil || *homes.Recorded != claims[0].CodexHome().Locator() || *homes.Selected != selectedHome {
 		t.Fatalf("blocked retirement did not identify the original and selected homes: %v", homes)
 	}
 	remaining := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
@@ -212,6 +219,14 @@ func TestCodexUnlocatedClaimCannotRetireEvenAtTheOriginalHome(t *testing.T) {
 	owner := testkit.MustObservedPathReference(t, paths.StatefilePath)
 	if _, err := store.Upsert(t.Context(), legacy, owner); err != nil {
 		t.Fatal(err)
+	}
+
+	var status, statusErr bytes.Buffer
+	exit := testkit.RunVerboseCLI([]string{"status", "--manifest", fixture.manifestPath, "--check", "--json"}, &status, &statusErr)
+	retained := clijson.DecodePlan(t, status.Bytes()).RelationActions
+	if exit != 0 || len(retained) != 1 || retained[0].Kind != "retain" || retained[0].CodexHome == nil ||
+		retained[0].CodexHome.Recorded != nil || retained[0].CodexHome.Selected == nil {
+		t.Fatalf("status assigned a home to legacy management or failed its check: %d %s %s", exit, &status, &statusErr)
 	}
 
 	testkit.WriteFile(t, fixture.root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")

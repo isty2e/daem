@@ -7,6 +7,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
@@ -179,14 +180,20 @@ func (decision RelationRouteAdmissionDecision) AllowsHostRouteInvocation() bool 
 	}
 }
 
-// AcquisitionScope describes what the current operation can do with a stored acquisition.
-type AcquisitionScope uint8
+// AcquisitionScope records the restriction and the home of the acquisition
+// that caused it. The zero value imposes no location restriction.
+type AcquisitionScope struct {
+	reason   RelationReasonCode
+	recorded pathauthority.Reference
+}
 
-const (
-	AcquisitionHere AcquisitionScope = iota
-	AcquisitionRetained
-	AcquisitionBlocked
-)
+func RetainAcquisition(recorded pathauthority.Reference) AcquisitionScope {
+	return AcquisitionScope{reason: ReasonClaimRetained, recorded: recorded}
+}
+
+func BlockUnqualifiedAcquisition(recorded pathauthority.Reference) AcquisitionScope {
+	return AcquisitionScope{reason: ReasonHomeUnqualified, recorded: recorded}
+}
 
 // RelationActionInput contains locked desired relation facts and current passive correlation.
 type RelationActionInput struct {
@@ -211,6 +218,7 @@ type RelationAction struct {
 	execution       RelationExecutionClass
 	admission       RelationRouteAdmissionDecision
 	pinChange       *pinChangeFacts
+	recordedHome    pathauthority.Reference
 }
 
 // Compare returns the canonical ordering of two managed-relation decisions.
@@ -266,17 +274,17 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		}
 		basis = ActionBasisUnlockedDeclaration
 		kind, execution, reason = ActionBlock, ExecutionBlocked, input.LockBlock
-	case input.Scope == AcquisitionHere:
+	case input.Scope.reason == ReasonNone:
 		kind, execution, reason, err = classify(input.Correlation.State(), input.RouteAdmission, input.PendingInstallPresent, input.ManagedClaimPresent, evidenceClass)
 		if err != nil {
 			return RelationAction{}, err
 		}
-	case input.Scope == AcquisitionRetained:
+	case input.Scope.reason == ReasonClaimRetained:
 		kind, execution, reason = ActionRetain, ExecutionNoMutation, ReasonClaimRetained
-	case input.Scope == AcquisitionBlocked:
+	case input.Scope.reason == ReasonHomeUnqualified:
 		kind, execution, reason = ActionBlock, ExecutionBlocked, ReasonHomeUnqualified
 	default:
-		return RelationAction{}, fmt.Errorf("invalid acquisition scope %d", input.Scope)
+		return RelationAction{}, fmt.Errorf("invalid acquisition scope %q", input.Scope.reason)
 	}
 	return RelationAction{
 		basis:           basis,
@@ -287,7 +295,13 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		reason:          reason,
 		execution:       execution,
 		admission:       input.RouteAdmission,
+		recordedHome:    input.Scope.recorded,
 	}, nil
+}
+
+// AcquisitionHomes reports the locations behind a retained or blocked acquisition.
+func (action RelationAction) AcquisitionHomes() (recorded, selected pathauthority.Reference, constrained bool) {
+	return action.recordedHome, action.correlation.Namespace(), action.reason == ReasonClaimRetained || action.reason == ReasonHomeUnqualified
 }
 
 // Kind returns the planner-visible action kind.

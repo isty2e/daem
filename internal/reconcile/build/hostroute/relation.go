@@ -6,6 +6,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -165,7 +166,7 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 			continue
 		}
 		if scoped && !pending.QualifiesAt(home) {
-			result.scope = reconciliation.AcquisitionBlocked
+			result.scope = reconciliation.BlockUnqualifiedAcquisition(pending.CodexHome())
 			return result
 		}
 		openAttempt = true
@@ -178,7 +179,7 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 				continue
 			}
 			if !claim.QualifiesAt(home) {
-				result.scope = reconciliation.AcquisitionBlocked
+				result.scope = reconciliation.BlockUnqualifiedAcquisition(claim.CodexHome())
 				return result
 			}
 			openAttempt = true
@@ -192,15 +193,15 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 		exact := claim.MatchesLockedRecord(item.contract)
 		result.managed = result.managed || exact
 		if scoped && (!claim.QualifiesAt(home) || unavailable) {
-			result.scope = reconciliation.AcquisitionBlocked
+			result.scope = reconciliation.BlockUnqualifiedAcquisition(claim.CodexHome())
 			if !openAttempt && exact {
-				result.scope = reconciliation.AcquisitionRetained
+				result.scope = reconciliation.RetainAcquisition(claim.CodexHome())
 			}
 			return result
 		}
 	}
 	if scoped && unavailable {
-		result.scope = reconciliation.AcquisitionBlocked
+		result.scope = reconciliation.BlockUnqualifiedAcquisition(pathauthority.Reference{})
 	}
 	return result
 }

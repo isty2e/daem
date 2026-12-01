@@ -9,37 +9,38 @@ import (
 )
 
 type relationActionJSON struct {
-	PinChange                  *pinChangeJSON   `json:"pin_change,omitempty"`
-	Kind                       string           `json:"kind"`
-	Subject                    *planJSONSubject `json:"subject,omitempty"`
-	Target                     string           `json:"target"`
-	Scope                      string           `json:"scope"`
-	SourceNamespace            string           `json:"source_namespace"`
-	SourceNamespaceRedacted    bool             `json:"source_namespace_redacted,omitempty"`
-	SourceKind                 string           `json:"source_kind"`
-	SourceRef                  string           `json:"source_ref"`
-	SourceRefRedacted          bool             `json:"source_ref_redacted,omitempty"`
-	RelationSubjectKey         string           `json:"relation_subject_key"`
-	RelationSubjectKeyRedacted bool             `json:"relation_subject_key_redacted,omitempty"`
-	EvidenceSource             string           `json:"evidence_source"`
-	EvidenceAvailability       string           `json:"evidence_availability"`
-	EvidenceFreshness          string           `json:"evidence_freshness"`
-	RouteID                    string           `json:"route_id"`
-	RouteRequestHash           string           `json:"route_request_hash"`
-	RouteAdmissionRow          string           `json:"route_admission_row"`
-	RequestedOutcome           string           `json:"requested_outcome"`
-	SelectedOutcome            string           `json:"selected_outcome"`
-	CorrelationState           string           `json:"correlation_state"`
-	CorrelationReason          string           `json:"correlation_reason,omitempty"`
-	Reason                     string           `json:"reason,omitempty"`
-	Execution                  string           `json:"execution"`
-	Watchpoints                []string         `json:"watchpoints,omitempty"`
-	ReplayBoundary             string           `json:"replay_boundary"`
-	RetainedEffects            []string         `json:"retained_effects"`
-	NonClaims                  []string         `json:"non_claims"`
-	InvokesHostRoute           bool             `json:"invokes_host_route"`
-	AllowsHostRoute            bool             `json:"allows_host_route_invocation"`
-	BlocksOrdinaryApply        bool             `json:"blocks_ordinary_apply"`
+	CodexHome                  *carrierCodexHomeJSON `json:"codex_home,omitempty"`
+	PinChange                  *pinChangeJSON        `json:"pin_change,omitempty"`
+	Kind                       string                `json:"kind"`
+	Subject                    *planJSONSubject      `json:"subject,omitempty"`
+	Target                     string                `json:"target"`
+	Scope                      string                `json:"scope"`
+	SourceNamespace            string                `json:"source_namespace"`
+	SourceNamespaceRedacted    bool                  `json:"source_namespace_redacted,omitempty"`
+	SourceKind                 string                `json:"source_kind"`
+	SourceRef                  string                `json:"source_ref"`
+	SourceRefRedacted          bool                  `json:"source_ref_redacted,omitempty"`
+	RelationSubjectKey         string                `json:"relation_subject_key"`
+	RelationSubjectKeyRedacted bool                  `json:"relation_subject_key_redacted,omitempty"`
+	EvidenceSource             string                `json:"evidence_source"`
+	EvidenceAvailability       string                `json:"evidence_availability"`
+	EvidenceFreshness          string                `json:"evidence_freshness"`
+	RouteID                    string                `json:"route_id"`
+	RouteRequestHash           string                `json:"route_request_hash"`
+	RouteAdmissionRow          string                `json:"route_admission_row"`
+	RequestedOutcome           string                `json:"requested_outcome"`
+	SelectedOutcome            string                `json:"selected_outcome"`
+	CorrelationState           string                `json:"correlation_state"`
+	CorrelationReason          string                `json:"correlation_reason,omitempty"`
+	Reason                     string                `json:"reason,omitempty"`
+	Execution                  string                `json:"execution"`
+	Watchpoints                []string              `json:"watchpoints,omitempty"`
+	ReplayBoundary             string                `json:"replay_boundary"`
+	RetainedEffects            []string              `json:"retained_effects"`
+	NonClaims                  []string              `json:"non_claims"`
+	InvokesHostRoute           bool                  `json:"invokes_host_route"`
+	AllowsHostRoute            bool                  `json:"allows_host_route_invocation"`
+	BlocksOrdinaryApply        bool                  `json:"blocks_ordinary_apply"`
 }
 
 var relationActionRetainedEffects = []string{
@@ -74,6 +75,7 @@ func relationJSONActions(actions []reconciliation.RelationAction) []relationActi
 		disclosure := carrierIdentityDisclosureFor(identity)
 		result = append(result, relationActionJSON{
 			PinChange:                  pinChangeForAction(action),
+			CodexHome:                  relationAcquisitionHomes(action),
 			Kind:                       string(action.Kind()),
 			Subject:                    planJSONSubjectFor(action.Subject()),
 			Target:                     string(action.Target()),
@@ -153,6 +155,7 @@ func PrintRelationActionsWithOptions(output io.Writer, actions []reconciliation.
 	for _, action := range visible {
 		if !options.Verbose {
 			printRelationActionSummary(output, action)
+			printCodexCarrierHomes(output, relationAcquisitionHomes(action))
 			printPinChange(output, action)
 			continue
 		}
@@ -191,8 +194,17 @@ func PrintRelationActionsWithOptions(output io.Writer, actions []reconciliation.
 			admission.AllowsHostRouteInvocation(),
 			action.BlocksOrdinaryApply(),
 		)
+		printCodexCarrierHomes(output, relationAcquisitionHomes(action))
 		printPinChange(output, action)
 	}
+}
+
+func relationAcquisitionHomes(action reconciliation.RelationAction) *carrierCodexHomeJSON {
+	recorded, selected, constrained := action.AcquisitionHomes()
+	if !constrained {
+		return nil
+	}
+	return codexHomeDisclosure(recorded, selected)
 }
 
 func printRelationActionSummary(output io.Writer, action reconciliation.RelationAction) {
