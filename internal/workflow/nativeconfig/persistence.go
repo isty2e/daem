@@ -50,9 +50,9 @@ func LoadPersistenceEpochWithBudget(ctx context.Context, paths daempaths.Paths, 
 	if err != nil {
 		return readiness.PersistenceEpoch{}, err
 	}
-	claims, err := store.LoadForSelectedAuthority(ctx, paths.StatefilePath, paths.ManifestPath)
+	claims, owner, err := store.LoadForSelectedAuthority(ctx, paths.StatefilePath, paths.ManifestPath)
 	if err != nil {
 		return readiness.PersistenceEpoch{}, err
 	}
-	return readiness.NewPersistenceEpochWithPhysicalState(state, claims, budget), nil
+	return readiness.NewPersistenceEpochWithPhysicalState(state, claims, owner, budget), nil
 }

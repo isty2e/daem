@@ -76,7 +76,7 @@ func buildUnmanageCandidate(
 	if err != nil {
 		return unmanageCandidate{}, err
 	}
-	registry, err := registryStore.LoadForSelectedAuthority(
+	registry, _, err := registryStore.LoadForSelectedAuthority(
 		ctx,
 		document.Paths.StatefilePath,
 		document.Path,

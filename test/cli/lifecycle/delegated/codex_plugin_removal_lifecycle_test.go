@@ -25,6 +25,12 @@ import (
 )
 
 func TestCodexIndependentInstallAtAnotherHomeDoesNotAuthorizeRemoval(t *testing.T) {
+	t.Run("stale lock", func(t *testing.T) { codexIndependentInstallAtAnotherHome(t, false) })
+	t.Run("updated lock", func(t *testing.T) { codexIndependentInstallAtAnotherHome(t, true) })
+}
+
+func codexIndependentInstallAtAnotherHome(t *testing.T, relock bool) {
+	t.Helper()
 	fixture := newCodexRemovalLifecycleFixture(t)
 	fixture.install(t)
 	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
@@ -45,7 +51,11 @@ func TestCodexIndependentInstallAtAnotherHomeDoesNotAuthorizeRemoval(t *testing.
 
 	const independent = "[plugins.\"documents@openai-primary-runtime\"]\nenabled = true\n"
 	testkit.WriteFile(t, otherHome, "config.toml", independent)
-	fixture.removeDeclaration(t)
+	if relock {
+		fixture.removeDeclaration(t)
+	} else {
+		testkit.WriteFile(t, fixture.root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")
+	}
 
 	exit, stdout, stderr := fixture.runApplyWithRunner(t, func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
 		t.Fatalf("removing the declaration invoked %s %v at the independently managed home", request.Command, request.Args)
@@ -75,25 +85,153 @@ func TestCodexIndependentInstallAtAnotherHomeDoesNotAuthorizeRemoval(t *testing.
 	testkit.AssertFileContent(t, filepath.Join(otherHome, "config.toml"), independent)
 }
 
-func TestCodexPluginDesiredAbsenceRemovesExactManagedRelationAndCache(t *testing.T) {
+func TestCodexLocatedClaimRepairsAndRemovesThroughHomeAlias(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
+	if err := os.Symlink(fixture.codexHome, filepath.Join(fixture.root, "home-link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", "home-link")
 	fixture.install(t)
 	fixture.assertClaimCount(t, 1)
-	fixture.removeDeclaration(t)
-	fixture.runApply(t)
-
-	if len(fixture.requests) != 2 {
-		t.Fatalf("lifecycle requests = %#v, want install and remove", fixture.requests)
+	installed := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
+	if !installed.QualifiesAt(testkit.MustObservedPathReference(t, fixture.codexHome)) {
+		t.Fatalf("installation did not record its qualified home: %q", installed.CodexHome().Locator())
 	}
-	fixture.assertRequest(t, fixture.requests[1], "remove")
+
+	t.Setenv("CODEX_HOME", fixture.codexHome)
+	fixture.writeConfig(t, false)
+	fixture.runApply(t)
+	repaired := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(repaired) != 1 || !repaired[0].ExactEqual(installed) {
+		t.Fatalf("same-home repair changed the retained claim: %v", repaired)
+	}
+
+	testkit.WriteFile(t, fixture.root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")
+	fixture.runApply(t)
+	if len(fixture.requests) != 3 {
+		t.Fatalf("lifecycle requests = %#v, want install, repair, and remove", fixture.requests)
+	}
+	fixture.assertRequest(t, fixture.requests[1], "add")
+	fixture.assertRequest(t, fixture.requests[2], "remove")
+	home, err := filepath.EvalSymlinks(fixture.codexHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range fixture.requests {
+		var selection []string
+		for _, entry := range request.Env {
+			if strings.HasPrefix(entry, "CODEX_HOME=") {
+				selection = append(selection, entry)
+			}
+		}
+		if len(selection) != 1 || selection[0] != "CODEX_HOME="+home {
+			t.Fatalf("Codex child did not receive its qualified home: %v", selection)
+		}
+	}
 	fixture.assertClaimCount(t, 0)
 	fixture.assertPendingRemovalCount(t, 0)
 	fixture.assertRemovalBoundaries(t)
 
 	fixture.runApply(t)
-	if len(fixture.requests) != 2 {
+	if len(fixture.requests) != 3 {
 		t.Fatalf("converged retry requests = %#v, want no reinvocation", fixture.requests)
 	}
+}
+
+func TestCodexAdoptionRecordsTheObservedHomeWithoutInvokingCodex(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.writeConfig(t, true)
+	content, err := os.ReadFile(fixture.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canary := execcheck.New(t, "codex")
+	var stdout, stderr bytes.Buffer
+	code := testkit.RunVerboseCLI(
+		[]string{"apply", "--manifest", fixture.manifestPath, "--manage-existing", "--yes", "--json"},
+		&stdout, &stderr,
+	)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("state-only adoption exit=%d stdout=%s stderr=%s", code, &stdout, &stderr)
+	}
+	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(claims) != 1 || claims[0].Provenance() != durablecarrier.ClaimProvenanceExplicitlyAdoptedObserved ||
+		!claims[0].QualifiesAt(testkit.MustObservedPathReference(t, fixture.codexHome)) {
+		t.Fatalf("adoption did not record the observed home: %+v", claims)
+	}
+	testkit.AssertFileContent(t, fixture.configPath, string(content))
+	execcheck.AssertClean(t, canary, "Codex adoption")
+}
+
+func TestCodexStaleReplacementPreservesTheInstalledPlugin(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.install(t)
+	installed := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
+
+	changed := strings.Replace(codexGlobalRemovalManifest(), "documents@openai-primary-runtime", "documents@other", 1)
+	testkit.WriteFile(t, fixture.root, "daem.toml", changed)
+	code, stdout, stderr := fixture.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatal("unlocked replacement must neither remove the old plugin nor install the new one")
+		return subprocess.CommandResult{}
+	})
+	if code != 1 {
+		t.Fatalf("apply exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	plan := clijson.DecodeApplyResult(t, []byte(stdout))
+	if len(plan.RelationActions) != 1 || plan.RelationActions[0].Reason != "carrier_lock_stale" ||
+		plan.RelationActions[0].AllowsHostRouteInvocation || len(plan.CarrierAdoptions) != 0 {
+		t.Fatalf("unexpected stale replacement plan: %s", stdout)
+	}
+	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(claims) != 1 || !claims[0].ExactEqual(installed) {
+		t.Fatalf("stale replacement changed original claim: %v", claims)
+	}
+	fixture.assertSelectedPresent(t)
+	fixture.assertPendingRemovalCount(t, 0)
+}
+
+func TestCodexUnlocatedClaimCannotRetireEvenAtTheOriginalHome(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.install(t)
+	installed := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
+	legacy, err := durablecarrier.NewManagedCarrierClaim(installed.Owner(), installed.Identity(), installed.InstallRequest(), installed.Provenance())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := daempaths.Resolve(fixture.manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Remove(t.Context(), installed); err != nil {
+		t.Fatal(err)
+	}
+	owner := testkit.MustObservedPathReference(t, paths.StatefilePath)
+	if _, err := store.Upsert(t.Context(), legacy, owner); err != nil {
+		t.Fatal(err)
+	}
+
+	testkit.WriteFile(t, fixture.root, "daem.toml", "version = 1\ntargets = [\"codex\"]\n")
+	code, stdout, stderr := fixture.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatal("the installed plugin is not evidence of where daem acquired the legacy claim")
+		return subprocess.CommandResult{}
+	})
+	if code != 1 {
+		t.Fatalf("apply exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	rows := clijson.DecodeApplyResult(t, []byte(stdout)).CarrierAbsences
+	if len(rows) != 1 || rows[0].SelectedAction != "block_location" || rows[0].CodexHome == nil || rows[0].CodexHome.Recorded != nil {
+		t.Fatalf("expected an unlocated, blocked retirement: %+v", rows)
+	}
+	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(claims) != 1 || !claims[0].ExactEqual(legacy) {
+		t.Fatalf("unconfirmed original home changed the legacy claim: %+v", claims)
+	}
+	fixture.assertSelectedPresent(t)
+	fixture.assertPendingRemovalCount(t, 0)
 }
 
 func TestCodexPluginFailedCommandWithVerifiedAbsenceConverges(t *testing.T) {
@@ -305,60 +443,90 @@ func TestCodexPluginAlreadyAbsentRetiresClaimWithoutPruningOrphanCache(t *testin
 	fixture.assertRetainedCanaries(t)
 }
 
-func TestCodexGlobalRemovalBlocksWhileAnotherDaemManifestConsumesCarrier(t *testing.T) {
-	fixture := newCodexRemovalLifecycleFixture(t)
-	fixture.install(t)
-	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
-	if len(claims) != 1 {
-		t.Fatalf("initial global claims = %#v, want one", claims)
-	}
-	otherRoot := filepath.Join(fixture.root, "other-project")
-	owner, err := stateauthority.New(
-		testkit.MustObservedPathAuthority(t, filepath.Join(otherRoot, ".daem", "state.json")),
-		filepath.Join(otherRoot, "daem.toml"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sharedClaim, err := durablecarrier.NewManagedCarrierClaim(
-		owner,
-		claims[0].Identity(),
-		claims[0].InstallRequest(),
-		claims[0].Provenance(),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	paths, err := daempaths.Resolve(fixture.manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Upsert(t.Context(), sharedClaim, testkit.MustObservedPathReference(t, sharedClaim.Owner().StatefileKey())); err != nil {
-		t.Fatal(err)
-	}
-	fixture.removeDeclaration(t)
+func TestCodexSharedRemovalPreservesOnlyPotentialConsumers(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		located bool
+	}{
+		{name: "unknown home remains a possible consumer"},
+		{name: "disjoint home does not block", located: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newCodexRemovalLifecycleFixture(t)
+			fixture.install(t)
+			claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+			if len(claims) != 1 {
+				t.Fatalf("initial global claims = %#v, want one", claims)
+			}
+			otherRoot := filepath.Join(fixture.root, "other-project")
+			owner, err := stateauthority.New(
+				testkit.MustObservedPathAuthority(t, filepath.Join(otherRoot, ".daem", "state.json")),
+				filepath.Join(otherRoot, "daem.toml"),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sharedClaim, err := durablecarrier.NewManagedCarrierClaim(
+				owner,
+				claims[0].Identity(),
+				claims[0].InstallRequest(),
+				claims[0].Provenance(),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var otherHome string
+			if test.located {
+				otherHome = filepath.Join(fixture.root, "disjoint-codex-home")
+				testkit.WriteFile(t, otherHome, "config.toml", "[plugins.\"documents@openai-primary-runtime\"]\nenabled=true\n")
+				sharedClaim, err = sharedClaim.WithCodexHome(testkit.MustObservedPathReference(t, otherHome))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			paths, err := daempaths.Resolve(fixture.manifestPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Upsert(t.Context(), sharedClaim, testkit.MustObservedPathReference(t, sharedClaim.Owner().StatefileKey())); err != nil {
+				t.Fatal(err)
+			}
+			fixture.removeDeclaration(t)
 
-	exitCode, stdout, stderr := fixture.runApplyWithRunner(
-		t,
-		func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
-			t.Fatal("shared global carrier removal invoked Codex")
-			return subprocess.CommandResult{}
-		},
-	)
-	if exitCode != 1 ||
-		stderr != "" ||
-		!strings.Contains(stdout, "remaining_daem_known_consumers") {
-		t.Fatalf("shared-carrier apply exitCode=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
+			if test.located {
+				fixture.runApply(t)
+				claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+				if len(claims) != 1 || !claims[0].ExactEqual(sharedClaim) {
+					t.Fatalf("same-carrier removal changed the disjoint claim: %v", claims)
+				}
+				fixture.assertRemovalBoundaries(t)
+				testkit.AssertFileContent(t, filepath.Join(otherHome, "config.toml"), "[plugins.\"documents@openai-primary-runtime\"]\nenabled=true\n")
+				return
+			}
+
+			exitCode, stdout, stderr := fixture.runApplyWithRunner(
+				t,
+				func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+					t.Fatal("shared global carrier removal invoked Codex")
+					return subprocess.CommandResult{}
+				},
+			)
+			if exitCode != 1 ||
+				stderr != "" ||
+				!strings.Contains(stdout, "remaining_daem_known_consumers") {
+				t.Fatalf("shared-carrier apply exitCode=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
+			}
+			if len(fixture.requests) != 1 {
+				t.Fatalf("shared-carrier requests = %#v, want install only", fixture.requests)
+			}
+			fixture.assertClaimCount(t, 2)
+			fixture.assertPendingRemovalCount(t, 0)
+		})
 	}
-	if len(fixture.requests) != 1 {
-		t.Fatalf("shared-carrier requests = %#v, want install only", fixture.requests)
-	}
-	fixture.assertClaimCount(t, 2)
-	fixture.assertPendingRemovalCount(t, 0)
 }
 
 func TestCodexPluginUnmanageRetainsHostRelationAndCache(t *testing.T) {

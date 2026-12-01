@@ -57,6 +57,8 @@ const (
 	ReasonUnsupportedPassiveInventory RelationReasonCode = "unsupported_passive_inventory"
 	ReasonStaleEvidence               RelationReasonCode = "stale_evidence"
 	ReasonPresentUnclaimed            RelationReasonCode = "present_unclaimed"
+	ReasonCarrierLockStale            RelationReasonCode = "carrier_lock_stale"
+	ReasonCarrierLockMissing          RelationReasonCode = "carrier_lock_missing"
 	ReasonClaimRetained               RelationReasonCode = "codex_claim_retained"
 	ReasonHomeUnqualified             RelationReasonCode = "codex_home_unqualified"
 	ReasonUnkeyedSameSubject          RelationReasonCode = "unkeyed_same_subject"
@@ -195,6 +197,7 @@ type RelationActionInput struct {
 	PendingInstallPresent bool
 	ManagedClaimPresent   bool
 	Scope                 AcquisitionScope
+	LockBlock             RelationReasonCode
 }
 
 // RelationAction is a planner fact for one managed relation.
@@ -253,21 +256,30 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 	var kind RelationActionKind
 	var execution RelationExecutionClass
 	var reason RelationReasonCode
-	switch input.Scope {
-	case AcquisitionHere:
+	basis := ActionBasisLockedRelation
+	switch {
+	case input.LockBlock != ReasonNone:
+		if input.CarrierIdentity.Target() != target.TargetCodex ||
+			(input.LockBlock != ReasonCarrierLockMissing && input.LockBlock != ReasonCarrierLockStale) ||
+			input.RouteAdmission.SelectedOutcome() != AdmissionOutcomeBlocked {
+			return RelationAction{}, fmt.Errorf("invalid unlocked declaration: %q", input.LockBlock)
+		}
+		basis = ActionBasisUnlockedDeclaration
+		kind, execution, reason = ActionBlock, ExecutionBlocked, input.LockBlock
+	case input.Scope == AcquisitionHere:
 		kind, execution, reason, err = classify(input.Correlation.State(), input.RouteAdmission, input.PendingInstallPresent, input.ManagedClaimPresent, evidenceClass)
 		if err != nil {
 			return RelationAction{}, err
 		}
-	case AcquisitionRetained:
+	case input.Scope == AcquisitionRetained:
 		kind, execution, reason = ActionRetain, ExecutionNoMutation, ReasonClaimRetained
-	case AcquisitionBlocked:
+	case input.Scope == AcquisitionBlocked:
 		kind, execution, reason = ActionBlock, ExecutionBlocked, ReasonHomeUnqualified
 	default:
 		return RelationAction{}, fmt.Errorf("invalid acquisition scope %d", input.Scope)
 	}
 	return RelationAction{
-		basis:           ActionBasisLockedRelation,
+		basis:           basis,
 		kind:            kind,
 		carrierIdentity: input.CarrierIdentity,
 		routeRequest:    input.RouteRequest,

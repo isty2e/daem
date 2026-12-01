@@ -107,7 +107,7 @@ func ObserveOpenCodeHandoffRetirementEdits(
 	if err != nil {
 		return nil, err
 	}
-	records, err := selectedCarrierRecords(locked, nil, selection)
+	records, err := selectedCarrierRecords(locked.Locked.Subjects(), nil, selection)
 	if err != nil {
 		return nil, err
 	}

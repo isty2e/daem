@@ -116,7 +116,7 @@ func TestNativeAssessmentBorrowsLiveBatchAndOriginalAllocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims, err := store.LoadForSelectedAuthority(t.Context(), fixture.paths.StatefilePath, fixture.paths.ManifestPath)
+	claims, _, err := store.LoadForSelectedAuthority(t.Context(), fixture.paths.StatefilePath, fixture.paths.ManifestPath)
 	if err != nil {
 		t.Fatal(err)
 	}

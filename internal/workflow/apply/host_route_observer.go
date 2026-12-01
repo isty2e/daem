@@ -48,7 +48,7 @@ func passiveHostRouteObserver(
 		}
 		observations, err := relationhost.Observe(ctx, relationhost.Input{
 			Paths:                paths,
-			Lockfile:             locked,
+			Contracts:            locked.Locked.Subjects(),
 			ManagedCarrierClaims: claims,
 			Selection:            selection,
 			OnlyCorrelation:      &onlyCorrelation,

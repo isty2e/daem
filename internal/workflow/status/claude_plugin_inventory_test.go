@@ -53,7 +53,7 @@ func TestRelationObserverCorrelationIsIndependentOfPriorCarrierState(t *testing.
 		t.Run(test.name, func(t *testing.T) {
 			input := relationhost.Input{
 				Paths:                resolveTestPaths(t, manifestPath),
-				Lockfile:             locked,
+				Contracts:            locked.Locked.Subjects(),
 				ManagedCarrierClaims: test.state.ManagedCarrierClaims(),
 				Selection:            statusClaudeSelection(t, "claude-code"),
 			}
@@ -102,7 +102,7 @@ func TestObservationOnlySubjectIsolatedToExactCarrierSubject(t *testing.T) {
 
 	observations, err := relationhost.Observe(context.Background(), relationhost.Input{
 		Paths:           paths,
-		Lockfile:        mixedLocked,
+		Contracts:       mixedLocked.Locked.Subjects(),
 		Selection:       selection,
 		OnlyCorrelation: &codexKey,
 	})
@@ -125,7 +125,7 @@ func TestObservationOnlySubjectIsolatedToExactCarrierSubject(t *testing.T) {
 
 	if _, err := relationhost.Observe(context.Background(), relationhost.Input{
 		Paths:           paths,
-		Lockfile:        mixedLocked,
+		Contracts:       mixedLocked.Locked.Subjects(),
 		Selection:       selection,
 		OnlyCorrelation: &claudeKey,
 	}); err == nil {
@@ -171,7 +171,6 @@ func TestRelationObserverIncludesRetainedClaimAbsentFromCurrentLock(t *testing.T
 
 	observations, err := relationhost.Observe(context.Background(), relationhost.Input{
 		Paths:                resolveTestPaths(t, manifestPath),
-		Lockfile:             lock.File{Version: lock.CurrentVersion},
 		ManagedCarrierClaims: []durablecarrier.ManagedCarrierClaim{claim},
 		Selection:            statusClaudeSelection(t, "claude-code"),
 	})
@@ -209,7 +208,7 @@ func TestRelationObserverKeepsOldAndNewReplacementExpectationsDistinct(t *testin
 
 	observations, err := relationhost.Observe(context.Background(), relationhost.Input{
 		Paths:                resolveTestPaths(t, manifestPath),
-		Lockfile:             currentLock,
+		Contracts:            currentLock.Locked.Subjects(),
 		ManagedCarrierClaims: []durablecarrier.ManagedCarrierClaim{claim},
 		Selection:            statusClaudeSelection(t, "claude-code"),
 	})
@@ -238,7 +237,6 @@ func TestRelationObserverSkipsHostFileWithoutSelectedClaudeCarrier(t *testing.T)
 	writeTestFile(t, configRoot, "plugins/installed_plugins.json", `{malformed`)
 
 	observations, err := relationhost.Observe(context.Background(), relationhost.Input{
-		Lockfile:  lock.File{Version: lock.CurrentVersion},
 		Selection: statusClaudeSelection(t, "codex"),
 	})
 	if err != nil {

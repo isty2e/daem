@@ -31,7 +31,7 @@ import (
 )
 
 func TestFromManifestLockAndStateIncludesLockedMCPProjectionTarget(t *testing.T) {
-	got, err := FromManifestLockAndState(emptyEnvironment(t), snapshottest.File(t, testLockedMCPSubject(t, "context7")), durable.EmptySnapshot(), durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), snapshottest.File(t, testLockedMCPSubject(t, "context7")), durable.EmptySnapshot(), nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestFromManifestLockAndStateIncludesLockedMCPProjectionTarget(t *testing.T)
 }
 
 func TestFromManifestLockAndStateIncludesLockedAntigravityMCPProjectionTarget(t *testing.T) {
-	got, err := FromManifestLockAndState(emptyEnvironment(t), snapshottest.File(t, testLockedAntigravityMCPSubject(t, "context7")), durable.EmptySnapshot(), durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), snapshottest.File(t, testLockedAntigravityMCPSubject(t, "context7")), durable.EmptySnapshot(), nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestFromManifestLockAndStateIncludesLockedAntigravityMCPProjectionTarget(t 
 }
 
 func TestFromManifestLockAndStateDoesNotRequireMCPResourceKind(t *testing.T) {
-	got, err := FromManifestLockAndState(mcpEnvironment(t, "context7", target.TargetClaudeCode, target.ScopeProject), lock.File{}, durable.EmptySnapshot(), durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(mcpEnvironment(t, "context7", target.TargetClaudeCode, target.ScopeProject), lock.File{}, durable.EmptySnapshot(), nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestFromManifestLockAndStateDoesNotRequireMCPResourceKind(t *testing.T) {
 }
 
 func TestFromManifestLockAndStateIncludesAntigravityManifestMCPDeclarationTarget(t *testing.T) {
-	got, err := FromManifestLockAndState(mcpEnvironment(t, "context7", target.TargetAntigravityCLI, target.ScopeGlobal), lock.File{}, durable.EmptySnapshot(), durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(mcpEnvironment(t, "context7", target.TargetAntigravityCLI, target.ScopeGlobal), lock.File{}, durable.EmptySnapshot(), nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestFromManifestLockAndStateIncludesAntigravityManifestMCPDeclarationTarget
 }
 
 func TestFromManifestLockAndStateIncludesLockedClaudePluginCarrierTarget(t *testing.T) {
-	got, err := FromManifestLockAndState(emptyEnvironment(t), snapshottest.File(t, testLockedClaudePluginCarrierSubject(t, "context7@market")), durable.EmptySnapshot(), durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), snapshottest.File(t, testLockedClaudePluginCarrierSubject(t, "context7@market")), durable.EmptySnapshot(), nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestFromManifestLockAndStateIncludesLockedCodexPluginCarrierTarget(t *testi
 		emptyEnvironment(t),
 		snapshottest.File(t, testLockedCodexPluginCarrierSubject(t, "documents-managed", "documents@openai-primary-runtime")),
 		durable.EmptySnapshot(),
-		durablecarrier.EmptyGlobalCarrierClaims(),
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
@@ -124,7 +124,7 @@ func TestFromManifestLockAndStateIncludesRetainedCarrierFactTarget(t *testing.T)
 	if err != nil {
 		t.Fatalf("NewSnapshot returned error: %v", err)
 	}
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestFromManifestLockAndStateIncludesManagedCarrierClaimTarget(t *testing.T)
 		emptyEnvironment(t),
 		lock.File{},
 		state,
-		durablecarrier.EmptyGlobalCarrierClaims(),
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
@@ -184,7 +184,7 @@ func TestFromManifestLockAndStateIncludesGlobalCarrierClaimTarget(t *testing.T) 
 		emptyEnvironment(t),
 		lock.File{},
 		durable.EmptySnapshot(),
-		claims,
+		claims.ClaimsForOwner(claim.Owner()),
 	)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
@@ -223,7 +223,7 @@ func TestFromManifestLockAndStateDeduplicatesOneTargetAcrossAllSources(t *testin
 		mcpEnvironment(t, "context7", target.TargetCodex, target.ScopeGlobal),
 		snapshottest.File(t, contract),
 		state,
-		claims,
+		claims.ClaimsForOwner(claim.Owner()),
 	)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
@@ -235,7 +235,7 @@ func TestFromManifestLockAndStateDeduplicatesOneTargetAcrossAllSources(t *testin
 
 func TestFromManifestLockAndStateIncludesManagedMCPStateOnlyTarget(t *testing.T) {
 	state := aggregateSnapshot(t, testLockedMCPSubject(t, "context7"))
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestFromManifestLockAndStateIncludesManagedMCPStateOnlyTarget(t *testing.T)
 
 func TestFromManifestLockAndStateIncludesManagedAntigravityMCPStateOnlyTarget(t *testing.T) {
 	state := aggregateSnapshot(t, testLockedAntigravityMCPSubject(t, "context7"))
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestFromManifestLockAndStateIncludesManagedAntigravityMCPStateOnlyTarget(t 
 
 func TestFromManifestLockAndStateIncludesManagedClaudeGlobalMCPStateOnlyTarget(t *testing.T) {
 	state := aggregateSnapshot(t, testLockedMCPSubjectFor(t, "context7", target.TargetClaudeCode, target.ScopeGlobal))
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestFromManifestLockAndStateIncludesManagedOrdinaryStateOnlyTarget(t *testi
 		realization.PathProjectionFile,
 		realization.PathPermissionsExecutableClass,
 	)
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestFromManifestLockAndStateIncludesAllSharedStateConsumersInStableOrder(t 
 	if err != nil {
 		t.Fatalf("NewSnapshot returned error: %v", err)
 	}
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, state, nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}
@@ -325,7 +325,7 @@ func TestFromManifestLockAndStateIncludesAllSharedStateConsumersInStableOrder(t 
 }
 
 func TestFromManifestLockAndStateHasNoUnmanagedDurableFamily(t *testing.T) {
-	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, durable.EmptySnapshot(), durablecarrier.EmptyGlobalCarrierClaims())
+	got, err := FromManifestLockAndState(emptyEnvironment(t), lock.File{}, durable.EmptySnapshot(), nil)
 	if err != nil {
 		t.Fatalf("FromManifestLockAndState returned error: %v", err)
 	}

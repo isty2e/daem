@@ -59,7 +59,7 @@ func TestBuildCarrierAdoptionActionsCoversEveryCurrentCarrierScopeRow(t *testing
 			}
 
 			actions, err := BuildCarrierAdoptionActions(CarrierAdoptionInput{
-				Locked:          locked,
+				Intents:         carrierIntentsFromTestLock(t, locked),
 				SelectedTargets: selected,
 				Observations:    observations,
 				CurrentOwner:    owner,
@@ -109,7 +109,7 @@ func TestBuildCarrierAdoptionActionsSeparatesIntentAndStoreAdmission(t *testing.
 		t.Fatal(err)
 	}
 	base := CarrierAdoptionInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selected,
 		Observations:    observations,
 		CurrentOwner:    adoptionOwner(t),
@@ -167,7 +167,7 @@ func TestCarrierAdoptionDoesNotUpgradeBoundedEvidenceFromManagedKeyPresence(t *t
 		t.Fatal(err)
 	}
 	actions, err := BuildCarrierAdoptionActions(CarrierAdoptionInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selected,
 		Observations:    adoptionObservationBatch(t, contract, relation.ExpectedRelation(), true),
 		CurrentOwner:    adoptionOwner(t),
@@ -197,7 +197,7 @@ func TestCarrierAdoptionActionsJoinCanonicalResultWithoutAliasing(t *testing.T) 
 	contract := locked.Locked.Subjects()[0]
 	selected, _ := reconcile.NewSelectedTargets([]target.Target{target.TargetClaudeCode})
 	actions, err := BuildCarrierAdoptionActions(CarrierAdoptionInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selected,
 		Observations:    adoptionObservationBatch(t, contract, relation.ExpectedRelation(), true),
 		CurrentOwner:    adoptionOwner(t),

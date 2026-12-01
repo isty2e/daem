@@ -187,7 +187,7 @@ func TestBuildCarrierRelationActionsKeepsManagementFactsSeparateFromExactEvidenc
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			actions, err := BuildRelationActions(RelationInput{
-				Locked:          locked,
+				Intents:         carrierIntentsFromTestLock(t, locked),
 				SelectedTargets: statusClaudeSelection(t, "claude-code"),
 				Observations:    observation,
 				CurrentOwner:    owner,
@@ -228,7 +228,7 @@ func TestBuildCarrierRelationActionsRejectsForeignOwnerClaimForExactRelation(t *
 	currentOwner := relationTestOwner(t)
 
 	actions, err := BuildRelationActions(RelationInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observation,
 		CurrentOwner:    currentOwner,
@@ -266,7 +266,7 @@ func TestBuildCarrierRelationActionsRejectsNonmatchingManagementAuthority(t *tes
 	)
 
 	actions, err := BuildRelationActions(RelationInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observation,
 		CurrentOwner:    owner,
@@ -281,6 +281,25 @@ func TestBuildCarrierRelationActionsRejectsNonmatchingManagementAuthority(t *tes
 		actions[0].Reason() != reconciliation.ReasonPresentUnclaimed {
 		t.Fatalf("actions = %#v, want exact observation blocked by nonmatching authority", actions)
 	}
+}
+
+func carrierIntentsFromTestLock(t *testing.T, locked lock.File) CarrierIntents {
+	t.Helper()
+	var codex []lock.LockedSubjectContract
+	for _, contract := range locked.Locked.Subjects() {
+		relation, admitted, err := newCarrierRelationRecord(contract)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if admitted && relation.relation.Target() == target.TargetCodex {
+			codex = append(codex, contract)
+		}
+	}
+	intents, err := NewCarrierIntents(locked, codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return intents
 }
 
 func TestBuildCarrierRelationActionsValidatesEveryManagementFact(t *testing.T) {
@@ -309,7 +328,7 @@ func TestBuildCarrierRelationActionsValidatesEveryManagementFact(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			test.input.Locked = locked
+			test.input.Intents = carrierIntentsFromTestLock(t, locked)
 			test.input.SelectedTargets = statusClaudeSelection(t, "claude-code")
 			_, err := BuildRelationActions(test.input)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -366,7 +385,7 @@ func TestBuildCarrierRelationActionsBoundsAntigravityEvidenceWithSeparateAuthori
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			actions, err := BuildRelationActions(RelationInput{
-				Locked:          locked,
+				Intents:         carrierIntentsFromTestLock(t, locked),
 				SelectedTargets: statusClaudeSelection(t, "antigravity-cli"),
 				Observations:    observation,
 				CurrentOwner:    owner,
@@ -714,7 +733,7 @@ func buildRelationActions(
 ) ([]reconciliation.RelationAction, error) {
 	t.Helper()
 	return BuildRelationActions(RelationInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selectedTargets,
 		Observations:    observations,
 		CurrentOwner:    relationTestOwner(t),

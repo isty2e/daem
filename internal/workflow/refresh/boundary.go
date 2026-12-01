@@ -79,7 +79,7 @@ func defaultRelationObserver(
 	if err != nil {
 		return RelationObservation{}, err
 	}
-	globalClaims, err := carrierClaimsStore.LoadForSelectedAuthority(
+	globalClaims, _, err := carrierClaimsStore.LoadForSelectedAuthority(
 		ctx,
 		input.Paths.StatefilePath,
 		input.Paths.ManifestPath,
@@ -90,7 +90,7 @@ func defaultRelationObserver(
 	allClaims := append(input.CurrentState.ManagedCarrierClaims(), globalClaims.Claims()...)
 	batch, err := relationhost.Observe(ctx, relationhost.Input{
 		Paths:                input.Paths,
-		Lockfile:             input.Lockfile,
+		Contracts:            input.Lockfile.Locked.Subjects(),
 		ManagedCarrierClaims: allClaims,
 		Selection:            selection,
 		OnlyCorrelation:      &onlyCorrelation,

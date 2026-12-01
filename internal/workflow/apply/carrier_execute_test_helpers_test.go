@@ -126,7 +126,7 @@ source = { marketplace = "documents@openai-primary-runtime" }
 		t.Fatal(err)
 	}
 	missing, err := relationhost.Observe(t.Context(), relationhost.Input{
-		Paths: applyTestPaths(t, root), Lockfile: locked, Selection: selection,
+		Paths: applyTestPaths(t, root), Contracts: locked.Locked.Subjects(), Selection: selection,
 	})
 	if err != nil {
 		t.Fatal(err)

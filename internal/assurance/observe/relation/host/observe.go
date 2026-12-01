@@ -20,7 +20,7 @@ import (
 // present, narrows observation to that exact expectation.
 type Input struct {
 	Paths                daempaths.Paths
-	Lockfile             lock.File
+	Contracts            []lock.LockedSubjectContract
 	ManagedCarrierClaims []durablecarrier.ManagedCarrierClaim
 	Selection            targetselection.Selection
 	OnlyCorrelation      *relationobserve.CorrelationKey
@@ -41,7 +41,7 @@ func Observe(ctx context.Context, input Input) (relationobserve.Batch, error) {
 	input.context = ctx
 
 	records, err := selectedCarrierRecords(
-		input.Lockfile,
+		input.Contracts,
 		input.ManagedCarrierClaims,
 		input.Selection,
 	)
@@ -121,11 +121,11 @@ func newObserverCatalog(observers []passiveObserver) ([]passiveObserver, error) 
 }
 
 func selectedCarrierRecords(
-	locked lock.File,
+	contracts []lock.LockedSubjectContract,
 	claims []durablecarrier.ManagedCarrierClaim,
 	selection targetselection.Selection,
 ) ([]carrierRecord, error) {
-	records := make([]carrierRecord, 0, len(locked.Locked.Subjects())+len(claims))
+	records := make([]carrierRecord, 0, len(contracts)+len(claims))
 	byKey := make(map[relationobserve.CorrelationKey]int)
 	appendIdentity := func(
 		identity durablecarrier.ManagedCarrierIdentity,
@@ -165,7 +165,7 @@ func selectedCarrierRecords(
 		})
 		return nil
 	}
-	for _, contract := range locked.Locked.Subjects() {
+	for _, contract := range contracts {
 		identity, ok, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(contract)
 		if err != nil {
 			return nil, err

@@ -26,7 +26,7 @@ type assessmentDecisionPlan struct {
 
 func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
 	relations, err := reconcilehostroute.BuildRelationActions(reconcilehostroute.RelationInput{
-		Locked: input.locked, SelectedTargets: input.selectedTargets, Observations: observations,
+		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, PendingInstalls: input.currentState.PendingCarrierInstalls(),
 		PendingRemovals: pending, ManagedClaims: claims,
 	})
@@ -34,14 +34,15 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 		return carrierPlanningFacts{}, newRelationReconciliationError(err)
 	}
 	adoptions, err := reconcilehostroute.BuildCarrierAdoptionActions(reconcilehostroute.CarrierAdoptionInput{
-		Locked: input.locked, SelectedTargets: input.selectedTargets, Observations: observations,
+		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, AllClaims: claims, ManageExisting: input.manageUnmanagedMatches, StoreAvailable: true,
+		Relations: relations,
 	})
 	if err != nil {
 		return carrierPlanningFacts{}, newRelationReconciliationError(err)
 	}
 	absences, err := reconcilehostroute.BuildCarrierAbsenceActions(reconcilehostroute.CarrierAbsenceInput{
-		Locked: input.locked, SelectedTargets: input.selectedTargets, Observations: observations,
+		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, AllClaims: claims, PendingRemovals: pending,
 		ResolveRoute: reconcilehostroute.ResolveCurrentCarrierRemovalRoute,
 	})

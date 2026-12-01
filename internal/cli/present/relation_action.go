@@ -227,6 +227,10 @@ func printRelationActionSummary(output io.Writer, action reconciliation.Relation
 			)
 			return
 		}
+		if action.Basis() == reconciliation.ActionBasisUnlockedDeclaration {
+			fmt.Fprintf(output, "  - blocked %s: run daem lock to lock the current extension declaration\n", reference)
+			return
+		}
 		if action.BlocksOrdinaryApply() {
 			fmt.Fprintf(output, "  - blocked %s target=%s scope=%s: %s\n", reference, action.Target(), action.Scope(), strings.ReplaceAll(string(action.Reason()), "_", " "))
 			return
