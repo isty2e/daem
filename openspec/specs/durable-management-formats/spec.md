@@ -125,3 +125,12 @@ Oversized state is refused before planning; oversized journals and backups are r
 
 - **WHEN** new state cannot be encoded within its limit
 - **THEN** do not publish a truncated record or present it as a durable successor
+
+### Requirement: Preserve recorded and unrecorded Codex location facts distinctly
+
+Daem SHALL preserve the exact location authority of located Codex management facts in durable records. A reader preserves legacy facts with no recorded home as unlocated. Conversion and unrelated writes do not assign them a home, drop them, or use them as evidence that a newly selected home is owned.
+
+#### Scenario: Another owner writes the shared carrier registry
+
+- **WHEN** a registry contains an unrelated unlocated Codex claim
+- **THEN** the write preserves that claim and does not attach it to the writer's selected home

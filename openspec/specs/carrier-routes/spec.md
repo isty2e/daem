@@ -8,7 +8,7 @@ Define the selected evidence and effects of each admitted native route. [Managed
 
 ### Requirement: Use only the selected global Codex marketplace relation
 
-For explicit-global `codex-plugin`, daem SHALL observe the exact `[plugins."<plugin>@<marketplace>"]` relation in `$CODEX_HOME/config.toml`. Cache, marketplace visibility and `plugin list` do not prove installation. Missing exact config is absence; malformed selected evidence blocks.
+For explicit-global `codex-plugin`, daem SHALL observe the exact `[plugins."<plugin>@<marketplace>"]` relation in `config.toml` under the home selected by nonempty `CODEX_HOME`, defaulting to `~/.codex`. Cache, marketplace visibility and `plugin list` do not prove installation. Missing exact config is absence; malformed selected evidence blocks.
 
 | Operation | Route | Required evidence and retained effects |
 | --- | --- | --- |
@@ -16,13 +16,13 @@ For explicit-global `codex-plugin`, daem SHALL observe the exact `[plugins."<plu
 | Refresh | `codex plugin marketplace upgrade <marketplace> --json` | Can change the marketplace snapshot and sibling caches, retaining partial changes on failure. Either changed or unchanged revisions are `attempted_unverified`. An unsupported marketplace fails without a substitute route. |
 | Remove | `codex plugin remove <plugin>@<marketplace> --json` | A pending removal settles only when fresh evidence satisfies its recorded requirements: the exact config entry and the selected `plugins/cache/<marketplace>/<plugin>` path in Codex's root must both be absent. Cache removal precedes config removal; effects may be partial. |
 
-With no pending removal, fresh absence of the exact config entry can settle just the claim, without running the uninstall route or deleting an orphan cache.
+With no pending removal, fresh absence of the exact config entry at the claim's recorded home can settle just the claim, without running the uninstall route or deleting an orphan cache.
 
 Removal retains marketplace registration and snapshot, sibling and other-marketplace state, credentials, trust and unrelated stores. Doctor may inspect bounded configured `.codex-plugin/plugin.json` cache manifests. Each enumerated contribution has its provider, kind/key, identity and source or blocker reason with `source_artifact_inspection`, `current = non-current`, and `freshness = fresh`; it does not prove a current installed contribution or authorize managing it separately.
 
 #### Scenario: The exact Codex relation is already absent before removal
 
-- **WHEN** a fresh observation proves the selected config entry absent and there is no pending removal for that relation
+- **WHEN** fresh observation at the claim's recorded home proves the config entry absent and there is no pending removal for that relation
 - **THEN** retire only the claim without running the uninstall route or deleting an orphan cache
 
 #### Scenario: The config entry is gone after an interrupted uninstall
@@ -87,3 +87,26 @@ Retain other import rows, siblings, credentials, trust, unrelated stores, market
 
 - **WHEN** the exact import row disappeared but the directory did not
 - **THEN** removal stays pending rather than treating a partial pair as absence
+
+### Requirement: Use one selected Codex home for qualification and invocation
+
+Daem SHALL use the qualified selected Codex home for supported global plugin inventory, config and cache observations, and the environment of a delegated Codex CLI. An established located relation cannot authorize work in a different physical home. Independent Codex processes keep their own configuration.
+
+#### Scenario: The ambient Codex home changes after disclosure
+
+- **WHEN** an admitted Codex invocation is executed after disclosure
+- **THEN** it uses the same qualified home or stops before delegating
+
+### Requirement: Refresh a Codex marketplace without overriding owned pending work
+
+An owned claim or pending fact for the selected relation SHALL qualify at its recorded home before refresh. A workspace's unfinished removal blocks a refresh of the same marketplace at that home. Disclose that refreshing may update sibling plugin caches. Refresh creates no claim and settles no pending work.
+
+#### Scenario: Marketplace refresh overlaps a recorded removal
+
+- **WHEN** the workspace has an unfinished removal in the selected Codex home and marketplace
+- **THEN** refuse that refresh before invoking Codex
+
+#### Scenario: Explicitly refresh an externally installed plugin
+
+- **WHEN** the selected plugin has exact live evidence and no owned management record
+- **THEN** an ordinary explicit refresh can proceed at that home; an unfinished sibling removal in a disjoint or unknown home does not by itself prevent refresh

@@ -1852,10 +1852,11 @@ data, dependencies, credentials, trust/session state, siblings, and unrelated
 resources; it does not prune residue, bundled contributions, ambient consumers,
 or runtime state.
 
-For Codex explicit-global desired absence with a durable claim and zero
-remaining daem-known consumers, apply may invoke `codex plugin remove
-<plugin>@<marketplace> --json`. Both selected config relation and
-`$CODEX_HOME/plugins/cache/<marketplace>/<plugin>` must be freshly absent.
+For Codex explicit-global desired absence, apply may invoke
+`codex plugin remove <plugin>@<marketplace> --json` at the claim's recorded
+home if no other known consumer can be affected. Both the exact config
+entry and `plugins/cache/<marketplace>/<plugin>` must be freshly absent
+at the recorded home.
 Partial/uncertain results retain claim and pending removal; present config still
 invokes with missing cache. Only config already absent before pending removal
 allows no-invocation retirement, leaving orphan cache outside prune authority.

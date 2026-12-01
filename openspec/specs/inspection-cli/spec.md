@@ -43,12 +43,17 @@ Identify named resource and placement without inventing a primary target for sha
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.
 
-Status does not mutate managed settings or state. It can observe the bounded Pi Native version when required, without invoking package inventory queries, installation or servers. `host_prerequisite` names a separate dimension from Adapter `provider_prerequisite`; non-Native rows report the former as `not_applicable`. The [Native reason codes](../../../internal/assurance/observe/mcp/host_prerequisite.go) distinguish unqualified version, unobserved settings, disabled or unobserved builtin, and configured Adapter intent. A Native blocker is one binding's typed evidence, not a reason to drop other targets. Unsupported effective observation is distinct from a supported observer that could not observe; neither proves no shadow. Attempt history is not current relation or runtime proof. An observation, usage or delivery failure is not a valid assessment.
+Status does not mutate managed settings or state. It can observe the bounded Pi Native version when required, without invoking package inventory queries, installation or servers. `host_prerequisite` names a separate dimension from Adapter `provider_prerequisite`; non-Native rows report the former as `not_applicable`. The [Native reason codes](../../../internal/assurance/observe/mcp/host_prerequisite.go) distinguish unqualified version, unobserved settings, disabled or unobserved builtin, and configured Adapter intent. A Native blocker is one binding's typed evidence, not a reason to drop other targets. Unsupported effective observation is distinct from a supported observer that could not observe; neither proves no shadow. Attempt history is not current relation or runtime proof. When a supported Codex carrier observation fails locally, report the affected rows as unavailable and preserve independent evidence that was successfully observed. A failed document read or parse also makes dependent evidence unavailable. Do not report a failed observation as absence. `--check` fails when such an unavailable observation prevents checking selected work. An unchanged claim explicitly retained under its existing management is not by itself a blocker or proof of presence at the selected home. A failure that prevents producing a valid assessment, a usage failure, or a delivery failure still prevents success.
 
 #### Scenario: A plan is pending but has no errors
 
 - **WHEN** a valid status report has one pending output, with no error-grade diagnostics
 - **THEN** ordinary status can succeed, `--check` fails, and JSON distinguishes `check_clean: false` from `has_errors: false`
+
+#### Scenario: An unavailable Codex inventory does not erase other status rows
+
+- **WHEN** a selected Codex inventory cannot be read but an independent target can be observed
+- **THEN** status reports the unavailable Codex evidence and the independently observed results, and `--check` does not report the whole selection clean
 
 ### Requirement: Present scoped facts without inflating counts
 

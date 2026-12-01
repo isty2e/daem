@@ -488,29 +488,35 @@ and remains ineligible, even though install-created claims support removal.
 
 Only explicit-global `codex-plugin` marketplace selectors are supported.
 Project scope is `unsupported` (`host-unavailable`); defaults do not authorize
-global mutation. Observation reads only the exact
-`$CODEX_HOME/config.toml` `[plugins."<plugin>@<marketplace>"]` table, not cache,
-marketplace visibility or `plugin list`. Missing exact config is fresh absence;
-malformed selected data blocks. An external exact row needs explicit adoption.
+global mutation. Observation reads the exact
+`[plugins."<plugin>@<marketplace>"]` entry in `config.toml` under the Codex
+home selected by nonempty `CODEX_HOME`, or `~/.codex` by default. Cache,
+marketplace visibility, and `plugin list` do not prove installation. A missing
+exact entry is absence at that home; malformed selected data cannot prove
+absence or presence. The commands below run with that same home. An external
+exact entry needs explicit adoption.
 
 | Operation | Native route | Verification and remaining effects |
 | --- | --- | --- |
 | Install | `codex plugin add <plugin>@<marketplace> --json` | Fresh exact config presence establishes the claim; a later converged apply is a no-op. No exact cache/artifact or contribution claim. |
 | Refresh | `codex plugin marketplace upgrade <marketplace> --json` | Marketplace-wide, not plugin-local: may replace its Git snapshot and refresh sibling caches. Changed and unchanged revisions both return `attempted_unverified`. Non-upgrade-capable marketplaces fail; no plugin-add follow-up or alternate marketplace. Partial snapshot/cache changes remain. |
-| Managed removal | `codex plugin remove <plugin>@<marketplace> --json` | A pending removal settles only after a fresh check finds both the exact config entry and `$CODEX_HOME/plugins/cache/<marketplace>/<plugin>` absent. Cache removal precedes config removal, so an interruption can leave partial effects. |
+| Managed removal | `codex plugin remove <plugin>@<marketplace> --json` | A pending removal settles only after a fresh check finds both the exact config entry and `plugins/cache/<marketplace>/<plugin>` under the selected home absent. Cache removal precedes config removal, so an interruption can leave partial effects. |
 
-If the exact config entry is already absent and no removal is pending, Apply can
-retire the claim without running `codex plugin remove` or deleting an orphan
-cache. Once removal is pending, keep the claim until both checks pass.
+If the exact config entry is already absent at the recorded home and no
+removal is pending, apply can retire the claim without running
+`codex plugin remove` or deleting an orphan cache. Once removal is pending,
+both checks must pass at the recorded home. An unchanged declaration with a
+claim from another or an unrecorded home does not install a second copy.
+See [attaching a legacy record](cli.md#attach-extension) if its original home
+is known and the exact plugin entry is still there.
 See the [Codex removal contract](../openspec/specs/carrier-routes/spec.md#requirement-use-only-the-selected-global-codex-marketplace-relation).
 
 Removal retains marketplace registration/snapshot, other marketplaces' same-name
 plugins, siblings/caches, credentials, trust/sessions, unrelated config and
 external stores. Ordinary update, contribution disablement, prune, exact artifact
-convergence and runtime readiness remain unsupported/deferred. Doctor's cache
-inspection uses configured
-`~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/.codex-plugin/plugin.json`
-and is separate from relation authority.
+convergence and runtime readiness remain unsupported/deferred. Doctor looks for
+`plugins/cache/<marketplace>/<plugin>/<version>/.codex-plugin/plugin.json`
+under the selected home. That inspection is separate from relation authority.
 
 Install, managed removal and explicit refresh support selected project/global
 settings keys. Apply establishes desired keys before the command and checks them

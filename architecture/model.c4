@@ -345,8 +345,9 @@ model {
     io = area 'Boundary services and adapters' {
       codexHome = component 'Codex home selection' {
         description '''
-          Resolves the captured home inputs for native configuration and passive plugin observations.
-          A lookup path is not a physical document binding or recovery authority.
+          Uses the captured CODEX_HOME or default home for native configuration, plugin
+          observation and delegated Codex commands. Plugin claims and pending work retain
+          their qualified home. The current lookup does not replace recorded authority.
         '''
         link ../internal/output/hostpath/codex 'Codex lookup policy'
         link ../internal/assurance/observe/codexplugin 'Config and cache observation'
