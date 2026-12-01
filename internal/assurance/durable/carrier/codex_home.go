@@ -10,6 +10,21 @@ import (
 // CodexHome returns the original plugin namespace, if it was recorded.
 func (a carrierAcquisition) CodexHome() pathauthority.Reference { return a.codexHome }
 
+// QualifiesAt separates a plugin's recorded management location from current inventory.
+func (a carrierAcquisition) QualifiesAt(observed pathauthority.Reference) bool {
+	if a.identity.Target() != target.TargetCodex {
+		return observed.IsZero()
+	}
+	return !a.codexHome.IsZero() && !observed.IsZero() && a.codexHome.Identity().Equal(observed.Identity())
+}
+
+func (a *carrierAcquisition) acquireAt(observed pathauthority.Reference) error {
+	if a.identity.Target() != target.TargetCodex {
+		return validateCodexHome(a.identity, observed)
+	}
+	return a.recordCodexHome(observed)
+}
+
 func (a *carrierAcquisition) recordCodexHome(home pathauthority.Reference) error {
 	if home.IsZero() {
 		return fmt.Errorf("record Codex home: home reference is required")

@@ -24,6 +24,57 @@ import (
 	"github.com/isty2e/daem/test/testkit/execcheck"
 )
 
+func TestCodexIndependentInstallAtAnotherHomeDoesNotAuthorizeRemoval(t *testing.T) {
+	fixture := newCodexRemovalLifecycleFixture(t)
+	fixture.install(t)
+	claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(claims) != 1 {
+		t.Fatalf("installed claims = %v, want one", claims)
+	}
+
+	otherHome := filepath.Join(fixture.root, "independent-home")
+	testkit.WriteFile(t, otherHome, "config.toml", "")
+	t.Setenv("CODEX_HOME", otherHome)
+	retainExit, retainOut, retainErr := fixture.runApplyWithRunner(t, func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatalf("unchanged declaration invoked %s %v in the empty home", request.Command, request.Args)
+		return subprocess.CommandResult{}
+	})
+	if retainExit != 0 {
+		t.Fatalf("retain exit=%d stdout=%s stderr=%s", retainExit, retainOut, retainErr)
+	}
+
+	const independent = "[plugins.\"documents@openai-primary-runtime\"]\nenabled = true\n"
+	testkit.WriteFile(t, otherHome, "config.toml", independent)
+	fixture.removeDeclaration(t)
+
+	exit, stdout, stderr := fixture.runApplyWithRunner(t, func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatalf("removing the declaration invoked %s %v at the independently managed home", request.Command, request.Args)
+		return subprocess.CommandResult{}
+	})
+	if exit != 1 {
+		t.Fatalf("apply exit=%d stdout=%s stderr=%s", exit, stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if len(result.CarrierAbsences) != 1 {
+		t.Fatalf("expected one blocked retirement, got %v", result.CarrierAbsences)
+	}
+	homes := result.CarrierAbsences[0].CodexHome
+	selected, err := filepath.EvalSymlinks(otherHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if homes == nil || homes.Recorded == nil || homes.Selected == nil || *homes.Recorded != claims[0].CodexHome().Locator() || *homes.Selected != selected {
+		t.Fatalf("blocked retirement did not identify the original and selected homes: %v", homes)
+	}
+	remaining := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)
+	if len(remaining) != 1 || !remaining[0].ExactEqual(claims[0]) {
+		t.Fatalf("retirement changed the original claim: %v", remaining)
+	}
+	fixture.assertPendingRemovalCount(t, 0)
+	fixture.assertSelectedPresent(t)
+	testkit.AssertFileContent(t, filepath.Join(otherHome, "config.toml"), independent)
+}
+
 func TestCodexPluginDesiredAbsenceRemovesExactManagedRelationAndCache(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
 	fixture.install(t)
@@ -169,6 +220,20 @@ func TestCodexPluginRemovalRetriesIncompleteEffects(t *testing.T) {
 				fixture.assertClaimCount(t, 1)
 				fixture.assertPendingRemovalCount(t, 1)
 
+				otherHome := filepath.Join(fixture.root, "empty-codex-home")
+				testkit.WriteFile(t, otherHome, "config.toml", "")
+				t.Setenv("CODEX_HOME", otherHome)
+				exitCode, stdout, stderr = fixture.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+					t.Fatal("pending removal invoked a command at the other home")
+					return subprocess.CommandResult{}
+				})
+				if exitCode != 1 {
+					t.Fatalf("pending removal at an empty, independent home: exit=%d stdout=%s stderr=%s", exitCode, stdout, stderr)
+				}
+				fixture.assertClaimCount(t, 1)
+				fixture.assertPendingRemovalCount(t, 1)
+
+				t.Setenv("CODEX_HOME", fixture.codexHome)
 				fixture.removeSelectedCache(t)
 				exitCode, stdout, stderr = fixture.runApplyWithRunner(
 					t,

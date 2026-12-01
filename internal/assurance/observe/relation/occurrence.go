@@ -103,7 +103,9 @@ func (batch Batch) WithoutRetiring(retired []CorrelationKey) (Batch, error) {
 		if err != nil {
 			return Batch{}, err
 		}
-		projected.correlations[key] = Correlate(key.ExpectedRelation(), inventory)
+		next := Correlate(key.ExpectedRelation(), inventory)
+		next.namespace = current.namespace
+		projected.correlations[key] = next
 	}
 	return projected, nil
 }

@@ -14,12 +14,14 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
+	"github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -465,13 +467,22 @@ func TestExecuteWithOptionsRunsAdmittedCodexHostRouteAndPersistsObservedPresent(
 	})
 	observer := func(ctx context.Context, command executehostroute.Command, pending []durablecarrier.PendingCarrierInstall, _ []durablecarrier.ManagedCarrierClaim) assurancehostroute.ObservationFact {
 		assertApplyPendingCarrierInstallRows(t, pending, locked.Locked.Subjects()[0])
-		return assurancehostroute.CurrentObservation(observerelation.Correlate(subject.ExpectedRelation(), applyRelationInventory(t, observerelation.InventorySpec{
+		result := observerelation.Correlate(subject.ExpectedRelation(), applyRelationInventory(t, observerelation.InventorySpec{
 			Availability: observerelation.InventorySupported,
 			Freshness:    observerelation.EvidenceFresh,
 			Rows: []observerelation.Row{
 				applyRelationManagedRow(t, "documents@openai-primary-runtime", string(subject.ExpectedRelation().ManagedInstanceKey())),
 			},
-		})))
+		}))
+		observed, err := codexplugin.ObserveHome(ctx, applyTestPaths(t, root), physicalwork.NewPathBudget())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err = result.InNamespace(observed.Reference())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return assurancehostroute.CurrentObservation(result)
 	}
 
 	planning, err := PlanWrite(context.Background(), CommandInput{

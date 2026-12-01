@@ -213,6 +213,18 @@ func NewPendingCarrierInstall(
 	return pending, nil
 }
 
+// BeginCarrierInstall records the observed namespace before issuing a new install.
+func BeginCarrierInstall(owner stateauthority.Authority, identity ManagedCarrierIdentity, request realizationdelegate.Request, namespace pathauthority.Reference) (PendingCarrierInstall, error) {
+	pending, err := NewPendingCarrierInstall(owner, identity, request)
+	if err != nil {
+		return PendingCarrierInstall{}, err
+	}
+	if err := pending.acquireAt(namespace); err != nil {
+		return PendingCarrierInstall{}, err
+	}
+	return pending, nil
+}
+
 // Validate rejects incomplete or mixed pending-install facts.
 func (pending PendingCarrierInstall) Validate() error {
 	if err := pending.owner.Validate(); err != nil {

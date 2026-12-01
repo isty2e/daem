@@ -8,10 +8,14 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/operationplan"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
 
 type globalCarrierSettlementKind uint8
@@ -299,8 +303,31 @@ type globalCarrierBatchSettlementCallbacks struct {
 	validateAfter  func() error
 }
 
+func requireCodexClaimHomes(ctx context.Context, paths daempaths.Paths, claims []durablecarrier.ManagedCarrierClaim) error {
+	var selected pathauthority.Reference
+	for _, claim := range claims {
+		if claim.Identity().Target() != target.TargetCodex {
+			continue
+		}
+		recorded := claim.CodexHome()
+		if selected.IsZero() {
+			home, err := codexhome.RequireCodexHome(ctx, paths, recorded)
+			if err != nil {
+				return err
+			}
+			selected = home.Reference()
+		}
+		if !claim.QualifiesAt(selected) {
+			return fmt.Errorf("Codex settlement does not qualify its recorded home %q at %q", recorded.Locator(), selected.Locator())
+		}
+	}
+	return nil
+}
+
 func guardedGlobalCarrierBatch(
 	ctx context.Context,
+	paths daempaths.Paths,
+	claims []durablecarrier.ManagedCarrierClaim,
 	options runOptions,
 	persist func() (durablecarrier.GlobalCarrierClaims, int, error),
 ) globalCarrierBatchSettlementCallbacks {
@@ -309,7 +336,10 @@ func guardedGlobalCarrierBatch(
 			if options.validateBeforeEffects == nil {
 				return fmt.Errorf("global carrier settlement effect validation is required")
 			}
-			return options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
+			if err := options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{}); err != nil {
+				return err
+			}
+			return requireCodexClaimHomes(ctx, paths, claims)
 		},
 		persist: persist,
 		validateAfter: func() error {

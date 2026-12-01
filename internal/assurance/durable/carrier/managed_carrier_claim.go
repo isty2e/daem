@@ -64,6 +64,9 @@ func ClaimAfterObservedInstall(
 	if err := pending.Validate(); err != nil {
 		return ManagedCarrierClaim{}, err
 	}
+	if !pending.QualifiesAt(observation.Namespace()) {
+		return ManagedCarrierClaim{}, fmt.Errorf("install observation does not qualify the pending acquisition")
+	}
 	if err := validateObservedInstallEvidence(pending.Identity(), observation); err != nil {
 		return ManagedCarrierClaim{}, err
 	}
@@ -138,12 +141,19 @@ func ClaimFromObservedAdoption(
 	if err := validateFreshExactRelationEvidence(identity, observation); err != nil {
 		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption: %w", err)
 	}
-	return NewManagedCarrierClaim(
+	claim, err := NewManagedCarrierClaim(
 		owner,
 		identity,
 		installRequest,
 		ClaimProvenanceExplicitlyAdoptedObserved,
 	)
+	if err != nil {
+		return ManagedCarrierClaim{}, err
+	}
+	if err := claim.acquireAt(observation.Namespace()); err != nil {
+		return ManagedCarrierClaim{}, err
+	}
+	return claim, nil
 }
 
 func validateObservedInstallEvidence(

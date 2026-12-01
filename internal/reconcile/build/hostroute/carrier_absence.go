@@ -82,7 +82,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 				return nil, fmt.Errorf("plan carrier absence observation[%d]: %w", index, err)
 			}
 			actionInput.Observation = observation
-			if carrierabsence.ObservationAdmitsRouteResolution(
+			if claim.QualifiesAt(observation.Result.Namespace()) && carrierabsence.ObservationAdmitsRouteResolution(
 				claim.Identity(),
 				observation.Result,
 			) &&

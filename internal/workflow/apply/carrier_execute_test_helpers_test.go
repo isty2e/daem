@@ -15,6 +15,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -24,6 +25,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/target"
+	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -102,19 +104,34 @@ func writeApplyCodexPluginCarrierCommandFixture(
 ) (string, string, string, observerelation.Batch, lock.File, realization.DelegatedRelation) {
 	t.Helper()
 	root := newApplyCarrierFixtureRoot(t)
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	t.Setenv("CODEX_HOME", "")
 	manifestPath := filepath.Join(root, "daem.toml")
 	lockfilePath := filepath.Join(root, "daem.lock.toml")
 	writeApplyFile(t, manifestPath, `
 version = 1
 targets = ["codex"]
+
+[[extension]]
+id = "documents-managed"
+carrier = "codex-plugin"
+scope = "global"
+source = { marketplace = "documents@openai-primary-runtime" }
 `)
 	locked, subject := applyExtensionDerivedCodexPluginCarrierLockfile(t)
 	writeApplyLockfile(t, lockfilePath, locked)
-	missingInventory := applyRelationInventory(t, observerelation.InventorySpec{
-		Availability: observerelation.InventorySupported,
-		Freshness:    observerelation.EvidenceFresh,
+	selection, err := targetselection.ForAvailableTargets([]target.Target{target.TargetCodex}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := relationhost.Observe(t.Context(), relationhost.Input{
+		Paths: applyTestPaths(t, root), Lockfile: locked, Selection: selection,
 	})
-	return root, manifestPath, lockfilePath, applyRelationObservationBatch(t, locked, subject, missingInventory), locked, subject
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, manifestPath, lockfilePath, missing, locked, subject
 }
 
 func writeApplyOpenCodePluginCarrierCommandFixture(

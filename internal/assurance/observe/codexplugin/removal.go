@@ -9,7 +9,10 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observepostcondition "github.com/isty2e/daem/internal/assurance/observe/postcondition"
+	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
 )
 
@@ -29,8 +32,40 @@ func CaptureRemovalBaselines(
 	return durablecarrier.NewEffectBaselineSet(nil)
 }
 
-// ObserveRemovalEffects reads the selected Codex plugin cache postcondition.
-func ObserveRemovalEffects(
+// ObserveRemoval reads the plugin relation and cache from one observed home.
+func ObserveRemoval(
+	ctx context.Context,
+	paths daempaths.Paths,
+	budget rootedpath.PhysicalTraversalBudget,
+	pending durablecarrier.PendingCarrierRemoval,
+) (relationobserve.CorrelationResult, observepostcondition.Set, error) {
+	observation, err := ObserveSelectedConfig(ctx, paths, budget, nil)
+	if err != nil {
+		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, err
+	}
+	recorded := pending.Claim().CodexHome()
+	if selected := observation.Home(); !pending.Claim().QualifiesAt(selected) {
+		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, fmt.Errorf(
+			"Codex removal home changed: recorded %q, selected %q", recorded.Locator(), selected.Locator(),
+		)
+	}
+
+	key, err := relationobserve.NewCorrelationKey(pending.Identity().RelationSubject(), pending.Identity().ExpectedRelation())
+	if err != nil {
+		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, err
+	}
+	correlation, err := observation.Correlate(key)
+	if err != nil {
+		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, err
+	}
+	evidence, err := observeRemovalEffects(ctx, HostPaths{home: observation.Home().Locator()}, pending)
+	if err != nil {
+		return relationobserve.CorrelationResult{}, observepostcondition.Set{}, err
+	}
+	return correlation, evidence, nil
+}
+
+func observeRemovalEffects(
 	ctx context.Context,
 	paths HostPaths,
 	pending durablecarrier.PendingCarrierRemoval,

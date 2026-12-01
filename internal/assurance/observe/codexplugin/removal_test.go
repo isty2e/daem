@@ -9,9 +9,12 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observepostcondition "github.com/isty2e/daem/internal/assurance/observe/postcondition"
+	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
@@ -66,6 +69,55 @@ func TestObserveRemovalEffectsClassifiesExactCachePath(t *testing.T) {
 	)
 }
 
+func TestObserveRemovalDoesNotSettleFromAnotherHome(t *testing.T) {
+	root := t.TempDir()
+	recordedHome := filepath.Join(root, "original")
+	otherHome := filepath.Join(root, "different")
+	cache := filepath.Join(recordedHome, "plugins", "cache", "official", "documents")
+	for _, path := range []string{cache, otherHome} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	loadPaths := func(home string) daempaths.Paths {
+		t.Helper()
+		t.Setenv("CODEX_HOME", home)
+		paths, err := daempaths.Resolve(filepath.Join(root, "daem.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return paths
+	}
+	recordedPaths := loadPaths(recordedHome)
+	selected, err := ObserveSelectedConfig(t.Context(), recordedPaths, physicalwork.NewPathBudget(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := mustCodexPendingRemoval(t, root, "documents@official")
+	claim, err := legacy.Claim().WithCodexHome(selected.Home())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := durablecarrier.NewPendingCarrierRemoval(claim, legacy.RemoveRequest(), legacy.EffectPostconditions(), legacy.EffectBaselines())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	otherPaths := loadPaths(otherHome)
+	if _, evidence, err := ObserveRemoval(t.Context(), otherPaths, physicalwork.NewPathBudget(), pending); err == nil || len(evidence.Evidence()) != 0 {
+		t.Fatalf("absence in another home yielded removal evidence: %v, %v", evidence.Evidence(), err)
+	}
+	correlation, evidence, err := ObserveRemoval(t.Context(), recordedPaths, physicalwork.NewPathBudget(), pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := evidence.Evidence()
+	if correlation.State() != relationobserve.StateMissing || len(facts) != 1 || facts[0].State() != observepostcondition.EvidenceUnsatisfied {
+		t.Fatalf("cache in the recorded home did not keep removal incomplete: %s, %v", correlation.State(), facts)
+	}
+}
+
 func TestObserveCacheAbsenceFailsClosedOnFilesystemUncertainty(t *testing.T) {
 	state := observeCacheAbsence(
 		"/unreadable/cache",
@@ -117,7 +169,7 @@ func TestCodexRemovalBaselineAndObservationValidateExactContract(t *testing.T) {
 	); err == nil {
 		t.Fatal("empty Codex removal postcondition was accepted")
 	}
-	if _, err := ObserveRemovalEffects(nil, HostPaths{}, pending); err == nil {
+	if _, err := observeRemovalEffects(nil, HostPaths{}, pending); err == nil {
 		t.Fatal("nil removal context was accepted")
 	}
 }
@@ -129,7 +181,7 @@ func assertCodexRemovalEffectState(
 	want observepostcondition.EvidenceState,
 ) {
 	t.Helper()
-	evidence, err := ObserveRemovalEffects(context.Background(), paths, pending)
+	evidence, err := observeRemovalEffects(context.Background(), paths, pending)
 	if err != nil {
 		t.Fatal(err)
 	}

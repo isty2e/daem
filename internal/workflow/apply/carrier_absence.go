@@ -23,6 +23,8 @@ import (
 )
 
 type carrierAbsenceFingerprintFacts struct {
+	RecordedHome           pathAuthorityFingerprintFacts `json:",omitzero"`
+	ObservedNamespace      pathAuthorityFingerprintFacts `json:",omitzero"`
 	StatefileAuthority     pathAuthorityFingerprintFacts
 	ManifestPath           string
 	CarrierSubject         topology.SubjectID
@@ -101,6 +103,7 @@ func carrierAbsenceFingerprintRows(
 		expected := identity.ExpectedRelation()
 		route := action.RouteAdmission()
 		fact := carrierAbsenceFingerprintFacts{
+			RecordedHome:           pathAuthorityFingerprintFactsFor(claim.CodexHome().Identity()),
 			StatefileAuthority:     pathAuthorityFingerprintFactsFor(claim.Owner().StatefileAuthority()),
 			ManifestPath:           claim.Owner().ManifestPath(),
 			CarrierSubject:         identity.CarrierSubject(),
@@ -127,6 +130,7 @@ func carrierAbsenceFingerprintRows(
 			BlocksOrdinaryApply:    action.BlocksOrdinaryApply(),
 		}
 		if observation, present := action.Observation(); present {
+			fact.ObservedNamespace = pathAuthorityFingerprintFactsFor(observation.Result.Namespace().Identity())
 			fact.ObservationPresent = true
 			fact.CorrelationState = observation.Result.State()
 			fact.CorrelationReason = observation.Result.Reason()
@@ -461,7 +465,7 @@ func runAfterCarrierClaimRetirements(
 			return next, err
 		}
 	}
-	nextGlobalClaims, adoptionCount, err := commitGlobalCarrierAdoptions(ctx, paths.CarrierClaimRegistryPath,
+	nextGlobalClaims, adoptionCount, err := commitGlobalCarrierAdoptions(ctx, paths,
 		next.GlobalCarrierClaims, globalAdoptions, adoptionPlan, options)
 	next.GlobalCarrierClaims = nextGlobalClaims
 	next.ActionCount += adoptionCount
@@ -493,7 +497,7 @@ func runCarrierClaimRetirements(
 	}
 	nextGlobalClaims, globalRetirementCount, err := commitGlobalCarrierRetirements(
 		ctx,
-		paths.CarrierClaimRegistryPath,
+		paths,
 		globalClaims,
 		globalRetirements,
 		retirementPlan,
@@ -508,6 +512,7 @@ func runCarrierClaimRetirements(
 		}, err
 	}
 	removalInput := carrierRemovalInput{
+		Paths:                  paths,
 		StatePath:              stateResult.StatePath,
 		SelectedRoot:           paths.ManifestRoot,
 		Current:                stateResult.State,
@@ -570,12 +575,13 @@ func runCarrierClaimRetirements(
 
 func commitGlobalCarrierRetirements(
 	ctx context.Context,
-	registryPath string,
+	paths daempaths.Paths,
 	current durablecarrier.GlobalCarrierClaims,
 	claims []durablecarrier.ManagedCarrierClaim,
 	plan globalCarrierSettlementPlan,
 	options runOptions,
 ) (durablecarrier.GlobalCarrierClaims, int, error) {
+	registryPath := paths.CarrierClaimRegistryPath
 	return executeGlobalCarrierBatchSettlement(
 		ctx,
 		plan,
@@ -583,7 +589,7 @@ func commitGlobalCarrierRetirements(
 		registryPath,
 		claims,
 		current,
-		guardedGlobalCarrierBatch(ctx, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
+		guardedGlobalCarrierBatch(ctx, paths, claims, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
 			successor, err := current.RetireClaims(claims)
 			if err != nil {
 				return current, 0, err

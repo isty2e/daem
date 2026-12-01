@@ -19,6 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output/ownership"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -151,6 +152,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.MCPContributionEncoder,
 		input.Context,
 		input.RelationObservations,
+		persistenceEpoch.physicalBudget,
 		native,
 	)
 	if err != nil {
@@ -179,6 +181,7 @@ func buildAssessment(
 	mcpEncoder lockrefine.MCPContributionEncoder,
 	operationContext reconcile.OperationContext,
 	providedRelationObservations *relationobserve.Batch,
+	physicalBudget *physicalwork.Budget,
 	native ...nativeAssessmentSources,
 ) (Assessment, error) {
 	allCarrierClaims := append(
@@ -264,13 +267,17 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	relationObservations, err := resolveCarrierObservations(ctx, relationhost.Input{
+	carrierObservation := relationhost.Input{
 		Paths:                paths,
 		Lockfile:             locked,
 		ManagedCarrierClaims: allCarrierClaims,
 		Selection:            selection,
 		ReadFile:             configReader,
-	}, providedRelationObservations)
+	}
+	if physicalBudget != nil {
+		carrierObservation.PathBudget = physicalBudget
+	}
+	relationObservations, err := resolveCarrierObservations(ctx, carrierObservation, providedRelationObservations)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("inspect carrier relation inventory: %w", err)
 	}

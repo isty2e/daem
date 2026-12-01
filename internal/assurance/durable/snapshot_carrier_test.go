@@ -356,7 +356,7 @@ func TestSnapshotConvergesOnlyExactRegistryFirstGlobalClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry)
+	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry, nil)
 	if err != nil || !changed || len(next.PendingCarrierInstalls()) != 0 {
 		t.Fatalf("WithConvergedGlobalCarrierClaims = (%#v, %t, %v)", next, changed, err)
 	}
@@ -369,7 +369,7 @@ func TestSnapshotConvergesOnlyExactRegistryFirstGlobalClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unchanged, changed, err := current.WithConvergedGlobalCarrierClaims(foreignRegistry)
+	unchanged, changed, err := current.WithConvergedGlobalCarrierClaims(foreignRegistry, nil)
 	if err != nil || changed || !unchanged.Equal(current) {
 		t.Fatalf("foreign convergence = (%#v, %t, %v)", unchanged, changed, err)
 	}
@@ -429,6 +429,7 @@ func TestSnapshotConvergesOnlyMatchingRecordedCodexHome(t *testing.T) {
 		{name: "different recorded home", pending: locatedPending, claim: otherClaim},
 		{name: "claim home unrecorded", pending: locatedPending, claim: claim},
 		{name: "pending home unrecorded", pending: pending, claim: committed},
+		{name: "both homes unrecorded", pending: pending, claim: claim},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			current, err := durable.NewSnapshot(durable.SnapshotInput{
@@ -442,7 +443,7 @@ func TestSnapshotConvergesOnlyMatchingRecordedCodexHome(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			next, changed, err := current.WithConvergedGlobalCarrierClaims(registry)
+			next, changed, err := current.WithConvergedGlobalCarrierClaims(registry, []durablecarrier.PendingCarrierInstall{test.pending})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -451,7 +452,7 @@ func TestSnapshotConvergesOnlyMatchingRecordedCodexHome(t *testing.T) {
 					t.Fatal("committed claim at the recorded home did not clear its pending install")
 				}
 			} else if changed || !next.Equal(current) {
-				t.Fatal("a claim without the same recorded home cleared the pending install")
+				t.Fatal("a claim without matching recorded home authority cleared the pending install")
 			}
 		})
 	}

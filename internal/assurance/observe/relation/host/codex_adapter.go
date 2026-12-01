@@ -6,6 +6,7 @@ import (
 	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -17,16 +18,16 @@ func codexPluginObserver() passiveObserver {
 }
 
 func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.BatchSpec, error) {
-	paths, err := observecodexplugin.ResolveSelectedHostPaths(input.Paths)
-	if err != nil {
-		return relationobserve.BatchSpec{}, err
+	budget := input.PathBudget
+	if budget == nil {
+		budget = physicalwork.NewPathBudget()
 	}
-	observation, err := observecodexplugin.ObserveConfigFileWithReader(input.context, paths.ConfigPath(), input.ReadFile)
+	observation, err := observecodexplugin.ObserveSelectedConfig(input.context, input.Paths, budget, input.ReadFile)
 	if err != nil {
 		return relationobserve.BatchSpec{}, err
 	}
 	authorityPath, err := relationobserve.NewAuthorityPath(
-		paths.ConfigPath(),
+		observation.ConfigPath(),
 		target.TargetCodex,
 		target.ScopeGlobal,
 	)
@@ -45,10 +46,7 @@ func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.
 				record.scope,
 			)
 		}
-		result, err := observecodexplugin.CorrelateConfig(
-			record.key,
-			observation,
-		)
+		result, err := observation.Correlate(record.key)
 		if err != nil {
 			return relationobserve.BatchSpec{}, err
 		}

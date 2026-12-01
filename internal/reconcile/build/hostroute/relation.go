@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -62,8 +63,7 @@ func BuildRelationActions(input RelationInput) ([]reconciliation.RelationAction,
 			item,
 			correlation,
 			admission,
-			matchesPendingInstall(item.contract, input.CurrentOwner, input.PendingInstalls),
-			matchesManagedClaim(item.contract, input.CurrentOwner, input.ManagedClaims),
+			input.custodyFor(item, correlation),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier relation %q: %w", item.contract.SubjectID().Key(), err)
@@ -138,8 +138,7 @@ func buildCarrierRelationAction(
 	item carrierRelationRecord,
 	correlation relationobserve.CorrelationResult,
 	admission reconciliation.RelationRouteAdmissionDecision,
-	pendingInstall bool,
-	managedClaim bool,
+	custody relationCustody,
 ) (reconciliation.RelationAction, error) {
 	realization, ok := item.contract.Realization()
 	if !ok {
@@ -161,8 +160,9 @@ func buildCarrierRelationAction(
 		RouteRequest:          relation.RouteRequest(),
 		Correlation:           correlation,
 		RouteAdmission:        admission,
-		PendingInstallPresent: pendingInstall,
-		ManagedClaimPresent:   managedClaim,
+		PendingInstallPresent: custody.pendingInstall,
+		ManagedClaimPresent:   custody.managed,
+		Scope:                 custody.scope,
 	})
 }
 
@@ -183,32 +183,61 @@ func validateRelationManagementFacts(
 	return nil
 }
 
-func matchesPendingInstall(
-	contract lock.LockedSubjectContract,
-	currentOwner stateauthority.Authority,
-	pending []durablecarrier.PendingCarrierInstall,
-) bool {
-	for _, candidate := range pending {
-		if candidate.Owner().Equal(currentOwner) &&
-			candidate.MatchesLockedRecord(contract) {
-			return true
-		}
-	}
-	return false
+type relationCustody struct {
+	pendingInstall bool
+	managed        bool
+	scope          reconciliation.AcquisitionScope
 }
 
-func matchesManagedClaim(
-	contract lock.LockedSubjectContract,
-	currentOwner stateauthority.Authority,
-	claims []durablecarrier.ManagedCarrierClaim,
-) bool {
-	for _, candidate := range claims {
-		if candidate.Owner().Equal(currentOwner) &&
-			candidate.MatchesLockedRecord(contract) {
-			return true
+func (input RelationInput) custodyFor(item carrierRelationRecord, observed relationobserve.CorrelationResult) relationCustody {
+	var result relationCustody
+	subject := item.contract.SubjectID()
+	scoped := item.relation.Target() == target.TargetCodex
+	home := observed.Namespace()
+	openAttempt := false
+	for _, pending := range input.PendingInstalls {
+		if !pending.Owner().Equal(input.CurrentOwner) || pending.Identity().RelationSubject() != subject {
+			continue
+		}
+		if scoped && !pending.QualifiesAt(home) {
+			result.scope = reconciliation.AcquisitionBlocked
+			return result
+		}
+		openAttempt = true
+		result.pendingInstall = result.pendingInstall || pending.MatchesLockedRecord(item.contract)
+	}
+	if scoped {
+		for _, removal := range input.PendingRemovals {
+			claim := removal.Claim()
+			if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
+				continue
+			}
+			if !claim.QualifiesAt(home) {
+				result.scope = reconciliation.AcquisitionBlocked
+				return result
+			}
+			openAttempt = true
 		}
 	}
-	return false
+	unavailable := observed.State() == relationobserve.StateUnavailableEvidence
+	for _, claim := range input.ManagedClaims {
+		if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
+			continue
+		}
+		exact := claim.MatchesLockedRecord(item.contract)
+		result.managed = result.managed || exact
+		if scoped && (!claim.QualifiesAt(home) || unavailable) {
+			result.scope = reconciliation.AcquisitionBlocked
+			if !openAttempt && exact {
+				result.scope = reconciliation.AcquisitionRetained
+			}
+			return result
+		}
+	}
+	if scoped && unavailable {
+		result.scope = reconciliation.AcquisitionBlocked
+	}
+	return result
 }
 
 func carrierRelationInstallAdmission(contract lock.LockedSubjectContract) (reconciliation.RelationRouteAdmissionDecision, error) {

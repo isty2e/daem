@@ -18,6 +18,7 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	"github.com/isty2e/daem/internal/operationplan"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -259,7 +260,7 @@ func TestCommitGlobalCarrierRetirementsRejectsBeforeRegistryConstruction(t *test
 	attempted := false
 	next, count, err := commitGlobalCarrierRetirements(
 		t.Context(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		current,
 		[]durablecarrier.ManagedCarrierClaim{claim},
 		plan,
@@ -300,7 +301,7 @@ func TestCommitGlobalCarrierAdoptionsRejectsCancellationBeforeRegistryConstructi
 	attempted := false
 	next, count, err := commitGlobalCarrierAdoptions(
 		ctx,
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		[]durablecarrier.ManagedCarrierClaim{claim},
 		plan,
@@ -345,7 +346,7 @@ func TestCommitGlobalCarrierRetirementsPreservesSuccessorAfterPostCommitDrift(t 
 	drift := errors.New("injected post-registry StateDir drift")
 	next, count, err := commitGlobalCarrierRetirements(
 		t.Context(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		current,
 		[]durablecarrier.ManagedCarrierClaim{claim},
 		plan,
@@ -391,7 +392,7 @@ func TestCommitGlobalCarrierAdoptionsRejectsStaleBaseline(t *testing.T) {
 	}
 	next, count, err := commitGlobalCarrierAdoptions(
 		t.Context(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		baseline,
 		[]durablecarrier.ManagedCarrierClaim{adopted},
 		plan,
@@ -429,7 +430,7 @@ func TestCommitGlobalCarrierAdoptionsPreservesSuccessorAfterPostCommitDrift(t *t
 	drift := errors.New("injected post-registry declaration drift")
 	next, count, err := commitGlobalCarrierAdoptions(
 		t.Context(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		baseline,
 		[]durablecarrier.ManagedCarrierClaim{claim},
 		plan,
@@ -471,7 +472,7 @@ func TestCommitGlobalCarrierAdoptionsRunsScheduledBoundaryInOrder(t *testing.T) 
 	var order []string
 	next, count, err := commitGlobalCarrierAdoptions(
 		t.Context(),
-		registryPath,
+		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		[]durablecarrier.ManagedCarrierClaim{claim},
 		plan,

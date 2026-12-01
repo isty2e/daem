@@ -8,6 +8,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
@@ -23,6 +24,7 @@ type Input struct {
 	ManagedCarrierClaims []durablecarrier.ManagedCarrierClaim
 	Selection            targetselection.Selection
 	OnlyCorrelation      *relationobserve.CorrelationKey
+	PathBudget           rootedpath.PhysicalTraversalBudget
 	ReadFile             func(context.Context, string, int64) ([]byte, bool, error)
 	context              context.Context
 }

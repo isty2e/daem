@@ -59,6 +59,7 @@ targets = ["codex"]
 		mcpcodec.CanonicalMCPBindingContribution,
 		reconcile.ContextInspect,
 		nil,
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("buildAssessment returned error: %v", err)

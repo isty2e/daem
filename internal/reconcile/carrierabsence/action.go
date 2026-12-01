@@ -38,6 +38,7 @@ const (
 	DecisionBlockUnobserved      Decision = "block_unobserved"
 	DecisionBlockRoute           Decision = "block_route"
 	DecisionBlockTransition      Decision = "block_transition"
+	DecisionBlockLocation        Decision = "block_location"
 )
 
 const nonClaimAmbientConsumersNotObservable = "ambient_consumers_not_observable"
@@ -249,7 +250,7 @@ func (action Action) BlocksOrdinaryApply() bool {
 		DecisionBlockShared,
 		DecisionBlockUnobserved,
 		DecisionBlockRoute,
-		DecisionBlockTransition:
+		DecisionBlockLocation, DecisionBlockTransition:
 		return true
 	default:
 		return false
@@ -335,6 +336,9 @@ func classifyAbsence(
 	pending durablecarrier.PendingCarrierRemoval,
 	hasPending bool,
 ) Decision {
+	if !claim.QualifiesAt(correlation.Namespace()) {
+		return DecisionBlockLocation
+	}
 	if claim.RequireStable() != nil {
 		return DecisionBlockTransition
 	}

@@ -20,6 +20,7 @@ const (
 	ActionCreate          RelationActionKind = "create"
 	ActionAttempt         RelationActionKind = "attempt"
 	ActionNoOp            RelationActionKind = "no_op"
+	ActionRetain          RelationActionKind = "retain"
 	ActionBlock           RelationActionKind = "block"
 	ActionObserveOnly     RelationActionKind = "observe_only"
 	ActionAssistCandidate RelationActionKind = "assist_candidate"
@@ -56,6 +57,8 @@ const (
 	ReasonUnsupportedPassiveInventory RelationReasonCode = "unsupported_passive_inventory"
 	ReasonStaleEvidence               RelationReasonCode = "stale_evidence"
 	ReasonPresentUnclaimed            RelationReasonCode = "present_unclaimed"
+	ReasonClaimRetained               RelationReasonCode = "codex_claim_retained"
+	ReasonHomeUnqualified             RelationReasonCode = "codex_home_unqualified"
 	ReasonUnkeyedSameSubject          RelationReasonCode = "unkeyed_same_subject"
 	ReasonSameSubjectShadow           RelationReasonCode = "same_name_shadow"
 	ReasonManagedKeyDrift             RelationReasonCode = "managed_key_drift"
@@ -174,6 +177,15 @@ func (decision RelationRouteAdmissionDecision) AllowsHostRouteInvocation() bool 
 	}
 }
 
+// AcquisitionScope describes what the current operation can do with a stored acquisition.
+type AcquisitionScope uint8
+
+const (
+	AcquisitionHere AcquisitionScope = iota
+	AcquisitionRetained
+	AcquisitionBlocked
+)
+
 // RelationActionInput contains locked desired relation facts and current passive correlation.
 type RelationActionInput struct {
 	CarrierIdentity       durablecarrier.ManagedCarrierIdentity
@@ -182,6 +194,7 @@ type RelationActionInput struct {
 	RouteAdmission        RelationRouteAdmissionDecision
 	PendingInstallPresent bool
 	ManagedClaimPresent   bool
+	Scope                 AcquisitionScope
 }
 
 // RelationAction is a planner fact for one managed relation.
@@ -237,15 +250,21 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		return RelationAction{}, fmt.Errorf("relation action evidence class: %w", err)
 	}
 
-	kind, execution, reason, err := classify(
-		input.Correlation.State(),
-		input.RouteAdmission,
-		input.PendingInstallPresent,
-		input.ManagedClaimPresent,
-		evidenceClass,
-	)
-	if err != nil {
-		return RelationAction{}, err
+	var kind RelationActionKind
+	var execution RelationExecutionClass
+	var reason RelationReasonCode
+	switch input.Scope {
+	case AcquisitionHere:
+		kind, execution, reason, err = classify(input.Correlation.State(), input.RouteAdmission, input.PendingInstallPresent, input.ManagedClaimPresent, evidenceClass)
+		if err != nil {
+			return RelationAction{}, err
+		}
+	case AcquisitionRetained:
+		kind, execution, reason = ActionRetain, ExecutionNoMutation, ReasonClaimRetained
+	case AcquisitionBlocked:
+		kind, execution, reason = ActionBlock, ExecutionBlocked, ReasonHomeUnqualified
+	default:
+		return RelationAction{}, fmt.Errorf("invalid acquisition scope %d", input.Scope)
 	}
 	return RelationAction{
 		basis:           ActionBasisLockedRelation,

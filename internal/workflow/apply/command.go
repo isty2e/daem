@@ -921,6 +921,19 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 		if !action.BlocksOrdinaryApply() {
 			continue
 		}
+		if action.Decision() == carrierabsence.DecisionBlockLocation {
+			observed, _ := action.Observation()
+			recorded := action.Claim().CodexHome()
+			selected := observed.Result.Namespace()
+			switch {
+			case selected.IsZero():
+				return fmt.Errorf("%w: cannot verify selected Codex home for %q", ErrCarrierAbsenceBlock, action.Subject().Key())
+			case recorded.IsZero():
+				return fmt.Errorf("%w: %q has no recorded Codex home; selected=%q; unmanage releases management without removing the plugin", ErrCarrierAbsenceBlock, action.Subject().Key(), selected.Locator())
+			default:
+				return fmt.Errorf("%w: %q belongs to Codex home %q; selected=%q; select the recorded home to remove it", ErrCarrierAbsenceBlock, action.Subject().Key(), recorded.Locator(), selected.Locator())
+			}
+		}
 		return fmt.Errorf(
 			"%w: subject=%s/%s/%s target=%s scope=%s decision=%s",
 			ErrCarrierAbsenceBlock,

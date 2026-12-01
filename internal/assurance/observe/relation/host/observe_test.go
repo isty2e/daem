@@ -380,7 +380,7 @@ func TestObserveCodexPluginsUsesExactGlobalConfigRelation(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec, err := observeCodexPlugins(
-		Input{Paths: paths},
+		Input{Paths: paths, context: t.Context()},
 		[]carrierRecord{{
 			key:     key,
 			carrier: desiredextension.CarrierCodexPlugin,
@@ -397,6 +397,9 @@ func TestObserveCodexPluginsUsesExactGlobalConfigRelation(t *testing.T) {
 	canonicalHome, err := filepath.EvalSymlinks(codexHome)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if observed := spec.Correlations[0].Result.Namespace().Locator(); observed != canonicalHome {
+		t.Fatalf("observed home = %q, want %q", observed, canonicalHome)
 	}
 	if len(spec.AuthorityPaths) != 1 ||
 		spec.AuthorityPaths[0].Path() != filepath.Join(canonicalHome, "config.toml") ||

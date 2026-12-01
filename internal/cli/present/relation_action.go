@@ -199,6 +199,9 @@ func printRelationActionSummary(output io.Writer, action reconciliation.Relation
 	reference := carrierHumanReference(action.CarrierIdentity()).fields(false)
 
 	switch action.Kind() {
+	case reconciliation.ActionRetain:
+		fmt.Fprintf(output, "  - retain existing extension management without a host change %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
+		return
 	case reconciliation.ActionNoOp:
 		fmt.Fprintf(output, "  - no change planned for extension relation %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
 		return

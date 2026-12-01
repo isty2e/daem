@@ -155,6 +155,10 @@ type CarrierAdoptionAction struct {
 }
 
 type CarrierAbsenceAction struct {
+	CodexHome *struct {
+		Recorded *string `json:"recorded"`
+		Selected *string `json:"selected"`
+	} `json:"codex_home,omitempty"`
 	Kind    string `json:"kind"`
 	Subject *struct {
 		Kind      string `json:"kind"`
