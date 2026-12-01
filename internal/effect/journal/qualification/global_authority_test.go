@@ -198,7 +198,7 @@ func TestCodexParentSelectorDoesNotRedirectAnOldLexicalGlobalBinding(t *testing.
 		return journalqualification.ValidateGlobalPathBindings(t.Context(), []journalrecord.PathEntry{entry}, resolver, nil, budget)
 	}
 	err = checkBinding(link + "/../codex")
-	if err == nil || !strings.Contains(err.Error(), "root selection changed") || !strings.Contains(err.Error(), "select the original host directory explicitly") {
+	if err == nil || !strings.Contains(err.Error(), "root selection changed") || !strings.Contains(err.Error(), "CODEX_HOME") {
 		t.Fatal("the old lexical journal was redirected or lost repair guidance", err)
 	}
 	if err := checkBinding(lexical); err != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/test/testkit"
@@ -28,6 +29,7 @@ func TestRecoverKeepsRecordedOrdinaryCodexPlacement(t *testing.T) {
 			other := os.Getenv("CODEX_HOME")
 			selector := ""
 			if useManifestHome {
+				t.Setenv("CODEX_HOME", "")
 				recorded = filepath.Join(root, "recorded")
 				selector = fmt.Sprintf("codex_home = %q\n", recorded)
 			} else {
@@ -64,6 +66,13 @@ func TestRecoverKeepsRecordedOrdinaryCodexPlacement(t *testing.T) {
 				t.Fatalf("apply did not reach the state commit boundary: %d %s %s", code, out, stderr)
 			}
 			testkit.AssertFileContent(t, recordedOutput, "captured instructions\n")
+
+			if useManifestHome {
+				code, out, stderr := run("recover", "--dry-run")
+				if code == 0 || !strings.Contains(stderr, "CODEX_HOME") || !strings.Contains(stderr, "daem recover --dry-run") {
+					t.Fatalf("manifest-only recovery did not explain how to select the original home: %d %s %s", code, out, stderr)
+				}
+			}
 
 			other = filepath.Join(root, "different")
 			writeManifest(fmt.Sprintf("codex_home = %q\n", other))
