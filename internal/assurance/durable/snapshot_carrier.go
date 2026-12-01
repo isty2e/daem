@@ -5,6 +5,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/target"
 )
 
 func validateSnapshotCarrierFacts(
@@ -110,9 +111,7 @@ func validateSnapshotCarrierFacts(
 		if !overlap {
 			continue
 		}
-		if claim.RequireStable() != nil || !pendingValue.Owner().ExactEqual(claim.Owner()) ||
-			!pendingValue.Identity().ExactEqual(claim.Identity()) ||
-			!pendingValue.InstallRequest().Equal(claim.InstallRequest()) {
+		if claim.RequireStable() != nil || !pendingValue.MatchesClaimAcquisition(claim) {
 			return fmt.Errorf(
 				"pending carrier install conflicts with managed carrier claim for the same owner relation",
 			)
@@ -336,9 +335,7 @@ func exactPendingCarrierIndex(
 	claim durablecarrier.ManagedCarrierClaim,
 ) int {
 	for index, candidate := range pending {
-		if candidate.Owner().ExactEqual(claim.Owner()) &&
-			candidate.Identity().ExactEqual(claim.Identity()) &&
-			candidate.InstallRequest().Equal(claim.InstallRequest()) {
+		if candidate.MatchesClaimAcquisition(claim) {
 			return index
 		}
 	}
@@ -397,27 +394,37 @@ func (snapshot Snapshot) WithoutManagedCarrierClaim(
 	return snapshot, false, nil
 }
 
-// WithConvergedGlobalCarrierClaims removes only local pending installs whose
-// exact global claim has already committed. This completes interrupted
-// registry-first promotion without inferring ownership from partial identity.
+// WithConvergedGlobalCarrierClaims removes local pending installs whose exact
+// global claim has already committed. Codex additionally requires an exact
+// pending fact selected for settlement at its recorded home.
 func (snapshot Snapshot) WithConvergedGlobalCarrierClaims(
 	registry durablecarrier.GlobalCarrierClaims,
+	selectedCodex []durablecarrier.PendingCarrierInstall,
 ) (Snapshot, bool, error) {
-	globalClaims := registry.Claims()
 	pending := snapshot.PendingCarrierInstalls()
+	if len(pending) == 0 {
+		return snapshot, false, nil
+	}
+
+	selected := make(map[durablecarrier.CarrierFactKey]durablecarrier.PendingCarrierInstall, len(selectedCodex))
+	for _, pending := range selectedCodex {
+		selected[pending.FactKey()] = pending
+	}
+	globalClaims := make(map[durablecarrier.CarrierFactKey]durablecarrier.ManagedCarrierClaim)
+	for _, claim := range registry.Claims() {
+		globalClaims[claim.FactKey()] = claim
+	}
 	next := make([]durablecarrier.PendingCarrierInstall, 0, len(pending))
 	changed := false
 	for _, candidate := range pending {
-		matched := false
-		for _, claim := range globalClaims {
-			if claim.RequireStable() == nil && candidate.Owner().ExactEqual(claim.Owner()) &&
-				candidate.Identity().ExactEqual(claim.Identity()) &&
-				candidate.InstallRequest().Equal(claim.InstallRequest()) {
-				matched = true
-				break
-			}
+		if candidate.Identity().Target() == target.TargetCodex &&
+			(candidate.CodexHome().IsZero() || !candidate.ExactEqual(selected[candidate.FactKey()])) {
+			next = append(next, candidate)
+			continue
 		}
-		if matched {
+
+		claim, present := globalClaims[candidate.FactKey()]
+		if present && claim.RequireStable() == nil && candidate.MatchesClaimAcquisition(claim) {
 			changed = true
 			continue
 		}

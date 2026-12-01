@@ -481,6 +481,7 @@ func TestRunUpdateCommandIsNotCarrierLifecycleAlias(t *testing.T) {
 }
 
 func TestStatusAndApplyRejectInvalidCodexExtensionWithoutDiagnosticAuthority(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	invalidManifests := []struct {
 		name     string
 		manifest string

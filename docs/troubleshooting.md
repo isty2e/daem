@@ -26,6 +26,7 @@ exit-code behavior.
   [missing or stale lockfile](#lockfile-is-missing-or-stale),
   [skipped import](#import-skipped-an-instruction-hook-or-mcp-file).
 - Ownership: [user-state selection changed](#user-state-selection-changed),
+  [Codex outputs at different homes](#codex-outputs-are-recorded-at-different-homes),
   [state file is missing](#state-file-is-missing),
   [`ownership_conflict`](#ownership_conflict),
   [`unmanaged_output_exists`](#unmanaged_output_exists),
@@ -201,8 +202,12 @@ recovery is unsupported.
 
 ## `ownership_conflict`
 
-Another manifest owns the same whole output or an overlapping config
-projection. Matching content does not permit co-ownership.
+A physical destination conflicts with existing management. Run
+`daem status --verbose` to see the paths. If the conflict names two Codex
+homes for this workspace, see
+[Codex outputs at different homes](#codex-outputs-are-recorded-at-different-homes).
+If another manifest owns the output or an overlapping config projection,
+matching content does not permit co-ownership.
 
 1. Run `daem list outputs --verbose` and identify the owning manifest and
    destination.
@@ -214,6 +219,34 @@ projection. Matching content does not permit co-ownership.
 
 `--manage-existing` does not steal a claim. Do not delete daem state or shared
 ownership files to bypass this check.
+
+## Codex Outputs Are Recorded At Different Homes
+
+Older versions placed global instructions, MCP entries, and hooks under
+`~/.codex` even when global `agent_config` and plugins used `CODEX_HOME`.
+Daem now uses [one home for all of them](manifest.md#codex-home). If choosing
+another home leaves a single set of managed outputs behind, reselect its
+original home and run `daem status --verbose` before applying. When daem
+records a home for ordinary Codex outputs, it uses a State format older
+versions cannot read. A status check or an unchanged apply does not rewrite
+the old record.
+
+If the same workspace manages outputs at both homes, switching between the
+two can keep apply blocked. To consolidate into the previously configured
+`CODEX_HOME`, start with no interrupted work and leave plugin declarations
+unchanged:
+
+1. Select the home that contains the managed `agent_config` files and save their
+   declarations. Preview `daem unmanage agent-config <id> --dry-run` for each,
+   then run it without `--dry-run`. It releases management without editing the
+   Codex files.
+2. Select the original `~/.codex` location. Save and remove the declarations
+   for the global instructions, MCP entries, or hooks managed there. Run
+   `daem lock` and preview `daem apply --target codex --dry-run` before applying
+   their removal.
+3. Select the destination home, restore the saved declarations, and run
+   `daem lock`. Preview `daem apply --target codex --manage-existing --dry-run`
+   and confirm the plan if it shows the expected new outputs and matching settings.
 
 ## Same Skill Name At Multiple Agent Paths
 

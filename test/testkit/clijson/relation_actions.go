@@ -1,6 +1,12 @@
 package clijson
 
+type CodexHomeSelection struct {
+	Recorded *string `json:"recorded"`
+	Selected *string `json:"selected"`
+}
+
 type RelationAction struct {
+	CodexHome *CodexHomeSelection `json:"codex_home,omitempty"`
 	PinChange *struct {
 		FromSource         string   `json:"from_source"`
 		FromSourceRedacted bool     `json:"from_source_redacted"`
@@ -155,8 +161,9 @@ type CarrierAdoptionAction struct {
 }
 
 type CarrierAbsenceAction struct {
-	Kind    string `json:"kind"`
-	Subject *struct {
+	CodexHome *CodexHomeSelection `json:"codex_home,omitempty"`
+	Kind      string              `json:"kind"`
+	Subject   *struct {
 		Kind      string `json:"kind"`
 		Namespace string `json:"namespace"`
 		Name      string `json:"name"`

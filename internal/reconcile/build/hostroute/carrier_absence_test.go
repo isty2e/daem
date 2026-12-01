@@ -32,7 +32,7 @@ func TestBuildCarrierAbsenceActionsSeparatesCandidateAuthorityFromOccupancy(t *t
 	observations := exactCarrierAbsenceBatch(t, previous, relation)
 
 	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          lock.File{Version: lock.CurrentVersion},
+		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observations,
 		CurrentOwner:    current.claim.Owner(),
@@ -71,7 +71,7 @@ func TestBuildCarrierAbsenceActionsClassifiesDesiredStateBeforeObservationOrRout
 		t.Run(test.name, func(t *testing.T) {
 			resolverCalls := 0
 			actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-				Locked:          test.locked,
+				Intents:         carrierIntentsFromTestLock(t, test.locked),
 				SelectedTargets: statusClaudeSelection(t, "claude-code"),
 				CurrentOwner:    fixture.claim.Owner(),
 				AllClaims:       []durablecarrier.ManagedCarrierClaim{fixture.claim},
@@ -111,7 +111,7 @@ func TestBuildCarrierAbsenceActionsRetiresFreshExactAbsenceWithoutRoute(t *testi
 	)
 	resolverCalls := 0
 	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          lock.File{Version: lock.CurrentVersion},
+		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observations,
 		CurrentOwner:    fixture.claim.Owner(),
@@ -151,7 +151,7 @@ func TestBuildCarrierAbsenceActionsSettlesPendingRemovalWithoutRouteRetry(t *tes
 	)
 	resolverCalls := 0
 	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          lock.File{Version: lock.CurrentVersion},
+		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observations,
 		CurrentOwner:    fixture.claim.Owner(),
@@ -180,7 +180,7 @@ func TestBuildCarrierAbsenceActionsBlocksRetainedPendingRemoval(t *testing.T) {
 	previous, _ := statusClaudePluginExtensionLockfile(t, "context7", "context7@market")
 	fixture := retainedCarrierFixtureFor(t, previous)
 	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          previous,
+		Intents:         carrierIntentsFromTestLock(t, previous),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		CurrentOwner:    fixture.claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{fixture.claim},
@@ -233,7 +233,7 @@ func TestBuildCarrierAbsenceActionsRejectsInvalidPendingRemovalSet(t *testing.T)
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-				Locked:          lock.File{Version: lock.CurrentVersion},
+				Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 				SelectedTargets: statusClaudeSelection(t, "claude-code"),
 				CurrentOwner:    test.currentOwner,
 				AllClaims:       test.claims,
@@ -250,7 +250,7 @@ func TestBuildCarrierAbsenceActionsDefaultsToHonestRouteBlock(t *testing.T) {
 	previous, relation := statusClaudePluginExtensionLockfile(t, "context7", "context7@market")
 	fixture := retainedCarrierFixtureFor(t, previous)
 	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          lock.File{Version: lock.CurrentVersion},
+		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    exactCarrierAbsenceBatch(t, previous, relation),
 		CurrentOwner:    fixture.claim.Owner(),
@@ -268,7 +268,7 @@ func TestBuildCarrierAbsenceActionsValidatesAllClaimsBeforeFiltering(t *testing.
 	previous, _ := statusClaudePluginExtensionLockfile(t, "context7", "context7@market")
 	fixture := retainedCarrierFixtureFor(t, previous)
 	_, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          lock.File{Version: lock.CurrentVersion},
+		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "codex"),
 		CurrentOwner:    fixture.claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{{}},

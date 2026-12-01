@@ -20,6 +20,8 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
 
 func isGlobalCarrierPromotionCandidate(
@@ -181,6 +183,11 @@ func commitObservedGlobalCarrierClaimWithContinuation(
 					ref+"/global-registry",
 					operationplan.EffectStepPersistence,
 					func() error {
+						if claim.Identity().Target() == target.TargetCodex {
+							if _, err := codexhome.RequireCodexHome(ctx, paths, claim.CodexHome()); err != nil {
+								return err
+							}
+						}
 						successor, _, claimErr := registry.WithClaim(claim)
 						if claimErr != nil {
 							return claimErr
@@ -248,6 +255,7 @@ func commitObservedGlobalCarrierClaimWithContinuation(
 							entry,
 							current,
 							nextRegistry,
+							action,
 							options.physicalStateCodec,
 						)
 						return entryErr

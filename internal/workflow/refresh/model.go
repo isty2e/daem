@@ -13,6 +13,7 @@ import (
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -316,7 +317,7 @@ type plan struct {
 	routeRequest       realizationdelegate.Request
 	operationContract  lock.OperationContract
 	command            CommandSpec
-	preObservation     *observerelation.CorrelationResult
+	codexHome          pathauthority.Reference
 	authorityPaths     []observerelation.AuthorityPath
 	pinClaimRegistry   bool
 	currentState       durable.Snapshot

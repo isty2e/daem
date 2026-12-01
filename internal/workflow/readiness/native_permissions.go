@@ -6,7 +6,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -59,12 +58,25 @@ func (failure *NativeClaimRefusal) Error() string {
 	return fmt.Sprintf("project resource %q cannot manage native document %q: that document is also global host configuration in the %s; project claims do not grant global write authority", failure.resource, failure.address.AggregateRoot().String(), configuration.NativeRootDescription(failure.global))
 }
 
-func nativeClaimNamespaces(documents *journalpublication.NativeDocumentObservationBatch) map[aggregate.DocumentAddress]journalnamespace.DocumentNamespace {
-	result := make(map[aggregate.DocumentAddress]journalnamespace.DocumentNamespace)
-	for _, namespace := range documents.Evidence().Namespaces() {
+type nativeClaimNamespace interface {
+	Addresses() []aggregate.DocumentAddress
+	GlobalLocations() []output.RootReference
+	PhysicalRoles() []configuration.DocumentSpec
+	RequireCompletePhysicalRules() error
+}
+
+func nativeClaimNamespaces(documents *journalpublication.NativeDocumentObservationBatch) map[aggregate.DocumentAddress]nativeClaimNamespace {
+	result := make(map[aggregate.DocumentAddress]nativeClaimNamespace)
+	index := func(namespace nativeClaimNamespace) {
 		for _, address := range namespace.Addresses() {
 			result[address] = namespace
 		}
+	}
+	for _, namespace := range documents.Evidence().Namespaces() {
+		index(namespace)
+	}
+	for _, unavailable := range documents.Evidence().UnavailableDocuments() {
+		index(unavailable)
 	}
 	return result
 }
@@ -80,7 +92,7 @@ func requireNativeSourcePermissions(sources []lockobserve.NativeSourceObservatio
 	return nil
 }
 
-func requireNativeProjectionPermissions(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract, byAddress map[aggregate.DocumentAddress]journalnamespace.DocumentNamespace, history map[aggregate.DocumentAddress][]output.Footprint) error {
+func requireNativeProjectionPermissions(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract, byAddress map[aggregate.DocumentAddress]nativeClaimNamespace, history map[aggregate.DocumentAddress][]output.Footprint) error {
 	if len(projections) == 0 {
 		return nil
 	}

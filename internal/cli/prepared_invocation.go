@@ -15,6 +15,11 @@ type preparedInvocation struct {
 
 func prepareInvocation(args []string, stdout, stderr io.Writer, options commandOptions) *preparedInvocation {
 	switch args[0] {
+	case "attach":
+		if len(args) > 1 && args[1] == "extension" {
+			return prepareAttachExtensionInvocation(args[2:], stdout, stderr, options)
+		}
+		return nil
 	case "add":
 		if len(args) > 1 {
 			return prepareAddInvocation(options.context, args[1], args[2:], stdout, stderr)

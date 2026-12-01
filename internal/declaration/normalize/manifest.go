@@ -58,8 +58,16 @@ func Manifest(raw declaration.Manifest) (desired.Environment, error) {
 		return desired.Environment{}, err
 	}
 
+	var codexHome string
+	if raw.CodexHome != nil {
+		codexHome = *raw.CodexHome
+		if codexHome == "" {
+			return desired.Environment{}, fmt.Errorf("codex_home must not be empty")
+		}
+	}
 	environment, err := desired.New(desired.Spec{
 		Targets:      targets,
+		CodexHome:    codexHome,
 		Defaults:     defaults,
 		Skills:       skills,
 		SkillSets:    skillSets,

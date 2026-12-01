@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/journal/removalnamespace"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -130,13 +131,17 @@ func (namespace DocumentNamespace) ReadReferent(ctx context.Context, maximumByte
 	}
 	content, mode, identity, readErr := namespace.filesystem.ReadRootedRegularFileUpTo(ctx, capability, limit)
 	closeErr := capability.Close()
+	openDenied := errors.Is(readErr, mutationfs.ErrRegularFileOpenPermission)
 	charged := int64(len(content))
-	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) && !openDenied {
 		charged = limit
 	}
 	work, workErr := workmeasure.NewArtifactWork(0, charged)
 	if workErr == nil {
 		workErr = budget.AdmitTree(work)
+	}
+	if openDenied && closeErr == nil && workErr == nil && ctx.Err() == nil {
+		return aggregate.Document{}, nil, nil, newUnavailableDocument(namespace, observe.DocumentReadPermission)
 	}
 	if closeErr == nil && workErr == nil && errors.Is(readErr, fs.ErrNotExist) {
 		return aggregate.AbsentDocument(), nil, nil, ctx.Err()

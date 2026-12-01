@@ -2,44 +2,19 @@ package clipresent
 
 import (
 	"encoding/json"
-	"fmt"
-	"unicode/utf8"
 
 	"github.com/isty2e/daem/internal/credentialtext"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/subprocess"
 )
 
-// Machine identifiers are exact or withheld with the entire result. Errors
-// name only the wire field: the rejected spelling may itself be a credential.
-func checkAgentConfigIdentifier(field, value string) error {
-	if !utf8.ValidString(value) {
-		return fmt.Errorf("%s cannot be represented as a UTF-8 JSON identifier", field)
-	}
-	if agentConfigIdentifierProtected(value) {
-		return fmt.Errorf("%s cannot be disclosed as an exact JSON identifier", field)
-	}
-	return nil
-}
-
-func agentConfigIdentifierProtected(value string) bool {
-	if _, protected := credentialtext.Redact(value, errorEvidenceRedactionMarker, nil); protected {
-		return true
-	}
-	if escaped := Escape(value); escaped != value {
-		_, protected := credentialtext.Redact(escaped, errorEvidenceRedactionMarker, nil)
-		return protected
-	}
-	return false
-}
-
 func agentConfigKeySegments(field string, key output.KeyPath) ([]string, error) {
-	if err := checkAgentConfigIdentifier(field, key.String()); err != nil {
+	if err := checkExactDisclosureIdentifier(field, key.String()); err != nil {
 		return nil, err
 	}
 	segments := key.Segments()
 	for _, segment := range segments {
-		if err := checkAgentConfigIdentifier(field, segment); err != nil {
+		if err := checkExactDisclosureIdentifier(field, segment); err != nil {
 			return nil, err
 		}
 	}

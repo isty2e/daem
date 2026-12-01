@@ -12,6 +12,7 @@ import (
 )
 
 func TestGlobalOutputOwnershipBlocksForeignManifestUntilOwnerReleases(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
 	home := filepath.Join(root, "home")

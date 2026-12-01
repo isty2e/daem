@@ -108,6 +108,23 @@ func NewCarrierOccupancy(
 	return occupancy, nil
 }
 
+// RemovalOccupancy counts consumers that may share the candidate's namespace.
+// A historical claim without a recorded home remains a possible consumer.
+func (claim ManagedCarrierClaim) RemovalOccupancy(peers []ManagedCarrierClaim) (CarrierOccupancy, error) {
+	home := claim.CodexHome()
+	if !home.IsZero() {
+		possible := make([]ManagedCarrierClaim, 0, len(peers))
+		for _, peer := range peers {
+			other := peer.CodexHome()
+			if other.IsZero() || home.Identity().MayOverlap(other.Identity()) {
+				possible = append(possible, peer)
+			}
+		}
+		peers = possible
+	}
+	return NewCarrierOccupancy(claim.Identity().Carrier(), peers)
+}
+
 // Validate rejects zero, duplicate, unsorted, or malformed occupancy facts.
 func (occupancy CarrierOccupancy) Validate() error {
 	if err := occupancy.carrier.Validate(); err != nil {

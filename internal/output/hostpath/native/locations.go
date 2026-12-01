@@ -14,20 +14,23 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/isty2e/daem/internal/output"
+	codexhostpath "github.com/isty2e/daem/internal/output/hostpath/codex"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 )
 
 var locationVariables = [...]string{
-	"PI_CODING_AGENT_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR",
+	"PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR",
 	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
 	"OPENCODE_DB", "OPENCODE_PLUGIN_META_FILE",
 	"CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR",
 }
 
 type Locations struct {
-	workDir string
-	home    string
-	values  map[string]string
+	workDir   string
+	home      string
+	values    map[string]string
+	codexHome func() (codexhostpath.Home, error)
 }
 
 func CaptureLocations(workDir string) (Locations, error) {
@@ -35,12 +38,32 @@ func CaptureLocations(workDir string) (Locations, error) {
 	if err != nil {
 		return Locations{}, fmt.Errorf("native root home could not be selected: %w", err)
 	}
-	values := make(map[string]string, len(locationVariables))
+	return captureLocations(workDir, home, os.Getenv(codexhostpath.HomeEnvironmentVariable))
+}
+
+// CaptureLocationsForPaths uses the Codex inputs selected at operation ingress.
+func CaptureLocationsForPaths(paths daempaths.Paths) (Locations, error) {
+	home, err := paths.UserHomeDir()
+	if err != nil {
+		return Locations{}, err
+	}
+
+	locations, err := captureLocations(paths.ManifestRoot, home, paths.CodexHomeEnvironment())
+	if err != nil {
+		return Locations{}, err
+	}
+	locations.codexHome = func() (codexhostpath.Home, error) { return codexhostpath.SelectedHome(paths) }
+	return locations, nil
+}
+
+func captureLocations(workDir, home, codexHome string) (Locations, error) {
+	values := make(map[string]string, len(locationVariables)+1)
 	for _, name := range locationVariables {
 		if value, present := os.LookupEnv(name); present {
 			values[name] = value
 		}
 	}
+	values[codexhostpath.HomeEnvironmentVariable] = codexHome
 	return NewLocations(workDir, home, values)
 }
 
@@ -164,8 +187,13 @@ func (locations Locations) resolve(reference output.RootReference) (Location, er
 		result = locations.selected("PI_CODING_AGENT_DIR", filepath.Join(locations.home, ".pi", "agent"))
 		result.path, err = PiAgentDirectory(locations.values["PI_CODING_AGENT_DIR"], locations.workDir, locations.home)
 	case "codex-home-location-v1":
-		result = locations.selected("CODEX_HOME", filepath.Join(locations.home, ".codex"))
-		result.path, err = CodexHomeDirectory(locations.values["CODEX_HOME"], locations.workDir, locations.home)
+		var selected codexhostpath.Home
+		if locations.codexHome != nil {
+			selected, err = locations.codexHome()
+		} else {
+			selected, err = codexhostpath.SelectHome(locations.workDir, locations.home, locations.values[codexhostpath.HomeEnvironmentVariable])
+		}
+		result = Location{path: selected.Locator(), source: selected.Source()}
 	case "claude-preferences-location-v1":
 		result, err = locations.claudeConfigurationDirectory()
 	case "claude-account-location-v1":
@@ -437,27 +465,6 @@ func PiAgentDirectory(configured, workDir, home string) (string, error) {
 		path = filepath.Join(workDir, path)
 	}
 	return filepath.Clean(path), nil
-}
-
-// CodexHomeDirectory preserves literal parent components until the bounded
-// filesystem boundary resolves the configured selector.
-func CodexHomeDirectory(configured, workDir, home string) (string, error) {
-	if configured == "" {
-		if err := validateLocatorBase(home); err != nil {
-			return "", fmt.Errorf("Codex default home: %w", err)
-		}
-		return filepath.Join(home, ".codex"), nil
-	}
-	if strings.ContainsRune(configured, '\x00') {
-		return "", fmt.Errorf("Codex home locator must not contain a NUL byte")
-	}
-	if filepath.IsAbs(configured) {
-		return configured, nil
-	}
-	if err := validateLocatorBase(workDir); err != nil {
-		return "", fmt.Errorf("Codex working directory: %w", err)
-	}
-	return workDir + string(filepath.Separator) + configured, nil
 }
 
 func validateLocatorBase(path string) error {

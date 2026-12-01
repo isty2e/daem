@@ -7,6 +7,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 )
 
@@ -140,9 +141,7 @@ func completedByPendingInstall(
 	claim durablecarrier.ManagedCarrierClaim,
 ) bool {
 	for _, pending := range current.PendingCarrierInstalls() {
-		if pending.Owner().ExactEqual(claim.Owner()) &&
-			pending.Identity().ExactEqual(claim.Identity()) &&
-			pending.InstallRequest().Equal(claim.InstallRequest()) {
+		if pending.MatchesClaimAcquisition(claim) {
 			return true
 		}
 	}
@@ -164,12 +163,13 @@ func conflictsWithPendingInstall(
 
 func commitGlobalCarrierAdoptions(
 	ctx context.Context,
-	registryPath string,
+	paths daempaths.Paths,
 	current durablecarrier.GlobalCarrierClaims,
 	adoptions []durablecarrier.ManagedCarrierClaim,
 	plan globalCarrierSettlementPlan,
 	options runOptions,
 ) (durablecarrier.GlobalCarrierClaims, int, error) {
+	registryPath := paths.CarrierClaimRegistryPath
 	return executeGlobalCarrierBatchSettlement(
 		ctx,
 		plan,
@@ -177,7 +177,7 @@ func commitGlobalCarrierAdoptions(
 		registryPath,
 		adoptions,
 		current,
-		guardedGlobalCarrierBatch(ctx, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
+		guardedGlobalCarrierBatch(ctx, paths, adoptions, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
 			successor, _, err := current.WithClaims(adoptions)
 			if err != nil {
 				return current, 0, err

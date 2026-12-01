@@ -81,6 +81,7 @@ var commandRuntimeCatalog = map[string]commandWorkspacePreflight{
 	},
 	"replace":  {scope: workspacePreflightSelectedSubject, subjects: []string{agentConfigSubject}},
 	"apply":    {scope: workspacePreflightWholeCommand},
+	"attach":   {scope: workspacePreflightSelectedSubject, subjects: []string{"extension"}},
 	"doctor":   {},
 	"help":     {},
 	"import":   {scope: workspacePreflightWholeCommand},
@@ -227,6 +228,8 @@ func runCommand(args []string, stdout io.Writer, stderr io.Writer, options RunOp
 	switch args[0] {
 	case "add":
 		return runAdd(commandInvocation.context, args[1:], stdout, stderr)
+	case "attach":
+		return runAttach(args[1:], stdout, stderr)
 	case "list":
 		return runList(args[1:], stdout, stderr, commandInvocation)
 	case "migrate":

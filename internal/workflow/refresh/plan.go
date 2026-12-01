@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
@@ -25,6 +27,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/target"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
@@ -238,7 +241,7 @@ func stabilizePlan(
 	if err != nil {
 		return current, err
 	}
-	if !initial.missingState.Equal(current.missingState) || !initial.fingerprint.Equal(current.fingerprint) ||
+	if !initial.sameApprovedWork(current) ||
 		!authority.authorityFingerprint.Equal(
 			currentAuthority.authorityFingerprint,
 		) {
@@ -277,7 +280,7 @@ func planAtPathsWithBarrier(
 	} else if err := recoverygate.RequireClear(ctx, paths); err != nil {
 		return journalAndFileSetRefusal(result, err)
 	}
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		return refusedPlan(result, ReasonManifestUnavailable, err, "fix the selected manifest and retry")
 	}
@@ -368,7 +371,7 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
 	}
 
-	var preObservation *observerelation.CorrelationResult
+	var codexHome pathauthority.Reference
 	var authorityPaths []observerelation.AuthorityPath
 	if posture == PostureRequireCurrent {
 		observation, observeErr := options.Observer(ctx, ObservationRequest{
@@ -386,7 +389,9 @@ func planAtPathsWithBarrier(
 			return refusedPlan(result, ReasonObservationUnavailable, fmt.Errorf("required current relation evidence is unavailable"), "run daem status and restore passive host inventory access")
 		}
 		observed := observation.Result
-		preObservation = &observed
+		if identity.Target() == target.TargetCodex {
+			codexHome = observed.Namespace()
+		}
 		authorityPaths, err = canonicalObservationAuthorityPaths(observation.AuthorityPaths)
 		if err != nil {
 			return refusedPlan(result, ReasonObservationUnavailable, err, "report the invalid passive observer authority")
@@ -403,6 +408,12 @@ func planAtPathsWithBarrier(
 		}
 	}
 
+	if identity.Target() == target.TargetCodex {
+		if hint, err := qualifyCodexRefresh(ctx, paths, currentState, identity, codexHome); err != nil {
+			return refusedPlan(result, ReasonMutationAuthority, err, hint)
+		}
+	}
+
 	command, err := options.CommandBuilder(CommandBuildInput{
 		Contract:  contract,
 		Operation: lock.OperationRefresh,
@@ -415,6 +426,10 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonRefreshUnsupported, fmt.Errorf("refresh adapter changed the selected working directory"), "report the incompatible refresh adapter")
 	}
 	result.Disclosure = commandResultDisclosure(command, timeout)
+	if !codexHome.IsZero() && !slices.Contains(result.Disclosure.Invocation.EnvNames, daempaths.CodexHomeEnvironmentVariable) {
+		result.Disclosure.Invocation.EnvNames = append(result.Disclosure.Invocation.EnvNames, daempaths.CodexHomeEnvironmentVariable)
+		slices.Sort(result.Disclosure.Invocation.EnvNames)
+	}
 	result.Route.ExecutionSubject = command.disclosure.ExecutionSubject()
 	result.ResultClass = ResultPlanned
 	hooks, err := nativeconfig.InstalledClaudeHookSettings(paths, currentState)
@@ -432,7 +447,7 @@ func planAtPathsWithBarrier(
 		routeRequest:       routeRequest,
 		operationContract:  operationContract,
 		command:            command,
-		preObservation:     preObservation,
+		codexHome:          codexHome,
 		authorityPaths:     authorityPaths,
 		pinClaimRegistry:   pinClaimRegistry,
 		currentState:       currentState,

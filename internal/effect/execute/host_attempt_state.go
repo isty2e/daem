@@ -134,9 +134,14 @@ func CommitConvergedGlobalCarrierClaims(
 	authority *rootedpath.EntryAuthority,
 	current durable.Snapshot,
 	registry durablecarrier.GlobalCarrierClaims,
+	action reconciliation.RelationAction,
 	stateEncoder statefile.PhysicalCodec,
 ) (durable.Snapshot, error) {
-	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry)
+	var selected []durablecarrier.PendingCarrierInstall
+	if pending, matched := effectpreparation.MatchPendingCarrierInstall(current, action); matched {
+		selected = append(selected, pending)
+	}
+	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry, selected)
 	if err != nil {
 		return durable.Snapshot{}, fmt.Errorf("converge global carrier claims: %w", err)
 	}
@@ -480,10 +485,12 @@ func pendingCarrierInstallForInvocation(
 	if _, pinChange := action.PinTransition(); pinChange || !action.InvokesHostRoute() {
 		return durablecarrier.PendingCarrierInstall{}, false, nil
 	}
-	pending, err := durablecarrier.NewPendingCarrierInstall(
+	observation, _ := action.Correlation()
+	pending, err := durablecarrier.BeginCarrierInstall(
 		owner,
 		action.CarrierIdentity(),
 		action.RouteRequest(),
+		observation.Namespace(),
 	)
 	if err != nil {
 		return durablecarrier.PendingCarrierInstall{}, false, err

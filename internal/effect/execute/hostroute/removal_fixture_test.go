@@ -8,6 +8,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
@@ -136,6 +137,20 @@ func newDelegatedRemovalAction(
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	var codexHome pathauthority.Reference
+	if selectedTarget == target.TargetCodex {
+		locator := filepath.Join(root, ".codex")
+		codexHome, err = pathauthority.NewReference(pathtest.Exact(locator), locator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err = claim.WithCodexHome(codexHome)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	occupancy, err := durablecarrier.NewCarrierOccupancy(
 		identity.Carrier(),
 		[]durablecarrier.ManagedCarrierClaim{claim},
@@ -193,12 +208,19 @@ func newDelegatedRemovalAction(
 	if err != nil {
 		t.Fatal(err)
 	}
+	correlation := observerelation.Correlate(expected, inventory)
+	if !codexHome.IsZero() {
+		correlation, err = correlation.InNamespace(codexHome)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	action, err := carrierabsence.NewAction(carrierabsence.ActionInput{
 		Claim:   claim,
 		Desired: carrierabsence.DesiredAbsent,
 		Observation: observerelation.Correlation{
 			Key:    key,
-			Result: observerelation.Correlate(expected, inventory),
+			Result: correlation,
 		},
 		Occupancy: occupancy,
 		Route:     route,

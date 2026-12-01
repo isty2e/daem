@@ -102,6 +102,7 @@ func AssessOutputInventory(
 		input.HookContributionEncoder,
 		input.MCPContributionEncoder,
 		input.Codecs,
+		nil,
 		native...,
 	)
 	if err != nil {
@@ -129,6 +130,11 @@ func AssessOutputInventory(
 		return OutputInventoryAssessment{}, err
 	}
 
+	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, currentState, ownershipResult.Observations, nil)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
+
 	return planOutputInventory(outputInventoryPlanInput{
 		environment:     input.Environment,
 		locked:          input.Lockfile,
@@ -139,7 +145,7 @@ func AssessOutputInventory(
 		aggregateInputs: aggregateInputs,
 		managedEvidence: managedEvidence,
 		owner:           ownershipResult.Owner,
-		ownership:       ownershipResult.Observations,
+		ownership:       qualifiedOwnership,
 		codecs:          input.Codecs,
 	})
 }

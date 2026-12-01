@@ -16,12 +16,36 @@ type AggregateEvidence struct {
 	fileMode os.FileMode
 }
 
-// AggregateObservationFailure is one fresh document read whose selected codec
-// observation could not produce exact AggregateEvidence.
+// DocumentReadUnavailable explains why a document could not supply usable
+// evidence. It is not absence, a file image, or path authority.
+type DocumentReadUnavailable string
+
+const (
+	DocumentReadWrongType  DocumentReadUnavailable = "expected a regular configuration file"
+	DocumentReadPermission DocumentReadUnavailable = "cannot open the configuration file for reading"
+	DocumentReadMalformed  DocumentReadUnavailable = "expected valid TOML configuration"
+)
+
+func (reason DocumentReadUnavailable) Error() string { return string(reason) }
+
+// UnavailableDocumentPrerequisite identifies an unreadable or unparseable
+// dependent document, without implying that the aggregate itself was read.
+type UnavailableDocumentPrerequisite struct {
+	Destination output.Destination
+	Reason      DocumentReadUnavailable
+}
+
+func (failure UnavailableDocumentPrerequisite) Error() string {
+	return fmt.Sprintf("cannot check configuration %q: %s", failure.Destination, failure.Reason)
+}
+
+// AggregateObservationFailure keeps failed reads and codec failures distinct.
 type AggregateObservationFailure struct {
-	document  aggregate.Document
-	selection aggregate.Selection
-	failure   aggregate.CodecFailure
+	document     aggregate.Document
+	selection    aggregate.Selection
+	codecFailure *aggregate.CodecFailure
+	unavailable  DocumentReadUnavailable
+	prerequisite output.Destination
 }
 
 // AggregateDocumentTypeError identifies an ordinary output whose final entry
@@ -112,20 +136,45 @@ func NewAggregateObservationFailure(
 	if err := failure.Validate(); err != nil {
 		return AggregateObservationFailure{}, err
 	}
-	return AggregateObservationFailure{
-		document:  document,
-		selection: canonicalSelection,
-		failure:   *failure,
-	}, nil
+	copy := *failure
+	return AggregateObservationFailure{document: document, selection: canonicalSelection, codecFailure: &copy}, nil
+}
+
+// NewUnavailableAggregateObservation records a failed read without inventing a file image.
+func NewUnavailableAggregateObservation(selection aggregate.Selection, reason DocumentReadUnavailable) (AggregateObservationFailure, error) {
+	switch reason {
+	case DocumentReadWrongType, DocumentReadPermission, DocumentReadMalformed:
+	default:
+		return AggregateObservationFailure{}, fmt.Errorf("unsupported document read failure")
+	}
+	canonical, err := aggregate.NewSelection(selection.Contracts())
+	if err != nil {
+		return AggregateObservationFailure{}, err
+	}
+	return AggregateObservationFailure{selection: canonical, unavailable: reason}, nil
+}
+
+func NewUnavailableAggregatePrerequisite(selection aggregate.Selection, unavailable UnavailableDocumentPrerequisite) (AggregateObservationFailure, error) {
+	if err := unavailable.Destination.Validate(); err != nil {
+		return AggregateObservationFailure{}, err
+	}
+	failure, err := NewUnavailableAggregateObservation(selection, unavailable.Reason)
+	if err != nil {
+		return AggregateObservationFailure{}, err
+	}
+	failure.prerequisite = unavailable.Destination
+	return failure, nil
 }
 
 func (failure AggregateObservationFailure) Address() aggregate.DocumentAddress {
 	return failure.selection.DocumentAddress()
 }
 
-func (failure AggregateObservationFailure) Document() aggregate.Document {
-	return failure.document
+func (failure AggregateObservationFailure) Document() (aggregate.Document, bool) {
+	return failure.document, failure.codecFailure != nil
 }
+
+func (failure AggregateObservationFailure) ReadUnavailable() bool { return failure.unavailable != "" }
 
 func (failure AggregateObservationFailure) Selection() aggregate.Selection {
 	selection, _ := aggregate.NewSelection(failure.selection.Contracts())
@@ -133,15 +182,27 @@ func (failure AggregateObservationFailure) Selection() aggregate.Selection {
 }
 
 func (failure AggregateObservationFailure) Reason() aggregate.CodecFailureReason {
-	return failure.failure.Reason()
+	if failure.codecFailure == nil {
+		return ""
+	}
+	return failure.codecFailure.Reason()
 }
 
 func (failure AggregateObservationFailure) Location() output.KeyPath {
-	return failure.failure.Location()
+	if failure.codecFailure == nil {
+		return output.KeyPath{}
+	}
+	return failure.codecFailure.Location()
 }
 
 func (failure AggregateObservationFailure) Error() string {
-	return failure.failure.Error()
+	if failure.codecFailure == nil {
+		if failure.prerequisite != (output.Destination{}) {
+			return (UnavailableDocumentPrerequisite{Destination: failure.prerequisite, Reason: failure.unavailable}).Error()
+		}
+		return failure.unavailable.Error()
+	}
+	return failure.codecFailure.Error()
 }
 
 func (failure AggregateObservationFailure) DocumentCodecKey() aggregate.DocumentCodecKey {

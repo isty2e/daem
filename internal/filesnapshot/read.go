@@ -15,6 +15,9 @@ var (
 	ErrSymlink = errors.New("file must not be a symlink")
 	// ErrNotRegular reports a final path component that is not a regular file.
 	ErrNotRegular = errors.New("path must be a regular file")
+	// ErrOpenPermission reports that the inspected regular entry stayed
+	// unchanged but opening it for read was denied.
+	ErrOpenPermission = errors.New("permission to read the file was denied")
 	// ErrLimitExceeded reports content beyond the caller-owned byte budget.
 	ErrLimitExceeded = errors.New("file size limit exceeded")
 	// ErrChanged reports a path or referent that changed during observation.
@@ -471,6 +474,9 @@ func classifyOpenFailure(
 			!sameFileVersion(beforeReferent, afterReferent) {
 			return ErrChanged
 		}
+	}
+	if errors.Is(openErr, os.ErrPermission) {
+		return fmt.Errorf("%w: %w", ErrOpenPermission, openErr)
 	}
 	return openErr
 }

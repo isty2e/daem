@@ -229,7 +229,11 @@ func finalRelationActions(
 	planned commandPlan,
 	current durable.Snapshot,
 ) ([]reconcile.RelationAction, error) {
-	converged, _, err := current.WithConvergedGlobalCarrierClaims(planned.assessment.GlobalCarrierClaims)
+	converged, _, err := effectpreparation.ConvergeCommittedGlobalCarrierInstalls(
+		current,
+		planned.assessment.GlobalCarrierClaims,
+		planned.assessment.ReservationReconciliation().Relations(),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("derive final relation state: %w", err)
 	}

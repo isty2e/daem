@@ -160,7 +160,7 @@ func TestCarrierHandoffExpectationPreservesCurrentTruthAndProspectiveRole(t *tes
 	}
 	locked, _ := statusClaudePluginExtensionLockfileWithScope(t, "a", "new@market", target.ScopeGlobal)
 	actions, err := BuildRelationActions(RelationInput{
-		Locked: locked, SelectedTargets: statusClaudeSelection(t, "claude-code"), CurrentOwner: input.CurrentOwner,
+		Intents: carrierIntentsFromTestLock(t, locked), SelectedTargets: statusClaudeSelection(t, "claude-code"), CurrentOwner: input.CurrentOwner,
 		ManagedClaims: handoffs.ProspectiveClaims(), PendingRemovals: handoffs.ProspectivePendingRemovals(),
 		Observations: handoffs.ProspectiveObservations(),
 	})
@@ -311,7 +311,7 @@ func carrierHandoffInput(t *testing.T, before, after map[string]string, installe
 	selection := statusClaudeSelection(t, "claude-code")
 	finalLock := statusLockfileFromRecords(t, afterRecords...)
 	input.Absences, err = BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked: finalLock, SelectedTargets: selection,
+		Intents: carrierIntentsFromTestLock(t, finalLock), SelectedTargets: selection,
 		CurrentOwner: owner, AllClaims: input.Claims, Observations: input.Observations,
 		PendingRemovals: input.PendingRemovals,
 		ResolveRoute: func(durablecarrier.ManagedCarrierClaim) (carrierabsence.RouteAdmission, error) {
@@ -321,7 +321,7 @@ func carrierHandoffInput(t *testing.T, before, after map[string]string, installe
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.Acquisitions, err = BuildRelationActions(RelationInput{Locked: finalLock, SelectedTargets: selection, Observations: input.Observations, CurrentOwner: owner, ManagedClaims: input.Claims, PendingRemovals: input.PendingRemovals})
+	input.Acquisitions, err = BuildRelationActions(RelationInput{Intents: carrierIntentsFromTestLock(t, finalLock), SelectedTargets: selection, Observations: input.Observations, CurrentOwner: owner, ManagedClaims: input.Claims, PendingRemovals: input.PendingRemovals})
 	if err != nil {
 		t.Fatal(err)
 	}

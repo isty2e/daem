@@ -25,10 +25,7 @@ type Extension struct {
 
 // New constructs and validates a canonical extension relation.
 func New(spec Spec) (Extension, error) {
-	if err := validateStableToken(spec.Name); err != nil {
-		return Extension{}, fmt.Errorf("extension id: %w", err)
-	}
-	id, err := entity.New(entity.KindExtension, spec.Name)
+	id, err := NewID(spec.Name)
 	if err != nil {
 		return Extension{}, err
 	}
@@ -37,6 +34,14 @@ func New(spec Spec) (Extension, error) {
 		return Extension{}, err
 	}
 	return Extension{id: id, carrierKey: carrierKey}, nil
+}
+
+// NewID identifies an extension declaration or its retained management record.
+func NewID(name string) (entity.ID, error) {
+	if err := validateStableToken(name); err != nil {
+		return entity.ID{}, fmt.Errorf("extension id: %w", err)
+	}
+	return entity.New(entity.KindExtension, name)
 }
 
 func validateStableToken(value string) error {

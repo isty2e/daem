@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -173,12 +174,26 @@ func (identity ManagedCarrierIdentity) MatchesLockedRecord(
 	return err == nil && request.Equal(install)
 }
 
-// PendingCarrierInstall is write-ahead correlation eligibility for one exact
-// observed-absent install. It is not a claim or evidence of current presence.
-type PendingCarrierInstall struct {
+// carrierAcquisition holds the recorded identity shared by a pending install
+// and its eventual claim. It grants neither completion nor current-state authority.
+type carrierAcquisition struct {
 	owner          stateauthority.Authority
 	identity       ManagedCarrierIdentity
 	installRequest realizationdelegate.Request
+	codexHome      pathauthority.Reference
+}
+
+func (acquisition carrierAcquisition) equal(other carrierAcquisition) bool {
+	return acquisition.owner.ExactEqual(other.owner) &&
+		acquisition.identity.ExactEqual(other.identity) &&
+		acquisition.installRequest.Equal(other.installRequest) &&
+		acquisition.codexHome.Equal(other.codexHome)
+}
+
+// PendingCarrierInstall is write-ahead correlation eligibility for one exact
+// observed-absent install. It is not a claim or evidence of current presence.
+type PendingCarrierInstall struct {
+	carrierAcquisition
 }
 
 // NewPendingCarrierInstall constructs exact pre-effect correlation state.
@@ -187,12 +202,24 @@ func NewPendingCarrierInstall(
 	identity ManagedCarrierIdentity,
 	installRequest realizationdelegate.Request,
 ) (PendingCarrierInstall, error) {
-	pending := PendingCarrierInstall{
+	pending := PendingCarrierInstall{carrierAcquisition: carrierAcquisition{
 		owner:          owner,
 		identity:       identity,
 		installRequest: installRequest,
-	}
+	}}
 	if err := pending.Validate(); err != nil {
+		return PendingCarrierInstall{}, err
+	}
+	return pending, nil
+}
+
+// BeginCarrierInstall records the observed namespace before issuing a new install.
+func BeginCarrierInstall(owner stateauthority.Authority, identity ManagedCarrierIdentity, request realizationdelegate.Request, namespace pathauthority.Reference) (PendingCarrierInstall, error) {
+	pending, err := NewPendingCarrierInstall(owner, identity, request)
+	if err != nil {
+		return PendingCarrierInstall{}, err
+	}
+	if err := pending.acquireAt(namespace); err != nil {
 		return PendingCarrierInstall{}, err
 	}
 	return pending, nil
@@ -209,7 +236,16 @@ func (pending PendingCarrierInstall) Validate() error {
 	if err := pending.installRequest.Validate(); err != nil {
 		return fmt.Errorf("pending carrier install request: %w", err)
 	}
-	return nil
+	return validateCodexHome(pending.identity, pending.codexHome)
+}
+
+// WithOwner preserves the original correlation and home through state transfer.
+func (pending PendingCarrierInstall) WithOwner(owner stateauthority.Authority) (PendingCarrierInstall, error) {
+	pending.owner = owner
+	if err := pending.Validate(); err != nil {
+		return PendingCarrierInstall{}, err
+	}
+	return pending, nil
 }
 
 // Owner returns the state authority that observed absence and requested install.
@@ -244,9 +280,13 @@ func (pending PendingCarrierInstall) Compare(other PendingCarrierInstall) int {
 
 // ExactEqual reports complete persisted pending-state equality.
 func (pending PendingCarrierInstall) ExactEqual(other PendingCarrierInstall) bool {
-	return pending.owner.ExactEqual(other.owner) &&
-		pending.identity.ExactEqual(other.identity) &&
-		pending.installRequest.Equal(other.installRequest)
+	return pending.carrierAcquisition.equal(other.carrierAcquisition)
+}
+
+// MatchesClaimAcquisition compares the recorded acquisition, including any
+// retained Codex home, without establishing completion or claim stability.
+func (pending PendingCarrierInstall) MatchesClaimAcquisition(claim ManagedCarrierClaim) bool {
+	return pending.carrierAcquisition.equal(claim.carrierAcquisition)
 }
 
 // MatchesLockedRecord checks the exact acquisition identity without treating

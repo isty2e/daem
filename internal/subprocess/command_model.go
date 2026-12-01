@@ -31,6 +31,9 @@ type CommandEnvLookup func(name string) (string, bool)
 // CommandClock returns the attempt timestamp recorded by the execution boundary.
 type CommandClock func() time.Time
 
+// CommandEnvironmentBinding qualifies launch-time inputs for one child only.
+type CommandEnvironmentBinding func(context.Context, ChildEnvironmentSnapshot) (ChildEnvironmentSnapshot, error)
+
 // CommandRunner executes a prepared command request.
 type CommandRunner func(ctx context.Context, request CommandRequest) CommandResult
 
@@ -98,6 +101,7 @@ type CommandExecutor struct {
 	runner       CommandRunner
 	nativeRunner bool
 	clock        CommandClock
+	bindEnv      CommandEnvironmentBinding
 }
 
 // CommandAttemptResult is the sanitized mechanical result of one command attempt.

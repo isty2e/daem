@@ -3,7 +3,6 @@ package codexplugin
 import (
 	"context"
 	"path/filepath"
-	"strings"
 
 	observeconfig "github.com/isty2e/daem/internal/assurance/observe/config"
 	observecontribution "github.com/isty2e/daem/internal/assurance/observe/contribution"
@@ -17,12 +16,12 @@ func observeIndependentPluginContributions(
 	homeDirectory string,
 	config observeconfig.Observation,
 ) []observecontribution.SourceContributionObservation {
-	return observeConfiguredPluginContributions(ctx, homeDirectory, config, &observationBudget{}, true)
+	return observeConfiguredPluginContributions(ctx, filepath.Join(homeDirectory, ".codex"), config, &observationBudget{}, true)
 }
 
 func observeConfiguredPluginContributions(
 	ctx context.Context,
-	homeDirectory string,
+	codexHome string,
 	config observeconfig.Observation,
 	budget *observationBudget,
 	chargeProviderKeys bool,
@@ -30,8 +29,7 @@ func observeConfiguredPluginContributions(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	homeDirectory = strings.TrimSpace(homeDirectory)
-	if homeDirectory == "" {
+	if codexHome == "" {
 		return nil
 	}
 	if budget == nil {
@@ -44,7 +42,7 @@ func observeConfiguredPluginContributions(
 	entries := observedConfigEntries(config)
 	observations := make([]observecontribution.SourceContributionObservation, 0, min(len(entries), MaximumObservationEntries))
 	cacheRoot, layoutReason, layoutErr := openPluginCacheLayout(
-		filepath.Join(homeDirectory, ".codex", "plugins", "cache"),
+		filepath.Join(codexHome, "plugins", "cache"),
 		budget,
 	)
 	if cacheRoot != nil {

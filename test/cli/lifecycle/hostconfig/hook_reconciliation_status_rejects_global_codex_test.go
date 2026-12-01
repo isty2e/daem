@@ -2,16 +2,123 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/test/testkit"
 )
 
+func TestCodexHookPrerequisiteReadFailurePreservesIndependentStatus(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		directory bool
+		reason    observe.DocumentReadUnavailable
+	}{
+		{name: "directory", directory: true, reason: observe.DocumentReadWrongType},
+		{name: "duplicate TOML key through a final symlink", reason: observe.DocumentReadMalformed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			home := filepath.Join(root, "home")
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("CODEX_HOME", "")
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+			config := filepath.Join(home, ".codex", "config.toml")
+			if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if test.directory {
+				if err := os.Mkdir(config, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				referent := filepath.Join(home, "actual.toml")
+				testkit.WriteFile(t, home, "actual.toml", "model='one'\nmodel='two'\n")
+				if err := os.Symlink(referent, config); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			}
+
+			manifest := filepath.Join(root, "daem.toml")
+			testkit.WriteHookManifestAndLock(t, root, `version = 1
+targets = ["codex", "claude-code"]
+
+[[hook]]
+name = "codex-stop"
+targets = ["codex"]
+scope = "global"
+event = "Stop"
+command = "true"
+
+[[hook]]
+name = "claude-only"
+targets = ["claude-code"]
+scope = "project"
+event = "Stop"
+command = "true"
+`)
+			var stdout, stderr bytes.Buffer
+			run := func(command string, args ...string) int {
+				stdout.Reset()
+				stderr.Reset()
+				return testkit.RunVerboseCLI(append([]string{command, "--manifest", manifest}, args...), &stdout, &stderr)
+			}
+			if code := run("status", "--json"); code != 0 {
+				t.Fatalf("status exit=%d, stderr=%s", code, &stderr)
+			}
+			var result struct {
+				Actions []struct {
+					Resource string `json:"resource_id"`
+					Reason   string `json:"reason"`
+					Target   string `json:"target"`
+					Detail   string `json:"detail"`
+				} `json:"actions"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			var blockedHook, independent bool
+			for _, action := range result.Actions {
+				switch action.Target {
+				case "codex":
+					blockedHook = blockedHook || (action.Resource == "hook/codex-stop" &&
+						action.Reason == "missing_live_observation" &&
+						strings.Contains(action.Detail, ".codex/config.toml") &&
+						strings.Contains(action.Detail, test.reason.Error()))
+				case "claude-code":
+					independent = independent || action.Resource == "hook/claude-only"
+				}
+			}
+			if !blockedHook || !independent {
+				t.Fatalf("status did not report the unavailable hook and independent Claude row: %+v", result.Actions)
+			}
+			if code := run("status", "--check", "--target", "codex"); code != 1 {
+				t.Fatalf("unavailable hook passed --check: exit=%d stdout=%s stderr=%s", code, &stdout, &stderr)
+			}
+			if code := run("apply", "--yes"); code != 1 {
+				t.Fatalf("unqualified selected apply: exit=%d stdout=%s stderr=%s", code, &stdout, &stderr)
+			}
+			testkit.AssertPathMissing(t, filepath.Join(home, ".codex", "hooks.json"))
+			claude := filepath.Join(root, ".claude", "settings.json")
+			testkit.AssertPathMissing(t, claude)
+			if code := run("apply", "--yes", "--target", "claude-code"); code != 0 {
+				t.Fatalf("explicit Claude apply exit=%d, stderr=%s", code, &stderr)
+			}
+			if _, err := os.Stat(claude); err != nil {
+				t.Fatalf("explicit Claude selection did not apply: %v", err)
+			}
+		})
+	}
+}
+
 func TestRunStatusRejectsGlobalCodexInlineHooksConflict(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)

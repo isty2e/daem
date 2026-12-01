@@ -8,7 +8,14 @@ import (
 	pathreferencecodec "github.com/isty2e/daem/internal/encoding/pathreference"
 )
 
-const locatedRegistryVersion = 3
+const (
+	locatedRegistryVersion          = 3
+	locatedCodexHomeRegistryVersion = 5
+)
+
+func isLocatedRegistry(version int) bool {
+	return version == locatedRegistryVersion || version == locatedCodexHomeRegistryVersion
+}
 
 type registryImageRecord struct {
 	Version        int                         `json:"version"`
@@ -16,13 +23,17 @@ type registryImageRecord struct {
 	PathReferences []pathreferencecodec.Record `json:"path_references"`
 }
 
-// MarshalImage encodes a complete version3 image without publishing it.
+// MarshalImage encodes a complete owner-located registry without publishing it.
 func MarshalImage(image RegistryImage) ([]byte, error) {
 	if err := image.Validate(); err != nil {
 		return nil, err
 	}
+	version := locatedRegistryVersion
+	if image.Registry().HasRecordedCodexHome() {
+		version = locatedCodexHomeRegistryVersion
+	}
 	claims := image.Registry().Claims()
-	record := registryImageRecord{Version: locatedRegistryVersion, Claims: make([]claimDTO, 0, len(claims))}
+	record := registryImageRecord{Version: version, Claims: make([]claimDTO, 0, len(claims))}
 	for _, claim := range claims {
 		record.Claims = append(record.Claims, persistedClaim(claim))
 	}
@@ -42,7 +53,7 @@ func MarshalImage(image RegistryImage) ([]byte, error) {
 	return content, nil
 }
 
-// UnmarshalImage admits version3 only; owner keys never supply missing locators.
+// UnmarshalImage admits owner-located registries; keys never supply locators.
 func UnmarshalImage(content []byte) (RegistryImage, error) {
 	if len(content) > maximumRegistryBytes {
 		return RegistryImage{}, fmt.Errorf("carrier claim registry exceeds %d bytes", maximumRegistryBytes)
@@ -51,14 +62,14 @@ func UnmarshalImage(content []byte) (RegistryImage, error) {
 	if err != nil {
 		return RegistryImage{}, err
 	}
-	if version != locatedRegistryVersion {
-		return RegistryImage{}, fmt.Errorf("carrier claim registry image requires version %d, got %d", locatedRegistryVersion, version)
+	if !isLocatedRegistry(version) {
+		return RegistryImage{}, fmt.Errorf("carrier claim registry image requires an owner-located version, got %d", version)
 	}
 	var record registryImageRecord
 	if err := decodeRegistryJSON(content, &record); err != nil {
 		return RegistryImage{}, err
 	}
-	registry, err := canonicalClaims(record.Claims)
+	registry, err := canonicalClaims(record.Claims, version == locatedCodexHomeRegistryVersion)
 	if err != nil {
 		return RegistryImage{}, err
 	}

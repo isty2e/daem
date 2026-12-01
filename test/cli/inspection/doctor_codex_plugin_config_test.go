@@ -25,6 +25,7 @@ enabled = false
 source = "https://token@example.invalid/repo.git"
 `)
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", "")
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
 	doctorenv.WithFakeGit(t, "git version test")
@@ -60,6 +61,32 @@ source = "https://token@example.invalid/repo.git"
 	}
 }
 
+func TestRunDoctorUsesManifestCodexHome(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", filepath.Join(root, "ambient"))
+	testkit.SetDefaultRootEnv(t, root)
+	doctorenv.WithFakeGit(t, "git version test")
+	testkit.WriteFile(t, filepath.Join(root, "selected"), "config.toml", "[plugins.'wanted@market']\nenabled=true\n")
+	testkit.WriteFile(t, filepath.Join(root, "ambient"), "config.toml", "[plugins.'wrong@market']\nenabled=true\n")
+	testkit.WriteFile(t, root, "daem.toml", "version=1\ntargets=['codex']\ncodex_home='selected'\n")
+
+	code, out, stderr := testkit.RunCapturedCLI("doctor", "--target", "codex", "--json", "--manifest", filepath.Join(root, "daem.toml"))
+	if code != 0 {
+		t.Fatalf("doctor: exit=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	var entries []string
+	for _, check := range decodeDoctorJSONTestPayload(t, []byte(out)).Checks {
+		if strings.HasPrefix(check.Name, "target=codex plugin_config_entry ") {
+			entries = append(entries, check.Name)
+		}
+	}
+	if len(entries) != 1 || entries[0] != `target=codex plugin_config_entry key="wanted@market"` {
+		t.Fatalf("doctor read the wrong home's plugin entries: %v", entries)
+	}
+}
+
 func TestRunDoctorTextReportsCodexPluginConfigWithoutInvokingCodex(t *testing.T) {
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
@@ -74,6 +101,7 @@ enabled = true
 		t.Fatalf("Chmod returned error: %v", err)
 	}
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("PATH", binDir)
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
@@ -99,8 +127,9 @@ enabled = true
 func TestRunDoctorJSONReportsCodexPluginSourceDeclaredContributions(t *testing.T) {
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
-	pluginRoot := filepath.Join(homeDir, ".codex", "plugins", "cache", "market", "alpha", "local")
-	testkit.WriteFile(t, homeDir, filepath.Join(".codex", "config.toml"), `
+	codexHome := filepath.Join(tempDir, "selected-codex")
+	pluginRoot := filepath.Join(codexHome, "plugins", "cache", "market", "alpha", "local")
+	testkit.WriteFile(t, codexHome, "config.toml", `
 [plugins."alpha@market"]
 enabled = true
 `)
@@ -118,6 +147,8 @@ enabled = true
 	testkit.WriteFile(t, pluginRoot, filepath.Join("skills", "review", "SKILL.md"), "---\nname: review\n---\n")
 	testkit.WriteFile(t, pluginRoot, ".app.json", `{"secret": "must-not-leak"}`)
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", codexHome)
+	testkit.WriteFile(t, homeDir, filepath.Join(".codex", "config.toml"), "[plugins.\"unselected@market\"]\n")
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
 	doctorenv.WithFakeGit(t, "git version test")
@@ -149,7 +180,7 @@ enabled = true
 	}
 	findDoctorJSONCheck(t, payload, "ok", `target=codex plugin_contribution provided_by="alpha@market" kind=app key="alpha"`)
 	findDoctorJSONCheck(t, payload, "ok", `target=codex plugin_contribution provided_by="alpha@market" kind=skill key="review"`)
-	for _, forbidden := range []string{"SECRET_TOKEN", "must-not-leak", `"installed"`, `"enabled"`, `"ready"`, `"loaded"`, `"converged"`, `"managed"`} {
+	for _, forbidden := range []string{"SECRET_TOKEN", "must-not-leak", "unselected@market", `"installed"`, `"enabled"`, `"ready"`, `"loaded"`, `"converged"`, `"managed"`} {
 		if strings.Contains(stdout.String(), forbidden) {
 			t.Fatalf("doctor JSON leaked forbidden content %q:\n%s", forbidden, stdout.String())
 		}
@@ -172,6 +203,7 @@ source = { path = "AGENTS.md", mode = "vendor" }
 targets = ["codex"]
 `)
 	t.Setenv("HOME", homeDir)
+	t.Setenv("CODEX_HOME", "")
 	testkit.SetDefaultRootEnv(t, tempDir)
 	testkit.WithWorkingDirectory(t, tempDir)
 	doctorenv.WithFakeGit(t, "git version test")

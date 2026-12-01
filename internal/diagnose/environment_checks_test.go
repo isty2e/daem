@@ -394,9 +394,14 @@ func TestIndependentEnvironmentChecksNamesHostEffectWithoutProbing(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	paths, err := daempaths.Resolve(filepath.Join(t.TempDir(), "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths.CacheDir = cacheFile
 	checks := IndependentEnvironmentChecks(
 		context.Background(),
-		daempaths.Paths{CacheDir: cacheFile, ManifestRoot: t.TempDir()},
+		paths,
 		true,
 		selection,
 		map[entity.Kind]struct{}{

@@ -7,7 +7,6 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/topology"
@@ -23,7 +22,7 @@ type CarrierRemovalRouteResolver func(
 // CarrierAbsenceInput separates current-authority candidates from the complete
 // claim set used to derive daem-known occupancy.
 type CarrierAbsenceInput struct {
-	Locked          lock.File
+	Intents         CarrierIntents
 	SelectedTargets reconcile.SelectedTargets
 	Observations    relationobserve.Batch
 	CurrentOwner    stateauthority.Authority
@@ -39,10 +38,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 	if err := input.CurrentOwner.Validate(); err != nil {
 		return nil, fmt.Errorf("carrier absence current owner: %w", err)
 	}
-	records, err := selectedCarrierRelationRecords(input.Locked, input.SelectedTargets)
-	if err != nil {
-		return nil, err
-	}
+	records := input.Intents.selected(input.SelectedTargets)
 	claims, err := canonicalCarrierClaims(input.AllClaims)
 	if err != nil {
 		return nil, err
@@ -55,9 +51,10 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 	if err != nil {
 		return nil, err
 	}
-	occupancies, err := carrierOccupancies(claims)
-	if err != nil {
-		return nil, err
+	byCarrier := make(map[extensiontopology.Carrier][]durablecarrier.ManagedCarrierClaim)
+	for _, claim := range claims {
+		carrier := claim.Identity().Carrier()
+		byCarrier[carrier] = append(byCarrier[carrier], claim)
 	}
 
 	actions := make([]carrierabsence.Action, 0)
@@ -66,11 +63,15 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 			!input.SelectedTargets.Contains(claim.Identity().Target()) {
 			continue
 		}
+		occupancy, err := claim.RemovalOccupancy(byCarrier[claim.Identity().Carrier()])
+		if err != nil {
+			return nil, err
+		}
 		desired := desiredStateForClaim(claim, records)
 		actionInput := carrierabsence.ActionInput{
 			Claim:     claim,
 			Desired:   desired,
-			Occupancy: occupancies[claim.Identity().Carrier()],
+			Occupancy: occupancy,
 			Route:     carrierabsence.UnavailableRoute(),
 		}
 		if pending, present := pendingByClaim[carrierClaimKey(claim)]; present {
@@ -82,7 +83,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 				return nil, fmt.Errorf("plan carrier absence observation[%d]: %w", index, err)
 			}
 			actionInput.Observation = observation
-			if carrierabsence.ObservationAdmitsRouteResolution(
+			if claim.QualifiesAt(observation.Result.Namespace()) && carrierabsence.ObservationAdmitsRouteResolution(
 				claim.Identity(),
 				observation.Result,
 			) &&
@@ -195,25 +196,6 @@ func pendingCarrierRemovals(
 	return pendingByClaim, nil
 }
 
-func carrierOccupancies(
-	claims []durablecarrier.ManagedCarrierClaim,
-) (map[extensiontopology.Carrier]durablecarrier.CarrierOccupancy, error) {
-	byCarrier := make(map[extensiontopology.Carrier][]durablecarrier.ManagedCarrierClaim)
-	for _, claim := range claims {
-		carrier := claim.Identity().Carrier()
-		byCarrier[carrier] = append(byCarrier[carrier], claim)
-	}
-	occupancies := make(map[extensiontopology.Carrier]durablecarrier.CarrierOccupancy, len(byCarrier))
-	for carrier, carrierClaims := range byCarrier {
-		occupancy, err := durablecarrier.NewCarrierOccupancy(carrier, carrierClaims)
-		if err != nil {
-			return nil, err
-		}
-		occupancies[carrier] = occupancy
-	}
-	return occupancies, nil
-}
-
 func desiredStateForClaim(
 	claim durablecarrier.ManagedCarrierClaim,
 	records []carrierRelationRecord,
@@ -225,6 +207,9 @@ func desiredStateForClaim(
 	}
 	for _, item := range records {
 		if item.contract.SubjectID() == claim.Identity().RelationSubject() {
+			if item.lockBlock != reconcile.ReasonNone {
+				return carrierabsence.DesiredTransitionConflict
+			}
 			if _, err := claim.PinTransitionTo(item.contract); err == nil {
 				return carrierabsence.DesiredRetained
 			}

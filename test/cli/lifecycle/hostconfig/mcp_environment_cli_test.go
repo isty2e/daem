@@ -74,6 +74,7 @@ func TestMCPPublicCLIApplyNeverPrintsOrPersistsResolvedEnvironmentValue(t *testi
 }
 
 func TestMCPPublicCLIApplyGlobalEnvironmentReferencesRemainSymbolic(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	const (
 		sourceName  = "DAEM_TEST_CROSS_TARGET_SHARED"
 		ambientName = "DAEM_TEST_CROSS_TARGET_AMBIENT"

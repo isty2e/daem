@@ -9,6 +9,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancepostcondition "github.com/isty2e/daem/internal/assurance/postcondition"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	pathreferencecodec "github.com/isty2e/daem/internal/encoding/pathreference"
 	"github.com/isty2e/daem/internal/realization"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
@@ -16,6 +17,9 @@ import (
 )
 
 func persistedSnapshot(snapshot durable.Snapshot) snapshotDTO {
+	if snapshot.HasRecordedCodexHome() {
+		return persistedSnapshotAtVersion(snapshot, codexHomeSnapshotVersion)
+	}
 	if snapshot.HasTreeMembers() {
 		return persistedSnapshotAtVersion(snapshot, treeMembersSnapshotVersion)
 	}
@@ -38,6 +42,10 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 		ManagedCarrierClaims:      make([]managedCarrierClaimDTO, 0, len(snapshot.ManagedCarrierClaims())),
 		DelegateAttempts:          make([]delegateAttemptDTO, 0, len(snapshot.DelegateAttempts())),
 		HostRouteAttempts:         make([]hostRouteAttemptDTO, 0, len(snapshot.HostRouteAttempts())),
+	}
+	if home := snapshot.OrdinaryCodexHome(); !home.IsZero() {
+		record, _ := pathreferencecodec.Encode(home)
+		persisted.OrdinaryCodexHome = &record
 	}
 	if path := snapshot.ClaudeHookSettings().Path(); path != "" {
 		persisted.ClaudeHookSettings, _ = json.Marshal(path)
@@ -96,6 +104,7 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 				Owner:          persistedStateAuthority(pending.Owner()),
 				Identity:       persistedManagedCarrierIdentity(pending.Identity()),
 				InstallRequest: persistedDelegatedRequest(pending.InstallRequest()),
+				CodexHome:      pathreferencecodec.EncodeOptional(pending.CodexHome()),
 			},
 		)
 	}
@@ -215,6 +224,7 @@ func persistedManagedCarrierClaim(claim durablecarrier.ManagedCarrierClaim) mana
 		Identity:       persistedManagedCarrierIdentity(claim.Identity()),
 		InstallRequest: persistedDelegatedRequest(claim.InstallRequest()),
 		Provenance:     string(claim.Provenance()),
+		CodexHome:      pathreferencecodec.EncodeOptional(claim.CodexHome()),
 	}
 	if pending, present := claim.PendingPinTransition(); present {
 		row.PendingPin = &pinTargetDTO{

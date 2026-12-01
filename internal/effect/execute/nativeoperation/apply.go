@@ -30,6 +30,7 @@ import (
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/compose"
 )
@@ -42,6 +43,8 @@ type NativeApplyInput struct {
 	Documents   journalpublication.NativeDocumentObservationBatch
 	Registry    ownership.Registry
 	Budget      *physicalwork.Budget
+	// LocationInputs retains the forward operation's selected host inputs.
+	LocationInputs daempaths.Paths
 	// RecoveryCodecs reconstructs the same profile without inheriting forward cancellation.
 	RecoveryCodecs func(context.Context) (catalog aggregate.CodecCatalog, journalCodec durable.SnapshotCodec, statefileCodec statefile.PhysicalCodec, err error)
 }
@@ -321,7 +324,10 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	admission, err := ObserveForwardDocumentAdmission(ctx, input.Paths.ManifestRoot, input.Preparation, approval, input.Resolver, input.Budget)
+	if input.LocationInputs.ManifestRoot != input.Paths.ManifestRoot {
+		return ApplyResult{}, fmt.Errorf("native admission requires its operation's selected manifest root")
+	}
+	admission, err := ObserveForwardDocumentAdmission(ctx, input.LocationInputs, input.Preparation, approval, input.Resolver, input.Budget)
 	if err != nil {
 		return ApplyResult{}, err
 	}

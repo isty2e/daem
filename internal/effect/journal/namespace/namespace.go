@@ -12,6 +12,7 @@ import (
 
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -297,16 +298,15 @@ func (pin WriterPin) Validate() error {
 // DocumentNamespace binds real aliases to one rooted referent. It is
 // namespace evidence, not ownership, selected-value or operation authority.
 type DocumentNamespace struct {
-	roots       Roots
-	protection  ReservationSelectors
-	physical    physicalDocumentFacts
-	filesystem  mutationfs.RootedReader
-	inputs      []aliasInput
-	aliases     []Alias
-	observation mutation.DirectoryEntryAuthorityObservation
-	writerRoot  *rootedpath.CapturedRoot
-	writer      rootedpath.Destination
-	writerPin   WriterPin
+	physicalDocumentRules
+	roots      Roots
+	protection ReservationSelectors
+	filesystem mutationfs.RootedReader
+	inputs     []aliasInput
+	aliases    []Alias
+	writerRoot *rootedpath.CapturedRoot
+	writer     rootedpath.Destination
+	writerPin  WriterPin
 }
 
 // ObserveAlias returns grouping metadata after binding/root qualification. It
@@ -354,10 +354,6 @@ func Reobserve(ctx context.Context, aliases []RecordedAlias, roots Roots, protec
 		return DocumentNamespace{}, err
 	}
 	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, &pin)
-}
-
-func (namespace DocumentNamespace) Observation() mutation.DirectoryEntryAuthorityObservation {
-	return namespace.observation
 }
 
 func (namespace DocumentNamespace) Addresses() []aggregate.DocumentAddress {
@@ -484,7 +480,7 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 		return DocumentNamespace{}, closeErr
 	}
 	if observeErr == nil && (identity == nil || identity.Kind() != mutationfs.EntryKindFile) {
-		return DocumentNamespace{}, fmt.Errorf("native document referent is not a regular file or absent entry")
+		return DocumentNamespace{}, newUnavailableDocument(result, observe.DocumentReadWrongType)
 	}
 	if err := ctx.Err(); err != nil {
 		return DocumentNamespace{}, err

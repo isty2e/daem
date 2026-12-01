@@ -15,5 +15,5 @@ func resolveCarrierObservations(
 	if explicit != nil {
 		return explicit.Clone(), nil
 	}
-	return relationhost.Observe(ctx, input)
+	return relationhost.ObserveForAssessment(ctx, input)
 }

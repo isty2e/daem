@@ -156,6 +156,7 @@ func buildAgentConfigRelease(ctx context.Context, paths daempaths.Paths, request
 		if err != nil {
 			return agentConfigReleaseCandidate{}, err
 		}
+		candidate.paths = candidate.paths.WithCodexHomeOverride(environment.CodexHome())
 		configs = environment.AgentConfigs()
 		for _, config := range configs {
 			if config.ID() != id {

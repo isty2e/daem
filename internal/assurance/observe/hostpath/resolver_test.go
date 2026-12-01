@@ -51,7 +51,12 @@ func TestResolverWalksLiteralParentsBeforeAppendingTheDocument(t *testing.T) {
 				}
 			}
 			t.Setenv("CODEX_HOME", selected)
-			resolver := NewResolver(daempaths.Paths{ManifestRoot: base})
+			paths, err := daempaths.Resolve(filepath.Join(base, "daem.toml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resolver := NewResolver(paths)
 			destination, err := output.Parse("@codex-home/config.toml")
 			if err != nil {
 				t.Fatal(err)
@@ -85,12 +90,18 @@ func TestResolverKeepsOrdinarySymlinkSpellingForRecordedBindings(t *testing.T) {
 		t.Skipf("directory symlinks are unavailable: %v", err)
 	}
 	t.Setenv("CODEX_HOME", alias)
+	paths, err := daempaths.Resolve(filepath.Join(base, "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", physical)
+
 	destination, err := output.Parse("@codex-home/config.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	budget := &resolverBudget{err: errors.New("ordinary spelling must not add a selector walk")}
-	path, err := NewResolver(daempaths.Paths{ManifestRoot: base}).Resolve(destination, budget)
+	path, err := NewResolver(paths).Resolve(destination, budget)
 	if err != nil || path != filepath.Join(alias, "config.toml") || budget.visits != 0 {
 		t.Fatal("ordinary recorded spelling or traversal accounting changed", path, budget.visits, err)
 	}

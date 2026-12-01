@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -76,7 +77,11 @@ func TestDocumentComparisonUsesNativeRootOutsideSelection(t *testing.T) {
 	if err := os.Symlink(destination, filepath.Join(custom, "prefs.json")); err != nil {
 		t.Skipf("symlinks not available: %v", err)
 	}
-	observer := newDocumentRouteObservation(workspace, func(path output.Destination, _ rootedpath.PhysicalTraversalBudget) (string, error) {
+	paths, err := daempaths.Resolve(filepath.Join(workspace, "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer := newDocumentRouteObservation(paths, func(path output.Destination, _ rootedpath.PhysicalTraversalBudget) (string, error) {
 		return filepath.Join(workspace, path.RelativePath()), nil
 	}, physicalwork.NewCaptureBudget(nil))
 	if err := compareSeparateRoutes(observer.fact(documentRoute{path: selected}), observer.fact(nativeAggregateRoute(peer)), false); !errors.Is(err, overlappingDocumentRoutes) {

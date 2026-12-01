@@ -21,10 +21,12 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/operationplan"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/subprocess"
+	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
 
 // CarrierRemovalObserver returns current exact relation and effect facts for
@@ -55,6 +57,7 @@ type carrierRemovalGlobalClaimRemover func(
 // Input supplies already-authorized operation facts and effect capabilities.
 // It does not perform planning or host-specific route selection.
 type carrierRemovalInput struct {
+	Paths                     daempaths.Paths
 	StatePath                 string
 	SelectedRoot              string
 	Current                   durable.Snapshot
@@ -610,7 +613,17 @@ func runOne(
 		return err
 	}
 	var pending durablecarrier.PendingCarrierRemoval
+	home := action.Claim().CodexHome()
+	executor := input.Executor
+	if !home.IsZero() {
+		executor = codexhome.BindCodexHome(executor, input.Paths, home)
+	}
 	prepareCorrelation := func(ctx context.Context, budget *physicalwork.Budget) error {
+		if !home.IsZero() {
+			if _, err := codexhome.RequireCodexHome(ctx, input.Paths, home); err != nil {
+				return errors.Join(err, closeBinding())
+			}
+		}
 		if err := scheduledCarrierRemovalStatefilePublication(
 			execution,
 			preparedRef+"/statefile/pending",
@@ -677,7 +690,7 @@ func runOne(
 	if input.NativeInvocations != nil {
 		bindingOwned = false
 		var observed bool
-		attempt, observed, releaseErr = input.NativeInvocations.execute(ctx, input.Executor, command.AttemptRequest(), binding, prepareCorrelation)
+		attempt, observed, releaseErr = input.NativeInvocations.execute(ctx, executor, command.AttemptRequest(), binding, prepareCorrelation)
 		if !observed {
 			return errors.Join(fmt.Errorf("protected carrier removal did not issue a command"), releaseErr)
 		}
@@ -686,7 +699,7 @@ func runOne(
 			return err
 		}
 		transferred := false
-		attempt = input.Executor.ExecuteInWorkingDirectory(ctx, command.AttemptRequest(), func() (subprocess.WorkingDirectoryBinding, error) {
+		attempt = executor.ExecuteInWorkingDirectory(ctx, command.AttemptRequest(), func() (subprocess.WorkingDirectoryBinding, error) {
 			transferred = true
 			bindingOwned = false
 			return binding, nil

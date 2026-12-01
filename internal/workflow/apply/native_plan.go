@@ -152,6 +152,7 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	}
 	stateInput := effectpreparation.NativeApplyStateInput{
 		ClaudeHookSettings: planned.context.Paths.ClaudeHookSettings,
+		OrdinaryCodexHome:  assessment.OrdinaryCodexHome,
 		Before:             assessment.CurrentState, ManagedPaths: assessment.Reconciliation.ManagedPaths(),
 		Aggregates: assessment.Reconciliation.Aggregates(), StateCodec: codec,
 		ConfirmedRelationActions: assessment.Reconciliation.Relations(),
@@ -277,7 +278,7 @@ func observeNativeAdmissionForPlan(ctx context.Context, planned *commandPlan) er
 	if err != nil {
 		return err
 	}
-	admission, err := nativeoperation.ObserveForwardDocumentPhases(ctx, planned.context.Paths.ManifestRoot, assessment.NativeApproval, destinationResolver(planned.context.Paths).Resolve, budget, phases...)
+	admission, err := nativeoperation.ObserveForwardDocumentPhases(ctx, planned.context.Paths, assessment.NativeApproval, destinationResolver(planned.context.Paths).Resolve, budget, phases...)
 	if err != nil {
 		var conflict *nativeoperation.WholeDocumentConflict
 		if errors.As(err, &conflict) {
@@ -301,6 +302,7 @@ func prepareNativeInvocationRemainder(ctx context.Context, planned *commandPlan)
 	}
 	prefix, err := effectpreparation.PrepareNativeApplyState(ctx, effectpreparation.NativeApplyStateInput{
 		ClaudeHookSettings: planned.context.Paths.ClaudeHookSettings,
+		OrdinaryCodexHome:  planned.assessment.OrdinaryCodexHome,
 		Before:             planned.assessment.CurrentState, Aggregates: positive,
 		Narrowings: planned.nativePlan.state.PositiveNarrowings(), StateCodec: planned.nativePlan.stateCodec,
 	})
@@ -368,13 +370,15 @@ func nativeApplyInputFor(current commandPlan) (nativeoperation.NativeApplyInput,
 	return nativeoperation.NativeApplyInput{
 		ApplyInput: execute.ApplyInput{
 			Paths: executePaths(current.context.Paths, current.assessment.StatePath), Resolver: destinationResolver(current.context.Paths).Resolve,
-			CurrentState: current.assessment.CurrentState, GlobalCarrierClaims: current.assessment.GlobalCarrierClaims,
+			OrdinaryCodexHome: current.assessment.OrdinaryCodexHome,
+			CurrentState:      current.assessment.CurrentState, GlobalCarrierClaims: current.assessment.GlobalCarrierClaims,
 			ManagedPathEvidence: current.assessment.ManagedPathEvidence,
 			Owner:               current.assessment.Owner, Ownership: current.assessment.Ownership, ProjectRoot: current.projectRoot,
 			OwnerReference: current.assessment.OwnerReference,
 			Codecs:         current.nativePlan.codecs, StateCodec: current.nativePlan.stateCodec, StatefileCodec: current.nativePlan.statefileCodec, Filesystem: storagecommit.Adapter{}, OwnershipRegistryBinder: ownershipstore.BindRooted,
 		},
-		Preparation: current.nativePlan.state, Documents: *input.Documents, Registry: input.Registry, Budget: input.Budget, RecoveryCodecs: nativePersistenceCodecs,
+		Preparation: current.nativePlan.state, Documents: *input.Documents, Registry: input.Registry, Budget: input.Budget,
+		LocationInputs: current.context.Paths, RecoveryCodecs: nativePersistenceCodecs,
 	}, nil
 }
 

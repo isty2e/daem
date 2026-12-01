@@ -16,6 +16,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/entity"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	pathreferencecodec "github.com/isty2e/daem/internal/encoding/pathreference"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -33,7 +34,8 @@ import (
 
 func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec snapshotCodec) (durable.Snapshot, error) {
 	var hookSettings durable.ClaudeHookSettings
-	withMembers := version == treeMembersSnapshotVersion
+	withCodexHome := version == codexHomeSnapshotVersion
+	withMembers := version == treeMembersSnapshotVersion || withCodexHome
 	installed := version == installedSnapshotVersion || withMembers
 	if installed {
 		version = snapshotVersion
@@ -108,7 +110,21 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 		}
 		input.ManagedAggregates = append(input.ManagedAggregates, state)
 	}
+	if persisted.OrdinaryCodexHome != nil {
+		if !withCodexHome {
+			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot contain an ordinary Codex home", persisted.Version)
+		}
+		home, err := pathreferencecodec.Decode(*persisted.OrdinaryCodexHome)
+		if err != nil {
+			return durable.Snapshot{}, fmt.Errorf("ordinary_codex_home: %w", err)
+		}
+		input.OrdinaryCodexHome = home
+	}
+
 	for index, row := range persisted.PendingCarrierInstalls {
+		if row.CodexHome != nil && !withCodexHome {
+			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot contain a pending Codex install home", persisted.Version)
+		}
 		pending, err := row.canonical()
 		if err != nil {
 			return durable.Snapshot{}, fmt.Errorf("pending_carrier_installs[%d]: %w", index, err)
@@ -116,6 +132,9 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 		input.PendingCarrierInstalls = append(input.PendingCarrierInstalls, pending)
 	}
 	for index, row := range persisted.PendingCarrierRemovals {
+		if row.Claim.CodexHome != nil && !withCodexHome {
+			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot contain a pending Codex removal home", persisted.Version)
+		}
 		pending, err := row.canonical()
 		if err != nil {
 			return durable.Snapshot{}, fmt.Errorf("pending_carrier_removals[%d]: %w", index, err)
@@ -123,6 +142,9 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 		input.PendingCarrierRemovals = append(input.PendingCarrierRemovals, pending)
 	}
 	for index, row := range persisted.ManagedCarrierClaims {
+		if row.CodexHome != nil && !withCodexHome {
+			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot contain a Codex claim home", persisted.Version)
+		}
 		claim, err := row.canonical()
 		if err != nil {
 			return durable.Snapshot{}, fmt.Errorf("managed_carrier_claims[%d]: %w", index, err)
@@ -330,7 +352,15 @@ func (persisted pendingCarrierInstallDTO) canonical() (durablecarrier.PendingCar
 	if err != nil {
 		return durablecarrier.PendingCarrierInstall{}, fmt.Errorf("install_request: %w", err)
 	}
-	return durablecarrier.NewPendingCarrierInstall(owner, identity, request)
+	pending, err := durablecarrier.NewPendingCarrierInstall(owner, identity, request)
+	if err != nil || persisted.CodexHome == nil {
+		return pending, err
+	}
+	home, err := pathreferencecodec.Decode(*persisted.CodexHome)
+	if err != nil {
+		return durablecarrier.PendingCarrierInstall{}, fmt.Errorf("codex_home: %w", err)
+	}
+	return pending.WithCodexHome(home)
 }
 
 func (persisted pendingCarrierRemovalDTO) canonical() (durablecarrier.PendingCarrierRemoval, error) {
@@ -380,8 +410,21 @@ func (persisted managedCarrierClaimDTO) canonical() (durablecarrier.ManagedCarri
 		return durablecarrier.ManagedCarrierClaim{}, fmt.Errorf("install_request: %w", err)
 	}
 	claim, err := durablecarrier.NewManagedCarrierClaim(owner, identity, request, durablecarrier.ClaimProvenance(persisted.Provenance))
-	if err != nil || persisted.PendingPin == nil {
-		return claim, err
+	if err != nil {
+		return durablecarrier.ManagedCarrierClaim{}, err
+	}
+	if persisted.CodexHome != nil {
+		home, err := pathreferencecodec.Decode(*persisted.CodexHome)
+		if err != nil {
+			return durablecarrier.ManagedCarrierClaim{}, fmt.Errorf("codex_home: %w", err)
+		}
+		claim, err = claim.WithCodexHome(home)
+		if err != nil {
+			return durablecarrier.ManagedCarrierClaim{}, err
+		}
+	}
+	if persisted.PendingPin == nil {
+		return claim, nil
 	}
 	target, err := persisted.PendingPin.Identity.canonical()
 	if err != nil {

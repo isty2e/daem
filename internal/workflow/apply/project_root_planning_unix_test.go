@@ -187,7 +187,7 @@ func TestGlobalOnlyMutationRetainsUnchangedNativeProjectAuthority(t *testing.T) 
 			if err != nil || !bytes.Equal(before, after) {
 				t.Fatal("global-only mutation changed native project content", err)
 			}
-			assertApplyFileContent(t, filepath.Join(os.Getenv("HOME"), ".codex", "AGENTS.md"), "global instructions\n")
+			assertApplyFileContent(t, filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md"), "global instructions\n")
 			actual := loadApplyStatefile(t, paths.StatefilePath)
 			if !actual.Equal(expected) {
 				t.Fatal("global-only mutation did not publish its complete native successor")

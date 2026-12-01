@@ -14,7 +14,9 @@ import (
 // Resolver returns the operation's managed-output destination resolver.
 func Resolver(paths daempaths.Paths, resolveRoot func(string) (string, error)) hostpath.Resolver {
 	piOverride := pihostpath.DestinationOverride(paths.ManifestRoot)
-	codexOverride := codexhostpath.DestinationOverride(paths.ManifestRoot, resolveRoot)
+	codexOverride := codexhostpath.DestinationOverride(func() (codexhostpath.Home, error) {
+		return codexhostpath.SelectedHome(paths)
+	}, resolveRoot)
 	return hostpath.NewResolverWithManagedDataRoot(
 		paths.ManifestRoot,
 		paths.DataDir,
@@ -25,6 +27,9 @@ func Resolver(paths daempaths.Paths, resolveRoot func(string) (string, error)) h
 		path, matched, err := piOverride(destination)
 		if err != nil || matched {
 			return path, matched, err
+		}
+		if !paths.UsesLegacyCodexOutputs() {
+			destination, _ = codexhostpath.ManagedCoordinate(destination)
 		}
 		return codexOverride(destination)
 	})

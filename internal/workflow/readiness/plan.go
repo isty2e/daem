@@ -26,6 +26,7 @@ type assessmentPlanInput struct {
 	paths                  daempaths.Paths
 	environment            desired.Environment
 	locked                 lock.File
+	carrierIntents         reconcilehostroute.CarrierIntents
 	selection              targetselection.Selection
 	selectedTargets        reconcile.SelectedTargets
 	supplyObservations     []observe.ExactSupplyObservation

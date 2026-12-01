@@ -104,7 +104,7 @@ source={host_source="./packages/tools"}
 	if _, err := declarationmanifest.Load(t.Context(), manifestPath); err != nil {
 		t.Fatalf("fixture is not a valid decoded declaration: %v", err)
 	}
-	if _, err := declarationmanifest.LoadSelected(t.Context(), paths); err == nil {
+	if _, _, err := declarationmanifest.LoadSelected(t.Context(), paths); err == nil {
 		t.Fatal("local carrier selection unexpectedly resolved without a home")
 	} else if _, marked := declarationmanifest.InputErrorCause(err); marked {
 		t.Error("manifest boundary marked contextual resolution as declaration input")
@@ -156,7 +156,7 @@ source={host_source="./packages/tools"}
 	for _, name := range []string{"HOME", "USERPROFILE", "home"} {
 		t.Setenv(name, home)
 	}
-	if _, err := declarationmanifest.LoadSelected(t.Context(), paths); err != nil {
+	if _, _, err := declarationmanifest.LoadSelected(t.Context(), paths); err != nil {
 		t.Fatalf("restoring only HOME did not restore the same valid declaration: %v", err)
 	}
 	_, err = applyworkflow.PlanDryRun(t.Context(), applyworkflow.CommandInput{ManifestPath: manifestPath})

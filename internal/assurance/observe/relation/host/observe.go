@@ -8,6 +8,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
@@ -19,12 +20,20 @@ import (
 // present, narrows observation to that exact expectation.
 type Input struct {
 	Paths                daempaths.Paths
-	Lockfile             lock.File
+	Contracts            []lock.LockedSubjectContract
 	ManagedCarrierClaims []durablecarrier.ManagedCarrierClaim
 	Selection            targetselection.Selection
 	OnlyCorrelation      *relationobserve.CorrelationKey
+	PathBudget           rootedpath.PhysicalTraversalBudget
 	ReadFile             func(context.Context, string, int64) ([]byte, bool, error)
 	context              context.Context
+	assessment           bool
+}
+
+// ObserveForAssessment preserves independent rows when selected plugin evidence is unavailable.
+func ObserveForAssessment(ctx context.Context, input Input) (relationobserve.Batch, error) {
+	input.assessment = true
+	return Observe(ctx, input)
 }
 
 // Observe reads admitted host-private inventories and returns only generic
@@ -39,7 +48,7 @@ func Observe(ctx context.Context, input Input) (relationobserve.Batch, error) {
 	input.context = ctx
 
 	records, err := selectedCarrierRecords(
-		input.Lockfile,
+		input.Contracts,
 		input.ManagedCarrierClaims,
 		input.Selection,
 	)
@@ -119,11 +128,11 @@ func newObserverCatalog(observers []passiveObserver) ([]passiveObserver, error) 
 }
 
 func selectedCarrierRecords(
-	locked lock.File,
+	contracts []lock.LockedSubjectContract,
 	claims []durablecarrier.ManagedCarrierClaim,
 	selection targetselection.Selection,
 ) ([]carrierRecord, error) {
-	records := make([]carrierRecord, 0, len(locked.Locked.Subjects())+len(claims))
+	records := make([]carrierRecord, 0, len(contracts)+len(claims))
 	byKey := make(map[relationobserve.CorrelationKey]int)
 	appendIdentity := func(
 		identity durablecarrier.ManagedCarrierIdentity,
@@ -163,7 +172,7 @@ func selectedCarrierRecords(
 		})
 		return nil
 	}
-	for _, contract := range locked.Locked.Subjects() {
+	for _, contract := range contracts {
 		identity, ok, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(contract)
 		if err != nil {
 			return nil, err

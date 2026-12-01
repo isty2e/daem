@@ -26,16 +26,13 @@ func observeProviderEffectiveMCP(
 	currentState durable.Snapshot,
 	selection targetselection.Selection,
 	codecs aggregate.CodecCatalog,
-	native []nativeAssessmentSources,
+	readFile func(context.Context, string, int64) ([]byte, bool, error),
 ) (mcpeffectivehost.ObservationSet, error) {
 	previous, err := managedMCPProjections(currentState, selection)
 	if err != nil {
 		return mcpeffectivehost.ObservationSet{}, err
 	}
-	readFile, err := nativeConfigReader(native)
-	if err != nil {
-		return mcpeffectivehost.ObservationSet{}, err
-	}
+
 	return mcpeffectivehost.Observe(mcpeffectivehost.Input{
 		Context:            ctx,
 		Contracts:          contracts,

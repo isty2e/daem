@@ -61,7 +61,7 @@ func TestRunApplyOrderContextFailureIsNotLockInput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("project path fixture cannot reach order validation: %v", err)
 			}
-			environment, err := declarationmanifest.LoadSelected(t.Context(), paths)
+			environment, paths, err := declarationmanifest.LoadSelected(t.Context(), paths)
 			if err != nil {
 				t.Fatalf("fixture does not reach order context after manifest resolution: %v", err)
 			}

@@ -9,6 +9,7 @@ import (
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
+	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -75,22 +76,27 @@ func defaultRelationObserver(
 	if err != nil {
 		return RelationObservation{}, err
 	}
-	carrierClaimsStore, err := carrierclaimstore.New(input.Paths.CarrierClaimRegistryPath)
-	if err != nil {
-		return RelationObservation{}, err
+	contracts := []lock.LockedSubjectContract{contract}
+	var allClaims []durablecarrier.ManagedCarrierClaim
+	if input.Target != target.TargetCodex {
+		carrierClaimsStore, err := carrierclaimstore.New(input.Paths.CarrierClaimRegistryPath)
+		if err != nil {
+			return RelationObservation{}, err
+		}
+		globalClaims, _, err := carrierClaimsStore.LoadForSelectedAuthority(
+			ctx,
+			input.Paths.StatefilePath,
+			input.Paths.ManifestPath,
+		)
+		if err != nil {
+			return RelationObservation{}, err
+		}
+		contracts = input.Lockfile.Locked.Subjects()
+		allClaims = append(input.CurrentState.ManagedCarrierClaims(), globalClaims.Claims()...)
 	}
-	globalClaims, err := carrierClaimsStore.LoadForSelectedAuthority(
-		ctx,
-		input.Paths.StatefilePath,
-		input.Paths.ManifestPath,
-	)
-	if err != nil {
-		return RelationObservation{}, err
-	}
-	allClaims := append(input.CurrentState.ManagedCarrierClaims(), globalClaims.Claims()...)
 	batch, err := relationhost.Observe(ctx, relationhost.Input{
 		Paths:                input.Paths,
-		Lockfile:             input.Lockfile,
+		Contracts:            contracts,
 		ManagedCarrierClaims: allClaims,
 		Selection:            selection,
 		OnlyCorrelation:      &onlyCorrelation,

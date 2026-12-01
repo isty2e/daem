@@ -31,6 +31,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
@@ -451,7 +452,12 @@ func nativeOrderApplyInput(t *testing.T, scope target.Scope) (NativeApplyInput, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	locationInputs, err := daempaths.Resolve(filepath.Join(root, "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return NativeApplyInput{
+		LocationInputs: locationInputs,
 		ApplyInput: execute.ApplyInput{
 			CurrentState: before, Owner: owner, Codecs: codecs, StateCodec: codec, StatefileCodec: physicalCodec, Filesystem: testFilesystem(), ProjectRoot: manifest,
 			Paths: execute.Paths{ManifestRoot: root, StateDir: root, StatefilePath: statePath, RecoveryDir: filepath.Join(root, "recovery"), DataDir: filepath.Join(root, "data"), OwnershipRegistryPath: registryPath},

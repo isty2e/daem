@@ -485,8 +485,7 @@ func TestPluginObservationSnapshotChargesAttemptedBytes(t *testing.T) {
 
 func TestObserveConfiguredPluginDiagnosticsOmitsContributionsWhenConfigFillsBudget(t *testing.T) {
 	configPath := writeCodexConfig(t, exactMaximumCodexPluginConfig())
-	homeDirectory := t.TempDir()
-	observation, contributions, err := ObserveConfiguredPluginDiagnostics(t.Context(), homeDirectory, configPath)
+	observation, contributions, err := ObserveConfiguredPluginDiagnostics(t.Context(), configPath)
 	if err != nil {
 		t.Fatalf("ObserveConfiguredPluginDiagnostics returned error: %v", err)
 	}
@@ -513,7 +512,7 @@ func TestObserveConfiguredPluginContributionsEmitsBlockerWhenCacheNamesFillKeep(
 	budget := &observationBudget{entries: MaximumObservationEntries - 2}
 	observations := observeConfiguredPluginContributions(
 		t.Context(),
-		homeDirectory,
+		filepath.Join(homeDirectory, ".codex"),
 		configuredPluginObservation(t, "alpha@market"),
 		budget,
 		false,
@@ -538,7 +537,7 @@ func TestObserveConfiguredPluginContributionsEmitsBlockerWhenNextProviderHasNoSl
 	budget := &observationBudget{entries: MaximumObservationEntries - 2}
 	observations := observeConfiguredPluginContributions(
 		t.Context(),
-		homeDirectory,
+		filepath.Join(homeDirectory, ".codex"),
 		configuredPluginObservation(t, "alpha@market", "beta@market"),
 		budget,
 		false,

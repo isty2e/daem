@@ -50,3 +50,12 @@ Host-specific environment variables affect only their admitted host paths, not d
 
 - **WHEN** an explicit default-named manifest could be an alias of the default user entry and an inaccessible directory prevents the required observation
 - **THEN** daem does not silently create a parallel local state namespace
+
+### Requirement: Select one global Codex home per operation
+
+Daem SHALL select the global Codex home from the manifest override, then nonempty `CODEX_HOME`, then `~/.codex`. In the manifest's nonempty `codex_home` string, `~` and `~/` name the current user's home and variables are literal. Other relative selectors start at the manifest directory. Use the same selection for global MCP, hooks, instructions, native configuration, and plugin routes. Project paths and global `~/.agents/skills` placement do not change.
+
+#### Scenario: The manifest and environment name different homes
+
+- **WHEN** a manifest supplies its own Codex home
+- **THEN** daem's global observations, plan, and effects use that home, including the environment of any Codex child process it invokes

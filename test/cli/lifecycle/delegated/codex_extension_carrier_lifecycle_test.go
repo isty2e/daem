@@ -15,6 +15,87 @@ import (
 	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
+func TestUnavailableCodexInventoryPreservesIndependentWork(t *testing.T) {
+	f := newCodexRemovalLifecycleFixture(t)
+	f.install(t)
+	claim := loadCLIGlobalCarrierClaims(t, f.manifestPath)[0]
+	const manifest = `
+version = 1
+targets = ["codex", "claude-code"]
+[[extension]]
+id = "documents"
+targets = ["codex"]
+carrier = "codex-plugin"
+scope = "global"
+source = { marketplace = "documents@openai-primary-runtime" }
+[instructions.project]
+source = "instructions.md"
+targets = ["claude-code"]
+[instructions.project.target.claude-code]
+render_to = "CLAUDE.md"
+mode = "copy"
+`
+	const instructions = "Independent instructions.\n"
+	testkit.WriteFile(t, f.root, "instructions.md", instructions)
+	testkit.WriteFile(t, f.root, "daem.toml", manifest)
+	runExtensionAuthoringLock(t, f.manifestPath, filepath.Join(f.root, "daem.lock.toml"))
+
+	missing := filepath.Join(f.root, "missing-home")
+	t.Setenv("CODEX_HOME", missing)
+	exit, stdout, stderr := f.runApplyWithRunner(t, func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+		t.Fatal("retaining Codex management must not invoke Codex")
+		return subprocess.CommandResult{}
+	})
+	if exit != 0 {
+		t.Fatalf("apply exit=%d: %s %s", exit, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, filepath.Join(f.root, "CLAUDE.md"), instructions)
+	testkit.AssertPathMissing(t, missing)
+	claims := loadCLIGlobalCarrierClaims(t, f.manifestPath)
+	if len(claims) != 1 || !claims[0].ExactEqual(claim) {
+		t.Fatalf("apply changed the retained claim: %v", claims)
+	}
+
+	for _, tc := range []struct {
+		name, home, config string
+		wantSelected       bool
+	}{
+		{name: "unresolved home", home: missing},
+		{name: "malformed document", home: f.codexHome, config: "[", wantSelected: true},
+		{name: "unsupported entry", home: f.codexHome, config: `plugins."documents@openai-primary-runtime" = 42`, wantSelected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CODEX_HOME", tc.home)
+			if tc.config != "" {
+				testkit.WriteFile(t, tc.home, "config.toml", tc.config)
+			}
+			for _, check := range []bool{false, true} {
+				args := []string{"status", "--manifest", f.manifestPath, "--json"}
+				wantExit := 0
+				if check {
+					args = append(args, "--check")
+					wantExit = 1
+				}
+				var out, stderr bytes.Buffer
+				if exit := testkit.RunVerboseCLI(args, &out, &stderr); exit != wantExit {
+					t.Fatalf("status check=%v: exit=%d want=%d: %s %s", check, exit, wantExit, &out, &stderr)
+				}
+				result := clijson.DecodePlan(t, out.Bytes())
+				if *result.CheckClean || len(result.Actions) != 1 || result.Actions[0].Kind != "noop" || !slices.Equal(result.Actions[0].Targets, []string{"claude-code"}) ||
+					len(result.RelationActions) != 1 || len(result.CarrierAdoptions) != 0 {
+					t.Fatalf("unexpected check or selected work: %s", &out)
+				}
+				row := result.RelationActions[0]
+				homes := row.CodexHome
+				if row.Kind != "retain" || row.CorrelationState != "unavailable_evidence" || homes == nil || homes.Recorded == nil || *homes.Recorded != claim.CodexHome().Locator() ||
+					(homes.Selected != nil) != tc.wantSelected || tc.wantSelected && *homes.Selected != claim.CodexHome().Locator() {
+					t.Fatalf("incorrect retained management or evidence: %s", &out)
+				}
+			}
+		})
+	}
+}
+
 func TestCodexExtensionCarrierPublicCLIApplyYesDelegatesAdmittedHostRoute(t *testing.T) {
 	tempDir := t.TempDir()
 	codexHome := filepath.Join(tempDir, "codex-home")

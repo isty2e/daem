@@ -196,6 +196,8 @@ func buildAgentConfigCapturePlan(ctx context.Context, input AgentConfigUpdateInp
 	if err != nil {
 		return plan, err
 	}
+	input.Paths = input.Paths.WithCodexHomeOverride(environment.CodexHome())
+	plan.input.Paths = input.Paths
 	configs := environment.AgentConfigs()
 	for _, config := range configs {
 		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax()})

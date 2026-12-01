@@ -67,7 +67,7 @@ func TestOrdinarySourceMustAgreeWithRetainedNativeAlias(t *testing.T) {
 			if scenario == "canceled" {
 				cancel()
 			}
-			observed, err := observeAggregateDocuments(ctx, resolver, []aggregate.SubjectContribution{item}, nil, selection, codecs, native)
+			observed, err := observeAggregateDocuments(ctx, resolver, []aggregate.SubjectContribution{item}, nil, selection, codecs, nil, native)
 			if scenario != "same source" {
 				if err == nil || len(observed.evidence) != 0 || len(observed.failures) != 0 || len(observed.preconditions) != 0 {
 					t.Fatalf("invalid source returned ordinary evidence: %v, evidence=%d failures=%d", err, len(observed.evidence), len(observed.failures))

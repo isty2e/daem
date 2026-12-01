@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 )
 
@@ -126,6 +127,19 @@ func (result Result) HasBlockedCarrierAbsences() bool {
 		}
 	}
 	return false
+}
+
+// RelationsCheckClean also requires evidence for an acquisition left under existing management.
+func (result Result) RelationsCheckClean() bool {
+	if result.HasBlockedRelations() {
+		return false
+	}
+	for _, action := range result.relations {
+		if action.AcquisitionLocationRestricted() && action.correlation.State() == relationobserve.StateUnavailableEvidence {
+			return false
+		}
+	}
+	return true
 }
 
 // HasBlockedRelations reports whether a relation decision prevents ordinary apply.

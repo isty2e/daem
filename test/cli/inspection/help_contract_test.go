@@ -20,9 +20,10 @@ type helpCase struct {
 
 func TestHelpContractCoversEveryRetainedCommandAtSupportedWidths(t *testing.T) {
 	cases := []helpCase{
-		{topic: nil, discoveryOnly: true, usage: "Usage: daem <command> [options]", lineBudget: 30, labels: []string{"init", "import", "add", "remove", "lock", "outdated", "list", "status", "version", "doctor", "probe", "refresh", "unmanage", "apply", "recover", "migrate"}, forbiddenFlags: []string{"--manifest", "--json"}},
+		{topic: nil, discoveryOnly: true, usage: "Usage: daem <command> [options]", lineBudget: 30, labels: []string{"init", "import", "add", "remove", "lock", "outdated", "list", "status", "version", "doctor", "probe", "refresh", "attach", "unmanage", "apply", "recover", "migrate"}, forbiddenFlags: []string{"--manifest", "--json"}},
 		{topic: []string{"add"}, discoveryOnly: true, usage: "Usage: daem add <resource>", lineBudget: 32, labels: []string{"extension", "instruction", "hook", "mcp-server", "skill", "skill-group"}, forbiddenFlags: []string{"--member", "--timeout"}},
 		{topic: []string{"remove"}, discoveryOnly: true, usage: "Usage: daem remove <resource>", lineBudget: 32, labels: []string{"extension", "instruction", "hook", "mcp-server", "skill"}, forbiddenFlags: []string{"--scope"}},
+		{topic: []string{"attach"}, discoveryOnly: true, usage: "Usage: daem attach <resource>", lineBudget: 32, labels: []string{"extension"}, forbiddenFlags: []string{"--yes"}},
 		{topic: []string{"unmanage"}, discoveryOnly: true, usage: "Usage: daem unmanage <resource>", lineBudget: 32, labels: []string{"extension"}, forbiddenFlags: []string{"--yes", "--prune"}},
 		{topic: []string{"list"}, discoveryOnly: true, usage: "Usage: daem list <resource>", lineBudget: 36, labels: []string{"resources", "outputs", "paths"}, forbiddenFlags: []string{"--inventory"}},
 		{topic: []string{"probe"}, discoveryOnly: true, usage: "Usage: daem probe <resource>", lineBudget: 32, labels: []string{"mcp-server"}},
@@ -49,6 +50,7 @@ func TestHelpContractCoversEveryRetainedCommandAtSupportedWidths(t *testing.T) {
 		{topic: []string{"remove", "hook"}, usage: "Usage: daem remove hook <name>", lineBudget: 46},
 		{topic: []string{"remove", "mcp-server"}, usage: "Usage: daem remove mcp-server <name>", lineBudget: 46},
 		{topic: []string{"remove", "skill"}, usage: "Usage: daem remove skill <resource-key>", lineBudget: 46},
+		{topic: []string{"attach", "extension"}, usage: "Usage: daem attach extension <id>", lineBudget: 46, labels: []string{"--original-home", "--dry-run", "--json"}, forbiddenFlags: []string{"--yes", "--manage-existing"}},
 		{topic: []string{"unmanage", "extension"}, usage: "Usage: daem unmanage extension <id>", lineBudget: 46, labels: []string{"--target", "--scope"}, forbiddenFlags: []string{"--yes", "--prune", "--uninstall"}},
 		{topic: []string{"list", "resources"}, usage: "Usage: daem list resources", lineBudget: 46, labels: []string{"--target", "--json"}},
 		{topic: []string{"list", "outputs"}, usage: "Usage: daem list outputs", lineBudget: 46},

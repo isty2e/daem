@@ -27,13 +27,13 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 		input.SourceEpoch = &epoch
 	}
 	operation.documents = &DocumentObservation{}
-	input.Native, err = observeRetainedDocumentInputs(ctx, input, operation.documents)
+	input.Native, err = observeRetainedDocumentInputs(ctx, input, input.NativeReplacement == nil, operation.documents)
 	if err != nil {
-		return readiness.Assessment{}, err
+		return readiness.Assessment{}, readiness.ExplainOrdinaryCodexPlacementFailure(ctx, input, err)
 	}
 	result, err := readiness.Assess(ctx, input)
 	if err != nil {
-		return readiness.Assessment{}, err
+		return readiness.Assessment{}, readiness.ExplainOrdinaryCodexPlacementFailure(ctx, input, err)
 	}
 	if input.Native != nil {
 		result.NativeApproval, err = input.Native.Documents.Evidence().ApprovalEvidence()

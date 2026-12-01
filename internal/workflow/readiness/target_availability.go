@@ -13,16 +13,21 @@ func FromManifestLockAndState(
 	environment desired.Environment,
 	locked lock.File,
 	state durable.Snapshot,
-	globalClaims durablecarrier.GlobalCarrierClaims,
+	ownedGlobalClaims []durablecarrier.ManagedCarrierClaim,
 ) ([]target.Target, error) {
 	targets := projectionTargetSet(environment, locked, state)
+	for _, declaration := range environment.Extensions() {
+		if declaration.Target() == target.TargetCodex {
+			targets[target.TargetCodex] = struct{}{}
+		}
+	}
 	for _, pending := range state.PendingCarrierInstalls() {
 		targets[pending.Identity().Target()] = struct{}{}
 	}
 	for _, claim := range state.ManagedCarrierClaims() {
 		targets[claim.Identity().Target()] = struct{}{}
 	}
-	for _, claim := range globalClaims.Claims() {
+	for _, claim := range ownedGlobalClaims {
 		targets[claim.Identity().Target()] = struct{}{}
 	}
 

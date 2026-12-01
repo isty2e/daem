@@ -212,6 +212,7 @@ func runWithOptions(
 	if len(managedPathEffects) == 0 && len(aggregateEffects) == 0 {
 		stateResult, err := applyWithPreparedEffectPlan(ctx, options.applyEffectPlan, execute.ApplyInput{
 			Paths:                       executePaths(paths, assessment.StatePath),
+			OrdinaryCodexHome:           assessment.OrdinaryCodexHome,
 			Resolver:                    destinationResolver(paths).Resolve,
 			CurrentState:                assessment.CurrentState,
 			GlobalCarrierClaims:         assessment.GlobalCarrierClaims,
@@ -283,6 +284,7 @@ func runWithOptions(
 	}()
 	applyResult, err := applyWithPreparedEffectPlan(ctx, options.applyEffectPlan, execute.ApplyInput{
 		Paths:                       executePaths(paths, assessment.StatePath),
+		OrdinaryCodexHome:           assessment.OrdinaryCodexHome,
 		Resolver:                    destinationResolver(paths).Resolve,
 		ManagedPathEffects:          managedPathEffects,
 		AggregateEffects:            aggregateEffects,

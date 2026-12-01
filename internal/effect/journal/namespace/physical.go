@@ -15,6 +15,17 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+// physicalDocumentRules are evaluated independently of the document's bytes
+// and can be retained without a writer or a journal original.
+type physicalDocumentRules struct {
+	observation mutation.DirectoryEntryAuthorityObservation
+	physical    physicalDocumentFacts
+}
+
+func (rules physicalDocumentRules) Observation() mutation.DirectoryEntryAuthorityObservation {
+	return rules.observation
+}
+
 type physicalDocumentFacts struct {
 	global  []output.RootReference
 	roles   []configuration.DocumentSpec
@@ -68,20 +79,20 @@ func documentRoleRelation(left, right mutation.DirectoryEntryAuthorityObservatio
 	return protectionIndeterminate
 }
 
-func (namespace DocumentNamespace) GlobalLocations() []output.RootReference {
-	return slices.Clone(namespace.physical.global)
+func (rules physicalDocumentRules) GlobalLocations() []output.RootReference {
+	return slices.Clone(rules.physical.global)
 }
 
-func (namespace DocumentNamespace) PhysicalRoles() []configuration.DocumentSpec {
-	return slices.Clone(namespace.physical.roles)
+func (rules physicalDocumentRules) PhysicalRoles() []configuration.DocumentSpec {
+	return slices.Clone(rules.physical.roles)
 }
 
-func (namespace DocumentNamespace) RequireCompletePhysicalRules() error {
-	if err := namespace.observation.Validate(); err != nil {
+func (rules physicalDocumentRules) RequireCompletePhysicalRules() error {
+	if err := rules.observation.Validate(); err != nil {
 		return fmt.Errorf("native physical rules require an observed document: %w", err)
 	}
 	var failures protectionFailures
-	for _, unknown := range namespace.physical.unknown {
+	for _, unknown := range rules.physical.unknown {
 		failures.add(unknown.failure)
 	}
 	return failures.result()

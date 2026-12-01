@@ -8,13 +8,15 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 )
 
 // MatchPendingCarrierInstall resolves one exact pending acquisition for an action.
 // Promotion callers must select claim custody before matching pending evidence.
 func MatchPendingCarrierInstall(current durable.Snapshot, action reconciliation.RelationAction) (durablecarrier.PendingCarrierInstall, bool) {
+	correlation, _ := action.Correlation()
 	for _, pending := range current.PendingCarrierInstalls() {
-		if pending.Identity().ExactEqual(action.CarrierIdentity()) && pending.InstallRequest().Equal(action.RouteRequest()) {
+		if pending.QualifiesAt(correlation.Namespace()) && pending.Identity().ExactEqual(action.CarrierIdentity()) && pending.InstallRequest().Equal(action.RouteRequest()) {
 			return pending, true
 		}
 	}
@@ -36,6 +38,26 @@ func MatchPendingCarrierInstallCompletion(current durable.Snapshot, action recon
 		return durablecarrier.PendingCarrierInstall{}, observerelation.CorrelationResult{}, false
 	}
 	return pending, correlation, true
+}
+
+// ConvergeCommittedGlobalCarrierInstalls derives the same selected Codex
+// settlement facts for apply planning and statefile persistence.
+func ConvergeCommittedGlobalCarrierInstalls(
+	current durable.Snapshot,
+	registry durablecarrier.GlobalCarrierClaims,
+	actions []reconciliation.RelationAction,
+) (durable.Snapshot, bool, error) {
+	var selected []durablecarrier.PendingCarrierInstall
+	for _, action := range actions {
+		if action.Target() != target.TargetCodex {
+			continue
+		}
+		pending, _, matched := MatchPendingCarrierInstallCompletion(current, action)
+		if matched {
+			selected = append(selected, pending)
+		}
+	}
+	return current.WithConvergedGlobalCarrierClaims(registry, selected)
 }
 
 type ProjectCarrierCompletion struct {

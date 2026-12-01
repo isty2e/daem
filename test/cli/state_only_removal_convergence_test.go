@@ -16,6 +16,7 @@ import (
 )
 
 func TestStateOnlyManagedOutputsRemainVisibleAndConvergeAfterLastDeclarationRemoval(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	t.Setenv("HOME", home)

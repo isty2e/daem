@@ -66,6 +66,7 @@ source = { s3 = "s3://example-bucket/instructions.md", format = "file" }
 source = { git = "https://github.com/example/hooks.git", ref = "main", path = "guard.sh" }
 kind = "file"
 `},
+		{"Codex home selector", "version = 1\ntargets = [\"codex\"]\ncodex_home = \"~/profiles/work\"\n"},
 		{"data names are not field names", `version = 1
 targets = ["claude-code"]
 [instructions.scope]
@@ -98,6 +99,8 @@ func TestManifestEditorSchemaStructuralRejections(t *testing.T) {
 		name    string
 		content string
 	}{
+		{"empty Codex home selector", codex + "codex_home = \"\"\n"},
+		{"non-string Codex home selector", codex + "codex_home = false\n"},
 		{"unknown field", codex + "unknown = true\n"},
 		{"noncanonical field", codex + "Version = 1\n"},
 		{"missing version", "targets = [\"codex\"]\n"},

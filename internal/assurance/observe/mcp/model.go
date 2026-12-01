@@ -22,6 +22,7 @@ const (
 	ReasonEffectiveObserverUnsupported   ReasonCode = "EFFECTIVE_OBSERVER_UNSUPPORTED"
 	ReasonProjectionEquivalenceUndefined ReasonCode = "PROJECTION_EQUIVALENCE_UNDEFINED"
 	ReasonConfigMalformed                ReasonCode = "CONFIG_MALFORMED"
+	ReasonConfigUnavailable              ReasonCode = "CONFIG_UNAVAILABLE"
 	ReasonUnsupportedTransport           ReasonCode = "UNSUPPORTED_TRANSPORT"
 	ReasonUnsupportedManagedField        ReasonCode = "UNSUPPORTED_MANAGED_FIELD"
 	ReasonUnsupportedAlternateConfig     ReasonCode = "UNSUPPORTED_ALTERNATE_CONFIG"
@@ -208,6 +209,7 @@ type AggregateProjectionObservationInput struct {
 	Projection                 aggregate.ProjectionState
 	Observed                   bool
 	FailureReason              aggregate.CodecFailureReason
+	ReadUnavailable            bool
 	UnsupportedAlternateConfig bool
 	Ownership                  OwnershipState
 	Shadowing                  ShadowState

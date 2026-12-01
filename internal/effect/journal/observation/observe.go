@@ -22,6 +22,7 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/target"
 )
 
 // Input supplies independently selected observation
@@ -39,6 +40,8 @@ type Input struct {
 	Registry        ownershipmutation.RegistryReader
 	Limits          configdocument.Limits
 	Budget          *physicalwork.Budget
+	// ReportCodexReadFailures is for multi-resource assessment only, not explicit document reads.
+	ReportCodexReadFailures bool
 }
 
 type nativeDocumentOriginal struct {
@@ -53,6 +56,7 @@ type Batch struct {
 	owner       stateauthority.Authority
 	before      durable.Snapshot
 	namespaces  []journalnamespace.DocumentNamespace
+	unavailable []*journalnamespace.UnavailableDocument
 	registry    ownership.Registry
 	originals   []nativeDocumentOriginal
 	limits      configdocument.Limits
@@ -63,6 +67,19 @@ type Batch struct {
 // Namespaces returns the coalesced observation groups; their roots remain borrowed.
 func (batch Batch) Namespaces() []journalnamespace.DocumentNamespace {
 	return slices.Clone(batch.namespaces)
+}
+
+func (batch Batch) UnavailableDocuments() []*journalnamespace.UnavailableDocument {
+	return slices.Clone(batch.unavailable)
+}
+
+func (batch Batch) UnavailableDocument(address aggregate.DocumentAddress) (*journalnamespace.UnavailableDocument, bool) {
+	for _, document := range batch.unavailable {
+		if slices.Contains(document.Addresses(), address) {
+			return document, true
+		}
+	}
+	return nil, false
 }
 
 func (batch Batch) DocumentLimits() configdocument.Limits {
@@ -94,7 +111,7 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 	if err != nil {
 		return Batch{}, err
 	}
-	namespaces, err := observeNativeDocumentGroups(ctx, input)
+	namespaces, unavailable, err := observeNativeDocumentGroups(ctx, input)
 	if err != nil {
 		return Batch{}, err
 	}
@@ -122,26 +139,32 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 		return Batch{}, err
 	}
 	originals := make([]nativeDocumentOriginal, 0, len(namespaces))
+	readable := namespaces[:0]
 	for _, namespace := range namespaces {
 		document, mode, identity, err := namespace.ReadReferent(ctx, min(input.Limits.MaximumBytes, recovery.MaximumRecoveryBackupFileBytes), input.Budget)
 		if err != nil {
+			if document := scopedReadFailure(ctx, input, err); document != nil {
+				unavailable = append(unavailable, document)
+				continue
+			}
 			return Batch{}, err
 		}
 		if document.Exists() && (identity == nil || identity.Kind() != mutationfs.EntryKindFile) {
 			return Batch{}, fmt.Errorf("native original requires regular-file identity")
 		}
+		readable = append(readable, namespace)
 		originals = append(originals, nativeDocumentOriginal{document: document, mode: mode, identity: identity})
 	}
 	if err := errors.Join(ctx.Err(), input.Budget.RequireCapturePending()); err != nil {
 		return Batch{}, err
 	}
 	return Batch{
-		owner: input.Owner, before: input.Before, namespaces: namespaces, registry: current,
+		owner: input.Owner, before: input.Before, namespaces: readable, registry: current, unavailable: unavailable,
 		originals: originals, limits: input.Limits, budget: input.Budget, initialized: true,
 	}, nil
 }
 
-func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnamespace.DocumentNamespace, error) {
+func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnamespace.DocumentNamespace, []*journalnamespace.UnavailableDocument, error) {
 	aliases := slices.Clone(input.Aliases)
 	slices.SortFunc(aliases, journaldocument.CompareAliases)
 	indices := make(map[string]int)
@@ -152,7 +175,7 @@ func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnam
 		selected[alias] = struct{}{}
 		observation, err := journalnamespace.ObserveAlias(ctx, alias, input.Roots, input.Budget)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		key := nativeDocumentGroupKey(observation)
 		index, present := indices[key]
@@ -163,7 +186,7 @@ func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnam
 			continue
 		}
 		if !representatives[index].Equal(observation) {
-			return nil, fmt.Errorf("native aliases disagree on the same comparison identity")
+			return nil, nil, fmt.Errorf("native aliases disagree on the same comparison identity")
 		}
 		groups[index] = append(groups[index], alias)
 	}
@@ -172,14 +195,14 @@ func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnam
 	slices.SortFunc(ordinaryAliases, journaldocument.CompareAliases)
 	for _, alias := range ordinaryAliases {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, repeated := selected[alias]; repeated {
-			return nil, fmt.Errorf("ordinary alias repeats a selected native alias")
+			return nil, nil, fmt.Errorf("ordinary alias repeats a selected native alias")
 		}
 		ordinary := input.OrdinaryAliases[alias]
 		if err := ordinary.Validate(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		index, sharesDocument := indices[nativeDocumentGroupKey(ordinary)]
 		if !sharesDocument {
@@ -187,30 +210,50 @@ func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnam
 		}
 		qualified, err := journalnamespace.ObserveAlias(ctx, alias, input.Roots, input.Budget)
 		if canceled := ctx.Err(); canceled != nil {
-			return nil, canceled
+			return nil, nil, canceled
 		}
 		if err != nil {
-			return nil, journalnamespace.NewUnverifiedDocumentRoute(alias, err)
+			return nil, nil, journalnamespace.NewUnverifiedDocumentRoute(alias, err)
 		}
 		if !ordinary.Equal(qualified) || !ordinary.Equal(representatives[index]) {
-			return nil, journalnamespace.NewUnverifiedDocumentRoute(alias, errors.New("ordinary route disagrees with the selected native namespace"))
+			return nil, nil, journalnamespace.NewUnverifiedDocumentRoute(alias, errors.New("ordinary route disagrees with the selected native namespace"))
 		}
 		groups[index] = append(groups[index], alias)
 	}
 
 	result := make([]journalnamespace.DocumentNamespace, 0, len(groups))
+	var unavailable []*journalnamespace.UnavailableDocument
 	for index, aliases := range groups {
 		slices.SortFunc(aliases, journaldocument.CompareAliases)
 		namespace, err := journalnamespace.Observe(ctx, aliases, input.Roots, input.Protection, input.Filesystem, input.Budget)
 		if err != nil {
-			return nil, err
+			if document := scopedReadFailure(ctx, input, err); document != nil && representatives[index].Equal(document.Observation()) {
+				unavailable = append(unavailable, document)
+				continue
+			}
+			return nil, nil, err
 		}
 		if !representatives[index].Equal(namespace.Observation()) {
-			return nil, fmt.Errorf("native namespace changed while coalescing aliases")
+			return nil, nil, fmt.Errorf("native namespace changed while coalescing aliases")
 		}
 		result = append(result, namespace)
 	}
-	return result, nil
+	return result, unavailable, nil
+}
+
+func scopedReadFailure(ctx context.Context, input Input, err error) *journalnamespace.UnavailableDocument {
+	if !input.ReportCodexReadFailures || ctx.Err() != nil {
+		return nil
+	}
+	// The namespace emits this result only after qualifying its physical
+	// aliases. Do not peel shared or joined failures into a local read error.
+	document, local := err.(*journalnamespace.UnavailableDocument)
+	if !local || !slices.ContainsFunc(document.Addresses(), func(alias aggregate.DocumentAddress) bool {
+		return alias.Target() == target.TargetCodex
+	}) {
+		return nil
+	}
+	return document
 }
 
 func nativeDocumentGroupKey(observation mutation.DirectoryEntryAuthorityObservation) string {

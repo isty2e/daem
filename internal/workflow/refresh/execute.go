@@ -17,6 +17,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/subprocess"
+	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
 
 const attemptPersistenceTimeout = 5 * time.Second
@@ -173,7 +174,7 @@ func Execute(
 	if err != nil {
 		return staleBeforeAttempt(result, errors.Join(mutation.StalePlanError{}, err))
 	}
-	if !execution.planned.missingState.Equal(current.missingState) || !execution.planned.fingerprint.Equal(current.fingerprint) ||
+	if !execution.planned.sameApprovedWork(current) ||
 		!execution.planned.authority.authorityFingerprint.Equal(
 			current.authority.authorityFingerprint,
 		) {
@@ -253,6 +254,9 @@ func Execute(
 		commandOptions.OutputLimit = current.command.attempt.OutputLimit
 	}
 	executor := subprocess.NewCommandExecutor(commandOptions)
+	if !current.codexHome.IsZero() {
+		executor = codexhome.BindCodexHome(executor, current.paths, current.codexHome)
+	}
 	if err := forwardExecution.ConsumeLifecycle(
 		refreshStepInvokeExternal,
 		operationplan.EffectStepExternal,
@@ -337,7 +341,7 @@ func Execute(
 				assurancehostroute.ResultReasonObservationUnavailable,
 			)
 			result.Observation = nil
-		case !postObservation.Present:
+		case !postObservation.Present || (!current.codexHome.IsZero() && !current.codexHome.Identity().Equal(postObservation.Result.Namespace().Identity())):
 			postObservationErr = fmt.Errorf("required post-attempt relation evidence is unavailable")
 			observationFact = assurancehostroute.ObservationUnavailable(
 				assurancehostroute.ResultReasonObservationUnavailable,

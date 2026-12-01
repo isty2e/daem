@@ -148,14 +148,5 @@ func carrierFacts(entry sourceEntry) (durablecarrier.GlobalCarrierClaims, []path
 	if !entry.image.Exists() {
 		return durablecarrier.EmptyGlobalCarrierClaims(), nil, nil
 	}
-	version, err := metadataVersion(entry.content)
-	if err != nil {
-		return durablecarrier.GlobalCarrierClaims{}, nil, err
-	}
-	if version == 3 {
-		image, err := carrierclaim.UnmarshalImage(entry.content)
-		return image.Registry(), image.References(), err
-	}
-	registry, err := carrierclaim.DecodeRegistryFacts(entry.content)
-	return registry, nil, err
+	return carrierclaim.DecodePersisted(entry.content)
 }

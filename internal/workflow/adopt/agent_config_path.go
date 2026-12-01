@@ -41,7 +41,7 @@ func captureReferent(path string, budget *physicalwork.Budget) (capturePath, err
 func captureHostOutput(paths daempaths.Paths, document configuration.DocumentSpec, budget *physicalwork.Budget) (string, error) {
 	root := paths.ManifestRoot
 	if document.RootReference().Identity() != configuration.ProjectRootIdentity {
-		locations, err := nativehostpath.CaptureLocations(paths.ManifestRoot)
+		locations, err := nativehostpath.CaptureLocationsForPaths(paths)
 		if err != nil {
 			return "", err
 		}

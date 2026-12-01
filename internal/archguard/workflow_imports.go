@@ -39,7 +39,7 @@ func (roles workflowRoles) allows(service string) bool {
 		return roles&(nativeInputs|workspaceAssessment) != 0
 	case "readiness":
 		return roles&workspaceAssessment != 0
-	case "nativeconfig/invocation", "protection/invocation":
+	case "codexhome", "nativeconfig/invocation", "protection/invocation":
 		return roles&forwardInvocation != 0
 	case "lock/generate":
 		return roles&lockGeneration != 0

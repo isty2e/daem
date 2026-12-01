@@ -26,6 +26,13 @@ func decodeOrdinarySnapshot(snapshot mutationfs.RegularFileSnapshot, path string
 	return Ordinary{record: value}, nil
 }
 
+func (record Ordinary) RecordedEntries() ([]PathEntry, error) {
+	if err := record.Validate(); err != nil {
+		return nil, err
+	}
+	return recordedPathEntries(record.record.Entries), nil
+}
+
 func (record Ordinary) Validate() error {
 	if !SupportsOrdinaryVersion(record.record.Version) {
 		return fmt.Errorf("ordinary journal record is required")

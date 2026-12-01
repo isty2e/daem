@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/encoding/jsonstrict"
+	pathreferencecodec "github.com/isty2e/daem/internal/encoding/pathreference"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
@@ -24,11 +25,12 @@ type registryDTO struct {
 }
 
 type claimDTO struct {
-	Owner          authorityDTO  `json:"owner"`
-	Identity       identityDTO   `json:"identity"`
-	InstallRequest requestDTO    `json:"install_request"`
-	Provenance     string        `json:"provenance"`
-	PendingPin     *pinTargetDTO `json:"pending_pin,omitempty"`
+	Owner          authorityDTO               `json:"owner"`
+	Identity       identityDTO                `json:"identity"`
+	InstallRequest requestDTO                 `json:"install_request"`
+	Provenance     string                     `json:"provenance"`
+	PendingPin     *pinTargetDTO              `json:"pending_pin,omitempty"`
+	CodexHome      *pathreferencecodec.Record `json:"codex_home,omitempty"`
 }
 
 type pinTargetDTO struct {
@@ -70,9 +72,15 @@ type subjectDTO struct {
 	Name      string `json:"name"`
 }
 
+const codexHomeRegistryVersion = 4
+
 func encode(registry durablecarrier.GlobalCarrierClaims) ([]byte, error) {
+	version := currentVersion
+	if registry.HasRecordedCodexHome() {
+		version = codexHomeRegistryVersion
+	}
 	persisted := registryDTO{
-		Version: currentVersion,
+		Version: version,
 		Claims:  make([]claimDTO, 0, len(registry.Claims())),
 	}
 	for _, claim := range registry.Claims() {
@@ -112,6 +120,7 @@ func persistedClaim(claim durablecarrier.ManagedCarrierClaim) claimDTO {
 			CanonicalRequestHash:   request.CanonicalRequestHash(),
 		},
 		Provenance: string(claim.Provenance()),
+		CodexHome:  pathreferencecodec.EncodeOptional(claim.CodexHome()),
 	}
 	if pending, present := claim.PendingPinTransition(); present {
 		request := pending.Request()
@@ -159,8 +168,8 @@ func decode(content []byte) (durablecarrier.GlobalCarrierClaims, error) {
 		return durablecarrier.GlobalCarrierClaims{}, err
 	}
 	switch version {
-	case currentVersion:
-		return decodeCurrent(content)
+	case currentVersion, codexHomeRegistryVersion:
+		return decodeClaims(content, version)
 	case retiredCarrierClaimRegistryVersion:
 		return decodeRetiredCarrierClaimRegistry(content)
 	default:
@@ -168,15 +177,15 @@ func decode(content []byte) (durablecarrier.GlobalCarrierClaims, error) {
 	}
 }
 
-func decodeCurrent(content []byte) (durablecarrier.GlobalCarrierClaims, error) {
+func decodeClaims(content []byte, version int) (durablecarrier.GlobalCarrierClaims, error) {
 	var persisted registryDTO
 	if err := decodeRegistryJSON(content, &persisted); err != nil {
 		return durablecarrier.GlobalCarrierClaims{}, err
 	}
-	if persisted.Version != currentVersion {
+	if persisted.Version != version {
 		return durablecarrier.GlobalCarrierClaims{}, unsupportedCarrierClaimRegistryVersion(persisted.Version)
 	}
-	return canonicalClaims(persisted.Claims)
+	return canonicalClaims(persisted.Claims, version == codexHomeRegistryVersion)
 }
 
 func decodeRegistryJSON(content []byte, target any) error {
@@ -194,12 +203,15 @@ func decodeRegistryJSON(content []byte, target any) error {
 	return nil
 }
 
-func canonicalClaims(records []claimDTO) (durablecarrier.GlobalCarrierClaims, error) {
+func canonicalClaims(records []claimDTO, withCodexHome bool) (durablecarrier.GlobalCarrierClaims, error) {
 	if records == nil {
 		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("carrier claim registry requires claims array")
 	}
 	claims := make([]durablecarrier.ManagedCarrierClaim, 0, len(records))
 	for index, row := range records {
+		if row.CodexHome != nil && !withCodexHome {
+			return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("claims[%d]: this carrier registry version cannot contain a Codex home", index)
+		}
 		claim, err := row.canonical()
 		if err != nil {
 			return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("claims[%d]: %w", index, err)
@@ -247,8 +259,21 @@ func (persisted claimDTO) canonical() (durablecarrier.ManagedCarrierClaim, error
 		return durablecarrier.ManagedCarrierClaim{}, fmt.Errorf("install_request: %w", err)
 	}
 	claim, err := durablecarrier.NewManagedCarrierClaim(owner, identity, request, durablecarrier.ClaimProvenance(persisted.Provenance))
-	if err != nil || persisted.PendingPin == nil {
-		return claim, err
+	if err != nil {
+		return durablecarrier.ManagedCarrierClaim{}, err
+	}
+	if persisted.CodexHome != nil {
+		home, err := pathreferencecodec.Decode(*persisted.CodexHome)
+		if err != nil {
+			return durablecarrier.ManagedCarrierClaim{}, fmt.Errorf("codex_home: %w", err)
+		}
+		claim, err = claim.WithCodexHome(home)
+		if err != nil {
+			return durablecarrier.ManagedCarrierClaim{}, err
+		}
+	}
+	if persisted.PendingPin == nil {
+		return claim, nil
 	}
 	target, err := persisted.PendingPin.Identity.canonical()
 	if err != nil {

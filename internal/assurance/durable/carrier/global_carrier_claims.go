@@ -3,6 +3,8 @@ package carrier
 import (
 	"fmt"
 	"sort"
+
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
 )
 
 // GlobalCarrierClaims is the canonical daem-known global carrier claim set.
@@ -52,6 +54,28 @@ func EmptyGlobalCarrierClaims() GlobalCarrierClaims {
 // Claims returns a defensive copy of daem-known global claims.
 func (registry GlobalCarrierClaims) Claims() []ManagedCarrierClaim {
 	return append([]ManagedCarrierClaim(nil), registry.claims...)
+}
+
+// ClaimsForOwner selects the claims at one state authority, regardless of
+// manifest spelling. It does not qualify a claim for mutation.
+func (registry GlobalCarrierClaims) ClaimsForOwner(owner stateauthority.Authority) []ManagedCarrierClaim {
+	var claims []ManagedCarrierClaim
+	for _, claim := range registry.claims {
+		if claim.Owner().Equal(owner) {
+			claims = append(claims, claim)
+		}
+	}
+	return claims
+}
+
+// HasRecordedCodexHome reports whether an encoding must retain Codex homes.
+func (registry GlobalCarrierClaims) HasRecordedCodexHome() bool {
+	for _, claim := range registry.claims {
+		if !claim.CodexHome().IsZero() {
+			return true
+		}
+	}
+	return false
 }
 
 // Equal reports exact equality of canonical claim sets.

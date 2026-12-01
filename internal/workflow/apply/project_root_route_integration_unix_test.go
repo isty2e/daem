@@ -8,11 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
-	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
-	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
-	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/subprocess"
 	targetpkg "github.com/isty2e/daem/internal/target"
@@ -20,40 +16,34 @@ import (
 )
 
 func TestExecuteWithOptionsLaunchesDefaultHostRouteRunnerFromCapturedRoot(t *testing.T) {
-	root, manifestPath, lockfilePath, missingInventory, _, subject := writeApplyCodexPluginCarrierCommandFixture(t)
+	root, manifestPath, lockfilePath, _, _, _ := writeApplyCodexPluginCarrierCommandFixture(t)
 	if err := os.WriteFile(filepath.Join(root, "route-sentinel"), []byte("captured-root"), 0o600); err != nil {
 		t.Fatalf("write route sentinel: %v", err)
 	}
 	binDir := t.TempDir()
 	runnerPath := filepath.Join(binDir, "codex")
-	if err := os.WriteFile(runnerPath, []byte("#!/bin/sh\nset -eu\ncat route-sentinel > route-cwd-output\n"), 0o700); err != nil {
+	const script = `#!/bin/sh
+set -eu
+cat route-sentinel > route-cwd-output
+home=${CODEX_HOME:-"$HOME/.codex"}
+mkdir -p "$home"
+printf '%s\n' '[plugins."documents@openai-primary-runtime"]' 'enabled = true' > "$home/config.toml"
+`
+	if err := os.WriteFile(runnerPath, []byte(script), 0o700); err != nil {
 		t.Fatalf("write fake codex runner: %v", err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	planning, err := PlanWrite(context.Background(), CommandInput{
-		ManifestPath:         manifestPath,
-		LockfilePath:         lockfilePath,
-		TargetValues:         []string{"codex"},
-		RelationObservations: &missingInventory,
+		ManifestPath: manifestPath,
+		LockfilePath: lockfilePath,
+		TargetValues: []string{"codex"},
 	})
 	if err != nil {
 		t.Fatalf("PlanWrite returned error: %v", err)
 	}
-	observer := func(context.Context, executehostroute.Command, []durablecarrier.PendingCarrierInstall, []durablecarrier.ManagedCarrierClaim) assurancehostroute.ObservationFact {
-		return assurancehostroute.CurrentObservation(observerelation.Correlate(subject.ExpectedRelation(), applyRelationInventory(t, observerelation.InventorySpec{
-			Availability: observerelation.InventorySupported,
-			Freshness:    observerelation.EvidenceFresh,
-			Rows: []observerelation.Row{
-				applyRelationManagedRow(t, "documents@openai-primary-runtime", string(subject.ExpectedRelation().ManagedInstanceKey())),
-			},
-		})))
-	}
-
 	if _, err := ExecuteWithOptions(context.Background(), planning, ExecuteOptions{
-		RelationObservations: &missingInventory,
-		HostRouteExecutor:    subprocess.NewCommandExecutor(subprocess.CommandOptions{}),
-		HostRouteObserver:    observer,
+		HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{}),
 	}); err != nil {
 		t.Fatalf("ExecuteWithOptions returned error: %v", err)
 	}

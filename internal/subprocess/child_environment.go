@@ -30,22 +30,42 @@ func ChildEnvironmentFrom(entries []string) ChildEnvironmentSnapshot {
 	}
 }
 
-// WithSecret returns a snapshot where name has value and value is always a
-// redaction candidate, even when name is not conventionally secret-shaped.
-func (snapshot ChildEnvironmentSnapshot) WithSecret(name string, value string) ChildEnvironmentSnapshot {
+// WithSecret returns a snapshot where name has value and is a redaction
+// candidate even when the name is not conventionally secret-shaped.
+func (snapshot ChildEnvironmentSnapshot) WithSecret(name, value string) ChildEnvironmentSnapshot {
+	return snapshot.withVariable(name, &value, true)
+}
+
+// WithVariable returns a snapshot where the selected name has the given value.
+func (snapshot ChildEnvironmentSnapshot) WithVariable(name, value string) ChildEnvironmentSnapshot {
+	return snapshot.withVariable(name, &value, false)
+}
+
+// WithoutVariable removes the selected name from this child's environment.
+func (snapshot ChildEnvironmentSnapshot) WithoutVariable(name string) ChildEnvironmentSnapshot {
+	return snapshot.withVariable(name, nil, false)
+}
+
+func (snapshot ChildEnvironmentSnapshot) withVariable(name string, value *string, secret bool) ChildEnvironmentSnapshot {
 	entries := make([]string, 0, len(snapshot.entries)+1)
 	prefix := name + "="
 	for _, entry := range snapshot.entries {
-		if strings.HasPrefix(entry, prefix) {
-			continue
+		if !strings.HasPrefix(entry, prefix) {
+			entries = append(entries, entry)
 		}
-		entries = append(entries, entry)
 	}
-	entries = append(entries, prefix+value)
 
-	explicit := make(map[string]string, len(snapshot.explicitSecrets)+1)
-	maps.Copy(explicit, snapshot.explicitSecrets)
-	explicit[name] = value
+	explicit := maps.Clone(snapshot.explicitSecrets)
+	delete(explicit, name)
+	if value != nil {
+		entries = append(entries, prefix+*value)
+		if secret {
+			if explicit == nil {
+				explicit = make(map[string]string)
+			}
+			explicit[name] = *value
+		}
+	}
 	return ChildEnvironmentSnapshot{entries: entries, explicitSecrets: explicit}
 }
 

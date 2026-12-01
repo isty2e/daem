@@ -61,15 +61,10 @@ func (result CommandResult) CheckClean() bool {
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
-		!result.HasBlockedRelationActions() &&
+		result.Reconciliation.RelationsCheckClean() &&
 		!result.Reconciliation.HasNonExactRelationOrders() &&
 		!result.Reconciliation.HasBlockedCarrierAdoptions() &&
 		!result.Reconciliation.HasBlockedCarrierAbsences()
-}
-
-// HasBlockedRelationActions reports whether relation planning blocks a clean status.
-func (result CommandResult) HasBlockedRelationActions() bool {
-	return result.Reconciliation.HasBlockedRelations()
 }
 
 func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
@@ -154,7 +149,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 		return commandInputs{}, result, err
 	}
 
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("invalid manifest: %w", err)
 	}
@@ -190,16 +185,11 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 	if err != nil {
 		return commandInputs{}, result, err
 	}
-	globalCarrierClaims, err := persistenceEpoch.CarrierClaims()
-	if err != nil {
-		return commandInputs{}, result, err
-	}
-
 	availableTargets, err := readiness.FromManifestLockAndState(
 		environment,
 		locked,
 		currentState,
-		globalCarrierClaims,
+		persistenceEpoch.OwnedGlobalCarrierClaims(),
 	)
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)

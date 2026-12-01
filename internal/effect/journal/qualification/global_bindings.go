@@ -288,10 +288,19 @@ func MatchRecordedGlobalBinding(
 		return err
 	}
 	if current.resolvedPath != expectedPath {
+		_, destination, err := binding.WriterAddress()
+		if err != nil {
+			return err
+		}
+		hint := "select the original host directory explicitly before retrying recovery"
+		if destination.IsOrdinaryCodexOutput() || destination.RootRole() == output.RootCodexHome {
+			hint = "set CODEX_HOME to the original Codex home and retry daem recover --dry-run with the same manifest"
+		}
 		return fmt.Errorf(
-			"resolved to %q, not capture-time path %q; root selection changed; select the original host directory explicitly before retrying recovery",
+			"resolved to %q, not capture-time path %q; root selection changed; %s",
 			current.resolvedPath,
 			expectedPath,
+			hint,
 		)
 	}
 	if err := expectedRoot.MatchDescendant(current.rootAuthority); err != nil {

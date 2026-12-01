@@ -176,7 +176,7 @@ func nativeKeyPlanningInput(t *testing.T, manifest string) readiness.Input {
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment, err := declarationmanifest.LoadSelected(t.Context(), paths)
+	environment, paths, err := declarationmanifest.LoadSelected(t.Context(), paths)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
@@ -74,28 +75,32 @@ func (document registryDocument) validateAuthorities(ctx context.Context) error 
 	return nil
 }
 
-// LoadForSelectedAuthority loads the full registry, validates claims for the
-// selected manifest against exact versioned path authority.
+// LoadForSelectedAuthority returns the full registry and the exact owner used
+// to validate claims for the selected manifest.
 func (store Store) LoadForSelectedAuthority(
 	ctx context.Context,
 	statefilePath string,
 	manifestPath string,
-) (durablecarrier.GlobalCarrierClaims, error) {
+) (durablecarrier.GlobalCarrierClaims, stateauthority.Authority, error) {
 	registry, err := store.Load(ctx)
 	if err != nil {
-		return durablecarrier.GlobalCarrierClaims{}, err
+		return durablecarrier.GlobalCarrierClaims{}, stateauthority.Authority{}, err
 	}
 	authority, err := mutation.ObservePersistedDirectoryEntryAuthority(statefilePath)
 	if err != nil {
-		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf(
+		return durablecarrier.GlobalCarrierClaims{}, stateauthority.Authority{}, fmt.Errorf(
 			"canonicalize selected carrier state authority: %w",
 			err,
 		)
 	}
 	if err := validateSelectedAuthority(registry, authority.Exact(), manifestPath); err != nil {
-		return durablecarrier.GlobalCarrierClaims{}, err
+		return durablecarrier.GlobalCarrierClaims{}, stateauthority.Authority{}, err
 	}
-	return registry, nil
+	owner, err := stateauthority.New(authority.Exact(), manifestPath)
+	if err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, stateauthority.Authority{}, err
+	}
+	return registry, owner, nil
 }
 
 func validateSelectedAuthority(
@@ -246,6 +251,29 @@ func (store Store) RetireAllIfCurrent(
 		return durablecarrier.GlobalCarrierClaims{}, err
 	}
 	if len(claims) == 0 {
+		return current.registry, nil
+	}
+	if err := store.commitRegistry(ctx, current, next, nil, identity, exists); err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, err
+	}
+	return next, nil
+}
+
+func (store Store) commitSuccessorIfCurrent(ctx context.Context, expected, next durablecarrier.GlobalCarrierClaims) (durablecarrier.GlobalCarrierClaims, error) {
+	if ctx == nil {
+		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("carrier claim registry context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, err
+	}
+	current, identity, exists, err := store.loadForCommit(ctx)
+	if err != nil {
+		return durablecarrier.GlobalCarrierClaims{}, err
+	}
+	if !current.registry.Equal(expected) {
+		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("carrier claim registry changed since confirmed observation")
+	}
+	if current.registry.Equal(next) {
 		return current.registry, nil
 	}
 	if err := store.commitRegistry(ctx, current, next, nil, identity, exists); err != nil {

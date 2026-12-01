@@ -184,15 +184,24 @@ func TestCodexParentSelectorDoesNotRedirectAnOldLexicalGlobalBinding(t *testing.
 	}
 	oldPath := filepath.Join(lexical, "config.toml")
 	entry := globalEntryForTest(t, destination, oldPath, journalrecord.NewGlobalBinding(oldPath, provenance))
-	t.Setenv("CODEX_HOME", link+"/../codex")
-	budget := newRecoveryPathBudget(t)
-	resolver := physicalhostpath.NewResolver(daempaths.Paths{ManifestRoot: base}).ForBudget(budget).Resolve
-	err = journalqualification.ValidateGlobalPathBindings(t.Context(), []journalrecord.PathEntry{entry}, resolver, nil, budget)
-	if err == nil || !strings.Contains(err.Error(), "root selection changed") || !strings.Contains(err.Error(), "select the original host directory explicitly") {
+
+	checkBinding := func(home string) error {
+		t.Helper()
+		t.Setenv("CODEX_HOME", home)
+		paths, err := daempaths.Resolve(filepath.Join(base, "daem.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		budget := newRecoveryPathBudget(t)
+		resolver := physicalhostpath.NewResolver(paths).ForBudget(budget).Resolve
+		return journalqualification.ValidateGlobalPathBindings(t.Context(), []journalrecord.PathEntry{entry}, resolver, nil, budget)
+	}
+	err = checkBinding(link + "/../codex")
+	if err == nil || !strings.Contains(err.Error(), "root selection changed") || !strings.Contains(err.Error(), "CODEX_HOME") {
 		t.Fatal("the old lexical journal was redirected or lost repair guidance", err)
 	}
-	t.Setenv("CODEX_HOME", lexical)
-	if err := journalqualification.ValidateGlobalPathBindings(t.Context(), []journalrecord.PathEntry{entry}, resolver, nil, budget); err != nil {
+	if err := checkBinding(lexical); err != nil {
 		t.Fatal("selecting the original directory did not restore recovery admission", err)
 	}
 	for _, path := range []string{oldPath, filepath.Join(physical, "config.toml")} {

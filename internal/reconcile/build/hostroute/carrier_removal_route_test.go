@@ -221,7 +221,7 @@ func TestBuildCarrierAbsenceActionsUsesCurrentPiRemovalRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
-		Locked:          lock.File{Version: lock.CurrentVersion},
+		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, string(target.TargetPi)),
 		Observations:    observations,
 		CurrentOwner:    claim.Owner(),

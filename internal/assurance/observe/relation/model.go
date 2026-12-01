@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/realization/relation"
 )
 
@@ -139,6 +140,11 @@ func UnsupportedInventory() Inventory {
 	}
 }
 
+// UnavailableInventory represents a supported read that could not establish a fact.
+func UnavailableInventory() Inventory {
+	return Inventory{availability: InventoryUnavailable, freshness: EvidenceFresh}
+}
+
 // NewInventory validates and constructs a passive inventory batch.
 func NewInventory(spec InventorySpec) (Inventory, error) {
 	if err := validateAvailability(spec.Availability); err != nil {
@@ -168,6 +174,7 @@ func (inventory Inventory) Rows() []Row { return cloneRows(inventory.rows) }
 
 // CorrelationResult records passive correlation without granting mutation authority.
 type CorrelationResult struct {
+	namespace            pathauthority.Reference
 	state                CorrelationState
 	reason               ReasonCode
 	evidenceAvailability InventoryAvailability
@@ -176,6 +183,21 @@ type CorrelationResult struct {
 	sameSubjectRows      []Row
 	managedKeyRows       []Row
 	watchpoints          []Watchpoint
+}
+
+// Namespace identifies the physical namespace read by a location-scoped observer.
+func (result CorrelationResult) Namespace() pathauthority.Reference { return result.namespace }
+
+// InNamespace binds a correlation once, at observation, without granting management rights.
+func (result CorrelationResult) InNamespace(namespace pathauthority.Reference) (CorrelationResult, error) {
+	if err := namespace.Validate(); err != nil {
+		return CorrelationResult{}, err
+	}
+	if !result.namespace.IsZero() || result.state == "" {
+		return CorrelationResult{}, fmt.Errorf("namespace requires an unbound correlation")
+	}
+	result.namespace = namespace
+	return result, nil
 }
 
 // Correlate classifies passive inventory against one selected expected relation.

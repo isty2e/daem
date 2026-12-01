@@ -33,7 +33,7 @@ func TestMCPBackendTransitionIsDiagnosedBeforeDocumentIO(t *testing.T) {
 			_, err = observeAggregateDocuments(t.Context(), func(_ output.Destination) (string, error) {
 				resolved = true
 				return "", errors.New("unexpected document read")
-			}, []aggregate.SubjectContribution{desired}, []durable.ManagedAggregateState{state}, selection, aggregatecodec.Catalog())
+			}, []aggregate.SubjectContribution{desired}, []durable.ManagedAggregateState{state}, selection, aggregatecodec.Catalog(), nil)
 			var transition *MCPBackendTransitionError
 			if !errors.As(err, &transition) || resolved {
 				t.Fatalf("codec mismatch was not a pre-I/O typed refusal: %v, resolved=%t", err, resolved)

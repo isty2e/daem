@@ -5,6 +5,11 @@ import (
 	"github.com/isty2e/daem/internal/operationplan"
 )
 
+func (planned plan) sameApprovedWork(other plan) bool {
+	return planned.codexHome.Identity().Equal(other.codexHome.Identity()) &&
+		planned.missingState.Equal(other.missingState) && planned.fingerprint.Equal(other.fingerprint)
+}
+
 func refreshFingerprint(planned plan) (mutation.OperationFingerprint, error) {
 	native := ""
 	if planned.native != nil {

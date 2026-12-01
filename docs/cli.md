@@ -16,7 +16,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
 - Commands: [`version`](#version), [`init`](#init), [`import`](#import),
   [`import agent-config`](#import-agent-config),
   [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
-  [`unmanage agent-config`](#unmanage-agent-config),
+  [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
   [`lock`](#lock), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
   [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
@@ -45,6 +45,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Operate | `refresh` | Refresh one exact declared and locked host extension relation. |
 | Reconcile | `apply` | Reconcile the locked environment. |
 | Reconcile | `recover` | Recover one operation or finish its retained journal cleanup. |
+| Management authority | `attach extension` | Record the original home of selected Codex plugins. |
 | Management authority | `migrate state` | Move the default user manifest's legacy state authority or recover that migration. |
 | Management metadata | `migrate metadata` | Convert recorded management formats or recover that conversion without reinstalling outputs. |
 
@@ -148,6 +149,13 @@ current-state authority.
 
 Host variables such as `CODEX_HOME` affect the paths used by particular host
 integrations. They do not change daem's manifest, state, cache, or data roots.
+
+- **Codex:** The manifest's [`codex_home`](manifest.md#codex-home) takes
+  precedence over a nonempty `CODEX_HOME` and the default `~/.codex`. Daem
+  uses that home for global configuration, Doctor's plugin inspection, and
+  Codex commands it runs. Selecting another home neither moves managed files
+  nor installs another copy of an unchanged managed plugin. If an older daem
+  managed outputs at two homes, see [consolidating those outputs](troubleshooting.md#codex-outputs-are-recorded-at-different-homes).
 
 - **Pi:** `PI_CODING_AGENT_DIR` selects the global `mcp.json` and the root for
   global [`agent_config`](manifest.md#agent-configuration), normally `~/.pi/agent`.
@@ -310,6 +318,7 @@ flags.
 | `recover` | `--baseline-tree`, `--declarations`, `--dry-run`, `--json`, `--legacy-user-state`, `--manifest`, `--release-output-ownership`, `--verbose`, `--yes` |
 | `migrate state` | `--dry-run`, `--json`, `--manifest`, `--recover`, `--yes` |
 | `migrate metadata` | `--baseline-tree`, `--dry-run`, `--json`, `--manifest`, `--recover`, `--reference`, `--yes` |
+| `attach extension` | `--dry-run`, `--json`, `--manifest`, `--original-home` |
 | `refresh extension` | `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--timeout`, `--verbose`, `--yes` |
 | `remove extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove hook` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -1166,6 +1175,45 @@ State and Registry changes, and `host.state = "retained"`. Pending protection
 and conflicting State/manifest authority remain refusal conditions, including
 when no own claim is present.
 
+## `attach extension`
+
+Use `attach extension` when daem already manages a Codex plugin but the
+record predates Codex home tracking. Specify the original home where you
+installed or adopted it, and name each record by its extension ID. The IDs
+refer to existing records for the selected workspace, even if you have
+already removed the declarations and regenerated the lockfile.
+
+```bash
+daem attach extension documents --original-home "$HOME/.codex" --dry-run
+daem attach extension documents --original-home "$HOME/.codex"
+```
+
+In this example, `documents` was managed at the default Codex home. Supply
+the actual original home if it was different. Relative paths start at the
+manifest directory; `CODEX_HOME` does not select the attachment location.
+
+The preview names each plugin and reports whether its exact entry exists in
+that home's `config.toml`. A cache without that entry does not qualify. If
+any new attachment lacks exact evidence or has unfinished work, daem will
+not write the selection. A record already attached at that home is left
+unchanged and does not block the others. A record at a different home cannot
+be moved with this command. If inspection fails, check the supplied path
+and configuration before retrying.
+
+To write, review the records and the observed home in a terminal and confirm
+once. If every record is already attached at that home, there is nothing to
+confirm. Recording a home lets future apply runs manage or remove those
+plugins when that home is selected. The command does not run Codex or change
+plugin files, the manifest, the lockfile, or pending work. To give up
+management instead, use [`unmanage extension`](#unmanage-extension).
+
+`--dry-run --json` emits attachment schema version `1`. The report includes
+`original_home`, `observed_home` when resolved, and a `records` array with
+the extension IDs, exact plugin names, and a per-record `observation` and
+`decision`. Decisions are `record_home`, `already_attached`, `different_home`,
+`unfinished_work`, or `no_exact_evidence`. An ineligible selection returns
+`eligible: false` and exits `1`.
+
 ## `unmanage extension`
 
 Use `unmanage extension` to release daem's exact management authority while
@@ -1612,7 +1660,7 @@ declaration identity retain a safely disclosed `subject=`;
 verbose rows retain the canonical subject alongside the resource reference.
 A nonempty section always reports its total;
 default output adds `(N unchanged)` instead of repeating no-op relation rows,
-already-current carrier claims, retained carrier relations, and exact order
+already-current carrier claims, absence decisions that retain a claim, and exact order
 rows. Admitted bounded same-subject no-ops follow the same rule as exact-source
 no-ops. Other decisions, including blockers, observe-only rows, pending claims,
 removal verification, and conditional or normalization order, remain visible.
@@ -1626,6 +1674,11 @@ false without setting the second, and an error-grade diagnostic alone does not
 make the observed outputs non-clean. `apply --dry-run` has no `check_clean`
 field. See the [status contract](../openspec/specs/inspection-cli/spec.md#requirement-report-status-and-check-cleanliness-independently)
 for the full predicate. Neither field authorizes an apply.
+
+If the selected Codex home or plugin configuration cannot be inspected, status
+can still report other targets. A retained plugin claim means daem kept its
+management record; when it cannot verify the selected plugin, `--check` exits
+with code 1.
 
 ### Reading permission protection
 
@@ -2023,6 +2076,11 @@ selects and executes currently eligible work under the supplied options. It
 has no `--expect-plan`: the work may differ from an earlier preview even if
 the kind is unchanged. See
 [Approving a recovery plan](troubleshooting.md#approving-a-recovery-plan).
+
+For a journal from a nondefault Codex home, supply that original directory to
+recovery, for example `CODEX_HOME=/path/to/original-codex-home daem recover --dry-run`.
+Use the same location when you authorize recovery. The current manifest's
+`codex_home` does not redirect the journal.
 
 Apply-journal recovery leaves independent metadata transactions alone. See
 [interrupted manifest updates](troubleshooting.md#manifest-metadata-update-was-interrupted)
@@ -2477,6 +2535,14 @@ changed-revision successes are `attempted_unverified`. Partial divergence is
 possible, and daem does not add another marketplace, claim rollback, or
 reinterpret host refusal. See [host integrations](host-integrations.md) for
 route details.
+
+For a managed Codex plugin, select its recorded home. If management predates
+home tracking and no install or removal is pending for the plugin, use
+[`attach extension`](#attach-extension) to record its original home before
+retrying. Attachment does not complete unfinished installs or removals. An
+unfinished removal in the same home and marketplace also blocks refresh
+because the command can change sibling caches. You can refresh an externally
+installed plugin without taking it under management.
 
 OpenCode refresh supports project and explicit-global relations; scope controls
 whether `--global` is appended, and success remains `attempted_unverified`

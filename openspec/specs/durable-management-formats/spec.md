@@ -14,6 +14,7 @@ The current writer selects its encoding by the facts recorded, not by the latest
 
 | Statefile contents, in precedence order | Without recorded statefile location | With recorded statefile location |
 | --- | --- | --- |
+| Recorded ordinary Codex output home, plugin claim home, or pending operation home | v18 | v19 |
 | Copied-skill shipped path membership | v16 | v17 |
 | Installed-content digest without membership | v14 | v15 |
 | Legacy baselines with selected Claude global hook settings path | v12 | v13 |
@@ -30,7 +31,7 @@ The optional `native_document_commit` advances only on a real native file mutati
 
 ### Requirement: Keep registry versions and reference roles independent
 
-The output registry SHALL distinguish whole-path and native-key claims from document bindings. Output v4 separates those facts; v5 also records qualified lookup locations. Populated v2 and v3 remain readable without rewriting them; the next state-changing write using the legacy physical format upgrades them to v4. Output v2 key paths represent literal slash-separated segments, not JSON Pointer escapes. Carrier registries use v2 or the located v3; a carrier claim is not a document binding or an output claim. A comparison identity alone is not a filesystem locator.
+The output registry SHALL distinguish whole-path and native-key claims from document bindings. Output v4 separates those facts; v5 also records qualified lookup locations. Populated v2 and v3 remain readable without rewriting them; the next state-changing write using the legacy physical format upgrades them to v4. Output v2 key paths represent literal slash-separated segments, not JSON Pointer escapes. Carrier registries use v2 or the owner-located v3. A recorded Codex claim home selects v4 or the owner-located v5. A claim's Codex home is separate from its State owner reference. A carrier claim is not a document binding or an output claim. A comparison identity alone is not a filesystem locator.
 
 Accept retired statefile v7 only when all seven known fact arrays are present and empty (`managed_paths`, `managed_aggregate_contributions`, `pending_carrier_installs`, `pending_carrier_removals`, `managed_carrier_claims`, `delegate_attempts`, `host_route_attempts`). Accept a retired output or carrier registry v1 only with present empty `claims`. Reading an empty retired artifact does not rewrite or delete it; an admitted state-changing write may replace it with the applicable supported encoding. Never synthesize missing filesystem witnesses for populated old artifacts by changing their version numbers. When the original writer can safely settle recovery and remove its own managed outputs through ordinary remove/apply, that retirement can precede re-declaring, locking and applying them with a current writer.
 
@@ -124,3 +125,12 @@ Oversized state is refused before planning; oversized journals and backups are r
 
 - **WHEN** new state cannot be encoded within its limit
 - **THEN** do not publish a truncated record or present it as a durable successor
+
+### Requirement: Preserve recorded and unrecorded Codex location facts distinctly
+
+Daem SHALL preserve the exact location authority of located Codex management facts in durable records. A reader preserves legacy facts with no recorded home as unlocated. Conversion and unrelated writes do not assign them a home, drop them, or use them as evidence that a newly selected home is owned.
+
+#### Scenario: Another owner writes the shared carrier registry
+
+- **WHEN** a registry contains an unrelated unlocated Codex claim
+- **THEN** the write preserves that claim and does not attach it to the writer's selected home

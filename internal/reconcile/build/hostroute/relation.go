@@ -6,22 +6,25 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
 type carrierRelationRecord struct {
-	contract lock.LockedSubjectContract
-	relation realization.DelegatedRelation
+	contract  lock.LockedSubjectContract
+	relation  realization.DelegatedRelation
+	lockBlock reconciliation.RelationReasonCode
 }
 
 // RelationInput separates current passive evidence from durable management
 // facts. Neither pending installs nor claims may alter passive correlation.
 type RelationInput struct {
-	Locked          lock.File
+	Intents         CarrierIntents
 	SelectedTargets reconciliation.SelectedTargets
 	Observations    relationobserve.Batch
 	CurrentOwner    stateauthority.Authority
@@ -39,13 +42,10 @@ func BuildRelationActions(input RelationInput) ([]reconciliation.RelationAction,
 	if err := input.CurrentOwner.Validate(); err != nil {
 		return nil, fmt.Errorf("relation current owner: %w", err)
 	}
-	records, err := selectedCarrierRelationRecords(input.Locked, input.SelectedTargets)
-	if err != nil {
-		return nil, err
-	}
+	records := input.Intents.selected(input.SelectedTargets)
 	actions := make([]reconciliation.RelationAction, 0, len(records))
 	for _, item := range records {
-		admission, err := carrierRelationInstallAdmission(item.contract)
+		admission, err := item.installAdmission()
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier relation %q: %w", item.contract.SubjectID().Key(), err)
 		}
@@ -62,8 +62,7 @@ func BuildRelationActions(input RelationInput) ([]reconciliation.RelationAction,
 			item,
 			correlation,
 			admission,
-			matchesPendingInstall(item.contract, input.CurrentOwner, input.PendingInstalls),
-			matchesManagedClaim(item.contract, input.CurrentOwner, input.ManagedClaims),
+			input.custodyFor(item, correlation),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier relation %q: %w", item.contract.SubjectID().Key(), err)
@@ -78,32 +77,6 @@ func BuildRelationActions(input RelationInput) ([]reconciliation.RelationAction,
 		return actions[left].Compare(actions[right]) < 0
 	})
 	return actions, nil
-}
-
-func selectedCarrierRelationRecords(
-	locked lock.File,
-	selectedTargets reconciliation.SelectedTargets,
-) ([]carrierRelationRecord, error) {
-	records := make([]carrierRelationRecord, 0)
-	for _, contract := range locked.Locked.Subjects() {
-		_, ok, err := lock.DelegatedRelationCarrier(contract)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		realization, _ := contract.Realization()
-		relation, _ := realization.DelegatedRelation()
-		if !selectedTargets.Contains(relation.Target()) {
-			continue
-		}
-		records = append(records, carrierRelationRecord{
-			contract: contract,
-			relation: relation,
-		})
-	}
-	return records, nil
 }
 
 func carrierRelationCorrelation(
@@ -138,17 +111,8 @@ func buildCarrierRelationAction(
 	item carrierRelationRecord,
 	correlation relationobserve.CorrelationResult,
 	admission reconciliation.RelationRouteAdmissionDecision,
-	pendingInstall bool,
-	managedClaim bool,
+	custody relationCustody,
 ) (reconciliation.RelationAction, error) {
-	realization, ok := item.contract.Realization()
-	if !ok {
-		return reconciliation.RelationAction{}, fmt.Errorf("carrier relation plan requires delegated relation realization")
-	}
-	relation, ok := realization.DelegatedRelation()
-	if !ok {
-		return reconciliation.RelationAction{}, fmt.Errorf("carrier relation plan requires delegated relation realization")
-	}
 	carrierIdentity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(item.contract)
 	if err != nil {
 		return reconciliation.RelationAction{}, err
@@ -158,11 +122,13 @@ func buildCarrierRelationAction(
 	}
 	return reconciliation.NewRelationAction(reconciliation.RelationActionInput{
 		CarrierIdentity:       carrierIdentity,
-		RouteRequest:          relation.RouteRequest(),
+		RouteRequest:          item.relation.RouteRequest(),
 		Correlation:           correlation,
 		RouteAdmission:        admission,
-		PendingInstallPresent: pendingInstall,
-		ManagedClaimPresent:   managedClaim,
+		PendingInstallPresent: custody.pendingInstall,
+		ManagedClaimPresent:   custody.managed,
+		Scope:                 custody.scope,
+		LockBlock:             item.lockBlock,
 	})
 }
 
@@ -183,35 +149,73 @@ func validateRelationManagementFacts(
 	return nil
 }
 
-func matchesPendingInstall(
-	contract lock.LockedSubjectContract,
-	currentOwner stateauthority.Authority,
-	pending []durablecarrier.PendingCarrierInstall,
-) bool {
-	for _, candidate := range pending {
-		if candidate.Owner().Equal(currentOwner) &&
-			candidate.MatchesLockedRecord(contract) {
-			return true
-		}
-	}
-	return false
+type relationCustody struct {
+	pendingInstall bool
+	managed        bool
+	scope          reconciliation.AcquisitionScope
 }
 
-func matchesManagedClaim(
-	contract lock.LockedSubjectContract,
-	currentOwner stateauthority.Authority,
-	claims []durablecarrier.ManagedCarrierClaim,
-) bool {
-	for _, candidate := range claims {
-		if candidate.Owner().Equal(currentOwner) &&
-			candidate.MatchesLockedRecord(contract) {
-			return true
+func (input RelationInput) custodyFor(item carrierRelationRecord, observed relationobserve.CorrelationResult) relationCustody {
+	var result relationCustody
+	subject := item.contract.SubjectID()
+	scoped := item.relation.Target() == target.TargetCodex
+	home := observed.Namespace()
+	unavailable := observed.State() == relationobserve.StateUnavailableEvidence
+	openAttempt := false
+	for _, pending := range input.PendingInstalls {
+		if !pending.Owner().Equal(input.CurrentOwner) || pending.Identity().RelationSubject() != subject {
+			continue
+		}
+		if scoped && (unavailable || !pending.QualifiesAt(home)) {
+			result.scope = reconciliation.BlockUnqualifiedAcquisition(pending.CodexHome())
+			return result
+		}
+		openAttempt = true
+		result.pendingInstall = result.pendingInstall || pending.MatchesLockedRecord(item.contract)
+	}
+	if scoped {
+		for _, removal := range input.PendingRemovals {
+			claim := removal.Claim()
+			if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
+				continue
+			}
+			if unavailable || !claim.QualifiesAt(home) {
+				result.scope = reconciliation.BlockUnqualifiedAcquisition(claim.CodexHome())
+				return result
+			}
+			openAttempt = true
 		}
 	}
-	return false
+	for _, claim := range input.ManagedClaims {
+		if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
+			continue
+		}
+		exact := claim.MatchesLockedRecord(item.contract)
+		result.managed = result.managed || exact
+		if scoped && (!claim.QualifiesAt(home) || unavailable) {
+			result.scope = reconciliation.BlockUnqualifiedAcquisition(claim.CodexHome())
+			if !openAttempt && exact {
+				result.scope = reconciliation.RetainAcquisition(claim.CodexHome())
+			}
+			return result
+		}
+	}
+	if scoped && unavailable {
+		result.scope = reconciliation.BlockUnqualifiedAcquisition(pathauthority.Reference{})
+	}
+	return result
 }
 
-func carrierRelationInstallAdmission(contract lock.LockedSubjectContract) (reconciliation.RelationRouteAdmissionDecision, error) {
+func (item carrierRelationRecord) installAdmission() (reconciliation.RelationRouteAdmissionDecision, error) {
+	if item.lockBlock != reconciliation.ReasonNone {
+		return reconciliation.NewRelationRouteAdmissionDecision(reconciliation.RelationRouteAdmissionSpec{
+			Row:               reconciliation.RouteAdmissionRowInstallCarrier,
+			RequestedOutcome:  reconciliation.AdmissionOutcomeOrdinaryMutation,
+			SelectedOutcome:   reconciliation.AdmissionOutcomeBlocked,
+			ObservationPolicy: reconciliation.ObservationRequireCurrent,
+		})
+	}
+	contract := item.contract
 	install, ok := contract.OperationContract(lock.OperationInstall)
 	if !ok {
 		return reconciliation.RelationRouteAdmissionDecision{}, fmt.Errorf("carrier relation plan requires install operation contract")

@@ -106,6 +106,7 @@ scope = "global"
 }
 
 func TestRunApplyYesCreatesCodexHookFilesAndStatefileRecords(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)
@@ -164,6 +165,7 @@ scope = "global"
 }
 
 func TestRunApplyYesUpdatesAndDeletesManagedCodexHookProjections(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)

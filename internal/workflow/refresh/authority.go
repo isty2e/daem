@@ -157,7 +157,7 @@ func buildAuthorityEvidence(
 		builder.AddRevision(revision)
 		barrierRevisions[revision] = struct{}{}
 	}
-	if planned.pinClaimRegistry {
+	if planned.pinClaimRegistry || !planned.codexHome.IsZero() {
 		registryKey, err := mutation.CanonicalDirectoryEntryKey(planned.paths.CarrierClaimRegistryPath)
 		if err != nil {
 			return authorityEvidence{}, err

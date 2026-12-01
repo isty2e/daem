@@ -74,6 +74,7 @@ type ApplyInput struct {
 	NativeNarrowings            []reconciliation.NativeNarrowingAction
 	ManagedPathEvidence         []observe.ManagedPathEvidence
 	CurrentState                durable.Snapshot
+	OrdinaryCodexHome           pathauthority.Reference
 	GlobalCarrierClaims         durablecarrier.GlobalCarrierClaims
 	RetiredProjectCarrierClaims []durablecarrier.ManagedCarrierClaim
 	AdoptedProjectCarrierClaims []durablecarrier.ManagedCarrierClaim

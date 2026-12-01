@@ -921,6 +921,23 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 		if !action.BlocksOrdinaryApply() {
 			continue
 		}
+		if action.Decision() == carrierabsence.DecisionBlockLocation {
+			observed, _ := action.Observation()
+			recorded := action.Claim().CodexHome()
+			selected := observed.Result.Namespace()
+			switch {
+			case selected.IsZero():
+				return fmt.Errorf("%w: cannot verify selected Codex home for %q", ErrCarrierAbsenceBlock, action.Subject().Key())
+			case recorded.IsZero():
+				hint := "unmanage releases management without removing the plugin"
+				if _, pending := action.PendingRemoval(); !pending && observed.Result.State() != relationobserve.StateUnavailableEvidence {
+					hint += "; to keep managing it, see daem help attach extension and select the original home"
+				}
+				return fmt.Errorf("%w: %q has no recorded Codex home; selected=%q; %s", ErrCarrierAbsenceBlock, action.Subject().Key(), selected.Locator(), hint)
+			default:
+				return fmt.Errorf("%w: %q belongs to Codex home %q; selected=%q; select the recorded home to remove it", ErrCarrierAbsenceBlock, action.Subject().Key(), recorded.Locator(), selected.Locator())
+			}
+		}
 		return fmt.Errorf(
 			"%w: subject=%s/%s/%s target=%s scope=%s decision=%s",
 			ErrCarrierAbsenceBlock,
@@ -965,7 +982,7 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, err
 	}
 
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		if _, input := declarationmanifest.InputErrorCause(err); input {
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("invalid manifest: %w", err)}
@@ -1035,16 +1052,11 @@ func loadCommandInputsAtPaths(
 	if err != nil {
 		return commandContext{}, result, err
 	}
-	globalCarrierClaims, err := persistenceEpoch.CarrierClaims()
-	if err != nil {
-		return commandContext{}, result, err
-	}
-
 	availableTargets, err := readiness.FromManifestLockAndState(
 		environment,
 		locked,
 		currentState,
-		globalCarrierClaims,
+		persistenceEpoch.OwnedGlobalCarrierClaims(),
 	)
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)

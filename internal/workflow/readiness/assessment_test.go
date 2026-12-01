@@ -59,6 +59,7 @@ targets = ["codex"]
 		mcpcodec.CanonicalMCPBindingContribution,
 		reconcile.ContextInspect,
 		nil,
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("buildAssessment returned error: %v", err)
@@ -289,6 +290,7 @@ scope = "project"
 		hookcodec.CanonicalHookContribution,
 		mcpcodec.CanonicalMCPBindingContribution,
 		aggregatecodec.Catalog(),
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("buildManagedAggregatePlanningInputs returned error: %v", err)

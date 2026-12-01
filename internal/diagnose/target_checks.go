@@ -37,9 +37,9 @@ func targetChecks(
 	projectPlacementAllowed bool,
 	target targetpkg.Target,
 	resourceKinds map[entity.Kind]struct{},
+	spec doctorTargetSpec,
 ) []findings.Check {
 	checks := targetCapabilityChecks(target, resourceKinds)
-	spec := targetSpecFor(homeDirectory, target)
 	if spec.ConfigRoot == "" && resourceKindSelected(resourceKinds, entity.KindHook) {
 		checks = append(checks, warnCheck(fmt.Sprintf("target=%s", target), "target diagnostics are not implemented"))
 	}
@@ -58,14 +58,13 @@ func targetChecks(
 
 func independentTargetChecks(
 	ctx context.Context,
-	homeDirectory string,
 	manifestRoot string,
 	projectPlacementAllowed bool,
 	target targetpkg.Target,
 	resourceKinds map[entity.Kind]struct{},
+	spec doctorTargetSpec,
 ) []findings.Check {
 	checks := targetCapabilityChecks(target, resourceKinds)
-	spec := targetSpecFor(homeDirectory, target)
 	if spec.ConfigRoot == "" && resourceKindSelected(resourceKinds, entity.KindHook) {
 		checks = append(checks, warnCheck(fmt.Sprintf("target=%s", target), "target diagnostics are not implemented"))
 	}

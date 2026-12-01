@@ -1,11 +1,13 @@
 package relationhost
 
 import (
+	"errors"
 	"fmt"
 
 	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -17,27 +19,22 @@ func codexPluginObserver() passiveObserver {
 }
 
 func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.BatchSpec, error) {
-	paths, err := observecodexplugin.ResolveHostPathsForWorkDir(input.Paths.ManifestRoot)
-	if err != nil {
-		return relationobserve.BatchSpec{}, err
+	budget := input.PathBudget
+	if budget == nil {
+		budget = physicalwork.NewPathBudget()
 	}
-	observation, err := observecodexplugin.ObserveConfigFileWithReader(input.context, paths.ConfigPath(), input.ReadFile)
-	if err != nil {
-		return relationobserve.BatchSpec{}, err
-	}
-	authorityPath, err := relationobserve.NewAuthorityPath(
-		paths.ConfigPath(),
-		target.TargetCodex,
-		target.ScopeGlobal,
-	)
-	if err != nil {
-		return relationobserve.BatchSpec{}, err
+	home, readErr := observecodexplugin.ObserveHome(input.context, input.Paths, budget)
+	var observation observecodexplugin.SelectedConfigObservation
+	spec := relationobserve.BatchSpec{Correlations: make([]relationobserve.Correlation, 0, len(records))}
+	if readErr == nil {
+		authority, err := relationobserve.NewAuthorityPath(home.ConfigPath(), target.TargetCodex, target.ScopeGlobal)
+		if err != nil {
+			return relationobserve.BatchSpec{}, err
+		}
+		spec.AuthorityPaths = []relationobserve.AuthorityPath{authority}
+		observation, readErr = home.ReadConfig(input.context, input.ReadFile)
 	}
 
-	spec := relationobserve.BatchSpec{
-		Correlations:   make([]relationobserve.Correlation, 0, len(records)),
-		AuthorityPaths: []relationobserve.AuthorityPath{authorityPath},
-	}
 	for _, record := range records {
 		if record.scope != target.ScopeGlobal {
 			return relationobserve.BatchSpec{}, fmt.Errorf(
@@ -45,12 +42,16 @@ func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.
 				record.scope,
 			)
 		}
-		result, err := observecodexplugin.CorrelateConfig(
-			record.key,
-			observation,
-		)
+		var result relationobserve.CorrelationResult
+		err := readErr
+		if err == nil {
+			result, err = observation.Correlate(record.key)
+		}
 		if err != nil {
-			return relationobserve.BatchSpec{}, err
+			result, err = input.unavailableCodexCorrelation(record.key, home, err)
+			if err != nil {
+				return relationobserve.BatchSpec{}, err
+			}
 		}
 		spec.Correlations = append(spec.Correlations, relationobserve.Correlation{
 			Key:    record.key,
@@ -58,4 +59,20 @@ func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.
 		})
 	}
 	return spec, nil
+}
+
+func (input Input) unavailableCodexCorrelation(key relationobserve.CorrelationKey, home observecodexplugin.HomeObservation, cause error) (relationobserve.CorrelationResult, error) {
+	if err := input.context.Err(); err != nil {
+		return relationobserve.CorrelationResult{}, err
+	}
+	var unavailable observecodexplugin.InventoryUnavailable
+	if !input.assessment || !errors.As(cause, &unavailable) {
+		return relationobserve.CorrelationResult{}, cause
+	}
+
+	result := relationobserve.Correlate(key.ExpectedRelation(), relationobserve.UnavailableInventory())
+	if home.Reference().IsZero() {
+		return result, nil
+	}
+	return result.InNamespace(home.Reference())
 }

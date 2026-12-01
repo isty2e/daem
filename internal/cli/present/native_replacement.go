@@ -22,12 +22,12 @@ type nativeReplacementKeyJSON struct {
 // Display masking is deliberately separate from the full-fidelity approval hash.
 func NativeReplacementJSON(disclosure applyworkflow.NativeReplacementDisclosure, mode string, actionCount int) ([]byte, error) {
 	name := disclosure.Declaration.Name()
-	if err := checkAgentConfigIdentifier("declaration", name); err != nil {
+	if err := checkExactDisclosureIdentifier("declaration", name); err != nil {
 		return nil, err
 	}
 	keys := make([]nativeReplacementKeyJSON, 0, len(disclosure.Keys))
 	for i, row := range disclosure.Keys {
-		if err := checkAgentConfigIdentifier(fmt.Sprintf("keys[%d].file", i), row.File); err != nil {
+		if err := checkExactDisclosureIdentifier(fmt.Sprintf("keys[%d].file", i), row.File); err != nil {
 			return nil, err
 		}
 		segments, err := agentConfigKeySegments(fmt.Sprintf("keys[%d].key_path", i), row.Path)

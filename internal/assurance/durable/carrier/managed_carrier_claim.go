@@ -27,11 +27,9 @@ const (
 // ManagedCarrierClaim is durable delete-authority provenance for one exact
 // daem-managed carrier relation. It is not current host evidence.
 type ManagedCarrierClaim struct {
-	owner          stateauthority.Authority
-	identity       ManagedCarrierIdentity
-	installRequest realizationdelegate.Request
-	provenance     ClaimProvenance
-	pendingPin     *pinTarget
+	carrierAcquisition
+	provenance ClaimProvenance
+	pendingPin *pinTarget
 }
 
 // NewManagedCarrierClaim reconstructs one exact durable claim.
@@ -42,10 +40,12 @@ func NewManagedCarrierClaim(
 	provenance ClaimProvenance,
 ) (ManagedCarrierClaim, error) {
 	claim := ManagedCarrierClaim{
-		owner:          owner,
-		identity:       identity,
-		installRequest: installRequest,
-		provenance:     provenance,
+		carrierAcquisition: carrierAcquisition{
+			owner:          owner,
+			identity:       identity,
+			installRequest: installRequest,
+		},
+		provenance: provenance,
 	}
 	if err := claim.Validate(); err != nil {
 		return ManagedCarrierClaim{}, err
@@ -63,6 +63,9 @@ func ClaimAfterObservedInstall(
 ) (ManagedCarrierClaim, error) {
 	if err := pending.Validate(); err != nil {
 		return ManagedCarrierClaim{}, err
+	}
+	if !pending.QualifiesAt(observation.Namespace()) {
+		return ManagedCarrierClaim{}, fmt.Errorf("install observation does not qualify the pending acquisition")
 	}
 	if err := validateObservedInstallEvidence(pending.Identity(), observation); err != nil {
 		return ManagedCarrierClaim{}, err
@@ -86,9 +89,7 @@ func ClaimAfterObservedInstall(
 				"retained managed carrier claims duplicate one owner relation",
 			)
 		}
-		if claim.Owner().ExactEqual(pending.Owner()) &&
-			claim.Identity().ExactEqual(pending.Identity()) &&
-			claim.InstallRequest().Equal(pending.InstallRequest()) {
+		if pending.MatchesClaimAcquisition(claim) {
 			matched = claim
 			hasMatched = true
 			continue
@@ -100,12 +101,10 @@ func ClaimAfterObservedInstall(
 	if hasMatched {
 		return matched, nil
 	}
-	return NewManagedCarrierClaim(
-		pending.Owner(),
-		pending.Identity(),
-		pending.InstallRequest(),
-		ClaimProvenanceInstalledObserved,
-	)
+	return ManagedCarrierClaim{
+		carrierAcquisition: pending.carrierAcquisition,
+		provenance:         ClaimProvenanceInstalledObserved,
+	}, nil
 }
 
 // ClaimFromObservedAdoption creates state-only management authority for one
@@ -142,12 +141,19 @@ func ClaimFromObservedAdoption(
 	if err := validateFreshExactRelationEvidence(identity, observation); err != nil {
 		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption: %w", err)
 	}
-	return NewManagedCarrierClaim(
+	claim, err := NewManagedCarrierClaim(
 		owner,
 		identity,
 		installRequest,
 		ClaimProvenanceExplicitlyAdoptedObserved,
 	)
+	if err != nil {
+		return ManagedCarrierClaim{}, err
+	}
+	if err := claim.acquireAt(observation.Namespace()); err != nil {
+		return ManagedCarrierClaim{}, err
+	}
+	return claim, nil
 }
 
 func validateObservedInstallEvidence(
@@ -242,6 +248,9 @@ func (claim ManagedCarrierClaim) Validate() error {
 	default:
 		return fmt.Errorf("unsupported managed carrier claim provenance %q", claim.provenance)
 	}
+	if err := validateCodexHome(claim.identity, claim.codexHome); err != nil {
+		return err
+	}
 	if pending, present := claim.PendingPinTransition(); present {
 		return pending.Validate()
 	}
@@ -284,19 +293,13 @@ func (claim ManagedCarrierClaim) Compare(other ManagedCarrierClaim) int {
 
 // ExactEqual reports complete persisted claim equality.
 func (claim ManagedCarrierClaim) ExactEqual(other ManagedCarrierClaim) bool {
-	return claim.owner.ExactEqual(other.owner) &&
-		claim.identity.ExactEqual(other.identity) &&
-		claim.installRequest.Equal(other.installRequest) &&
-		claim.provenance == other.provenance && claim.pendingPinEqual(other)
+	return claim.SameAcquisition(other) && claim.provenance == other.provenance
 }
 
-// SameAcquisition reports whether two claims describe the same owner, carrier
-// relation, and install request while intentionally ignoring first-acquisition
-// provenance.
+// SameAcquisition compares the recorded acquisition and any pending pin
+// transition while ignoring first-acquisition provenance.
 func (claim ManagedCarrierClaim) SameAcquisition(other ManagedCarrierClaim) bool {
-	return claim.owner.ExactEqual(other.owner) &&
-		claim.identity.ExactEqual(other.identity) &&
-		claim.installRequest.Equal(other.installRequest) && claim.pendingPinEqual(other)
+	return claim.carrierAcquisition.equal(other.carrierAcquisition) && claim.pendingPinEqual(other)
 }
 
 // MatchesLockedRecord checks exact current lock identity without treating it as

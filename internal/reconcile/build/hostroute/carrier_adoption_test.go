@@ -6,6 +6,7 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
@@ -58,7 +59,7 @@ func TestBuildCarrierAdoptionActionsCoversEveryCurrentCarrierScopeRow(t *testing
 			}
 
 			actions, err := BuildCarrierAdoptionActions(CarrierAdoptionInput{
-				Locked:          locked,
+				Intents:         carrierIntentsFromTestLock(t, locked),
 				SelectedTargets: selected,
 				Observations:    observations,
 				CurrentOwner:    owner,
@@ -108,7 +109,7 @@ func TestBuildCarrierAdoptionActionsSeparatesIntentAndStoreAdmission(t *testing.
 		t.Fatal(err)
 	}
 	base := CarrierAdoptionInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selected,
 		Observations:    observations,
 		CurrentOwner:    adoptionOwner(t),
@@ -166,7 +167,7 @@ func TestCarrierAdoptionDoesNotUpgradeBoundedEvidenceFromManagedKeyPresence(t *t
 		t.Fatal(err)
 	}
 	actions, err := BuildCarrierAdoptionActions(CarrierAdoptionInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selected,
 		Observations:    adoptionObservationBatch(t, contract, relation.ExpectedRelation(), true),
 		CurrentOwner:    adoptionOwner(t),
@@ -196,7 +197,7 @@ func TestCarrierAdoptionActionsJoinCanonicalResultWithoutAliasing(t *testing.T) 
 	contract := locked.Locked.Subjects()[0]
 	selected, _ := reconcile.NewSelectedTargets([]target.Target{target.TargetClaudeCode})
 	actions, err := BuildCarrierAdoptionActions(CarrierAdoptionInput{
-		Locked:          locked,
+		Intents:         carrierIntentsFromTestLock(t, locked),
 		SelectedTargets: selected,
 		Observations:    adoptionObservationBatch(t, contract, relation.ExpectedRelation(), true),
 		CurrentOwner:    adoptionOwner(t),
@@ -257,10 +258,26 @@ func adoptionObservationBatch(
 	if err != nil {
 		t.Fatalf("NewCorrelationKey: %v", err)
 	}
+	result := observerelation.Correlate(expected, inventory)
+	carrier, admitted, err := lock.DelegatedRelationCarrierKey(contract)
+	if err != nil || !admitted {
+		t.Fatalf("expected a locked carrier: %v", err)
+	}
+	if carrier.Target() == target.TargetCodex {
+		root := t.TempDir()
+		home, err := pathauthority.NewReference(pathtest.Exact(root), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err = result.InNamespace(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	batch, err := observerelation.NewBatch(observerelation.BatchSpec{
 		Correlations: []observerelation.Correlation{{
 			Key:    key,
-			Result: observerelation.Correlate(expected, inventory),
+			Result: result,
 		}},
 	})
 	if err != nil {

@@ -56,6 +56,9 @@ if [ "$1" = --version ]; then printf 'codex-cli 0.145.0\n'; exit 0; fi
 operation="$2"
 if [ "$operation" = marketplace ]; then
   [ "$#" -eq 5 ] && [ "$3" = upgrade ] && [ "$4" = openai-primary-runtime ] && [ "$5" = --json ] || exit 97
+  if [ -n "${DAEM_TEST_CODEX_REQUIRED_HOME:-}" ]; then
+    [ "$CODEX_HOME" = "$DAEM_TEST_CODEX_REQUIRED_HOME" ] || exit 98
+  fi
   operation=refresh
 else
   [ "$#" -eq 4 ] && [ "$3" = documents@openai-primary-runtime ] && [ "$4" = --json ] || exit 97
@@ -193,6 +196,34 @@ func TestNativeCodexPluginUsesCommandRootForRelativeHome(t *testing.T) {
 	testkit.WriteFile(t, filepath.Dir(fixture.payload), filepath.Base(fixture.payload), fixture.withoutPlugin)
 	fixture.require(t, "apply", "--yes", "--json")
 	testkit.AssertFileContent(t, fixture.calls, "add\nadd\nremove\n")
+}
+
+func TestManifestCodexHomeBindsPluginCommandsAndNativeKeys(t *testing.T) {
+	fixture := newNativeCodexFixture(t, target.ScopeGlobal, "")
+	selectedHome := filepath.Dir(fixture.config)
+	relative, err := filepath.Rel(fixture.workspace, selectedHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alternateHome := filepath.Join(filepath.Dir(fixture.workspace), "alternate")
+	const decoy = "model = 'leave me alone'\n"
+	testkit.WriteFile(t, alternateHome, "config.toml", decoy)
+	t.Setenv("CODEX_HOME", alternateHome)
+	original := string(testkit.ReadFile(t, fixture.manifest))
+	withSelector := strings.Replace(original, "version=1\n", fmt.Sprintf("version=1\ncodex_home=%q\n", relative), 1)
+	testkit.WriteFile(t, fixture.workspace, "daem.toml", withSelector)
+
+	fixture.require(t, "apply", "--yes", "--json")
+	fixture.require(t, "status", "--check", "--json")
+	testkit.AssertFileContent(t, fixture.config, fixture.withPlugin)
+	testkit.AssertFileContent(t, fixture.calls, "add\nadd\n")
+	fixture.require(t, "refresh", "extension", "documents", "--yes", "--json")
+	fixture.require(t, "remove", "extension", "documents")
+	fixture.require(t, "lock")
+	testkit.WriteFile(t, filepath.Dir(fixture.payload), filepath.Base(fixture.payload), fixture.withoutPlugin)
+	fixture.require(t, "apply", "--yes", "--json")
+	testkit.AssertFileContent(t, fixture.calls, "add\nadd\nrefresh\nremove\n")
+	testkit.AssertFileContent(t, filepath.Join(alternateHome, "config.toml"), decoy)
 }
 
 func TestNativeCodexFirstPluginInstallWithKeys(t *testing.T) {
@@ -338,6 +369,12 @@ func TestNativeCodexMarketplaceRefreshUsesProtectedCurrentKeys(t *testing.T) {
 			fixture := newNativeCodexFixture(t, scope, "")
 			fixture.require(t, "apply", "--yes")
 			testkit.WriteFile(t, filepath.Dir(fixture.payload), filepath.Base(fixture.payload), fixture.withPlugin+"[marketplaces.openai-primary-runtime]\nsource='/updated-marketplace'\n")
+			home := filepath.Dir(fixture.config)
+			if err := os.Symlink(home, filepath.Join(fixture.workspace, "selected-codex")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CODEX_HOME", "selected-codex")
+			t.Setenv("DAEM_TEST_CODEX_REQUIRED_HOME", home)
 			fixture.require(t, "refresh", "extension", "documents", "--dry-run", "--json")
 			fixture.require(t, "refresh", "extension", "documents", "--yes", "--json")
 			store, err := ownershipstore.New(fixture.launchRegistry)
