@@ -51,6 +51,31 @@ func TestNoopDoesNotCreateMissingStateOrDataDirectories(t *testing.T) {
 	}
 }
 
+func TestEmptyOwnershipRegistryNeedsConversionOnlyWithoutRecordedReferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ownership.json")
+	for _, tc := range []struct {
+		content string
+		write   bool
+	}{
+		{`{"version":4,"claims":[],"document_bindings":[]}`, true},
+		{`{"version":5,"claims":[],"document_bindings":[],"path_references":[]}`, false},
+	} {
+		content := []byte(tc.content)
+		before, err := fileset.NewPublicationImage(content, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		compiled, err := compileRegistry(t.Context(), path, ownershipSource, sourceEntry{image: before, content: content}, pathauthority.EmptyReferenceTable())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := compiled.target.Writes(); got != tc.write {
+			t.Errorf("planned write = %t for %s, want %t", got, tc.content, tc.write)
+		}
+	}
+}
+
 func TestLocatedRegistriesAdmitNewlySelectedLegacyStateWithoutRewritingPeers(t *testing.T) {
 	fixture := compilerFixture(t, 2)
 	initial := prepareFixture(t, fixture.paths)
