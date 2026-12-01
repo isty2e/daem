@@ -77,6 +77,9 @@ func enforceAggregateProjectionOwnership(
 		)
 	}
 
+	if detail := observation.PlacementFailure(); detail != "" {
+		return blockAggregateProjection(projection, reconcile.ReasonOwnershipConflict, detail)
+	}
 	claim, claimed := observation.Claim().Get()
 	hasState := len(projection.previous) != 0
 	if !claimed {

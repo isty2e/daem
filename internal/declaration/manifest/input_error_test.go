@@ -43,7 +43,7 @@ func TestSelectedInputErrorCausePreservesInputFailures(t *testing.T) {
 			if input.user {
 				paths.ManifestOrigin = daempaths.ManifestOriginUserDefault
 			}
-			_, err = LoadSelected(t.Context(), paths)
+			_, _, err = LoadSelected(t.Context(), paths)
 			cause, marked := InputErrorCause(err)
 			if err == nil || !marked || cause == nil {
 				t.Fatal("selected read/validation failure lost input provenance")
@@ -89,7 +89,7 @@ func TestSelectedInputErrorCauseDoesNotGuessFromText(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = LoadSelected(ctx, paths)
+	_, _, err = LoadSelected(ctx, paths)
 	if !errors.Is(err, context.Canceled) {
 		t.Error("input loading lost cancellation precedence evidence")
 	}

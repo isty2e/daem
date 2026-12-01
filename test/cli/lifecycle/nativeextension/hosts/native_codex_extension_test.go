@@ -198,6 +198,34 @@ func TestNativeCodexPluginUsesCommandRootForRelativeHome(t *testing.T) {
 	testkit.AssertFileContent(t, fixture.calls, "add\nadd\nremove\n")
 }
 
+func TestManifestCodexHomeBindsPluginCommandsAndNativeKeys(t *testing.T) {
+	fixture := newNativeCodexFixture(t, target.ScopeGlobal, "")
+	selectedHome := filepath.Dir(fixture.config)
+	relative, err := filepath.Rel(fixture.workspace, selectedHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alternateHome := filepath.Join(filepath.Dir(fixture.workspace), "alternate")
+	const decoy = "model = 'leave me alone'\n"
+	testkit.WriteFile(t, alternateHome, "config.toml", decoy)
+	t.Setenv("CODEX_HOME", alternateHome)
+	original := string(testkit.ReadFile(t, fixture.manifest))
+	withSelector := strings.Replace(original, "version=1\n", fmt.Sprintf("version=1\ncodex_home=%q\n", relative), 1)
+	testkit.WriteFile(t, fixture.workspace, "daem.toml", withSelector)
+
+	fixture.require(t, "apply", "--yes", "--json")
+	fixture.require(t, "status", "--check", "--json")
+	testkit.AssertFileContent(t, fixture.config, fixture.withPlugin)
+	testkit.AssertFileContent(t, fixture.calls, "add\nadd\n")
+	fixture.require(t, "refresh", "extension", "documents", "--yes", "--json")
+	fixture.require(t, "remove", "extension", "documents")
+	fixture.require(t, "lock")
+	testkit.WriteFile(t, filepath.Dir(fixture.payload), filepath.Base(fixture.payload), fixture.withoutPlugin)
+	fixture.require(t, "apply", "--yes", "--json")
+	testkit.AssertFileContent(t, fixture.calls, "add\nadd\nrefresh\nremove\n")
+	testkit.AssertFileContent(t, filepath.Join(alternateHome, "config.toml"), decoy)
+}
+
 func TestNativeCodexFirstPluginInstallWithKeys(t *testing.T) {
 	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 		t.Run(string(scope), func(t *testing.T) {

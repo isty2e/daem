@@ -216,12 +216,19 @@ func finishRecoveryPreparation(
 
 func loadRecoverySelection(ctx context.Context, paths *daempaths.Paths, filesystem mutationfs.Reader, physicalPathBudget rootedpath.PhysicalTraversalBudget, proof recovery.TreeBaseline) (journal.RecoverablePlan, error) {
 	paths.ClaudeHookSettings = ""
+	*paths = paths.WithLegacyCodexOutputs(true)
 	options, err := recoveryLoadOptions(ctx, *paths, filesystem, physicalPathBudget)
 	if err != nil {
 		return nil, err
 	}
 	options.TreeBaseline = proof
 	options.ValidateBeforeActiveObservation = func(ctx context.Context, record journalrecord.Loaded) error {
+		selected, err := selectOrdinaryCodexRecovery(ctx, *paths, record, physicalPathBudget)
+		if err != nil {
+			return err
+		}
+		*paths = selected
+
 		file, err := record.ClaudeHookPlacement()
 		if err != nil || file.Path() == "" {
 			return err

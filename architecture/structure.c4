@@ -17,7 +17,8 @@ model {
   daem.io.platform .facts daem.commands.diagnose 'Assessment passed in by CLI composition'
 
   daem.io.declaration .facts daem.owners.desired 'Normalized authored intent'
-  daem.services.readiness .coordination daem.io.codexHome 'Uses the selected home for Codex plugin observations'
+  daem.io.declaration .facts daem.io.codexHome 'Optional manifest Codex home choice'
+  daem.services.readiness .coordination daem.io.codexHome 'Uses one selected home for global Codex observations and outputs'
   daem.io.subprocess .coordination daem.io.codexHome 'Qualifies the same home for delegated Codex commands'
   daem.owners.desired .facts daem.owners.topology 'Intent for structural identity and graph lowering'
   daem.owners.desired .facts daem.owners.supply 'Selected source requests'

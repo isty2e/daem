@@ -546,6 +546,7 @@ fi
 }
 
 func TestRunLockDoesNotPromoteCodexPluginConfigObservationToLockEntries(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	manifestPath := filepath.Join(tempDir, "daem.toml")

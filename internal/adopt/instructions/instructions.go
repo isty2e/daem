@@ -14,6 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/filesnapshot"
 	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/supply/source/directfile"
 	targetpkg "github.com/isty2e/daem/internal/target"
@@ -49,6 +50,7 @@ func Candidates(
 	sourceDirectory adopt.SourceDirectory,
 	target targetpkg.Target,
 	scope targetpkg.Scope,
+	resolve func(output.Destination) (string, error),
 	skipped adopt.SkipEmitter,
 ) ([]adopt.Source, error) {
 	if ctx == nil {
@@ -72,7 +74,7 @@ func Candidates(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		livePath, err := instructionLocationPath(location.Path())
+		livePath, err := instructionLocationPath(location.Path(), resolve)
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +108,7 @@ func Candidates(
 		}
 	}
 	for _, location := range compiled.ManagedPathRuntimeLocations(target, scope, entity.KindInstructions) {
-		livePath, err := instructionLocationPath(location.Path())
+		livePath, err := instructionLocationPath(location.Path(), resolve)
 		if err != nil {
 			return nil, err
 		}
@@ -328,10 +330,13 @@ func classifyOnlyInstructionSkip(livePath string) (adopt.Skipped, bool, error) {
 	return adopt.Skipped{LivePath: livePath, Reason: importInstructionSkipClassifyOnly}, true, nil
 }
 
-func instructionLocationPath(locationPath string) (string, error) {
-	codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME"))
-	if codexHome != "" && strings.HasPrefix(locationPath, "~/.codex/") {
-		return filepath.Join(codexHome, filepath.FromSlash(strings.TrimPrefix(locationPath, "~/.codex/"))), nil
+func instructionLocationPath(locationPath string, resolve func(output.Destination) (string, error)) (string, error) {
+	if child, codex := strings.CutPrefix(locationPath, "~/.codex/"); codex && resolve != nil {
+		destination, err := output.NewDestination(output.RootCodexHome, child)
+		if err != nil {
+			return "", err
+		}
+		return resolve(destination)
 	}
 	if strings.HasPrefix(locationPath, "~/") {
 		homeDirectory, err := os.UserHomeDir()

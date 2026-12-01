@@ -13,6 +13,7 @@ For setup steps, use [Getting Started](getting-started.md) or
 ## Contents
 
 - [Top-Level Fields](#top-level-fields)
+  - [Codex Home](#codex-home)
 - [Defaults](#defaults)
 - [Editor Support](#editor-support)
 - [Sources](#sources)
@@ -42,6 +43,7 @@ targets = ["codex"]
 | --- | --- | --- | --- |
 | `version` | integer | yes | Must be `1`. |
 | `targets` | array of strings | yes | Default target set for resources that omit `targets`. Must contain at least one target. |
+| `codex_home` | string | no | Selects the global [Codex home](#codex-home) for this manifest. |
 | `defaults` | table | no | Default resource scope and install mode. |
 | `instructions` | table of tables | no | Instruction resources keyed by instruction name. |
 | `skill` | array of tables | no | Skill resources. |
@@ -55,6 +57,31 @@ targets = ["codex"]
 For a target's available resources, start with [Feature Support](features.md).
 Use [MCP Servers](#mcp-servers) to configure a server that is already available
 to the host; a `command` and its `args` do not install the executable.
+
+### Codex Home
+
+```toml
+version = 1
+targets = ["codex"]
+codex_home = "../local-codex"
+```
+
+Daem uses `codex_home` when present, then a nonempty `CODEX_HOME`, then
+`~/.codex`. In `codex_home`, `~` and `~/` refer to your home directory.
+Other relative paths start at the directory containing the manifest, not the
+shell's working directory. The value must be nonempty; daem does not expand
+variables. A relative `CODEX_HOME` also starts at the manifest directory but
+does not expand a literal `~`.
+
+This home supplies global instructions, MCP settings, hooks, `agent_config`
+files, and plugin operations, including Codex subprocesses run by daem. Project
+paths, skill placement, and other agents' paths stay the same. This setting
+does not change the home used when you launch Codex yourself. If you manage
+plugins, create a configured home before applying; Codex requires it to exist.
+
+Different spellings of the same directory can continue using existing
+management records. Choosing another directory does not move managed files
+or plugins.
 
 ## Defaults
 
@@ -671,8 +698,9 @@ Each supported `[[mcp_server]]` stdio placement selects one configuration file:
 
 - Codex project scope, rendered into project `.codex/config.toml` under
   `/mcp_servers/<name>` with `command` and `args` only.
-- Codex explicit global scope, rendered into `~/.codex/config.toml` under
-  `/mcp_servers/<name>` with `command`, `args`, and same-name `env_vars`.
+- Codex explicit global scope, rendered into `config.toml` in the
+  [Codex home](#codex-home) under `/mcp_servers/<name>` with `command`, `args`,
+  and same-name `env_vars`.
 - Claude Code project scope, rendered into project `.mcp.json` with `command`,
   `args`, and optional `env` aliases.
 - Claude Code explicit global scope, rendered into top-level `~/.claude.json`
@@ -1010,7 +1038,7 @@ Documented hook host paths:
 | Target | Project scope | Global scope | Adapter status |
 | --- | --- | --- | --- |
 | `claude-code` | `.claude/settings.json` | `settings.json` in the selected Claude profile (see below) | implemented |
-| `codex` | `.codex/hooks.json` | `~/.codex/hooks.json` | implemented |
+| `codex` | `.codex/hooks.json` | `hooks.json` in the [Codex home](#codex-home) | implemented |
 
 When daem first manages global Claude Code hooks for a manifest, it uses
 `CLAUDE_CONFIG_DIR` from daem's environment, or `~/.claude` if unset.
@@ -1185,7 +1213,7 @@ Instruction target rendering fields:
 Instruction output defaults:
 
 - Codex project instructions render to `AGENTS.md`.
-- Codex global instructions render to `~/.codex/AGENTS.md`.
+- Codex global instructions render to `AGENTS.md` in the [Codex home](#codex-home).
 - Claude Code project instructions render to `CLAUDE.md`.
 - Claude Code global instructions render to `~/.claude/CLAUDE.md`.
 - OpenCode project/global instructions render to `AGENTS.md` and
@@ -1328,7 +1356,7 @@ host has loaded the file or that a particular extension recognizes its values.
 | Target | Project root | Global root |
 | --- | --- | --- |
 | `pi` | `<manifest-directory>/.pi` | `PI_CODING_AGENT_DIR`, default `~/.pi/agent` |
-| `codex` | `<manifest-directory>/.codex` | `CODEX_HOME`, default `~/.codex` |
+| `codex` | `<manifest-directory>/.codex` | [Selected Codex home](#codex-home) |
 | `claude-code` | `<manifest-directory>/.claude` | `CLAUDE_CONFIG_DIR`, default `~/.claude` |
 | `opencode` | `<manifest-directory>` | `<XDG_CONFIG_HOME>/opencode`, default `~/.config/opencode` |
 | `antigravity-cli` | unsupported | `~/.gemini/antigravity-cli` |
@@ -1852,11 +1880,11 @@ data, dependencies, credentials, trust/session state, siblings, and unrelated
 resources; it does not prune residue, bundled contributions, ambient consumers,
 or runtime state.
 
-For Codex explicit-global desired absence, apply may invoke
-`codex plugin remove <plugin>@<marketplace> --json` at the claim's recorded
-home if no other known consumer can be affected. Both the exact config
-entry and `plugins/cache/<marketplace>/<plugin>` must be freshly absent
-at the recorded home.
+For Codex explicit-global desired absence with a durable claim and zero
+remaining daem-known consumers, apply may invoke `codex plugin remove
+<plugin>@<marketplace> --json`. Both selected config relation and
+`plugins/cache/<marketplace>/<plugin>` must be freshly absent at the recorded
+[Codex home](#codex-home).
 Partial/uncertain results retain claim and pending removal; present config still
 invokes with missing cache. Only config already absent before pending removal
 allows no-invocation retirement, leaving orphan cache outside prune authority.

@@ -10,6 +10,8 @@ Define how daem reads a declaration and resolves its defaults. The [TOML decoder
 
 Daem SHALL accept integer `version = 1` as the manifest schema, not a daem release version. It SHALL reject unknown fields, invalid TOML types, and declarations that cannot form a valid resource. It reads a [bounded, stable regular-file referent](../../../internal/declarationartifact/artifact.go) and applies the decoder's TOML structure bounds. Recognizing a resource or target name does not imply that every operation on it is supported.
 
+The optional top-level `codex_home` field is a nonempty path string. Its [selection and path interpretation](../workspace-selection/spec.md#requirement-select-one-global-codex-home-per-operation) are independent of workspace and State placement.
+
 #### Scenario: An editor accepts a non-integer version
 
 - **WHEN** a manifest has `version = 1.0`

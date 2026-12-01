@@ -106,7 +106,7 @@ func TestRunApplyInputDiagnostics(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, inputErr = declarationmanifest.LoadSelected(context.Background(), paths)
+					_, _, inputErr = declarationmanifest.LoadSelected(context.Background(), paths)
 					if inputErr == nil {
 						t.Fatal("manifest fixture did not produce an input failure")
 					}

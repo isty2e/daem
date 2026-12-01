@@ -21,7 +21,7 @@ On admitted Codex and Claude Code rows, daem locks a canonical `/hooks` contribu
 
 Daem SHALL track each hook as its own `hook/<name>` subject even when several hooks use one physical `/hooks` aggregate. Observation uses the current [hook codec](../../../internal/realization/aggregate/codec/hook), not a whole-document hash. Unrelated top-level values are preserved. Existing unmanaged hooks block unless the selected aggregate exactly matches and the caller requests adoption. Removal addresses the owned contribution; after the last one it removes `/hooks` and removes the containing file only when no unrelated settings remain. A same-layer inline Codex `[hooks]` in `config.toml` blocks reconciliation of `hooks.json`.
 
-Codex writes `.codex/hooks.json` for the project and `~/.codex/hooks.json` for global hooks. Claude Code writes `.claude/settings.json` for the project and the selected profile's `settings.json` for global hooks.
+Codex writes `.codex/hooks.json` for the project and `hooks.json` in the selected Codex home for global hooks. Claude Code writes `.claude/settings.json` for the project and the selected profile's `settings.json` for global hooks.
 
 The first admitted global Claude Code installation selects `CLAUDE_CONFIG_DIR` or `~/.claude` and records the selected settings file, including the directory target of a profile symlink. Preview shows the file; output inventory identifies the resolved path. Later changes follow the recorded profile, including legacy installations at the default location, until the last hook is removed. Combined global native-key and hook changes require the same physical settings file and refuse with both paths when they differ.
 

@@ -12,6 +12,7 @@ import (
 )
 
 func TestRunApplyDryRunReportsRemovedManagedOutputsWithoutWriting(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")
 	lockfilePath := filepath.Join(tempDir, "daem.lock.toml")

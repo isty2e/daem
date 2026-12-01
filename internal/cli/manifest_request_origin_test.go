@@ -67,7 +67,7 @@ func TestManifestHintsPreserveRequestedUserOriginAfterEditingScope(t *testing.T)
 			if err := os.WriteFile(manifestPath, []byte(project), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, inputErr := declarationmanifest.LoadSelected(t.Context(), originalPaths)
+			_, _, inputErr := declarationmanifest.LoadSelected(t.Context(), originalPaths)
 			if (inputErr == nil) != explicit {
 				t.Fatalf("fixture did not distinguish implicit/explicit project admission: %v", inputErr)
 			}

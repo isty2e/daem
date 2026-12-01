@@ -59,6 +59,31 @@ func TestRunImportYesUsesCodexHomeForGlobalInstruction(t *testing.T) {
 	testkit.AssertFileContent(t, filepath.Join(tempDir, "daem.imported.d", "instructions", "codex-global.md"), "codex home global\n")
 }
 
+func TestRunImportMergeUsesManifestCodexHome(t *testing.T) {
+	root := t.TempDir()
+	ambient := filepath.Join(root, "ambient")
+	selected := filepath.Join(root, "selected")
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("CODEX_HOME", ambient)
+	testkit.SetDefaultRootEnv(t, root)
+	testkit.WriteFile(t, ambient, "AGENTS.md", "not selected\n")
+	testkit.WriteFile(t, selected, "AGENTS.md", "selected instructions\n")
+	workspace := filepath.Join(root, "manifest")
+	testkit.WriteFile(t, workspace, "daem.toml", "version=1\ntargets=['codex']\ncodex_home='../selected'\n")
+	manifest := filepath.Join(workspace, "daem.toml")
+	testkit.WithWorkingDirectory(t, root)
+
+	code, out, stderr := testkit.RunCapturedCLI("import", "--target", "codex", "--scope", "global", "--manifest", manifest, "--merge")
+	if code != 0 {
+		t.Fatalf("import --merge: exit=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	testkit.AssertFileContent(t, filepath.Join(workspace, "daem.d", "instructions", "codex-global.md"), "selected instructions\n")
+	environment, err := declarationmanifest.Decode(testkit.ReadFile(t, manifest))
+	if err != nil || environment.CodexHome() != "../selected" {
+		t.Fatalf("import changed the manifest's Codex home to %q: %v", environment.CodexHome(), err)
+	}
+}
+
 func TestRunImportYesWritesClaudeCodeGlobalInstruction(t *testing.T) {
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")

@@ -65,7 +65,10 @@ func (collector *importCollector) collectClaude() error {
 }
 
 func (collector *importCollector) collectCodex() error {
-	paths, err := observecodex.ResolveHostPathsForWorkDir(collector.input.ManifestRoot)
+	paths, err := observecodex.ResolveSelectedHostPaths(collector.input.Paths)
+	if collector.input.Paths.ManifestRoot == "" {
+		paths, err = observecodex.ResolveHostPathsForWorkDir(collector.input.ManifestRoot)
+	}
 	if err != nil {
 		return err
 	}

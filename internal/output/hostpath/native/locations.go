@@ -27,9 +27,10 @@ var locationVariables = [...]string{
 }
 
 type Locations struct {
-	workDir string
-	home    string
-	values  map[string]string
+	workDir   string
+	home      string
+	values    map[string]string
+	codexHome func() (codexhostpath.Home, error)
 }
 
 func CaptureLocations(workDir string) (Locations, error) {
@@ -47,7 +48,12 @@ func CaptureLocationsForPaths(paths daempaths.Paths) (Locations, error) {
 		return Locations{}, err
 	}
 
-	return captureLocations(paths.ManifestRoot, home, paths.CodexHomeEnvironment())
+	locations, err := captureLocations(paths.ManifestRoot, home, paths.CodexHomeEnvironment())
+	if err != nil {
+		return Locations{}, err
+	}
+	locations.codexHome = func() (codexhostpath.Home, error) { return codexhostpath.SelectedHome(paths) }
+	return locations, nil
 }
 
 func captureLocations(workDir, home, codexHome string) (Locations, error) {
@@ -182,7 +188,11 @@ func (locations Locations) resolve(reference output.RootReference) (Location, er
 		result.path, err = PiAgentDirectory(locations.values["PI_CODING_AGENT_DIR"], locations.workDir, locations.home)
 	case "codex-home-location-v1":
 		var selected codexhostpath.Home
-		selected, err = codexhostpath.SelectHome(locations.workDir, locations.home, locations.values[codexhostpath.HomeEnvironmentVariable])
+		if locations.codexHome != nil {
+			selected, err = locations.codexHome()
+		} else {
+			selected, err = codexhostpath.SelectHome(locations.workDir, locations.home, locations.values[codexhostpath.HomeEnvironmentVariable])
+		}
 		result = Location{path: selected.Locator(), source: selected.Source()}
 	case "claude-preferences-location-v1":
 		result, err = locations.claudeConfigurationDirectory()

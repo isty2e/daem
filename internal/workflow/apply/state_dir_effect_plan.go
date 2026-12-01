@@ -92,6 +92,7 @@ func applyEffectInput(
 	}
 	return execute.ApplyInput{
 		Paths:                       executePaths(current.context.Paths, current.assessment.StatePath),
+		OrdinaryCodexHome:           current.assessment.OrdinaryCodexHome,
 		ManagedPathEffects:          managedEffects,
 		AggregateEffects:            aggregateEffects,
 		NativeNarrowings:            current.assessment.Reconciliation.NativeNarrowings(),

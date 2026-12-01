@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	adoptmodel "github.com/isty2e/daem/internal/adopt"
 	adoptextension "github.com/isty2e/daem/internal/adopt/extension"
@@ -80,6 +79,12 @@ func buildPlan(
 		}
 		existingExtensions = existingEnvironment.Extensions()
 	}
+	paths, err := daempaths.Resolve(output)
+	if err != nil {
+		return observedImportPlan{}, err
+	}
+	paths = paths.WithCodexHomeOverride(existingEnvironment.CodexHome())
+
 	var sources []adoptmodel.Source
 	var skills []adoptmodel.Skill
 	var hooks []adoptmodel.Hook
@@ -91,7 +96,8 @@ func buildPlan(
 	err = skippedCollector.Collect(func(skipped adoptmodel.SkipEmitter) error {
 		var collectErr error
 		extensionResult, collectErr = adoptextension.Collect(ctx, adoptextension.Input{
-			ManifestRoot: filepath.Dir(output),
+			ManifestRoot: paths.ManifestRoot,
+			Paths:        paths,
 			Targets:      requestTargets,
 			Scopes:       requestScopes,
 			Existing:     existingExtensions,
@@ -162,6 +168,7 @@ func buildPlan(
 				var importErr error
 				importedSources, importedSkills, importedHooks, importedMCPServers, observedMCPAuthorities, observedScans, importErr = importCandidates(
 					ctx,
+					paths,
 					sourceDirectory,
 					target,
 					scope,

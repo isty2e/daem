@@ -12,19 +12,19 @@ import (
 
 // LoadSelected validates the selected manifest and resolves contextual carrier
 // sources. InputErrorCause distinguishes input failures from resolution failures.
-func LoadSelected(ctx context.Context, paths daempaths.Paths) (desired.Environment, error) {
+func LoadSelected(ctx context.Context, paths daempaths.Paths) (desired.Environment, daempaths.Paths, error) {
 	environment, err := Load(ctx, paths.ManifestPath)
 	if err != nil {
-		return desired.Environment{}, selectedInputError{cause: err}
+		return desired.Environment{}, daempaths.Paths{}, selectedInputError{cause: err}
 	}
 	if err := ValidatePlacement(paths, environment); err != nil {
-		return desired.Environment{}, selectedInputError{cause: err}
+		return desired.Environment{}, daempaths.Paths{}, selectedInputError{cause: err}
 	}
 	resolved, err := ResolveSelectedCarrierSources(paths, environment)
 	if err != nil {
-		return desired.Environment{}, err
+		return desired.Environment{}, daempaths.Paths{}, err
 	}
-	return resolved, nil
+	return resolved, paths.WithCodexHomeOverride(resolved.CodexHome()), nil
 }
 
 // Load decodes and normalizes a manifest file.

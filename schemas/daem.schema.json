@@ -448,6 +448,11 @@
             "$ref": "#/definitions/AgentConfig"
           }
         },
+        "codex_home": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Global Codex home. ~ and ~/ refer to the user home; other relative paths start at the manifest directory. Variables are literal."
+        },
         "defaults": {
           "$ref": "#/definitions/Defaults"
         },

@@ -15,6 +15,7 @@ import (
 )
 
 func TestMCPPublicCLIManageExistingAdoptsExactCodexGlobalEntry(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	project := newMCPCLIProject(t)
 	homeDir := filepath.Join(project.root, "home")
 	t.Setenv("HOME", homeDir)
@@ -315,6 +316,7 @@ func TestMCPPublicCLIManageExistingAdoptsExactAntigravityGlobalEntry(t *testing.
 }
 
 func TestMCPPublicCLIManageExistingRejectsNonEquivalentGlobalEntries(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tests := []struct {
 		name        string
 		targetName  string

@@ -113,7 +113,7 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 			output := filepath.Join(workspace, "AGENTS.md")
 			manifest := fmt.Sprintf("version=1\ntargets=['codex']\n[instructions.%s]\nsource=%q\n", test.scope, source)
 			if test.scope == "global" {
-				output = filepath.Join(os.Getenv("HOME"), ".codex", "AGENTS.md")
+				output = filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md")
 			}
 			if test.native {
 				source = filepath.Join(workspace, "preferences.toml")
@@ -203,7 +203,10 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 			}
 			var version struct{ Version int }
 			unlocatedVersion := 10
-			if image.Snapshot().HasInstalledHashes() {
+			switch {
+			case image.Snapshot().HasRecordedCodexHome():
+				unlocatedVersion = 18
+			case image.Snapshot().HasInstalledHashes():
 				unlocatedVersion = 14
 			}
 			if err := json.Unmarshal(legacy, &version); err != nil || version.Version != unlocatedVersion {
@@ -264,8 +267,14 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 				if _, err := statefile.UnmarshalImage(content); err != nil {
 					t.Fatal("eligible write did not consume a converted State image", err)
 				}
-			} else if err := json.Unmarshal(content, &version); err != nil || version.Version != unlocatedVersion {
-				t.Fatal("deferred conversion did not preserve the usable legacy format", err, version)
+			} else {
+				if err := json.Unmarshal(content, &version); err != nil || version.Version != unlocatedVersion {
+					t.Fatal("deferred conversion did not preserve the usable unlocated State format", err, version)
+				}
+			}
+			afterState, _, err := statefile.DecodePersisted(t.Context(), content)
+			if err != nil || !afterState.OrdinaryCodexHome().Equal(image.Snapshot().OrdinaryCodexHome()) {
+				t.Fatal("metadata conversion or deferral changed the Codex placement", err)
 			}
 			if foreignState != "" {
 				content, err := os.ReadFile(foreignState)

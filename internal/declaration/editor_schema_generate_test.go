@@ -32,6 +32,7 @@ type editorSchemaNode struct {
 	OneOf                []*editorSchemaNode          `json:"oneOf,omitempty"`
 	AnyOf                []*editorSchemaNode          `json:"anyOf,omitempty"`
 	MaxItems             int                          `json:"maxItems,omitempty"`
+	MinLength            int                          `json:"minLength,omitempty"`
 	Description          string                       `json:"description,omitempty"`
 }
 
@@ -197,6 +198,9 @@ func (builder *editorSchemaBuilder) field(owner reflect.Type, field reflect.Stru
 	case manifest && field.Name == "Version":
 		property.Enum = []json.RawMessage{json.RawMessage(strconv.FormatInt(CurrentManifestVersion, 10))}
 		property.Description = "Manifest format version. This does not select a daem release or editor schema."
+	case manifest && field.Name == "CodexHome":
+		property.MinLength = 1
+		property.Description = "Global Codex home. ~ and ~/ refer to the user home; other relative paths start at the manifest directory. Variables are literal."
 	case (manifest || resource) && field.Name == "Targets":
 		property.Items.Enum = editorSchemaTargetEnum()
 		if !manifest {

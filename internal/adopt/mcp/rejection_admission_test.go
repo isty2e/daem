@@ -148,6 +148,7 @@ func TestCandidatesStopsAtFirstCodecRejectionOverflow(t *testing.T) {
 			t.Context(),
 			target.TargetClaudeCode,
 			target.ScopeProject,
+			nil,
 			skipped.WithRoute(target.TargetClaudeCode, target.ScopeProject),
 		)
 		return candidateErr

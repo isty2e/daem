@@ -337,7 +337,7 @@ func TestInstructionLocationPathPreservesProfilePathDomains(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	homePath, err := instructionLocationPath("~/agent/AGENTS.md")
+	homePath, err := instructionLocationPath("~/agent/AGENTS.md", nil)
 	if err != nil {
 		t.Fatalf("instructionLocationPath(home) error = %v", err)
 	}
@@ -345,7 +345,7 @@ func TestInstructionLocationPathPreservesProfilePathDomains(t *testing.T) {
 		t.Fatalf("instructionLocationPath(home) = %q, want %q", homePath, want)
 	}
 
-	relativePath, err := instructionLocationPath(".agents/AGENTS.md")
+	relativePath, err := instructionLocationPath(".agents/AGENTS.md", nil)
 	if err != nil {
 		t.Fatalf("instructionLocationPath(relative) error = %v", err)
 	}
@@ -354,7 +354,7 @@ func TestInstructionLocationPathPreservesProfilePathDomains(t *testing.T) {
 	}
 
 	absoluteInput := filepath.Join(string(os.PathSeparator), "tmp", "nested", "..", "AGENTS.md")
-	absolutePath, err := instructionLocationPath(absoluteInput)
+	absolutePath, err := instructionLocationPath(absoluteInput, nil)
 	if err != nil {
 		t.Fatalf("instructionLocationPath(absolute) error = %v", err)
 	}
@@ -368,7 +368,7 @@ func TestInstructionLocationPathReportsUnavailableHome(t *testing.T) {
 	t.Setenv("USERPROFILE", "")
 	t.Setenv("HOMEDRIVE", "")
 	t.Setenv("HOMEPATH", "")
-	if _, err := instructionLocationPath("~/AGENTS.md"); err == nil {
+	if _, err := instructionLocationPath("~/AGENTS.md", nil); err == nil {
 		t.Fatal("instructionLocationPath() succeeded without a home directory")
 	}
 }

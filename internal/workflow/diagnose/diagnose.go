@@ -90,6 +90,7 @@ func remainingChecks(
 	mode remainingCheckMode,
 ) (targetselection.Selection, []findings.Check) {
 	loadedManifest := doctorManifestLoader.load(ctx, paths.ManifestPath)
+	paths = paths.WithCodexHomeOverride(loadedManifest.codexHome)
 	selection, resourceKinds := applyManifestDiagnosticContext(input, loadedManifest, selection)
 	checks := []findings.Check{platformCheck}
 	if mode == remainingCheckIndependent {

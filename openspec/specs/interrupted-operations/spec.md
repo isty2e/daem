@@ -102,7 +102,7 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 ### Requirement: Use the recorded Codex destination to settle interrupted work
 
-Daem SHALL recover interrupted Codex work only using its recorded destination authority. A different `CODEX_HOME` is not a substitute. Preserve an unlocated pending carrier record rather than inferring settlement from a different or unproven home.
+Daem SHALL recover interrupted Codex work only using its recorded destination authority. A changed ambient or manifest home is not a substitute. Preserve an unlocated pending carrier record rather than inferring settlement from a different or unproven home.
 
 #### Scenario: The operator selects a new home after interruption
 

@@ -489,12 +489,12 @@ and remains ineligible, even though install-created claims support removal.
 Only explicit-global `codex-plugin` marketplace selectors are supported.
 Project scope is `unsupported` (`host-unavailable`); defaults do not authorize
 global mutation. Observation reads the exact
-`[plugins."<plugin>@<marketplace>"]` entry in `config.toml` under the Codex
-home selected by nonempty `CODEX_HOME`, or `~/.codex` by default. Cache,
-marketplace visibility, and `plugin list` do not prove installation. A missing
-exact entry is absence at that home; malformed selected data cannot prove
-absence or presence. The commands below run with that same home. An external
-exact entry needs explicit adoption.
+`[plugins."<plugin>@<marketplace>"]` entry in `config.toml` under the
+[selected Codex home](manifest.md#codex-home). Cache, marketplace visibility,
+and `plugin list` do not prove installation. A missing exact entry is absence
+at that home; malformed selected data cannot prove absence or presence. The
+commands below run with that same home. An external exact entry needs
+explicit adoption.
 
 | Operation | Native route | Verification and remaining effects |
 | --- | --- | --- |

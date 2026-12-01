@@ -14,7 +14,7 @@ The current writer selects its encoding by the facts recorded, not by the latest
 
 | Statefile contents, in precedence order | Without recorded statefile location | With recorded statefile location |
 | --- | --- | --- |
-| Recorded Codex home for a plugin claim or pending operation | v18 | v19 |
+| Recorded ordinary Codex output home, plugin claim home, or pending operation home | v18 | v19 |
 | Copied-skill shipped path membership | v16 | v17 |
 | Installed-content digest without membership | v14 | v15 |
 | Legacy baselines with selected Claude global hook settings path | v12 | v13 |

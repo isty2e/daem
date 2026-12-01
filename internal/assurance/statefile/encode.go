@@ -43,6 +43,10 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 		DelegateAttempts:          make([]delegateAttemptDTO, 0, len(snapshot.DelegateAttempts())),
 		HostRouteAttempts:         make([]hostRouteAttemptDTO, 0, len(snapshot.HostRouteAttempts())),
 	}
+	if home := snapshot.OrdinaryCodexHome(); !home.IsZero() {
+		record, _ := pathreferencecodec.Encode(home)
+		persisted.OrdinaryCodexHome = &record
+	}
 	if path := snapshot.ClaudeHookSettings().Path(); path != "" {
 		persisted.ClaudeHookSettings, _ = json.Marshal(path)
 	}

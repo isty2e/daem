@@ -257,6 +257,7 @@ func TestRunImportYesWritesOpenCodeProjectMCPManifestOnly(t *testing.T) {
 }
 
 func TestRunImportYesWritesCodexGlobalMCPManifestOnly(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)
@@ -301,6 +302,7 @@ env = { API_TOKEN = "SECRET_CANARY" }
 }
 
 func TestRunImportWritesSameNameCodexMCPAcrossSelectedScopes(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)
@@ -359,6 +361,7 @@ args = ["context7-mcp==1.2.3"]
 }
 
 func TestRunImportMergeNoopsExistingScopeAndAddsSameNameMCPAtMissingScope(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)
@@ -434,6 +437,7 @@ args = ["context7-mcp==1.2.3"]
 }
 
 func TestRunImportMergeJSONDistinguishesSameNameMCPProjectionSubjects(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")
 	t.Setenv("HOME", homeDir)

@@ -125,13 +125,15 @@ func TestCodexMCPAndNativeKeysShareOnlyTheirSelectedPhysicalDocument(t *testing.
 				}
 			}
 			nativeRoot := filepath.Join(home, ".codex")
-			if scenario.separate || scenario.symlink {
+			selectedHome := nativeRoot
+			if scenario.symlink {
 				nativeRoot = filepath.Join(base, "native-codex")
+				selectedHome = filepath.Join(home, ".codex")
 			}
 			for name, path := range map[string]string{
 				"HOME": home, "XDG_DATA_HOME": filepath.Join(base, "data"),
 				"XDG_STATE_HOME": filepath.Join(base, "state"), "XDG_CONFIG_HOME": filepath.Join(base, "config"),
-				"CODEX_HOME": nativeRoot,
+				"CODEX_HOME": selectedHome,
 			} {
 				t.Setenv(name, path)
 			}
@@ -150,12 +152,17 @@ func TestCodexMCPAndNativeKeysShareOnlyTheirSelectedPhysicalDocument(t *testing.
 				t.Fatal(err)
 			}
 			manifest := filepath.Join(workspace, "daem.toml")
-			ordinaryRoot := filepath.Join(home, ".codex")
+			ordinaryRoot := nativeRoot
 			scope := "global"
 			if scenario.project {
 				scope = "project"
 				ordinaryRoot = filepath.Join(workspace, ".codex")
 				nativeRoot = ordinaryRoot
+			}
+			nativeScope := scope
+			if scenario.separate {
+				nativeScope = "project"
+				nativeRoot = filepath.Join(workspace, ".codex")
 			}
 			source := filepath.Join(workspace, "preferences.toml")
 			if err := os.WriteFile(source, []byte("model='managed'\n"), 0o600); err != nil {
@@ -163,7 +170,7 @@ func TestCodexMCPAndNativeKeysShareOnlyTheirSelectedPhysicalDocument(t *testing.
 			}
 			const header = "version=1\ntargets=['codex']\n"
 			mcp := fmt.Sprintf("[[mcp_server]]\nname='search'\nscope=%q\ntransport='stdio'\ncommand='node'\nargs=['search.js']\n", scope)
-			native := fmt.Sprintf("[[agent_config]]\nid='preferences'\nscope=%q\npath='config.toml'\nsource=%q\nownership='keys'\n", scope, source)
+			native := fmt.Sprintf("[[agent_config]]\nid='preferences'\nscope=%q\npath='config.toml'\nsource=%q\nownership='keys'\n", nativeScope, source)
 			apply := func(contents string) CommandResult {
 				t.Helper()
 				if err := os.WriteFile(manifest, []byte(header+contents), 0o600); err != nil {

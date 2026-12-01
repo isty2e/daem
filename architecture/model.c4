@@ -345,9 +345,12 @@ model {
     io = area 'Boundary services and adapters' {
       codexHome = component 'Codex home selection' {
         description '''
-          Uses the captured CODEX_HOME or default home for native configuration, plugin
-          observation and delegated Codex commands. Plugin claims and pending work retain
-          their qualified home. The current lookup does not replace recorded authority.
+          Forward planning, observation, and delegated Codex commands share the manifest override,
+          captured CODEX_HOME, or default home in that order. Existing ordinary lock and State
+          coordinates keep their identities while resolving under the selected home. State retains
+          the qualified home for ordinary global outputs independently of document and carrier
+          bindings. Recovery qualifies the recorded destinations without treating the current
+          manifest selector as authority.
         '''
         link ../internal/output/hostpath/codex 'Codex lookup policy'
         link ../internal/assurance/observe/codexplugin 'Config and cache observation'

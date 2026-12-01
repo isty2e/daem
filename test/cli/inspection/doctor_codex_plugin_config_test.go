@@ -61,6 +61,32 @@ source = "https://token@example.invalid/repo.git"
 	}
 }
 
+func TestRunDoctorUsesManifestCodexHome(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", filepath.Join(root, "ambient"))
+	testkit.SetDefaultRootEnv(t, root)
+	doctorenv.WithFakeGit(t, "git version test")
+	testkit.WriteFile(t, filepath.Join(root, "selected"), "config.toml", "[plugins.'wanted@market']\nenabled=true\n")
+	testkit.WriteFile(t, filepath.Join(root, "ambient"), "config.toml", "[plugins.'wrong@market']\nenabled=true\n")
+	testkit.WriteFile(t, root, "daem.toml", "version=1\ntargets=['codex']\ncodex_home='selected'\n")
+
+	code, out, stderr := testkit.RunCapturedCLI("doctor", "--target", "codex", "--json", "--manifest", filepath.Join(root, "daem.toml"))
+	if code != 0 {
+		t.Fatalf("doctor: exit=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	var entries []string
+	for _, check := range decodeDoctorJSONTestPayload(t, []byte(out)).Checks {
+		if strings.HasPrefix(check.Name, "target=codex plugin_config_entry ") {
+			entries = append(entries, check.Name)
+		}
+	}
+	if len(entries) != 1 || entries[0] != `target=codex plugin_config_entry key="wanted@market"` {
+		t.Fatalf("doctor read the wrong home's plugin entries: %v", entries)
+	}
+}
+
 func TestRunDoctorTextReportsCodexPluginConfigWithoutInvokingCodex(t *testing.T) {
 	tempDir := t.TempDir()
 	homeDir := filepath.Join(tempDir, "home")

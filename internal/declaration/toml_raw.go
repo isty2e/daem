@@ -9,6 +9,7 @@ import (
 type Manifest struct {
 	Version      int64                   `toml:"version"`
 	Targets      []string                `toml:"targets"`
+	CodexHome    *string                 `toml:"codex_home"`
 	Defaults     Defaults                `toml:"defaults"`
 	Skills       []Skill                 `toml:"skill"`
 	SkillGroups  []SkillGroup            `toml:"skill_group"`

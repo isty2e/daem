@@ -106,6 +106,16 @@ func (home HomeObservation) Exists() bool                       { return home.ex
 
 // ObserveHome resolves the operation's captured home selector without creating it.
 func ObserveHome(ctx context.Context, paths daempaths.Paths, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
+	return observeSelectedHome(ctx, paths, false, budget)
+}
+
+// ObserveOrdinaryOutputHome permits a prospective configured namespace for
+// ordinary output creation. This does not qualify a Codex invocation.
+func ObserveOrdinaryOutputHome(ctx context.Context, paths daempaths.Paths, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
+	return observeSelectedHome(ctx, paths, true, budget)
+}
+
+func observeSelectedHome(ctx context.Context, paths daempaths.Paths, allowMissing bool, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
 	if ctx == nil {
 		return HomeObservation{}, fmt.Errorf("Codex config observation requires context")
 	}
@@ -116,12 +126,16 @@ func ObserveHome(ctx context.Context, paths daempaths.Paths, budget rootedpath.P
 	if err != nil {
 		return HomeObservation{}, InventoryUnavailable{cause: err}
 	}
-	return ObserveHomeAt(ctx, selected, budget)
+	return observeHomeAt(ctx, selected, allowMissing || !selected.Configured(), budget)
 }
 
 // ObserveHomeAt qualifies a previously selected locator, including an
 // explicitly supplied original home for metadata attachment.
 func ObserveHomeAt(ctx context.Context, selected codexhostpath.Home, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
+	return observeHomeAt(ctx, selected, !selected.Configured(), budget)
+}
+
+func observeHomeAt(ctx context.Context, selected codexhostpath.Home, allowMissing bool, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
 	if ctx == nil || selected.Locator() == "" {
 		return HomeObservation{}, fmt.Errorf("Codex home observation requires context and a selected location")
 	}
@@ -150,6 +164,9 @@ func ObserveHomeAt(ctx context.Context, selected codexhostpath.Home, budget root
 	}
 	home, exact := observed.Reference()
 	if !exact {
+		if _, provisional := observed.Provisional(); allowMissing && provisional {
+			return HomeObservation{}, InventoryUnavailable{cause: fmt.Errorf("Codex home %q is not yet qualified; create the directory and retry", resolved)}
+		}
 		return HomeObservation{}, InventoryUnavailable{cause: fmt.Errorf("Codex home %q has no exact namespace", resolved)}
 	}
 
@@ -160,7 +177,7 @@ func ObserveHomeAt(ctx context.Context, selected codexhostpath.Home, budget root
 			return HomeObservation{}, InventoryUnavailable{cause: fmt.Errorf("%s Codex home %q is not a directory", selected.Source(), home.Locator())}
 		}
 		return HomeObservation{reference: home, exists: true}, ctx.Err()
-	case !selected.Configured() && errors.Is(err, os.ErrNotExist):
+	case allowMissing && errors.Is(err, os.ErrNotExist):
 		return HomeObservation{reference: home}, ctx.Err()
 	default:
 		return HomeObservation{}, InventoryUnavailable{cause: fmt.Errorf("inspect %s Codex home: %w", selected.Source(), err)}

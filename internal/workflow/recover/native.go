@@ -42,7 +42,7 @@ func recoveryLoadOptions(ctx context.Context, paths daempaths.Paths, filesystem 
 		return journal.PlanLoadOptions{}, err
 	}
 	budget, _ := physicalBudget.(*physicalwork.Budget)
-	locations, err := nativehostpath.CaptureLocations(paths.ManifestRoot)
+	locations, err := nativehostpath.CaptureLocationsForPaths(paths.WithCodexHomeOverride(""))
 	if err != nil {
 		return journal.PlanLoadOptions{}, err
 	}

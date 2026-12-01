@@ -45,7 +45,7 @@ func TestResolverComposesHostRootsWithEveryGenericRoot(t *testing.T) {
 		{name: "project root", portable: ".pi/AGENTS.md", want: filepath.Join(projectRoot, ".pi", "AGENTS.md")},
 		{name: "home root", portable: "~/.agents/AGENTS.md", want: filepath.Join(home, ".agents", "AGENTS.md")},
 		{name: "old Pi home destination", portable: "~/.pi/agent/AGENTS.md", want: filepath.Join(home, ".pi", "agent", "AGENTS.md")},
-		{name: "old Codex home destination", portable: "~/.codex/config.toml", want: filepath.Join(home, ".codex", "config.toml")},
+		{name: "old Codex home destination", portable: "~/.codex/config.toml", want: filepath.Join(codexRoot, "config.toml")},
 		{name: "data root", portable: "@data/hook-assets/example", want: filepath.Join(dataRoot, "hook-assets", "example")},
 	}
 	for _, test := range cases {

@@ -1002,7 +1002,7 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, err
 	}
 
-	environment, err := declarationmanifest.LoadSelected(ctx, paths)
+	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
 	if err != nil {
 		if _, input := declarationmanifest.InputErrorCause(err); input {
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("invalid manifest: %w", err)}

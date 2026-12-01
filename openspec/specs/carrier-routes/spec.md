@@ -8,7 +8,7 @@ Define the selected evidence and effects of each admitted native route. [Managed
 
 ### Requirement: Use only the selected global Codex marketplace relation
 
-For explicit-global `codex-plugin`, daem SHALL observe the exact `[plugins."<plugin>@<marketplace>"]` relation in `config.toml` under the home selected by nonempty `CODEX_HOME`, defaulting to `~/.codex`. Cache, marketplace visibility and `plugin list` do not prove installation. Missing exact config is absence; malformed selected evidence blocks.
+For explicit-global `codex-plugin`, daem SHALL observe the exact `[plugins."<plugin>@<marketplace>"]` relation in `config.toml` under the [selected Codex home](../workspace-selection/spec.md#requirement-select-one-global-codex-home-per-operation). Cache, marketplace visibility and `plugin list` do not prove installation. Missing exact config is absence; malformed selected evidence blocks.
 
 | Operation | Route | Required evidence and retained effects |
 | --- | --- | --- |

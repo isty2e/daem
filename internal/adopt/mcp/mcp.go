@@ -85,6 +85,7 @@ type candidateHooks struct {
 	afterSnapshot           func()
 	beforeArgumentAdmission func(int)
 	beforeSuccess           func()
+	resolve                 func(output.Destination) (string, error)
 }
 
 // Candidates observes one MCP document, emits classified skips at their first
@@ -94,9 +95,10 @@ func Candidates(
 	ctx context.Context,
 	target targetpkg.Target,
 	scope targetpkg.Scope,
+	resolve func(output.Destination) (string, error),
 	skipped adopt.SkipEmitter,
 ) ([]adopt.MCPServer, []adopt.MCPSourceAuthority, error) {
-	return candidatesWithHooks(ctx, target, scope, skipped, candidateHooks{})
+	return candidatesWithHooks(ctx, target, scope, skipped, candidateHooks{resolve: resolve})
 }
 
 func candidatesWithHooks(
@@ -125,13 +127,19 @@ func candidatesWithHooks(
 	if !ok {
 		return nil, nil, fmt.Errorf("MCP import route %s/%s has no aggregate codec", target, scope)
 	}
-	primaryPath, err := mcpConfigPath(placement.ConfigPath(), scope)
+	resolve := func(destination output.Destination) (string, error) {
+		if hooks.resolve != nil && target == targetpkg.TargetCodex && scope == targetpkg.ScopeGlobal {
+			return hooks.resolve(destination)
+		}
+		return mcpConfigPath(destination, scope)
+	}
+	primaryPath, err := resolve(placement.ConfigPath())
 	if err != nil {
 		return nil, nil, err
 	}
 	requiredAbsentPaths := make([]string, 0, 1)
 	if conflictingConfig, hasConflict := placement.ConflictingConfigPath(); hasConflict {
-		conflictingPath, err := mcpConfigPath(conflictingConfig, scope)
+		conflictingPath, err := resolve(conflictingConfig)
 		if err != nil {
 			return nil, nil, err
 		}

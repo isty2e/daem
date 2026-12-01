@@ -101,7 +101,8 @@ func TestStatePreservesLocatedAndLegacyCodexOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	facts, err := durable.NewSnapshot(durable.SnapshotInput{
-		ManagedPaths:           []durable.ManagedPathState{row},
+		OrdinaryCodexHome:      home,
+		ManagedPaths:           []durable.ManagedPathState{row, ordinaryCodexInstructionState(t)},
 		PendingCarrierInstalls: []durablecarrier.PendingCarrierInstall{legacy, install},
 		PendingCarrierRemovals: []durablecarrier.PendingCarrierRemoval{removal},
 	})
@@ -162,10 +163,72 @@ func TestStatePreservesLocatedAndLegacyCodexOperations(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !moved.PendingCarrierInstalls()[0].CodexHome().Equal(home) ||
+				!moved.OrdinaryCodexHome().Equal(home) ||
 				!moved.PendingCarrierInstalls()[1].CodexHome().IsZero() ||
 				!moved.PendingCarrierRemovals()[0].Claim().CodexHome().Equal(home) {
 				t.Fatal("state authority transfer changed the original Codex home facts")
 			}
 		})
 	}
+}
+
+func TestStateOrdinaryCodexPlacementIsVersionedAndRetiresWithItsOutputs(t *testing.T) {
+	root := t.TempDir()
+	directory := filepath.Join(root, "codex")
+	home, err := pathauthority.NewReference(pathtest.Exact(directory), directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := ordinaryCodexInstructionState(t)
+	legacy, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: []durable.ManagedPathState{row}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := legacy.WithOrdinaryCodexHome(legacy, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := Marshal(recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, _, err := DecodePersisted(t.Context(), data)
+	if err != nil || !decoded.Equal(recorded) {
+		t.Fatalf("round trip lost ordinary Codex placement: %v", err)
+	}
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if string(fields["version"]) != "18" {
+		t.Fatalf("ordinary Codex home selects v18, got %s", fields["version"])
+	}
+	fields["version"] = json.RawMessage("14")
+	invalid, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := DecodePersisted(t.Context(), invalid); err == nil {
+		t.Fatal("made a physical home binding readable as an older record")
+	}
+
+	removed, err := decoded.WithManagedPaths(nil)
+	if err != nil || !removed.OrdinaryCodexHome().IsZero() {
+		t.Fatalf("last retirement retained the home: %v", err)
+	}
+}
+
+func ordinaryCodexInstructionState(t *testing.T) durable.ManagedPathState {
+	t.Helper()
+	subject := testV9ProjectionSubject(t, entity.KindInstructions, "guide", "instructions.global.codex")
+	hashes, err := artifact.NewDirectoryEvidenceBuilder().Hashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := durable.NewManagedPathState(subject, []target.Target{target.TargetCodex}, target.ScopeGlobal, outputtest.Parse(t, "~/.codex/AGENTS.md"), hashes.Installed, realization.PathProjectionFile, realization.PathPermissionsExecutableClass, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
 }

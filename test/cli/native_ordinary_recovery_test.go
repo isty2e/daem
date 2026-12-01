@@ -117,7 +117,7 @@ func TestNativeProjectGlobalOnlyRecoveryAfterProcessLoss(t *testing.T) {
 			manifest := string(testkit.ReadFile(t, fixture.Manifest)) + fmt.Sprintf("\n[instructions.global]\nsource=%q\n", globalSource)
 			testkit.WriteFile(t, workspace, filepath.Base(fixture.Manifest), manifest)
 			nativefixture.RunRecoveryCommand(t, fixture, "none", "lock")
-			fixture.Destination = filepath.Join(os.Getenv("HOME"), ".codex", "AGENTS.md")
+			fixture.Destination = filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md")
 			before := nativefixture.SnapshotRecoveryPaths(t, native, instruction, fixture.Destination, fixture.Paths.StatefilePath, fixture.Paths.OwnershipRegistryPath)
 			nativeBefore := testkit.ReadFile(t, native)
 			code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, boundary, "apply", "--yes")
