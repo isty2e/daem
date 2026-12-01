@@ -1,6 +1,10 @@
 package statefile
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	pathreferencecodec "github.com/isty2e/daem/internal/encoding/pathreference"
+)
 
 const (
 	snapshotVersion         = 10
@@ -85,9 +89,10 @@ type delegatedRequestDTO struct {
 }
 
 type pendingCarrierInstallDTO struct {
-	Owner          stateAuthorityDTO         `json:"owner"`
-	Identity       managedCarrierIdentityDTO `json:"identity"`
-	InstallRequest delegatedRequestDTO       `json:"install_request"`
+	Owner          stateAuthorityDTO          `json:"owner"`
+	Identity       managedCarrierIdentityDTO  `json:"identity"`
+	InstallRequest delegatedRequestDTO        `json:"install_request"`
+	CodexHome      *pathreferencecodec.Record `json:"codex_home,omitempty"`
 }
 
 type pendingCarrierRemovalDTO struct {
@@ -104,11 +109,12 @@ type effectBaselineDTO struct {
 }
 
 type managedCarrierClaimDTO struct {
-	Owner          stateAuthorityDTO         `json:"owner"`
-	Identity       managedCarrierIdentityDTO `json:"identity"`
-	InstallRequest delegatedRequestDTO       `json:"install_request"`
-	Provenance     string                    `json:"provenance"`
-	PendingPin     *pinTargetDTO             `json:"pending_pin,omitempty"`
+	Owner          stateAuthorityDTO          `json:"owner"`
+	Identity       managedCarrierIdentityDTO  `json:"identity"`
+	InstallRequest delegatedRequestDTO        `json:"install_request"`
+	Provenance     string                     `json:"provenance"`
+	PendingPin     *pinTargetDTO              `json:"pending_pin,omitempty"`
+	CodexHome      *pathreferencecodec.Record `json:"codex_home,omitempty"`
 }
 
 type pinTargetDTO struct {

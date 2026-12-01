@@ -14,10 +14,23 @@ func Encode(reference pathauthority.Reference) (Record, error) {
 	if err := reference.Validate(); err != nil {
 		return Record{}, err
 	}
+	return project(reference), nil
+}
+
+// EncodeOptional projects a reference only when it was recorded.
+func EncodeOptional(reference pathauthority.Reference) *Record {
+	if reference.IsZero() {
+		return nil
+	}
+	record := project(reference)
+	return &record
+}
+
+func project(reference pathauthority.Reference) Record {
 	identity := reference.Identity()
 	return Record{
 		Key: identity.Key(), SemanticsWitness: identity.Witness(), Locator: reference.Locator(),
-	}, nil
+	}
 }
 
 func Decode(record Record) (pathauthority.Reference, error) {

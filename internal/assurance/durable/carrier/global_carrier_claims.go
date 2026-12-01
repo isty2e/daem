@@ -54,6 +54,16 @@ func (registry GlobalCarrierClaims) Claims() []ManagedCarrierClaim {
 	return append([]ManagedCarrierClaim(nil), registry.claims...)
 }
 
+// HasRecordedCodexHome reports whether an encoding must retain Codex homes.
+func (registry GlobalCarrierClaims) HasRecordedCodexHome() bool {
+	for _, claim := range registry.claims {
+		if !claim.CodexHome().IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
 // Equal reports exact equality of canonical claim sets.
 func (registry GlobalCarrierClaims) Equal(other GlobalCarrierClaims) bool {
 	if len(registry.claims) != len(other.claims) {

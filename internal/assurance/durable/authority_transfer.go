@@ -39,7 +39,7 @@ func (snapshot Snapshot) TransferAuthority(from, to stateauthority.Authority) (S
 		if err != nil {
 			return Snapshot{}, err
 		}
-		replacement, err := carrier.NewPendingCarrierInstall(owner, pending.Identity(), pending.InstallRequest())
+		replacement, err := pending.WithOwner(owner)
 		if err != nil {
 			return Snapshot{}, err
 		}
