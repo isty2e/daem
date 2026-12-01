@@ -9,28 +9,28 @@ import (
 	"github.com/isty2e/daem/internal/output"
 )
 
-func TestResolveHomeRootUsesDefaultAndConfiguredRoots(t *testing.T) {
+func TestCaptureHomeUsesDefaultAndConfiguredRoots(t *testing.T) {
 	home := t.TempDir()
 	workDir := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv(HomeEnvironmentVariable, "")
 
-	defaultRoot, err := ResolveHomeRoot(workDir)
+	defaultRoot, err := CaptureHome(workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaultRoot != filepath.Join(home, ".codex") {
-		t.Fatalf("default root = %q", defaultRoot)
+	if got := defaultRoot.Locator(); got != filepath.Join(home, ".codex") {
+		t.Fatalf("default root = %q", got)
 	}
 
 	configuredRoot := filepath.Join(t.TempDir(), "custom Codex home")
 	t.Setenv(HomeEnvironmentVariable, configuredRoot)
-	got, err := ResolveHomeRoot(workDir)
+	selected, err := CaptureHome(workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != configuredRoot {
+	if got := selected.Locator(); got != configuredRoot {
 		t.Fatalf("configured root = %q, want literal %q", got, configuredRoot)
 	}
 	if _, err := os.Stat(configuredRoot); !os.IsNotExist(err) {
@@ -38,19 +38,19 @@ func TestResolveHomeRootUsesDefaultAndConfiguredRoots(t *testing.T) {
 	}
 }
 
-func TestResolveHomeRootKeepsRelativeLocatorLiteral(t *testing.T) {
+func TestCaptureHomeKeepsRelativeLocatorLiteral(t *testing.T) {
 	workDir := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "command-was-run")
 	command := "$(touch " + marker + ")"
 	configuredRoot := "~/$HOME/" + command
 	t.Setenv(HomeEnvironmentVariable, configuredRoot)
 
-	got, err := ResolveHomeRoot(workDir)
+	selected, err := CaptureHome(workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(workDir, "~", "$HOME", command)
-	if got != want {
+	if got := selected.Locator(); got != want {
 		t.Fatalf("configured root = %q, want %q", got, want)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -58,23 +58,23 @@ func TestResolveHomeRootKeepsRelativeLocatorLiteral(t *testing.T) {
 	}
 }
 
-func TestResolveHomeRootUsesCurrentWorkingDirectoryWhenOmitted(t *testing.T) {
+func TestCaptureHomeUsesCurrentWorkingDirectoryWhenOmitted(t *testing.T) {
 	t.Setenv(HomeEnvironmentVariable, "relative-root")
 	workDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := ResolveHomeRoot("")
+	selected, err := CaptureHome("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != filepath.Join(workDir, "relative-root") {
+	if got := selected.Locator(); got != filepath.Join(workDir, "relative-root") {
 		t.Fatalf("relative root = %q", got)
 	}
 }
 
-func TestResolveHomeRootPreservesSymlinkSpelling(t *testing.T) {
+func TestCaptureHomePreservesSymlinkSpelling(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("directory symlinks require additional Windows privileges")
 	}
@@ -86,42 +86,43 @@ func TestResolveHomeRootPreservesSymlinkSpelling(t *testing.T) {
 	}
 	t.Setenv(HomeEnvironmentVariable, configuredRoot)
 
-	got, err := ResolveHomeRoot(t.TempDir())
+	selected, err := CaptureHome(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != configuredRoot {
+	if got := selected.Locator(); got != configuredRoot {
 		t.Fatalf("resolved root = %q, want symlink spelling %q", got, configuredRoot)
 	}
 }
 
-func TestResolveHomeRootRejectsInvalidWorkingDirectories(t *testing.T) {
+func TestCaptureHomeRejectsInvalidWorkingDirectories(t *testing.T) {
 	for _, workDir := range []string{"relative", " /tmp ", "bad\x00path"} {
 		t.Run(workDir, func(t *testing.T) {
 			t.Setenv(HomeEnvironmentVariable, "relative-root")
-			if _, err := ResolveHomeRoot(workDir); err == nil {
-				t.Fatalf("ResolveHomeRoot(%q) succeeded", workDir)
+			if _, err := CaptureHome(workDir); err == nil {
+				t.Fatalf("CaptureHome(%q) succeeded", workDir)
 			}
 		})
 	}
 }
 
-func TestResolveHomeRootRejectsInvalidDefaultHome(t *testing.T) {
+func TestCaptureHomeRejectsInvalidDefaultHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("os.UserHomeDir uses Windows-specific profile handling")
 	}
 	t.Setenv(HomeEnvironmentVariable, "")
 	t.Setenv("HOME", "relative-home")
 
-	if _, err := ResolveHomeRoot(""); err == nil {
-		t.Fatal("ResolveHomeRoot accepted a relative default home")
+	if _, err := CaptureHome(""); err == nil {
+		t.Fatal("CaptureHome accepted a relative default home")
 	}
 }
 
 func TestDestinationOverrideMatchesOnlyCodexHomeRole(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "missing Codex home")
 	t.Setenv(HomeEnvironmentVariable, root)
-	override := DestinationOverride(t.TempDir(), nil)
+	workDir := t.TempDir()
+	override := DestinationOverride(func() (Home, error) { return CaptureHome(workDir) }, nil)
 
 	codexDestination, err := output.Parse("@codex-home/config.toml")
 	if err != nil {

@@ -19,6 +19,9 @@ const (
 	AppDirectoryName = appDirectoryName
 	// ManifestFileName is the default manifest filename.
 	ManifestFileName = manifestFileName
+
+	// CodexHomeEnvironmentVariable is captured with the other operation inputs.
+	CodexHomeEnvironmentVariable = "CODEX_HOME"
 )
 
 // ManifestOrigin identifies how the selected manifest path was chosen.
@@ -54,13 +57,14 @@ type Paths struct {
 
 type homeSelection struct {
 	directory string
+	codexHome string
 	cause     error
 	selected  bool
 }
 
 func selectHome() homeSelection {
 	directory, err := os.UserHomeDir()
-	return homeSelection{directory: directory, cause: err, selected: true}
+	return homeSelection{directory: directory, codexHome: os.Getenv(CodexHomeEnvironmentVariable), cause: err, selected: true}
 }
 
 func (home homeSelection) resolve() (string, error) {
@@ -74,6 +78,8 @@ func (home homeSelection) resolve() (string, error) {
 }
 
 func (paths Paths) UserHomeDir() (string, error) { return paths.home.resolve() }
+
+func (paths Paths) CodexHomeEnvironment() string { return paths.home.codexHome }
 
 // Resolve expands an optional manifest path into daem's manifest, lock, state, cache, and recovery paths.
 func Resolve(manifestPath string) (Paths, error) {

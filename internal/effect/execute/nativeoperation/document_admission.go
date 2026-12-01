@@ -20,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	nativehostpath "github.com/isty2e/daem/internal/output/hostpath/native"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
@@ -383,10 +384,10 @@ func documentIntents(preparation effectpreparation.NativeApplyStatePreparation, 
 // ForwardDocumentAdmission keeps only the route comparisons on which forward
 // work depends. It supplies no writer authority and is not recorded in journals.
 type ForwardDocumentAdmission struct {
-	groups       map[output.Destination][]documentRouteCheck
-	resolver     mutationnamespace.Resolver
-	manifestRoot string
-	readPaths    []string
+	groups    map[output.Destination][]documentRouteCheck
+	resolver  mutationnamespace.Resolver
+	paths     daempaths.Paths
+	readPaths []string
 }
 
 // ReadDomains holds stable comparison-only routes without adding a content
@@ -453,15 +454,15 @@ type documentRouteObservation struct {
 	resolver      mutationnamespace.Resolver
 	observe       func(string) (string, mutation.DirectoryEntryAuthorityObservation, error)
 	facts         map[documentRoute]documentRouteFact
-	manifestRoot  string
+	paths         daempaths.Paths
 	locations     nativehostpath.Locations
 	locationsErr  error
 	locationsRead bool
 }
 
-func newDocumentRouteObservation(manifestRoot string, resolver mutationnamespace.Resolver, budget *physicalwork.Budget) *documentRouteObservation {
+func newDocumentRouteObservation(paths daempaths.Paths, resolver mutationnamespace.Resolver, budget *physicalwork.Budget) *documentRouteObservation {
 	shared := &trackedDocumentRouteBudget{Budget: budget}
-	return &documentRouteObservation{manifestRoot: manifestRoot, budget: shared, resolver: resolver, observe: mutation.NewFutureReferentAuthorityObserverBounded(physicalwork.MaximumPhysicalPathDepth, shared), facts: make(map[documentRoute]documentRouteFact)}
+	return &documentRouteObservation{paths: paths, budget: shared, resolver: resolver, observe: mutation.NewFutureReferentAuthorityObserverBounded(physicalwork.MaximumPhysicalPathDepth, shared), facts: make(map[documentRoute]documentRouteFact)}
 }
 
 func (observation *documentRouteObservation) fact(route documentRoute) documentRouteFact {
@@ -501,10 +502,10 @@ func (observation *documentRouteObservation) resolve(route documentRoute) (strin
 		return "", err
 	}
 	if binding.RootReference() == manifest {
-		return filepath.Join(observation.manifestRoot, filepath.FromSlash(child)), nil
+		return filepath.Join(observation.paths.ManifestRoot, filepath.FromSlash(child)), nil
 	}
 	if !observation.locationsRead {
-		observation.locations, observation.locationsErr = nativehostpath.CaptureLocations(observation.manifestRoot)
+		observation.locations, observation.locationsErr = nativehostpath.CaptureLocationsForPaths(observation.paths)
 		observation.locationsRead = true
 	}
 	if observation.locationsErr != nil {
@@ -526,11 +527,11 @@ func (observation *documentRouteObservation) terminal(ctx context.Context) error
 
 // ObserveForwardDocumentAdmission checks complete prepared work. Unchanged or
 // unselected state rows remain members, but do not become actors or writers.
-func ObserveForwardDocumentAdmission(ctx context.Context, manifestRoot string, preparation effectpreparation.NativeApplyStatePreparation, evidence []journalobservation.ApprovalEvidence, resolver mutationnamespace.Resolver, budget *physicalwork.Budget) (ForwardDocumentAdmission, error) {
-	return ObserveForwardDocumentPhases(ctx, manifestRoot, evidence, resolver, budget, preparation)
+func ObserveForwardDocumentAdmission(ctx context.Context, paths daempaths.Paths, preparation effectpreparation.NativeApplyStatePreparation, evidence []journalobservation.ApprovalEvidence, resolver mutationnamespace.Resolver, budget *physicalwork.Budget) (ForwardDocumentAdmission, error) {
+	return ObserveForwardDocumentPhases(ctx, paths, evidence, resolver, budget, preparation)
 }
 
-func ObserveForwardDocumentPhases(ctx context.Context, manifestRoot string, evidence []journalobservation.ApprovalEvidence, resolver mutationnamespace.Resolver, budget *physicalwork.Budget, phases ...effectpreparation.NativeApplyStatePreparation) (ForwardDocumentAdmission, error) {
+func ObserveForwardDocumentPhases(ctx context.Context, paths daempaths.Paths, evidence []journalobservation.ApprovalEvidence, resolver mutationnamespace.Resolver, budget *physicalwork.Budget, phases ...effectpreparation.NativeApplyStatePreparation) (ForwardDocumentAdmission, error) {
 	if ctx == nil || resolver == nil || budget == nil {
 		return ForwardDocumentAdmission{}, fmt.Errorf("forward document admission requires context, resolver and allocation")
 	}
@@ -538,8 +539,8 @@ func ObserveForwardDocumentPhases(ctx context.Context, manifestRoot string, evid
 	for _, group := range evidence {
 		aliases = append(aliases, group.Aliases)
 	}
-	observation := newDocumentRouteObservation(manifestRoot, resolver, budget)
-	result := ForwardDocumentAdmission{resolver: resolver, manifestRoot: manifestRoot, groups: make(map[output.Destination][]documentRouteCheck)}
+	observation := newDocumentRouteObservation(paths, resolver, budget)
+	result := ForwardDocumentAdmission{resolver: resolver, paths: paths, groups: make(map[output.Destination][]documentRouteCheck)}
 	readPaths := make(map[string]struct{})
 	for _, preparation := range phases {
 		if err := preparation.Validate(); err != nil {
@@ -758,7 +759,7 @@ func (admission ForwardDocumentAdmission) recheck(ctx context.Context, budget *p
 	if len(admission.groups) == 0 {
 		return ctx.Err()
 	}
-	observation := newDocumentRouteObservation(admission.manifestRoot, admission.resolver, budget)
+	observation := newDocumentRouteObservation(admission.paths, admission.resolver, budget)
 	var refusal error
 	check := func(checks []documentRouteCheck) error {
 		for _, check := range checks {

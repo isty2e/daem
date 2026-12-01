@@ -215,6 +215,7 @@ func TestAgentConfigCaptureDoesNotRequireUnselectedAliasMutationCohort(t *testin
 		t.Fatal(err)
 	}
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, filepath.Dir(fixture.host))
+	fixture.reselectPaths(t)
 	peerPath := filepath.Join(filepath.Dir(fixture.host), "unselected.json")
 	if err := os.Remove(peerPath); err != nil {
 		t.Fatal(err)

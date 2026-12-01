@@ -7,6 +7,7 @@ import (
 
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	codexhostpath "github.com/isty2e/daem/internal/output/hostpath/codex"
+	daempaths "github.com/isty2e/daem/internal/paths"
 )
 
 // HostPaths is the resolved Codex-owned config and plugin-cache boundary.
@@ -19,33 +20,42 @@ func ResolveHostPaths() (HostPaths, error) {
 	return ResolveHostPathsForWorkDir("")
 }
 
-// ResolveHostPathsForWorkDir binds relative CODEX_HOME to the host command's CWD.
-// Configured roots still require the same existing canonical directory.
+// ResolveHostPathsForWorkDir binds the ambient selection for standalone discovery.
 func ResolveHostPathsForWorkDir(workDir string) (HostPaths, error) {
-	root, err := codexhostpath.ResolveHomeRoot(workDir)
+	home, err := codexhostpath.CaptureHome(workDir)
 	if err != nil {
 		return HostPaths{}, err
 	}
-	if configured := os.Getenv("CODEX_HOME"); configured != "" {
-		info, err := os.Stat(root)
-		if err != nil {
-			return HostPaths{}, fmt.Errorf("resolve CODEX_HOME %q: %w", configured, err)
-		}
-		if !info.IsDir() {
-			return HostPaths{}, fmt.Errorf("CODEX_HOME %q is not a directory", configured)
-		}
-		resolved, err := filepath.EvalSymlinks(root)
-		if err != nil {
-			return HostPaths{}, fmt.Errorf("canonicalize CODEX_HOME %q: %w", configured, err)
-		}
-		absolute, err := filepath.Abs(resolved)
-		if err != nil {
-			return HostPaths{}, fmt.Errorf("make CODEX_HOME absolute: %w", err)
-		}
-		return HostPaths{home: filepath.Clean(absolute)}, nil
+	return qualifyHostPaths(home)
+}
+
+// ResolveSelectedHostPaths qualifies the same home as the operation's outputs.
+func ResolveSelectedHostPaths(paths daempaths.Paths) (HostPaths, error) {
+	home, err := codexhostpath.SelectedHome(paths)
+	if err != nil {
+		return HostPaths{}, err
+	}
+	return qualifyHostPaths(home)
+}
+
+func qualifyHostPaths(home codexhostpath.Home) (HostPaths, error) {
+	root := home.Locator()
+	if !home.Configured() {
+		return HostPaths{home: root}, nil
 	}
 
-	return HostPaths{home: root}, nil
+	info, err := os.Stat(root)
+	if err != nil {
+		return HostPaths{}, fmt.Errorf("resolve %s home: %w", home.Source(), err)
+	}
+	if !info.IsDir() {
+		return HostPaths{}, fmt.Errorf("%s home %q is not a directory", home.Source(), root)
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return HostPaths{}, fmt.Errorf("canonicalize %s home: %w", home.Source(), err)
+	}
+	return HostPaths{home: filepath.Clean(resolved)}, nil
 }
 
 // ConfigPath returns the selected Codex config file.

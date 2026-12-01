@@ -17,7 +17,7 @@ func codexPluginObserver() passiveObserver {
 }
 
 func observeCodexPlugins(input Input, records []carrierRecord) (relationobserve.BatchSpec, error) {
-	paths, err := observecodexplugin.ResolveHostPathsForWorkDir(input.Paths.ManifestRoot)
+	paths, err := observecodexplugin.ResolveSelectedHostPaths(input.Paths)
 	if err != nil {
 		return relationobserve.BatchSpec{}, err
 	}

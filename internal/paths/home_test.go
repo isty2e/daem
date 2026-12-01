@@ -16,7 +16,10 @@ func TestPathsRetainSelectedHomeAcrossRebasing(t *testing.T) {
 	for _, kind := range []string{"CONFIG", "STATE", "CACHE", "DATA"} {
 		t.Setenv("XDG_"+kind+"_HOME", filepath.Join(root, kind))
 	}
-	selected, err := Resolve(filepath.Join(root, "CONFIG", "daem", "daem.toml"))
+	t.Setenv(CodexHomeEnvironmentVariable, "initial-codex")
+	input := selectHome()
+	t.Setenv(CodexHomeEnvironmentVariable, "later-codex")
+	selected, err := resolveExplicit(filepath.Join(root, "CONFIG", "daem", "daem.toml"), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +33,9 @@ func TestPathsRetainSelectedHomeAcrossRebasing(t *testing.T) {
 	}
 	t.Setenv("HOME", filepath.Join(root, "later-home"))
 	for _, paths := range []Paths{selected, rebased, legacy} {
+		if paths.CodexHomeEnvironment() != "initial-codex" {
+			t.Fatalf("path rebasing reselected Codex home: %q", paths.CodexHomeEnvironment())
+		}
 		if actual, err := paths.UserHomeDir(); err != nil || actual != home {
 			t.Fatal("path rebasing reselected ambient home", actual, err)
 		}

@@ -84,7 +84,7 @@ func (candidate agentConfigReleaseCandidate) observeDocument(ctx context.Context
 	}
 	root := candidate.paths.ManifestRoot
 	if binding.RootReference().Identity() != configuration.ProjectRootIdentity {
-		locations, err := nativehostpath.CaptureLocations(candidate.paths.ManifestRoot)
+		locations, err := nativehostpath.CaptureLocationsForPaths(candidate.paths)
 		if err != nil {
 			return agentConfigReleaseLocation{}, err
 		}

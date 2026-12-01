@@ -3,7 +3,6 @@ package diagnose
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 
 	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	observeconfig "github.com/isty2e/daem/internal/assurance/observe/config"
@@ -14,13 +13,12 @@ import (
 )
 
 // CodexPluginChecks reports doctor-only static Codex plugin config and contribution source observations.
-func CodexPluginChecks(ctx context.Context, homeDirectory string, selection targetselection.Selection) []findings.Check {
+func CodexPluginChecks(ctx context.Context, configPath string, selection targetselection.Selection) []findings.Check {
 	if !selection.Includes(targetpkg.TargetCodex) {
 		return nil
 	}
 
-	configPath := filepath.Join(homeDirectory, ".codex", "config.toml")
-	observation, contributions, err := observecodexplugin.ObserveConfiguredPluginDiagnostics(ctx, homeDirectory, configPath)
+	observation, contributions, err := observecodexplugin.ObserveConfiguredPluginDiagnostics(ctx, configPath)
 	checks := codexPluginConfigChecks(configPath, observation, err)
 	if err != nil || !observation.ConfigExists() || !observation.EntrySetObserved() {
 		return checks

@@ -19,6 +19,15 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 )
 
+func (fixture *captureWorkflowFixture) reselectPaths(t *testing.T) {
+	t.Helper()
+	paths, err := daempaths.Resolve(fixture.paths.ManifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.paths = paths
+}
+
 type captureWorkflowFixture struct {
 	paths               daempaths.Paths
 	host, source, alias string
@@ -454,6 +463,7 @@ func TestAgentConfigCaptureUsesSharedNativeRootAdapters(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
+					fixture.reselectPaths(t)
 					plan, err := BuildAgentConfigUpdatePlan(t.Context(), AgentConfigUpdateInput{Paths: fixture.paths, Name: "chosen"})
 					if sourceAliasesOutput {
 						if plan != nil {

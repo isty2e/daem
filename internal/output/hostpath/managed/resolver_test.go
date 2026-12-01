@@ -1,15 +1,20 @@
 package managed
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
+	observecodexplugin "github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/hostpath"
 	codexhostpath "github.com/isty2e/daem/internal/output/hostpath/codex"
+	nativehostpath "github.com/isty2e/daem/internal/output/hostpath/native"
 	pihostpath "github.com/isty2e/daem/internal/output/hostpath/pi"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
+	"github.com/isty2e/daem/internal/target"
 )
 
 func TestResolverComposesHostRootsWithEveryGenericRoot(t *testing.T) {
@@ -22,10 +27,12 @@ func TestResolverComposesHostRootsWithEveryGenericRoot(t *testing.T) {
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, codexRoot)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	resolver := Resolver(daempaths.Paths{
-		ManifestRoot: projectRoot,
-		DataDir:      dataRoot,
-	}, nil)
+	paths := operationPaths(t, projectRoot)
+	paths, err := paths.WithDataDir(dataRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := Resolver(paths, nil)
 
 	cases := []struct {
 		name     string
@@ -68,7 +75,7 @@ func TestResolverKeepsHostRootErrorsTargetSpecific(t *testing.T) {
 
 	t.Setenv(pihostpath.AgentRootEnvironmentVariable, "file://%zz")
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, codexRoot)
-	resolver := Resolver(daempaths.Paths{ManifestRoot: projectRoot, DataDir: filepath.Join(projectRoot, ".daem")}, nil)
+	resolver := Resolver(operationPaths(t, projectRoot), nil)
 	if _, err := resolver.Resolve(mustDestination(t, "@codex-home/config.toml")); err != nil {
 		t.Fatalf("invalid Pi root blocked Codex resolution: %v", err)
 	}
@@ -81,7 +88,9 @@ func TestResolverKeepsHostRootErrorsTargetSpecific(t *testing.T) {
 
 	t.Setenv(pihostpath.AgentRootEnvironmentVariable, piRoot)
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, "relative-codex-root")
-	resolver = Resolver(daempaths.Paths{ManifestRoot: "relative-workdir", DataDir: filepath.Join(projectRoot, ".daem")}, nil)
+	invalid := operationPaths(t, projectRoot)
+	invalid.ManifestRoot = "relative-workdir"
+	resolver = Resolver(invalid, nil)
 	if _, err := resolver.Resolve(mustDestination(t, "@pi-agent/agents/reviewer.md")); err != nil {
 		t.Fatalf("invalid Codex work directory blocked Pi resolution: %v", err)
 	}
@@ -93,19 +102,46 @@ func TestResolverKeepsHostRootErrorsTargetSpecific(t *testing.T) {
 	}
 }
 
-func TestResolverScopesRelativeCodexHomeToOperationWorkDir(t *testing.T) {
+func TestCodexAdaptersUseTheCapturedRelativeHome(t *testing.T) {
 	workDir := t.TempDir()
-	t.Setenv(pihostpath.AgentRootEnvironmentVariable, "")
 	t.Setenv(codexhostpath.HomeEnvironmentVariable, "relative Codex root")
-	resolver := Resolver(daempaths.Paths{ManifestRoot: workDir, DataDir: filepath.Join(workDir, ".daem")}, nil)
+	root := filepath.Join(workDir, "relative Codex root")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
 
-	got, err := resolver.Resolve(mustDestination(t, "@codex-home/config.toml"))
+	paths := operationPaths(t, workDir)
+	t.Setenv(codexhostpath.HomeEnvironmentVariable, filepath.Join(t.TempDir(), "different root"))
+	destination := mustDestination(t, "@codex-home/config.toml")
+	want := filepath.Join(root, "config.toml")
+	if got, err := Resolver(paths, nil).Resolve(destination); err != nil || got != want {
+		t.Fatalf("managed config path = %q, %v; want %q", got, err, want)
+	}
+
+	binding, err := configuration.RootBindingForAlias(configuration.AliasInput{
+		Target: target.TargetCodex, Scope: target.ScopeGlobal, Destination: destination,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(workDir, "relative Codex root", "config.toml")
-	if got != want {
-		t.Fatalf("relative Codex path = %q, want %q", got, want)
+	locations, err := nativehostpath.CaptureLocationsForPaths(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selection, err := locations.Resolve(binding.RootReference()); err != nil || selection.Path() != root {
+		t.Fatalf("native home = %q, %v; want %q", selection.Path(), err, root)
+	}
+
+	host, err := observecodexplugin.ResolveSelectedHostPaths(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host.ConfigPath() != filepath.Join(physical, "config.toml") {
+		t.Fatalf("plugin config path = %q; want within %q", host.ConfigPath(), physical)
 	}
 }
 
@@ -117,6 +153,15 @@ func TestGenericResolverDoesNotInventHostRootMappings(t *testing.T) {
 			t.Fatalf("generic resolver invented a physical mapping for %q", portable)
 		}
 	}
+}
+
+func operationPaths(t *testing.T, workDir string) daempaths.Paths {
+	t.Helper()
+	paths, err := daempaths.Resolve(filepath.Join(workDir, "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
 }
 
 func mustDestination(t *testing.T, value string) output.Destination {

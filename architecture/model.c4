@@ -343,6 +343,14 @@ model {
     }
 
     io = area 'Boundary services and adapters' {
+      codexHome = component 'Codex home selection' {
+        description '''
+          Resolves the captured home inputs for native configuration and passive plugin observations.
+          A lookup path is not a physical document binding or recovery authority.
+        '''
+        link ../internal/output/hostpath/codex 'Codex lookup policy'
+        link ../internal/assurance/observe/codexplugin 'Config and cache observation'
+      }
       declaration = component 'Declaration and codecs' {
         description 'Reads and normalizes declarations. Concrete document and lock codecs remain at admitted composition boundaries.'
         link ../internal/declaration/manifest 'Manifest load and normalization'
