@@ -66,9 +66,9 @@ func TestStateRelocationRetainsLocatedRegistryEvidenceForForeignOwners(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	outputs, err := ownershipstore.DecodeRegistryFacts(content)
-	if err != nil {
-		t.Fatal(err)
+	outputs, references, err := ownershipstore.DecodePersisted(content)
+	if err != nil || references != nil {
+		t.Fatalf("expected an unlocated ownership registry: %v", err)
 	}
 	outputImage, err := ownershipstore.NewRegistryImage(outputs, ownerEvidence(ownershipstore.RequiredReferenceIdentities(outputs)))
 	if err != nil {
@@ -83,9 +83,9 @@ func TestStateRelocationRetainsLocatedRegistryEvidenceForForeignOwners(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	carriers, err := carrierclaim.DecodeRegistryFacts(content)
-	if err != nil {
-		t.Fatal(err)
+	carriers, references, err := carrierclaim.DecodePersisted(content)
+	if err != nil || references != nil {
+		t.Fatalf("expected an unlocated carrier registry: %v", err)
 	}
 	carrierImage, err := carrierclaim.NewRegistryImage(carriers, ownerEvidence(carrierclaim.RequiredReferenceIdentities(carriers)))
 	if err != nil {
