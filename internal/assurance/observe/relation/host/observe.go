@@ -27,6 +27,13 @@ type Input struct {
 	PathBudget           rootedpath.PhysicalTraversalBudget
 	ReadFile             func(context.Context, string, int64) ([]byte, bool, error)
 	context              context.Context
+	assessment           bool
+}
+
+// ObserveForAssessment preserves independent rows when selected plugin evidence is unavailable.
+func ObserveForAssessment(ctx context.Context, input Input) (relationobserve.Batch, error) {
+	input.assessment = true
+	return Observe(ctx, input)
 }
 
 // Observe reads admitted host-private inventories and returns only generic

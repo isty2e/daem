@@ -160,12 +160,13 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 	subject := item.contract.SubjectID()
 	scoped := item.relation.Target() == target.TargetCodex
 	home := observed.Namespace()
+	unavailable := observed.State() == relationobserve.StateUnavailableEvidence
 	openAttempt := false
 	for _, pending := range input.PendingInstalls {
 		if !pending.Owner().Equal(input.CurrentOwner) || pending.Identity().RelationSubject() != subject {
 			continue
 		}
-		if scoped && !pending.QualifiesAt(home) {
+		if scoped && (unavailable || !pending.QualifiesAt(home)) {
 			result.scope = reconciliation.BlockUnqualifiedAcquisition(pending.CodexHome())
 			return result
 		}
@@ -178,14 +179,13 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 			if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
 				continue
 			}
-			if !claim.QualifiesAt(home) {
+			if unavailable || !claim.QualifiesAt(home) {
 				result.scope = reconciliation.BlockUnqualifiedAcquisition(claim.CodexHome())
 				return result
 			}
 			openAttempt = true
 		}
 	}
-	unavailable := observed.State() == relationobserve.StateUnavailableEvidence
 	for _, claim := range input.ManagedClaims {
 		if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
 			continue

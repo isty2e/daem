@@ -45,10 +45,6 @@ func (observation SelectedConfigObservation) Home() pathauthority.Reference {
 	return observation.home
 }
 
-func (observation SelectedConfigObservation) ConfigPath() string {
-	return (HostPaths{home: observation.home.Locator()}).ConfigPath()
-}
-
 func (observation SelectedConfigObservation) Correlate(key relationobserve.CorrelationKey) (relationobserve.CorrelationResult, error) {
 	result, err := CorrelateConfig(key, observation.config)
 	if err != nil {
@@ -67,19 +63,7 @@ func ObserveSelectedConfig(
 	if err != nil {
 		return SelectedConfigObservation{}, err
 	}
-	result := SelectedConfigObservation{home: home.Reference()}
-	if home.Exists() {
-		result.config, err = ObserveConfigFileWithReader(ctx, result.ConfigPath(), read)
-	} else {
-		result.config, err = configObservation(result.ConfigPath(), false, observeconfig.EntrySetNotDeclared, nil)
-	}
-	if cancellation := ctx.Err(); cancellation != nil {
-		return SelectedConfigObservation{}, cancellation
-	}
-	if err != nil {
-		return SelectedConfigObservation{}, InventoryUnavailable{cause: err}
-	}
-	return result, nil
+	return home.ReadConfig(ctx, read)
 }
 
 // HomeObservation distinguishes an existing home from a prospective default
@@ -91,6 +75,36 @@ type HomeObservation struct {
 
 func (home HomeObservation) Reference() pathauthority.Reference { return home.reference }
 func (home HomeObservation) Exists() bool                       { return home.exists }
+
+func (home HomeObservation) ConfigPath() string {
+	return (HostPaths{home: home.reference.Locator()}).ConfigPath()
+}
+
+func (home HomeObservation) ReadConfig(
+	ctx context.Context,
+	read func(context.Context, string, int64) ([]byte, bool, error),
+) (SelectedConfigObservation, error) {
+	if ctx == nil || home.Reference().IsZero() {
+		return SelectedConfigObservation{}, fmt.Errorf("Codex config requires a context and observed namespace")
+	}
+	result := SelectedConfigObservation{home: home.Reference()}
+	var err error
+	if home.Exists() {
+		result.config, err = ObserveConfigFileWithReader(ctx, home.ConfigPath(), read)
+	} else {
+		result.config, err = configObservation(home.ConfigPath(), false, observeconfig.EntrySetNotDeclared, nil)
+	}
+	if cancellation := ctx.Err(); cancellation != nil {
+		return SelectedConfigObservation{}, cancellation
+	}
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return SelectedConfigObservation{}, err
+		}
+		return SelectedConfigObservation{}, InventoryUnavailable{cause: err}
+	}
+	return result, nil
+}
 
 // ObserveHome resolves the operation's captured home selector without creating it.
 func ObserveHome(ctx context.Context, paths daempaths.Paths, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {

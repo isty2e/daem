@@ -218,7 +218,7 @@ type RelationAction struct {
 	execution       RelationExecutionClass
 	admission       RelationRouteAdmissionDecision
 	pinChange       *pinChangeFacts
-	recordedHome    pathauthority.Reference
+	acquisition     AcquisitionScope
 }
 
 // Compare returns the canonical ordering of two managed-relation decisions.
@@ -272,6 +272,7 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 			input.RouteAdmission.SelectedOutcome() != AdmissionOutcomeBlocked {
 			return RelationAction{}, fmt.Errorf("invalid unlocked declaration: %q", input.LockBlock)
 		}
+		input.Scope = AcquisitionScope{}
 		basis = ActionBasisUnlockedDeclaration
 		kind, execution, reason = ActionBlock, ExecutionBlocked, input.LockBlock
 	case input.Scope.reason == ReasonNone:
@@ -295,13 +296,18 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 		reason:          reason,
 		execution:       execution,
 		admission:       input.RouteAdmission,
-		recordedHome:    input.Scope.recorded,
+		acquisition:     input.Scope,
 	}, nil
+}
+
+// AcquisitionLocationRestricted reports whether custody disallows acquisition at the selected home.
+func (action RelationAction) AcquisitionLocationRestricted() bool {
+	return action.acquisition.reason != ReasonNone
 }
 
 // AcquisitionHomes reports the locations behind a retained or blocked acquisition.
 func (action RelationAction) AcquisitionHomes() (recorded, selected pathauthority.Reference, constrained bool) {
-	return action.recordedHome, action.correlation.Namespace(), action.reason == ReasonClaimRetained || action.reason == ReasonHomeUnqualified
+	return action.acquisition.recorded, action.correlation.Namespace(), action.AcquisitionLocationRestricted()
 }
 
 // Kind returns the planner-visible action kind.

@@ -3,6 +3,7 @@
 package relationhost
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -64,6 +65,29 @@ func TestCodexObservationRetainsHomeOfUndeclaredClaim(t *testing.T) {
 		t.Fatal("retirement projection changed the namespace of the original observation")
 	}
 }
+
+func TestCodexAssessmentPreservesOperationErrors(t *testing.T) {
+	project := t.TempDir()
+	t.Setenv("CODEX_HOME", project)
+	input, _ := codexClaimObservation(t, project)
+
+	input.ReadFile = func(context.Context, string, int64) ([]byte, bool, error) {
+		return nil, false, context.DeadlineExceeded
+	}
+	if _, err := ObserveForAssessment(t.Context(), input); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("read deadline became a plugin row: %v", err)
+	}
+
+	refusal := errors.New("operation traversal budget exhausted")
+	input.PathBudget = refusedCodexTraversal{refusal}
+	if _, err := ObserveForAssessment(t.Context(), input); !errors.Is(err, refusal) {
+		t.Fatalf("shared budget refusal became a plugin row: %v", err)
+	}
+}
+
+type refusedCodexTraversal struct{ cause error }
+
+func (refusal refusedCodexTraversal) AdmitPathComponents(int) error { return refusal.cause }
 
 func TestCodexObservationOfAnAbsentHome(t *testing.T) {
 	project := t.TempDir()

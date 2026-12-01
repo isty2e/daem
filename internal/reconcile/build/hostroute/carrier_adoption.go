@@ -45,8 +45,7 @@ func BuildCarrierAdoptionActions(
 	actions := make([]carrieradoption.Action, 0, len(records))
 	withoutAdoption := make(map[topology.SubjectID]bool)
 	for _, action := range input.Relations {
-		withoutAdoption[action.Subject()] = action.Kind() == reconcile.ActionRetain ||
-			action.Reason() == reconcile.ReasonHomeUnqualified
+		withoutAdoption[action.Subject()] = action.AcquisitionLocationRestricted()
 	}
 	for _, item := range records {
 		if item.lockBlock != reconcile.ReasonNone || withoutAdoption[item.contract.SubjectID()] {

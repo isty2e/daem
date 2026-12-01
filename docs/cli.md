@@ -1615,7 +1615,7 @@ declaration identity retain a safely disclosed `subject=`;
 verbose rows retain the canonical subject alongside the resource reference.
 A nonempty section always reports its total;
 default output adds `(N unchanged)` instead of repeating no-op relation rows,
-already-current carrier claims, retained carrier relations, and exact order
+already-current carrier claims, absence decisions that retain a claim, and exact order
 rows. Admitted bounded same-subject no-ops follow the same rule as exact-source
 no-ops. Other decisions, including blockers, observe-only rows, pending claims,
 removal verification, and conditional or normalization order, remain visible.
@@ -1629,6 +1629,11 @@ false without setting the second, and an error-grade diagnostic alone does not
 make the observed outputs non-clean. `apply --dry-run` has no `check_clean`
 field. See the [status contract](../openspec/specs/inspection-cli/spec.md#requirement-report-status-and-check-cleanliness-independently)
 for the full predicate. Neither field authorizes an apply.
+
+If the selected Codex home or plugin configuration cannot be inspected, status
+can still report other targets. A retained plugin claim means daem kept its
+management record; when it cannot verify the selected plugin, `--check` exits
+with code 1.
 
 ### Reading permission protection
 

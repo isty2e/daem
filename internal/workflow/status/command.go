@@ -61,15 +61,10 @@ func (result CommandResult) CheckClean() bool {
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
-		!result.HasBlockedRelationActions() &&
+		result.Reconciliation.RelationsCheckClean() &&
 		!result.Reconciliation.HasNonExactRelationOrders() &&
 		!result.Reconciliation.HasBlockedCarrierAdoptions() &&
 		!result.Reconciliation.HasBlockedCarrierAbsences()
-}
-
-// HasBlockedRelationActions reports whether relation planning blocks a clean status.
-func (result CommandResult) HasBlockedRelationActions() bool {
-	return result.Reconciliation.HasBlockedRelations()
 }
 
 func Run(ctx context.Context, input CommandInput) (CommandResult, error) {

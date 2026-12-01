@@ -35,10 +35,10 @@ func CorrelateConfig(
 		return observerelation.CorrelationResult{}, fmt.Errorf("Codex relation carrier: %w", err)
 	}
 	if observation.EntrySetUnsupported() {
-		return observerelation.CorrelationResult{}, fmt.Errorf("Codex plugins config container is unsupported")
+		return observerelation.CorrelationResult{}, InventoryUnavailable{cause: fmt.Errorf("Codex plugins config container is unsupported")}
 	}
 	if observation.EntrySetBudgetExceeded() {
-		return observerelation.CorrelationResult{}, fmt.Errorf("Codex plugins config exceeds observation budget")
+		return observerelation.CorrelationResult{}, InventoryUnavailable{cause: fmt.Errorf("Codex plugins config exceeds observation budget")}
 	}
 
 	rows := make([]observerelation.Row, 0, 1)
@@ -48,11 +48,7 @@ func CorrelateConfig(
 				continue
 			}
 			if !entry.Observed() {
-				return observerelation.CorrelationResult{}, fmt.Errorf(
-					"Codex plugin config entry %q is unsupported: %s",
-					entry.Key(),
-					entry.Reason(),
-				)
+				return observerelation.CorrelationResult{}, InventoryUnavailable{cause: fmt.Errorf("Codex plugin config entry %q is unsupported: %s", entry.Key(), entry.Reason())}
 			}
 			occurrence, err := observerelation.NewOccurrence("codex/global", string(entry.Key()))
 			if err != nil {
