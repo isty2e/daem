@@ -345,6 +345,24 @@ func TestCodexLegacyRefreshGuidance(t *testing.T) {
 		fixture.refresh(t, "documents", 0)
 	})
 
+	t.Run("workspace alias", func(t *testing.T) {
+		fixture := newCodexRemovalLifecycleFixture(t)
+		fixture.installLegacyClaim(t)
+		original := fixture.manifestPath
+		alias := filepath.Join(t.TempDir(), "workspace")
+		if err := os.Symlink(filepath.Dir(original), alias); err != nil {
+			t.Fatal(err)
+		}
+		fixture.manifestPath = filepath.Join(alias, filepath.Base(original))
+		hint := fixture.refresh(t, "documents", 1)
+		if !strings.Contains(hint, original) || !strings.Contains(hint, "attach extension") {
+			t.Fatalf("no route from the workspace alias to the recorded manifest: %s", hint)
+		}
+		fixture.manifestPath = original
+		fixture.attachAtOriginalHome(t)
+		fixture.refresh(t, "documents", 0)
+	})
+
 	t.Run("overlapping unfinished install", func(t *testing.T) {
 		fixture := newCodexRemovalLifecycleFixture(t)
 		legacy := fixture.installLegacyClaim(t)
