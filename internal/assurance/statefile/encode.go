@@ -29,7 +29,7 @@ func persistedSnapshot(snapshot durable.Snapshot) snapshotDTO {
 	if snapshot.ClaudeHookSettings().Path() != "" {
 		return persistedSnapshotAtVersion(snapshot, hookPlacementSnapshotVersion)
 	}
-	return persistedSnapshotAtVersion(snapshot, snapshotVersion)
+	return persistedSnapshotAtVersion(snapshot, snapshotV10)
 }
 
 func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshotDTO {

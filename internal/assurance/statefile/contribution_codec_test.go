@@ -59,7 +59,7 @@ func TestContributionBoundStateCodecPreservesFixedAndLegacyEncoding(t *testing.T
 	if err != nil || !bytes.Equal(plain, bound) {
 		t.Fatalf("explicit fixed admission changed current state bytes: %v", err)
 	}
-	for _, version := range []int{legacySnapshotVersion, previousSnapshotVersion, snapshotVersion} {
+	for _, version := range []int{legacySnapshotVersion, previousSnapshotVersion, snapshotV10} {
 		input := stateVersionFixture(t, snapshot, version)
 		defaultState, err := Decode(input)
 		if err != nil {

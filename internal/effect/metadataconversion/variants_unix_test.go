@@ -4,6 +4,7 @@ package metadataconversion
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,7 +93,7 @@ func TestLocatedRegistriesAdmitNewlySelectedLegacyStateWithoutRewritingPeers(t *
 	}
 }
 
-func TestOrdinaryLocatedStateSelfReferenceDoesNotMakeItImmovable(t *testing.T) {
+func TestConversionRelocatesV11StateAndPreservesV10Facts(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -105,18 +106,19 @@ func TestOrdinaryLocatedStateSelfReferenceDoesNotMakeItImmovable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := durable.NewSnapshot(durable.SnapshotInput{NativeDocumentCommit: 17})
-	if err != nil {
-		t.Fatal(err)
+	// Use v11 wire bytes independently of the current writer.
+	content := []byte(fmt.Sprintf(`{
+		"version": 11, "native_document_commit": 17,
+		"managed_paths": [], "managed_aggregate_contributions": [],
+		"pending_carrier_installs": [], "pending_carrier_removals": [],
+		"managed_carrier_claims": [], "delegate_attempts": [], "host_route_attempts": [],
+		"statefile_reference": {"key": %q, "semantics_witness": %q, "locator": %q}
+	}`, old.Exact().Key(), old.Exact().Witness(), old.Reference().Locator()))
+	snapshot, reference, err := statefile.DecodePersisted(t.Context(), content)
+	if err != nil || snapshot.NativeDocumentCommit() != 17 || !reference.Equal(old.Reference()) {
+		t.Fatalf("v11 lost its v10 commit or recorded location: %v", err)
 	}
-	image, err := statefile.NewStateImage(snapshot, old.Reference())
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := statefile.MarshalImage(image)
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	paths, err := daempaths.Resolve(filepath.Join(root, "new-location", "daem.toml"))
 	if err != nil {
 		t.Fatal(err)

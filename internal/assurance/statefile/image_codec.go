@@ -21,11 +21,28 @@ const (
 	locatedTreeMembersVersion    = 17
 	codexHomeSnapshotVersion     = 18
 	locatedCodexHomeVersion      = 19
-	stateImageFactSchemaVersion  = snapshotVersion
 )
 
+func snapshotFactVersion(version int) (factsVersion int, located bool) {
+	switch version {
+	case locatedSnapshotVersion:
+		return snapshotV10, true
+	case locatedHookPlacementVersion:
+		return hookPlacementSnapshotVersion, true
+	case locatedInstalledVersion:
+		return installedSnapshotVersion, true
+	case locatedTreeMembersVersion:
+		return treeMembersSnapshotVersion, true
+	case locatedCodexHomeVersion:
+		return codexHomeSnapshotVersion, true
+	default:
+		return version, false
+	}
+}
+
 func isLocatedSnapshot(version int) bool {
-	return version == locatedSnapshotVersion || version == locatedHookPlacementVersion || version == locatedInstalledVersion || version == locatedTreeMembersVersion || version == locatedCodexHomeVersion
+	_, located := snapshotFactVersion(version)
+	return located
 }
 
 type stateImageRecord struct {
@@ -92,16 +109,7 @@ func unmarshalImage(content []byte, codec snapshotCodec) (StateImage, error) {
 	if err != nil {
 		return StateImage{}, fmt.Errorf("statefile reference: %w", err)
 	}
-	factsVersion := stateImageFactSchemaVersion
-	if record.Version == locatedCodexHomeVersion {
-		factsVersion = codexHomeSnapshotVersion
-	} else if record.Version == locatedTreeMembersVersion {
-		factsVersion = treeMembersSnapshotVersion
-	} else if record.Version == locatedInstalledVersion {
-		factsVersion = installedSnapshotVersion
-	} else if record.Version == locatedHookPlacementVersion {
-		factsVersion = hookPlacementSnapshotVersion
-	}
+	factsVersion, _ := snapshotFactVersion(record.Version)
 	snapshot, err := record.snapshotDTO.canonical(factsVersion, codec)
 	if err != nil {
 		return StateImage{}, err

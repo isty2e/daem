@@ -62,13 +62,14 @@ func decodePersisted(ctx context.Context, content []byte) (durable.Snapshot, pat
 	if err != nil {
 		return durable.Snapshot{}, pathauthority.Reference{}, err
 	}
-	switch version {
-	case snapshotVersion, previousSnapshotVersion, legacySnapshotVersion, locatedSnapshotVersion, hookPlacementSnapshotVersion, locatedHookPlacementVersion, installedSnapshotVersion, locatedInstalledVersion, treeMembersSnapshotVersion, locatedTreeMembersVersion, codexHomeSnapshotVersion, locatedCodexHomeVersion:
+	factsVersion, located := snapshotFactVersion(version)
+	switch factsVersion {
+	case snapshotV10, previousSnapshotVersion, legacySnapshotVersion, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion:
 		codec, err := currentSnapshotCodec(ctx)
 		if err != nil {
 			return durable.Snapshot{}, pathauthority.Reference{}, err
 		}
-		if isLocatedSnapshot(version) {
+		if located {
 			image, err := unmarshalImage(content, codec)
 			return image.Snapshot(), image.Reference(), err
 		}
@@ -91,7 +92,7 @@ func statefileDocumentVersion(content []byte) (int, error) {
 
 func decodeSupported(content []byte, version int, codec snapshotCodec) (durable.Snapshot, error) {
 	switch version {
-	case snapshotVersion, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion:
+	case snapshotV10, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion:
 		return decodeSnapshotDocument[managedAggregateV10DTO](content, version, codec)
 	case previousSnapshotVersion, legacySnapshotVersion:
 		codec.nativeDocuments = false
@@ -121,7 +122,7 @@ func decodeSnapshotDocument[Aggregate aggregateStateRecord](content []byte, vers
 }
 
 func unsupportedStatefileVersion(version int) error {
-	if version > snapshotVersion {
+	if version > snapshotV10 {
 		return fmt.Errorf(
 			"unsupported statefile version %d; it was written by a newer daem, so upgrade daem before reading it",
 			version,
