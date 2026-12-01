@@ -16,7 +16,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
 - Commands: [`version`](#version), [`init`](#init), [`import`](#import),
   [`import agent-config`](#import-agent-config),
   [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
-  [`unmanage agent-config`](#unmanage-agent-config),
+  [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
   [`lock`](#lock), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
   [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
@@ -45,6 +45,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Operate | `refresh` | Refresh one exact declared and locked host extension relation. |
 | Reconcile | `apply` | Reconcile the locked environment. |
 | Reconcile | `recover` | Recover one operation or finish its retained journal cleanup. |
+| Management authority | `attach extension` | Record the original home of selected Codex plugins. |
 | Management authority | `migrate state` | Move the default user manifest's legacy state authority or recover that migration. |
 | Management metadata | `migrate metadata` | Convert recorded management formats or recover that conversion without reinstalling outputs. |
 
@@ -313,6 +314,7 @@ flags.
 | `recover` | `--baseline-tree`, `--declarations`, `--dry-run`, `--json`, `--legacy-user-state`, `--manifest`, `--release-output-ownership`, `--verbose`, `--yes` |
 | `migrate state` | `--dry-run`, `--json`, `--manifest`, `--recover`, `--yes` |
 | `migrate metadata` | `--baseline-tree`, `--dry-run`, `--json`, `--manifest`, `--recover`, `--reference`, `--yes` |
+| `attach extension` | `--dry-run`, `--json`, `--manifest`, `--original-home` |
 | `refresh extension` | `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--timeout`, `--verbose`, `--yes` |
 | `remove extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove hook` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -1168,6 +1170,45 @@ JSON output uses the manifest-authoring schema and reports `management`, its
 State and Registry changes, and `host.state = "retained"`. Pending protection
 and conflicting State/manifest authority remain refusal conditions, including
 when no own claim is present.
+
+## `attach extension`
+
+Use `attach extension` when daem already manages a Codex plugin but the
+record predates Codex home tracking. Specify the original home where you
+installed or adopted it, and name each record by its extension ID. The IDs
+refer to existing records for the selected workspace, even if you have
+already removed the declarations and regenerated the lockfile.
+
+```bash
+daem attach extension documents --original-home "$HOME/.codex" --dry-run
+daem attach extension documents --original-home "$HOME/.codex"
+```
+
+In this example, `documents` was managed at the default Codex home. Supply
+the actual original home if it was different. Relative paths start at the
+manifest directory; `CODEX_HOME` does not select the attachment location.
+
+The preview names each plugin and reports whether its exact entry exists in
+that home's `config.toml`. A cache without that entry does not qualify. If
+any new attachment lacks exact evidence or has unfinished work, daem will
+not write the selection. A record already attached at that home is left
+unchanged and does not block the others. A record at a different home cannot
+be moved with this command. If inspection fails, check the supplied path
+and configuration before retrying.
+
+To write, review the records and the observed home in a terminal and confirm
+once. If every record is already attached at that home, there is nothing to
+confirm. Recording a home lets future apply runs manage or remove those
+plugins when that home is selected. The command does not run Codex or change
+plugin files, the manifest, the lockfile, or pending work. To give up
+management instead, use [`unmanage extension`](#unmanage-extension).
+
+`--dry-run --json` emits attachment schema version `1`. The report includes
+`original_home`, `observed_home` when resolved, and a `records` array with
+the extension IDs, exact plugin names, and a per-record `observation` and
+`decision`. Decisions are `record_home`, `already_attached`, `different_home`,
+`unfinished_work`, or `no_exact_evidence`. An ineligible selection returns
+`eligible: false` and exits `1`.
 
 ## `unmanage extension`
 

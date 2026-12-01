@@ -30,6 +30,25 @@ Adding or removing a declaration edits the manifest and lock, not the host. Omis
 - **WHEN** `--manage-existing` cannot prove the marketplace source of that installed relation
 - **THEN** it does not create a claim or invoke the host
 
+### Requirement: Attach eligible legacy Codex records only with explicit location consent
+
+Daem SHALL attach only selected settled Codex records with exact positive evidence at the operator-confirmed original home, independent of declarations. Disclose each record's observation, the home, and future authority before one confirmation. Requalify the same selection before publishing only management metadata atomically. Leave pending work and absent or unknown observations unchanged. Apply or adoption consent does not authorize attachment.
+
+#### Scenario: Repeat attachment at the recorded home
+
+- **WHEN** a selected record already names the supplied physical home
+- **THEN** report it as already attached without changing it or blocking attachment of other eligible records, and do not ask for consent if no record will change.
+
+#### Scenario: A declaration was removed before recording the original home
+
+- **WHEN** the operator confirms the original home and an exact positive observation qualifies a selected legacy record there
+- **THEN** attachment records that location without rewriting declarations, locks or host files
+
+#### Scenario: The supplied home is empty
+
+- **WHEN** an attachment has no qualified positive evidence at the confirmed home
+- **THEN** leave the existing claim and any pending facts intact
+
 ### Requirement: Remove only exact managed relations without remaining known consumers
 
 Retirement SHALL require exact managed authority and fresh selected evidence. An already-absent relation with no pending removal can retire just its claim, without separate coupled-cleanup proof or deletion. If a removal is pending, require the full recorded postcondition. To start removal work, use only an admitted [host removal route](../carrier-routes/spec.md) with no remaining daem-known shared consumer; an unsupported route stops before invocation. The route's fresh absence condition, not exit status, settles it. Partial or uncertain outcomes retain the pending record and claim until fresh evidence settles or qualifies retry. Daem does not discover ambient host consumers outside its management.

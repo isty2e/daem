@@ -126,6 +126,7 @@ func isAllowedPresentWorkflowResultImport(packagePath string, importPath string)
 	switch importPath {
 	case "internal/workflow/adopt",
 		"internal/workflow/apply",
+		"internal/workflow/attach",
 		"internal/workflow/authoring",
 		"internal/workflow/init",
 		"internal/workflow/list",

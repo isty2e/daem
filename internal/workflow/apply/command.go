@@ -929,7 +929,11 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 			case selected.IsZero():
 				return fmt.Errorf("%w: cannot verify selected Codex home for %q", ErrCarrierAbsenceBlock, action.Subject().Key())
 			case recorded.IsZero():
-				return fmt.Errorf("%w: %q has no recorded Codex home; selected=%q; unmanage releases management without removing the plugin", ErrCarrierAbsenceBlock, action.Subject().Key(), selected.Locator())
+				hint := "unmanage releases management without removing the plugin"
+				if _, pending := action.PendingRemoval(); !pending && observed.Result.State() != relationobserve.StateUnavailableEvidence {
+					hint += "; to keep managing it, see daem help attach extension and select the original home"
+				}
+				return fmt.Errorf("%w: %q has no recorded Codex home; selected=%q; %s", ErrCarrierAbsenceBlock, action.Subject().Key(), selected.Locator(), hint)
 			default:
 				return fmt.Errorf("%w: %q belongs to Codex home %q; selected=%q; select the recorded home to remove it", ErrCarrierAbsenceBlock, action.Subject().Key(), recorded.Locator(), selected.Locator())
 			}

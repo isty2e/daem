@@ -28,7 +28,7 @@ func captureRecoveryWarnings(plan *workflowadopt.AgentConfigCaptureRecovery) []s
 }
 
 func AgentConfigCaptureRecoveryJSON(plan *workflowadopt.AgentConfigCaptureRecovery, mode string) ([]byte, error) {
-	if err := checkAgentConfigIdentifier("manifest", plan.ManifestPath()); err != nil {
+	if err := checkExactDisclosureIdentifier("manifest", plan.ManifestPath()); err != nil {
 		return nil, err
 	}
 	if err := checkCaptureSource(plan.SourcePath(), plan.SourceReferent()); err != nil {

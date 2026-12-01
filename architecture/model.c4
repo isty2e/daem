@@ -129,6 +129,10 @@ model {
         description 'Validates prospective edits and lock generation; publishes admitted declaration or ownership changes.'
         link ../internal/workflow/authoring 'Add, remove and unmanage'
       }
+      attach = component 'Attach retained Codex plugins' {
+        description 'Qualifies selected records at the original home supplied by the operator and commits only the confirmed registry changes.'
+        link ../internal/workflow/attach 'Selection, observation and commit'
+      }
       adopt = component 'Import and capture' {
         description 'Collects qualified host evidence and prepares declaration or native value capture. The Adopt and native capture plans own their input identities and source evidence; Operation-Safety supplies domain and hashing primitives without defining those identities.'
         link ../internal/workflow/adopt 'Adopt workflow and capture recovery'
@@ -174,6 +178,7 @@ model {
         description 'Qualifies one explicit locked route and an operation-specific frontier, then runs one authorized attempt with the applicable protection. Refresh refuses an overlapping pending Pi Git pin transition; Apply settles it.'
         link ../internal/workflow/refresh 'Refresh workflow'
         link ../internal/workflow/refresh/pin_transition.go 'Pending pin exclusion'
+        link ../internal/workflow/refresh/codex_claims.go 'Marketplace refresh and recorded homes'
       }
       probe = component 'Explicit MCP probe' {
         description 'Retains a disclosed request and separately proves launch authority. It does not persist runtime readiness or introduce a probe fingerprint.'

@@ -159,6 +159,7 @@ model {
       link ../../internal/assurance/durable/carrier/managed_carrier_claim.go 'Claim creation from observed transitions'
       link ../../internal/assurance/durable/carrier/carrier_fact.go 'Owner-relation fact key'
       link ../../internal/assurance/durable/carrier/claim_store.go 'State vs global carrier Registry'
+      link ../../internal/workflow/attach/commit.go 'Explicit attachment of a legacy Codex claim to its original home'
       link ../../internal/workflow/apply/carrier_adoption.go 'Explicit state-only adoption'
       link ../../internal/reconcile/carrierabsence/action.go 'Known consumers and removal admission'
     }

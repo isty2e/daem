@@ -80,6 +80,7 @@ The current families correspond to their [version constants](../../../internal/c
 | `recover` | 12 |
 | `migrate state`; `migrate metadata` (independent) | 1 each |
 | `doctor`; `probe mcp-server`; `refresh extension` | 3; 1; 4 |
+| `attach extension --dry-run` | 1 |
 | Common pre-result error | 2 |
 
 Each binary emits one current version of a family. A consumer-visible field, type, nullability or semantic change requires a new version before release; a same-version correction restores the documented contract. Diagnostic codes can be added without a version bump when structure and existing meanings are unchanged; consume an unknown code using severity without inferring cleanliness. Unsupported versions, unfamiliar operation variants or partial delivery do not authorize a subsequent write.

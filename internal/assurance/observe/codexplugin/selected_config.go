@@ -118,6 +118,18 @@ func ObserveHome(ctx context.Context, paths daempaths.Paths, budget rootedpath.P
 	if err != nil {
 		return HomeObservation{}, InventoryUnavailable{cause: err}
 	}
+	return ObserveHomeAt(ctx, selected, budget)
+}
+
+// ObserveHomeAt qualifies a previously selected locator, including an
+// explicitly supplied original home for metadata attachment.
+func ObserveHomeAt(ctx context.Context, selected codexhostpath.Home, budget rootedpath.PhysicalTraversalBudget) (HomeObservation, error) {
+	if ctx == nil || selected.Locator() == "" {
+		return HomeObservation{}, fmt.Errorf("Codex home observation requires context and a selected location")
+	}
+	if err := ctx.Err(); err != nil {
+		return HomeObservation{}, err
+	}
 	if budget == nil {
 		return HomeObservation{}, fmt.Errorf("Codex config observation requires a path budget")
 	}

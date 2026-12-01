@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -242,7 +243,7 @@ func TestCodexStaleReplacementPreservesTheInstalledPlugin(t *testing.T) {
 	fixture.assertPendingRemovalCount(t, 0)
 }
 
-func TestCodexUnlocatedClaimCannotRetireEvenAtTheOriginalHome(t *testing.T) {
+func TestCodexLegacyRemovalRequiresAttachmentAtTheOriginalHome(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
 	fixture.install(t)
 	installed := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
@@ -292,6 +293,21 @@ func TestCodexUnlocatedClaimCannotRetireEvenAtTheOriginalHome(t *testing.T) {
 	}
 	fixture.assertSelectedPresent(t)
 	fixture.assertPendingRemovalCount(t, 0)
+
+	var out, diagnostic bytes.Buffer
+	exit = clipkg.RunWithOptions([]string{"attach", "extension", "documents", "--manifest", fixture.manifestPath, "--original-home", fixture.codexHome}, clipkg.RunOptions{
+		Context: t.Context(), Stdin: strings.NewReader("yes\n"), Stdout: &out, Stderr: &diagnostic,
+		StdinIsTerminal: true, StdoutIsTerminal: true, StderrIsTerminal: true,
+		ReadConfirmationLine: func(context.Context, io.Reader, int) (string, error) { return "yes", nil },
+	})
+	if exit != 0 {
+		t.Fatalf("attach exit=%d stdout=%s stderr=%s", exit, &out, &diagnostic)
+	}
+	fixture.assertSelectedPresent(t)
+	fixture.runApply(t)
+	fixture.assertClaimCount(t, 0)
+	fixture.assertPendingRemovalCount(t, 0)
+	fixture.assertRemovalBoundaries(t)
 }
 
 func TestCodexPluginFailedCommandWithVerifiedAbsenceConverges(t *testing.T) {

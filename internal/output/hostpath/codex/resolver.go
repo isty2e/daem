@@ -18,16 +18,16 @@ const HomeEnvironmentVariable = daempaths.CodexHomeEnvironmentVariable
 // Home is a selected lookup location. It does not prove a physical identity
 // or grant filesystem or plugin authority.
 type Home struct {
-	locator    string
-	configured bool
+	locator string
+	source  string
 }
 
 func (home Home) Locator() string  { return home.locator }
-func (home Home) Configured() bool { return home.configured }
+func (home Home) Configured() bool { return home.source != "" }
 
 func (home Home) Source() string {
-	if home.configured {
-		return HomeEnvironmentVariable
+	if home.Configured() {
+		return home.source
 	}
 	return "default location"
 }
@@ -56,7 +56,21 @@ func SelectHome(workDir, userHome, configured string) (Home, error) {
 		}
 		configured = workDir + string(filepath.Separator) + configured
 	}
-	return Home{locator: configured, configured: true}, nil
+	return Home{locator: configured, source: HomeEnvironmentVariable}, nil
+}
+
+// SelectOriginalHome interprets an explicit locator independently of the
+// operation's usual global home selection.
+func SelectOriginalHome(workDir, original string) (Home, error) {
+	if original == "" {
+		return Home{}, fmt.Errorf("the original Codex home is required")
+	}
+	home, err := SelectHome(workDir, "", original)
+	if err != nil {
+		return Home{}, err
+	}
+	home.source = "explicit original"
+	return home, nil
 }
 
 // CaptureHome selects the ambient home for standalone host discovery.

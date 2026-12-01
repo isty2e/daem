@@ -43,4 +43,5 @@ const (
 	DoctorJSON                 = 3
 	MCPProbeJSON               = 1
 	ExtensionRefreshJSON       = 4
+	CodexAttachmentJSON        = 1
 )
