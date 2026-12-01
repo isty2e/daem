@@ -87,7 +87,7 @@ func (prepared Prepared) observe(ctx context.Context) (evidence, error) {
 	}
 	observed.registry = registry
 	observed.records = make([]record, 0, len(claims))
-	unfinished := collectUnfinished(owner, state)
+	unfinished := state.UnfinishedCodexPlugins(owner)
 	budget := physicalwork.NewCaptureBudget(nil)
 	home, observationErr := codexplugin.ObserveHomeAt(ctx, prepared.original, budget)
 	var observation codexplugin.SelectedConfigObservation
@@ -100,7 +100,7 @@ func (prepared Prepared) observe(ctx context.Context) (evidence, error) {
 	}
 
 	for _, claim := range claims {
-		row, err := assessClaim(claim, unfinished, observed.home, observation, observationErr)
+		row, err := assessClaim(claim, unfinished.Overlaps(claim.Identity()), observed.home, observation, observationErr)
 		if err != nil {
 			return evidence{}, err
 		}

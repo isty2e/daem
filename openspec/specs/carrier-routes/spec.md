@@ -39,6 +39,11 @@ An owned claim or pending fact for the selected relation SHALL qualify at its re
 - **WHEN** the workspace has an unfinished removal in the selected Codex home and marketplace
 - **THEN** refuse that refresh before invoking Codex
 
+#### Scenario: Refresh a managed plugin whose original home was not recorded
+
+- **WHEN** refresh refuses a plugin because its original home is unknown
+- **THEN** guide the user to explicit attachment for a settled record and do not suggest attachment for overlapping unfinished work
+
 #### Scenario: Explicitly refresh an externally installed plugin
 
 - **WHEN** the selected plugin has exact live evidence and no owned management record

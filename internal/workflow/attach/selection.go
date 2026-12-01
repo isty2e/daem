@@ -5,13 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
 )
 
 type evidence struct {
@@ -79,35 +77,4 @@ func selectClaims(
 		claims = append(claims, claim)
 	}
 	return claims, nil
-}
-
-type unfinishedWork struct {
-	relations map[topology.SubjectID]struct{}
-	plugins   map[topology.SubjectID]struct{}
-}
-
-func collectUnfinished(owner stateauthority.Authority, state durable.Snapshot) unfinishedWork {
-	work := unfinishedWork{
-		relations: make(map[topology.SubjectID]struct{}),
-		plugins:   make(map[topology.SubjectID]struct{}),
-	}
-	record := func(candidate stateauthority.Authority, identity durablecarrier.ManagedCarrierIdentity) {
-		if candidate.Equal(owner) && identity.Target() == target.TargetCodex {
-			work.relations[identity.RelationSubject()] = struct{}{}
-			work.plugins[identity.CarrierSubject()] = struct{}{}
-		}
-	}
-	for _, pending := range state.PendingCarrierInstalls() {
-		record(pending.Owner(), pending.Identity())
-	}
-	for _, pending := range state.PendingCarrierRemovals() {
-		record(pending.Owner(), pending.Identity())
-	}
-	return work
-}
-
-func (work unfinishedWork) overlaps(identity durablecarrier.ManagedCarrierIdentity) bool {
-	_, relation := work.relations[identity.RelationSubject()]
-	_, plugin := work.plugins[identity.CarrierSubject()]
-	return relation || plugin
 }

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -28,26 +29,12 @@ import (
 func TestCodexRefreshDoesNotUseAnotherHomeOrOverlapRecordedRemoval(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
 	fixture.install(t)
-	refresh := func(id string, wantExit int) {
-		t.Helper()
-		var out, stderr bytes.Buffer
-		calls := 0
-		options := clipkg.RunOptions{Stdout: &out, Stderr: &stderr}
-		options.RefreshExecuteOptions.CommandOptions.Runner = func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
-			calls++
-			return subprocess.CommandResult{Started: true, HasExitCode: true}
-		}
-		exit := testkit.RunVerboseCLIWithOptions([]string{"refresh", "extension", id, "--manifest", fixture.manifestPath, "--yes", "--json"}, options)
-		if exit != wantExit || (calls == 1) != (wantExit == 0) || (wantExit != 0 && (calls != 0 || !strings.Contains(out.String(), "mutation_authority"))) {
-			t.Fatalf("refresh %s: exit=%d calls=%d report=%s stderr=%s", id, exit, calls, &out, &stderr)
-		}
-	}
-	refresh("documents", 0)
+	fixture.refresh(t, "documents", 0)
 	const plugin = "[plugins.\"documents@openai-primary-runtime\"]\nenabled=true\n"
 	other := filepath.Join(fixture.root, "other")
 	testkit.WriteFile(t, other, "config.toml", plugin)
 	t.Setenv("CODEX_HOME", other)
-	refresh("documents", 1)
+	fixture.refresh(t, "documents", 1)
 
 	t.Setenv("CODEX_HOME", fixture.codexHome)
 	fixture.removeDeclaration(t)
@@ -62,10 +49,12 @@ func TestCodexRefreshDoesNotUseAnotherHomeOrOverlapRecordedRemoval(t *testing.T)
 	runExtensionAuthoringLock(t, fixture.manifestPath, filepath.Join(fixture.root, "daem.lock.toml"))
 	const sibling = "[plugins.\"sibling@openai-primary-runtime\"]\nenabled=true\n"
 	testkit.WriteFile(t, fixture.codexHome, "config.toml", plugin+sibling)
-	refresh("sibling", 1)
+	if hint := fixture.refresh(t, "sibling", 1); !strings.Contains(hint, "daem apply") || strings.Contains(hint, "attach extension") {
+		t.Fatalf("missing guidance to finish marketplace removal: %s", hint)
+	}
 	testkit.WriteFile(t, other, "config.toml", sibling)
 	t.Setenv("CODEX_HOME", other)
-	refresh("sibling", 0)
+	fixture.refresh(t, "sibling", 0)
 	fixture.assertPendingRemovalCount(t, 1)
 	fixture.assertClaimCount(t, 1)
 }
@@ -245,27 +234,7 @@ func TestCodexStaleReplacementPreservesTheInstalledPlugin(t *testing.T) {
 
 func TestCodexLegacyRemovalRequiresAttachmentAtTheOriginalHome(t *testing.T) {
 	fixture := newCodexRemovalLifecycleFixture(t)
-	fixture.install(t)
-	installed := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
-	legacy, err := durablecarrier.NewManagedCarrierClaim(installed.Owner(), installed.Identity(), installed.InstallRequest(), installed.Provenance())
-	if err != nil {
-		t.Fatal(err)
-	}
-	paths, err := daempaths.Resolve(fixture.manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Remove(t.Context(), installed); err != nil {
-		t.Fatal(err)
-	}
-	owner := testkit.MustObservedPathReference(t, paths.StatefilePath)
-	if _, err := store.Upsert(t.Context(), legacy, owner); err != nil {
-		t.Fatal(err)
-	}
+	legacy := fixture.installLegacyClaim(t)
 
 	var status, statusErr bytes.Buffer
 	exit := testkit.RunVerboseCLI([]string{"status", "--manifest", fixture.manifestPath, "--check", "--json"}, &status, &statusErr)
@@ -294,20 +263,57 @@ func TestCodexLegacyRemovalRequiresAttachmentAtTheOriginalHome(t *testing.T) {
 	fixture.assertSelectedPresent(t)
 	fixture.assertPendingRemovalCount(t, 0)
 
-	var out, diagnostic bytes.Buffer
-	exit = clipkg.RunWithOptions([]string{"attach", "extension", "documents", "--manifest", fixture.manifestPath, "--original-home", fixture.codexHome}, clipkg.RunOptions{
-		Context: t.Context(), Stdin: strings.NewReader("yes\n"), Stdout: &out, Stderr: &diagnostic,
-		StdinIsTerminal: true, StdoutIsTerminal: true, StderrIsTerminal: true,
-		ReadConfirmationLine: func(context.Context, io.Reader, int) (string, error) { return "yes", nil },
-	})
-	if exit != 0 {
-		t.Fatalf("attach exit=%d stdout=%s stderr=%s", exit, &out, &diagnostic)
-	}
+	fixture.attachAtOriginalHome(t)
 	fixture.assertSelectedPresent(t)
 	fixture.runApply(t)
 	fixture.assertClaimCount(t, 0)
 	fixture.assertPendingRemovalCount(t, 0)
 	fixture.assertRemovalBoundaries(t)
+}
+
+func TestCodexLegacyRefreshGuidance(t *testing.T) {
+	t.Run("settled", func(t *testing.T) {
+		fixture := newCodexRemovalLifecycleFixture(t)
+		fixture.installLegacyClaim(t)
+
+		hint := fixture.refresh(t, "documents", 1)
+		if !strings.Contains(hint, "attach extension") || !strings.Contains(hint, "--original-home") {
+			t.Fatalf("no route to attach the settled claim: %s", hint)
+		}
+		fixture.attachAtOriginalHome(t)
+		fixture.refresh(t, "documents", 0)
+	})
+
+	t.Run("overlapping unfinished install", func(t *testing.T) {
+		fixture := newCodexRemovalLifecycleFixture(t)
+		legacy := fixture.installLegacyClaim(t)
+		pending, err := durablecarrier.NewPendingCarrierInstall(legacy.Owner(), legacy.Identity(), legacy.InstallRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths, err := daempaths.Resolve(fixture.manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err := statefile.LoadOptional(t.Context(), paths.StatefilePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err = state.WithPendingCarrierInstalls([]durablecarrier.PendingCarrierInstall{pending})
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := statefile.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testkit.WriteFile(t, filepath.Dir(paths.StatefilePath), filepath.Base(paths.StatefilePath), string(content))
+
+		hint := fixture.refresh(t, "documents", 1)
+		if strings.Contains(hint, "attach extension") || !strings.Contains(hint, "unmanage extension") {
+			t.Fatalf("misleading guidance for unfinished work: %s", hint)
+		}
+	})
 }
 
 func TestCodexPluginFailedCommandWithVerifiedAbsenceConverges(t *testing.T) {
@@ -707,6 +713,74 @@ func (fixture *codexRemovalLifecycleFixture) install(t *testing.T) {
 		t.Fatalf("install requests = %#v, want one", fixture.requests)
 	}
 	fixture.assertRequest(t, fixture.requests[0], "add")
+}
+
+func (fixture *codexRemovalLifecycleFixture) installLegacyClaim(t *testing.T) durablecarrier.ManagedCarrierClaim {
+	t.Helper()
+	fixture.install(t)
+	installed := loadCLIGlobalCarrierClaims(t, fixture.manifestPath)[0]
+	legacy, err := durablecarrier.NewManagedCarrierClaim(installed.Owner(), installed.Identity(), installed.InstallRequest(), installed.Provenance())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := daempaths.Resolve(fixture.manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Remove(t.Context(), installed); err != nil {
+		t.Fatal(err)
+	}
+	owner := testkit.MustObservedPathReference(t, paths.StatefilePath)
+	if _, err := store.Upsert(t.Context(), legacy, owner); err != nil {
+		t.Fatal(err)
+	}
+	return legacy
+}
+
+func (fixture *codexRemovalLifecycleFixture) attachAtOriginalHome(t *testing.T) {
+	t.Helper()
+	var out, diagnostic bytes.Buffer
+	exit := clipkg.RunWithOptions([]string{"attach", "extension", "documents", "--manifest", fixture.manifestPath, "--original-home", fixture.codexHome}, clipkg.RunOptions{
+		Context: t.Context(), Stdin: strings.NewReader("yes\n"), Stdout: &out, Stderr: &diagnostic,
+		StdinIsTerminal: true, StdoutIsTerminal: true, StderrIsTerminal: true,
+		ReadConfirmationLine: func(context.Context, io.Reader, int) (string, error) { return "yes", nil },
+	})
+	if exit != 0 {
+		t.Fatalf("attach exit=%d stdout=%s stderr=%s", exit, &out, &diagnostic)
+	}
+}
+
+func (fixture *codexRemovalLifecycleFixture) refresh(t *testing.T, id string, wantExit int) string {
+	t.Helper()
+	var out, stderr bytes.Buffer
+	calls := 0
+	options := clipkg.RunOptions{Stdout: &out, Stderr: &stderr}
+	options.RefreshExecuteOptions.CommandOptions.Runner = func(_ context.Context, req subprocess.CommandRequest) subprocess.CommandResult {
+		calls++
+		home, err := filepath.EvalSymlinks(os.Getenv("CODEX_HOME"))
+		if err != nil || req.Command != "codex" || !slices.Contains(req.Env, "CODEX_HOME="+home) {
+			t.Fatalf("refresh child did not use the selected home %q: %v", home, err)
+		}
+		return subprocess.CommandResult{Started: true, HasExitCode: true}
+	}
+	exit := testkit.RunVerboseCLIWithOptions([]string{"refresh", "extension", id, "--manifest", fixture.manifestPath, "--yes", "--json"}, options)
+	var report struct {
+		Result struct {
+			Reason      string   `json:"reason_code"`
+			Remediation []string `json:"remediation"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("refresh %s: invalid report: %v; stderr=%s", id, err, &stderr)
+	}
+	if exit != wantExit || wantExit == 0 && calls != 1 || wantExit != 0 && (calls != 0 || report.Result.Reason != "mutation_authority") {
+		t.Fatalf("refresh %s: exit=%d calls=%d report=%s stderr=%s", id, exit, calls, &out, &stderr)
+	}
+	return strings.Join(report.Result.Remediation, "\n")
 }
 
 func (fixture *codexRemovalLifecycleFixture) removeDeclaration(t *testing.T) {

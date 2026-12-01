@@ -409,8 +409,8 @@ func planAtPathsWithBarrier(
 	}
 
 	if identity.Target() == target.TargetCodex {
-		if err := qualifyCodexRefresh(ctx, paths, currentState, identity, codexHome); err != nil {
-			return refusedPlan(result, ReasonMutationAuthority, err, "select the recorded Codex home or resolve unfinished plugin management before retrying")
+		if hint, err := qualifyCodexRefresh(ctx, paths, currentState, identity, codexHome); err != nil {
+			return refusedPlan(result, ReasonMutationAuthority, err, hint)
 		}
 	}
 

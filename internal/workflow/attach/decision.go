@@ -73,7 +73,7 @@ func (prepared Prepared) Disclosure() Disclosure {
 
 func assessClaim(
 	claim durablecarrier.ManagedCarrierClaim,
-	unfinished unfinishedWork,
+	unfinished bool,
 	home pathauthority.Reference,
 	observation codexplugin.SelectedConfigObservation,
 	observationErr error,
@@ -109,7 +109,7 @@ func assessClaim(
 		row.Decision = DifferentHome
 	case !claim.CodexHome().IsZero() || row.Observation == relationobserve.StateUnavailableEvidence:
 		row.Decision = NoExactEvidence
-	case unfinished.overlaps(identity):
+	case unfinished:
 		row.Decision = UnfinishedWork
 	case row.Observation != relationobserve.StateExactCorrelation:
 		row.Decision = NoExactEvidence

@@ -2527,7 +2527,10 @@ possible, and daem does not add another marketplace, claim rollback, or
 reinterpret host refusal. See [host integrations](host-integrations.md) for
 route details.
 
-For a managed Codex plugin, select the home recorded for that plugin. An
+For a managed Codex plugin, select its recorded home. If management predates
+home tracking and no install or removal is pending for the plugin, use
+[`attach extension`](#attach-extension) to record its original home before
+retrying. Attachment does not complete unfinished installs or removals. An
 unfinished removal in the same home and marketplace also blocks refresh
 because the command can change sibling caches. You can refresh an externally
 installed plugin without taking it under management.
