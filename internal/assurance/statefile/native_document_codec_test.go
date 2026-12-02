@@ -156,7 +156,7 @@ func TestNativeDocumentCodecPreservesOrdinaryVersionsAndClosesLegacyNativeRows(t
 	if err != nil || !bytes.Equal(plain, encoded) {
 		t.Fatalf("native capability changed ordinary bytes: %v", err)
 	}
-	for _, version := range []int{legacySnapshotVersion, previousSnapshotVersion, snapshotVersion} {
+	for _, version := range []int{legacySnapshotVersion, previousSnapshotVersion, snapshotV10} {
 		input := stateVersionFixture(t, ordinary, version)
 		expected, err := Decode(input)
 		if err != nil {

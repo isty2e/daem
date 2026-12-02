@@ -200,7 +200,7 @@ func TestLookupEvidencePreservesObservedLegacyOwnershipFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := DecodeRegistryFacts(content)
+	legacy, err := decode(content)
 	if err != nil || !legacy.Equal(next) {
 		t.Fatal("optional evidence changed the observed legacy format", err)
 	}

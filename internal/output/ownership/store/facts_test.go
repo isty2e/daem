@@ -29,7 +29,7 @@ func TestDecodeRegistryFactsDoesNotObserveRecordedNamespaces(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("blocks path traversal"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := DecodeRegistryFacts(content)
+	loaded, err := decode(content)
 	if err != nil || !loaded.Equal(registry) {
 		t.Fatal("strict facts depended on current path access", err)
 	}
@@ -55,7 +55,7 @@ func TestDecodeRegistryFactsDoesNotObserveRecordedNamespaces(t *testing.T) {
 }
 
 func TestDecodeRegistryFactsPreservesClosedVersionAndStrictJSONAdmission(t *testing.T) {
-	if registry, err := DecodeRegistryFacts([]byte(`{"version":1,"claims":[]}`)); err != nil || !registry.Equal(ownership.EmptyRegistry()) {
+	if registry, err := decode([]byte(`{"version":1,"claims":[]}`)); err != nil || !registry.Equal(ownership.EmptyRegistry()) {
 		t.Fatal("exact empty retired facts were lost", err)
 	}
 	image, err := NewRegistryImage(ownership.EmptyRegistry(), nil)
@@ -73,7 +73,7 @@ func TestDecodeRegistryFactsPreservesClosedVersionAndStrictJSONAdmission(t *test
 		[]byte(`{"version":4,"claims":[],"document_bindings":[]} {}`),
 		[]byte(`{"version":4,"claims":[]}`),
 	} {
-		registry, err := DecodeRegistryFacts(content)
+		registry, err := decode(content)
 		if err == nil || len(registry.Claims()) != 0 || len(registry.DocumentBindings()) != 0 || len(registry.PendingProtections()) != 0 {
 			t.Fatal("invalid or located bytes became usable legacy facts", err)
 		}

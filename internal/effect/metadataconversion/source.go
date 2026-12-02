@@ -17,7 +17,6 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
-	"github.com/isty2e/daem/internal/encoding/jsonstrict"
 	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 )
@@ -123,25 +122,12 @@ func metadataPathDepth(path string) (int, error) {
 	return depth, nil
 }
 
-func metadataVersion(content []byte) (int, error) {
-	return jsonstrict.ValidateVersionedObject(content, "metadata conversion source", 64)
-}
-
 func ownershipFacts(entry sourceEntry) (ownership.Registry, []pathauthority.Reference, error) {
 	if !entry.image.Exists() {
 		registry, err := ownership.NewRegistry(nil)
 		return registry, nil, err
 	}
-	version, err := metadataVersion(entry.content)
-	if err != nil {
-		return ownership.Registry{}, nil, err
-	}
-	if version == 5 {
-		image, err := ownershipstore.UnmarshalImage(entry.content)
-		return image.Registry(), image.References(), err
-	}
-	registry, err := ownershipstore.DecodeRegistryFacts(entry.content)
-	return registry, nil, err
+	return ownershipstore.DecodePersisted(entry.content)
 }
 
 func carrierFacts(entry sourceEntry) (durablecarrier.GlobalCarrierClaims, []pathauthority.Reference, error) {

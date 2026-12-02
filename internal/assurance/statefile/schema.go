@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	snapshotVersion         = 10
+	snapshotV10             = 10
 	previousSnapshotVersion = 9
 	legacySnapshotVersion   = 8
 )

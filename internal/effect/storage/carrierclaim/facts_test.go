@@ -29,7 +29,7 @@ func TestDecodeRegistryFactsDoesNotObserveOwnerKeys(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("blocks path traversal"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := DecodeRegistryFacts(content)
+	loaded, err := decode(content)
 	if err != nil || !loaded.Equal(registry) {
 		t.Fatal("carrier facts depended on current owner access", err)
 	}
@@ -60,7 +60,7 @@ func TestDecodeRegistryFactsKeepsCarrierVersionBoundaryAndPendingPinFacts(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := DecodeRegistryFacts(content)
+	loaded, err := decode(content)
 	if err != nil || !loaded.Equal(image.Registry()) {
 		t.Fatal("default facts lost a pending pin transition", err)
 	}
@@ -68,7 +68,7 @@ func TestDecodeRegistryFactsKeepsCarrierVersionBoundaryAndPendingPinFacts(t *tes
 	if err != nil || !bytes.Equal(reencoded, content) {
 		t.Fatal("carrier facts changed default-format bytes", err)
 	}
-	if registry, err := DecodeRegistryFacts([]byte(`{"version":1,"claims":[]}`)); err != nil || !registry.Equal(durablecarrier.EmptyGlobalCarrierClaims()) {
+	if registry, err := decode([]byte(`{"version":1,"claims":[]}`)); err != nil || !registry.Equal(durablecarrier.EmptyGlobalCarrierClaims()) {
 		t.Fatal("exact empty retired facts were lost", err)
 	}
 	located, err := MarshalImage(image)
@@ -82,7 +82,7 @@ func TestDecodeRegistryFactsKeepsCarrierVersionBoundaryAndPendingPinFacts(t *tes
 		[]byte(`{"version":2,"claims":[]} {}`),
 		[]byte(`{"version":2,"claims":null}`),
 	} {
-		registry, err := DecodeRegistryFacts(content)
+		registry, err := decode(content)
 		if err == nil || len(registry.Claims()) != 0 {
 			t.Fatal("invalid or located bytes became usable legacy facts", err)
 		}

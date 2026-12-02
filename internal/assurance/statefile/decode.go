@@ -38,7 +38,7 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 	withMembers := version == treeMembersSnapshotVersion || withCodexHome
 	installed := version == installedSnapshotVersion || withMembers
 	if installed {
-		version = snapshotVersion
+		version = snapshotV10
 		if len(persisted.ClaudeHookSettings) != 0 {
 			version = hookPlacementSnapshotVersion
 		}
@@ -53,7 +53,7 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 		if err != nil {
 			return durable.Snapshot{}, err
 		}
-		version = snapshotVersion // All other fact families retain their v10 grammar.
+		version = snapshotV10 // All other fact families retain their v10 grammar.
 	} else if len(persisted.ClaudeHookSettings) != 0 {
 		return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot select a Claude hook settings file", persisted.Version)
 	}
@@ -69,7 +69,7 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 			version,
 		)
 	}
-	if len(persisted.NativeDocumentCommit) != 0 && version != snapshotVersion {
+	if len(persisted.NativeDocumentCommit) != 0 && version != snapshotV10 {
 		return durable.Snapshot{}, fmt.Errorf("native document commit requires the current state schema")
 	}
 	input := durable.SnapshotInput{
@@ -487,7 +487,7 @@ func (persisted delegateAttemptDTO) canonical(
 func (persisted delegateAttemptDTO) attemptFacts(
 	version int,
 ) (bool, durableattempt.DelegateProcessReason, error) {
-	if version == snapshotVersion || version == previousSnapshotVersion {
+	if version == snapshotV10 || version == previousSnapshotVersion {
 		if persisted.AttemptObserved == nil {
 			return false, "", fmt.Errorf("attempt_observed is required")
 		}
@@ -575,7 +575,7 @@ func (persisted hostRouteAttemptDTO) canonical(
 func (persisted hostRouteAttemptDTO) canonicalAttemptReason(
 	version int,
 ) durableattempt.HostRouteAttemptReason {
-	if version == snapshotVersion || version == previousSnapshotVersion {
+	if version == snapshotV10 || version == previousSnapshotVersion {
 		return durableattempt.HostRouteAttemptReason(persisted.AttemptReason)
 	}
 	const retiredWorkDirAuthorityReason = "workdir_authority"
