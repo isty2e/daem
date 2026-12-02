@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/reconcile"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
@@ -65,4 +66,29 @@ targets=["claude-code"]
 	assertApplyFileContent(t, filepath.Join(root, "AGENTS.md"), "edited\n")
 	assertApplyFileContent(t, filepath.Join(root, "CLAUDE.md"), "independent edit\n")
 	assertApplyFileContent(t, filepath.Join(root, ".claude", member), "private edit\n")
+
+	fingerprint := func() mutation.OperationFingerprint {
+		t.Helper()
+		p, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest, TargetValues: []string{"codex"}, nativeReplacement: selection})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := p.lifecycle.operationEvidence
+		if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	first := fingerprint()
+	if err := os.Chmod(filepath.Join(root, "AGENTS.md"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	writeApplyFile(t, filepath.Join(root, "CLAUDE.md"), "another independent edit\n")
+	if !first.Equal(fingerprint()) {
+		t.Fatal("unselected edit or retained permissions invalidated consent")
+	}
+	writeApplyFile(t, filepath.Join(root, "AGENTS.md"), "new selected edit\n")
+	if first.Equal(fingerprint()) {
+		t.Fatal("changed selected bytes retained consent")
+	}
 }

@@ -533,6 +533,7 @@ type commandContext struct {
 }
 
 type commandPlan struct {
+	fileWitnesses      []fileReplacementWitness
 	result             CommandResult
 	context            commandContext
 	assessment         readiness.Assessment
@@ -858,6 +859,12 @@ func planReadinessAtPathsWithAssessor(
 
 	planned.result = result
 	planned.assessment = planning
+	if selected, ok := input.nativeReplacement.(topologyprojection.FileReplacementSelection); ok && selected.Declaration().Kind() != entity.KindAgentConfig {
+		planned.fileWitnesses, err = observeReplacementFiles(ctx, planned, selected)
+		if err != nil {
+			return planned, err
+		}
+	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
 		if err := admitNativeCommandPlan(ctx, &planned); err != nil {
 			return planned, err

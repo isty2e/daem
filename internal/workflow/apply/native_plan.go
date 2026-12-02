@@ -411,7 +411,7 @@ func planReadinessAtPathsWithBarrierValidation(ctx context.Context, input Comman
 
 func applyOperationFingerprint(planned commandPlan, operationContext reconcile.OperationContext) (mutation.OperationFingerprint, error) {
 	if planned.context.nativeReplacement != nil {
-		payload, err := nativeReplacementApprovalPayload(planned)
+		payload, err := replacementApprovalPayload(planned)
 		if err != nil {
 			return mutation.OperationFingerprint{}, err
 		}
