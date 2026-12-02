@@ -55,6 +55,50 @@ type NativeReplacementKey struct {
 	Desired        string
 }
 
+func (d NativeReplacementDisclosure) ActionCount() int {
+	if len(d.Outputs) == 0 {
+		return len(d.Result.Reconciliation.MutatingDecisions())
+	}
+	count := 0
+	for _, o := range d.Outputs {
+		if o.Action != "current" {
+			count++
+		}
+	}
+	return count
+}
+
+func PlanManagedPathReplacement(ctx context.Context, manifest, subject, name string, targets []string) (*NativeReplacementPlan, error) {
+	var kind entity.Kind
+	switch subject {
+	case "instruction":
+		kind = entity.KindInstructions
+	case "skill":
+		kind = entity.KindSkill
+	case "hook-asset":
+		kind = entity.KindHookAsset
+	default:
+		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement subject %q", subject)}
+	}
+	id, err := entity.New(kind, name)
+	if err != nil {
+		return nil, commandInputError{cause: err}
+	}
+	var selection topologyprojection.ReplacementSelection
+	switch kind {
+	case entity.KindInstructions, entity.KindHookAsset:
+		selection, err = topologyprojection.SelectOwnedFiles(id)
+	case entity.KindSkill:
+		selection, err = topologyprojection.SelectSkillMembers(id)
+	default:
+		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement kind %q", kind)}
+	}
+	if err != nil {
+		return nil, commandInputError{cause: err}
+	}
+	return planSelectedReplacement(ctx, manifest, targets, selection)
+}
+
 func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*NativeReplacementPlan, error) {
 	selection, err := normalizeNativeReplacementInput(input)
 	if err != nil {
