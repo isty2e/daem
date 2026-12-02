@@ -5,6 +5,7 @@ package skillrepair
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -31,6 +32,7 @@ type Plan struct {
 	placement   record.SkillPlacement
 	membership  artifact.TreeMembers
 	fingerprint string
+	qualified   map[string]mutationfs.EntryIdentity
 }
 
 func (p Plan) Fingerprint() string              { return p.fingerprint }
@@ -102,6 +104,8 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	listings := make(map[string]listing)
 	remainingEntries := artifact.MaximumInstalledTreeEntries
 	remainingBytes := artifact.MaximumInstalledTreeBytes
+	remainingBackup := record.SkillMemberBytes
+	unchanged := make(map[string]bool)
 	for _, name := range names {
 		var p listing
 		if name != "." {
@@ -116,7 +120,7 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 				return Plan{}, err
 			}
 		}
-		o, err := b.observe(ctx, name, p, remainingBytes, true)
+		o, err := b.observe(ctx, name, p, 0, false)
 		if err != nil {
 			return Plan{}, fmt.Errorf("observe skill member %q: %w", name, err)
 		}
@@ -126,7 +130,35 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 		if o.state.Kind != record.SkillAbsent && o.state.Kind != installed[name] {
 			return Plan{}, fmt.Errorf("installed skill member %q has unexpected type", name)
 		}
-		remainingBytes -= int64(len(o.state.Content))
+		if o.state.Kind == record.SkillFile {
+			size := p.entries[path.Base(name)].Size()
+			if size < 0 || size > remainingBytes {
+				return Plan{}, fmt.Errorf("skill member %q exceeds the remaining live file byte budget", name)
+			}
+			remainingBytes -= size
+			want := desired[name]
+			if want != nil && want.kind == record.SkillFile {
+				digest, err := b.hashFile(ctx, name, size, o)
+				if err != nil {
+					return Plan{}, fmt.Errorf("hash skill member %q: %w", name, err)
+				}
+				unchanged[name] = digest == want.digest
+			}
+			if !unchanged[name] {
+				if size > remainingBackup {
+					return Plan{}, fmt.Errorf("skill member recovery payload exceeds the journal envelope")
+				}
+				full, err := b.observe(ctx, name, p, size, true)
+				if err != nil {
+					return Plan{}, err
+				}
+				if !o.id.Equal(full.id) {
+					return Plan{}, fmt.Errorf("skill member %q changed while capturing its displaced content", name)
+				}
+				o = full
+				remainingBackup -= size
+			}
+		}
 		entries[name] = o
 	}
 	// Classify removed directories bottom-up before admitting mutation. A
@@ -158,7 +190,7 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	var retainedBytes int64
 	effects := make([]record.SkillMemberEffect, 0)
 	for _, name := range names {
-		if kept[name] {
+		if kept[name] || unchanged[name] {
 			continue
 		}
 		before, want := entries[name], desired[name]
@@ -170,9 +202,6 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 					continue
 				}
 				after.Mode = before.state.Mode
-				if sha256.Sum256(before.state.Content) == want.digest {
-					continue
-				}
 			}
 			if want.kind == record.SkillFile {
 				limit := record.SkillMemberBytes - retainedBytes - int64(len(before.state.Content))
@@ -216,11 +245,52 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 		return Plan{}, err
 	}
 	placement := record.SkillPlacement{Scope: options.Destination.Scope(), Destination: options.Destination.Logical().String(), HostPath: options.Destination.HostPath(), RootPath: provenance.PhysicalRoot(), RootObject: provenance.ObjectFingerprint(), RootMount: provenance.MountFingerprint(), Effects: effects, Installed: options.Installed.Entries(), Desired: membership.Entries()}
-	fingerprint, err := placement.Fingerprint()
+	memberFingerprint, err := placement.Fingerprint()
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{options: options, placement: placement, membership: membership, fingerprint: fingerprint}, nil
+	qualified := make(map[string]mutationfs.EntryIdentity)
+	for _, effect := range effects {
+		for name := effect.Path; ; name = path.Dir(name) {
+			if id := entries[name].id; id != nil {
+				qualified[name] = id
+			}
+			if name == "." {
+				break
+			}
+		}
+	}
+	identity, err := approvalFingerprint(options.Desired, memberFingerprint, qualified)
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{options: options, placement: placement, membership: membership, fingerprint: identity, qualified: qualified}, nil
+}
+
+func approvalFingerprint(source artifact.ExactIdentity, members string, qualified map[string]mutationfs.EntryIdentity) (string, error) {
+	facts := make(map[string]string, len(qualified))
+	for name, identity := range qualified {
+		token, ok := identity.(interface{ ObjectFingerprint() (string, error) })
+		if !ok {
+			return "", fmt.Errorf("skill placement identity at %q is unavailable", name)
+		}
+		fingerprint, err := token.ObjectFingerprint()
+		if err != nil {
+			return "", err
+		}
+		facts[name] = fingerprint
+	}
+	data, err := json.Marshal(struct {
+		Source  artifact.SourceID
+		Ref     artifact.ResolvedRef
+		Lock    artifact.ContentHash
+		Members string
+		Objects map[string]string
+	}{source.SourceID(), source.ResolvedRef(), source.ContentHash(), members, facts})
+	if err != nil {
+		return "", err
+	}
+	return record.Fingerprint(data), nil
 }
 
 func loadListing(ctx context.Context, b binding, name string, before observed, cached map[string]listing, remaining *int) (listing, error) {

@@ -4,6 +4,7 @@ package commit
 
 import (
 	"context"
+	"crypto/sha256"
 	"io/fs"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -25,4 +26,10 @@ func prepareRootedSkillDirectory(ctx context.Context, capability rootedpath.Comm
 
 func RequireRootedSkillRootName(context.Context, rootedpath.CommitCapability, int) error {
 	return unsupported("rooted skill member qualification", nil)
+}
+
+// HashRootedSkillFile streams one bounded no-follow member digest without
+// materializing a backup for an unchanged file.
+func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64) ([sha256.Size]byte, fs.FileMode, EntryIdentity, error) {
+	return [sha256.Size]byte{}, 0, EntryIdentity{}, unsupported("rooted skill member hashing", nil)
 }

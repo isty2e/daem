@@ -4,6 +4,7 @@ package commit
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -99,4 +100,15 @@ func RequireRootedSkillRootName(ctx context.Context, capability rootedpath.Commi
 		}
 	}
 	return fmt.Errorf("skill root %q resolves through a different entry name", anchor.path)
+}
+
+// HashRootedSkillFile streams one bounded no-follow member digest without
+// materializing a backup for an unchanged file.
+func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64) ([sha256.Size]byte, fs.FileMode, EntryIdentity, error) {
+	h := sha256.New()
+	mode, id, err := copyWindowsRegularFile(ctx, capability, limit, true, h)
+	if err != nil {
+		return [sha256.Size]byte{}, 0, EntryIdentity{}, err
+	}
+	return [sha256.Size]byte(h.Sum(nil)), mode, id, nil
 }

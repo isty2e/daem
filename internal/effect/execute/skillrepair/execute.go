@@ -28,7 +28,7 @@ func (p Plan) Execute(ctx context.Context) error {
 		return fmt.Errorf("skill member effects changed since the approved preview")
 	}
 	b := binding{p.options.Namespace, p.options.Destination, p.options.Filesystem}
-	return b.apply(ctx, fresh.placement.Effects)
+	return b.apply(ctx, fresh.placement.Effects, fresh.qualified)
 }
 
 // PrepareRollback verifies the entire recorded set before host compensation.
@@ -96,10 +96,10 @@ func Rollback(ctx context.Context, namespace mutationnamespace.Namespace, destin
 	if err != nil {
 		return err
 	}
-	return (binding{namespace, destination, filesystem}).apply(ctx, actions)
+	return (binding{namespace, destination, filesystem}).apply(ctx, actions, nil)
 }
 
-func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect) error {
+func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, qualified map[string]mutationfs.EntryIdentity) error {
 	ordered := slices.Clone(effects)
 	slices.SortFunc(ordered, func(a, b record.SkillMemberEffect) int {
 		if a.Path == "." && b.Path != "." {
@@ -115,9 +115,10 @@ func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect) 
 		if e.Before.Kind == record.SkillAbsent || e.Before.Kind == e.After.Kind {
 			continue
 		}
-		if err := b.applyMember(ctx, e.Path, e.Before, absent); err != nil {
+		if err := b.applyMember(ctx, e.Path, e.Before, absent, qualified); err != nil {
 			return fmt.Errorf("remove skill member %q: %w", e.Path, err)
 		}
+		delete(qualified, e.Path)
 	}
 	for _, e := range ordered {
 		if e.After.Kind == record.SkillAbsent {
@@ -127,20 +128,36 @@ func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect) 
 		if before.Kind != e.After.Kind {
 			before = absent
 		}
-		if err := b.applyMember(ctx, e.Path, before, e.After); err != nil {
+		if err := b.applyMember(ctx, e.Path, before, e.After, qualified); err != nil {
 			return fmt.Errorf("publish skill member %q: %w", e.Path, err)
 		}
 	}
 	return nil
 }
 
-func (b binding) applyMember(ctx context.Context, name string, before, after record.SkillMemberState) (result error) {
-	current, err := b.observeCurrent(ctx, name, int64(len(before.Content)))
+func (b binding) applyMember(ctx context.Context, name string, before, after record.SkillMemberState, qualified map[string]mutationfs.EntryIdentity) (result error) {
+	observations := newObservationSet()
+	current, err := observations.observe(ctx, b, name, int64(len(before.Content)), true)
 	if err != nil {
 		return err
 	}
 	if !current.state.Equal(before) {
 		return fmt.Errorf("skill member changed before the guarded write")
+	}
+	if before.Kind != record.SkillAbsent {
+		if id := qualified[name]; id != nil && !mutationfs.SameEntryObject(id, current.id) {
+			return fmt.Errorf("skill member object changed before the guarded write")
+		}
+	}
+	if name != "." {
+		for parent := path.Dir(name); ; parent = path.Dir(parent) {
+			if id := qualified[parent]; id != nil && id.Kind() == mutationfs.EntryKindDirectory && !mutationfs.SameEntryObject(id, observations.entries[parent].id) {
+				return fmt.Errorf("skill parent directory %q changed before the guarded write", parent)
+			}
+			if parent == "." {
+				break
+			}
+		}
 	}
 	capability, err := b.acquire(name)
 	if err != nil {

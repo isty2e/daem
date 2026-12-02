@@ -2,6 +2,7 @@ package skillrepair
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -124,6 +125,22 @@ func (b binding) observe(ctx context.Context, name string, parent listing, limit
 	return observed{state: state, id: identity}, nil
 }
 
+func (b binding) hashFile(ctx context.Context, name string, size int64, expected observed) ([sha256.Size]byte, error) {
+	capability, err := b.acquire(name)
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	defer capability.Close()
+	digest, mode, id, err := commit.HashRootedSkillFile(ctx, capability, size)
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	if !expected.id.Equal(id) || expected.state.Mode != mode {
+		return [sha256.Size]byte{}, fmt.Errorf("file identity changed during skill hashing")
+	}
+	return digest, nil
+}
+
 func (b binding) qualifyRemoval(ctx context.Context, name string, o observed) error {
 	capability, err := b.acquire(name)
 	if err != nil {
@@ -168,8 +185,4 @@ func (s *observationSet) observe(ctx context.Context, b binding, name string, li
 		s.entries[name] = value
 	}
 	return value, err
-}
-
-func (b binding) observeCurrent(ctx context.Context, name string, limit int64) (observed, error) {
-	return newObservationSet().observe(ctx, b, name, limit, true)
 }

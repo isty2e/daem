@@ -215,3 +215,91 @@ func TestSkillReplacementRefusesMissingMembershipAndUnsafeTopology(t *testing.T)
 		})
 	}
 }
+
+func TestSkillReplacementRefusesClonedRootAfterPreview(t *testing.T) {
+	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "drift"}, map[string]string{"SKILL.md": "locked"})
+	plan, err := Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(f.host, f.host+"-displaced"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, f.host, "SKILL.md", "drift")
+	if err := plan.Execute(t.Context()); err == nil || !strings.Contains(err.Error(), "changed since") {
+		t.Fatalf("cloned root accepted: %v", err)
+	}
+	want(t, f.host, "SKILL.md", "drift")
+}
+
+func TestSkillReplacementStreamsUnchangedMemberLargerThanJournalPayload(t *testing.T) {
+	f := setup(t, []string{"SKILL.md", "data"}, map[string]string{"SKILL.md": "drift", "data": ""}, map[string]string{"SKILL.md": "locked", "data": ""})
+	const size = 49 << 20
+	for _, root := range []string{f.host, f.source} {
+		if err := os.Truncate(filepath.Join(root, "data"), size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash, err := f.options.Source.Hash(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.options.Desired, err = artifact.NewExactIdentity("test:skill", "", artifact.ArtifactKindDirectory, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effects := plan.Placement().Effects; len(effects) != 1 || effects[0].Path != "SKILL.md" {
+		t.Fatalf("unexpected changed members: %d", len(effects))
+	}
+	if err := os.Truncate(filepath.Join(f.host, "data"), size+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(t.Context(), f.options); err == nil || !strings.Contains(err.Error(), "journal envelope") {
+		t.Fatalf("oversized displaced member = %v", err)
+	}
+	want(t, f.host, "SKILL.md", "drift")
+}
+
+func TestSkillReplacementRecreatesMissingRootAndRollsBackQualifiedAbsence(t *testing.T) {
+	f := setup(t, []string{"SKILL.md"}, nil, map[string]string{"SKILL.md": "locked", "dir/deeper/name": "nested"})
+	if err := os.Remove(f.host); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Execute(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.RequirePublished(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, f.host, "dir/deeper/name", "nested")
+	if err := Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement()); err != nil {
+		t.Fatal(err)
+	}
+	missing(t, f.root, "skill")
+}
+
+func TestSkillReplacementAndRollbackReverseQualifiedKindChanges(t *testing.T) {
+	f := setup(t, []string{"directory/", "directory/nested/", "directory/nested/body", "file"}, map[string]string{"directory/nested/body": "old tree", "file": "old file"}, map[string]string{"directory": "new file", "file/nested/body": "new tree"})
+	plan, err := Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Execute(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, f.host, "directory", "new file")
+	want(t, f.host, "file/nested/body", "new tree")
+	if err := Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, f.host, "file", "old file")
+	want(t, f.host, "directory/nested/body", "old tree")
+}

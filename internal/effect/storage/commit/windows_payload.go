@@ -3,6 +3,7 @@
 package commit
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -71,45 +72,51 @@ func readWindowsPayloadUpTo(ctx context.Context, handle windows.Handle, maximumB
 }
 
 func readWindowsPayloadWithFaults(ctx context.Context, handle windows.Handle, maximumBytes int64, faults faultPlan) ([]byte, error) {
+	var content bytes.Buffer
+	if err := copyWindowsPayloadWithFaults(ctx, handle, maximumBytes, faults, &content); err != nil {
+		return nil, err
+	}
+	return content.Bytes(), nil
+}
+
+func copyWindowsPayloadWithFaults(ctx context.Context, handle windows.Handle, maximumBytes int64, faults faultPlan, sink io.Writer) error {
 	if ctx == nil {
-		return nil, fmt.Errorf("Windows payload context is required")
+		return fmt.Errorf("Windows payload context is required")
 	}
 	if handle == 0 || handle == windows.InvalidHandle {
-		return nil, fmt.Errorf("Windows payload handle is required")
+		return fmt.Errorf("Windows payload handle is required")
 	}
 	if maximumBytes < 0 {
-		return nil, fmt.Errorf("Windows payload maximum bytes must not be negative")
+		return fmt.Errorf("Windows payload maximum bytes must not be negative")
 	}
 	standard, err := queryWindowsStandardFacts(handle)
 	if err != nil {
-		return nil, normalizeWindowsNativeError(windowsNativePhaseRead, err, false)
+		return normalizeWindowsNativeError(windowsNativePhaseRead, err, false)
 	}
 	if standard.directory {
-		return nil, fmt.Errorf("Windows payload handle is a directory")
+		return fmt.Errorf("Windows payload handle is a directory")
 	}
 	if standard.endOfFile < 0 || standard.endOfFile > maximumBytes {
 		observed := standard.endOfFile
 		if observed < 0 {
 			observed = maximumBytes + 1
 		}
-		return nil, newRegularFileReadLimitError(maximumBytes, observed)
+		return newRegularFileReadLimitError(maximumBytes, observed)
 	}
 	if _, err := windows.Seek(handle, 0, io.SeekStart); err != nil {
-		return nil, normalizeWindowsNativeError(windowsNativePhaseRead, err, false)
+		return normalizeWindowsNativeError(windowsNativePhaseRead, err, false)
 	}
-	if standard.endOfFile > int64(int(^uint(0)>>1)) {
-		return nil, windowsNativeUnsupported(windowsNativePhaseRead, "bounded payload exceeds the host allocation limit", nil)
-	}
-	content := make([]byte, 0, int(standard.endOfFile))
+	var total int64
+	buffer := make([]byte, windowsPayloadChunkSize)
 	for {
 		if err := faults.check(ctx, phaseReadPayload); err != nil {
-			return nil, err
+			return err
 		}
-		remaining := maximumBytes - int64(len(content))
+		remaining := maximumBytes - total
 		if remaining == 0 {
 			break
 		}
-		chunk := make([]byte, int(min(int64(windowsPayloadChunkSize), remaining)))
+		chunk := buffer[:int(min(int64(windowsPayloadChunkSize), remaining))]
 		read, err := faults.readPayload(chunk, func(value []byte) (int, error) {
 			var count uint32
 			if err := windows.ReadFile(handle, value, &count, nil); err != nil {
@@ -118,25 +125,30 @@ func readWindowsPayloadWithFaults(ctx context.Context, handle windows.Handle, ma
 			return int(count), nil
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if read == 0 {
 			break
 		}
-		content = append(content, chunk[:read]...)
+		if n, err := sink.Write(chunk[:read]); err != nil {
+			return err
+		} else if n != read {
+			return io.ErrShortWrite
+		}
+		total += int64(read)
 		if read < len(chunk) {
 			break
 		}
 	}
 	final, err := queryWindowsStandardFacts(handle)
 	if err != nil {
-		return nil, normalizeWindowsNativeError(windowsNativePhaseRead, err, false)
+		return normalizeWindowsNativeError(windowsNativePhaseRead, err, false)
 	}
 	if final.endOfFile > maximumBytes {
-		return nil, newRegularFileReadLimitError(maximumBytes, final.endOfFile)
+		return newRegularFileReadLimitError(maximumBytes, final.endOfFile)
 	}
-	if int64(len(content)) != standard.endOfFile || int64(len(content)) != final.endOfFile {
-		return nil, fmt.Errorf("Windows payload size changed during bounded read")
+	if total != standard.endOfFile || total != final.endOfFile {
+		return fmt.Errorf("Windows payload size changed during bounded read")
 	}
-	return content, nil
+	return nil
 }
