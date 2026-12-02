@@ -120,6 +120,26 @@ func TestMCPPublicCLIManageExistingBlocksFirstMutationAfterBaselineDrift(t *test
 	assertMCPConfigBytesEqual(t, project.root, driftedConfig, "drifted update")
 }
 
+func TestMCPComparisonWithholdsValuesUnderSensitiveServerName(t *testing.T) {
+	project := newMCPCLIProject(t)
+	testkit.WriteFile(t, project.root, "daem.toml", `version=1
+targets=["claude-code"]
+[[mcp_server]]
+name="token"
+transport="stdio"
+command="example-locked-body"
+`)
+	runMCPLock(t, project)
+	runMCPCLIWithSuccessfulDelegate(t, "apply", "--manifest", project.manifestPath, "--yes")
+	writeMCPConfigWithSibling(t, project.root, `"token":{"type":"stdio","command":"example-actual-body","args":[],"env":{}}`)
+	for _, args := range [][]string{{"status", "--diff"}, {"replace", "mcp-server", "token", "--dry-run", "--diff"}} {
+		code, out, detail := runMCPCLI(t, append(args, "--manifest", project.manifestPath)...)
+		if code != 0 || !strings.Contains(out, "[REDACTED") || strings.Contains(out+detail, "example-actual-body") || strings.Contains(out+detail, "example-locked-body") {
+			t.Fatalf("%s failed to withhold a sensitive entry, exit=%d", args[0], code)
+		}
+	}
+}
+
 func TestMCPReplacementCLIWithholdsSelectedCredentialAndPreservesPeer(t *testing.T) {
 	project := newMCPCLIProject(t)
 	spec := mcpManifestSpec{Command: "npx", Args: []string{"@example/mcp-server"}}

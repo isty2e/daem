@@ -21,6 +21,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -61,6 +62,7 @@ func (e contributionEffect) RequirePublished(ctx context.Context) error {
 }
 
 type ContributionDiff struct {
+	Key              output.KeyPath
 	File             string
 	Present          bool
 	Current, Desired string
@@ -217,7 +219,7 @@ func (r *selectedContributionRepair) add(ctx context.Context, ns journalnamespac
 	slices.Sort(out.Consumers)
 	r.plans = append(r.plans, contributionEffect{effect, ns, next, peers, budget, !doc.Exists()})
 	r.outputs = append(r.outputs, out)
-	r.diff = append(r.diff, ContributionDiff{out.File, present, actual, desired})
+	r.diff = append(r.diff, ContributionDiff{Key: before.Address().KeyPath(), File: out.File, Present: present, Current: actual, Desired: desired})
 	placement := effect.Placement()
 	placement.Proof = nil
 	approval := contributionApproval{Placement: placement, Entry: ev.Digest, Protection: protection, Output: out}

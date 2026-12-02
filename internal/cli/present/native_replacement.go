@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"github.com/isty2e/daem/internal/contractversion"
-	nativeoutput "github.com/isty2e/daem/internal/output"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
@@ -84,9 +83,9 @@ func PrintNativeReplacementDiff(output io.Writer, disclosure applyworkflow.Nativ
 		}
 		current := "<absent>"
 		if row.Present {
-			current = humanAgentConfigValue(nativeoutput.KeyPath{}, row.Current)
+			current = humanAgentConfigValue(row.Key, row.Current)
 		}
-		if _, err := fmt.Fprintf(output, "@@ %s @@\n- %s\n+ %s\n", Escape(row.File), current, humanAgentConfigValue(nativeoutput.KeyPath{}, row.Desired)); err != nil {
+		if _, err := fmt.Fprintf(output, "@@ %s @@\n- %s\n+ %s\n", Escape(row.File), current, humanAgentConfigValue(row.Key, row.Desired)); err != nil {
 			return err
 		}
 	}
