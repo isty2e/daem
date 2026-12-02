@@ -21,9 +21,11 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 )
 
 type SelectedRecoveryTarget struct {
+	Subject     topology.SubjectID
 	Destination string
 	Path        string
 	Scope       target.Scope

@@ -29,6 +29,7 @@ type SelectedContributionRecoveryPlan struct {
 	inventory          recoverableInventoryAuthority
 	observation        string
 	requests           []mutation.PhysicalAuthorityRequest
+	targets            []SelectedRecoveryTarget
 	finalize, prepared bool
 }
 
@@ -36,6 +37,7 @@ func (SelectedContributionRecoveryPlan) recoverablePlan() {}
 func (p SelectedContributionRecoveryPlan) Clone() RecoverablePlan {
 	p.inventory = p.inventory.clone()
 	p.requests = slices.Clone(p.requests)
+	p.targets = p.Targets()
 	return p
 }
 
@@ -50,6 +52,14 @@ func (p SelectedContributionRecoveryPlan) OperationID() string {
 func (p SelectedContributionRecoveryPlan) OperationDir() string           { return p.source.OperationDir() }
 func (p SelectedContributionRecoveryPlan) FinalizeOnly() bool             { return p.finalize }
 func (p SelectedContributionRecoveryPlan) ObservationFingerprint() string { return p.observation }
+func (p SelectedContributionRecoveryPlan) Targets() []SelectedRecoveryTarget {
+	rows := slices.Clone(p.targets)
+	for i := range rows {
+		rows[i].Consumers = slices.Clone(rows[i].Consumers)
+	}
+	return rows
+}
+
 func (p SelectedContributionRecoveryPlan) Requests() []mutation.PhysicalAuthorityRequest {
 	return slices.Clone(p.requests)
 }
@@ -154,6 +164,22 @@ func assessSelectedContribution(ctx context.Context, paths journalpublication.Pa
 		if compensate == nil {
 			continue
 		}
+		before, _, err := placement.Contributors()
+		if err != nil {
+			return plan, err
+		}
+		item := before.Contribution()
+		ref, ok := namespace.Observation().Reference()
+		if !ok {
+			return plan, fmt.Errorf("selected contribution has no qualified referent")
+		}
+		out := SelectedRecoveryTarget{Subject: before.Subject(), Scope: item.Scope(), Destination: item.AggregateRoot().String(), Path: ref.Locator()}
+		for _, a := range namespace.Addresses() {
+			if !slices.Contains(out.Consumers, a.Target()) {
+				out.Consumers = append(out.Consumers, a.Target())
+			}
+		}
+		plan.targets = append(plan.targets, out)
 		effects = append(effects, compensate)
 		facts = append(facts, recorded.Key(), fact)
 		for _, alias := range namespace.Aliases() {

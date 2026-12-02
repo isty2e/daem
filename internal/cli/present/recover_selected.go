@@ -9,7 +9,7 @@ import (
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 )
 
-// Both selected path journals disclose the affected placement and (for a
+// Selected journals disclose the affected placement and (for a
 // copied skill) shipped member names. Neither exposes the saved file images.
 type selectedRecovery interface {
 	OperationID() string
@@ -36,7 +36,11 @@ func printSelectedRecoverPlan(out io.Writer, p selectedRecovery, options HumanOp
 		fmt.Fprintf(out, "operation directory: %s\n", humanErrorDetail(p.OperationDir()))
 	}
 	for _, o := range targets {
-		fmt.Fprintf(out, "restore %s (targets: %v)\n", humanErrorDetail(o.Path), o.Consumers)
+		if !o.Subject.IsZero() {
+			fmt.Fprintf(out, "restore %s in %s (targets: %v; other entries are retained)\n", humanErrorDetail(o.Subject.String()), humanErrorDetail(o.Path), o.Consumers)
+		} else {
+			fmt.Fprintf(out, "restore %s (targets: %v)\n", humanErrorDetail(o.Path), o.Consumers)
+		}
 		for _, name := range o.Members {
 			fmt.Fprintf(out, "  member: %s\n", humanErrorDetail(name))
 		}
@@ -60,6 +64,13 @@ func selectedRecoveryJSON(mode, phase, fence string, p selectedRecovery) (recove
 			}
 		}
 		action := recoveryPlanJSONAction{Kind: "restore_selected_file", Destination: o.Destination, Scope: string(o.Scope), Members: o.Members}
+		if !o.Subject.IsZero() {
+			if err := checkExactDisclosureIdentifier("recovery subject", o.Subject.String()); err != nil {
+				return recoveryPlanJSONOutput{}, err
+			}
+			action.Kind = "restore_selected_contribution"
+			action.Subject = planJSONSubjectFor(o.Subject)
+		}
 		if len(o.Members) != 0 {
 			action.Kind = "restore_skill_members"
 		}
