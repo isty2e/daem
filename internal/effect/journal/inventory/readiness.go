@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
+	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 )
 
 // ErrInterruptedApply reports an active or prepared apply journal.
@@ -33,4 +35,30 @@ func RequireClear(ctx context.Context, recoveryRoot string, options Options) err
 	default:
 		return fmt.Errorf("recovery inventory classification is invalid")
 	}
+}
+
+// ReopenPublished requires the active revision and directory object established by
+// storage. An observation failure is returned as its original error chain rather
+// than reduced to a printable blocked-inventory diagnostic.
+func ReopenPublished(ctx context.Context, directory, fingerprint string, object mutationfs.EntryIdentity, options Options) (ActiveJournal, error) {
+	physical, err := NewActiveAuthority(object)
+	if err != nil {
+		return ActiveJournal{}, err
+	}
+	revision, err := retirement.NewIdentity(filepath.Base(directory), fingerprint)
+	if err != nil {
+		return ActiveJournal{}, err
+	}
+	observed, err := loadRoot(ctx, filepath.Dir(directory), options, true)
+	if err != nil {
+		return ActiveJournal{}, err
+	}
+	decision := observed.Decision()
+	if decision.State() != retirement.StateActive || observed.active == nil {
+		return ActiveJournal{}, fmt.Errorf("published journal is not active (%s): %s", decision.State(), decision.Detail())
+	}
+	if !observed.active.MatchesRevision(revision, directory, physical) {
+		return ActiveJournal{}, fmt.Errorf("reopened journal does not match the published revision and directory")
+	}
+	return *observed.active, nil
 }

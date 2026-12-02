@@ -105,7 +105,7 @@ func TestCaptureRefusesAnotherManifestLocatorBeforeJournalVisibility(t *testing.
 		t.Fatal(err)
 	}
 	captured, err := input.capture(t.Context())
-	var published *NativeJournalPublicationError
+	var published *PublicationError
 	if err == nil || captured.Validate() == nil || errors.As(err, &published) {
 		t.Fatal("a mismatched manifest locator reached journal publication", err)
 	}
