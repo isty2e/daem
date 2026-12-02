@@ -132,6 +132,7 @@ const (
 type FileCommit struct {
 	path               string
 	payload            []byte
+	stream             *fileStream
 	mode               fs.FileMode
 	keepPermissions    bool
 	noAncestorCreation bool

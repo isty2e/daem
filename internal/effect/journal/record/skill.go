@@ -18,7 +18,9 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-const SkillVersion = 25
+const SkillVersion = 26
+
+const SkillBlobDirectory = "members"
 
 const skillOperation = "replace-skill-members"
 
@@ -103,11 +105,6 @@ func cloneSkillPlacements(in []SkillPlacement) []SkillPlacement {
 		p.Installed = slices.Clone(p.Installed)
 		p.Desired = slices.Clone(p.Desired)
 		p.Effects = slices.Clone(p.Effects)
-		for j := range p.Effects {
-			e := &p.Effects[j]
-			e.Before.Content = slices.Clone(e.Before.Content)
-			e.After.Content = slices.Clone(e.After.Content)
-		}
 	}
 	return out
 }
@@ -269,4 +266,29 @@ func DecodeOrdinaryOrSkillSnapshot(ctx context.Context, snapshot mutationfs.Regu
 		return DecodeSkillSnapshot(ctx, snapshot, path, codec)
 	}
 	return DecodeOrdinarySnapshot(ctx, snapshot, path, codec)
+}
+
+// SkillBlob identifies one recorded file image under the private journal. Its
+// basename is derived from canonical record order, never from an artifact path.
+type SkillBlob struct {
+	Name      string
+	Placement int
+	Member    string
+	Before    bool
+	State     SkillMemberState
+}
+
+func (r Skill) Blobs() []SkillBlob {
+	var blobs []SkillBlob
+	for i, p := range r.wire.Placements {
+		for j, e := range p.Effects {
+			if e.Before.Kind == SkillFile {
+				blobs = append(blobs, SkillBlob{fmt.Sprintf("%d-%d-before", i, j), i, e.Path, true, e.Before})
+			}
+			if e.After.Kind == SkillFile {
+				blobs = append(blobs, SkillBlob{fmt.Sprintf("%d-%d-after", i, j), i, e.Path, false, e.After})
+			}
+		}
+	}
+	return blobs
 }

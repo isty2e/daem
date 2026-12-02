@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package skillrepair
+package skillrepair_test
 
 import (
 	"errors"
@@ -9,22 +9,32 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/assurance/statefile"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
+	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
+	"github.com/isty2e/daem/internal/effect/journal/inventory"
+	"github.com/isty2e/daem/internal/effect/journal/publication"
+	"github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type fixture struct {
 	root    string
 	host    string
 	source  string
-	options Options
+	options skillrepair.Options
 }
 
 func setup(t *testing.T, installed []string, host, desired map[string]string) fixture {
@@ -33,9 +43,9 @@ func setup(t *testing.T, installed []string, host, desired map[string]string) fi
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := fixture{root: root, host: filepath.Join(root, "skill"), source: filepath.Join(root, "source")}
+	f := fixture{root: root, host: filepath.Join(root, ".agents/skills/format"), source: filepath.Join(root, "source")}
 	for _, dir := range []string{f.host, f.source} {
-		if err := os.Mkdir(dir, 0o700); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +89,7 @@ func setup(t *testing.T, installed []string, host, desired map[string]string) fi
 	if err := space.BindProject(captured, nil); err != nil {
 		t.Fatal(err)
 	}
-	logical, err := output.NewDestination(output.RootProject, "skill")
+	logical, err := output.NewDestination(output.RootProject, ".agents/skills/format")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +97,7 @@ func setup(t *testing.T, installed []string, host, desired map[string]string) fi
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.options = Options{Namespace: space, Destination: bound, Installed: members, Source: view, Desired: identity, Filesystem: commit.Adapter{}}
+	f.options = skillrepair.Options{Namespace: space, Destination: bound, Installed: members, Source: view, Desired: identity, Filesystem: commit.Adapter{}}
 	return f
 }
 
@@ -130,12 +140,13 @@ func TestSkillReplacementAndRollbackPreserveDisjointExtras(t *testing.T) {
 	if err := os.Chmod(filepath.Join(f.host, "SKILL.md"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := Prepare(t.Context(), f.options)
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
 	if err != nil {
 		t.Fatal(err)
 	}
+	active := publishPlan(t, f, plan)
 	put(t, f.host, "cache/live", "edited after preview")
-	if err := plan.Execute(t.Context()); err != nil {
+	if err := plan.Execute(t.Context(), active); err != nil {
 		t.Fatal(err)
 	}
 	want(t, f.host, "SKILL.md", "locked")
@@ -149,7 +160,7 @@ func TestSkillReplacementAndRollbackPreserveDisjointExtras(t *testing.T) {
 	}
 	put(t, f.host, "cache/live", "edited after forward")
 	put(t, f.host, "retired/local", "edited before rollback")
-	if err := Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement()); err != nil {
+	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement(), active); err != nil {
 		t.Fatal(err)
 	}
 	want(t, f.host, "SKILL.md", "drift")
@@ -164,12 +175,13 @@ func TestSkillReplacementRefusesLateFileOrDirectoryCollision(t *testing.T) {
 	for _, collision := range []string{"new", "new/"} {
 		t.Run(collision, func(t *testing.T) {
 			f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "drift"}, map[string]string{"SKILL.md": "locked", "new/child": "planned"})
-			plan, err := Prepare(t.Context(), f.options)
+			plan, err := skillrepair.Prepare(t.Context(), f.options)
 			if err != nil {
 				t.Fatal(err)
 			}
+			active := publishPlan(t, f, plan)
 			put(t, f.host, collision, "extra")
-			if err := plan.Execute(t.Context()); err == nil || !strings.Contains(err.Error(), "newly shipped") {
+			if err := plan.Execute(t.Context(), active); err == nil || !strings.Contains(err.Error(), "newly shipped") {
 				t.Fatalf("late collision = %v", err)
 			}
 			want(t, f.host, "SKILL.md", "drift")
@@ -204,7 +216,7 @@ func TestSkillReplacementRefusesMissingMembershipAndUnsafeTopology(t *testing.T)
 			if test.alter != nil {
 				test.alter(t, f)
 			}
-			if _, err := Prepare(t.Context(), f.options); err == nil {
+			if _, err := skillrepair.Prepare(t.Context(), f.options); err == nil {
 				t.Fatal("Prepare accepted unsafe topology")
 			}
 			for name, body := range test.host {
@@ -218,21 +230,22 @@ func TestSkillReplacementRefusesMissingMembershipAndUnsafeTopology(t *testing.T)
 
 func TestSkillReplacementRefusesClonedRootAfterPreview(t *testing.T) {
 	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "drift"}, map[string]string{"SKILL.md": "locked"})
-	plan, err := Prepare(t.Context(), f.options)
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
 	if err != nil {
 		t.Fatal(err)
 	}
+	active := publishPlan(t, f, plan)
 	if err := os.Rename(f.host, f.host+"-displaced"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, f.host, "SKILL.md", "drift")
-	if err := plan.Execute(t.Context()); err == nil || !strings.Contains(err.Error(), "changed since") {
+	if err := plan.Execute(t.Context(), active); err == nil || !strings.Contains(err.Error(), "changed since") {
 		t.Fatalf("cloned root accepted: %v", err)
 	}
 	want(t, f.host, "SKILL.md", "drift")
 }
 
-func TestSkillReplacementStreamsUnchangedMemberLargerThanJournalPayload(t *testing.T) {
+func TestSkillReplacementStreamsUnchangedMemberRegardlessOfJournalBlobSize(t *testing.T) {
 	f := setup(t, []string{"SKILL.md", "data"}, map[string]string{"SKILL.md": "drift", "data": ""}, map[string]string{"SKILL.md": "locked", "data": ""})
 	const size = 49 << 20
 	for _, root := range []string{f.host, f.source} {
@@ -248,20 +261,23 @@ func TestSkillReplacementStreamsUnchangedMemberLargerThanJournalPayload(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := Prepare(t.Context(), f.options)
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if effects := plan.Placement().Effects; len(effects) != 1 || effects[0].Path != "SKILL.md" {
 		t.Fatalf("unexpected changed members: %d", len(effects))
 	}
-	if err := os.Truncate(filepath.Join(f.host, "data"), size+1); err != nil {
+	active := publishPlan(t, f, plan)
+	journal, ok := active.Record().Skill()
+	if !ok || len(journal.Blobs()) != 2 {
+		t.Fatal("unchanged file must have no staged blob")
+	}
+	if err := plan.Execute(t.Context(), active); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Prepare(t.Context(), f.options); err == nil || !strings.Contains(err.Error(), "journal envelope") {
-		t.Fatalf("oversized displaced member = %v", err)
-	}
-	want(t, f.host, "SKILL.md", "drift")
+
+	want(t, f.host, "SKILL.md", "locked")
 }
 
 func TestSkillReplacementRecreatesMissingRootAndRollsBackQualifiedAbsence(t *testing.T) {
@@ -269,37 +285,124 @@ func TestSkillReplacementRecreatesMissingRootAndRollsBackQualifiedAbsence(t *tes
 	if err := os.Remove(f.host); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := Prepare(t.Context(), f.options)
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := plan.Execute(t.Context()); err != nil {
+	active := publishPlan(t, f, plan)
+	if err := plan.Execute(t.Context(), active); err != nil {
 		t.Fatal(err)
 	}
 	if err := plan.RequirePublished(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	want(t, f.host, "dir/deeper/name", "nested")
-	if err := Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement()); err != nil {
+	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement(), active); err != nil {
 		t.Fatal(err)
 	}
-	missing(t, f.root, "skill")
+	missing(t, filepath.Dir(f.host), filepath.Base(f.host))
 }
 
 func TestSkillReplacementAndRollbackReverseQualifiedKindChanges(t *testing.T) {
 	f := setup(t, []string{"directory/", "directory/nested/", "directory/nested/body", "file"}, map[string]string{"directory/nested/body": "old tree", "file": "old file"}, map[string]string{"directory": "new file", "file/nested/body": "new tree"})
-	plan, err := Prepare(t.Context(), f.options)
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := plan.Execute(t.Context()); err != nil {
+	active := publishPlan(t, f, plan)
+	if err := plan.Execute(t.Context(), active); err != nil {
 		t.Fatal(err)
 	}
 	want(t, f.host, "directory", "new file")
 	want(t, f.host, "file/nested/body", "new tree")
-	if err := Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement()); err != nil {
+	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement(), active); err != nil {
 		t.Fatal(err)
 	}
 	want(t, f.host, "file", "old file")
 	want(t, f.host, "directory/nested/body", "old tree")
+}
+
+func publishPlan(t *testing.T, f fixture, p skillrepair.Plan) inventory.ActiveJournal {
+	t.Helper()
+	id, err := entity.New(entity.KindSkill, "format")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, err := topologyprojection.Subject(id, "skill.project.agents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func(members artifact.TreeMembers) durable.Snapshot {
+		path, err := durable.NewManagedPathState(subject, []target.Target{target.TargetCodex}, target.ScopeProject, f.options.Destination.Logical(), artifact.InstalledFileHash([]byte("fixture")), realization.PathProjectionDirectory, realization.PathPermissionsNone, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, err = path.WithTreeMembers(members)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: []durable.ManagedPathState{path}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	op := publication.OperationID(time.Unix(0, 0))
+	journal, err := record.NewSkill(op, state(f.options.Installed), state(p.Membership()), []record.SkillPlacement{p.Placement()}, statefile.Codec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := physicalwork.NewCaptureBudget(nil)
+	captured, err := rootedpath.CaptureRootBounded(f.root, physicalwork.MaximumPhysicalPathDepth, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer captured.Close()
+	root := filepath.Join(f.root, "recovery")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(captured, f.root, filepath.Join(root, op), physicalwork.MaximumPhysicalPathDepth, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entry.Close()
+	active, err := publication.CaptureSkill(t.Context(), publication.Paths{RecoveryDir: root}, journal, publication.SkillPublicationOptions{OperationAuthority: entry, Filesystem: commit.Adapter{}, Budget: budget, Plans: []skillrepair.Plan{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return active
+}
+
+func TestSkillMemberPublicationReadOnlyNewParentIsRecoverable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write read-only directories")
+	}
+	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "drift", "extras/note": "preserve"}, map[string]string{"SKILL.md": "locked", "readonly/child": "wanted"})
+	if err := os.Chmod(filepath.Join(f.source, "readonly"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(f.source, "readonly"), 0o700) })
+	hash, err := f.options.Source.Hash(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.options.Desired, err = artifact.NewExactIdentity("test:skill", "", artifact.ArtifactKindDirectory, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := publishPlan(t, f, plan)
+	if err := plan.Execute(t.Context(), active); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("member publication into a read-only directory: %v", err)
+	}
+	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement(), active); err != nil {
+		t.Fatal(err)
+	}
+	missing(t, f.host, "readonly")
+	want(t, f.host, "SKILL.md", "drift")
+	want(t, f.host, "extras/note", "preserve")
 }

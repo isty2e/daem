@@ -325,6 +325,14 @@ func (namespace Namespace) AcquireMember(destination Destination, member string)
 	return destination.root.AcquireBounded(bound, physicalwork.MaximumPhysicalPathDepth, namespace.state.phase.Host())
 }
 
+// MemberTraversalBudget shares the selected host allocation with its member journal reads.
+func (namespace Namespace) MemberTraversalBudget() rootedpath.PhysicalTraversalBudget {
+	if !namespace.available() {
+		return nil
+	}
+	return namespace.state.phase.Host()
+}
+
 func (namespace Namespace) Acquire(destination Destination) (rootedpath.CommitCapability, error) {
 	if !namespace.available() {
 		return nil, fmt.Errorf("rooted mutation capability is unavailable")

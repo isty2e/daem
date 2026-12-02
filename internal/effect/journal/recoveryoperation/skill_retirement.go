@@ -2,6 +2,7 @@ package recoveryoperation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -17,11 +18,15 @@ import (
 // SkillRetirement holds the exact active record's retirement continuation. It
 // uses the existing prepared-control witness; it does not replay host effects.
 type SkillRetirement struct {
-	prepared *RetirementContinuation
+	prepared   *RetirementContinuation
+	source     journalinventory.ActiveJournal
+	filesystem mutationfs.RootedStore
+	budget     *physicalwork.Budget
 }
 
 func PrepareSkillRetirement(ctx context.Context, source journalinventory.ActiveJournal, budget *physicalwork.Budget, filesystem mutationfs.RootedStore, codec durable.SnapshotCodec) (*SkillRetirement, error) {
-	if _, ok := source.Record().Skill(); !ok || codec == nil || budget == nil {
+	skill, ok := source.Record().Skill()
+	if !ok || codec == nil || budget == nil {
 		return nil, fmt.Errorf("skill retirement requires a published skill journal and state codec")
 	}
 	if budget.RequireCapturePending() == nil {
@@ -30,6 +35,13 @@ func PrepareSkillRetirement(ctx context.Context, source journalinventory.ActiveJ
 		if err := budget.AdmitRemovalDemands(recovery.RemovalDemandSet{}); err != nil {
 			return nil, err
 		}
+	}
+	blobs, err := journalinventory.OpenSkillBlobs(ctx, source, filesystem, budget)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(blobs.Verify(ctx, skill), blobs.Close()); err != nil {
+		return nil, err
 	}
 	identity := source.Identity()
 	fingerprint := identity.JournalAuthorityFingerprint()
@@ -44,7 +56,7 @@ func PrepareSkillRetirement(ctx context.Context, source journalinventory.ActiveJ
 		return nil, err
 	}
 	prepared.journalDecoder = journalrecord.DecodeSkillSnapshot
-	return &SkillRetirement{prepared: prepared}, nil
+	return &SkillRetirement{prepared: prepared, source: source, filesystem: filesystem, budget: budget}, nil
 }
 
 func (r *SkillRetirement) Close() error { return r.prepared.Close() }
@@ -66,6 +78,17 @@ func (r *SkillRetirement) Complete(ctx context.Context, validateTerminal func(co
 		return err
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	skill, ok := r.source.Record().Skill()
+	if !ok {
+		return fmt.Errorf("skill retirement has no skill record")
+	}
+	blobs, err := journalinventory.OpenSkillBlobs(ctx, r.source, r.filesystem, r.budget)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(blobs.Verify(ctx, skill), blobs.Close()); err != nil {
 		return err
 	}
 	prepared.consumed = true

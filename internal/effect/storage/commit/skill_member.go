@@ -2,25 +2,29 @@ package commit
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
 	"io/fs"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 )
 
-func WriteRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, payload []byte, mode fs.FileMode, expected mutationfs.EntryIdentity) error {
+func WriteRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, size int64, digest string, copyContent func(io.Writer) error, mode fs.FileMode, expected mutationfs.EntryIdentity) error {
 	var request FileCommit
 	var err error
 	if expected == nil {
-		request, err = NewRootedFileCreate(capability, payload, mode)
+		request, err = NewRootedFileCreate(capability, nil, mode)
 	} else {
-		request, err = rootedFileReplacement(capability, payload, mode, expected)
+		request, err = rootedFileReplacement(capability, nil, mode, expected)
 	}
 	if err != nil {
 		_ = capability.Close()
 		return err
 	}
 	request.noAncestorCreation = true
+	request.stream = &fileStream{size: size, digest: digest, copy: copyContent}
 	return CommitFile(ctx, request)
 }
 
@@ -32,4 +36,46 @@ func PrepareRootedSkillDirectory(ctx context.Context, capability rootedpath.Comm
 	return prepareRootedSkillDirectory(ctx, capability, limits, func(writer mutationfs.RootedTreeWriter) error {
 		return writer.SetRootMode(mode)
 	})
+}
+
+type fileStream struct {
+	size   int64
+	digest string
+	copy   func(io.Writer) error
+}
+
+func (r FileCommit) payloadSize() int64 {
+	if r.stream != nil {
+		return r.stream.size
+	}
+	return int64(len(r.payload))
+}
+
+func (s fileStream) verify(sink io.Writer, supply func(io.Writer) error) error {
+	if supply == nil || s.size < 0 {
+		return fmt.Errorf("skill file payload stream is unavailable")
+	}
+	digest := sha256.New()
+	writer := &fileStreamWriter{writer: io.MultiWriter(sink, digest), remaining: s.size}
+	if err := supply(writer); err != nil {
+		return err
+	}
+	if writer.remaining != 0 || fmt.Sprintf("sha256:%x", digest.Sum(nil)) != s.digest {
+		return fmt.Errorf("skill file payload does not match recorded size and digest")
+	}
+	return nil
+}
+
+type fileStreamWriter struct {
+	writer    io.Writer
+	remaining int64
+}
+
+func (w *fileStreamWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > w.remaining {
+		return 0, fmt.Errorf("skill file payload exceeds recorded size")
+	}
+	n, err := w.writer.Write(p)
+	w.remaining -= int64(n)
+	return n, err
 }

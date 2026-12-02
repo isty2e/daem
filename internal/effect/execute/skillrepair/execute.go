@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
+	"github.com/isty2e/daem/internal/effect/journal/inventory"
 	"github.com/isty2e/daem/internal/effect/journal/record"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/storage/commit"
@@ -16,7 +18,7 @@ import (
 
 // Execute requalifies exactly the approved plan. The caller must have retained
 // the existing lease and published this placement's record before calling it.
-func (p Plan) Execute(ctx context.Context) error {
+func (p Plan) Execute(ctx context.Context, active inventory.ActiveJournal) error {
 	if p.fingerprint == "" {
 		return fmt.Errorf("skill repair plan is unavailable")
 	}
@@ -28,7 +30,12 @@ func (p Plan) Execute(ctx context.Context) error {
 		return fmt.Errorf("skill member effects changed since the approved preview")
 	}
 	b := binding{p.options.Namespace, p.options.Destination, p.options.Filesystem}
-	return b.apply(ctx, fresh.placement.Effects, fresh.qualified)
+	blobs, copyBlob, err := b.openBlobs(ctx, active, p.placement, false)
+	if err != nil {
+		return err
+	}
+	defer blobs.Close()
+	return b.apply(ctx, fresh.placement.Effects, fresh.qualified, copyBlob)
 }
 
 // PrepareRollback verifies the entire recorded set before host compensation.
@@ -53,7 +60,7 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 	var actions []record.SkillMemberEffect
 	topology := newObservationSet()
 	for _, e := range p.Effects {
-		limit := int64(max(len(e.Before.Content), len(e.After.Content)))
+		limit := max(e.Before.Size, e.After.Size)
 		current, err := topology.observe(ctx, b, e.Path, limit, true)
 		if err != nil {
 			return nil, fmt.Errorf("qualify recovery at %q: %w", e.Path, err)
@@ -91,15 +98,67 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 	return actions, nil
 }
 
-func Rollback(ctx context.Context, namespace mutationnamespace.Namespace, destination mutationnamespace.Destination, filesystem mutationfs.RootedReader, p record.SkillPlacement) error {
+func Rollback(ctx context.Context, namespace mutationnamespace.Namespace, destination mutationnamespace.Destination, filesystem mutationfs.RootedReader, p record.SkillPlacement, active inventory.ActiveJournal) error {
 	actions, err := PrepareRollback(ctx, namespace, destination, filesystem, p)
 	if err != nil {
 		return err
 	}
-	return (binding{namespace, destination, filesystem}).apply(ctx, actions, nil)
+	b := binding{namespace, destination, filesystem}
+	blobs, copyBlob, err := b.openBlobs(ctx, active, p, true)
+	if err != nil {
+		return err
+	}
+	defer blobs.Close()
+	return b.apply(ctx, actions, nil, copyBlob)
 }
 
-func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, qualified map[string]mutationfs.EntryIdentity) error {
+type copySkillBlob func(string, io.Writer) error
+
+func (b binding) openBlobs(ctx context.Context, active inventory.ActiveJournal, p record.SkillPlacement, before bool) (*inventory.SkillBlobs, copySkillBlob, error) {
+	r, ok := active.Record().Skill()
+	if !ok {
+		return nil, nil, fmt.Errorf("skill member effects require their published journal")
+	}
+	wanted, err := p.Fingerprint()
+	if err != nil {
+		return nil, nil, err
+	}
+	index := -1
+	for i, placement := range r.Placements() {
+		if placement.Scope != p.Scope || placement.Destination != p.Destination {
+			continue
+		}
+		if got, err := placement.Fingerprint(); err == nil && wanted == got {
+			index = i
+		}
+		break
+	}
+	if index < 0 {
+		return nil, nil, fmt.Errorf("published journal does not contain the exact skill member placement")
+	}
+	blobs, err := inventory.OpenSkillBlobs(ctx, active, b.filesystem, b.namespace.MemberTraversalBudget())
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := blobs.Verify(ctx, r); err != nil {
+		return nil, nil, errors.Join(err, blobs.Close())
+	}
+	selected := make(map[string]record.SkillBlob)
+	for _, blob := range r.Blobs() {
+		if blob.Placement == index && blob.Before == before {
+			selected[blob.Member] = blob
+		}
+	}
+	return blobs, func(name string, sink io.Writer) error {
+		blob, ok := selected[name]
+		if !ok {
+			return fmt.Errorf("no published blob for skill member %q", name)
+		}
+		return blobs.Copy(ctx, blob, sink)
+	}, nil
+}
+
+func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, qualified map[string]mutationfs.EntryIdentity, copyBlob copySkillBlob) error {
 	ordered := slices.Clone(effects)
 	slices.SortFunc(ordered, func(a, b record.SkillMemberEffect) int {
 		if a.Path == "." && b.Path != "." {
@@ -115,7 +174,7 @@ func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, 
 		if e.Before.Kind == record.SkillAbsent || e.Before.Kind == e.After.Kind {
 			continue
 		}
-		if err := b.applyMember(ctx, e.Path, e.Before, absent, qualified); err != nil {
+		if err := b.applyMember(ctx, e.Path, e.Before, absent, qualified, copyBlob); err != nil {
 			return fmt.Errorf("remove skill member %q: %w", e.Path, err)
 		}
 		delete(qualified, e.Path)
@@ -128,16 +187,16 @@ func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, 
 		if before.Kind != e.After.Kind {
 			before = absent
 		}
-		if err := b.applyMember(ctx, e.Path, before, e.After, qualified); err != nil {
+		if err := b.applyMember(ctx, e.Path, before, e.After, qualified, copyBlob); err != nil {
 			return fmt.Errorf("publish skill member %q: %w", e.Path, err)
 		}
 	}
 	return nil
 }
 
-func (b binding) applyMember(ctx context.Context, name string, before, after record.SkillMemberState, qualified map[string]mutationfs.EntryIdentity) (result error) {
+func (b binding) applyMember(ctx context.Context, name string, before, after record.SkillMemberState, qualified map[string]mutationfs.EntryIdentity, copyBlob copySkillBlob) (result error) {
 	observations := newObservationSet()
-	current, err := observations.observe(ctx, b, name, int64(len(before.Content)), true)
+	current, err := observations.observe(ctx, b, name, before.Size, true)
 	if err != nil {
 		return err
 	}
@@ -167,7 +226,7 @@ func (b binding) applyMember(ctx context.Context, name string, before, after rec
 	case record.SkillAbsent:
 		return commit.RemoveRootedSkillMember(ctx, capability, current.id)
 	case record.SkillFile:
-		return commit.WriteRootedSkillFile(ctx, capability, after.Content, after.Mode, current.id)
+		return commit.WriteRootedSkillFile(ctx, capability, after.Size, after.Digest, func(sink io.Writer) error { return copyBlob(name, sink) }, after.Mode, current.id)
 	case record.SkillDirectory:
 		prepared, err := commit.PrepareRootedSkillDirectory(ctx, capability, after.Mode)
 		if err != nil {
@@ -190,7 +249,7 @@ func (p Plan) RequirePublished(ctx context.Context) error {
 	b := binding{p.options.Namespace, p.options.Destination, p.options.Filesystem}
 	topology := newObservationSet()
 	for _, effect := range p.placement.Effects {
-		current, err := topology.observe(ctx, b, effect.Path, int64(len(effect.After.Content)), true)
+		current, err := topology.observe(ctx, b, effect.Path, effect.After.Size, true)
 		if err != nil {
 			return err
 		}

@@ -4,7 +4,6 @@ package skillrepair
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -38,15 +37,31 @@ type Plan struct {
 func (p Plan) Fingerprint() string              { return p.fingerprint }
 func (p Plan) Membership() artifact.TreeMembers { return p.membership }
 
+// MemberChange is safe for display: it contains no file image or digest.
+type MemberChange struct {
+	Path   string
+	Action string
+}
+
+func (p Plan) MemberChanges() []MemberChange {
+	out := make([]MemberChange, 0, len(p.placement.Effects))
+	for _, e := range p.placement.Effects {
+		action := "replace"
+		if e.Before.Kind == record.SkillAbsent {
+			action = "add"
+		} else if e.After.Kind == record.SkillAbsent {
+			action = "remove"
+		}
+		out = append(out, MemberChange{Path: e.Path, Action: action})
+	}
+	return out
+}
+
 func (p Plan) Placement() record.SkillPlacement {
 	out := p.placement
 	out.Installed = slices.Clone(out.Installed)
 	out.Desired = slices.Clone(out.Desired)
 	out.Effects = slices.Clone(out.Effects)
-	for i := range out.Effects {
-		out.Effects[i].Before.Content = slices.Clone(out.Effects[i].Before.Content)
-		out.Effects[i].After.Content = slices.Clone(out.Effects[i].After.Content)
-	}
 	return out
 }
 
@@ -104,7 +119,6 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	listings := make(map[string]listing)
 	remainingEntries := artifact.MaximumInstalledTreeEntries
 	remainingBytes := artifact.MaximumInstalledTreeBytes
-	remainingBackup := record.SkillMemberBytes
 	unchanged := make(map[string]bool)
 	for _, name := range names {
 		var p listing
@@ -136,28 +150,13 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 				return Plan{}, fmt.Errorf("skill member %q exceeds the remaining live file byte budget", name)
 			}
 			remainingBytes -= size
+			digest, err := b.hashFile(ctx, name, size, o)
+			if err != nil {
+				return Plan{}, fmt.Errorf("hash skill member %q: %w", name, err)
+			}
+			o.state.Size, o.state.Digest = size, fmt.Sprintf("sha256:%x", digest)
 			want := desired[name]
-			if want != nil && want.kind == record.SkillFile {
-				digest, err := b.hashFile(ctx, name, size, o)
-				if err != nil {
-					return Plan{}, fmt.Errorf("hash skill member %q: %w", name, err)
-				}
-				unchanged[name] = digest == want.digest
-			}
-			if !unchanged[name] {
-				if size > remainingBackup {
-					return Plan{}, fmt.Errorf("skill member recovery payload exceeds the journal envelope")
-				}
-				full, err := b.observe(ctx, name, p, size, true)
-				if err != nil {
-					return Plan{}, err
-				}
-				if !o.id.Equal(full.id) {
-					return Plan{}, fmt.Errorf("skill member %q changed while capturing its displaced content", name)
-				}
-				o = full
-				remainingBackup -= size
-			}
+			unchanged[name] = want != nil && want.kind == record.SkillFile && o.state.Digest == want.digest
 		}
 		entries[name] = o
 	}
@@ -187,7 +186,6 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	}
 	// The effect budget is for payloads actually displaced or published; an
 	// unchanged shipped file never becomes a journal backup.
-	var retainedBytes int64
 	effects := make([]record.SkillMemberEffect, 0)
 	for _, name := range names {
 		if kept[name] || unchanged[name] {
@@ -196,29 +194,12 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 		before, want := entries[name], desired[name]
 		after := absent
 		if want != nil {
-			after = record.SkillMemberState{Kind: want.kind, Mode: want.mode}
+			after = record.SkillMemberState{Kind: want.kind, Mode: want.mode, Size: want.size, Digest: want.digest}
 			if before.state.Kind == want.kind {
 				if want.kind == record.SkillDirectory {
 					continue
 				}
 				after.Mode = before.state.Mode
-			}
-			if want.kind == record.SkillFile {
-				limit := record.SkillMemberBytes - retainedBytes - int64(len(before.state.Content))
-				if limit < 0 {
-					return Plan{}, fmt.Errorf("skill member recovery payload exceeds %d bytes", record.SkillMemberBytes)
-				}
-				if limit == 0 {
-					limit = 1
-				}
-				content, err := options.Source.ReadFile(ctx, name, limit)
-				if err != nil {
-					return Plan{}, err
-				}
-				after.Content = content.Bytes()
-				if sha256.Sum256(after.Content) != want.digest {
-					return Plan{}, fmt.Errorf("desired skill member %q changed after source verification", name)
-				}
 			}
 		}
 		if before.state.Equal(after) {
@@ -228,10 +209,6 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 			if err := b.qualifyRemoval(ctx, name, before); err != nil {
 				return Plan{}, fmt.Errorf("qualify removal at %q: %w", name, err)
 			}
-		}
-		retainedBytes += int64(len(before.state.Content)) + int64(len(after.Content))
-		if retainedBytes > record.SkillMemberBytes {
-			return Plan{}, fmt.Errorf("skill member recovery payload exceeds %d bytes", record.SkillMemberBytes)
 		}
 		effects = append(effects, record.SkillMemberEffect{Path: name, Before: before.state, After: after})
 	}

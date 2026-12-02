@@ -5,6 +5,7 @@ package commit
 import (
 	"context"
 	"crypto/sha256"
+	"io"
 	"io/fs"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -32,4 +33,8 @@ func RequireRootedSkillRootName(context.Context, rootedpath.CommitCapability, in
 // materializing a backup for an unchanged file.
 func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64) ([sha256.Size]byte, fs.FileMode, EntryIdentity, error) {
 	return [sha256.Size]byte{}, 0, EntryIdentity{}, unsupported("rooted skill member hashing", nil)
+}
+
+func CopyRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
+	return 0, EntryIdentity{}, unsupported("rooted skill member reading", nil)
 }

@@ -18,7 +18,8 @@ import (
 type sourceMember struct {
 	kind   record.SkillMemberKind
 	mode   fs.FileMode
-	digest [sha256.Size]byte
+	digest string
+	size   int64
 }
 
 type sourceTree map[string]*sourceMember
@@ -54,7 +55,7 @@ func (tree sourceTree) BeginDirectory(name string, mode fs.FileMode) error {
 
 func (sourceTree) EndDirectory(string, fs.FileMode) error { return nil }
 
-func (tree sourceTree) OpenFile(name string, mode fs.FileMode, _ int64) (io.WriteCloser, error) {
+func (tree sourceTree) OpenFile(name string, mode fs.FileMode, size int64) (io.WriteCloser, error) {
 	if err := record.ValidateSkillMemberPath(name); err != nil {
 		return nil, err
 	}
@@ -62,7 +63,7 @@ func (tree sourceTree) OpenFile(name string, mode fs.FileMode, _ int64) (io.Writ
 	if mode.Perm()&0o111 != 0 {
 		installedMode = 0o700
 	}
-	member := &sourceMember{kind: record.SkillFile, mode: installedMode}
+	member := &sourceMember{kind: record.SkillFile, mode: installedMode, size: size}
 	tree[name] = member
 	return memberDigest{Hash: sha256.New(), member: member}, nil
 }
@@ -73,7 +74,7 @@ type memberDigest struct {
 }
 
 func (d memberDigest) Close() error {
-	copy(d.member.digest[:], d.Sum(nil))
+	d.member.digest = fmt.Sprintf("sha256:%x", d.Sum(nil))
 	return nil
 }
 

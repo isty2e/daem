@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 
@@ -174,4 +175,12 @@ func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapabi
 		return [sha256.Size]byte{}, 0, EntryIdentity{}, err
 	}
 	return [sha256.Size]byte(h.Sum(nil)), mode, id, nil
+}
+
+func CopyRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
+	path, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return 0, EntryIdentity{}, err
+	}
+	return copyRegularFileSnapshotWithin(ctx, path, capability, &limit, faultPlan{}, true, sink)
 }

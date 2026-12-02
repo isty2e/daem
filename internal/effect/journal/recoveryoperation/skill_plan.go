@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
 	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
@@ -20,6 +21,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -96,6 +98,14 @@ func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, op
 	journal, ok := source.Record().Skill()
 	if !ok || options.NativeDocuments == nil || options.NativeDocuments.StateReader == nil || options.NativeDocuments.StateCodec == nil {
 		return plan, fmt.Errorf("skill recovery requires a published skill journal and selected state reader")
+	}
+	blobs, err := journalinventory.OpenSkillBlobs(ctx, source, options.Filesystem, options.PhysicalPathBudget)
+	if err != nil {
+		return plan, err
+	}
+	verifyErr := blobs.Verify(ctx, journal)
+	if err := errors.Join(verifyErr, blobs.Close()); err != nil {
+		return plan, err
 	}
 	snapshot, err := options.NativeDocuments.StateReader(ctx)
 	if err != nil {
@@ -178,6 +188,15 @@ func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, op
 		if err != nil {
 			return plan, err
 		}
+		if p.Scope == target.ScopeGlobal {
+			exact, ok := claimPath.Exact()
+			if !ok {
+				return plan, fmt.Errorf("global skill compensation requires an exact registered placement")
+			}
+			if err := requireActiveSkillClaim(registry, owner, exact); err != nil {
+				return plan, err
+			}
+		}
 		if exact, ok := claimPath.Exact(); ok {
 			err = registry.RequireWriteExclusion(owner, nil, []pathauthority.Exact{exact}, nil, nil)
 		} else if missing, ok := claimPath.Provisional(); ok {
@@ -240,7 +259,7 @@ func ExecuteSkillRecovery(ctx context.Context, plan SkillRecoveryPlan, paths jou
 	if !current.finalize {
 		_, err := assessSkillRecovery(ctx, paths, options, current.source, current.prepared, func(space mutationnamespace.Namespace, bound []mutationnamespace.Destination, placements []journalrecord.SkillPlacement) error {
 			for i, p := range placements {
-				if err := skillrepair.Rollback(ctx, space, bound[i], filesystem, p); err != nil {
+				if err := skillrepair.Rollback(ctx, space, bound[i], filesystem, p, current.source); err != nil {
 					return err
 				}
 			}
@@ -263,4 +282,21 @@ func ExecuteSkillRecovery(ctx context.Context, plan SkillRecoveryPlan, paths jou
 		}
 		return nil
 	})
+}
+
+func requireActiveSkillClaim(registry ownership.Registry, owner stateauthority.Key, exact pathauthority.Exact) error {
+	address, err := ownership.NewManagedAddress(exact, output.WholePathFootprint())
+	if err != nil {
+		return err
+	}
+	claims, err := registry.Overlapping(address)
+	if err != nil {
+		return err
+	}
+	for _, claim := range claims {
+		if claim.State() == ownership.ClaimActive && claim.Owner().Key() == owner && claim.Address().Equal(address) {
+			return nil
+		}
+	}
+	return fmt.Errorf("global skill compensation requires its active whole-path ownership claim")
 }

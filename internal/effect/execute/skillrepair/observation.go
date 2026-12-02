@@ -113,14 +113,18 @@ func (b binding) observe(ctx context.Context, name string, parent listing, limit
 	}
 	state := record.SkillMemberState{Kind: record.SkillFile, Mode: mode}
 	if filePayload {
-		content, readMode, readIdentity, err := commit.ReadRootedRegularFileWithWorkBudget(ctx, capability, limit)
+		size := entry.Size()
+		if size < 0 || size > limit {
+			return observed{}, fmt.Errorf("skill file %q exceeds recorded evidence", name)
+		}
+		digest, readMode, readIdentity, err := commit.HashRootedSkillFile(ctx, capability, size)
 		if err != nil {
 			return observed{}, err
 		}
 		if !identity.Equal(readIdentity) || mode != readMode.Perm() {
 			return observed{}, fmt.Errorf("skill file %q changed while reading", name)
 		}
-		state.Content = content
+		state.Size, state.Digest = size, fmt.Sprintf("sha256:%x", digest)
 	}
 	return observed{state: state, id: identity}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -111,4 +112,8 @@ func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapabi
 		return [sha256.Size]byte{}, 0, EntryIdentity{}, err
 	}
 	return [sha256.Size]byte(h.Sum(nil)), mode, id, nil
+}
+
+func CopyRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
+	return copyWindowsRegularFile(ctx, capability, limit, true, sink)
 }

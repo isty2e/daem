@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
+
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
@@ -14,6 +16,7 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
+	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/effect/workmeasure"
 )
 
@@ -21,6 +24,7 @@ type SkillPublicationOptions struct {
 	OperationAuthority *rootedpath.EntryAuthority
 	Filesystem         mutationfs.Store
 	Budget             *physicalwork.Budget
+	Plans              []skillrepair.Plan
 }
 
 // CaptureSkill publishes one complete selected member record before any member
@@ -45,14 +49,37 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 	if err := journalqualification.RequireOperationDestination(capability, directory); err != nil {
 		return source, errors.Join(err, capability.Close())
 	}
-	work, err := workmeasure.NewArtifactWork(1, int64(len(content)))
+	placements := journal.Placements()
+	plans := make(map[string]skillrepair.Plan, len(options.Plans))
+	for _, p := range options.Plans {
+		plans[p.Placement().HostPath] = p
+	}
+	if len(plans) != len(placements) {
+		return source, errors.Join(fmt.Errorf("skill capture requires the complete selected plan set"), capability.Close())
+	}
+	blobs := journal.Blobs()
+	groups := make(map[int][]journalrecord.SkillBlob)
+	entries, total := 1, int64(len(content))
+	if len(blobs) > 0 {
+		entries++
+	}
+	for _, b := range blobs {
+		entries++
+		total += b.State.Size
+		groups[b.Placement] = append(groups[b.Placement], b)
+	}
+	work, err := workmeasure.NewArtifactWork(entries, total)
 	if err != nil {
 		return source, errors.Join(err, capability.Close())
 	}
 	if err := options.Budget.AdmitTree(work); err != nil {
 		return source, errors.Join(err, capability.Close())
 	}
-	preparation, err := options.Filesystem.PrepareRootedTree(ctx, capability, func(writer mutationfs.RootedTreeWriter) error {
+	limits, err := mutationfs.NewTreeTraversalLimits(entries, 1, total)
+	if err != nil {
+		return source, errors.Join(err, capability.Close())
+	}
+	preparation, err := storagecommit.PrepareRootedTreeWithLimits(ctx, capability, limits, func(writer mutationfs.RootedTreeWriter) error {
 		if err := writer.SetRootMode(retirement.DirectoryMode); err != nil {
 			return err
 		}
@@ -60,7 +87,28 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 		if err != nil {
 			return err
 		}
-		return writer.WriteFile(name, journalrecord.Mode, bytes.NewReader(content))
+		if err := writer.WriteFile(name, journalrecord.Mode, bytes.NewReader(content)); err != nil {
+			return err
+		}
+		if len(blobs) > 0 {
+			members, err := mutationfs.NewTreeRelativePath(journalrecord.SkillBlobDirectory)
+			if err != nil {
+				return err
+			}
+			if err := writer.CreateDirectory(members, retirement.DirectoryMode); err != nil {
+				return err
+			}
+		}
+		for i, placement := range placements {
+			p, ok := plans[placement.HostPath]
+			if !ok {
+				return fmt.Errorf("selected skill plan is missing")
+			}
+			if err := p.StageBlobs(ctx, placement, groups[i], writer); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return source, err
@@ -81,7 +129,11 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 	if active == nil || inventory.Decision().State() != retirement.StateActive || active.OperationDir() != directory || active.Identity().JournalAuthorityFingerprint() != journalrecord.Fingerprint(content) {
 		return source, fmt.Errorf("published skill journal cannot be requalified")
 	}
-	if err := validateNativeReleaseDirectory(ctx, options.OperationAuthority, active.PhysicalAuthority()); err != nil {
+	images, err := journalinventory.OpenSkillBlobs(ctx, *active, options.Filesystem, options.Budget)
+	if err != nil {
+		return source, err
+	}
+	if err := errors.Join(images.Verify(ctx, journal), images.Close()); err != nil {
 		return source, err
 	}
 	return *active, nil

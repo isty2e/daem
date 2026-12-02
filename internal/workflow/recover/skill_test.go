@@ -5,6 +5,7 @@ package recover
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
+	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
@@ -28,6 +31,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -42,7 +46,7 @@ type skillRecoveryFixture struct {
 	record journalrecord.Skill
 }
 
-func prepareSkillRecoveryFixture(t *testing.T, identicalState bool) skillRecoveryFixture {
+func prepareSkillRecoveryFixture(t *testing.T, identicalState bool, large ...bool) skillRecoveryFixture {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -105,23 +109,56 @@ func prepareSkillRecoveryFixture(t *testing.T, identicalState bool) skillRecover
 		t.Fatal(err)
 	}
 	defer captured.Close()
-	authority, err := captured.AuthorityBounded(budget)
-	if err != nil {
+	sourcePath := filepath.Join(root, "desired-skill")
+	if err := os.Mkdir(sourcePath, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	provenance, err := authority.Provenance()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var effects []journalrecord.SkillMemberEffect
 	for _, name := range members.Entries() {
-		prior, installed := []byte("displaced "+name), []byte("locked "+name)
-		effects = append(effects, journalrecord.SkillMemberEffect{Path: name, Before: journalrecord.SkillMemberState{Kind: journalrecord.SkillFile, Mode: 0o600, Content: prior}, After: journalrecord.SkillMemberState{Kind: journalrecord.SkillFile, Mode: 0o600, Content: installed}})
-		writeRecoverTestFile(t, filepath.Join(host, name), prior)
+		writeRecoverTestFile(t, filepath.Join(host, name), []byte("displaced "+name))
+		writeRecoverTestFile(t, filepath.Join(sourcePath, name), []byte("locked "+name))
+	}
+	if len(large) > 0 && large[0] {
+		for _, base := range []string{host, sourcePath} {
+			if err := os.Truncate(filepath.Join(base, "guide"), 49<<20); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	writeRecoverTestFile(t, filepath.Join(host, "cache"), []byte("initial extra"))
+	view, err := access.OpenNoFollowView(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := view.Hash(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := artifact.NewExactIdentity("fixture:skill", "", artifact.ArtifactKindDirectory, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phase, err := physicalwork.NewTraversalPhase(budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	space, err := mutationnamespace.New(func(output.Destination, rootedpath.PhysicalTraversalBudget) (string, error) { return host, nil }, phase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer space.Close()
+	if err := space.BindProject(captured, nil); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := space.Resolve(target.ScopeProject, logical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := skillrepair.Prepare(t.Context(), skillrepair.Options{Namespace: space, Destination: bound, Installed: members, Source: view, Desired: identity, Filesystem: commit.Adapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	opid := journalpublication.OperationID(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
-	placement := journalrecord.SkillPlacement{Scope: target.ScopeProject, Destination: logical.String(), HostPath: host, RootPath: provenance.PhysicalRoot(), RootObject: provenance.ObjectFingerprint(), RootMount: provenance.MountFingerprint(), Installed: members.Entries(), Desired: members.Entries(), Effects: effects}
+	placement := plan.Placement()
 	value, err := journalrecord.NewSkill(opid, before, after, []journalrecord.SkillPlacement{placement}, statefile.Codec{})
 	if err != nil {
 		t.Fatal(err)
@@ -131,12 +168,12 @@ func prepareSkillRecoveryFixture(t *testing.T, identicalState bool) skillRecover
 		t.Fatal(err)
 	}
 	defer entry.Close()
-	active, err := journalpublication.CaptureSkill(t.Context(), journalPaths(paths), value, journalpublication.SkillPublicationOptions{OperationAuthority: entry, Filesystem: commit.Adapter{}, Budget: budget})
+	active, err := journalpublication.CaptureSkill(t.Context(), journalPaths(paths), value, journalpublication.SkillPublicationOptions{OperationAuthority: entry, Filesystem: commit.Adapter{}, Budget: budget, Plans: []skillrepair.Plan{plan}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, effect := range effects {
-		writeRecoverTestFile(t, filepath.Join(host, effect.Path), effect.After.Content)
+	if err := plan.Execute(t.Context(), active); err != nil {
+		t.Fatal(err)
 	}
 	return skillRecoveryFixture{input: input, paths: paths, host: host, active: active, before: before, after: after, record: value}
 }
@@ -253,7 +290,7 @@ func TestSkillRecoveryRefusesThirdStateAndOlderReadersRefuseVersion(t *testing.T
 		t.Fatal(err)
 	}
 	for _, decode := range []journalinventory.JournalDecoder{journalrecord.DecodeOrdinarySnapshot, journalrecord.DecodeNativeSnapshot} {
-		if _, err := decode(t.Context(), snapshot, path, statefile.Codec{}); err == nil || !strings.Contains(err.Error(), "version 25") {
+		if _, err := decode(t.Context(), snapshot, path, statefile.Codec{}); err == nil || !strings.Contains(err.Error(), "version 26") {
 			t.Fatalf("legacy decoder = %v", err)
 		}
 	}
@@ -267,5 +304,95 @@ func TestSkillRecoveryRefusesThirdStateAndOlderReadersRefuseVersion(t *testing.T
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("journal not retained: %v", err)
+	}
+}
+
+func TestSkillRecoveryStreamsLargeChangedBlobAndCompletesInterruptedRollback(t *testing.T) {
+	f := prepareSkillRecoveryFixture(t, false, true)
+	found := 0
+	for _, blob := range f.record.Blobs() {
+		if blob.Member == "guide" && blob.State.Size == 49<<20 {
+			found++
+		}
+	}
+	if found != 2 {
+		t.Fatalf("large displaced and desired blobs = %d", found)
+	}
+	findPrefix := func(want string) {
+		t.Helper()
+		file, err := os.Open(filepath.Join(f.host, "guide"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || info.Size() != 49<<20 {
+			t.Fatalf("published guide size: %v %v", info, err)
+		}
+		prefix := make([]byte, len(want))
+		if _, err := io.ReadFull(file, prefix); err != nil || string(prefix) != want {
+			t.Fatalf("guide prefix %q; want %q: %v", prefix, want, err)
+		}
+	}
+	findPrefix("locked guide")
+	writeRecoverTestFile(t, filepath.Join(f.host, "SKILL.md"), []byte("displaced SKILL.md"))
+	writeRecoverTestFile(t, filepath.Join(f.host, "cache"), []byte("changed outside scope"))
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(f.input.ManifestPath), "desired-skill")); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := Plan(t.Context(), f.input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	if _, err := Execute(t.Context(), prepared, ExecuteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	findPrefix("displaced guide")
+	if got := string(readRecoverTestFile(t, filepath.Join(f.host, "cache"))); got != "changed outside scope" {
+		t.Fatalf("wrong cache %q", got)
+	}
+	assertRecoverPathAbsent(t, f.active.OperationDir())
+}
+
+func TestSkillRecoveryRejectsMissingOrSubstitutedBlobBeforeCompensation(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*testing.T, string)
+	}{
+		{"missing", func(t *testing.T, path string) {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"wrong kind", func(t *testing.T, path string) {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("journal.json", path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"same size wrong contents", func(t *testing.T, path string) {
+			data := readRecoverTestFile(t, path)
+			data[0] ^= 0x10
+			writeRecoverTestFile(t, path, data)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := prepareSkillRecoveryFixture(t, false)
+			blob := f.record.Blobs()[0]
+			path := filepath.Join(f.active.OperationDir(), journalrecord.SkillBlobDirectory, blob.Name)
+			test.change(t, path)
+			prepared, err := Plan(t.Context(), f.input)
+			if err == nil {
+				_ = prepared.Close()
+				t.Fatal("corrupt or missing blob admitted")
+			}
+			if got := string(readRecoverTestFile(t, filepath.Join(f.host, "guide"))); got != "locked guide" {
+				t.Fatalf("rollback effected despite refusal: %q", got)
+			}
+			assertRecoverPathPresent(t, filepath.Join(f.active.OperationDir(), journalrecord.FileName))
+		})
 	}
 }

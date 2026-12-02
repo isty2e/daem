@@ -6,8 +6,9 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
+
+	"github.com/isty2e/daem/internal/effect/journal/recovery"
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/output"
@@ -16,10 +17,6 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
-
-// SkillMemberBytes bounds inline displaced and installed payloads together,
-// leaving room in MaximumBytes for their base64 encoding and member metadata.
-const SkillMemberBytes int64 = MaximumBytes / 4 * 3
 
 type SkillMemberKind string
 
@@ -30,27 +27,28 @@ const (
 )
 
 type SkillMemberState struct {
-	Kind    SkillMemberKind `json:"kind"`
-	Mode    fs.FileMode     `json:"mode,omitempty"`
-	Content []byte          `json:"content,omitempty"`
+	Kind   SkillMemberKind `json:"kind"`
+	Mode   fs.FileMode     `json:"mode,omitempty"`
+	Size   int64           `json:"size,omitempty"`
+	Digest string          `json:"digest,omitempty"`
 }
 
 func (s SkillMemberState) Equal(other SkillMemberState) bool {
-	return s.Kind == other.Kind && s.Mode == other.Mode && slices.Equal(s.Content, other.Content)
+	return s == other
 }
 
 func (s SkillMemberState) validate() error {
 	switch s.Kind {
 	case SkillAbsent:
-		if s.Mode == 0 && len(s.Content) == 0 {
+		if s.Mode == 0 && s.Size == 0 && s.Digest == "" {
 			return nil
 		}
 	case SkillDirectory:
-		if s.Mode == s.Mode.Perm() && len(s.Content) == 0 {
+		if s.Mode == s.Mode.Perm() && s.Size == 0 && s.Digest == "" {
 			return nil
 		}
 	case SkillFile:
-		if s.Mode == s.Mode.Perm() {
+		if s.Mode == s.Mode.Perm() && s.Size >= 0 && s.Size <= artifact.MaximumInstalledTreeBytes && artifact.ContentHash(s.Digest).Validate() == nil {
 			return nil
 		}
 	}
@@ -137,7 +135,7 @@ func (p SkillPlacement) Validate() error {
 	}
 	byPath := make(map[string]SkillMemberEffect, len(p.Effects))
 	aliases := make(map[string]bool, len(p.Effects))
-	var total int64
+	var beforeBytes, afterBytes int64
 	previous := ""
 	for _, e := range p.Effects {
 		if e.Path == "." {
@@ -165,9 +163,13 @@ func (p SkillPlacement) Validate() error {
 		if e.Before.Kind == SkillDirectory && e.After.Kind == SkillDirectory {
 			return fmt.Errorf("cannot replace a retained skill directory")
 		}
-		total += int64(len(e.Before.Content)) + int64(len(e.After.Content))
-		if total > SkillMemberBytes {
-			return fmt.Errorf("skill member recovery payload exceeds %d bytes", SkillMemberBytes)
+		if e.Before.Size > recovery.MaximumRecoveryBackupFileBytes {
+			return fmt.Errorf("displaced skill member exceeds %d bytes", recovery.MaximumRecoveryBackupFileBytes)
+		}
+		beforeBytes += e.Before.Size
+		afterBytes += e.After.Size
+		if beforeBytes > artifact.MaximumInstalledTreeBytes || afterBytes > artifact.MaximumInstalledTreeBytes {
+			return fmt.Errorf("skill member images exceed the artifact tree byte bound")
 		}
 	}
 	for _, e := range p.Effects {
