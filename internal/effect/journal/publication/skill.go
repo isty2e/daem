@@ -20,6 +20,28 @@ import (
 	"github.com/isty2e/daem/internal/effect/workmeasure"
 )
 
+// Count the descendants retirement will later snapshot, including the record and
+// the shared blob directory. The operation-wide staging budget alone is larger
+// than the limit on a single recoverable tree.
+func skillJournalTreeLimits(recordSize int, blobs []journalrecord.SkillBlob) (mutationfs.TreeTraversalLimits, error) {
+	maximum := journalinventory.RecoveryTreeTraversalLimits()
+	entries, depth, total := 1, 0, int64(recordSize)
+	if len(blobs) != 0 {
+		entries += 1 + len(blobs)
+		depth = 1
+	}
+	if recordSize <= 0 || entries > maximum.MaximumEntries() || total > maximum.MaximumBytes() {
+		return mutationfs.TreeTraversalLimits{}, fmt.Errorf("skill journal exceeds recovery tree limits")
+	}
+	for _, blob := range blobs {
+		if blob.State.Size < 0 || blob.State.Size > maximum.MaximumBytes()-total {
+			return mutationfs.TreeTraversalLimits{}, fmt.Errorf("skill journal exceeds recovery tree byte limit")
+		}
+		total += blob.State.Size
+	}
+	return mutationfs.NewTreeTraversalLimits(entries, depth, total)
+}
+
 type SkillPublicationOptions struct {
 	OperationAuthority *rootedpath.EntryAuthority
 	Filesystem         mutationfs.Store
@@ -59,23 +81,17 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 	}
 	blobs := journal.Blobs()
 	groups := make(map[int][]journalrecord.SkillBlob)
-	entries, total := 1, int64(len(content))
-	if len(blobs) > 0 {
-		entries++
-	}
 	for _, b := range blobs {
-		entries++
-		total += b.State.Size
 		groups[b.Placement] = append(groups[b.Placement], b)
 	}
-	work, err := workmeasure.NewArtifactWork(entries, total)
+	limits, err := skillJournalTreeLimits(len(content), blobs)
 	if err != nil {
 		return source, errors.Join(err, capability.Close())
 	}
-	if err := options.Budget.AdmitTree(work); err != nil {
-		return source, errors.Join(err, capability.Close())
+	work, err := workmeasure.NewArtifactWork(limits.MaximumEntries(), limits.MaximumBytes())
+	if err == nil {
+		err = options.Budget.AdmitTree(work)
 	}
-	limits, err := mutationfs.NewTreeTraversalLimits(entries, 1, total)
 	if err != nil {
 		return source, errors.Join(err, capability.Close())
 	}
