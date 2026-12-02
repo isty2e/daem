@@ -21,6 +21,10 @@ type projectRootFingerprintFacts struct {
 }
 
 func requiresProjectRootAuthority(planned commandPlan) bool {
+	if len(planned.assessment.SkillRepairs) != 0 {
+		// Even a global member operation uses rooted project control entries.
+		return true
+	}
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
 		if decision.InvolvesScope(target.ScopeProject) {
 			return true

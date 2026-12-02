@@ -70,7 +70,7 @@ func BuildSelectedFileReplacementDecisions(input ManagedPathInput, selection top
 	if input.ManageUnmanagedMatches {
 		return nil, fmt.Errorf("file replacement cannot adopt unmanaged destinations")
 	}
-	return buildManagedPathDecisions(input, managedPathExecutionPurpose, &selection)
+	return buildManagedPathDecisions(input, managedPathExecutionPurpose, selection)
 }
 
 // BuildManagedPathInventoryDecisions classifies selected path occupancy and
@@ -93,7 +93,7 @@ func BuildManagedPathInventoryDecisions(
 func buildManagedPathDecisions(
 	input ManagedPathInput,
 	purpose managedPathDecisionPurpose,
-	replace *topologyprojection.FileReplacementSelection,
+	replace topologyprojection.ReplacementSelection,
 ) ([]reconcile.ManagedPathDecision, error) {
 	requireFreshSupply := purpose == managedPathExecutionPurpose
 	selection := managedPathSelection(input.SelectedTargets)
@@ -263,11 +263,11 @@ func buildManagedPathDecisions(
 		if replace != nil {
 			switch {
 			case !hasState || state.Subject() != facts.Subject || state.Scope() != facts.Scope || state.Destination() != facts.Destination:
-				decision = newManagedPathBlocked(facts, reconcile.ReasonOwnershipStateConflict, "replacement requires an owned file at the same recorded placement")
-			case facts.ContentKind != realization.PathProjectionFile || state.ContentKind() != facts.ContentKind || facts.PlacementMode != realization.PathProjectionCopy:
-				decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "selected placement does not admit whole-file replacement")
-			case decision.IsBlocked() && decision.Reason() == reconcile.ReasonDriftedOutput && current.Exists() && current.WrongKind() == "" && facts.LiveHash != "":
-				decision = newManagedPathReplace(facts, reconcile.ReasonContentChanged, "replace the observed contents of this managed file")
+				decision = newManagedPathBlocked(facts, reconcile.ReasonOwnershipStateConflict, "replacement requires ownership at the same recorded placement")
+			case state.ContentKind() != facts.ContentKind || facts.ContentKind != selectedPathKind(replace) || facts.PlacementMode != realization.PathProjectionCopy:
+				decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "selected placement is not a copy of the declared kind")
+			case decision.IsBlocked() && decision.Reason() == reconcile.ReasonDriftedOutput && current.Exists() && current.WrongKind() == "" && (facts.LiveHash != "" || facts.ContentKind == realization.PathProjectionDirectory):
+				decision = newManagedPathReplace(facts, reconcile.ReasonContentChanged, "selected managed contents differ from the declaration")
 			}
 		}
 		decision = enforceManagedPathOwnership(
@@ -414,7 +414,7 @@ func buildManagedPathDecisions(
 		return compareManagedPathDecisions(decisions[left], decisions[right]) < 0
 	})
 	if replace != nil && len(decisions) == 0 {
-		return nil, fmt.Errorf("no declared file placement for %s on the selected targets", replace.Declaration())
+		return nil, fmt.Errorf("no declared placement for %s on the selected targets", replace.Declaration())
 	}
 	return canonicalManagedPathDecisions(decisions)
 }

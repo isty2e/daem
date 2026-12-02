@@ -289,6 +289,15 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return addNativeDocument(document, write)
 	}
 
+	for _, placement := range planned.assessment.SkillRepairs {
+		path := placement.Installed
+		if path.Scope() == target.ScopeGlobal {
+			requiresRegistry = true
+		}
+		if err := addWholePath(path.Scope(), path.Destination(), path.ConsumerTargets(), false, true); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+	}
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
 		consumers := decision.ConsumerTargets()
 		previous, hasPrevious := decision.PreviousState()

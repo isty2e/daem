@@ -264,6 +264,9 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	current.projectRoot = planned.projectRoot
+	if err := current.prepareSkillRepair(ctx); err != nil {
+		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
 	currentOperation, err := applyOperationFingerprint(current, execution.operationContext)
 	if err != nil {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
@@ -295,6 +298,9 @@ func executeWithDependencies(
 	}
 	if covered, err := leases.CoversPhysicalAuthority(currentAuthority.documentWrites); err != nil || !covered {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
+	if current.skillRepair != nil {
+		return disclose(current), fmt.Errorf("selected member replacement requires its journal executor")
 	}
 	providerActions, err := prepareMCPProviderPrerequisiteActions(
 		current,

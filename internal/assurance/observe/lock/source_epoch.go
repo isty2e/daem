@@ -273,6 +273,18 @@ func (epoch SourceEpoch) FileResolution(id entity.ID) (acquisition.Resolution, e
 	return resolution, nil
 }
 
+// SelectedSkillSource returns the already resolved input and locked output for
+// member repair. A repair recipe, if present, must still be replayed.
+func (epoch SourceEpoch) SelectedSkillSource(id entity.ID) (lock.LockedSubjectContract, acquisition.Resolution, error) {
+	for _, candidate := range epoch.skills {
+		if candidate.resource.ID() == id {
+			resolution, err := epoch.sourceResolution(id, candidate.resource.Source())
+			return candidate.locked, resolution, err
+		}
+	}
+	return lock.LockedSubjectContract{}, acquisition.Resolution{}, fmt.Errorf("no selected locked skill source for %s", id)
+}
+
 // SkillResolution returns one raw local skill resolution only when the caller
 // supplies the exact selection and desired source used to create this epoch.
 func (epoch SourceEpoch) SkillResolution(

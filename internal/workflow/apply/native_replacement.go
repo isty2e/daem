@@ -82,6 +82,9 @@ func planSelectedReplacement(ctx context.Context, manifest string, targets []str
 		Fingerprint: "v1:" + hex.EncodeToString(digest[:]), Declaration: selection.Declaration(),
 		Result: cloneCommandResult(prepared.CommandResult),
 	}
+	if planned.skillRepair != nil {
+		plan.disclosure.Outputs = planned.skillRepair.outputs
+	}
 	if _, file := selection.(topologyprojection.FileReplacementSelection); file {
 		plan.disclosure.Outputs, err = replacementFileOutputs(planned)
 		if err != nil {
@@ -140,6 +143,7 @@ func (plan *NativeReplacementPlan) Disclosure() NativeReplacementDisclosure {
 	for i := range result.Outputs {
 		result.Outputs[i].Consumers = slices.Clone(result.Outputs[i].Consumers)
 		result.Outputs[i].Hooks = slices.Clone(result.Outputs[i].Hooks)
+		result.Outputs[i].Members = slices.Clone(result.Outputs[i].Members)
 	}
 	result.Result = cloneCommandResult(result.Result)
 	return result

@@ -39,6 +39,7 @@ import (
 )
 
 type Assessment struct {
+	SkillRepairs           []reconcileprojection.SkillRepairPlacement
 	StatePath              string
 	CurrentState           durable.Snapshot
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -94,7 +95,10 @@ type Input struct {
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if file, ok := input.NativeReplacement.(topologyprojection.FileReplacementSelection); ok && file.Declaration().Kind() != entity.KindAgentConfig {
-		return assessOwnedFileReplacement(ctx, input, file)
+		return assessOwnedPathReplacement(ctx, input, file)
+	}
+	if skill, ok := input.NativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
+		return assessOwnedPathReplacement(ctx, input, skill)
 	}
 	if binding, ok := input.NativeReplacement.(topologyprojection.MCPReplacementSelection); ok {
 		return assessMCPReplacement(ctx, input, binding)

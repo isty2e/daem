@@ -106,6 +106,9 @@ func observeReplacementFiles(ctx context.Context, planned commandPlan, selection
 }
 
 func replacementApprovalPayload(planned commandPlan) ([]byte, error) {
+	if _, ok := planned.context.nativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
+		return skillApprovalPayload(planned)
+	}
 	sel, ok := planned.context.nativeReplacement.(topologyprojection.FileReplacementSelection)
 	if !ok || sel.Declaration().Kind() == entity.KindAgentConfig {
 		return nativeReplacementApprovalPayload(planned)

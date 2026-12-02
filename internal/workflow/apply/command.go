@@ -534,6 +534,7 @@ type commandContext struct {
 
 type commandPlan struct {
 	fileWitnesses      []fileReplacementWitness
+	skillRepair        *selectedSkillRepair
 	result             CommandResult
 	context            commandContext
 	assessment         readiness.Assessment
@@ -695,6 +696,9 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 	}
 	if planned.projectRoot != nil {
 		root = nil
+	}
+	if err := planned.prepareSkillRepair(ctx); err != nil {
+		return unavailablePreparedWrite(planned.result), errors.Join(err, closeCommandPlan(&planned))
 	}
 	operationEvidence, err := applyOperationFingerprint(planned, operationContext)
 	if err != nil {

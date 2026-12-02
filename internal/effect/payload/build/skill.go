@@ -57,7 +57,7 @@ func buildSkillPayloads(
 		if err != nil {
 			return result, fmt.Errorf("skill %q: resolve source: %w", skill.ID().Name(), err)
 		}
-		identity, view, cleanup, err := materializeLockedSkill(
+		identity, view, cleanup, err := MaterializeLockedSkill(
 			ctx,
 			skill.ID().Name(),
 			lockedContract,
@@ -178,7 +178,9 @@ func selectedProjectionSubjects(
 	return result, targets
 }
 
-func materializeLockedSkill(
+// MaterializeLockedSkill verifies or replays a previously resolved input. The
+// caller must release a replay even when subsequent validation fails.
+func MaterializeLockedSkill(
 	ctx context.Context,
 	name string,
 	locked lock.LockedSubjectContract,

@@ -32,6 +32,7 @@ import (
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -50,6 +51,9 @@ type nativePlanInputs struct {
 }
 
 func rejectUnsupportedCommandPlan(planned commandPlan) error {
+	if _, ok := planned.context.nativeReplacement.(topologyprojection.SkillReplacementSelection); ok && len(planned.assessment.SkillRepairs) > 0 {
+		return nil
+	}
 	if planned.nativePlan != nil {
 		return nil
 	}
@@ -82,6 +86,12 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 }
 
 func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
+	if _, ok := planned.context.nativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
+		if len(planned.assessment.SkillRepairs) == 0 {
+			return fmt.Errorf("no selected skill repair placements")
+		}
+		return nil
+	}
 	assessment := planned.assessment
 	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !assessment.Reconciliation.ContainsAgentConfig() {
 		return nil

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -13,6 +14,7 @@ import (
 // ReplacementOutput is text-free placement disclosure. The approved plan
 // binds actual and desired content separately from this display summary.
 type ReplacementOutput struct {
+	Members           []skillrepair.MemberChange
 	InstalledBaseline observe.InstalledRelation
 	File              string
 	Referent          string
