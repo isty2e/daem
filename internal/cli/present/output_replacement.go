@@ -11,10 +11,11 @@ import (
 
 func outputReplacementJSON(d applyworkflow.NativeReplacementDisclosure, mode string, count int) ([]byte, error) {
 	type placement struct {
-		File     string          `json:"file"`
-		Referent string          `json:"referent,omitempty"`
-		Targets  []target.Target `json:"targets"`
-		Action   string          `json:"action"`
+		InstalledBaseline string          `json:"installed_baseline"`
+		File              string          `json:"file"`
+		Referent          string          `json:"referent,omitempty"`
+		Targets           []target.Target `json:"targets"`
+		Action            string          `json:"action"`
 	}
 	outputs := make([]placement, 0, len(d.Outputs))
 	for _, o := range d.Outputs {
@@ -25,7 +26,7 @@ func outputReplacementJSON(d applyworkflow.NativeReplacementDisclosure, mode str
 				}
 			}
 		}
-		outputs = append(outputs, placement{o.File, o.Referent, o.Consumers, o.Action})
+		outputs = append(outputs, placement{string(o.InstalledBaseline), o.File, o.Referent, o.Consumers, o.Action})
 	}
 	return json.MarshalIndent(struct {
 		Version     int         `json:"schema_version"`
@@ -41,6 +42,9 @@ func outputReplacementJSON(d applyworkflow.NativeReplacementDisclosure, mode str
 func printReplacementFiles(out io.Writer, d applyworkflow.NativeReplacementDisclosure) error {
 	for _, o := range d.Outputs {
 		if _, err := fmt.Fprintf(out, "  %s: %s (targets: %v)\n", o.Action, Escape(o.File), o.Consumers); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(out, "    installed baseline: %s\n", o.InstalledBaseline.Description()); err != nil {
 			return err
 		}
 		if o.Referent != "" && o.Referent != o.File {

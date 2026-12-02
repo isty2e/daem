@@ -35,9 +35,7 @@ func compareFile(ctx context.Context, row reconcile.ManagedPathDecision, seen ob
 	}
 	base := state.ContentHash()
 	actualMatches := seen.MatchesBaseline(base)
-	if base.IsInstalled() == row.DesiredHash().IsInstalled() {
-		c.Relation = installedRelation(actualMatches, base == row.DesiredHash())
-	}
+	c.Relation = seen.CompareInstalledHashes(base, row.DesiredHash()).Description()
 	var original aggregate.Document
 	whole := aggregate.IsAgentConfigDocumentSubject(row.Subject())
 	if whole {

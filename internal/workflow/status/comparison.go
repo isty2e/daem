@@ -31,16 +31,7 @@ type Comparison struct {
 }
 
 func installedRelation(actual, desired bool) string {
-	switch {
-	case actual && desired:
-		return "matches actual and desired"
-	case actual:
-		return "matches actual only"
-	case desired:
-		return "matches desired only"
-	default:
-		return "matches neither actual nor desired"
-	}
+	return observe.CompareInstalled(actual, desired).Description()
 }
 
 type claimFootprint struct {

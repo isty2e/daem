@@ -514,9 +514,12 @@ ownership = "document"
 		code, out, stderr := run("--dry-run", "--json")
 		var data struct {
 			Fingerprint string
-			Outputs     []struct{ Action, File string }
+			Outputs     []struct {
+				Action, File string
+				Baseline     string `json:"installed_baseline"`
+			}
 		}
-		if err := json.Unmarshal([]byte(out), &data); code != 0 || err != nil || len(data.Outputs) != 1 || data.Outputs[0].Action != "replace" || data.Fingerprint == "" || strings.Contains(out, "local-edit") {
+		if err := json.Unmarshal([]byte(out), &data); code != 0 || err != nil || len(data.Outputs) != 1 || data.Outputs[0].Action != "replace" || data.Outputs[0].Baseline != "matches_desired_only" || data.Fingerprint == "" || strings.Contains(out, "local-edit") {
 			t.Fatalf("preview %d: %s %s", code, out, stderr)
 		}
 		return data.Fingerprint
