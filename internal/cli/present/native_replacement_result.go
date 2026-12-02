@@ -11,7 +11,7 @@ import (
 func NativeReplacementResultText(disclosure applyworkflow.NativeReplacementDisclosure) ([]byte, error) {
 	if len(disclosure.Outputs) > 0 {
 		var result bytes.Buffer
-		fmt.Fprintf(&result, "Host configuration %s\n", humanErrorDetail(disclosure.Declaration.String()))
+		fmt.Fprintf(&result, "Replacement result: %s\n", humanErrorDetail(disclosure.Declaration.String()))
 		err := printReplacementFiles(&result, disclosure)
 		return result.Bytes(), err
 	}

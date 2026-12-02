@@ -26,6 +26,9 @@ type selectedFileRepair struct {
 }
 
 func (p *commandPlan) preparePathRepair(ctx context.Context) error {
+	if selectsContribution(p.context.nativeReplacement) {
+		return p.prepareContributionRepair(ctx)
+	}
 	if len(p.fileWitnesses) == 0 {
 		return p.prepareSkillRepair(ctx)
 	}
@@ -126,8 +129,11 @@ func (p *commandPlan) preparePathRepair(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.journal(journalpublication.PlanningOperationID(), p.assessment.CurrentState, codec)
-	return err
+	rec, err := r.journal(journalpublication.PlanningOperationID(), p.assessment.CurrentState, codec)
+	if err != nil {
+		return err
+	}
+	return journalpublication.AdmitSelectedFileRecovery(p.repairJournalPaths(), rec, r.plans)
 }
 
 func (r *selectedFileRepair) journal(id string, before durable.Snapshot, codec durable.SnapshotEncoder) (journalrecord.SelectedFile, error) {

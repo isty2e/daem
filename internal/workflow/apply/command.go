@@ -533,6 +533,7 @@ type commandContext struct {
 }
 
 type commandPlan struct {
+	contributionRepair *selectedContributionRepair
 	fileWitnesses      []fileReplacementWitness
 	skillRepair        *selectedSkillRepair
 	fileRepair         *selectedFileRepair
@@ -670,7 +671,16 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 			return recoveryCleanupPlanningError(fenceErr, err)
 		}
 	}
-	planned, err := planReadinessAtPathsWithBarrierValidation(ctx, input, operationContext, paths, &barrier, validate)
+	assessor := readinessAssessor(previewReadiness)
+	if selectsContribution(input.nativeReplacement) {
+		assessor = retainedReadiness
+	}
+	planned, err := planReadinessAtPathsWithAssessor(ctx, input, operationContext, paths, &barrier, validate, assessor)
+	defer func() {
+		if returnErr != nil && planned.nativeOperation != nil {
+			returnErr = errors.Join(returnErr, planned.nativeOperation.Close())
+		}
+	}()
 	if err != nil {
 		return unavailablePreparedWrite(planned.result), pendingRecoveryInputError(pendingFence, err)
 	}
@@ -1099,11 +1109,11 @@ func loadCommandInputsAtPaths(
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
 	var sourceEpoch lockobserve.SourceEpoch
-	_, binding := input.nativeReplacement.(topologyprojection.MCPReplacementSelection)
+
 	switch {
 	case input.nativeReplacement == nil || nativeOnly:
 		sourceEpoch, err = nativeconfig.ResolveSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection)
-	case !binding:
+	case !selectsContribution(input.nativeReplacement):
 		sourceEpoch, err = lockobserve.ResolveReplacementSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection, input.nativeReplacement.Declaration())
 	}
 	if err != nil {

@@ -37,11 +37,7 @@ func (r *selectedSkillRepair) journal(id string, current durable.Snapshot, codec
 // Require the physical registry exclusion for both project and global roots.
 // Directory ownership does not permit clobbering a different workspace's alias.
 func (p commandPlan) requireReplacementWriteExclusion(ctx context.Context, outputs []ReplacementOutput) error {
-	store, err := ownershipstore.New(p.context.Paths.OwnershipRegistryPath)
-	if err != nil {
-		return err
-	}
-	registry, err := store.Load(ctx)
+	registry, err := ownershipstore.ReadProtectionRegistryBounded(ctx, p.context.Paths.OwnershipRegistryPath, physicalwork.MaximumPhysicalPathDepth, p.context.physicalBudget)
 	if err != nil {
 		return err
 	}
@@ -114,6 +110,10 @@ func (r *selectedSkillRepair) batch() selectedRepairBatch[skillrepair.Plan, jour
 			return journalpublication.CaptureSkill(ctx, paths, record, journalpublication.SkillPublicationOptions{OperationAuthority: authority, Filesystem: storagecommit.Adapter{}, Budget: budget, Plans: r.plans})
 		}, recoveryoperation.PrepareSkillRetirement, checkSelectedPathWrites,
 	}
+}
+
+func (p commandPlan) repairJournalPaths() journalpublication.Paths {
+	return journalpublication.Paths{RecoveryDir: p.context.Paths.RecoveryDir, StatefilePath: p.context.Paths.StatefilePath, ManifestRoot: p.context.Paths.ManifestRoot, DataDir: p.context.Paths.DataDir}
 }
 
 func executeSelectedReplacement[P selectedRepairEffect, R selectedRepairRecord, T repairRetirement](ctx context.Context, p commandPlan, repair selectedRepairBatch[P, R, T], leases *mutation.LeaseSet, guard applyExecutionGuard, options ExecuteOptions, markAttempt func()) (count int, retErr error) {
@@ -206,7 +206,7 @@ func executeSelectedReplacement[P selectedRepairEffect, R selectedRepairRecord, 
 	events := executionevent.NewEmitter(options.ExecuteEvents, count)
 	events.Emit(executionevent.JournalCaptureStarted, executionevent.StageJournalCapture, nil, nil)
 	markAttempt()
-	journalPaths := journalpublication.Paths{RecoveryDir: paths.RecoveryDir, StatefilePath: paths.StatefilePath, ManifestRoot: paths.ManifestRoot, DataDir: paths.DataDir}
+	journalPaths := p.repairJournalPaths()
 	active, err := repair.capture(ctx, journalPaths, record, journal.Directory(), budget)
 	if err != nil {
 		return 0, err

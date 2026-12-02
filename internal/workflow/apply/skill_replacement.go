@@ -127,8 +127,11 @@ func (p *commandPlan) prepareSkillRepair(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = repair.journal(journalpublication.PlanningOperationID(), p.assessment.CurrentState, codec)
-	return err
+	rec, err := repair.journal(journalpublication.PlanningOperationID(), p.assessment.CurrentState, codec)
+	if err != nil {
+		return err
+	}
+	return journalpublication.AdmitSkillRecovery(p.repairJournalPaths(), rec, repair.plans)
 }
 
 func skillApprovalPayload(p commandPlan) ([]byte, error) {

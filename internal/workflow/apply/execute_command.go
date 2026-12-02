@@ -172,7 +172,7 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		if planned.skillRepair == nil && planned.fileRepair == nil {
+		if planned.skillRepair == nil && planned.fileRepair == nil && planned.contributionRepair == nil {
 			metadataErr = attemptMetadataConversion(ctx, planned)
 		}
 	}
@@ -238,7 +238,7 @@ func executeWithDependencies(
 		return disclose(planned), err
 	}
 	assessor := readinessAssessor(previewReadiness)
-	if planned.nativePlan != nil {
+	if planned.nativePlan != nil || planned.contributionRepair != nil {
 		assessor = retainedReadiness
 	}
 	current, err := planReadinessAtPathsWithAssessor(
@@ -256,9 +256,7 @@ func executeWithDependencies(
 	if !planned.context.PersistenceEpoch.MissingState().Equal(current.context.PersistenceEpoch.MissingState()) {
 		return disclose(planned), staleApplyError(options.PlanWasDisclosed, nil)
 	}
-	if err := rejectLocalSourceMutationOverlap(current); err != nil {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
+
 	if err := rejectUnsupportedCommandPlan(current); err != nil {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
@@ -267,6 +265,9 @@ func executeWithDependencies(
 	}
 	current.projectRoot = planned.projectRoot
 	if err := current.preparePathRepair(ctx); err != nil {
+		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
+	if err := rejectLocalSourceMutationOverlap(current); err != nil {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	currentOperation, err := applyOperationFingerprint(current, execution.operationContext)
@@ -300,6 +301,12 @@ func executeWithDependencies(
 	}
 	if covered, err := leases.CoversPhysicalAuthority(currentAuthority.documentWrites); err != nil || !covered {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
+	if current.contributionRepair != nil {
+		count, err := executeSelectedReplacement(ctx, current, current.contributionRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		result := disclose(current)
+		result.ActionCount = count
+		return result, err
 	}
 	if current.skillRepair != nil {
 		count, err := executeSelectedReplacement(ctx, current, current.skillRepair.batch(), leases, executionGuard, options, markExecutionAttempted)

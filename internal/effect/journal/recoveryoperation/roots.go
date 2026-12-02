@@ -30,18 +30,19 @@ import (
 // owned points additionally require raw persistence corroboration before capture.
 // It contains no retained root or execution lease.
 type Profile struct {
-	StateCodec     durable.SnapshotCodec
-	StatefileCodec statefile.PhysicalCodec
-	Codecs         aggregate.CodecCatalog
-	Limits         configdocument.Limits
-	Manifest       string
-	ManifestPath   string
-	ResolveRoot    func(output.RootReference) (string, error)
-	ResolvePoint   func(output.RootReference, configuration.PointAlternative) (string, error)
-	Protection     journalnamespace.ReservationSelectors
-	Budget         *physicalwork.Budget
-	StateReader    durable.SnapshotReader
-	RawRegistry    func(context.Context) (ownership.Registry, error)
+	StateCodec          durable.SnapshotCodec
+	StatefileCodec      statefile.PhysicalCodec
+	Codecs              aggregate.CodecCatalog
+	Limits              configdocument.Limits
+	Manifest            string
+	ManifestPath        string
+	ResolveRoot         func(output.RootReference) (string, error)
+	ResolveSelectedRoot func(durable.Snapshot, output.RootReference) (string, error)
+	ResolvePoint        func(output.RootReference, configuration.PointAlternative) (string, error)
+	Protection          journalnamespace.ReservationSelectors
+	Budget              *physicalwork.Budget
+	StateReader         durable.SnapshotReader
+	RawRegistry         func(context.Context) (ownership.Registry, error)
 
 	RestoreSelectedContribution selecteddocument.Restore
 }

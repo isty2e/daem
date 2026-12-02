@@ -25,23 +25,24 @@ const StateRelocation = 1
 // CLI JSON envelope schemas evolve independently. Equal values do not imply a
 // shared compatibility sequence.
 const (
-	CLIErrorJSON               = 2
-	VersionJSON                = 1
-	InitJSON                   = 1
-	ManifestAuthoringJSON      = 7
-	AgentConfigCaptureJSON     = 3
-	AgentConfigReplacementJSON = 2
-	LockComparisonJSON         = 6
-	ResourceInventoryJSON      = 4
-	OutputInventoryJSON        = 8
-	PathInventoryJSON          = 2
-	ReconciliationPlanJSON     = 22
-	ApplyResultJSON            = 28
-	RecoveryJSON               = 12
-	StateMigrationJSON         = 1
-	MetadataMigrationJSON      = 1
-	DoctorJSON                 = 3
-	MCPProbeJSON               = 1
-	ExtensionRefreshJSON       = 4
-	CodexAttachmentJSON        = 1
+	CLIErrorJSON                  = 2
+	VersionJSON                   = 1
+	InitJSON                      = 1
+	ManifestAuthoringJSON         = 7
+	AgentConfigCaptureJSON        = 3
+	AgentConfigReplacementJSON    = 2
+	SelectedOutputReplacementJSON = 1
+	LockComparisonJSON            = 6
+	ResourceInventoryJSON         = 4
+	OutputInventoryJSON           = 8
+	PathInventoryJSON             = 2
+	ReconciliationPlanJSON        = 22
+	ApplyResultJSON               = 28
+	RecoveryJSON                  = 12
+	StateMigrationJSON            = 1
+	MetadataMigrationJSON         = 1
+	DoctorJSON                    = 3
+	MCPProbeJSON                  = 1
+	ExtensionRefreshJSON          = 4
+	CodexAttachmentJSON           = 1
 )

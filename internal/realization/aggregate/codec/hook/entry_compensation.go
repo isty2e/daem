@@ -20,10 +20,10 @@ type HandlerCompensation struct {
 	Before          HandlerObservation `json:"before"`
 	Displaced       string             `json:"displaced,omitempty"`
 	Gap             *HandlerGap        `json:"gap,omitempty"`
-	PeerDigests     []string           `json:"peerDigests,omitempty"`
-	CreatedEvent    bool               `json:"createdEvent,omitempty"`
-	CreatedHooks    bool               `json:"createdHooks,omitempty"`
-	CreatedDocument bool               `json:"createdDocument,omitempty"`
+	PeerDigests     []string           `json:"peer_digests,omitempty"`
+	CreatedEvent    bool               `json:"created_event,omitempty"`
+	CreatedHooks    bool               `json:"created_hooks,omitempty"`
+	CreatedDocument bool               `json:"created_document,omitempty"`
 }
 
 // HandlerGap binds insertion for a moved handler to surviving neighbors, not

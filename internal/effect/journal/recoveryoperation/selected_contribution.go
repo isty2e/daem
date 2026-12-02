@@ -136,7 +136,7 @@ func assessSelectedContribution(ctx context.Context, paths journalpublication.Pa
 		if len(placement.Proof) == 0 || string(placement.Proof) == "null" {
 			continue
 		}
-		roots, err := openSelectedContributionRoots(ctx, *profile, placement)
+		roots, err := openSelectedContributionRoots(ctx, *profile, snapshot, placement)
 		if err != nil {
 			return plan, err
 		}
@@ -201,7 +201,7 @@ func assessSelectedContribution(ctx context.Context, paths journalpublication.Pa
 	return plan, nil
 }
 
-func openSelectedContributionRoots(ctx context.Context, profile Profile, placement journalrecord.SelectedPlacement) (owned *OwnedRoots, resultErr error) {
+func openSelectedContributionRoots(ctx context.Context, profile Profile, snapshot durable.Snapshot, placement journalrecord.SelectedPlacement) (owned *OwnedRoots, resultErr error) {
 	anchors, err := placement.RootEvidence()
 	if err != nil {
 		return nil, err
@@ -219,6 +219,8 @@ func openSelectedContributionRoots(ctx context.Context, profile Profile, placeme
 			path = profile.Manifest
 		case anchor.Alternative != "" && profile.ResolvePoint != nil:
 			path, err = profile.ResolvePoint(anchor.Reference, anchor.Alternative)
+		case anchor.Alternative == "" && profile.ResolveSelectedRoot != nil:
+			path, err = profile.ResolveSelectedRoot(snapshot, anchor.Reference)
 		case anchor.Alternative == "" && profile.ResolveRoot != nil:
 			path, err = profile.ResolveRoot(anchor.Reference)
 		}

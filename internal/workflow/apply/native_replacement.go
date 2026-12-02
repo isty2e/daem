@@ -39,11 +39,12 @@ type NativeReplacementPlan struct {
 }
 
 type NativeReplacementDisclosure struct {
-	Outputs     []ReplacementOutput
-	Fingerprint string
-	Declaration entity.ID
-	Keys        []NativeReplacementKey
-	Result      CommandResult
+	Contributions []ContributionDiff
+	Outputs       []ReplacementOutput
+	Fingerprint   string
+	Declaration   entity.ID
+	Keys          []NativeReplacementKey
+	Result        CommandResult
 }
 
 type NativeReplacementKey struct {
@@ -77,6 +78,10 @@ func PlanManagedPathReplacement(ctx context.Context, manifest, subject, name str
 		kind = entity.KindSkill
 	case "hook-asset":
 		kind = entity.KindHookAsset
+	case "hook":
+		kind = entity.KindHook
+	case "mcp-server":
+		kind = entity.KindMCPServer
 	default:
 		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement subject %q", subject)}
 	}
@@ -90,6 +95,10 @@ func PlanManagedPathReplacement(ctx context.Context, manifest, subject, name str
 		selection, err = topologyprojection.SelectOwnedFiles(id)
 	case entity.KindSkill:
 		selection, err = topologyprojection.SelectSkillMembers(id)
+	case entity.KindHook:
+		selection, err = topologyprojection.SelectHookHandlers(id)
+	case entity.KindMCPServer:
+		selection, err = topologyprojection.SelectMCPBindings(id)
 	default:
 		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement kind %q", kind)}
 	}
@@ -125,6 +134,11 @@ func planSelectedReplacement(ctx context.Context, manifest string, targets []str
 	plan.disclosure = NativeReplacementDisclosure{
 		Fingerprint: "v1:" + hex.EncodeToString(digest[:]), Declaration: selection.Declaration(),
 		Result: cloneCommandResult(prepared.CommandResult),
+	}
+	if r := planned.contributionRepair; r != nil {
+		plan.disclosure.Outputs = r.outputs
+		plan.disclosure.Contributions = r.diff
+		return plan, nil
 	}
 	if planned.skillRepair != nil {
 		plan.disclosure.Outputs = planned.skillRepair.outputs
@@ -184,9 +198,11 @@ func (plan *NativeReplacementPlan) Disclosure() NativeReplacementDisclosure {
 	result := plan.disclosure
 	result.Keys = append([]NativeReplacementKey(nil), result.Keys...)
 	result.Outputs = slices.Clone(result.Outputs)
+	result.Contributions = slices.Clone(result.Contributions)
 	for i := range result.Outputs {
 		result.Outputs[i].Consumers = slices.Clone(result.Outputs[i].Consumers)
 		result.Outputs[i].Hooks = slices.Clone(result.Outputs[i].Hooks)
+		result.Outputs[i].Assets = slices.Clone(result.Outputs[i].Assets)
 		result.Outputs[i].Members = slices.Clone(result.Outputs[i].Members)
 	}
 	result.Result = cloneCommandResult(result.Result)

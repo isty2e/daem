@@ -9,16 +9,16 @@ import (
 // BindingEvidence is the selected contribution, excluding Pi's host-local
 // options. It is private input to consent, not an unmasked display value.
 type BindingEvidence struct {
-	Present bool
-	Value   string
+	Present bool   `json:"present"`
+	Value   string `json:"value"`
 }
 
 type BindingCompensation struct {
 	Before          BindingEvidence `json:"before"`
 	After           BindingEvidence `json:"after"`
-	CreatedFull     string          `json:"createdFull,omitempty"`
-	ParentExisted   bool            `json:"parentExisted"`
-	DocumentExisted bool            `json:"documentExisted"`
+	CreatedFull     string          `json:"created_full,omitempty"`
+	ParentExisted   bool            `json:"parent_existed"`
+	DocumentExisted bool            `json:"document_existed"`
 }
 
 type SelectedBinding struct {

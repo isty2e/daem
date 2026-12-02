@@ -22,11 +22,17 @@ type SelectedContributionEvidence struct {
 }
 
 type SelectedContributionPlan struct {
+	actual   string
 	evidence SelectedContributionEvidence
 	patch    func(aggregate.Document) (aggregate.Document, json.RawMessage, error)
 }
 
 func (plan SelectedContributionPlan) Evidence() SelectedContributionEvidence { return plan.evidence }
+
+// ActualValue is unmasked selected content. It must pass disclosure policy before display.
+func (plan SelectedContributionPlan) ActualValue() (string, bool) {
+	return plan.actual, !plan.evidence.Absent
+}
 
 func (plan SelectedContributionPlan) Patch(fresh aggregate.Document) (aggregate.Document, json.RawMessage, error) {
 	if plan.patch == nil {
@@ -67,6 +73,7 @@ func PlanSelectedContribution(document aggregate.Document, recorded, desired agg
 	if err != nil {
 		return SelectedContributionPlan{}, err
 	}
+	plan.actual = actual
 	digest := sha256.Sum256(content)
 	plan.evidence.Digest = hex.EncodeToString(digest[:])
 	return plan, nil

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -117,6 +118,44 @@ func TestMCPPublicCLIManageExistingBlocksFirstMutationAfterBaselineDrift(t *test
 	drifted := clijson.DecodeApplyResult(t, []byte(stdout))
 	assertApplyResultSubjectActionReason(t, drifted, "error", "drifted_output", "context7")
 	assertMCPConfigBytesEqual(t, project.root, driftedConfig, "drifted update")
+}
+
+func TestMCPReplacementCLIWithholdsSelectedCredentialAndPreservesPeer(t *testing.T) {
+	project := newMCPCLIProject(t)
+	spec := mcpManifestSpec{Command: "npx", Args: []string{"@example/mcp-server"}}
+	writeMCPManifest(t, project.root, spec)
+	writeMCPConfigWithSibling(t, project.root, `"context7":`+string(canonicalMCPEntryForSpec(t, "context7", spec)))
+	runMCPLock(t, project)
+	runMCPCLIWithSuccessfulDelegate(t, "apply", "--manifest", project.manifestPath, "--target", "claude-code", "--manage-existing", "--yes")
+
+	const secret = "selected-test-private"
+	writeMCPConfigWithSibling(t, project.root, `"context7":{"type":"stdio","command":"other","args":["--api-key","selected-test-private"],"env":{}}`)
+	args := []string{"replace", "mcp-server", "context7", "--target", "claude-code", "--manifest", project.manifestPath}
+	run := func(flags ...string) string {
+		t.Helper()
+		code, out, detail := runMCPCLI(t, append(args, flags...)...)
+		if code != 0 || strings.Contains(out+detail, secret) {
+			t.Fatalf("selected replacement exit=%d or unsafe disclosure", code)
+		}
+		return out
+	}
+	before := readMCPConfig(t, project.root)
+	report := run("--dry-run", "--diff")
+	if !strings.Contains(report, "[REDACTED") {
+		t.Fatalf("credential omission missing in %s", report)
+	}
+	var preview struct {
+		Command, Fingerprint string
+		Outputs              []struct{ Action string }
+	}
+	raw := run("--dry-run", "--json")
+	if err := json.Unmarshal([]byte(raw), &preview); err != nil || preview.Command != "replace mcp-server" || preview.Fingerprint == "" || len(preview.Outputs) != 1 || preview.Outputs[0].Action != "replace" {
+		t.Fatalf("unexpected preview %s (%v)", raw, err)
+	}
+	assertMCPConfigBytesEqual(t, project.root, before, "selected preview")
+	run("--yes", "--expect-plan", preview.Fingerprint)
+	assertMCPConfigEquivalent(t, project.root, "context7", spec)
+	assertMCPConfigPreservesHostFields(t, project.root)
 }
 
 func TestMCPPublicCLIManageExistingRejectsUnsupportedOrNonEquivalentEntries(t *testing.T) {

@@ -66,4 +66,24 @@ command="other-declared"
 		t.Fatalf("preview changed the wrong entry: %s", content)
 	}
 	assertApplyFileContent(t, file, edits)
+	plan, err := PlanManagedPathReplacement(t.Context(), manifest, "mcp-server", "selected", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	disclosure := plan.Disclosure()
+	if len(disclosure.Outputs) != 1 || disclosure.Outputs[0].Action != "replace" || len(disclosure.Contributions) != 1 || !strings.Contains(disclosure.Contributions[0].Current, "selected-edit") {
+		t.Fatalf("unexpected selected entry: %+v", disclosure.Outputs)
+	}
+	writeApplyFile(t, file, strings.ReplaceAll(edits, "other-edit", "newer-peer-edit"))
+	if _, err := ExecuteNativeReplacement(t.Context(), plan, disclosure.Fingerprint, ExecuteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	published, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(published), "newer-peer-edit") || strings.Contains(string(published), "selected-edit") || !strings.Contains(string(published), "\"declared\"") {
+		t.Fatalf("publication changed the wrong entry: %s", published)
+	}
 }
