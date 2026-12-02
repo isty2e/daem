@@ -105,14 +105,9 @@ func observeManagedPathEvidence(
 		}
 		return observe.ManagedPathEvidence{}, fmt.Errorf("stat destination %q: %w", destination, err)
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: symlinks are not supported yet", destination)
-	}
-	if request.ContentKind == realization.PathProjectionFile && !info.Mode().IsRegular() {
-		return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: expected regular file", destination)
-	}
-	if request.ContentKind == realization.PathProjectionDirectory && !info.IsDir() {
-		return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: expected directory", destination)
+	if request.ContentKind == realization.PathProjectionFile && !info.Mode().IsRegular() ||
+		request.ContentKind == realization.PathProjectionDirectory && !info.IsDir() {
+		return observe.NewWrongKind(request.Subject, destination, info.Mode())
 	}
 	view, err := access.OpenView(hostPath)
 	if err != nil {

@@ -18,6 +18,9 @@ func reconcileManagedPathDesired(
 	evidence map[managedPathEvidenceKey]observe.ManagedPathEvidence,
 	manageUnmanagedMatches bool,
 ) managedPathDecision {
+	if kind := current.WrongKind(); kind != "" {
+		return newManagedPathBlocked(input, reconcile.ReasonWrongOutputKind, "unexpected "+kind+" at destination; contents not inspected")
+	}
 	matchesBaseline := hasState && current.MatchesBaseline(state.ContentHash())
 	if !hasState {
 		if !current.Exists() {
@@ -36,6 +39,9 @@ func reconcileManagedPathDesired(
 		}]
 		if !observed {
 			return newManagedPathBlocked(input, reconcile.ReasonMissingLiveObservation, "fresh evidence for the previous managed destination is required")
+		}
+		if kind := previousEvidence.WrongKind(); kind != "" {
+			return newManagedPathBlocked(input, reconcile.ReasonWrongOutputKind, "unexpected "+kind+" at previous destination; contents not inspected")
 		}
 		retirePrevious := !previousEvidence.Exists() && aggregate.IsAgentConfigDocumentSubject(input.Subject)
 		if !retirePrevious && !previousEvidence.MatchesBaseline(state.ContentHash()) {

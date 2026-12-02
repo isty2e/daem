@@ -33,15 +33,9 @@ func TestRunApplyOwnershipEdgeCases(t *testing.T) {
 				))
 				return []string{"apply", "--manifest", manifestPath, "--dry-run"}
 			},
-			wantExit: 1,
-			wantStderr: []string{
-				"CLAUDE.md",
-				"expected regular file",
-			},
-			reject: []string{
-				"delete ",
-				"dry-run:",
-			},
+			wantExit:   1,
+			wantStdout: []string{"CLAUDE.md", "reason=wrong_output_kind", "unexpected directory"},
+			reject:     []string{"delete "},
 		},
 		{
 			name: "dry-run rejects symlink where managed removed file should be observed",
@@ -56,15 +50,9 @@ func TestRunApplyOwnershipEdgeCases(t *testing.T) {
 				))
 				return []string{"apply", "--manifest", manifestPath, "--dry-run"}
 			},
-			wantExit: 1,
-			wantStderr: []string{
-				"CLAUDE.md",
-				"symlinks are not supported yet",
-			},
-			reject: []string{
-				"delete ",
-				"dry-run:",
-			},
+			wantExit:   1,
+			wantStdout: []string{"CLAUDE.md", "reason=wrong_output_kind", "unexpected symlink"},
+			reject:     []string{"delete "},
 		},
 		{
 			name: "dry-run shows absent retirement alongside an unmanaged output blocker",
