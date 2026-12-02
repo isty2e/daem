@@ -514,7 +514,7 @@ func TestCaptureNativeJournalFailureNeverReturnsPublishedEvidence(t *testing.T) 
 			if err == nil || captured.Validate() == nil || captured.CaptureResult() != (CaptureResult{}) || len(captured.Documents()) != 0 {
 				t.Fatalf("failed capture returned usable evidence: %+v %v", captured.CaptureResult(), err)
 			}
-			var publication *NativeJournalPublicationError
+			var publication *PublicationError
 			if fault == "stage" {
 				if errors.As(err, &publication) {
 					t.Fatal("staging failure claimed a publication attempt")

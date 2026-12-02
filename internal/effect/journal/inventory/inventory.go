@@ -175,11 +175,11 @@ func RetirementControlTraversalLimits() mutationfs.TreeTraversalLimits {
 	return limits
 }
 
-func LoadRoot(
-	ctx context.Context,
-	recoveryRoot string,
-	options Options,
-) (RootInventory, error) {
+func LoadRoot(ctx context.Context, recoveryRoot string, options Options) (RootInventory, error) {
+	return loadRoot(ctx, recoveryRoot, options, false)
+}
+
+func loadRoot(ctx context.Context, recoveryRoot string, options Options, requireReadable bool) (RootInventory, error) {
 	if ctx == nil {
 		return RootInventory{}, fmt.Errorf("recovery inventory context is required")
 	}
@@ -270,7 +270,7 @@ func LoadRoot(
 			options.Filesystem,
 		)
 		if loadErr != nil {
-			if inventoryObservationInterrupted(ctx, loadErr) {
+			if requireReadable || inventoryObservationInterrupted(ctx, loadErr) {
 				return RootInventory{}, loadErr
 			}
 			blockers = append(blockers, mustInventoryBlocker(entry.Name(), loadErr.Error()))
@@ -298,7 +298,7 @@ func LoadRoot(
 			options,
 		)
 		if loadErr != nil {
-			if inventoryObservationInterrupted(ctx, loadErr) {
+			if requireReadable || inventoryObservationInterrupted(ctx, loadErr) {
 				return RootInventory{}, loadErr
 			}
 			blockers = append(blockers, mustInventoryBlocker(entry.Name(), loadErr.Error()))
@@ -352,7 +352,7 @@ func LoadRoot(
 				options,
 			)
 			if loadErr != nil {
-				if inventoryObservationInterrupted(ctx, loadErr) {
+				if requireReadable || inventoryObservationInterrupted(ctx, loadErr) {
 					return RootInventory{}, loadErr
 				}
 				blockers = append(blockers, mustInventoryBlocker(entry.Name(), loadErr.Error()))

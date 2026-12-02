@@ -78,7 +78,7 @@ func CaptureNativeRelease(ctx context.Context, paths Paths, release journalrecor
 		if resultErr != nil {
 			result = CapturedNativeRelease{}
 			if attempted {
-				resultErr = &NativeJournalPublicationError{directory: directory, outcome: outcome, cause: resultErr}
+				resultErr = nativePublicationError(directory, outcome, resultErr)
 			}
 		}
 	}()

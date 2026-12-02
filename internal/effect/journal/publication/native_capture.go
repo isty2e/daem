@@ -34,25 +34,6 @@ type NativeCaptureOptions struct {
 	ValidateBeforePublication func(context.Context) error
 }
 
-// NativeJournalPublicationError retains the storage conclusion when a commit
-// was attempted but capture could not return qualified evidence. It is not a
-// rollback conclusion; the selected recovery directory must be inspected.
-type NativeJournalPublicationError struct {
-	directory string
-	outcome   mutationfs.CommitOutcome
-	cause     error
-}
-
-func (failure *NativeJournalPublicationError) Error() string {
-	return fmt.Sprintf("native journal publication at %q has outcome %q: %v", failure.directory, failure.outcome.State(), failure.cause)
-}
-
-func (failure *NativeJournalPublicationError) Unwrap() error     { return failure.cause }
-func (failure *NativeJournalPublicationError) Directory() string { return failure.directory }
-func (failure *NativeJournalPublicationError) Outcome() mutationfs.CommitOutcome {
-	return failure.outcome
-}
-
 // CaptureNativeJournalWithOptions borrows live observation roots and publishes
 // only journal artifacts. The containing owner serializes recovery mutation,
 // supplies effect-derived After/edits and binds OperationAuthority with the same
@@ -79,7 +60,7 @@ func CaptureNativeJournalWithOptions(
 		if resultErr != nil {
 			result = CapturedNativeJournal{}
 			if commitAttempted {
-				resultErr = &NativeJournalPublicationError{directory: directory, outcome: outcome, cause: resultErr}
+				resultErr = nativePublicationError(directory, outcome, resultErr)
 			}
 		}
 	}()

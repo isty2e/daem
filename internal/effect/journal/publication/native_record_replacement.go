@@ -56,7 +56,7 @@ func (captured CapturedNativeJournal) replaceRecord(ctx context.Context, candida
 	}
 	outcome, parent, err := options.Filesystem.ReplaceRootedFileAndRefreshParent(ctx, capability, content, mode.Perm(), identity, captured.active.Identity())
 	if err != nil {
-		return CapturedNativeJournal{}, &NativeJournalPublicationError{directory: captured.capture.Directory, outcome: outcome, cause: err}
+		return CapturedNativeJournal{}, nativePublicationError(captured.capture.Directory, outcome, err)
 	}
 	if outcome.State() != mutationfs.CommitOutcomeComplete || parent == nil {
 		return CapturedNativeJournal{}, fmt.Errorf("native promotion has no confirmed refreshed record authority")
