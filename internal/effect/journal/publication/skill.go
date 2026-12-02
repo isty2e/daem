@@ -13,6 +13,7 @@ import (
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
+	"github.com/isty2e/daem/internal/effect/journal/selectedwork"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -21,26 +22,12 @@ import (
 	"github.com/isty2e/daem/internal/effect/workmeasure"
 )
 
-// Count the descendants retirement will later snapshot, including the record and
-// the shared blob directory. The operation-wide staging budget alone is larger
-// than the limit on a single recoverable tree.
 func skillJournalTreeLimits(recordSize int, blobs []journalrecord.SkillBlob) (mutationfs.TreeTraversalLimits, error) {
-	maximum := journalinventory.RecoveryTreeTraversalLimits()
-	entries, depth, total := 1, 0, int64(recordSize)
-	if len(blobs) != 0 {
-		entries += 1 + len(blobs)
-		depth = 1
+	payloads := make([]journalrecord.SelectedPayload, len(blobs))
+	for i, b := range blobs {
+		payloads[i] = journalrecord.SelectedPayload{Name: b.Name, Size: b.State.Size, Digest: b.State.Digest}
 	}
-	if recordSize <= 0 || entries > maximum.MaximumEntries() || total > maximum.MaximumBytes() {
-		return mutationfs.TreeTraversalLimits{}, fmt.Errorf("skill journal exceeds recovery tree limits")
-	}
-	for _, blob := range blobs {
-		if blob.State.Size < 0 || blob.State.Size > maximum.MaximumBytes()-total {
-			return mutationfs.TreeTraversalLimits{}, fmt.Errorf("skill journal exceeds recovery tree byte limit")
-		}
-		total += blob.State.Size
-	}
-	return mutationfs.NewTreeTraversalLimits(entries, depth, total)
+	return selectedwork.JournalTree(int64(recordSize), payloads)
 }
 
 type SkillPublicationOptions struct {
@@ -55,6 +42,9 @@ type SkillPublicationOptions struct {
 func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill, options SkillPublicationOptions) (source journalinventory.ActiveJournal, resultErr error) {
 	if ctx == nil || options.OperationAuthority == nil || options.Filesystem == nil || options.Budget == nil {
 		return source, fmt.Errorf("skill journal publication requires selected authority, filesystem and budget")
+	}
+	if err := admitSkillRecovery(paths, journal, options.Plans, func(plan skillrepair.Plan) (int, error) { return plan.QualifyRecoveryListingWork(ctx) }); err != nil {
+		return source, err
 	}
 	content, err := journal.Encode()
 	if err != nil {
@@ -93,10 +83,10 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 		return source, errors.Join(err, capability.Close())
 	}
 	work, err := workmeasure.NewArtifactWork(limits.MaximumEntries(), limits.MaximumBytes())
-	if err == nil {
-		err = options.Budget.AdmitTree(work)
-	}
 	if err != nil {
+		return source, errors.Join(err, capability.Close())
+	}
+	if err := options.Budget.AdmitTree(work); err != nil {
 		return source, errors.Join(err, capability.Close())
 	}
 	preparation, err := storagecommit.PrepareRootedTreeWithLimits(ctx, capability, limits, func(writer mutationfs.RootedTreeWriter) error {
@@ -149,12 +139,43 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 	if active == nil || inventory.Decision().State() != retirement.StateActive || active.OperationDir() != directory || active.Identity().JournalAuthorityFingerprint() != journalrecord.Fingerprint(content) {
 		return source, fmt.Errorf("published skill journal cannot be requalified")
 	}
-	images, err := journalinventory.OpenSkillBlobs(ctx, *active, options.Filesystem, options.Budget)
-	if err != nil {
-		return source, err
+	return active.VerifySelectedPayloads(ctx, options.Filesystem, options.Budget)
+}
+
+// AdmitSkillRecovery checks that this complete preview can be recovered and
+// retired under the existing physical operation envelope. It does not write.
+func AdmitSkillRecovery(paths Paths, value journalrecord.Skill, plans []skillrepair.Plan) error {
+	return admitSkillRecovery(paths, value, plans, func(plan skillrepair.Plan) (int, error) { return plan.RecoveryListingWork(), nil })
+}
+
+func admitSkillRecovery(paths Paths, value journalrecord.Skill, plans []skillrepair.Plan, listing func(skillrepair.Plan) (int, error)) error {
+	placements := value.Placements()
+	if len(plans) != len(placements) {
+		return fmt.Errorf("selected recovery admission requires its complete plan set")
 	}
-	if err := errors.Join(images.Verify(ctx, journal), images.Close()); err != nil {
-		return source, err
+	witnesses := make(map[string]string, len(plans))
+	listingWork := 0
+	for _, plan := range plans {
+		p := plan.Placement()
+		fp, err := p.Fingerprint()
+		if err != nil || plan.Fingerprint() == "" {
+			return fmt.Errorf("selected recovery plan is not qualified")
+		}
+		witnesses[p.HostPath] = fp
+		work, err := listing(plan)
+		if err != nil {
+			return err
+		}
+		listingWork += work
 	}
-	return *active, nil
+	for _, p := range placements {
+		fp, err := p.Fingerprint()
+		if err != nil || witnesses[p.HostPath] != fp {
+			return fmt.Errorf("selected recovery plan differs from its record")
+		}
+	}
+	if err := selectedwork.Admission(paths.RecoveryDir, value.OperationID(), value, listingWork); err != nil {
+		return fmt.Errorf("selected changes do not fit a recoverable operation: %w", err)
+	}
+	return nil
 }

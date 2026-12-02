@@ -15,6 +15,7 @@ import (
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
+	"github.com/isty2e/daem/internal/effect/journal/selectedwork"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -42,6 +43,7 @@ type SkillRecoveryPlan struct {
 	prepared    bool
 	targets     []SkillRecoveryTarget
 	observation string
+	listingWork int
 }
 
 func (SkillRecoveryPlan) recoverablePlan() {}
@@ -86,7 +88,7 @@ func loadSkillRecoveryPlan(ctx context.Context, paths journalpublication.Paths, 
 	if err != nil {
 		return SkillRecoveryPlan{}, err
 	}
-	plan, err := assessSkillRecovery(ctx, paths, options, *source, prepared, nil)
+	plan, err := assessSkillRecovery(ctx, paths, options, *source, prepared, "", nil)
 	if err != nil {
 		return SkillRecoveryPlan{}, err
 	}
@@ -96,19 +98,16 @@ func loadSkillRecoveryPlan(ctx context.Context, paths journalpublication.Paths, 
 
 // assessSkillRecovery binds recorded logical destinations through the current
 // resolver and validates all compensations before any effect is attempted.
-func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, options PlanLoadOptions, source journalinventory.ActiveJournal, prepared bool, compensate func(mutationnamespace.Namespace, []mutationnamespace.Destination, []journalrecord.SkillPlacement) error) (plan SkillRecoveryPlan, resultErr error) {
+func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, options PlanLoadOptions, source journalinventory.ActiveJournal, prepared bool, expected string, compensate func(mutationnamespace.Namespace, *physicalwork.TraversalPhase, []mutationnamespace.Destination, []journalrecord.SkillPlacement, int) error) (plan SkillRecoveryPlan, resultErr error) {
 	journal, ok := source.Record().Skill()
 	if !ok || options.NativeDocuments == nil || options.NativeDocuments.StateReader == nil || options.NativeDocuments.StateCodec == nil {
 		return plan, fmt.Errorf("skill recovery requires a published skill journal and selected state reader")
 	}
-	blobs, err := journalinventory.OpenSkillBlobs(ctx, source, options.Filesystem, options.PhysicalPathBudget)
+	qualified, err := source.VerifySelectedPayloads(ctx, options.Filesystem, options.PhysicalPathBudget)
 	if err != nil {
 		return plan, err
 	}
-	verifyErr := blobs.Verify(ctx, journal)
-	if err := errors.Join(verifyErr, blobs.Close()); err != nil {
-		return plan, err
-	}
+	source = qualified
 	snapshot, err := options.NativeDocuments.StateReader(ctx)
 	if err != nil {
 		return plan, err
@@ -178,7 +177,8 @@ func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, op
 			return plan, err
 		}
 		bound = append(bound, destination)
-		undo, err := skillrepair.PrepareRollback(ctx, space, destination, options.Filesystem, p)
+		undo, listings, err := skillrepair.PrepareRollbackWithWork(ctx, space, destination, options.Filesystem, p)
+		plan.listingWork += listings
 		if err != nil {
 			return plan, err
 		}
@@ -227,7 +227,10 @@ func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, op
 	}
 	plan.observation = journalrecord.Fingerprint(append([]byte(source.Identity().JournalAuthorityFingerprint()+"\x00rollback\x00"), data...))
 	if compensate != nil {
-		if err := compensate(space, bound, placements); err != nil {
+		if plan.observation != expected {
+			return plan, mutation.StaleSnapshotError{}
+		}
+		if err := compensate(space, phase, bound, placements, plan.listingWork); err != nil {
 			return plan, err
 		}
 	}
@@ -246,20 +249,39 @@ func ExecuteSkillRecovery(ctx context.Context, plan SkillRecoveryPlan, paths jou
 	if err != nil || inventory.Active() == nil {
 		return errors.Join(fmt.Errorf("selected skill journal is no longer active"), err)
 	}
-	current, err := loadSkillRecoveryPlan(ctx, paths, options, inventory)
+	freshSource := inventory.Active()
+	prepared := inventory.Decision().State() == retirement.StatePrepared
+	witness, err := newRecoverableInventoryAuthority(inventory, prepared)
 	if err != nil {
 		return err
 	}
-	if !plan.SameExecutionAuthority(current) {
+	if !plan.source.SameSource(*freshSource) || plan.prepared != prepared || !plan.inventory.equal(witness) {
 		return mutation.StaleSnapshotError{}
+	}
+	current := plan
+	if !current.finalize {
+		value, _ := current.source.Record().Skill()
+		if err := selectedwork.RequireRemaining(paths.RecoveryDir, current.OperationID(), value, current.listingWork, budget); err != nil {
+			return fmt.Errorf("selected rollback cannot fit remaining operation capacity: %w", err)
+		}
 	}
 	retiring, err := PrepareSkillRetirement(ctx, current.source, budget, filesystem, options.NativeDocuments.StateCodec)
 	if err != nil {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, retiring.Close()) }()
+	var terminalBudget *physicalwork.Budget
 	if !current.finalize {
-		_, err := assessSkillRecovery(ctx, paths, options, current.source, current.prepared, func(space mutationnamespace.Namespace, bound []mutationnamespace.Destination, placements []journalrecord.SkillPlacement) error {
+		_, err := assessSkillRecovery(ctx, paths, options, current.source, current.prepared, current.observation, func(space mutationnamespace.Namespace, phase *physicalwork.TraversalPhase, bound []mutationnamespace.Destination, placements []journalrecord.SkillPlacement, listings int) error {
+			value, _ := current.source.Record().Skill()
+			host, terminal, err := selectedwork.ReserveUndoContinuation(paths.RecoveryDir, current.OperationID(), value, listings, len(placements), budget)
+			if err != nil {
+				return fmt.Errorf("reserve selected rollback before effects: %w", err)
+			}
+			if err := phase.Advance(host, host); err != nil {
+				return err
+			}
+			terminalBudget = terminal
 			for i, p := range placements {
 				if err := skillrepair.Rollback(ctx, space, bound[i], filesystem, p, current.source); err != nil {
 					return err
@@ -271,11 +293,15 @@ func ExecuteSkillRecovery(ctx context.Context, plan SkillRecoveryPlan, paths jou
 			return err
 		}
 	}
+	terminalOptions := options
+	if terminalBudget != nil {
+		terminalOptions.PhysicalPathBudget = terminalBudget
+	}
 	return retiring.Complete(ctx, func(ctx context.Context) error {
 		if err := validate(ctx); err != nil {
 			return err
 		}
-		now, err := assessSkillRecovery(ctx, paths, options, current.source, current.prepared, nil)
+		now, err := assessSkillRecovery(ctx, paths, terminalOptions, current.source, current.prepared, "", nil)
 		if err != nil {
 			return err
 		}

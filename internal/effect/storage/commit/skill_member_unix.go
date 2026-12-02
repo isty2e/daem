@@ -306,9 +306,50 @@ func CaptureRootedSelectedFileParent(ctx context.Context, capability rootedpath.
 	if err != nil {
 		return EntryIdentity{}, err
 	}
+	spelling, err := selectedOpenedPath(anchor.parentFD())
+	if err != nil {
+		return EntryIdentity{}, err
+	}
+	if spelling != filepath.Dir(path) {
+		return EntryIdentity{}, fmt.Errorf("selected parent spelling differs from its exact rooted path")
+	}
 	observed, err := refreshOpenedIdentity(anchor.parentFD(), filepath.Dir(path))
 	if err != nil {
 		return EntryIdentity{}, err
 	}
 	return observed, anchor.verifyChain()
+}
+
+func RequireRootedSelectedSpelling(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return err
+	}
+	anchor, err := openReadParent(path, capability)
+	if anchor != nil {
+		defer anchor.close()
+	}
+	if err != nil {
+		return err
+	}
+	id, err := concreteEntryIdentity(expected)
+	if err != nil {
+		return err
+	}
+	fd, _, err := anchor.openExpected(anchor.base, path, id)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	observed, err := selectedOpenedPath(fd)
+	if err != nil {
+		return err
+	}
+	if observed != path {
+		return fmt.Errorf("selected entry spelling differs from its exact rooted path")
+	}
+	return anchor.verifyChain()
 }

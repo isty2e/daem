@@ -12,6 +12,7 @@ import (
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
+	"github.com/isty2e/daem/internal/effect/journal/selectedwork"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -30,6 +31,9 @@ type SelectedFilePublicationOptions struct {
 func CaptureSelectedFile(ctx context.Context, paths Paths, journal journalrecord.SelectedFile, options SelectedFilePublicationOptions) (source journalinventory.ActiveJournal, resultErr error) {
 	if ctx == nil || options.OperationAuthority == nil || options.Filesystem == nil || options.Budget == nil {
 		return source, fmt.Errorf("selected file journal publication requires selected authority, filesystem and budget")
+	}
+	if err := AdmitSelectedFileRecovery(paths, journal, options.Plans); err != nil {
+		return source, err
 	}
 	content, err := journal.Encode()
 	if err != nil {
@@ -124,34 +128,40 @@ func CaptureSelectedFile(ctx context.Context, paths Paths, journal journalrecord
 	if active == nil || inventory.Decision().State() != retirement.StateActive || active.OperationDir() != directory || active.Identity().JournalAuthorityFingerprint() != journalrecord.Fingerprint(content) {
 		return source, fmt.Errorf("published selected file journal cannot be requalified")
 	}
-	images, err := journalinventory.OpenSelectedPayloads(ctx, *active, options.Filesystem, options.Budget)
-	if err != nil {
-		return source, err
-	}
-	if err := errors.Join(images.Verify(ctx, journal), images.Close()); err != nil {
-		return source, err
-	}
-	return *active, nil
+	return active.VerifySelectedPayloads(ctx, options.Filesystem, options.Budget)
 }
 
 // Use the same inclusive structural and byte envelope retirement will admit.
 // Count the record and single payload directory in addition to the actual images.
 func selectedFileStageLimits(recordBytes int64, payloads []journalrecord.SelectedPayload) (mutationfs.TreeTraversalLimits, error) {
-	retire := journalinventory.RecoveryTreeTraversalLimits()
-	total := recordBytes
-	entries, depth := 1, 0
-	if len(payloads) != 0 {
-		entries++
-		depth = 1
+	return selectedwork.JournalTree(recordBytes, payloads)
+}
+
+// AdmitSelectedFileRecovery checks that this complete preview can be recovered and
+// retired under the existing physical operation envelope. It does not write.
+func AdmitSelectedFileRecovery(paths Paths, value journalrecord.SelectedFile, plans []filerepair.Plan) error {
+	placements := value.Placements()
+	if len(plans) != len(placements) {
+		return fmt.Errorf("selected recovery admission requires its complete plan set")
 	}
-	if total < 0 || total > retire.MaximumBytes() || entries > retire.MaximumEntries() || len(payloads) > retire.MaximumEntries()-entries || depth > retire.MaximumDepth() {
-		return mutationfs.TreeTraversalLimits{}, fmt.Errorf("selected file journal exceeds the retirement tree envelope")
-	}
-	for _, payload := range payloads {
-		if payload.Size < 0 || payload.Size > retire.MaximumBytes()-total {
-			return mutationfs.TreeTraversalLimits{}, fmt.Errorf("selected file journal exceeds the retirement tree byte envelope")
+	witnesses := make(map[string]string, len(plans))
+	listingWork := 0
+	for _, plan := range plans {
+		p := plan.Placement()
+		fp, err := p.Fingerprint()
+		if err != nil || plan.Fingerprint() == "" {
+			return fmt.Errorf("selected recovery plan is not qualified")
 		}
-		total += payload.Size
+		witnesses[p.HostPath] = fp
 	}
-	return mutationfs.NewTreeTraversalLimits(entries+len(payloads), depth, total)
+	for _, p := range placements {
+		fp, err := p.Fingerprint()
+		if err != nil || witnesses[p.HostPath] != fp {
+			return fmt.Errorf("selected recovery plan differs from its record")
+		}
+	}
+	if err := selectedwork.Admission(paths.RecoveryDir, value.OperationID(), value, listingWork); err != nil {
+		return fmt.Errorf("selected changes do not fit a recoverable operation: %w", err)
+	}
+	return nil
 }

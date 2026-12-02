@@ -15,7 +15,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/effect/storage/commit"
-	"github.com/isty2e/daem/internal/supply/artifact"
 )
 
 type binding struct {
@@ -46,9 +45,9 @@ func (b binding) observe(ctx context.Context, maximumBytes int64) (liveFile, err
 		return liveFile{}, err
 	}
 	defer capability.Close()
-	// Establish an exact basename in a retained existing parent. An absent
-	// ancestor or alternate spelling is not authoritative leaf absence.
-	if err := commit.RequireRootedSkillRootName(ctx, capability, artifact.MaximumInstalledTreeEntries); err != nil {
+	// A missing ancestor is not qualified leaf absence. A present entry's
+	// native open spelling is checked without listing unrelated siblings.
+	if _, err := commit.CaptureRootedSelectedFileParent(ctx, capability); err != nil {
 		return liveFile{}, err
 	}
 	identity, err := b.store.CaptureRootedEntryIdentity(ctx, capability)
@@ -56,6 +55,9 @@ func (b binding) observe(ctx context.Context, maximumBytes int64) (liveFile, err
 		return liveFile{}, nil
 	}
 	if err != nil {
+		return liveFile{}, err
+	}
+	if err := commit.RequireRootedSelectedSpelling(ctx, capability, identity); err != nil {
 		return liveFile{}, err
 	}
 	if identity.Kind() != mutationfs.EntryKindFile {

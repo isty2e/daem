@@ -170,5 +170,36 @@ func CaptureRootedSelectedFileParent(ctx context.Context, capability rootedpath.
 		return EntryIdentity{}, err
 	}
 	defer anchor.close()
+	spelling, err := windowsHandlePathNative(anchor.parentHandle(), windowsVolumeNameDOS)
+	if err != nil {
+		return EntryIdentity{}, err
+	}
+	if normalizeWindowsFinalPathNative(spelling) != filepath.Dir(anchor.path) {
+		return EntryIdentity{}, fmt.Errorf("selected parent spelling differs from its exact rooted path")
+	}
 	return selectedWindowsParent(anchor), anchor.revalidate(ctx)
+}
+
+func RequireRootedSelectedSpelling(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) error {
+	anchor, err := openWindowsDestinationAnchor(ctx, capability, false)
+	if err != nil {
+		return err
+	}
+	defer anchor.close()
+	member, err := openWindowsObservedEntry(ctx, anchor, false, false, false)
+	if err != nil {
+		return err
+	}
+	defer member.close()
+	if !member.identity.Equal(expected) {
+		return fmt.Errorf("selected object changed before spelling verification")
+	}
+	actual, err := windowsHandlePathNative(member.handle.Handle(), windowsVolumeNameDOS)
+	if err != nil {
+		return err
+	}
+	if normalizeWindowsFinalPathNative(actual) != anchor.path {
+		return fmt.Errorf("selected entry spelling differs from its exact rooted path")
+	}
+	return anchor.revalidate(ctx)
 }

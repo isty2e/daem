@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -41,18 +42,29 @@ func (p Plan) Execute(ctx context.Context, active inventory.ActiveJournal) error
 // PrepareRollback verifies the entire recorded set before host compensation.
 // It reads only member evidence and the topology needed to remove a directory.
 func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace, destination mutationnamespace.Destination, filesystem mutationfs.RootedReader, p record.SkillPlacement) ([]record.SkillMemberEffect, error) {
+	actions, _, err := prepareRollback(ctx, namespace, destination, filesystem, p, nil)
+	return actions, err
+}
+
+func PrepareRollbackWithWork(ctx context.Context, namespace mutationnamespace.Namespace, destination mutationnamespace.Destination, filesystem mutationfs.RootedReader, p record.SkillPlacement) ([]record.SkillMemberEffect, int, error) {
+	var listings int
+	actions, _, err := prepareRollback(ctx, namespace, destination, filesystem, p, &listings)
+	return actions, listings, err
+}
+
+func prepareRollback(ctx context.Context, namespace mutationnamespace.Namespace, destination mutationnamespace.Destination, filesystem mutationfs.RootedReader, p record.SkillPlacement, listingWork *int) ([]record.SkillMemberEffect, map[string]mutationfs.EntryIdentity, error) {
 	if err := p.Validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if p.Scope != destination.Scope() || p.Destination != destination.Logical().String() || p.HostPath != destination.HostPath() {
-		return nil, fmt.Errorf("recorded skill placement differs from qualified destination")
+		return nil, nil, fmt.Errorf("recorded skill placement differs from qualified destination")
 	}
 	prov, err := p.Provenance()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := prov.Match(destination.RootedPath().Root()); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b := binding{namespace, destination, filesystem}
 	observed := make(map[string]observed, len(p.Effects))
@@ -63,7 +75,7 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 		limit := max(e.Before.Size, e.After.Size)
 		current, err := topology.observe(ctx, b, e.Path, limit, true)
 		if err != nil {
-			return nil, fmt.Errorf("qualify recovery at %q: %w", e.Path, err)
+			return nil, nil, fmt.Errorf("qualify recovery at %q: %w", e.Path, err)
 		}
 		observed[e.Path], intended[e.Path] = current, e.Before
 		if current.state.Equal(e.Before) {
@@ -71,7 +83,7 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 		}
 		transitionAbsence := current.state.Kind == record.SkillAbsent && e.Before.Kind != e.After.Kind
 		if !current.state.Equal(e.After) && !transitionAbsence {
-			return nil, fmt.Errorf("skill member %q is neither recorded state", e.Path)
+			return nil, nil, fmt.Errorf("skill member %q is neither recorded state", e.Path)
 		}
 		actions = append(actions, record.SkillMemberEffect{Path: e.Path, Before: current.state, After: e.Before})
 	}
@@ -87,7 +99,7 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 		}
 		dir, err := loadListing(ctx, b, e.Path, observed[e.Path], topology.listings, &topology.remaining)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for child := range dir.entries {
 			member := path.Join(e.Path, child)
@@ -95,7 +107,7 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 				continue
 			}
 			if e.After.Kind != record.SkillAbsent {
-				return nil, fmt.Errorf("unmanaged entry prevents restoring a file at skill directory %q", e.Path)
+				return nil, nil, fmt.Errorf("unmanaged entry prevents restoring a file at skill directory %q", e.Path)
 			}
 			kept[e.Path] = true
 			break
@@ -107,17 +119,26 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 			continue
 		}
 		if err := b.qualifyRemoval(ctx, e.Path, observed[e.Path]); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := b.requireWritableParents(ctx, actions, topology.entries); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return actions, nil
+	qualified := make(map[string]mutationfs.EntryIdentity, len(topology.entries))
+	for name, entry := range topology.entries {
+		if entry.id != nil {
+			qualified[name] = entry.id
+		}
+	}
+	if listingWork != nil {
+		*listingWork = recoveryListingWork(p.Effects, topology.listings)
+	}
+	return actions, qualified, nil
 }
 
 func Rollback(ctx context.Context, namespace mutationnamespace.Namespace, destination mutationnamespace.Destination, filesystem mutationfs.RootedReader, p record.SkillPlacement, active inventory.ActiveJournal) error {
-	actions, err := PrepareRollback(ctx, namespace, destination, filesystem, p)
+	actions, qualified, err := prepareRollback(ctx, namespace, destination, filesystem, p, nil)
 	if err != nil {
 		return err
 	}
@@ -127,7 +148,7 @@ func Rollback(ctx context.Context, namespace mutationnamespace.Namespace, destin
 		return err
 	}
 	defer blobs.Close()
-	return b.apply(ctx, actions, nil, copyBlob)
+	return b.apply(ctx, actions, qualified, copyBlob)
 }
 
 type copySkillBlob func(string, io.Writer) error
@@ -215,45 +236,70 @@ func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, 
 }
 
 func (b binding) applyMember(ctx context.Context, name string, before, after record.SkillMemberState, qualified map[string]mutationfs.EntryIdentity, copyBlob copySkillBlob) (result error) {
-	observations := newObservationSet()
-	current, err := observations.observe(ctx, b, name, before.Size, true)
-	if err != nil {
-		return err
-	}
-	if !current.state.Equal(before) {
-		return fmt.Errorf("skill member changed before the guarded write")
-	}
-	if before.Kind != record.SkillAbsent {
-		if id := qualified[name]; id != nil && !mutationfs.SameEntryObject(id, current.id) {
-			return fmt.Errorf("skill member object changed before the guarded write")
-		}
-	}
-	if name != "." {
-		for parent := path.Dir(name); ; parent = path.Dir(parent) {
-			if id := qualified[parent]; id != nil && id.Kind() == mutationfs.EntryKindDirectory && !mutationfs.SameEntryObject(id, observations.entries[parent].id) {
-				return fmt.Errorf("skill parent directory %q changed before the guarded write", parent)
-			}
-			if parent == "." {
-				break
-			}
-		}
-	}
 	capability, err := b.acquire(name)
 	if err != nil {
 		return err
 	}
+	parentID, err := commit.CaptureRootedSelectedFileParent(ctx, capability)
+	if err != nil {
+		return errors.Join(err, capability.Close())
+	}
+	if name != "." && !mutationfs.SameEntryObject(qualified[path.Dir(name)], parentID) {
+		return errors.Join(fmt.Errorf("skill parent directory changed before the guarded write"), capability.Close())
+	}
+	current, err := b.filesystem.CaptureRootedEntryIdentity(ctx, capability)
+	if before.Kind == record.SkillAbsent {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return errors.Join(fmt.Errorf("skill member no longer has qualified absence"), err, capability.Close())
+		}
+		current = nil
+	} else {
+		if err != nil {
+			return errors.Join(err, capability.Close())
+		}
+		id := qualified[name]
+		matched := id != nil && id.Equal(current)
+		if before.Kind == record.SkillDirectory && mutationfs.SameEntryObject(id, current) {
+			mode, qualErr := commit.QualifyRootedSkillMember(ctx, capability, current, false)
+			group, groupErr := commit.ObserveRootedSkillGroup(ctx, capability, current)
+			if err := errors.Join(qualErr, groupErr); err != nil {
+				return errors.Join(err, capability.Close())
+			}
+			matched = mode == before.Mode && group == before.Group
+		}
+		if !matched {
+			return errors.Join(fmt.Errorf("skill member changed before the guarded write"), capability.Close())
+		}
+		if err := commit.RequireRootedSelectedSpelling(ctx, capability, current); err != nil {
+			return errors.Join(err, capability.Close())
+		}
+	}
 	switch after.Kind {
 	case record.SkillAbsent:
-		return commit.RemoveRootedSkillMember(ctx, capability, current.id)
+		return commit.RemoveRootedSkillMember(ctx, capability, current)
 	case record.SkillFile:
-		return commit.WriteRootedSkillFile(ctx, capability, after.Size, after.Digest, after.Group, func(sink io.Writer) error { return copyBlob(name, sink) }, after.Mode, current.id)
+		return commit.WriteRootedSelectedFile(ctx, capability, after.Size, after.Digest, after.Group, func(sink io.Writer) error { return copyBlob(name, sink) }, after.Mode, current, parentID)
 	case record.SkillDirectory:
 		prepared, err := commit.PrepareRootedSkillDirectory(ctx, capability, after.Mode, after.Group)
 		if err != nil {
 			return err
 		}
 		defer func() { result = errors.Join(result, prepared.Abort(context.WithoutCancel(ctx))) }()
-		return prepared.Commit(ctx)
+		publisher, ok := prepared.(interface {
+			CommitWithPublishedIdentity(context.Context) (mutationfs.CommitOutcome, commit.EntryIdentity, error)
+		})
+		if !ok {
+			return fmt.Errorf("prepared skill directory cannot supply publication evidence")
+		}
+		_, id, err := publisher.CommitWithPublishedIdentity(ctx)
+		if err != nil {
+			return err
+		}
+		if id.Kind() != mutationfs.EntryKindDirectory {
+			return fmt.Errorf("skill directory publication has no entry witness")
+		}
+		qualified[name] = id
+		return nil
 	default:
 		_ = capability.Close()
 		return fmt.Errorf("invalid skill member effect")

@@ -203,3 +203,28 @@ func (budget *Budget) ConcludeRetirementNotApplicable() error {
 	budget.retirementDisposition = retirementNotApplicable
 	return nil
 }
+
+// ReserveActiveRetirementTree is the active retirement algorithm's shared tree
+// schedule. CAS-capable ordinary journals retain their additional refresh and
+// full journal envelope; immutable selected journals reserve no unreachable CAS.
+func (budget *Budget) ReserveActiveRetirementTree(tree workmeasure.ArtifactWork, journalBytes int64, parentValidationWork int) error {
+	return budget.reserveActiveRetirementTree(tree, journalBytes, parentValidationWork, 4)
+}
+
+func (budget *Budget) ReserveImmutableActiveRetirementTree(tree workmeasure.ArtifactWork, journalBytes int64, parentValidationWork int) error {
+	return budget.reserveActiveRetirementTree(tree, journalBytes, parentValidationWork, 3)
+}
+
+func (budget *Budget) reserveActiveRetirementTree(tree workmeasure.ArtifactWork, journalBytes int64, parentValidationWork, passes int) error {
+	if err := budget.ReserveRetirementDirectoryPasses(tree, passes); err != nil {
+		return err
+	}
+	if err := budget.ReserveRetirementRootedCleanup(tree, parentValidationWork); err != nil {
+		return err
+	}
+	file, err := workmeasure.NewArtifactWork(0, journalBytes)
+	if err != nil {
+		return err
+	}
+	return budget.ReserveRetirementFilePasses(file, 1)
+}

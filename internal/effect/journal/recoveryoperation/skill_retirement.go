@@ -2,7 +2,6 @@ package recoveryoperation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -18,10 +17,7 @@ import (
 // SelectedRetirement holds the exact active record's retirement continuation. It
 // uses the existing prepared-control witness; it does not replay host effects.
 type SelectedRetirement struct {
-	prepared   *RetirementContinuation
-	source     journalinventory.ActiveJournal
-	filesystem mutationfs.RootedStore
-	budget     *physicalwork.Budget
+	prepared *RetirementContinuation
 }
 
 type SkillRetirement = SelectedRetirement
@@ -53,13 +49,6 @@ func prepareSelectedRetirement(ctx context.Context, source journalinventory.Acti
 			return nil, err
 		}
 	}
-	blobs, err := journalinventory.OpenSelectedPayloads(ctx, source, filesystem, budget)
-	if err != nil {
-		return nil, err
-	}
-	if err := errors.Join(blobs.Verify(ctx, value), blobs.Close()); err != nil {
-		return nil, err
-	}
 	identity := source.Identity()
 	fingerprint := identity.JournalAuthorityFingerprint()
 	record, err := retirement.NewRecord(identity.OperationID(), fingerprint, retirement.PhasePrepared)
@@ -67,13 +56,13 @@ func prepareSelectedRetirement(ctx context.Context, source journalinventory.Acti
 		return nil, err
 	}
 	prepared, err := prepareRetirement(ctx, retirementExecution{
-		record: record, activePath: source.OperationDir(), activeAuthority: source.PhysicalAuthority(), journalFingerprint: fingerprint, start: retirementStartActive,
+		record: record, activePath: source.OperationDir(), activeAuthority: source.PhysicalAuthority(), journalFingerprint: fingerprint, start: retirementStartActive, selectedPayloads: value,
 	}, filepath.Dir(source.OperationDir()), physicalwork.MaximumPhysicalPathDepth, budget, filesystem, codec)
 	if err != nil {
 		return nil, err
 	}
 	prepared.journalDecoder = decoder
-	return &SelectedRetirement{prepared: prepared, source: source, filesystem: filesystem, budget: budget}, nil
+	return &SelectedRetirement{prepared: prepared}, nil
 }
 
 func (r *SelectedRetirement) Close() error { return r.prepared.Close() }
@@ -95,17 +84,6 @@ func (r *SelectedRetirement) Complete(ctx context.Context, validateTerminal func
 		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	value, ok := r.source.Record().SelectedPayloadRecord()
-	if !ok {
-		return fmt.Errorf("selected retirement has no image record")
-	}
-	blobs, err := journalinventory.OpenSelectedPayloads(ctx, r.source, r.filesystem, r.budget)
-	if err != nil {
-		return err
-	}
-	if err := errors.Join(blobs.Verify(ctx, value), blobs.Close()); err != nil {
 		return err
 	}
 	prepared.consumed = true

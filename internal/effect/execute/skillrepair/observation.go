@@ -87,7 +87,7 @@ func (b binding) observe(ctx context.Context, name string, parent listing, limit
 		return observed{}, err
 	}
 	if name == "." {
-		if err := commit.RequireRootedSkillRootName(ctx, capability, artifact.MaximumInstalledTreeEntries); err != nil {
+		if _, err := commit.CaptureRootedSelectedFileParent(ctx, capability); err != nil {
 			return observed{}, err
 		}
 	}
@@ -97,6 +97,11 @@ func (b binding) observe(ctx context.Context, name string, parent listing, limit
 	}
 	if err != nil {
 		return observed{}, err
+	}
+	if name == "." {
+		if err := commit.RequireRootedSelectedSpelling(ctx, capability, identity); err != nil {
+			return observed{}, err
+		}
 	}
 	if name != "." && parent.entries != nil && (!listed || !mutationfs.SameEntryObject(entry.Identity(), identity)) {
 		return observed{}, fmt.Errorf("skill member %q does not match its rooted directory entry", name)

@@ -87,6 +87,7 @@ type journalDirectoryEvidence struct {
 type ActiveJournal struct {
 	journalDirectoryEvidence
 	physicalAuthority ActiveJournalAuthority
+	selectedPayloads  map[string]mutationfs.EntryIdentity
 }
 
 func (inventory RootInventory) Decision() retirement.Decision { return inventory.decision }

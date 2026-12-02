@@ -39,7 +39,7 @@ import (
 )
 
 type (
-	selectedFileFixtureOptions struct{ mixed, distinct, large, asset, missing, recordOnly bool }
+	selectedFileFixtureOptions struct{ mixed, distinct, large, asset, missing, recordOnly, oneCurrent bool }
 	selectedFileFixture        struct {
 		input         PlanInput
 		paths         daempaths.Paths
@@ -182,7 +182,7 @@ func prepareSelectedFileFixture(t *testing.T, opts selectedFileFixtureOptions) s
 		next = append(next, newRow(locked.ContentHash()))
 		host := filepath.Join(root, logical.RelativePath())
 		writeRecoverTestFile(t, host, []byte("displaced "+choice.file+"\n"))
-		if opts.recordOnly {
+		if opts.recordOnly || (opts.oneCurrent && i == 1) {
 			writeRecoverTestFile(t, host, []byte("locked textual payload\n"))
 		}
 		if err := os.Chmod(host, 0o640); err != nil {
@@ -496,6 +496,29 @@ func TestSelectedFileRefusesPostPreviewChangesAndThirdState(t *testing.T) {
 	}
 }
 
+func TestSelectedFileRejectsAlternateSpellingOfInstalledFile(t *testing.T) {
+	f := prepareSelectedFileFixture(t, selectedFileFixtureOptions{})
+	p := f.plans[0]
+	original := p.Placement().HostPath
+	alternate := filepath.Join(filepath.Dir(original), strings.ToLower(filepath.Base(original)))
+	if original == alternate {
+		t.Fatal("fixture needs a mixed-case name")
+	}
+	if err := os.Rename(original, alternate); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(original); errors.Is(err, os.ErrNotExist) {
+		t.Skip("case-sensitive volume")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Execute(t.Context(), f.active); err == nil || !strings.Contains(err.Error(), "spelling") {
+		t.Fatalf("expected exact spelling refusal, got %v", err)
+	}
+	want := "displaced " + filepath.Base(original) + "\n"
+	assertSelectedFile(t, alternate, want, 0o640, int64(len(want)))
+}
+
 func TestSelectedFileRecoveryRefusesReplacedParentEvenWithIdenticalFile(t *testing.T) {
 	f := prepareSelectedFileFixture(t, selectedFileFixtureOptions{asset: true})
 	p := f.plans[0]
@@ -555,4 +578,20 @@ func TestSelectedFileRecordOnlyDoesNotRewriteCurrentHostFiles(t *testing.T) {
 	}
 	writeRecoverTestStatefile(t, f.paths.StatefilePath, f.after)
 	executeSelectedRecovery(t, f, true)
+}
+
+func TestSelectedFileRollbackIgnoresEditedNoOpSibling(t *testing.T) {
+	f := prepareSelectedFileFixture(t, selectedFileFixtureOptions{oneCurrent: true})
+	changed, current := f.plans[0], f.plans[1]
+	shipped := current.Placement()
+	if shipped.Before != shipped.After {
+		t.Fatal("fixture needs a no-op placement")
+	}
+	if err := changed.Execute(t.Context(), f.active); err != nil {
+		t.Fatal(err)
+	}
+	writeRecoverTestFile(t, shipped.HostPath, []byte("outside edit of the no-op output\n"))
+	executeSelectedRecovery(t, f, false)
+	assertSelectedFile(t, changed.Placement().HostPath, "displaced AGENTS.md\n", 0o640, int64(len("displaced AGENTS.md\n")))
+	assertSelectedFile(t, shipped.HostPath, "outside edit of the no-op output\n", 0o640, int64(len("outside edit of the no-op output\n")))
 }

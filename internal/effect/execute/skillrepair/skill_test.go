@@ -4,9 +4,11 @@ package skillrepair_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +37,7 @@ type fixture struct {
 	host    string
 	source  string
 	options skillrepair.Options
+	budget  *physicalwork.Budget
 }
 
 func setup(t *testing.T, installed []string, host, desired map[string]string) fixture {
@@ -97,6 +100,7 @@ func setup(t *testing.T, installed []string, host, desired map[string]string) fi
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.budget = budget
 	f.options = skillrepair.Options{Namespace: space, Destination: bound, Installed: members, Source: view, Desired: identity, Filesystem: commit.Adapter{}}
 	return f
 }
@@ -116,6 +120,23 @@ func put(t *testing.T, root, name, body string) {
 	if err := os.WriteFile(value, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSkillRepairRejectsAlternateSpellingOfInstalledDirectory(t *testing.T) {
+	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "local"}, map[string]string{"SKILL.md": "locked"})
+	alternate := filepath.Join(filepath.Dir(f.host), "FORMAT")
+	if err := os.Rename(f.host, alternate); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f.host); errors.Is(err, fs.ErrNotExist) {
+		t.Skip("case-sensitive volume")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := skillrepair.Prepare(t.Context(), f.options); err == nil {
+		t.Fatal("treated a different stored spelling as the managed directory")
+	}
+	want(t, alternate, "SKILL.md", "local")
 }
 
 func want(t *testing.T, root, name, body string) {
@@ -460,4 +481,72 @@ func TestSkillRollbackRefusesExtraWhenFileMustReplaceDirectory(t *testing.T) {
 	}
 	want(t, f.host, "change/owned", "published member")
 	want(t, f.host, "change/disjoint", "extra")
+}
+
+func TestSkillPublicationDoesNotRelistOneParentPerMember(t *testing.T) {
+	var names []string
+	host, source := map[string]string{}, map[string]string{}
+	for i := range 110 {
+		name := fmt.Sprintf("file-%04d", i)
+		names = append(names, name)
+		host[name], source[name] = "displaced", "locked"
+	}
+	slices.Sort(names)
+	f := setup(t, names, host, source)
+	plan, err := skillrepair.Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := publishPlan(t, f, plan)
+	// Enough for a fixed number of full listings, not 110 scans of the
+	// same parent. Use the existing allocation rather than a fixture FS.
+	if err := f.budget.AdmitPhysicalWork(0, f.budget.RemainingEntries()-5000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Execute(t.Context(), active); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.RequirePublished(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillRecoveryListingWorkRefreshesDisjointGrowth(t *testing.T) {
+	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "old"}, map[string]string{"SKILL.md": "locked"})
+	p, err := skillrepair.Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, f.host, "after-preview", "unrelated contents")
+	fresh, err := p.QualifyRecoveryListingWork(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh <= p.RecoveryListingWork() {
+		t.Fatal("fresh recovery topology did not charge added disjoint name")
+	}
+	active := publishPlan(t, f, p)
+	if err := p.Execute(t.Context(), active); err != nil {
+		t.Fatal(err)
+	}
+	want(t, f.host, "after-preview", "unrelated contents")
+}
+
+func TestSkillRecoveryListingWorkIncludesRetiredNamesRestoredByUndo(t *testing.T) {
+	f := setup(t, []string{"SKILL.md", "retired/", "retired/shipped"}, map[string]string{"SKILL.md": "same", "retired/shipped": "old"}, map[string]string{"SKILL.md": "same"})
+	p, err := skillrepair.Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := publishPlan(t, f, p)
+	if err := p.Execute(t.Context(), active); err != nil {
+		t.Fatal(err)
+	}
+	_, work, err := skillrepair.PrepareRollbackWithWork(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, p.Placement())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if work != p.RecoveryListingWork() {
+		t.Fatalf("undo inventory after retirement = %d; before = %d", work, p.RecoveryListingWork())
+	}
 }

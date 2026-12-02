@@ -28,11 +28,12 @@ type Options struct {
 }
 
 type Plan struct {
-	options     Options
-	placement   record.SkillPlacement
-	membership  artifact.TreeMembers
-	fingerprint string
-	qualified   map[string]mutationfs.EntryIdentity
+	options          Options
+	placement        record.SkillPlacement
+	membership       artifact.TreeMembers
+	fingerprint      string
+	qualified        map[string]mutationfs.EntryIdentity
+	recoveryListings int
 }
 
 func (p Plan) Fingerprint() string              { return p.fingerprint }
@@ -56,6 +57,41 @@ func (p Plan) MemberChanges() []MemberChange {
 		out = append(out, MemberChange{Path: e.Path, Action: action})
 	}
 	return out
+}
+
+// RecoveryListingWork bounds a rollback qualification's immediate-child
+// inventory on the observed placement plus the recorded post-state growth.
+func (p Plan) RecoveryListingWork() int { return p.recoveryListings }
+
+// QualifyRecoveryListingWork refreshes the admitted topology before journal
+// publication. It bounds immediate names only; old file bodies are verified
+// independently when staged. Disjoint inventory growth is not an effect.
+func (p Plan) QualifyRecoveryListingWork(ctx context.Context) (int, error) {
+	if p.fingerprint == "" {
+		return 0, fmt.Errorf("skill recovery plan is unavailable")
+	}
+	b := binding{p.options.Namespace, p.options.Destination, p.options.Filesystem}
+	topology := newObservationSet()
+	for _, effect := range p.placement.Effects {
+		o, err := topology.observe(ctx, b, effect.Path, 0, false)
+		if err != nil {
+			return 0, err
+		}
+		if o.state.Kind != effect.Before.Kind {
+			return 0, fmt.Errorf("skill member %q changed before journal admission", effect.Path)
+		}
+		if expected := p.qualified[effect.Path]; expected != nil {
+			if !mutationfs.SameEntryObject(expected, o.id) {
+				return 0, fmt.Errorf("skill member %q changed before journal admission", effect.Path)
+			}
+		}
+		if o.state.Kind == record.SkillDirectory {
+			if _, err := loadListing(ctx, b, effect.Path, o, topology.listings, &topology.remaining); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return recoveryListingWork(p.placement.Effects, topology.listings), nil
 }
 
 func (p Plan) Placement() record.SkillPlacement {
@@ -261,7 +297,8 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{options: options, placement: placement, membership: membership, fingerprint: identity, qualified: qualified}, nil
+	listingWork := recoveryListingWork(effects, listings)
+	return Plan{options: options, placement: placement, membership: membership, fingerprint: identity, qualified: qualified, recoveryListings: listingWork}, nil
 }
 
 func approvalFingerprint(source artifact.ExactIdentity, members string, qualified map[string]mutationfs.EntryIdentity) (string, error) {
@@ -301,4 +338,33 @@ func loadListing(ctx context.Context, b binding, name string, before observed, c
 	*remaining -= len(dir.entries)
 	cached[name] = dir
 	return dir, nil
+}
+
+func recoveryListingWork(effects []record.SkillMemberEffect, listings map[string]listing) int {
+	relevant := make(map[string]bool)
+	growth := 0
+	for _, e := range effects {
+		if e.Before.Kind == record.SkillDirectory || e.After.Kind == record.SkillDirectory {
+			relevant[e.Path] = true
+		}
+		if e.Path == "." {
+			continue
+		}
+		// A missing name can become visible in either direction. Count it
+		// once, including for a retired subtree restored by compensation.
+		if _, present := listings[path.Dir(e.Path)].entries[path.Base(e.Path)]; !present {
+			growth++
+		}
+		for name := path.Dir(e.Path); ; name = path.Dir(name) {
+			relevant[name] = true
+			if name == "." {
+				break
+			}
+		}
+	}
+	total := 2 * growth
+	for name := range relevant {
+		total += 2*len(listings[name].entries) + 2
+	}
+	return total
 }

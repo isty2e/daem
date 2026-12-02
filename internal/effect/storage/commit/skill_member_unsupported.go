@@ -77,3 +77,7 @@ func CaptureRootedSelectedFileParent(ctx context.Context, capability rootedpath.
 	}
 	return EntryIdentity{}, unsupported("selected file parent capture", nil)
 }
+
+func RequireRootedSelectedSpelling(context.Context, rootedpath.CommitCapability, mutationfs.EntryIdentity) error {
+	return unsupported("selected entry spelling", nil)
+}

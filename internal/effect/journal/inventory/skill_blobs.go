@@ -20,6 +20,7 @@ type SelectedPayloads struct {
 	budget    rootedpath.PhysicalTraversalBudget
 	fs        mutationfs.RootedReader
 	files     map[string]mutationfs.EntryIdentity
+	verified  bool
 }
 
 type SkillBlobs struct{ images *SelectedPayloads }
@@ -49,7 +50,39 @@ func OpenSelectedPayloads(ctx context.Context, source ActiveJournal, filesystem 
 	if !ok {
 		return nil, fmt.Errorf("published selected payload journal is unavailable")
 	}
-	return openSelectedPayloads(ctx, source.OperationDir(), source.PhysicalAuthority(), r, filesystem, budget)
+	images, err := openSelectedPayloads(ctx, source.OperationDir(), source.PhysicalAuthority(), r, filesystem, budget)
+	if err != nil {
+		return nil, err
+	}
+	if source.selectedPayloads != nil {
+		for name, identity := range images.files {
+			expected := source.selectedPayloads[name]
+			if expected == nil || !expected.Equal(identity) {
+				return nil, errors.Join(fmt.Errorf("selected journal image changed since qualification"), images.Close())
+			}
+		}
+		images.verified = true
+	}
+	return images, nil
+}
+
+// VerifySelectedPayloads attaches process-local exact image identities only
+// after checking the recorded digests. Reopening still checks the complete
+// namespace, and Copy verifies the individual bytes again at point of use.
+func (source ActiveJournal) VerifySelectedPayloads(ctx context.Context, fs mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (ActiveJournal, error) {
+	value, ok := source.Record().SelectedPayloadRecord()
+	if !ok {
+		return ActiveJournal{}, fmt.Errorf("selected image journal is unavailable")
+	}
+	images, err := OpenSelectedPayloads(ctx, source, fs, budget)
+	if err != nil {
+		return ActiveJournal{}, err
+	}
+	if err := errors.Join(images.Verify(ctx, value), images.Close()); err != nil {
+		return ActiveJournal{}, err
+	}
+	source.selectedPayloads = images.files
+	return source, nil
 }
 
 func openSelectedPayloads(ctx context.Context, path string, witness ActiveJournalAuthority, journal record.SelectedPayloadRecord, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (_ *SelectedPayloads, retErr error) {
@@ -158,6 +191,9 @@ func (b *SelectedPayloads) Copy(ctx context.Context, blob record.SelectedPayload
 }
 
 func (b *SelectedPayloads) Verify(ctx context.Context, journal record.SelectedPayloadRecord) error {
+	if b.verified {
+		return nil
+	}
 	for _, blob := range journal.Payloads() {
 		if err := b.Copy(ctx, blob, io.Discard); err != nil {
 			return err
