@@ -19,7 +19,20 @@ func skillRecoveryFingerprint(paths daempaths.Paths, plan journal.SkillRecoveryP
 	return mutation.NewOperationFingerprint([]byte("recover-skill-members\x00" + paths.RecoveryDir + "\x00" + state + "\x00" + plan.ObservationFingerprint())), nil
 }
 
-func buildSkillRecoveryAuthority(paths daempaths.Paths, plan journal.SkillRecoveryPlan, stateDir recoverygate.StateDirAuthority) (recoveryAuthorityEvidence, error) {
+func selectedFileRecoveryFingerprint(paths daempaths.Paths, plan journal.SelectedFileRecoveryPlan, stateDir recoverygate.StateDirAuthority) (mutation.OperationFingerprint, error) {
+	state, err := stateDir.IdentityFingerprint()
+	if err != nil {
+		return mutation.OperationFingerprint{}, err
+	}
+	return mutation.NewOperationFingerprint([]byte("recover-selected-file\x00" + paths.RecoveryDir + "\x00" + state + "\x00" + plan.ObservationFingerprint())), nil
+}
+
+type selectedRecoveryDisclosure interface {
+	OperationDir() string
+	Targets() []journal.SelectedRecoveryTarget
+}
+
+func buildSelectedRecoveryAuthority(paths daempaths.Paths, plan selectedRecoveryDisclosure, stateDir recoverygate.StateDirAuthority) (recoveryAuthorityEvidence, error) {
 	builder, err := newRecoveryAuthorityBuilder(paths)
 	if err != nil {
 		return recoveryAuthorityEvidence{}, err

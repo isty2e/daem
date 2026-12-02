@@ -64,6 +64,19 @@ func selectOrdinaryCodexRecovery(ctx context.Context, paths daempaths.Paths, rec
 }
 
 func recordedOrdinaryCodexOutputs(ctx context.Context, record journalrecord.Loaded) ([]recordedOrdinaryCodexOutput, error) {
+	if selected, ok := record.SelectedFile(); ok {
+		var recorded []recordedOrdinaryCodexOutput
+		for _, placement := range selected.Placements() {
+			dest, err := placement.LogicalDestination()
+			if err != nil {
+				return nil, err
+			}
+			if coordinate, applies := codexhostpath.ManagedCoordinate(dest); applies && placement.Scope == target.ScopeGlobal {
+				recorded = append(recorded, recordedOrdinaryCodexOutput{destination: dest, name: coordinate.RelativePath(), path: placement.HostPath})
+			}
+		}
+		return recorded, ctx.Err()
+	}
 	if skill, ok := record.Skill(); ok {
 		var recorded []recordedOrdinaryCodexOutput
 		for _, placement := range skill.Placements() {

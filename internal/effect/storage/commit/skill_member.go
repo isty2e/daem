@@ -7,12 +7,24 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path/filepath"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 )
 
 func WriteRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, size int64, digest string, group string, copyContent func(io.Writer) error, mode fs.FileMode, expected mutationfs.EntryIdentity) error {
+	return writeRootedSelectedFile(ctx, capability, size, digest, group, copyContent, mode, expected, nil)
+}
+
+func WriteRootedSelectedFile(ctx context.Context, capability rootedpath.CommitCapability, size int64, digest, group string, copyContent func(io.Writer) error, mode fs.FileMode, expected, parent mutationfs.EntryIdentity) error {
+	if parent == nil {
+		return errors.Join(fmt.Errorf("selected file requires its retained parent witness"), capability.Close())
+	}
+	return writeRootedSelectedFile(ctx, capability, size, digest, group, copyContent, mode, expected, parent)
+}
+
+func writeRootedSelectedFile(ctx context.Context, capability rootedpath.CommitCapability, size int64, digest, group string, copyContent func(io.Writer) error, mode fs.FileMode, expected, parent mutationfs.EntryIdentity) error {
 	var request FileCommit
 	var err error
 	if expected == nil {
@@ -23,6 +35,13 @@ func WriteRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapab
 	if err != nil {
 		_ = capability.Close()
 		return err
+	}
+	if parent != nil {
+		witness, err := concreteEntryIdentity(parent)
+		if err != nil || witness.kind != entryKindDirectory || witness.path != filepath.Dir(request.path) {
+			return errors.Join(fmt.Errorf("selected file parent witness does not identify the bound parent"), err, capability.Close())
+		}
+		request.expectedParent = witness
 	}
 	request.noAncestorCreation = true
 	request.stream = &fileStream{size: size, digest: digest, group: group, copy: copyContent}

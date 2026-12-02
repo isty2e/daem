@@ -15,11 +15,12 @@ import (
 // Loaded records retain decoded family facts and native codec custody. Neither
 // this value nor its projections prove publication or grant execution rights.
 type Loaded struct {
-	skill       *Skill
-	ordinary    *Ordinary
-	native      *Native
-	release     *NativeRelease
-	nativeCodec durable.SnapshotCodec
+	skill        *Skill
+	selectedFile *SelectedFile
+	ordinary     *Ordinary
+	native       *Native
+	release      *NativeRelease
+	nativeCodec  durable.SnapshotCodec
 }
 
 // WithTreeBaseline binds the supplied digest pair to a recorded physical
@@ -47,6 +48,9 @@ func (record Loaded) WithTreeBaseline(proof recovery.TreeBaseline) (Loaded, erro
 }
 
 func (record Loaded) Initialized() bool {
+	if record.selectedFile != nil {
+		return record.skill == nil && record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.selectedFile.Validate() == nil
+	}
 	if record.skill != nil {
 		return record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.skill.Validate() == nil
 	}
@@ -100,9 +104,29 @@ func (record Loaded) NativeRelease() (NativeRelease, bool) {
 }
 
 // OperationID returns the decoded operation identity, or an empty string for zero.
+func (record Loaded) SelectedFile() (SelectedFile, bool) {
+	if !record.Initialized() || record.selectedFile == nil {
+		return SelectedFile{}, false
+	}
+	return *record.selectedFile, true
+}
+
+func (record Loaded) SelectedPayloadRecord() (SelectedPayloadRecord, bool) {
+	if value, ok := record.Skill(); ok {
+		return value, true
+	}
+	if value, ok := record.SelectedFile(); ok {
+		return value, true
+	}
+	return nil, false
+}
+
 func (record Loaded) OperationID() string {
 	if !record.Initialized() {
 		return ""
+	}
+	if record.selectedFile != nil {
+		return record.selectedFile.OperationID()
 	}
 	if record.skill != nil {
 		return record.skill.OperationID()
@@ -119,6 +143,13 @@ func (record Loaded) OperationID() string {
 func (record Loaded) AuthorityFingerprint(ctx context.Context, codec durable.SnapshotCodec) (string, error) {
 	if !record.Initialized() {
 		return "", fmt.Errorf("loaded recovery journal record is required")
+	}
+	if record.selectedFile != nil {
+		encoded, err := record.selectedFile.Encode()
+		if err != nil {
+			return "", err
+		}
+		return Fingerprint(encoded), nil
 	}
 	if record.skill != nil {
 		data, err := record.skill.Encode()

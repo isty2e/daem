@@ -257,10 +257,13 @@ func DecodeSkillSnapshot(ctx context.Context, snapshot mutationfs.RegularFileSna
 	return Loaded{skill: &journal}, nil
 }
 
-func DecodeOrdinaryOrSkillSnapshot(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, path string, codec durable.SnapshotCodec) (Loaded, error) {
+func DecodeOrdinaryOrSelectedSnapshot(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, path string, codec durable.SnapshotCodec) (Loaded, error) {
 	version, err := jsonstrict.ValidateVersionedObject(snapshot.Content(), "recovery inventory journal", MaximumJSONDepth)
 	if err != nil {
 		return Loaded{}, err
+	}
+	if version == SelectedFileVersion {
+		return DecodeSelectedFileSnapshot(ctx, snapshot, path, nil)
 	}
 	if version == SkillVersion {
 		return DecodeSkillSnapshot(ctx, snapshot, path, codec)

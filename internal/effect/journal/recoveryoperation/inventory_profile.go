@@ -41,6 +41,8 @@ func nativeRecoveryInventoryDecoder(legacy, native durable.SnapshotCodec) journa
 			return journalrecord.Loaded{}, err
 		}
 		switch {
+		case version == journalrecord.SelectedFileVersion:
+			return journalrecord.DecodeSelectedFileSnapshot(ctx, snapshot, path, nil)
 		case version == journalrecord.SkillVersion:
 			return journalrecord.DecodeSkillSnapshot(ctx, snapshot, path, nil)
 		case journalrecord.SupportsOrdinaryVersion(version):

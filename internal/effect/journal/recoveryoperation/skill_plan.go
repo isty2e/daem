@@ -25,13 +25,15 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-type SkillRecoveryTarget struct {
+type SelectedRecoveryTarget struct {
 	Destination string
 	Path        string
 	Scope       target.Scope
 	Consumers   []target.Target
 	Members     []string
 }
+
+type SkillRecoveryTarget = SelectedRecoveryTarget
 
 type SkillRecoveryPlan struct {
 	source      journalinventory.ActiveJournal
@@ -193,7 +195,7 @@ func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, op
 			if !ok {
 				return plan, fmt.Errorf("global skill compensation requires an exact registered placement")
 			}
-			if err := requireActiveSkillClaim(registry, owner, exact); err != nil {
+			if err := requireActiveSelectedPathClaim(registry, owner, exact); err != nil {
 				return plan, err
 			}
 		}
@@ -284,7 +286,7 @@ func ExecuteSkillRecovery(ctx context.Context, plan SkillRecoveryPlan, paths jou
 	})
 }
 
-func requireActiveSkillClaim(registry ownership.Registry, owner stateauthority.Key, exact pathauthority.Exact) error {
+func requireActiveSelectedPathClaim(registry ownership.Registry, owner stateauthority.Key, exact pathauthority.Exact) error {
 	address, err := ownership.NewManagedAddress(exact, output.WholePathFootprint())
 	if err != nil {
 		return err
@@ -298,5 +300,5 @@ func requireActiveSkillClaim(registry ownership.Registry, owner stateauthority.K
 			return nil
 		}
 	}
-	return fmt.Errorf("global skill compensation requires its active whole-path ownership claim")
+	return fmt.Errorf("global selected-path compensation requires its active whole-path ownership claim")
 }

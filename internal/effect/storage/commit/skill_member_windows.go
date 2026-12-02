@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path/filepath"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -47,13 +48,27 @@ func openQualifiedWindowsSkillMember(ctx context.Context, anchor *windowsDestina
 	return observed, nil
 }
 
-func RemoveRootedSkillMember(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) (result error) {
+func RemoveRootedSkillMember(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) error {
+	return removeRootedSelectedEntry(ctx, capability, expected, nil)
+}
+
+func RemoveRootedSelectedFile(ctx context.Context, capability rootedpath.CommitCapability, expected, parent mutationfs.EntryIdentity) error {
+	if expected == nil || expected.Kind() != mutationfs.EntryKindFile || parent == nil {
+		return errors.Join(fmt.Errorf("selected file removal requires its file and parent witnesses"), capability.Close())
+	}
+	return removeRootedSelectedEntry(ctx, capability, expected, parent)
+}
+
+func removeRootedSelectedEntry(ctx context.Context, capability rootedpath.CommitCapability, expected, parent mutationfs.EntryIdentity) (result error) {
 	defer func() { result = errors.Join(result, capability.Close()) }()
 	anchor, err := openWindowsDestinationAnchor(ctx, capability, true)
 	if err != nil {
 		return err
 	}
 	defer anchor.close()
+	if parent != nil && !parent.Equal(selectedWindowsParent(anchor)) {
+		return fmt.Errorf("selected file parent changed before removal")
+	}
 	observed, err := openQualifiedWindowsSkillMember(ctx, anchor, expected, true, true)
 	if err != nil {
 		return err
@@ -140,4 +155,20 @@ func requirePreparedSkillDirectoryGroup(_ mutationfs.PreparedRootedTree, group s
 		return fmt.Errorf("numeric creation group not supported for this host")
 	}
 	return nil
+}
+
+func selectedWindowsParent(anchor *windowsDestinationAnchor) EntryIdentity {
+	return EntryIdentity{path: filepath.Dir(anchor.path), kind: entryKindDirectory, platform: platformIdentity{native: anchor.parentFacts.identity}}
+}
+
+func CaptureRootedSelectedFileParent(ctx context.Context, capability rootedpath.CommitCapability) (EntryIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return EntryIdentity{}, err
+	}
+	anchor, err := openWindowsDestinationAnchor(ctx, capability, false)
+	if err != nil {
+		return EntryIdentity{}, err
+	}
+	defer anchor.close()
+	return selectedWindowsParent(anchor), anchor.revalidate(ctx)
 }

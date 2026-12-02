@@ -40,7 +40,7 @@ func (s SkillMemberState) Equal(other SkillMemberState) bool {
 }
 
 // The group field is absent on platforms without numeric creation GIDs.
-func validSkillGroup(group string) bool {
+func validSelectedGroup(group string) bool {
 	if group == "" {
 		return true
 	}
@@ -59,11 +59,11 @@ func (s SkillMemberState) validate() error {
 			return nil
 		}
 	case SkillDirectory:
-		if s.Mode == s.Mode.Perm() && s.Size == 0 && s.Digest == "" && validSkillGroup(s.Group) {
+		if s.Mode == s.Mode.Perm() && s.Size == 0 && s.Digest == "" && validSelectedGroup(s.Group) {
 			return nil
 		}
 	case SkillFile:
-		if s.Mode == s.Mode.Perm() && s.Size >= 0 && s.Size <= artifact.MaximumInstalledTreeBytes && artifact.ContentHash(s.Digest).Validate() == nil && validSkillGroup(s.Group) {
+		if s.Mode == s.Mode.Perm() && s.Size >= 0 && s.Size <= artifact.MaximumInstalledTreeBytes && artifact.ContentHash(s.Digest).Validate() == nil && validSelectedGroup(s.Group) {
 			return nil
 		}
 	}
@@ -137,7 +137,7 @@ func (p SkillPlacement) Validate() error {
 	if len(p.Effects) > 2*artifact.MaximumInstalledTreeEntries+1 {
 		return fmt.Errorf("too many skill member effects")
 	}
-	if err := validateSkillHostPath(p.HostPath, p.RootPath); err != nil {
+	if err := validateSelectedHostPath(p.HostPath, p.RootPath); err != nil {
 		return err
 	}
 	oldMembers, err := skillMembership(p.Installed)
@@ -205,10 +205,10 @@ func (p SkillPlacement) Validate() error {
 	return nil
 }
 
-func validateSkillHostPath(host, root string) error {
+func validateSelectedHostPath(host, root string) error {
 	rel, err := filepath.Rel(root, host)
 	if err != nil || !filepath.IsAbs(host) || filepath.Clean(host) != host || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("skill destination is not below its recorded root")
+		return fmt.Errorf("selected destination is not below its recorded root")
 	}
 	return nil
 }

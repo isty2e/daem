@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path/filepath"
 	"strconv"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -79,7 +80,18 @@ func qualifySkillMember(ctx context.Context, anchor *anchoredParent, expected En
 
 // RemoveRootedSkillMember unlinks exactly one guarded regular file or empty
 // directory. In particular there is no recursive or tombstone fallback.
-func RemoveRootedSkillMember(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) (result error) {
+func RemoveRootedSkillMember(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) error {
+	return removeRootedSelectedEntry(ctx, capability, expected, nil)
+}
+
+func RemoveRootedSelectedFile(ctx context.Context, capability rootedpath.CommitCapability, expected, parent mutationfs.EntryIdentity) error {
+	if expected == nil || expected.Kind() != mutationfs.EntryKindFile || parent == nil {
+		return errors.Join(fmt.Errorf("selected file removal requires its file and parent witnesses"), capability.Close())
+	}
+	return removeRootedSelectedEntry(ctx, capability, expected, parent)
+}
+
+func removeRootedSelectedEntry(ctx context.Context, capability rootedpath.CommitCapability, expected, parent mutationfs.EntryIdentity) (result error) {
 	defer func() { result = errors.Join(result, capability.Close()) }()
 	path, err := rootedCapabilityPath(capability)
 	if err != nil {
@@ -91,6 +103,15 @@ func RemoveRootedSkillMember(ctx context.Context, capability rootedpath.CommitCa
 	}
 	if err != nil {
 		return err
+	}
+	if parent != nil {
+		actual, err := refreshOpenedIdentity(anchor.parentFD(), filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		if !parent.Equal(actual) {
+			return fmt.Errorf("selected file parent changed before removal")
+		}
 	}
 	identity, err := concreteEntryIdentity(expected)
 	if err != nil {
@@ -268,4 +289,26 @@ func requirePreparedSkillDirectoryGroup(value mutationfs.PreparedRootedTree, gro
 		return fmt.Errorf("staged skill directory did not reconstruct the recorded group")
 	}
 	return nil
+}
+
+func CaptureRootedSelectedFileParent(ctx context.Context, capability rootedpath.CommitCapability) (EntryIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return EntryIdentity{}, err
+	}
+	path, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return EntryIdentity{}, err
+	}
+	anchor, err := openReadParent(path, capability)
+	if anchor != nil {
+		defer anchor.close()
+	}
+	if err != nil {
+		return EntryIdentity{}, err
+	}
+	observed, err := refreshOpenedIdentity(anchor.parentFD(), filepath.Dir(path))
+	if err != nil {
+		return EntryIdentity{}, err
+	}
+	return observed, anchor.verifyChain()
 }

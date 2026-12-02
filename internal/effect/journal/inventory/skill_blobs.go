@@ -14,7 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/storage/commit"
 )
 
-type SkillBlobs struct {
+type SelectedPayloads struct {
 	root      *rootedpath.CapturedRoot
 	authority rootedpath.Authority
 	budget    rootedpath.PhysicalTraversalBudget
@@ -22,15 +22,37 @@ type SkillBlobs struct {
 	files     map[string]mutationfs.EntryIdentity
 }
 
+type SkillBlobs struct{ images *SelectedPayloads }
+
 func OpenSkillBlobs(ctx context.Context, source ActiveJournal, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (*SkillBlobs, error) {
-	r, ok := source.Record().Skill()
-	if !ok {
+	if _, ok := source.Record().Skill(); !ok {
 		return nil, fmt.Errorf("published skill journal is unavailable")
 	}
-	return openSkillBlobs(ctx, source.OperationDir(), source.PhysicalAuthority(), r, filesystem, budget)
+	images, err := OpenSelectedPayloads(ctx, source, filesystem, budget)
+	if err != nil {
+		return nil, err
+	}
+	return &SkillBlobs{images}, nil
 }
 
-func openSkillBlobs(ctx context.Context, path string, witness ActiveJournalAuthority, journal record.Skill, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (_ *SkillBlobs, retErr error) {
+func (b *SkillBlobs) Copy(ctx context.Context, blob record.SkillBlob, out io.Writer) error {
+	return b.images.Copy(ctx, record.SelectedPayload{Name: blob.Name, Size: blob.State.Size, Digest: blob.State.Digest}, out)
+}
+
+func (b *SkillBlobs) Verify(ctx context.Context, journal record.Skill) error {
+	return b.images.Verify(ctx, journal)
+}
+func (b *SkillBlobs) Close() error { return b.images.Close() }
+
+func OpenSelectedPayloads(ctx context.Context, source ActiveJournal, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (*SelectedPayloads, error) {
+	r, ok := source.Record().SelectedPayloadRecord()
+	if !ok {
+		return nil, fmt.Errorf("published selected payload journal is unavailable")
+	}
+	return openSelectedPayloads(ctx, source.OperationDir(), source.PhysicalAuthority(), r, filesystem, budget)
+}
+
+func openSelectedPayloads(ctx context.Context, path string, witness ActiveJournalAuthority, journal record.SelectedPayloadRecord, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (_ *SelectedPayloads, retErr error) {
 	root, err := rootedpath.CaptureCanonicalRootNoFollowBounded(path, physicalwork.MaximumPhysicalPathDepth, budget)
 	if err != nil {
 		return nil, err
@@ -47,7 +69,7 @@ func openSkillBlobs(ctx context.Context, path string, witness ActiveJournalAutho
 	if err != nil {
 		return nil, err
 	}
-	set := &SkillBlobs{root: root, authority: authority, budget: budget, fs: filesystem, files: make(map[string]mutationfs.EntryIdentity)}
+	set := &SelectedPayloads{root: root, authority: authority, budget: budget, fs: filesystem, files: make(map[string]mutationfs.EntryIdentity)}
 	content, err := journal.Encode()
 	if err != nil {
 		return nil, err
@@ -63,7 +85,7 @@ func openSkillBlobs(ctx context.Context, path string, witness ActiveJournalAutho
 	if mode != record.Mode || fmt.Sprintf("sha256:%x", digest) != record.Fingerprint(content) {
 		return nil, fmt.Errorf("skill journal record changed before reading its payloads")
 	}
-	blobs := journal.Blobs()
+	blobs := journal.Payloads()
 	if len(blobs) == 0 {
 		return set, nil
 	}
@@ -83,13 +105,13 @@ func openSkillBlobs(ctx context.Context, path string, witness ActiveJournalAutho
 	if !snapshot.RootOwnedByInvoker() || snapshot.RootMode().Perm() != 0o700 || len(entries) != len(blobs) {
 		return nil, fmt.Errorf("skill blob inventory differs from the record")
 	}
-	expected := make(map[string]record.SkillBlob, len(blobs))
+	expected := make(map[string]record.SelectedPayload, len(blobs))
 	for _, blob := range blobs {
 		expected[blob.Name] = blob
 	}
 	for _, entry := range entries {
 		b, ok := expected[entry.Name()]
-		if !ok || !entry.OwnedByInvoker() || entry.Kind() != mutationfs.EntryKindFile || entry.Mode().Perm() != record.Mode || entry.Size() != b.State.Size {
+		if !ok || !entry.OwnedByInvoker() || entry.Kind() != mutationfs.EntryKindFile || entry.Mode().Perm() != record.Mode || entry.Size() != b.Size {
 			return nil, fmt.Errorf("skill blob %q has unexpected metadata or size", entry.Name())
 		}
 		set.files[entry.Name()] = entry.Identity()
@@ -97,7 +119,7 @@ func openSkillBlobs(ctx context.Context, path string, witness ActiveJournalAutho
 	return set, nil
 }
 
-func (b *SkillBlobs) acquire(name string) (rootedpath.CommitCapability, error) {
+func (b *SelectedPayloads) acquire(name string) (rootedpath.CommitCapability, error) {
 	path, err := rootedpath.NewRelativeDestination(name)
 	if err != nil {
 		return nil, err
@@ -109,9 +131,9 @@ func (b *SkillBlobs) acquire(name string) (rootedpath.CommitCapability, error) {
 	return b.root.AcquireBounded(selected, physicalwork.MaximumPhysicalPathDepth, b.budget)
 }
 
-func (b *SkillBlobs) Close() error { return b.root.Close() }
+func (b *SelectedPayloads) Close() error { return b.root.Close() }
 
-func (b *SkillBlobs) Copy(ctx context.Context, blob record.SkillBlob, out io.Writer) error {
+func (b *SelectedPayloads) Copy(ctx context.Context, blob record.SelectedPayload, out io.Writer) error {
 	id, ok := b.files[blob.Name]
 	if !ok {
 		return fmt.Errorf("skill blob is not in the qualified journal inventory")
@@ -125,18 +147,18 @@ func (b *SkillBlobs) Copy(ctx context.Context, blob record.SkillBlob, out io.Wri
 		return err
 	}
 	hash := sha256.New()
-	mode, current, err := commit.CopyRootedSkillFile(ctx, capability, blob.State.Size, io.MultiWriter(out, hash))
+	mode, current, err := commit.CopyRootedSkillFile(ctx, capability, blob.Size, io.MultiWriter(out, hash))
 	if err != nil {
 		return err
 	}
-	if !id.Equal(current) || mode.Perm() != record.Mode || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != blob.State.Digest {
+	if !id.Equal(current) || mode.Perm() != record.Mode || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != blob.Digest {
 		return fmt.Errorf("skill blob %q differs from the recorded image", blob.Name)
 	}
 	return nil
 }
 
-func (b *SkillBlobs) Verify(ctx context.Context, journal record.Skill) error {
-	for _, blob := range journal.Blobs() {
+func (b *SelectedPayloads) Verify(ctx context.Context, journal record.SelectedPayloadRecord) error {
+	for _, blob := range journal.Payloads() {
 		if err := b.Copy(ctx, blob, io.Discard); err != nil {
 			return err
 		}

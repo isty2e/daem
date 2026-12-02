@@ -15,20 +15,37 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 )
 
-// SkillRetirement holds the exact active record's retirement continuation. It
+// SelectedRetirement holds the exact active record's retirement continuation. It
 // uses the existing prepared-control witness; it does not replay host effects.
-type SkillRetirement struct {
+type SelectedRetirement struct {
 	prepared   *RetirementContinuation
 	source     journalinventory.ActiveJournal
 	filesystem mutationfs.RootedStore
 	budget     *physicalwork.Budget
 }
 
+type SkillRetirement = SelectedRetirement
+
 func PrepareSkillRetirement(ctx context.Context, source journalinventory.ActiveJournal, budget *physicalwork.Budget, filesystem mutationfs.RootedStore, codec durable.SnapshotCodec) (*SkillRetirement, error) {
-	skill, ok := source.Record().Skill()
-	if !ok || codec == nil || budget == nil {
-		return nil, fmt.Errorf("skill retirement requires a published skill journal and state codec")
+	if _, ok := source.Record().Skill(); !ok {
+		return nil, fmt.Errorf("skill retirement requires a published skill journal")
 	}
+	return prepareSelectedRetirement(ctx, source, budget, filesystem, codec, journalrecord.DecodeSkillSnapshot)
+}
+
+func PrepareSelectedFileRetirement(ctx context.Context, source journalinventory.ActiveJournal, budget *physicalwork.Budget, filesystem mutationfs.RootedStore, codec durable.SnapshotCodec) (*SelectedRetirement, error) {
+	if _, ok := source.Record().SelectedFile(); !ok {
+		return nil, fmt.Errorf("selected file retirement requires its published journal")
+	}
+	return prepareSelectedRetirement(ctx, source, budget, filesystem, codec, journalrecord.DecodeSelectedFileSnapshot)
+}
+
+func prepareSelectedRetirement(ctx context.Context, source journalinventory.ActiveJournal, budget *physicalwork.Budget, filesystem mutationfs.RootedStore, codec durable.SnapshotCodec, decoder journalinventory.JournalDecoder) (*SelectedRetirement, error) {
+	value, ok := source.Record().SelectedPayloadRecord()
+	if !ok || codec == nil || budget == nil || filesystem == nil {
+		return nil, fmt.Errorf("selected retirement requires a published image journal and state codec")
+	}
+
 	if budget.RequireCapturePending() == nil {
 		// Skill member removals are guarded leaf unlinks. None allocates a
 		// whole-output logical-removal slot in the shared recovery namespace.
@@ -36,11 +53,11 @@ func PrepareSkillRetirement(ctx context.Context, source journalinventory.ActiveJ
 			return nil, err
 		}
 	}
-	blobs, err := journalinventory.OpenSkillBlobs(ctx, source, filesystem, budget)
+	blobs, err := journalinventory.OpenSelectedPayloads(ctx, source, filesystem, budget)
 	if err != nil {
 		return nil, err
 	}
-	if err := errors.Join(blobs.Verify(ctx, skill), blobs.Close()); err != nil {
+	if err := errors.Join(blobs.Verify(ctx, value), blobs.Close()); err != nil {
 		return nil, err
 	}
 	identity := source.Identity()
@@ -55,24 +72,24 @@ func PrepareSkillRetirement(ctx context.Context, source journalinventory.ActiveJ
 	if err != nil {
 		return nil, err
 	}
-	prepared.journalDecoder = journalrecord.DecodeSkillSnapshot
-	return &SkillRetirement{prepared: prepared, source: source, filesystem: filesystem, budget: budget}, nil
+	prepared.journalDecoder = decoder
+	return &SelectedRetirement{prepared: prepared, source: source, filesystem: filesystem, budget: budget}, nil
 }
 
-func (r *SkillRetirement) Close() error { return r.prepared.Close() }
+func (r *SelectedRetirement) Close() error { return r.prepared.Close() }
 
 // Complete persists the prepared retirement fence only after the caller's
 // guarded terminal validation succeeds. An interrupted Complete resumes by
 // matching that exact fence to its active journal.
-func (r *SkillRetirement) Complete(ctx context.Context, validateTerminal func(context.Context) error) error {
+func (r *SelectedRetirement) Complete(ctx context.Context, validateTerminal func(context.Context) error) error {
 	if ctx == nil || r == nil || r.prepared == nil || validateTerminal == nil {
-		return fmt.Errorf("skill retirement requires terminal validation")
+		return fmt.Errorf("selected retirement requires terminal validation")
 	}
 	prepared := r.prepared
 	prepared.mu.Lock()
 	defer prepared.mu.Unlock()
 	if prepared.closed || prepared.consumed {
-		return fmt.Errorf("skill retirement was already consumed")
+		return fmt.Errorf("selected retirement was already consumed")
 	}
 	if err := validateTerminal(ctx); err != nil {
 		return err
@@ -80,15 +97,15 @@ func (r *SkillRetirement) Complete(ctx context.Context, validateTerminal func(co
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	skill, ok := r.source.Record().Skill()
+	value, ok := r.source.Record().SelectedPayloadRecord()
 	if !ok {
-		return fmt.Errorf("skill retirement has no skill record")
+		return fmt.Errorf("selected retirement has no image record")
 	}
-	blobs, err := journalinventory.OpenSkillBlobs(ctx, r.source, r.filesystem, r.budget)
+	blobs, err := journalinventory.OpenSelectedPayloads(ctx, r.source, r.filesystem, r.budget)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(blobs.Verify(ctx, skill), blobs.Close()); err != nil {
+	if err := errors.Join(blobs.Verify(ctx, value), blobs.Close()); err != nil {
 		return err
 	}
 	prepared.consumed = true

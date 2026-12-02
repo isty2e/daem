@@ -579,7 +579,7 @@ func loadResidueJournalEvidence(
 	if err != nil {
 		return journalDirectoryEvidence{}, err
 	}
-	if skill, ok := loaded.record.Skill(); ok {
+	if selected, ok := loaded.record.SelectedPayloadRecord(); ok {
 		witness, err := NewActiveAuthority(entry.Identity())
 		if err != nil {
 			return journalDirectoryEvidence{}, err
@@ -588,11 +588,11 @@ func loadResidueJournalEvidence(
 		if _, ok := budget.(interface{ AdmitPhysicalWork(int, int, int64) error }); !ok {
 			budget = physicalwork.NewCaptureBudget(budget)
 		}
-		blobs, err := openSkillBlobs(ctx, path, witness, skill, options.Filesystem, budget)
+		blobs, err := openSelectedPayloads(ctx, path, witness, selected, options.Filesystem, budget)
 		if err != nil {
 			return journalDirectoryEvidence{}, err
 		}
-		if err := errors.Join(blobs.Verify(ctx, skill), blobs.Close()); err != nil {
+		if err := errors.Join(blobs.Verify(ctx, selected), blobs.Close()); err != nil {
 			return journalDirectoryEvidence{}, err
 		}
 	}
@@ -671,14 +671,14 @@ func loadJournalDirectoryEvidence(
 	}
 	decode := options.Decoder
 	if decode == nil {
-		decode = journalrecord.DecodeOrdinaryOrSkillSnapshot
+		decode = journalrecord.DecodeOrdinaryOrSelectedSnapshot
 	}
 	record, err := decode(ctx, snapshot, journalPath, options.StateCodec)
 	if err != nil {
 		return journalDirectoryEvidence{}, err
 	}
-	if skill, ok := record.Skill(); ok {
-		wantsBlobs := len(skill.Blobs()) != 0
+	if selected, ok := record.SelectedPayloadRecord(); ok {
+		wantsBlobs := len(selected.Payloads()) != 0
 		children := before.Entries()
 		if len(children) != 1 && !wantsBlobs || len(children) != 2 && wantsBlobs {
 			return journalDirectoryEvidence{}, fmt.Errorf("skill journal has unexpected member storage layout")

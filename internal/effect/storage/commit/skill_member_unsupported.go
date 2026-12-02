@@ -5,6 +5,7 @@ package commit
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -17,7 +18,18 @@ func QualifyRootedSkillMember(context.Context, rootedpath.CommitCapability, muta
 	return 0, unsupported("rooted skill member qualification", nil)
 }
 
-func RemoveRootedSkillMember(_ context.Context, capability rootedpath.CommitCapability, _ mutationfs.EntryIdentity) error {
+func RemoveRootedSkillMember(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) error {
+	return removeRootedSelectedEntry(ctx, capability, expected, nil)
+}
+
+func RemoveRootedSelectedFile(ctx context.Context, capability rootedpath.CommitCapability, expected, parent mutationfs.EntryIdentity) error {
+	if expected == nil || expected.Kind() != mutationfs.EntryKindFile || parent == nil {
+		return errors.Join(fmt.Errorf("selected file removal requires its file and parent witnesses"), capability.Close())
+	}
+	return removeRootedSelectedEntry(ctx, capability, expected, parent)
+}
+
+func removeRootedSelectedEntry(ctx context.Context, capability rootedpath.CommitCapability, expected, parent mutationfs.EntryIdentity) (result error) {
 	_ = capability.Close()
 	return unsupported("rooted skill member removal", nil)
 }
@@ -57,4 +69,11 @@ func requirePreparedSkillDirectoryGroup(_ mutationfs.PreparedRootedTree, group s
 		return fmt.Errorf("numeric creation group not supported for this host")
 	}
 	return nil
+}
+
+func CaptureRootedSelectedFileParent(ctx context.Context, capability rootedpath.CommitCapability) (EntryIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return EntryIdentity{}, err
+	}
+	return EntryIdentity{}, unsupported("selected file parent capture", nil)
 }

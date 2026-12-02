@@ -79,6 +79,10 @@ func retainedExecutionResult(selection journal.RecoverablePlan) (ExecutionResult
 		return ExecutionResult{}, fmt.Errorf("recovery selection is uninitialized")
 	}
 	result := ExecutionResult{disclosure: selection.Clone()}
+	if selected, ok := journal.SelectedFileActiveRecoveryPlan(selection); ok {
+		result.authorityState, result.operationID = durableAuthorityActive, selected.OperationID()
+		return result, nil
+	}
 	if skill, ok := journal.SkillActiveRecoveryPlan(selection); ok {
 		result.authorityState, result.operationID = durableAuthorityActive, skill.OperationID()
 		return result, nil
