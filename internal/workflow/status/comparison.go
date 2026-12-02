@@ -19,6 +19,7 @@ import (
 
 // Comparison is diagnostic evidence, never a patch or an approved action.
 type Comparison struct {
+	Referent        string
 	File            *FileComparison
 	Relation        string
 	Detail          string
@@ -45,7 +46,7 @@ type claimFootprint struct {
 	unit output.Footprint
 }
 
-func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver) (map[topology.SubjectID]Comparison, error) {
+func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[topology.SubjectID]Comparison, error) {
 	rows := make(map[topology.SubjectID]Comparison)
 	remaining := 16 << 20
 	claims := make(map[claimFootprint]bool)
@@ -98,7 +99,7 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 			rows[row.Subject()] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
 			continue
 		}
-		rows[row.Subject()] = compareFile(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, reads, resolver, &remaining)
+		rows[row.Subject()] = compareFile(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, reads, resolver, native, &remaining)
 	}
 	return rows, ctx.Err()
 }

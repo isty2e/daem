@@ -21,6 +21,9 @@ func (input HumanPlanInput) printComparison(out io.Writer, subject topology.Subj
 	if !ok {
 		return
 	}
+	if c.Referent != "" {
+		fmt.Fprintf(out, "    qualified file: %s\n", Escape(c.Referent))
+	}
 	fmt.Fprintf(out, "    installed baseline: %s\n", c.Relation)
 	if c.Detail != "" {
 		fmt.Fprintln(out, "    "+c.Detail)

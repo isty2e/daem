@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -85,7 +86,7 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		readbacks = &liveobserve.Readbacks{}
 	}
 	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
-	assessment, err := nativeconfig.Assess(ctx, readiness.Input{
+	operation, err := nativeconfig.AssessRetained(ctx, readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
 		Resolver:                resolver,
@@ -106,12 +107,14 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		}
 		return result, err
 	}
+	assessment := operation.Assessment()
 	result.Reconciliation = assessment.Reconciliation
 	if input.ShowDiff {
-		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver)
-		if err != nil {
-			return result, err
-		}
+		native, _ := operation.NativeInput()
+		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver, &native)
+	}
+	if err = errors.Join(err, operation.Close()); err != nil {
+		return result, err
 	}
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
 	result.Diagnostics = append(
