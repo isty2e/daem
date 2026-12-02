@@ -203,12 +203,43 @@ func Redact(value string, marker string, explicitSecrets []string) (string, bool
 // rendered once. Sequential rewriting of already-redacted text is not a
 // valid composition.
 func RedactWithSpans(value string, marker string, explicitSecrets []string, extra []Span) (string, bool) {
+	spans := protectedSpans(value, explicitSecrets, extra)
+	if len(spans) == 0 {
+		return value, false
+	}
+	var result strings.Builder
+	result.Grow(len(value))
+	cursor := 0
+	for _, span := range spans {
+		result.WriteString(value[cursor:span.start])
+		spanMarker := span.marker
+		if spanMarker == "" {
+			spanMarker = marker
+		}
+		result.WriteString(spanMarker)
+		cursor = span.end
+	}
+	result.WriteString(value[cursor:])
+	return result.String(), true
+}
+
+// ProtectedRanges returns the withheld byte ranges before substitution.
+func ProtectedRanges(value string) []Span {
+	spans := protectedSpans(value, nil, nil)
+	out := make([]Span, len(spans))
+	for i, span := range spans {
+		out[i] = Span{Start: span.start, End: span.end}
+	}
+	return out
+}
+
+func protectedSpans(value string, explicitSecrets []string, extra []Span) []textSpan {
 	decoded, offsets, stable := CanonicalDecode(value)
 	if !stable || !utf8.ValidString(decoded) {
 		// Unresolved escapes leave the value uninspectable: a delimiter or
 		// explicit secret may still hide behind the remaining layers. Public
 		// output fails closed and withholds the whole value.
-		return marker, true
+		return []textSpan{{start: 0, end: len(value)}}
 	}
 	spans := credentialSpans(value)
 	spans = append(spans, bearerCredentialSpans(value)...)
@@ -238,23 +269,7 @@ func RedactWithSpans(value string, marker string, explicitSecrets []string, extr
 		}
 		spans = append(spans, textSpan{start: span.Start, end: span.End, marker: span.Marker})
 	}
-	if len(spans) == 0 {
-		return value, false
-	}
-	var result strings.Builder
-	result.Grow(len(value))
-	cursor := 0
-	for _, span := range mergeTextSpans(spans) {
-		result.WriteString(value[cursor:span.start])
-		spanMarker := span.marker
-		if spanMarker == "" {
-			spanMarker = marker
-		}
-		result.WriteString(spanMarker)
-		cursor = span.end
-	}
-	result.WriteString(value[cursor:])
-	return result.String(), true
+	return mergeTextSpans(spans)
 }
 
 func mapCanonicalSpan(span textSpan, offsets []int32) textSpan {

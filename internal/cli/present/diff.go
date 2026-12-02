@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/isty2e/daem/internal/credentialtext"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
@@ -129,6 +130,7 @@ func printDryRunDiffs(
 			diff.DesiredLabel,
 			diff.DesiredContent,
 			&cellBudget,
+			true,
 		)
 		if omittedForWork {
 			workOmitted++
@@ -159,7 +161,7 @@ func isTextDiffContent(content []byte) bool {
 }
 
 func FormatTextDiff(currentLabel string, currentContent []byte, desiredLabel string, desiredContent []byte) []string {
-	lines, _ := formatTextDiff(currentLabel, currentContent, desiredLabel, desiredContent, nil)
+	lines, _ := formatTextDiff(currentLabel, currentContent, desiredLabel, desiredContent, nil, false)
 	return lines
 }
 
@@ -169,6 +171,7 @@ func formatTextDiff(
 	desiredLabel string,
 	desiredContent []byte,
 	cellBudget *dryRunDiffCellBudget,
+	managedOutput bool,
 ) ([]string, bool) {
 	lines := []string{
 		"--- " + displayDiffLabel(currentLabel),
@@ -193,11 +196,39 @@ func formatTextDiff(
 	currentLines := splitDiffLines(currentContent)
 	desiredLines := splitDiffLines(desiredContent)
 	currentIDs, desiredIDs := canonicalDiffLineIDs(currentLines, desiredLines)
+	var withheld map[string]bool
+	if managedOutput {
+		withheld = make(map[string]bool)
+		markProtectedLines(currentContent, currentLines, withheld)
+		markProtectedLines(desiredContent, desiredLines, withheld)
+	}
 	for _, op := range lineDiff(currentLines, desiredLines, currentIDs, desiredIDs) {
+		if withheld[op.line] {
+			lines = append(lines, string(op.prefix)+"[credential-bearing line withheld]")
+			continue
+		}
 		lines = append(lines, formatLineDiffOp(op)...)
 	}
 
 	return lines, false
+}
+
+func markProtectedLines(content []byte, lines []string, withheld map[string]bool) {
+	spans := credentialtext.ProtectedRanges(string(content))
+	start := 0
+	for _, line := range lines {
+		end := start + len(line)
+		for len(spans) != 0 && spans[0].End <= start {
+			spans = spans[1:]
+		}
+		if len(spans) == 0 {
+			break
+		}
+		if spans[0].Start < end {
+			withheld[line] = true
+		}
+		start = end
+	}
 }
 
 func displayDiffLabel(label string) string {
