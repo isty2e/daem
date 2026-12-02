@@ -136,12 +136,13 @@ source = "instructions/AGENTS.md"
 		t,
 		testkit.InstructionPathState(t, "project", []string{"codex"}, "project", "AGENTS.md", oldHash),
 	))
-	testkit.WriteFile(t, tempDir, "AGENTS.md", "host edit\nAPI_TOKEN=private-local-value\n")
+	const edited = "---\napi_key: |\n  private-first\n  private-second\n---\nhost edit\n"
+	testkit.WriteFile(t, tempDir, "AGENTS.md", edited)
 	code, report, stderr := testkit.RunCapturedCLI("status", "--manifest", manifestPath, "--check", "--diff")
-	if code != 1 || !strings.Contains(report, "matches neither actual nor desired") || !strings.Contains(report, "-host edit") || !strings.Contains(report, "+new instructions") || strings.Contains(report, "private-local-value") {
+	if code != 1 || !strings.Contains(report, "matches neither actual nor desired") || !strings.Contains(report, "text content differs") || strings.Contains(report, "private-") || strings.Contains(report, "new instructions") {
 		t.Fatalf("file comparison: %d %s %s", code, report, stderr)
 	}
-	testkit.AssertFileContent(t, filepath.Join(tempDir, "AGENTS.md"), "host edit\nAPI_TOKEN=private-local-value\n")
+	testkit.AssertFileContent(t, filepath.Join(tempDir, "AGENTS.md"), edited)
 }
 
 func TestRunApplyUpdatesManagedInstructionOutputAndCapturesBackup(t *testing.T) {

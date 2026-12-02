@@ -187,6 +187,12 @@ func formatTextDiff(
 	if !inlineDiffMatrixWithinBudget(currentLineCount, desiredLineCount) {
 		return append(lines, "text content differs; inline diff omitted because the files are too large"), false
 	}
+	if managedOutput && (credentialtext.WithholdFileBody(string(currentContent)) || credentialtext.WithholdFileBody(string(desiredContent))) {
+		if bytes.Equal(currentContent, desiredContent) {
+			return append(lines, "text content unchanged; safe inline detail unavailable"), false
+		}
+		return append(lines, "text content differs; safe inline detail unavailable"), false
+	}
 	if cellBudget != nil && !cellBudget.admit((currentLineCount+1)*(desiredLineCount+1)) {
 		return append(
 			lines,
@@ -196,47 +202,11 @@ func formatTextDiff(
 	currentLines := splitDiffLines(currentContent)
 	desiredLines := splitDiffLines(desiredContent)
 	currentIDs, desiredIDs := canonicalDiffLineIDs(currentLines, desiredLines)
-	var withheld map[string]bool
-	if managedOutput {
-		withheld = make(map[string]bool)
-		if !markProtectedLines(currentContent, currentLines, withheld) || !markProtectedLines(desiredContent, desiredLines, withheld) {
-			return append(lines, "text content differs; safe inline detail unavailable"), false
-		}
-	}
 	for _, op := range lineDiff(currentLines, desiredLines, currentIDs, desiredIDs) {
-		if withheld[op.line] {
-			marker := "[protected line withheld]"
-			if strings.HasSuffix(op.line, "\n") {
-				marker += "\n"
-			}
-			op.line = marker
-		}
 		lines = append(lines, formatLineDiffOp(op)...)
 	}
 
 	return lines, false
-}
-
-func markProtectedLines(content []byte, lines []string, withheld map[string]bool) bool {
-	spans, inspected := credentialtext.ProtectedFileRanges(string(content))
-	if !inspected {
-		return false
-	}
-	start := 0
-	for _, line := range lines {
-		end := start + len(line)
-		for len(spans) != 0 && spans[0].End <= start {
-			spans = spans[1:]
-		}
-		if len(spans) == 0 {
-			break
-		}
-		if spans[0].Start < end {
-			withheld[line] = true
-		}
-		start = end
-	}
-	return true
 }
 
 func displayDiffLabel(label string) string {

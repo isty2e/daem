@@ -103,7 +103,6 @@ func (record Loaded) NativeRelease() (NativeRelease, bool) {
 	return *record.release, true
 }
 
-// OperationID returns the decoded operation identity, or an empty string for zero.
 func (record Loaded) SelectedFile() (SelectedFile, bool) {
 	if !record.Initialized() || record.selectedFile == nil {
 		return SelectedFile{}, false
@@ -121,6 +120,7 @@ func (record Loaded) SelectedPayloadRecord() (SelectedPayloadRecord, bool) {
 	return nil, false
 }
 
+// OperationID returns the decoded operation identity, or an empty string for zero.
 func (record Loaded) OperationID() string {
 	if !record.Initialized() {
 		return ""

@@ -128,12 +128,12 @@ Status SHALL compare a shared document at the contribution level and a copied sk
 
 ### Requirement: Bound content disclosure in diagnostic comparisons
 
-Body disclosure SHALL be opt-in and limited to the qualified subject and bounded evidence. Mask structured sensitive values and withhold recognized credential-bearing lines, including context, for text members and files. Compare actual values before masking. Raw historical state, unrelated settings and unqualified referents are not diagnostic output.
+Body disclosure SHALL be opt-in and limited to the qualified subject and bounded evidence. Compare actual values before masking sensitive structured fields. For a raw file comparison, if either side contains recognized credential syntax or cannot be inspected within the disclosure limits, omit both bodies, including unchanged context. Raw historical state, unrelated settings and unqualified referents are not diagnostic output.
 
 #### Scenario: Text body contains a recognized credential
 
-- **WHEN** the current or desired file contains a line with recognized credential syntax
-- **THEN** omit the sensitive line in human output and indicate the omission; neither normal status nor JSON gains a file body. Arbitrary secret detection is not promised
+- **WHEN** the current or desired file contains recognized credential syntax, regardless of how the value continues
+- **THEN** report the file difference without printing either body; the baseline comparison and check result are unchanged. Neither ordinary status nor JSON gains a file body. Arbitrary secret detection is not promised
 
 #### Scenario: Only an extra content read fails
 

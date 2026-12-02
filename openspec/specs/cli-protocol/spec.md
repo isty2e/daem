@@ -44,7 +44,7 @@ The human presentation retains relevant blockers, effects, destructive implicati
 #### Scenario: A managed-output diff contains a recognized credential
 
 - **WHEN** status, executable apply or selected replacement would display managed-output text or structured values containing a recognized credential
-- **THEN** use the same subject-appropriate bounded disclosure, including context lines, nested sensitive fields and split credential option/value arguments; withhold details that cannot safely be rendered and preserve the observed comparison. Apply's executable-plan boundary and exit decision are unchanged
+- **THEN** omit both raw file bodies under the [file disclosure rule](../inspection-cli/spec.md#requirement-bound-content-disclosure-in-diagnostic-comparisons), or mask sensitive fields and credential option/value pairs in the selected structured value. Preserve the observed comparison, apply's executable-plan boundary and its exit decision
 
 #### Scenario: Inspect drift with a check exit code
 

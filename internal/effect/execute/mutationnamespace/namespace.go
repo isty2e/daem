@@ -301,7 +301,7 @@ func (namespace Namespace) RetainArtifactRoot(root *rootedpath.CapturedRoot) err
 	return nil
 }
 
-// AcquireMember issues authority only for a canonical child of the bound destination.
+// AcquireMember binds "." to the destination itself and other names to its canonical descendants.
 // The namespace retains custody of the original root throughout the operation.
 func (namespace Namespace) AcquireMember(destination Destination, member string) (rootedpath.CommitCapability, error) {
 	if member == "." {
