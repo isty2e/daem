@@ -70,11 +70,14 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 				baseline, managed := row.PreviousContribution()
 				nativeSyntax, native := aggregate.AgentConfigSyntaxForCodec(projection.Contract().CodecContractID())
 				_, mcp := topologymcp.ServerID(row.Subject())
+				_, hook := aggregate.HookPlacementForCodec(projection.Contract().CodecContractID())
 				switch {
 				case !managed:
 					c.Relation = "not recorded"
 				case row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), row.Footprint()}]:
 					c.Detail = "ownership not qualified; contents omitted"
+				case hook:
+					c = compareHook(row, projection, baseline, &remaining)
 				case native || mcp:
 					c = compareSingleContribution(ctx, row, projection, baseline, nativeSyntax, native, remaining)
 					remaining -= len(c.Actual) + len(c.Desired)
