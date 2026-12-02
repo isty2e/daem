@@ -273,6 +273,7 @@ func TestRedactTracksMultilineQuotedKnownCredentials(t *testing.T) {
 		{value: "Authorization: Bearer \"unclosed\nactual-secret", want: "Authorization: [REDACTED]"},
 		{value: "Authorization: Digest realm=\"public\", response=\"first\r\nactual-secret\"", want: "Authorization: [REDACTED]"},
 		{value: "Authorization: \"a\" leftover \"first\nactual-secret\"", want: "Authorization: [REDACTED]"},
+		{value: "Authorization: Digest response=\"\"\"a single \" inside\ncontinued", want: "Authorization: [REDACTED]"},
 		{value: "token: Bearer actual-secret", want: "token: [REDACTED]"},
 		{value: "password=Bearer actual-secret", want: "password=[REDACTED]"},
 		{value: "secret: Bearer \"first\r\nactual-secret\"", want: "secret: [REDACTED]"},
@@ -281,6 +282,8 @@ func TestRedactTracksMultilineQuotedKnownCredentials(t *testing.T) {
 		{value: "Authorization: Digest realm=%22public%22, response=%22first%0D%0Aactual-secret%22", want: "Authorization: [REDACTED]"},
 		{value: "password=\"first actual-secret", want: "password=[REDACTED]"},
 		{value: "password='first actual-secret", want: "password=[REDACTED]"},
+		{value: "password=%27%27%27first%0Asecond", want: "password=[REDACTED]"},
+		{value: "password=\"\" public", want: "password=[REDACTED] public"},
 		{value: "password=\"first\nactual-secret", want: "password=[REDACTED]"},
 		{value: "secret=\"first actual-secret\nstatus=failed", want: "secret=[REDACTED]"},
 	}

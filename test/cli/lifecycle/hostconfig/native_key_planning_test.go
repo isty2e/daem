@@ -488,7 +488,7 @@ path = "extension/preferences.toml"
 source = "./fragment"
 ownership = "document"
 `
-	fragment := "model = \"native-test\"\n"
+	fragment := "model = \"native-test\"\napi_key = \"\"\"\nprivate-context\nprivate-locked\n\"\"\"\n"
 	testkit.WriteFile(t, workspace, "daem.toml", body)
 	testkit.WriteFile(t, workspace, "fragment", fragment)
 	if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 {
@@ -499,11 +499,14 @@ ownership = "document"
 	}
 	hostFile := filepath.Join(workspace, ".codex", "extension", "preferences.toml")
 	testkit.AssertFileContent(t, hostFile, fragment)
-	const edited = "model = \"host-test\"\n"
+	const edited = "model = \"host-test\"\napi_key = '''\nprivate-context\nprivate-host\n'''\n"
 	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", edited)
 	code, stdout, stderr := testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
 	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") {
 		t.Fatalf("expected read-only comparison with retained native location: %d %s %s", code, stdout, stderr)
+	}
+	if strings.Contains(stdout+stderr, "private-") {
+		t.Fatal("status disclosed part of a multiline credential")
 	}
 	testkit.AssertFileContent(t, hostFile, edited)
 

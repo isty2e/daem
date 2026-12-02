@@ -635,8 +635,8 @@ func credentialValueEnd(value string, start int, span valueSpan) int {
 	if span == valueLine || hasHTTPAuthSchemePrefix(value, start) {
 		return lineScopedValueEnd(value, start)
 	}
-	if quoted, end := quotedValueEnd(value, start); quoted {
-		return end
+	if value[start] == '"' || value[start] == '\'' {
+		return quotedValueEnd(value, start)
 	}
 	for index := start; index < len(value); index++ {
 		switch value[index] {
@@ -655,46 +655,33 @@ func credentialValueEnd(value string, start int, span valueSpan) int {
 // the rest of the text.
 func lineScopedValueEnd(value string, start int) int {
 	end := lineValueEnd(value, start)
-	inQuote := false
-	var quote byte
-	for index := start; index < len(value); index++ {
-		if !inQuote && index >= end {
-			break
-		}
+	for index := start; index < end; {
 		current := value[index]
 		if (current != '"' && current != '\'') || isEscapedQuote(value, index) {
+			index++
 			continue
 		}
-		if !inQuote {
-			inQuote = true
-			quote = current
-			continue
+		index = quotedValueEnd(value, index)
+		if index > end {
+			end = lineValueEnd(value, index)
 		}
-		if current != quote {
-			continue
-		}
-		inQuote = false
-		closeEnd := index + 1
-		if closeEnd > end {
-			end = closeEnd
-			if closeLineEnd := lineValueEnd(value, closeEnd); closeLineEnd > end {
-				end = closeLineEnd
-			}
-		}
-	}
-	if inQuote {
-		return len(value)
 	}
 	return end
 }
 
-func closingQuotedEnd(value string, openAt int, quote byte) (bool, int) {
-	for index := openAt + 1; index < len(value); index++ {
+func quotedValueEnd(value string, start int) int {
+	quote := value[start]
+	// Free-form text has no single escaping rule for triple-quoted strings.
+	// Keep the remainder protected rather than guessing where disclosure can resume.
+	if len(value)-start >= 3 && value[start+1] == quote && value[start+2] == quote {
+		return len(value)
+	}
+	for index := start + 1; index < len(value); index++ {
 		if value[index] == quote && !isEscapedQuote(value, index) {
-			return true, index + 1
+			return index + 1
 		}
 	}
-	return false, len(value)
+	return len(value)
 }
 
 var httpAuthSchemes = []string{
@@ -811,17 +798,6 @@ func logicalAuthGap(value rune, width int, whitespaceIsGap bool) (skip bool, inv
 
 func asciiFoldEqual(value byte, lower byte) bool {
 	return value == lower || value >= 'A' && value <= 'Z' && value+('a'-'A') == lower
-}
-
-// quotedValueEnd reports the span of a quoted token value starting at start.
-// An opening quote that never closes is still a quoted value: the span runs
-// to the end of the text instead of falling back to a space-delimited token.
-func quotedValueEnd(value string, start int) (bool, int) {
-	if value[start] != '"' && value[start] != '\'' {
-		return false, 0
-	}
-	_, end := closingQuotedEnd(value, start, value[start])
-	return true, end
 }
 
 func lineValueEnd(value string, start int) int {
