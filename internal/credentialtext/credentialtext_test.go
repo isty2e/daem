@@ -5,6 +5,37 @@ import (
 	"testing"
 )
 
+func TestFileBodyDisclosureUsesRawAndDecodedCredentialMarkers(t *testing.T) {
+	for _, body := range []string{
+		"args = [\"--api-key\",\n  \"fixture\"]",
+		"ordinary text Bea\u200brer fixture",
+		"remote = https://user:fixture@example.org",
+		"api%255Fkey%253A ordinary words",
+		"%252525252561",
+		"%ff",
+	} {
+		if !WithholdFileBody(body) {
+			t.Errorf("allowed file body containing %q", body)
+		}
+	}
+	for _, body := range []string{"completion 80%", "branch: main\nnotes: |\n  public", "remote = ssh://git@example.org/tool"} {
+		if WithholdFileBody(body) {
+			t.Errorf("withheld ordinary text %q", body)
+		}
+	}
+}
+
+func FuzzFileCredentialMarkerWithholdsAnyValue(f *testing.F) {
+	for _, body := range []string{"", "one word", "|\n  continuation", "[\n  1\n]", "{\n  \"d\": 1\n}", "\"\"\"\nquoted\n\"\"\""} {
+		f.Add(body)
+	}
+	f.Fuzz(func(t *testing.T, body string) {
+		if !WithholdFileBody("api_key: " + body) {
+			t.Error("display depended on the syntax following a credential key")
+		}
+	})
+}
+
 func TestCredentialRecognitionUsesIdentifierBoundaries(t *testing.T) {
 	tests := []struct {
 		value      string
@@ -52,6 +83,25 @@ func TestCredentialAssignmentRecognitionLeavesColonToOwningGrammars(t *testing.T
 	} {
 		if ContainsCredentialAssignment(value) {
 			t.Errorf("ContainsCredentialAssignment(%q) = true, want false", value)
+		}
+	}
+}
+
+func TestRedactDistinguishesBracketedDiagnosticTokensFromOpaqueValues(t *testing.T) {
+	const marker = "[REDACTED]"
+	for _, tc := range []struct{ raw, want string }{
+		{"token=[pending] status=retry", "token=" + marker + " status=retry"},
+		{"Authorization: [pending]\nstatus=retry", "Authorization: " + marker + "\nstatus=retry"},
+		{"token=[\n  first,\n  second\n]\nstatus=retry", "token=" + marker},
+		{"Authorization: value {\n  continuation\n}", "Authorization: " + marker},
+		{"token=[pending]suffix\ncontinuation", "token=" + marker},
+	} {
+		got, _ := Redact(tc.raw, marker, nil)
+		if got != tc.want {
+			t.Errorf("Redact(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		if again, _ := Redact(got, marker, nil); again != got {
+			t.Errorf("reinspecting %q discarded diagnostic context: %q", got, again)
 		}
 	}
 }

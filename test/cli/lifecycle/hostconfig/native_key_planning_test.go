@@ -488,7 +488,7 @@ path = "extension/preferences.toml"
 source = "./fragment"
 ownership = "document"
 `
-	fragment := "model = \"native-test\"\napi_key = \"\"\"\nprivate-context\nprivate-locked\n\"\"\"\n"
+	fragment := "model = \"native-test\"\n"
 	testkit.WriteFile(t, workspace, "daem.toml", body)
 	testkit.WriteFile(t, workspace, "fragment", fragment)
 	if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 {
@@ -499,22 +499,23 @@ ownership = "document"
 	}
 	hostFile := filepath.Join(workspace, ".codex", "extension", "preferences.toml")
 	testkit.AssertFileContent(t, hostFile, fragment)
-	const edited = "model = \"host-test\"\napi_key = '''\nprivate-context\nprivate-host\n'''\n"
+	const edited = "model = \"host-test\"\n"
 	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", edited)
 	code, stdout, stderr := testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
 	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") {
 		t.Fatalf("expected read-only comparison with retained native location: %d %s %s", code, stdout, stderr)
 	}
-	if strings.Contains(stdout+stderr, "private-") {
-		t.Fatal("status disclosed part of a multiline credential")
-	}
 	testkit.AssertFileContent(t, hostFile, edited)
 
-	const withArgs = "args = [\"--api-key\",\n  \"private-argument\"]\n"
-	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", withArgs)
-	code, stdout, stderr = testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
-	if code != 1 || !strings.Contains(stdout, "text content differs") || strings.Contains(stdout, "private-argument") {
-		t.Fatalf("unsafe argument comparison: %d %s %s", code, stdout, stderr)
+	for _, sensitive := range []string{
+		"model = \"private-mode\"\napi_key = '''\nprivate-context\nprivate-host\n'''\n",
+		"args = [\"--api-key\",\n  \"private-argument\"]\n",
+	} {
+		testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", sensitive)
+		code, stdout, stderr = testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
+		if code != 1 || !strings.Contains(stdout, "text content differs") || strings.Contains(stdout+stderr, "private-") || strings.Contains(stdout, "native-test") {
+			t.Fatalf("unsafe or missing native file comparison: %d %s %s", code, stdout, stderr)
+		}
 	}
 }
 

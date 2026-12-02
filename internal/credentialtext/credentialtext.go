@@ -34,7 +34,7 @@ type Span struct {
 
 type field struct {
 	valueStart int
-	valueEnd   int
+	span       valueSpan
 }
 
 // ContainsCredential reports whether value contains a credential-bearing key
@@ -241,55 +241,12 @@ func Redact(value string, marker string, explicitSecrets []string) (string, bool
 // rendered once. Sequential rewriting of already-redacted text is not a
 // valid composition.
 func RedactWithSpans(value string, marker string, explicitSecrets []string, extra []Span) (string, bool) {
-	spans, inspected := protectedSpans(value, explicitSecrets, extra, false)
-	if !inspected {
-		return marker, true
-	}
-	if len(spans) == 0 {
-		return value, false
-	}
-	var result strings.Builder
-	result.Grow(len(value))
-	cursor := 0
-	for _, span := range spans {
-		result.WriteString(value[cursor:span.start])
-		spanMarker := span.marker
-		if spanMarker == "" {
-			spanMarker = marker
-		}
-		result.WriteString(spanMarker)
-		cursor = span.end
-	}
-	result.WriteString(value[cursor:])
-	return result.String(), true
-}
-
-// ProtectedFileRanges inspects free-form text, where a bare percent sign is literal.
-// Valid escapes are still decoded to the same bounded depth as credential values.
-func ProtectedFileRanges(value string) ([]Span, bool) {
-	spans, inspected := protectedSpans(value, nil, nil, true)
-	if !inspected {
-		return nil, false
-	}
-	out := make([]Span, len(spans))
-	for i, span := range spans {
-		out[i] = Span{Start: span.start, End: span.end}
-	}
-	return out, true
-}
-
-func protectedSpans(value string, explicitSecrets []string, extra []Span, fileText bool) ([]textSpan, bool) {
-	decoded, offsets, stable := canonicalDecode(value, fileText)
+	decoded, offsets, stable := CanonicalDecode(value)
 	if !stable || !utf8.ValidString(decoded) {
 		// Unresolved escapes leave the value uninspectable: a delimiter or
 		// explicit secret may still hide behind the remaining layers. Public
 		// output fails closed and withholds the whole value.
-		return nil, false
-	}
-	// In free-form documents the following argument may be separated by
-	// comments, delimiters or newlines. No single line bounds its value.
-	if fileText && containsSeparatedCredentialOption(decoded) {
-		return nil, false
+		return marker, true
 	}
 	spans := credentialSpans(value)
 	spans = append(spans, bearerCredentialSpans(value)...)
@@ -319,7 +276,50 @@ func protectedSpans(value string, explicitSecrets []string, extra []Span, fileTe
 		}
 		spans = append(spans, textSpan{start: span.Start, end: span.End, marker: span.Marker})
 	}
-	return mergeTextSpans(spans), true
+	if len(spans) == 0 {
+		return value, false
+	}
+	var result strings.Builder
+	result.Grow(len(value))
+	cursor := 0
+	for _, span := range mergeTextSpans(spans) {
+		result.WriteString(value[cursor:span.start])
+		spanMarker := span.marker
+		if spanMarker == "" {
+			spanMarker = marker
+		}
+		result.WriteString(spanMarker)
+		cursor = span.end
+	}
+	result.WriteString(value[cursor:])
+	return result.String(), true
+}
+
+// WithholdFileBody reports whether credential syntax or incomplete inspection
+// prevents verbatim display. In free-form text a marker does not establish
+// where its value ends.
+func WithholdFileBody(value string) bool {
+	if !utf8.ValidString(value) || hasFileCredentialMarker(value) {
+		return true
+	}
+	// In free-form text an ordinary percent sign can be literal.
+	decoded, _, stable := canonicalDecode(value, true)
+	return !stable || decoded != value && (!utf8.ValidString(decoded) || hasFileCredentialMarker(decoded))
+}
+
+func hasFileCredentialMarker(value string) bool {
+	if containsField(value, true, false) || containsSeparatedCredentialOption(value) {
+		return true
+	}
+	if _, _, ok := nextBearerValue(value, 0); ok {
+		return true
+	}
+	var withhold bool
+	visitUserInfoObservations(value, func(observation userInfoObservation) bool {
+		withhold = observation.credential || !observation.inspectable
+		return !withhold
+	})
+	return withhold
 }
 
 func mapCanonicalSpan(span textSpan, offsets []int32) textSpan {
@@ -385,8 +385,9 @@ func credentialSpans(value string) []textSpan {
 		if !ok {
 			break
 		}
-		spans = append(spans, textSpan{start: match.valueStart, end: match.valueEnd})
-		searchStart = match.valueEnd
+		end := credentialValueEnd(value, match.valueStart, match.span)
+		spans = append(spans, textSpan{start: match.valueStart, end: end})
+		searchStart = end
 	}
 	return spans
 }
@@ -442,7 +443,7 @@ func nextField(value string, start int, credentialOnly bool, assignmentOnly bool
 		for index < len(value) && isASCIISpace(value[index]) {
 			index++
 		}
-		return field{valueStart: index, valueEnd: credentialValueEnd(value, index, span)}, true
+		return field{valueStart: index, span: span}, true
 	}
 	return field{}, false
 }
@@ -639,12 +640,15 @@ func credentialValueEnd(value string, start int, span valueSpan) int {
 		return end
 	}
 	for index := start; index < len(value); index++ {
-		switch value[index] {
-		case ' ', '\t', '\r', '\n', ',', ';':
+		if isDiagnosticTokenSeparator(value[index]) {
 			return index
 		}
 	}
 	return len(value)
+}
+
+func isDiagnosticTokenSeparator(c byte) bool {
+	return isASCIISpace(c) || c == ',' || c == ';'
 }
 
 // lineScopedValueEnd withholds a line-scoped credential value. The rest of
@@ -669,14 +673,14 @@ func lineScopedValueEnd(value string, start int) int {
 	return end
 }
 
-// delimitedValueEnd returns start if no delimiter opens here. Free-form text
-// has no single grammar for nested containers and multiline string escapes;
-// withhold the remainder rather than guess where those values end.
+// delimitedValueEnd returns start if no diagnostic value delimiter opens here.
 func delimitedValueEnd(value string, start int) int {
 	quote := value[start]
 	switch quote {
-	case '[', '{':
-		return len(value)
+	case '[':
+		return bracketedDiagnosticValueEnd(value, start, ']')
+	case '{':
+		return bracketedDiagnosticValueEnd(value, start, '}')
 	case '"', '\'':
 		if isEscapedQuote(value, start) {
 			return start
@@ -691,6 +695,20 @@ func delimitedValueEnd(value string, start int) int {
 		if value[index] == quote && !isEscapedQuote(value, index) {
 			return index + 1
 		}
+	}
+	return len(value)
+}
+
+// A bracketed word is a complete diagnostic token, including when a display
+// transform reinspects a redaction marker. For compound or unclosed values
+// the diagnostic grammar cannot establish an end; withhold the remainder.
+func bracketedDiagnosticValueEnd(value string, start int, close byte) int {
+	i := start + 1
+	for i < len(value) && isIdentifierByte(value[i]) {
+		i++
+	}
+	if i < len(value) && value[i] == close && (i+1 == len(value) || isDiagnosticTokenSeparator(value[i+1])) {
+		return i + 1
 	}
 	return len(value)
 }
@@ -717,27 +735,32 @@ func hasHTTPAuthSchemePrefix(value string, start int) bool {
 // into a visible suffix.
 func bearerCredentialSpans(value string) []textSpan {
 	var spans []textSpan
-	for start := 0; start < len(value); start++ {
-		if !asciiFoldEqual(value[start], 'b') ||
-			(start > 0 && isIdentifierByte(value[start-1])) {
-			continue
+	for from := 0; from < len(value); {
+		start, valueStart, ok := nextBearerValue(value, from)
+		if !ok {
+			break
 		}
-		matched, uninspectable, valueStart := logicalAuthSchemePrefix(value, start, "bearer")
-		if !matched || valueStart >= len(value) {
-			continue
-		}
-		spanStart := valueStart
-		if uninspectable {
-			spanStart = start
-		}
-		span := textSpan{
-			start: spanStart,
-			end:   lineScopedValueEnd(value, valueStart),
-		}
-		spans = append(spans, span)
-		start = span.end - 1
+		end := lineScopedValueEnd(value, valueStart)
+		spans = append(spans, textSpan{start: start, end: end})
+		from = end
 	}
 	return spans
+}
+
+func nextBearerValue(value string, from int) (redactStart, valueStart int, ok bool) {
+	for start := from; start < len(value); start++ {
+		if !asciiFoldEqual(value[start], 'b') || (start > 0 && isIdentifierByte(value[start-1])) {
+			continue
+		}
+		matched, uninspectable, body := logicalAuthSchemePrefix(value, start, "bearer")
+		if matched && body < len(value) {
+			if uninspectable {
+				return start, body, true
+			}
+			return body, body, true
+		}
+	}
+	return 0, 0, false
 }
 
 // logicalAuthSchemePrefix recognizes an ASCII auth scheme while treating Cf
