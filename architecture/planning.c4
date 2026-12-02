@@ -4,11 +4,14 @@ views {
     description '''
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Output inventory uses a different Readiness entry point; it does not call Status.
+      With `status --diff`, Status retains bounded observations during assessment, then compares current host content
+      and locked content against the installed baseline. It can report differences even when Apply is blocked.
       This assessment cannot authorize host writes. Only legacy Native Pi qualification can make an isolated version observation;
       shared Pi settings do not use reader qualification. An explicit legacy-to-shared transition plans a record-only
       aggregate action after verifying both contracts against one document observation.
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
+    link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
     link ../internal/workflow/apply/command.go 'Apply preview'
     link ../internal/workflow/nativeconfig/assessment.go 'Shared assessment composition'
 
@@ -19,8 +22,8 @@ views {
     daem.services.native -> daem.services.readiness 'Pass current state, locked facts and qualified native inputs'
     daem.services.readiness -> daem.io.observe 'Observe selected supply, outputs and relations'
     daem.services.readiness -> daem.owners.reconcile 'Build decisions from locked and qualified current facts'
-    daem.commands.status -> daem.cli.run 'Return observations and convergence facts'
-    daem.cli.run -> daem.cli.present 'Render the returned status facts'
+    daem.commands.status -> daem.cli.run 'Return status facts and, for --diff, per-output comparisons'
+    daem.cli.run -> daem.cli.present 'Render the status report, masking or omitting sensitive content'
   }
 
   dynamic view lockPreview {
@@ -92,18 +95,22 @@ views {
   }
 
   dynamic view nativeReplacement {
-    title 'Plan-bound replacement of selected native values'
+    title 'Plan-bound replacement of agent settings'
     description '''
-      Replace is not capture or an unrestricted overwrite. It builds a selected-key plan through Apply, checks the
-      approval token against that plan, and reuses Apply’s lease, replan and journal path. Human confirmation binds
-      the plan just disclosed; non-interactive writes require `--yes --expect-plan` from the reviewed preview. Masked
-      display is not the identity.
+      `replace agent-config` selects declared keys by default. With `--whole-document`, Readiness instead requires a
+      dedicated file still owned exclusively by the named declaration. Neither mode changes the ownership mode.
+      Both use Apply to plan, acquire leases, replan and journal the approved change. Human confirmation binds the
+      disclosed plan; non-interactive writes require `--yes --expect-plan`. The fingerprint binds more than the masked preview.
     '''
     link ../internal/cli/replace.go 'Preview and exact approval token'
     link ../internal/workflow/apply/native_replacement.go 'Replacement planning and execution'
+    link ../internal/workflow/readiness/native_file_replacement.go 'Exclusive ownership and whole-file assessment'
+    link ../test/cli/lifecycle/hostconfig/native_key_replace_recovery_test.go 'Recovery after a key or whole-document replacement'
 
-    daem.cli.run -> daem.commands.apply 'Build a replacement plan for the requested keys'
-    daem.commands.apply -> daem.services.native 'Qualify document ownership and the selected keys'
+    daem.cli.run -> daem.commands.apply 'Plan replacement for the named declaration and selection'
+    daem.commands.apply -> daem.services.native 'Gather the locked source, live document and ownership evidence'
+    daem.services.native -> daem.services.readiness 'Qualify the selected keys or the exclusively owned file'
+    daem.services.readiness -> daem.owners.reconcile 'Build contribution decisions for keys or a path decision for the dedicated file'
     daem.commands.apply -> daem.cli.run 'Return the replacement view and its approval token'
     operator -> daem.cli.run 'Supply matching approval for the selected plan'
     daem.cli.run -> daem.commands.apply 'Execute only the matching plan'

@@ -1,4 +1,33 @@
 views {
+  dynamic view selectedJournalPublication {
+    variant sequence
+    title 'Publication of selected file and skill journals'
+    description '''
+      The caller supplies file plans or skill plans and holds exclusion on the recovery directory. The publisher writes
+      only the journal. It checks that recovery would fit its work limits before staging images, even if the journal
+      itself would fit on disk. After a commit attempt, failure carries the directory, storage outcome and cause;
+      a failed reread can leave a committed journal on disk without returning a usable one.
+    '''
+    link ../internal/effect/execute/selectedfile/stage.go 'Recheck the file and stream the displaced and locked bytes'
+    link ../internal/effect/execute/selectedskill/stage.go 'Stream the affected shipped files'
+    link ../internal/effect/journal/selectedwork/recovery.go 'Work required for recovery'
+    link ../internal/effect/journal/inventory/readiness.go 'Match the published directory and record'
+    link ../internal/effect/journal/inventory/skill_blobs.go 'Verify the listed images'
+    link ../internal/effect/execute/selectedcapture/publication_test.go 'Committed journal with a replaced directory or corrupt image'
+
+    daem.owners.effect.selectedCapture -> daem.owners.effect.selectedPlans 'Match every placement and recheck skill directory listings'
+    daem.owners.effect.selectedCapture -> daem.io.journal 'Check recovery work, journal tree limits and a clear recovery root'
+    daem.owners.effect.selectedCapture -> daem.io.storage 'Prepare a private tree at the authorized operation entry'
+    daem.owners.effect.selectedCapture -> daem.owners.effect.selectedPlans 'Stream the listed before and after images into staging'
+    daem.owners.effect.selectedCapture -> daem.io.storage 'Commit the staged tree'
+    daem.io.storage -> daem.owners.effect.selectedCapture 'Return the outcome and published directory identity'
+    daem.owners.effect.selectedCapture -> daem.io.journal 'Reopen the published directory and match the active record fingerprint'
+    daem.io.journal -> daem.owners.effect.selectedCapture 'Return the matching active record'
+    daem.owners.effect.selectedCapture -> daem.io.journal 'Verify the images named by the record'
+    daem.io.journal -> files.recovery 'Read every listed image and verify its size and digest'
+    daem.io.journal -> daem.owners.effect.selectedCapture 'Return the verified journal'
+  }
+
   dynamic view activeRollback {
     title 'Active Apply journal rollback'
     description '''
