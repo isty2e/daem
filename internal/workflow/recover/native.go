@@ -55,6 +55,10 @@ func recoveryLoadOptions(ctx context.Context, paths daempaths.Paths, filesystem 
 		Manifest: paths.ManifestRoot, ManifestPath: paths.ManifestPath, Budget: budget,
 		Protection:   protection,
 		ResolvePoint: locations.ResolvePoint,
+		ResolveSelectedRoot: func(snapshot durable.Snapshot, ref output.RootReference) (string, error) {
+			return nativeconfig.ResolveSelectedContributionRoot(paths.WithCodexHomeOverride(""), snapshot, ref)
+		},
+		RestoreSelectedContribution: aggregatecodec.RestoreSelectedContribution,
 		ResolveRoot: func(reference output.RootReference) (string, error) {
 			location, err := locations.Resolve(reference)
 			if err != nil {

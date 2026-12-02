@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
+	"github.com/isty2e/daem/internal/effect/execute/selecteddocument"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
@@ -29,18 +30,21 @@ import (
 // owned points additionally require raw persistence corroboration before capture.
 // It contains no retained root or execution lease.
 type Profile struct {
-	StateCodec     durable.SnapshotCodec
-	StatefileCodec statefile.PhysicalCodec
-	Codecs         aggregate.CodecCatalog
-	Limits         configdocument.Limits
-	Manifest       string
-	ManifestPath   string
-	ResolveRoot    func(output.RootReference) (string, error)
-	ResolvePoint   func(output.RootReference, configuration.PointAlternative) (string, error)
-	Protection     journalnamespace.ReservationSelectors
-	Budget         *physicalwork.Budget
-	StateReader    durable.SnapshotReader
-	RawRegistry    func(context.Context) (ownership.Registry, error)
+	StateCodec          durable.SnapshotCodec
+	StatefileCodec      statefile.PhysicalCodec
+	Codecs              aggregate.CodecCatalog
+	Limits              configdocument.Limits
+	Manifest            string
+	ManifestPath        string
+	ResolveRoot         func(output.RootReference) (string, error)
+	ResolveSelectedRoot func(durable.Snapshot, output.RootReference) (string, error)
+	ResolvePoint        func(output.RootReference, configuration.PointAlternative) (string, error)
+	Protection          journalnamespace.ReservationSelectors
+	Budget              *physicalwork.Budget
+	StateReader         durable.SnapshotReader
+	RawRegistry         func(context.Context) (ownership.Registry, error)
+
+	RestoreSelectedContribution selecteddocument.Restore
 }
 
 type OwnedRoots struct {

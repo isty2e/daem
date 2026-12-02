@@ -79,6 +79,9 @@ func recoveryOperationFingerprint(
 	if selected, ok := journal.SelectedFileActiveRecoveryPlan(selection); ok {
 		return selectedFileRecoveryFingerprint(paths, selected, stateDir)
 	}
+	if selected, ok := journal.SelectedContributionActiveRecoveryPlan(selection); ok {
+		return selectedContributionRecoveryFingerprint(paths, selected, stateDir)
+	}
 	if skill, ok := journal.SkillActiveRecoveryPlan(selection); ok {
 		return skillRecoveryFingerprint(paths, skill, stateDir)
 	}
@@ -243,6 +246,9 @@ func buildRecoveryAuthorityEvidence(
 ) (recoveryAuthorityEvidence, error) {
 	if selected, ok := journal.SelectedFileActiveRecoveryPlan(selection); ok {
 		return buildSelectedRecoveryAuthority(paths, selected, stateDir)
+	}
+	if selected, ok := journal.SelectedContributionActiveRecoveryPlan(selection); ok {
+		return buildSelectedContributionRecoveryAuthority(paths, selected, stateDir)
 	}
 	if skill, ok := journal.SkillActiveRecoveryPlan(selection); ok {
 		return buildSelectedRecoveryAuthority(paths, skill, stateDir)

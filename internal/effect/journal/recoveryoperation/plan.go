@@ -218,6 +218,10 @@ func ActiveRecoveryJournalAuthority(
 		active := selected.source.PhysicalAuthority()
 		return active, active.Validate() == nil
 	}
+	if selected, ok := SelectedContributionActiveRecoveryPlan(recoverable); ok {
+		active := selected.source.PhysicalAuthority()
+		return active, active.Validate() == nil
+	}
 	if skill, ok := SkillActiveRecoveryPlan(recoverable); ok {
 		active := skill.source.PhysicalAuthority()
 		return active, active.Validate() == nil
@@ -281,6 +285,14 @@ func LoadRecoverablePlanWithOptions(
 					}
 				}
 				return loadSelectedFileRecoveryPlan(ctx, paths, options, inventory)
+			}
+			if _, selected := inventory.Active().Record().SelectedContribution(); selected {
+				if options.ValidateBeforeActiveObservation != nil {
+					if err := options.ValidateBeforeActiveObservation(ctx, inventory.Active().Record()); err != nil {
+						return nil, err
+					}
+				}
+				return loadSelectedContributionPlan(ctx, paths, options, inventory)
 			}
 			if _, skill := inventory.Active().Record().Skill(); skill {
 				if options.ValidateBeforeActiveObservation != nil {

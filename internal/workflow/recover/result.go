@@ -83,6 +83,10 @@ func retainedExecutionResult(selection journal.RecoverablePlan) (ExecutionResult
 		result.authorityState, result.operationID = durableAuthorityActive, selected.OperationID()
 		return result, nil
 	}
+	if selected, ok := journal.SelectedContributionActiveRecoveryPlan(selection); ok {
+		result.authorityState, result.operationID = durableAuthorityActive, selected.OperationID()
+		return result, nil
+	}
 	if skill, ok := journal.SkillActiveRecoveryPlan(selection); ok {
 		result.authorityState, result.operationID = durableAuthorityActive, skill.OperationID()
 		return result, nil

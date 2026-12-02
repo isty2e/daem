@@ -7,7 +7,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
-
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/encoding/jsonstrict"
 )
@@ -15,6 +14,7 @@ import (
 // Loaded records retain decoded family facts and native codec custody. Neither
 // this value nor its projections prove publication or grant execution rights.
 type Loaded struct {
+	selected     *SelectedContribution
 	skill        *Skill
 	selectedFile *SelectedFile
 	ordinary     *Ordinary
@@ -49,7 +49,10 @@ func (record Loaded) WithTreeBaseline(proof recovery.TreeBaseline) (Loaded, erro
 
 func (record Loaded) Initialized() bool {
 	if record.selectedFile != nil {
-		return record.skill == nil && record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.selectedFile.Validate() == nil
+		return record.selected == nil && record.skill == nil && record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.selectedFile.Validate() == nil
+	}
+	if record.selected != nil {
+		return record.skill == nil && record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.selected.Validate() == nil
 	}
 	if record.skill != nil {
 		return record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.skill.Validate() == nil
@@ -66,6 +69,9 @@ func (record Loaded) Initialized() bool {
 // ClaudeHookPlacement reports the recorded lookup for a managed hook, never
 // permission to use a path supplied by the journal.
 func (record Loaded) ClaudeHookPlacement() (durable.ClaudeHookSettings, error) {
+	if selected, ok := record.SelectedContribution(); ok {
+		return selected.ClaudeHookPlacement()
+	}
 	if ordinary, ok := record.Ordinary(); ok {
 		return ordinary.record.StatefileBefore.ClaudeHookPlacementForTransition(ordinary.record.StatefileAfter)
 	}
@@ -73,6 +79,27 @@ func (record Loaded) ClaudeHookPlacement() (durable.ClaudeHookSettings, error) {
 		return native.Before().ClaudeHookPlacementForTransition(native.After())
 	}
 	return durable.ClaudeHookSettings{}, nil
+}
+
+func (record Loaded) SelectedContribution() (SelectedContribution, bool) {
+	if record.selected == nil || !record.Initialized() {
+		return SelectedContribution{}, false
+	}
+	return *record.selected, true
+}
+
+func DecodeSelectedContributionSnapshot(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, _ string, _ durable.SnapshotCodec) (Loaded, error) {
+	if err := ctx.Err(); err != nil {
+		return Loaded{}, err
+	}
+	if snapshot.Identity() == nil || snapshot.Identity().Kind() != mutationfs.EntryKindFile {
+		return Loaded{}, fmt.Errorf("selected contribution journal snapshot is uninitialized")
+	}
+	record, err := DecodeSelectedContribution(snapshot.Content())
+	if err != nil {
+		return Loaded{}, err
+	}
+	return Loaded{selected: &record}, nil
 }
 
 func (record Loaded) Skill() (Skill, bool) {
@@ -128,6 +155,9 @@ func (record Loaded) OperationID() string {
 	if record.selectedFile != nil {
 		return record.selectedFile.OperationID()
 	}
+	if record.selected != nil {
+		return record.selected.OperationID()
+	}
 	if record.skill != nil {
 		return record.skill.OperationID()
 	}
@@ -150,6 +180,13 @@ func (record Loaded) AuthorityFingerprint(ctx context.Context, codec durable.Sna
 			return "", err
 		}
 		return Fingerprint(encoded), nil
+	}
+	if record.selected != nil {
+		data, err := record.selected.Encode()
+		if err != nil {
+			return "", err
+		}
+		return Fingerprint(data), nil
 	}
 	if record.skill != nil {
 		data, err := record.skill.Encode()

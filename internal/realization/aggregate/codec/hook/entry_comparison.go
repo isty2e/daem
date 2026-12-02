@@ -63,6 +63,7 @@ type handlerInputs struct {
 	recorded, desired  handlerKey
 	oldValue, newValue string
 	peers              map[handlerKey]int
+	peerDigests        map[string]int
 }
 
 func newHandlerInputs(recorded, desired aggregate.ManagedContribution, peers []aggregate.ManagedContribution) (handlerInputs, error) {
@@ -158,6 +159,13 @@ func selectedHandler(hooks map[string][]hookGroup, wanted handlerKey) (handlerPo
 }
 
 func (inputs handlerInputs) peerCount(key handlerKey) int {
+	if inputs.peerDigests != nil {
+		digest, err := contributionDigest(key)
+		if err != nil {
+			return 0
+		}
+		return inputs.peerDigests[digest]
+	}
 	return inputs.peers[key]
 }
 
