@@ -14,7 +14,7 @@ func classifyAggregateProjection(
 	codec aggregate.Codec,
 	projection aggregateProjectionDecision,
 	manageUnmanagedMatches bool,
-	replacement *topologyprojection.AgentConfigKeySelection,
+	replacement topologyprojection.ReplacementSelection,
 ) (aggregateProjectionDecision, error) {
 	previous := make(map[topology.SubjectID]aggregate.ManagedContribution, len(projection.previous))
 	for _, state := range projection.previous {

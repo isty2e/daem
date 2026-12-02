@@ -18,7 +18,7 @@ func reconcileAggregateDocument(
 	failuresByDocument map[aggregate.DocumentCodecKey]observe.AggregateObservationFailure,
 	preconditionsByDocument map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,
 	manageUnmanagedMatches bool,
-	replacement *topologyprojection.AgentConfigKeySelection,
+	replacement topologyprojection.ReplacementSelection,
 	owner stateauthority.Authority,
 	ownershipEvidence map[ownershipObservationKey]observe.OwnershipObservation,
 	ownershipConflicts map[ownershipObservationKey]struct{},
@@ -50,7 +50,7 @@ func reconcileAggregateDocumentSemantics(
 	failuresByDocument map[aggregate.DocumentCodecKey]observe.AggregateObservationFailure,
 	preconditionsByDocument map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,
 	manageUnmanagedMatches bool,
-	replacement *topologyprojection.AgentConfigKeySelection,
+	replacement topologyprojection.ReplacementSelection,
 	codecs aggregate.CodecCatalog,
 ) (aggregateDecision, error) {
 	coverage, err := newAggregateDocumentCoverage(groups)
@@ -297,7 +297,7 @@ func prepareAggregateProjection(
 	codec aggregate.Codec,
 	group aggregateGroupInput,
 	current aggregate.ProjectionState,
-	replacement *topologyprojection.AgentConfigKeySelection,
+	replacement topologyprojection.ReplacementSelection,
 	document aggregate.Document,
 	codecs aggregate.CodecCatalog,
 ) (aggregateProjectionDecision, aggregate.ProjectionIntent, error) {
