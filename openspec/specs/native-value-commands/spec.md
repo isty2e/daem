@@ -39,13 +39,20 @@ The [capture and recovery presenters](../../../internal/cli/present) own exact o
 
 ### Requirement: Replace only expressly approved locked values
 
-`replace agent-config` SHALL select only declared atomic keys at the existing admitted placement. An omitted selector selects the current declared set; a selector can narrow to existing declared descendants. No whole-document, ownership-mode or placement change, unrelated resource or delegated host command is implied. Ordinary apply and exact adoption still refuse a conflicting value. Confirmed replacement binds the selection, declaration, locked source, actual values, management claims, and the file's owner, group, kind and special mode bits. Ordinary read, write, or execute permission changes are retained; they and an inode replacement alone do not invalidate otherwise matching approval.
+Without `--whole-document`, `replace agent-config` SHALL select only declared atomic keys at the existing admitted placement. An omitted selector selects the current declared set; a selector can narrow to existing declared descendants. No whole-document, ownership-mode or placement change, unrelated resource or delegated host command is implied. Ordinary apply and exact adoption still refuse a conflicting value. Confirmed replacement binds the selection, declaration, locked source, actual values, management claims, and the file's owner, group, kind and special mode bits. Ordinary read, write, or execute permission changes are retained; they and an inode replacement alone do not invalidate otherwise matching approval.
 
 Execution rereads unrelated values/comments before composing the edit. If compensation is needed before state commit, restore the actual immediately prior selected value, not an older stored baseline; a third selected value refuses recovery. Finalization after commit does not replay host writes. [Replacement output](../../../internal/cli/present/native_replacement.go) reports selected key presence separately from displayed values and counts only selected host or management changes. A record-only action can update stale management without rewriting a matching value. No undo archive is retained after successful replacement.
 
 If replacement leaves an interrupted Apply journal, use the [journal recovery route](../interrupted-operations/spec.md#requirement-recover-an-active-journal-from-recorded-authority-rather-than-desired-state).
 
+An explicit `--whole-document` selects one named, still-owned dedicated document for selected replacement. It cannot be combined with `--key`, does not change ownership mode, and cannot select a shared document. Key-mode JSON, consent and admitted key takeover remain unchanged.
+
 #### Scenario: An unrelated key is edited after review
 
 - **WHEN** the approved selected facts still match and only an unselected value changed
 - **THEN** confirmed replacement preserves the unselected edit rather than applying an old whole-file preview
+
+#### Scenario: The declaration owns a dedicated file
+
+- **WHEN** an invocation written for key replacement omits `--whole-document`
+- **THEN** it cannot overwrite the whole file; a new explicit dedicated-file preview and corresponding consent are required

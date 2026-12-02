@@ -47,6 +47,8 @@ func AgentConfigReconciliationGuidance(result reconcile.Result, manifestPath str
 		}
 		if _, present := declared[id]; !present {
 			guidance = append(guidance, agentConfigDocumentRetirementGuidance(decision, id, manifestPath)...)
+		} else if previous, ok := decision.PreviousState(); ok && previous.Destination() == decision.Destination() && decision.DesiredHash() != "" {
+			guidance = append(guidance, agentConfigPreviewGuidance("replace", id, manifestPath, "preview restoring the owned file from the current lock", "--whole-document", "--diff"))
 		}
 	}
 	return guidance

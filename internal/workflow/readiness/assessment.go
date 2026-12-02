@@ -86,7 +86,7 @@ type Input struct {
 	HookContributionEncoder commandhook.ContributionEncoder
 	MCPContributionEncoder  lockrefine.MCPContributionEncoder
 	Native                  *NativeAssessmentInput
-	NativeReplacement       *topologyprojection.AgentConfigKeySelection
+	NativeReplacement       topologyprojection.ReplacementSelection
 }
 
 // Assess sequences fresh observations and persistence reads, then delegates

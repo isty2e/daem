@@ -86,7 +86,8 @@ The current families correspond to their [version constants](../../../internal/c
 | `lock`, `outdated` | 6 |
 | List resources; outputs; paths | 4; 8; 2 |
 | Reconciliation plan (`status`, apply preview); apply result | 22; 28 |
-| `replace agent-config`; `import agent-config` and its recovery | 2; 3 |
+| `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
+| Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 12 |
 | `migrate state`; `migrate metadata` (independent) | 1 each |
 | `doctor`; `probe mcp-server`; `refresh extension` | 3; 1; 4 |

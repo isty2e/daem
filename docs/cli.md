@@ -327,7 +327,7 @@ flags.
 | `remove instruction` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove mcp-server` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
-| `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--yes` |
+| `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -376,7 +376,7 @@ Quoted dotted-path segments distinguish `ext."a/b"` and `"a.b"` from nested keys
 agent configuration keys. Other rows omit both fields. The machine `subject`,
 optional `resource_id` and row counts are unchanged.
 
-`import agent-config --json` and `replace agent-config --json` return exact
+`import agent-config --json` and key-mode `replace agent-config --json` return exact
 declaration names, file paths and key segments. If a result requires an
 identifier that is not valid UTF-8 or that the credential policy would mask,
 the command returns `cli_error` naming the field without printing its value.
@@ -1728,8 +1728,10 @@ runs, and other resources and unselected keys are not applied. Without `--key`,
 the command selects the declaration's current atomic key set. Repeat `--key` to
 narrow it using RFC 6901 pointers. Selecting an object selects only its currently
 declared atomic descendants, not future or undeclared children. Array elements
-cannot be selected independently. Whole-document ownership, ownership-mode
-changes, and moving recorded ownership to another host, scope or file are refused.
+cannot be selected independently. For a dedicated document already recorded
+under whole-document ownership, use `--whole-document` instead of `--key`.
+It replaces the owned file at the same location. Neither form changes
+ownership mode or moves recorded ownership to another host, scope or file.
 Replacement also checks the resolved file for reserved keys, scope restrictions,
 and overlapping management, just as `apply` does.
 
@@ -1743,7 +1745,7 @@ Execution rereads unselected values, comments and formatting so it can preserve
 edits made since the preview. Replacing the inode alone does not invalidate
 consent when the path and the approved facts still match.
 
-The JSON envelope is schema version 2 with `command = "replace agent-config"`,
+The key-mode JSON envelope is schema version 2 with `command = "replace agent-config"`,
 `mode` (`dry-run` or `executed`), `fingerprint`, `declaration` (the literal name
 accepted by the command), `action_count` and `keys`. Each key has a literal-name
 `key_path` array, `file` (the selected host path, which may be a symlink), `action`
