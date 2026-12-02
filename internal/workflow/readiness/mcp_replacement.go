@@ -9,12 +9,12 @@ import (
 	mcpeffectivehost "github.com/isty2e/daem/internal/assurance/observe/mcp/effective/host"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
-	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -37,69 +37,23 @@ func assessMCPReplacement(ctx context.Context, input Input, selection topologypr
 	if err != nil {
 		return Assessment{}, err
 	}
-	// Lower together to enforce cross-binding namespace and provider constraints;
-	// only the selected server's documents and prerequisites may be observed.
-	all, err := lockrefine.MCPSubjects(input.Environment.MCPServers(), input.Environment.Extensions(), input.MCPContributionEncoder)
+	facts, err := selectedMCPFacts(input, selection)
 	if err != nil {
 		return Assessment{}, err
 	}
-	facts := managedAggregatePlanningInputs{}
-	for _, c := range all {
-		if c.EntityID() != selection.Declaration() {
-			continue
-		}
-		item, ok, err := c.ManagedAggregateContribution()
-		if err != nil {
-			return Assessment{}, err
-		}
-		if !ok {
-			return Assessment{}, fmt.Errorf("selected MCP binding has no direct configuration contribution")
-		}
-		if !targets.Contains(item.Contribution().Target()) {
-			continue
-		}
-		if locked, ok := input.Lockfile.Locked.Subject(c.SubjectID()); !ok || !locked.Equal(c) {
-			return Assessment{}, fmt.Errorf("selected MCP binding does not match the lock")
-		}
-		facts.expected = append(facts.expected, c)
-		facts.desired = append(facts.desired, item)
+	qualified, qualifiedClaims, err := qualifySelectedContributions(ctx, input, before, facts)
+	if err != nil {
+		return Assessment{}, err
 	}
-	if len(facts.expected) == 0 {
-		return Assessment{}, fmt.Errorf("no selected MCP binding")
+	for _, selected := range qualified {
+		facts.states = append(facts.states, selected.Before)
 	}
-	for _, s := range before.ManagedAggregates() {
-		if name, ok := topologymcp.ServerID(s.Subject()); ok && name == selection.Declaration().Name() && targets.Contains(s.Contribution().Target()) {
-			facts.states = append(facts.states, s)
-		}
-	}
-	for _, item := range facts.desired {
-		for _, p := range before.ManagedPaths() {
-			if p.Scope() == item.Contribution().Scope() && p.Destination() == item.Contribution().AggregateRoot() {
-				return Assessment{}, fmt.Errorf("selected MCP entry overlaps a whole-document owner")
-			}
-		}
-	}
-
-	var native []nativeAssessmentSources
-	if input.Native != nil {
-		if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, before); err != nil {
-			return Assessment{}, err
-		}
-		native = []nativeAssessmentSources{{input: input.Native}}
-	}
+	native := []nativeAssessmentSources{{input: input.Native}}
 	obs, err := observeAggregateDocuments(ctx, input.Resolver, facts.desired, facts.states, input.Selection, input.Codecs, budget, native...)
 	if err != nil {
 		return Assessment{}, err
 	}
-	var owner ownershipobserve.Result
-	if input.Native != nil {
-		owner, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), managedPathPlanningInputs{}, facts, before, input.Selection, input.Native)
-	} else {
-		owner, err = buildOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), nil, facts.ownershipProjections(), before, input.Selection)
-	}
-	if err != nil {
-		return Assessment{}, err
-	}
+	owner := ownershipobserve.Result{Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Observations: qualifiedClaims}
 	claims, home, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, owner.Observations, budget)
 	if err != nil {
 		return Assessment{}, err
@@ -108,9 +62,13 @@ func assessMCPReplacement(ctx context.Context, input Input, selection topologypr
 	if err != nil {
 		return Assessment{}, err
 	}
-	previous, err := managedMCPProjections(before, input.Selection)
-	if err != nil {
-		return Assessment{}, err
+	var previous []aggregate.SubjectContribution
+	for _, state := range facts.states {
+		item, err := aggregate.NewSubjectContribution(state.Subject(), state.Contribution())
+		if err != nil {
+			return Assessment{}, err
+		}
+		previous = append(previous, item)
 	}
 	effective, err := mcpeffectivehost.Observe(mcpeffectivehost.Input{Context: ctx, Contracts: facts.expected, Previous: previous, Codecs: input.Codecs, WorkDir: input.Paths.ManifestRoot, ResolveDestination: input.Resolver, ReadFile: read})
 	if err != nil {
@@ -134,11 +92,65 @@ func assessMCPReplacement(ctx context.Context, input Input, selection topologypr
 	if err != nil {
 		return Assessment{}, err
 	}
-	out := Assessment{CurrentState: before, StatePath: input.Paths.StatefilePath, GlobalCarrierClaims: carriers, Owner: owner.Owner, OwnerReference: owner.OwnerReference, Ownership: claims, OrdinaryCodexHome: home, SelectedTargets: targets, Reconciliation: result, AggregateEvidence: obs.evidence, AggregateFailures: obs.failures, AggregatePreconditions: obs.preconditions, MCPEffective: effective.Current, MCPProviders: providers}
-	if input.Native != nil {
-		out.nativeRegistry = input.Native.Registry
+	for _, decision := range ds {
+		for _, projection := range decision.Projections() {
+			for _, subject := range projection.SubjectDecisions() {
+				if subject.IsBlocked() {
+					return Assessment{}, fmt.Errorf("selected MCP publication is not qualified: %s %s", subject.Reason(), subject.Detail())
+				}
+			}
+		}
+		if decision.IsBlocked() {
+			return Assessment{}, fmt.Errorf("selected MCP publication is not qualified: %s", decision.Reason())
+		}
 	}
+	for i := range qualified {
+		if contract, ok := input.Lockfile.Locked.Subject(qualified[i].Before.Subject()); ok {
+			if _, delegated := contract.DelegatePlan(); delegated {
+				qualified[i].Companion = "delegated host action not included"
+			}
+		}
+	}
+	out := Assessment{SelectedContributions: qualified, CurrentState: before, StatePath: input.Paths.StatefilePath, GlobalCarrierClaims: carriers, Owner: owner.Owner, OwnerReference: owner.OwnerReference, Ownership: claims, OrdinaryCodexHome: home, SelectedTargets: targets, Reconciliation: result, AggregateEvidence: obs.evidence, AggregateFailures: obs.failures, AggregatePreconditions: obs.preconditions, MCPEffective: effective.Current, MCPProviders: providers}
+	out.nativeRegistry = input.Native.Registry
 	return out, nil
+}
+
+func selectedMCPFacts(input Input, selection topologyprojection.MCPReplacementSelection) (managedAggregatePlanningInputs, error) {
+	if err := selection.Validate(); err != nil {
+		return managedAggregatePlanningInputs{}, err
+	}
+	// Lower together to enforce cross-binding namespace and provider constraints;
+	// only the selected server's documents and prerequisites may be observed.
+	all, err := lockrefine.MCPSubjects(input.Environment.MCPServers(), input.Environment.Extensions(), input.MCPContributionEncoder)
+	if err != nil {
+		return managedAggregatePlanningInputs{}, err
+	}
+	facts := managedAggregatePlanningInputs{}
+	for _, c := range all {
+		if c.EntityID() != selection.Declaration() {
+			continue
+		}
+		item, ok, err := c.ManagedAggregateContribution()
+		if err != nil {
+			return managedAggregatePlanningInputs{}, err
+		}
+		if !ok {
+			return managedAggregatePlanningInputs{}, fmt.Errorf("selected MCP binding has no direct configuration contribution")
+		}
+		if !input.Selection.Includes(item.Contribution().Target()) {
+			continue
+		}
+		if locked, ok := input.Lockfile.Locked.Subject(c.SubjectID()); !ok || !locked.Equal(c) {
+			return managedAggregatePlanningInputs{}, fmt.Errorf("selected MCP binding does not match the lock")
+		}
+		facts.expected = append(facts.expected, c)
+		facts.desired = append(facts.desired, item)
+	}
+	if len(facts.expected) == 0 {
+		return managedAggregatePlanningInputs{}, fmt.Errorf("no selected MCP binding")
+	}
+	return facts, nil
 }
 
 // A provider can qualify its consumer, never append an install to the repair.
