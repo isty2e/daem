@@ -25,6 +25,16 @@ func (input HumanPlanInput) printComparison(out io.Writer, subject topology.Subj
 	if c.Detail != "" {
 		fmt.Fprintln(out, "    "+c.Detail)
 	}
+	if c.File != nil {
+		if !isTextDiffContent(c.File.Actual) || !isTextDiffContent(c.File.Desired) {
+			fmt.Fprintln(out, "    binary content differs; textual comparison omitted")
+			return
+		}
+		lines, _ := formatTextDiff("actual", c.File.Actual, "desired", c.File.Desired, input.comparisonBudget, true)
+		for _, line := range lines {
+			fmt.Fprintln(out, "    "+line)
+		}
+	}
 	if c.Changed {
 		fmt.Fprintf(out, "    actual: %s\n    desired: %s\n", humanAgentConfigValue(c.Key, c.Actual), humanAgentConfigValue(c.Key, c.Desired))
 	}
@@ -43,6 +53,9 @@ type resourcePlanFacts struct {
 }
 
 func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanInput, options HumanOptions) {
+	if input.Comparisons != nil {
+		input.comparisonBudget = &dryRunDiffCellBudget{remaining: maximumDryRunDiffReportCells}
+	}
 	decisions := sortedHumanRows(input.Reconciliation.Decisions(), humanDecisionOrder)
 	current, pending, blocked := 0, 0, 0
 	for _, decision := range decisions {

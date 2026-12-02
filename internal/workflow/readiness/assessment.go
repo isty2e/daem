@@ -71,6 +71,7 @@ func (assessment Assessment) NativeObservedDocuments(scope ownership.DocumentSco
 // Input contains canonical inputs for shared non-mutating apply/status
 // assessment.
 type Input struct {
+	Readbacks               *liveobserve.Readbacks
 	Context                 reconcile.OperationContext
 	Paths                   daempaths.Paths
 	Resolver                liveobserve.DestinationResolver
@@ -156,6 +157,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.MCPContributionEncoder,
 		input.Context,
 		input.RelationObservations,
+		input.Readbacks,
 		persistenceEpoch.physicalBudget,
 		native,
 	)
@@ -185,6 +187,7 @@ func buildAssessment(
 	mcpEncoder lockrefine.MCPContributionEncoder,
 	operationContext reconcile.OperationContext,
 	providedRelationObservations *relationobserve.Batch,
+	readbacks *liveobserve.Readbacks,
 	physicalBudget *physicalwork.Budget,
 	native ...nativeAssessmentSources,
 ) (Assessment, error) {
@@ -204,6 +207,9 @@ func buildAssessment(
 	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection)
 	if err != nil {
 		return Assessment{}, err
+	}
+	for i := range managedInputs.requests {
+		managedInputs.requests[i].Readbacks = readbacks
 	}
 	aggregateInputs, err := buildManagedAggregatePlanningInputs(
 		ctx,

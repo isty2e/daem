@@ -80,10 +80,16 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		return result, err
 	}
 
+	var readbacks *liveobserve.Readbacks
+	if input.ShowDiff {
+		readbacks = &liveobserve.Readbacks{}
+	}
+	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
 	assessment, err := nativeconfig.Assess(ctx, readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
-		Resolver:                liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve),
+		Resolver:                resolver,
+		Readbacks:               readbacks,
 		Environment:             loaded.RuntimeEnvironment,
 		Lockfile:                loaded.Lockfile,
 		Selection:               loaded.Selection,
@@ -102,7 +108,7 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 	}
 	result.Reconciliation = assessment.Reconciliation
 	if input.ShowDiff {
-		result.Comparisons, err = comparisons(ctx, assessment)
+		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver)
 		if err != nil {
 			return result, err
 		}

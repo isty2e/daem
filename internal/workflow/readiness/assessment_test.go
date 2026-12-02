@@ -60,6 +60,7 @@ targets = ["codex"]
 		reconcile.ContextInspect,
 		nil,
 		nil,
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("buildAssessment returned error: %v", err)

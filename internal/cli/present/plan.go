@@ -18,6 +18,7 @@ import (
 
 // HumanPlanInput carries plan facts without execution or result-history authority.
 type HumanPlanInput struct {
+	comparisonBudget   *dryRunDiffCellBudget
 	Comparisons        map[topology.SubjectID]statusworkflow.Comparison
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result

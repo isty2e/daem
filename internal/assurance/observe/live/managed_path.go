@@ -17,6 +17,7 @@ import (
 // ManagedPathRequest is one typed observation request derived from a locked
 // realization or managed-state authority record.
 type ManagedPathRequest struct {
+	Readbacks         *Readbacks
 	LegacyExecutables artifact.ExecutablePaths
 	Members           artifact.TreeMembers
 	MembershipOnly    bool
@@ -121,6 +122,7 @@ func observeManagedPathEvidence(
 			managedPathKindDescription(request.ContentKind),
 		)
 	}
+	request.Readbacks.remember(request, view)
 	fileMode := os.FileMode(0)
 	if artifactKind == artifact.ArtifactKindFile {
 		fileMode = info.Mode().Perm()

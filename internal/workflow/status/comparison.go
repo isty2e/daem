@@ -3,6 +3,8 @@ package status
 import (
 	"context"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
+	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -17,6 +19,7 @@ import (
 
 // Comparison is diagnostic evidence, never a patch or an approved action.
 type Comparison struct {
+	File            *FileComparison
 	Relation        string
 	Detail          string
 	Changed         bool
@@ -42,7 +45,7 @@ type claimFootprint struct {
 	unit output.Footprint
 }
 
-func comparisons(ctx context.Context, assessment readiness.Assessment) (map[topology.SubjectID]Comparison, error) {
+func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver) (map[topology.SubjectID]Comparison, error) {
 	rows := make(map[topology.SubjectID]Comparison)
 	remaining := 16 << 20
 	claims := make(map[claimFootprint]bool)
@@ -78,6 +81,24 @@ func comparisons(ctx context.Context, assessment readiness.Assessment) (map[topo
 				rows[row.Subject()] = c
 			}
 		}
+	}
+	type address struct {
+		subject topology.SubjectID
+		path    output.Destination
+	}
+	evidence := make(map[address]observe.ManagedPathEvidence, len(assessment.ManagedPathEvidence))
+	for _, seen := range assessment.ManagedPathEvidence {
+		evidence[address{seen.Subject(), seen.Destination()}] = seen
+	}
+	for _, row := range assessment.Reconciliation.ManagedPaths() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), output.WholePathFootprint()}] {
+			rows[row.Subject()] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
+			continue
+		}
+		rows[row.Subject()] = compareFile(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, reads, resolver, &remaining)
 	}
 	return rows, ctx.Err()
 }
