@@ -480,7 +480,7 @@ type CommandInput struct {
 	TargetValues           []string
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
-	nativeReplacement      *topologyprojection.AgentConfigKeySelection
+	nativeReplacement      topologyprojection.ReplacementSelection
 	persistenceBudget      *physicalwork.Budget
 	ownedRequalification   bool
 }
@@ -529,7 +529,7 @@ type commandContext struct {
 	physicalBudget               *physicalwork.Budget
 	RelationObservationsExplicit bool
 	ManageUnmanagedMatches       bool
-	nativeReplacement            *topologyprojection.AgentConfigKeySelection
+	nativeReplacement            topologyprojection.ReplacementSelection
 }
 
 type commandPlan struct {

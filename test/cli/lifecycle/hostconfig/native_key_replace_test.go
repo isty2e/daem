@@ -102,11 +102,15 @@ ownership = "keys"
 		t.Fatalf("replacement exceeded scope or lost fresh unrelated content: %s %v", read(), err)
 	}
 	testkit.WriteFile(t, workspace, ".codex/config.toml", "# fresh comment\nmodel = \"later-local\"\nunmanaged = 2\n")
+	if code, _, _ := testkit.RunCapturedCLI("replace", "agent-config", name, "--manifest", manifest, "--whole-document", "--dry-run"); code == 0 {
+		t.Fatal("whole-document mode accepted a declaration that owns only keys")
+	}
+
 	if code, _, _ := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes"); code == 0 {
 		t.Fatal("ordinary apply overwrote managed drift")
 	}
 	code, report, detail := testkit.RunCapturedCLI("status", "--manifest", manifest, "--check", "--diff")
-	if code != 1 || !strings.Contains(report, "later-local") || !strings.Contains(report, "matches desired only") || !strings.Contains(report, "desired:") {
+	if code != 1 || !strings.Contains(report, "later-local") || !strings.Contains(report, "matches desired only") || !strings.Contains(report, "desired:") || !strings.Contains(report, "qualified file: ") {
 		t.Fatalf("status drift comparison: %d %s %s", code, report, detail)
 	}
 	if code, out, _ := testkit.RunCapturedCLI("status", "--manifest", manifest, "--json", "--diff"); code == 0 || strings.Contains(out, "later-local") {

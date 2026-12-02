@@ -17,7 +17,7 @@ import (
 // assessNativeReplacement assembles only the selected native-key operation.
 // Its complete persistence epoch is preserved for execution and recovery.
 func assessNativeReplacement(ctx context.Context, input Input) (Assessment, error) {
-	selection := *input.NativeReplacement
+	selection := input.NativeReplacement
 	if err := selection.Validate(); err != nil {
 		return Assessment{}, err
 	}
@@ -28,11 +28,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	if err != nil {
 		return Assessment{}, err
 	}
-	for _, previous := range before.ManagedPaths() {
-		if id, present := topologyprojection.EntityID(previous.Subject()); present && id == selection.Declaration() {
-			return Assessment{}, fmt.Errorf("replacement cannot switch document ownership to key ownership; retire the previous ownership first")
-		}
-	}
+	keySelection, keyed := selection.(topologyprojection.AgentConfigKeySelection)
 	budget, err := input.PersistenceEpoch.PhysicalBudget()
 	if err != nil {
 		return Assessment{}, err
@@ -49,8 +45,11 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 		if config.ID() != selection.Declaration() {
 			continue
 		}
-		if config.Ownership() != agentconfig.OwnershipKeys {
+		if keyed && config.Ownership() != agentconfig.OwnershipKeys {
 			return Assessment{}, fmt.Errorf("replacement supports key ownership only")
+		}
+		if !keyed && config.Ownership() != agentconfig.OwnershipDocument {
+			return Assessment{}, fmt.Errorf("whole-document replacement requires document ownership")
 		}
 		source, err = input.SourceEpoch.NativeSource(ctx, config)
 		if err != nil {
@@ -60,13 +59,24 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	if err := source.Validate(); err != nil {
 		return Assessment{}, fmt.Errorf("replacement declaration is unavailable: %w", err)
 	}
+	if file, ok := selection.(topologyprojection.FileReplacementSelection); ok {
+		return assessNativeFileReplacement(ctx, input, before, source, file)
+	}
+	if !keyed {
+		return Assessment{}, fmt.Errorf("unsupported selected replacement")
+	}
+	for _, previous := range before.ManagedPaths() {
+		if id, present := topologyprojection.EntityID(previous.Subject()); present && id == selection.Declaration() {
+			return Assessment{}, fmt.Errorf("replacement cannot switch document ownership to key ownership; retire the previous ownership first")
+		}
+	}
 	inputs := managedAggregatePlanningInputs{}
 	selected := make(map[topology.SubjectID]struct{})
-	selectors := selection.Selectors()
+	selectors := keySelection.Selectors()
 	matched := make([]bool, len(selectors))
 	for _, contract := range source.Projections() {
 		_, key, native := topologyprojection.AgentConfigKeyIdentity(contract.SubjectID())
-		if !native || !selection.Includes(key) {
+		if !native || !keySelection.Includes(key) {
 			continue
 		}
 		for index, selector := range selectors {
@@ -131,7 +141,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired,
 		States: inputs.states, Evidence: observations.evidence, ObservationFailures: observations.failures,
 		SelectedTargets: targets, Owner: input.Native.Owner, Ownership: ownership, Codecs: input.Codecs,
-	}, selection)
+	}, keySelection)
 	if err != nil {
 		return Assessment{}, err
 	}

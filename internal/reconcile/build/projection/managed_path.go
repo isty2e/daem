@@ -14,6 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 // ManagedPathInput contains locked desired facts, fresh evidence, and durable
@@ -56,7 +57,20 @@ const (
 // BuildManagedPathDecisions reconciles every selected entity-backed path
 // projection and every selected managed path state row.
 func BuildManagedPathDecisions(input ManagedPathInput) ([]reconcile.ManagedPathDecision, error) {
-	return buildManagedPathDecisions(input, managedPathExecutionPurpose)
+	return buildManagedPathDecisions(input, managedPathExecutionPurpose, nil)
+}
+
+// BuildSelectedFileReplacementDecisions admits only copies belonging to the
+// named declaration. Unselected destinations still participate in collision
+// checks, but cannot contribute an effect to the returned plan.
+func BuildSelectedFileReplacementDecisions(input ManagedPathInput, selection topologyprojection.FileReplacementSelection) ([]reconcile.ManagedPathDecision, error) {
+	if err := selection.Validate(); err != nil {
+		return nil, err
+	}
+	if input.ManageUnmanagedMatches {
+		return nil, fmt.Errorf("file replacement cannot adopt unmanaged destinations")
+	}
+	return buildManagedPathDecisions(input, managedPathExecutionPurpose, &selection)
 }
 
 // BuildManagedPathInventoryDecisions classifies selected path occupancy and
@@ -73,12 +87,13 @@ func BuildManagedPathInventoryDecisions(
 		Evidence:        input.Evidence,
 		Owner:           input.Owner,
 		Ownership:       input.Ownership,
-	}, managedPathInventoryPurpose)
+	}, managedPathInventoryPurpose, nil)
 }
 
 func buildManagedPathDecisions(
 	input ManagedPathInput,
 	purpose managedPathDecisionPurpose,
+	replace *topologyprojection.FileReplacementSelection,
 ) ([]reconcile.ManagedPathDecision, error) {
 	requireFreshSupply := purpose == managedPathExecutionPurpose
 	selection := managedPathSelection(input.SelectedTargets)
@@ -125,6 +140,9 @@ func buildManagedPathDecisions(
 	desiredSubjects := make(map[topology.SubjectID]struct{}, len(expectations))
 	decisions := make([]managedPathDecision, 0, len(expectations)+input.Locked.Len()+len(states))
 	for _, expectation := range canonicalExpectations {
+		if replace != nil && expectation.contract.EntityID() != replace.Declaration() {
+			continue
+		}
 		facts := expectation.decisionInput()
 		canonicalConsumers := append([]target.Target(nil), facts.ConsumerTargets...)
 		selectedConsumers := selectedManagedPathConsumers(facts.ConsumerTargets, selection)
@@ -154,6 +172,9 @@ func buildManagedPathDecisions(
 			if hasState {
 				consumers = mergeManagedPathConsumers(consumers, state.ConsumerTargets())
 			}
+		}
+		if replace != nil {
+			consumers = mergeManagedPathConsumers(consumers, canonicalConsumers)
 		}
 		facts.ConsumerTargets = consumers
 		contract, locked := input.Locked.Subject(facts.Subject)
@@ -239,6 +260,16 @@ func buildManagedPathDecisions(
 			evidence,
 			input.ManageUnmanagedMatches,
 		)
+		if replace != nil {
+			switch {
+			case !hasState || state.Subject() != facts.Subject || state.Scope() != facts.Scope || state.Destination() != facts.Destination:
+				decision = newManagedPathBlocked(facts, reconcile.ReasonOwnershipStateConflict, "replacement requires an owned file at the same recorded placement")
+			case facts.ContentKind != realization.PathProjectionFile || state.ContentKind() != facts.ContentKind || facts.PlacementMode != realization.PathProjectionCopy:
+				decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "selected placement does not admit whole-file replacement")
+			case decision.IsBlocked() && decision.Reason() == reconcile.ReasonDriftedOutput && current.Exists() && current.WrongKind() == "" && facts.LiveHash != "":
+				decision = newManagedPathReplace(facts, reconcile.ReasonContentChanged, "replace the observed contents of this managed file")
+			}
+		}
 		decision = enforceManagedPathOwnership(
 			decision,
 			hasState,
@@ -250,6 +281,9 @@ func buildManagedPathDecisions(
 	}
 
 	for _, contract := range input.Locked.Subjects() {
+		if replace != nil && contract.EntityID() != replace.Declaration() {
+			continue
+		}
 		realization, realized := contract.Realization()
 		if !realized {
 			continue
@@ -280,6 +314,12 @@ func buildManagedPathDecisions(
 	}
 
 	for subject, state := range states {
+		if replace != nil {
+			id, ok := topologyprojection.EntityID(subject)
+			if !ok || id != replace.Declaration() {
+				continue
+			}
+		}
 		if _, relocating := relocatedStateSubjects[subject]; relocating {
 			continue
 		}
@@ -289,6 +329,9 @@ func buildManagedPathDecisions(
 		selectedConsumers := selectedManagedPathConsumers(state.ConsumerTargets(), selection)
 		if len(selectedConsumers) == 0 {
 			continue
+		}
+		if replace != nil {
+			return nil, fmt.Errorf("selected replacement cannot retire or move the recorded placement %q", state.Destination())
 		}
 		remaining := unselectedManagedPathConsumers(state.ConsumerTargets(), selection)
 		consumers := remaining
@@ -370,6 +413,9 @@ func buildManagedPathDecisions(
 	sort.Slice(decisions, func(left int, right int) bool {
 		return compareManagedPathDecisions(decisions[left], decisions[right]) < 0
 	})
+	if replace != nil && len(decisions) == 0 {
+		return nil, fmt.Errorf("no declared file placement for %s on the selected targets", replace.Declaration())
+	}
 	return canonicalManagedPathDecisions(decisions)
 }
 

@@ -30,6 +30,7 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 	showDiff := flags.Bool("diff", false, "show selected current and declared values with --dry-run")
 	verbose := flags.Bool("verbose", false, "include additional failure evidence")
 	flags.Bool("json", false, "emit structured JSON output")
+	whole := flags.Bool("whole-document", false, "replace the selected dedicated file under document ownership")
 	var keys replacementKeyValues
 	flags.Var(&keys, "key", "RFC 6901 selector narrowing the declaration's atomic keys; repeatable")
 	arguments := prepareAuthoringArguments(flags, args, 1)
@@ -70,7 +71,7 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 		if err := validatePresentationFlags("replace agent-config", arguments.output == requestedJSON, *verbose, *showDiff); err != nil {
 			return fail(usageFailure, err)
 		}
-		plan, err := applyworkflow.PlanNativeReplacement(options.context, applyworkflow.NativeReplacementInput{ManifestPath: *manifest, ID: name, Keys: keys})
+		plan, err := applyworkflow.PlanNativeReplacement(options.context, applyworkflow.NativeReplacementInput{ManifestPath: *manifest, ID: name, Keys: keys, WholeDocument: *whole})
 		if err != nil {
 			if _, invalid := applyworkflow.InputErrorCause(err); invalid {
 				return fail(usageFailure, err)
@@ -124,7 +125,15 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 				return fail(operationFailure, err)
 			}
 		}
-		if *showDiff {
+		if *showDiff && *whole {
+			diffs, err := plan.FileDiffs(options.context)
+			if err != nil {
+				return fail(operationFailure, err)
+			}
+			if err := clipresent.PrintDryRunDiffs(options.context, stdout, clipresent.DryRunDiffReportFrom(diffs)); err != nil {
+				return fail(operationFailure, err)
+			}
+		} else if *showDiff {
 			if err := clipresent.PrintNativeReplacementDiff(stdout, disclosure); err != nil {
 				return fail(operationFailure, err)
 			}

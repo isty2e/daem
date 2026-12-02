@@ -25,9 +25,10 @@ import (
 var ErrReplacementPlanChanged = errors.New("replacement plan changed; request a fresh dry-run and approval")
 
 type NativeReplacementInput struct {
-	ManifestPath string
-	ID           string
-	Keys         []string
+	WholeDocument bool
+	ManifestPath  string
+	ID            string
+	Keys          []string
 }
 
 // NativeReplacementPlan owns one prepared, not-yet-approved direct operation.
@@ -38,6 +39,7 @@ type NativeReplacementPlan struct {
 }
 
 type NativeReplacementDisclosure struct {
+	Outputs     []ReplacementOutput
 	Fingerprint string
 	Declaration entity.ID
 	Keys        []NativeReplacementKey
@@ -58,7 +60,7 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: input.ManifestPath, nativeReplacement: &selection})
+	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: input.ManifestPath, nativeReplacement: selection})
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -75,6 +77,12 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 	plan.disclosure = NativeReplacementDisclosure{
 		Fingerprint: "v1:" + hex.EncodeToString(digest[:]), Declaration: selection.Declaration(),
 		Result: cloneCommandResult(prepared.CommandResult),
+	}
+	if input.WholeDocument {
+		plan.disclosure.Outputs, err = replacementFileOutputs(planned)
+		if err != nil {
+			return nil, errors.Join(err, prepared.Close())
+		}
 	}
 	for _, decision := range planned.assessment.Reconciliation.Aggregates() {
 		request, err := nativeAuthorityRequestFor(planned, decision.DocumentAddress())
@@ -124,6 +132,10 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 func (plan *NativeReplacementPlan) Disclosure() NativeReplacementDisclosure {
 	result := plan.disclosure
 	result.Keys = append([]NativeReplacementKey(nil), result.Keys...)
+	result.Outputs = slices.Clone(result.Outputs)
+	for i := range result.Outputs {
+		result.Outputs[i].Consumers = slices.Clone(result.Outputs[i].Consumers)
+	}
 	result.Result = cloneCommandResult(result.Result)
 	return result
 }
@@ -229,10 +241,16 @@ func nativeReplacementApprovalPayload(planned commandPlan) ([]byte, error) {
 	return operationplan.NativeReplacementPayload(identity, source, protections, limits)
 }
 
-func normalizeNativeReplacementInput(input NativeReplacementInput) (topologyprojection.AgentConfigKeySelection, error) {
+func normalizeNativeReplacementInput(input NativeReplacementInput) (topologyprojection.ReplacementSelection, error) {
 	id, err := entity.New(entity.KindAgentConfig, input.ID)
 	if err != nil {
 		return topologyprojection.AgentConfigKeySelection{}, commandInputError{cause: err}
+	}
+	if input.WholeDocument {
+		if len(input.Keys) != 0 {
+			return nil, commandInputError{cause: fmt.Errorf("--key and --whole-document are mutually exclusive")}
+		}
+		return topologyprojection.SelectOwnedFiles(id)
 	}
 	keys := make([]output.KeyPath, 0, len(input.Keys))
 	for _, raw := range input.Keys {

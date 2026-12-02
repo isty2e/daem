@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -474,6 +475,87 @@ ownership = "keys"
 	}
 }
 
+func TestExplicitReplacementRestoresOnlyAnOwnedDocument(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	body := `version = 1
+targets = ["codex"]
+[[agent_config]]
+id = "preferences"
+path = "extension/preferences.toml"
+source = "./fragment"
+ownership = "document"
+`
+	fragment := "model = \"native-test\"\n"
+	testkit.WriteFile(t, workspace, "daem.toml", body)
+	testkit.WriteFile(t, workspace, "fragment", fragment)
+	if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 {
+		t.Fatalf("lock failed: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes"); code != 0 {
+		t.Fatalf("apply failed: %d %s %s", code, stdout, stderr)
+	}
+	hostFile := filepath.Join(workspace, ".codex", "extension", "preferences.toml")
+	testkit.AssertFileContent(t, hostFile, fragment)
+	args := []string{"replace", "agent-config", "preferences", "--manifest", manifest, "--whole-document"}
+	run := func(extra ...string) (int, string, string) {
+		return testkit.RunCapturedCLI(append(append([]string{}, args...), extra...)...)
+	}
+	if code, _, _ := run("--key", "/model", "--dry-run"); code == 0 {
+		t.Fatal("combined key and document ownership")
+	}
+	const drift = "model = \"local-edit\"\n"
+	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", drift)
+	preview := func() string {
+		t.Helper()
+		code, out, stderr := run("--dry-run", "--json")
+		var data struct {
+			Fingerprint string
+			Outputs     []struct {
+				Action, File string
+				Baseline     string `json:"installed_baseline"`
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &data); code != 0 || err != nil || len(data.Outputs) != 1 || data.Outputs[0].Action != "replace" || data.Outputs[0].Baseline != "matches_desired_only" || data.Fingerprint == "" || strings.Contains(out, "local-edit") {
+			t.Fatalf("preview %d: %s %s", code, out, stderr)
+		}
+		return data.Fingerprint
+	}
+	fp := preview()
+	code, out, stderr := run("--dry-run", "--diff")
+	if code != 0 || !strings.Contains(out, "-model = \"local-edit\"") {
+		t.Fatalf("diff %d: %s %s", code, out, stderr)
+	}
+	if code, _, _ := testkit.RunCapturedCLI("replace", "agent-config", "preferences", "--manifest", manifest, "--yes", "--expect-plan", fp); code == 0 {
+		t.Fatal("key mode accepted a whole-document approval")
+	}
+	testkit.AssertFileContent(t, hostFile, drift)
+
+	const sensitiveEdit = drift + "# api_key = \"private-fixture\"\n"
+	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", sensitiveEdit)
+	code, out, stderr = run("--dry-run", "--diff")
+	if code != 0 || !strings.Contains(out, "text content differs") {
+		t.Fatalf("missing whole-document comparison: %d %s %s", code, out, stderr)
+	}
+	for _, body := range []string{"local-edit", "private-fixture", "native-test"} {
+		if strings.Contains(out+stderr, body) {
+			t.Fatal("whole-document preview disclosed file contents")
+		}
+	}
+	if code, _, _ := run("--yes", "--expect-plan", fp); code == 0 {
+		t.Fatal("accepted stale preview")
+	}
+	testkit.AssertFileContent(t, hostFile, sensitiveEdit)
+	if code, out, stderr := run("--yes", "--expect-plan", preview()); code != 0 {
+		t.Fatalf("execute %d: %s %s", code, out, stderr)
+	}
+	testkit.AssertFileContent(t, hostFile, fragment)
+	testkit.AssertNoRecoveryArtifacts(t, workspace)
+}
+
 func TestStatusDiffComparesOnlyTheOwnedNativeDocument(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
@@ -502,7 +584,7 @@ ownership = "document"
 	const edited = "model = \"host-test\"\n"
 	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", edited)
 	code, stdout, stderr := testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
-	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") {
+	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") || !strings.Contains(stdout, "--whole-document") {
 		t.Fatalf("expected read-only comparison with retained native location: %d %s %s", code, stdout, stderr)
 	}
 	testkit.AssertFileContent(t, hostFile, edited)

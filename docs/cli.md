@@ -327,7 +327,7 @@ flags.
 | `remove instruction` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove mcp-server` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
-| `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--yes` |
+| `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -376,7 +376,7 @@ Quoted dotted-path segments distinguish `ext."a/b"` and `"a.b"` from nested keys
 agent configuration keys. Other rows omit both fields. The machine `subject`,
 optional `resource_id` and row counts are unchanged.
 
-`import agent-config --json` and `replace agent-config --json` return exact
+`import agent-config --json` and key-mode `replace agent-config --json` return exact
 declaration names, file paths and key segments. If a result requires an
 identifier that is not valid UTF-8 or that the credential policy would mask,
 the command returns `cli_error` naming the field without printing its value.
@@ -1730,22 +1730,30 @@ runs, and other resources and unselected keys are not applied. Without `--key`,
 the command selects the declaration's current atomic key set. Repeat `--key` to
 narrow it using RFC 6901 pointers. Selecting an object selects only its currently
 declared atomic descendants, not future or undeclared children. Array elements
-cannot be selected independently. Whole-document ownership, ownership-mode
-changes, and moving recorded ownership to another host, scope or file are refused.
+cannot be selected independently.
+
+To restore a dedicated file already under whole-document ownership, use
+`--whole-document` instead of `--key`. This restores the entire locked file,
+including comments and formatting, at its recorded location. A declaration that
+owns only keys cannot overwrite the file. Neither form changes ownership mode
+or moves recorded ownership to another host, scope or file.
 Replacement also checks the resolved file for reserved keys, scope restrictions,
 and overlapping management, just as `apply` does.
 
 For noninteractive execution, first inspect `--dry-run --json`. Copy its opaque
 `fingerprint` into `--expect-plan` and execute with both `--yes` and
-`--expect-plan`. Bare `--yes` is refused. The declaration, source, selected values,
-management claims, and the file's owner, group, kind and special mode bits must
-still match the approved plan. Changing ordinary read, write or execute permissions
-does not require a fresh preview; the replacement keeps the current permissions.
+`--expect-plan`. Bare `--yes` is refused. With `--whole-document`, the file's
+contents must still match the preview, including comments and formatting.
+
+In key mode, the declaration, source, selected values, management claims, and
+the file's owner, group, kind and special mode bits must still match the approved
+plan. Changing ordinary read, write or execute permissions does not require a
+fresh preview; the replacement keeps the current permissions.
 Execution rereads unselected values, comments and formatting so it can preserve
 edits made since the preview. Replacing the inode alone does not invalidate
 consent when the path and the approved facts still match.
 
-The JSON envelope is schema version 2 with `command = "replace agent-config"`,
+The key-mode JSON envelope is schema version 2 with `command = "replace agent-config"`,
 `mode` (`dry-run` or `executed`), `fingerprint`, `declaration` (the literal name
 accepted by the command), `action_count` and `keys`. Each key has a literal-name
 `key_path` array, `file` (the selected host path, which may be a symlink), `action`
@@ -1756,8 +1764,13 @@ size. Matching display strings need not mean matching values; use the preview's
 `fingerprint` for approval. `action_count` counts selected state or host mutations;
 already-current keys do not count. `record` refreshes stale management state when
 the host value already matches the declaration without rewriting that value.
-`--diff` adds a selected-value diff to human
-dry-run output; it cannot be combined with `--json`.
+`--diff` adds a selected-value diff to human dry-run output; it cannot be
+combined with `--json`.
+
+With `--whole-document`, JSON uses schema version 1. Its `outputs` array
+reports the file, its targets, its relation to the installed baseline, and the
+planned action without including file contents. For a text comparison, use
+`--dry-run --diff`; it follows the same disclosure rules as `status --diff`.
 
 If replacement leaves an Apply journal, run `daem recover --dry-run` with the
 same manifest selection, then [approve recovery](troubleshooting.md#approving-a-recovery-plan)
