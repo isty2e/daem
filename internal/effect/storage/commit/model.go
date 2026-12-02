@@ -130,15 +130,17 @@ const (
 
 // FileCommit is a valid file publication request.
 type FileCommit struct {
-	path            string
-	payload         []byte
-	mode            fs.FileMode
-	keepPermissions bool
-	policy          filePolicy
-	expected        EntryIdentity
-	expectedParent  EntryIdentity
-	capability      rootedpath.CommitCapability
-	published       *EntryIdentity
+	path               string
+	payload            []byte
+	stream             *fileStream
+	mode               fs.FileMode
+	keepPermissions    bool
+	noAncestorCreation bool
+	policy             filePolicy
+	expected           EntryIdentity
+	expectedParent     EntryIdentity
+	capability         rootedpath.CommitCapability
+	published          *EntryIdentity
 }
 
 func (request FileCommit) notePublication(staged EntryIdentity) {

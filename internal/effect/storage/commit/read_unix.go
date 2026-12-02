@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -174,6 +175,15 @@ func readRegularFileSnapshotWithin(
 	faults faultPlan,
 	chargeWork bool,
 ) ([]byte, fs.FileMode, EntryIdentity, error) {
+	var content bytes.Buffer
+	mode, id, err := copyRegularFileSnapshotWithin(ctx, path, capability, maximumBytes, faults, chargeWork, &content)
+	if err != nil {
+		return nil, 0, EntryIdentity{}, err
+	}
+	return content.Bytes(), mode, id, nil
+}
+
+func copyRegularFileSnapshotWithin(ctx context.Context, path string, capability rootedpath.CommitCapability, maximumBytes *int64, faults faultPlan, chargeWork bool, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
 	var validationErr error
 	if capability == nil {
 		validationErr = validateCommitPath(path)
@@ -181,14 +191,14 @@ func readRegularFileSnapshotWithin(
 		validationErr = validateRootedPath(path)
 	}
 	if validationErr != nil {
-		return nil, 0, EntryIdentity{}, newFailure(failureUncommitted, phaseValidate, path, validationErr)
+		return 0, EntryIdentity{}, newFailure(failureUncommitted, phaseValidate, path, validationErr)
 	}
 	if err := faults.check(ctx, phaseValidate); err != nil {
-		return nil, 0, EntryIdentity{}, newFailure(failureUncommitted, phaseValidate, path, err)
+		return 0, EntryIdentity{}, newFailure(failureUncommitted, phaseValidate, path, err)
 	}
 	if chargeWork {
 		if err := capability.AdmitPhysicalWork(0, 1, 0); err != nil {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
 		}
 	}
 	anchor, err := openReadParent(path, capability)
@@ -196,27 +206,27 @@ func readRegularFileSnapshotWithin(
 		defer anchor.close()
 	}
 	if err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseCaptureIdentity, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseCaptureIdentity, path, err)
 	}
 	expected, stat, err := anchor.observe(anchor.base, path)
 	if err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseCaptureIdentity, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseCaptureIdentity, path, err)
 	}
 	if capability != nil && expected.kind == entryKindSymlink {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(
+		return 0, EntryIdentity{}, failureBeforeVisibility(
 			phaseCaptureIdentity,
 			path,
 			rootedFinalSymlinkFailure(path),
 		)
 	}
 	if expected.kind != entryKindRegular {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseValidate, path, fmt.Errorf("entry is not a regular file"))
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseValidate, path, fmt.Errorf("entry is not a regular file"))
 	}
 	if err := validateOwnedStat(path, &stat); err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseValidate, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseValidate, path, err)
 	}
 	if maximumBytes != nil && stat.Size > *maximumBytes {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(
+		return 0, EntryIdentity{}, failureBeforeVisibility(
 			phaseReadPayload,
 			path,
 			newRegularFileReadLimitError(*maximumBytes, stat.Size),
@@ -224,7 +234,7 @@ func readRegularFileSnapshotWithin(
 	}
 	if chargeWork {
 		if err := capability.AdmitPhysicalWork(0, 0, stat.Size); err != nil {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
 		}
 		observedSize := stat.Size
 		maximumBytes = &observedSize
@@ -238,24 +248,24 @@ func readRegularFileSnapshotWithin(
 				err = errors.Join(err, verifyErr)
 			}
 		}
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	defer unix.Close(fd)
 	if capability != nil {
 		if err := capability.ValidateDirectoryHandle(uintptr(fd)); err != nil {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseValidate, path, err)
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseValidate, path, err)
 		}
 	}
 
-	var content bytes.Buffer
+	var total int64
 	buffer := make([]byte, 32*1024)
 	for {
 		if err := faults.check(ctx, phaseReadPayload); err != nil {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
 		}
 		readBuffer := buffer
 		if maximumBytes != nil {
-			remaining := *maximumBytes - int64(content.Len())
+			remaining := *maximumBytes - total
 			if remaining == 0 {
 				break
 			}
@@ -267,13 +277,16 @@ func readRegularFileSnapshotWithin(
 			return unix.Read(fd, value)
 		})
 		if count > 0 {
-			_, _ = content.Write(buffer[:count])
+			if n, err := sink.Write(buffer[:count]); err != nil || n != count {
+				return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, errors.Join(err, io.ErrShortWrite))
+			}
+			total += int64(count)
 		}
 		if readErr == unix.EINTR {
 			continue
 		}
 		if readErr != nil {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, readErr)
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, readErr)
 		}
 		if count == 0 {
 			break
@@ -282,41 +295,41 @@ func readRegularFileSnapshotWithin(
 	if maximumBytes != nil {
 		var payloadStat unix.Stat_t
 		if err := unix.Fstat(fd, &payloadStat); err != nil {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, err)
 		}
 		if payloadStat.Size > *maximumBytes {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, newRegularFileReadLimitError(*maximumBytes, payloadStat.Size))
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, newRegularFileReadLimitError(*maximumBytes, payloadStat.Size))
 		}
 	}
 	if err := faults.check(ctx, phaseRevalidateEntry); err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	observed, _, err := anchor.requireExpected(anchor.base, path, expected)
 	if err != nil || !expected.sameEntry(observed) {
 		if err == nil {
 			err = fmt.Errorf("entry identity changed while reading")
 		}
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	if err := anchor.verifyChain(); err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	var final unix.Stat_t
 	if err := unix.Fstat(fd, &final); err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	if err := validateOwnedStat(path, &final); err != nil {
-		return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
 	if maximumBytes != nil {
 		if final.Size > *maximumBytes {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, newRegularFileReadLimitError(*maximumBytes, final.Size))
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseReadPayload, path, newRegularFileReadLimitError(*maximumBytes, final.Size))
 		}
-		if final.Size != int64(content.Len()) {
-			return nil, 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, fmt.Errorf("file size changed during bounded read"))
+		if final.Size != total {
+			return 0, EntryIdentity{}, failureBeforeVisibility(phaseRevalidateEntry, path, fmt.Errorf("file size changed during bounded read"))
 		}
 	}
-	return content.Bytes(), fs.FileMode(final.Mode).Perm(), expected, nil
+	return fs.FileMode(final.Mode).Perm(), expected, nil
 }
 
 func newRegularFileSnapshot(

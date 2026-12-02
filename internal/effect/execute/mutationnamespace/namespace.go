@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -298,6 +299,38 @@ func (namespace Namespace) RetainArtifactRoot(root *rootedpath.CapturedRoot) err
 	}
 	namespace.state.retained = append(namespace.state.retained, root)
 	return nil
+}
+
+// AcquireMember binds "." to the destination itself and other names to its canonical descendants.
+// The namespace retains custody of the original root throughout the operation.
+func (namespace Namespace) AcquireMember(destination Destination, member string) (rootedpath.CommitCapability, error) {
+	if member == "." {
+		return namespace.Acquire(destination)
+	}
+	if !namespace.available() || destination.owner != namespace.state || !destination.IsRooted() {
+		return nil, fmt.Errorf("rooted member capability is unavailable")
+	}
+	relative, err := rootedpath.NewRelativeDestination(member)
+	if err != nil || relative.Path() != member || strings.Contains(member, "\\") {
+		return nil, fmt.Errorf("noncanonical rooted member %q", member)
+	}
+	combined, err := rootedpath.NewRelativeDestination(destination.destination.Relative().Path() + "/" + member)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := destination.destination.Root().Bind(combined)
+	if err != nil {
+		return nil, err
+	}
+	return destination.root.AcquireBounded(bound, physicalwork.MaximumPhysicalPathDepth, namespace.state.phase.Host())
+}
+
+// MemberTraversalBudget shares the selected host allocation with its member journal reads.
+func (namespace Namespace) MemberTraversalBudget() rootedpath.PhysicalTraversalBudget {
+	if !namespace.available() {
+		return nil
+	}
+	return namespace.state.phase.Host()
 }
 
 func (namespace Namespace) Acquire(destination Destination) (rootedpath.CommitCapability, error) {
