@@ -39,7 +39,7 @@ import (
 )
 
 type (
-	selectedFileFixtureOptions struct{ mixed, distinct, large, asset, missing bool }
+	selectedFileFixtureOptions struct{ mixed, distinct, large, asset, missing, recordOnly bool }
 	selectedFileFixture        struct {
 		input         PlanInput
 		paths         daempaths.Paths
@@ -124,6 +124,8 @@ func prepareSelectedFileFixture(t *testing.T, opts selectedFileFixtureOptions) s
 		nativeFile, nativeKey := selectedFixtureNativeState(t)
 		rows.ManagedPaths = append(rows.ManagedPaths, nativeFile)
 		rows.ManagedAggregates = []durable.ManagedAggregateState{nativeKey}
+		writeRecoverTestFile(t, filepath.Join(root, ".pi/preferences/owned.json"), []byte("unrelated native document\n"))
+		writeRecoverTestFile(t, filepath.Join(root, ".codex/config.toml"), []byte(`model = "independent-model"`+"\n"))
 		rows.NativeDocumentCommit = 12
 	}
 	var next []durable.ManagedPathState
@@ -180,6 +182,9 @@ func prepareSelectedFileFixture(t *testing.T, opts selectedFileFixtureOptions) s
 		next = append(next, newRow(locked.ContentHash()))
 		host := filepath.Join(root, logical.RelativePath())
 		writeRecoverTestFile(t, host, []byte("displaced "+choice.file+"\n"))
+		if opts.recordOnly {
+			writeRecoverTestFile(t, host, []byte("locked textual payload\n"))
+		}
 		if err := os.Chmod(host, 0o640); err != nil {
 			t.Fatal(err)
 		}
@@ -326,6 +331,15 @@ func executeSelectedRecovery(t *testing.T, f selectedFileFixture, wantFinalize b
 	}
 	if _, err := Execute(t.Context(), prepared, ExecuteOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	if f.before.NativeDocumentCommit() != 0 {
+		root := filepath.Dir(f.input.ManifestPath)
+		if content := readRecoverTestFile(t, filepath.Join(root, ".pi/preferences/owned.json")); string(content) != "unrelated native document\n" {
+			t.Fatal("selected recovery rewrote unrelated native file")
+		}
+		if content := readRecoverTestFile(t, filepath.Join(root, ".codex/config.toml")); string(content) != `model = "independent-model"`+"\n" {
+			t.Fatal("selected recovery rewrote unrelated native key")
+		}
 	}
 	assertRecoverPathAbsent(t, f.active.OperationDir())
 }
@@ -515,4 +529,30 @@ func TestSelectedFileRecordCannotAdvanceNativeStateCounter(t *testing.T) {
 	if _, err := journalrecord.NewSelectedFile(f.value.OperationID(), f.before, after, f.value.Placements(), statefile.Codec{}); err == nil {
 		t.Fatal("selected file journal admitted unrelated native state change")
 	}
+}
+
+func TestSelectedFileRecordOnlyDoesNotRewriteCurrentHostFiles(t *testing.T) {
+	f := prepareSelectedFileFixture(t, selectedFileFixtureOptions{mixed: true, distinct: true, recordOnly: true})
+	if len(f.value.Blobs()) != 0 {
+		t.Fatal("state-only repair staged host images")
+	}
+	for _, plan := range f.plans {
+		path := plan.Placement().HostPath
+		before, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.Execute(t.Context(), f.active); err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.RequirePublished(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.Stat(path)
+		if err != nil || !os.SameFile(before, after) {
+			t.Fatalf("state-only repair replaced current file: %v", err)
+		}
+	}
+	writeRecoverTestStatefile(t, f.paths.StatefilePath, f.after)
+	executeSelectedRecovery(t, f, true)
 }

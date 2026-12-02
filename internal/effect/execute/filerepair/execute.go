@@ -35,6 +35,9 @@ func (p Plan) RequirePublished(ctx context.Context) error {
 		return fmt.Errorf("selected file plan is unavailable")
 	}
 	b := binding{p.options.Namespace, p.options.Destination, p.options.Filesystem}
+	if _, err := b.requireParent(ctx, p.placement); err != nil {
+		return err
+	}
 	live, err := b.observe(ctx, p.placement.After.Size)
 	if err != nil {
 		return err
@@ -42,7 +45,8 @@ func (p Plan) RequirePublished(ctx context.Context) error {
 	if live.image != p.placement.After {
 		return fmt.Errorf("selected file is not in its recorded published state")
 	}
-	return nil
+	_, err = b.requireParent(ctx, p.placement)
+	return err
 }
 
 type RollbackEvidence struct {
