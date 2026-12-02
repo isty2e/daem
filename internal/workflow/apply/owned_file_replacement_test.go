@@ -3,6 +3,7 @@ package apply
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -91,4 +92,69 @@ targets=["claude-code"]
 	if first.Equal(fingerprint()) {
 		t.Fatal("changed selected bytes retained consent")
 	}
+}
+
+func TestSelectedHookAssetDisclosesEveryReferencingHook(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("CODEX_HOME", filepath.Join(root, ".codex"))
+	manifest := filepath.Join(root, "project", "daem.toml")
+	writeApplyFile(t, manifest, `version=1
+targets=["codex","claude-code"]
+[hook_asset.guard]
+source="guard.sh"
+kind="file"
+scope="project"
+executable=true
+[[hook]]
+name="protect"
+event="Stop"
+command="{hook_file:guard} --check"
+targets=["codex","claude-code"]
+[[hook]]
+name="lint"
+event="Stop"
+command="{hook_file:guard} --lint"
+targets=["codex"]
+`)
+	writeApplyFile(t, filepath.Join(filepath.Dir(manifest), "guard.sh"), "#!/bin/sh\nexit 0\n")
+	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
+		t.Fatal(err)
+	}
+	install, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ExecuteWithOptions(t.Context(), install, ExecuteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(manifest), ".daem", "hook-assets", "guard", "*", "asset"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("installed asset: %v %v", files, err)
+	}
+	writeApplyFile(t, files[0], "host-edited\n")
+	id, err := entity.New(entity.KindHookAsset, "guard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := topologyprojection.SelectOwnedFiles(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := planSelectedReplacement(t.Context(), manifest, []string{"claude-code"}, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer preview.Close()
+	rows := preview.Disclosure().Outputs
+	if len(rows) != 1 || rows[0].Action != "replace" || len(rows[0].Consumers) != 2 || len(rows[0].Hooks) != 3 {
+		t.Fatalf("shared placement lost consumers: %+v", rows)
+	}
+	for _, hook := range []HookConsumer{{"protect", "codex"}, {"protect", "claude-code"}, {"lint", "codex"}} {
+		if !slices.Contains(rows[0].Hooks, hook) {
+			t.Errorf("missing hook %v", hook)
+		}
+	}
+	assertApplyFileContent(t, files[0], "host-edited\n")
 }

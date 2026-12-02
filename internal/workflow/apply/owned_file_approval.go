@@ -21,7 +21,7 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-type hookConsumer struct {
+type HookConsumer struct {
 	Name   string        `json:"name"`
 	Target target.Target `json:"target"`
 }
@@ -34,7 +34,7 @@ type fileReplacementNamespace struct {
 type fileReplacementWitness struct {
 	Subject, File, QualifiedFile, Protection string
 	Namespace                                fileReplacementNamespace
-	Hooks                                    []hookConsumer
+	Hooks                                    []HookConsumer
 }
 
 func observeReplacementFiles(ctx context.Context, planned commandPlan, selection topologyprojection.FileReplacementSelection) ([]fileReplacementWitness, error) {
@@ -94,7 +94,7 @@ func observeReplacementFiles(ctx context.Context, planned commandPlan, selection
 		}
 		for _, p := range model.Projections() {
 			if slices.Contains(model.AssetSubjectsOf(p.SubjectID()), row.Subject()) {
-				w.Hooks = append(w.Hooks, hookConsumer{p.EntityID().Name(), p.Target()})
+				w.Hooks = append(w.Hooks, HookConsumer{p.EntityID().Name(), p.Target()})
 			}
 		}
 		witnesses = append(witnesses, w)

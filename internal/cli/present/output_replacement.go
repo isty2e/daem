@@ -5,17 +5,20 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/isty2e/daem/internal/desired/entity"
+
 	"github.com/isty2e/daem/internal/target"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
 func outputReplacementJSON(d applyworkflow.NativeReplacementDisclosure, mode string, count int) ([]byte, error) {
 	type placement struct {
-		InstalledBaseline string          `json:"installed_baseline"`
-		File              string          `json:"file"`
-		Referent          string          `json:"referent,omitempty"`
-		Targets           []target.Target `json:"targets"`
-		Action            string          `json:"action"`
+		InstalledBaseline string                       `json:"installed_baseline"`
+		File              string                       `json:"file"`
+		Referent          string                       `json:"referent,omitempty"`
+		Targets           []target.Target              `json:"targets"`
+		Hooks             []applyworkflow.HookConsumer `json:"referenced_by,omitempty"`
+		Action            string                       `json:"action"`
 	}
 	outputs := make([]placement, 0, len(d.Outputs))
 	for _, o := range d.Outputs {
@@ -26,7 +29,16 @@ func outputReplacementJSON(d applyworkflow.NativeReplacementDisclosure, mode str
 				}
 			}
 		}
-		outputs = append(outputs, placement{string(o.InstalledBaseline), o.File, o.Referent, o.Consumers, o.Action})
+		for _, hook := range o.Hooks {
+			if err := checkExactDisclosureIdentifier("hook name", hook.Name); err != nil {
+				return nil, err
+			}
+		}
+		outputs = append(outputs, placement{string(o.InstalledBaseline), o.File, o.Referent, o.Consumers, o.Hooks, o.Action})
+	}
+	kind := ResourceKindName(d.Declaration.Kind())
+	if d.Declaration.Kind() == entity.KindHookAsset {
+		kind = "hook-asset"
 	}
 	return json.MarshalIndent(struct {
 		Version     int         `json:"schema_version"`
@@ -36,7 +48,7 @@ func outputReplacementJSON(d applyworkflow.NativeReplacementDisclosure, mode str
 		Name        string      `json:"declaration"`
 		Count       int         `json:"action_count"`
 		Outputs     []placement `json:"outputs"`
-	}{1, "replace agent-config", mode, d.Fingerprint, d.Declaration.Name(), count, outputs}, "", "  ")
+	}{1, "replace " + kind, mode, d.Fingerprint, d.Declaration.Name(), count, outputs}, "", "  ")
 }
 
 func printReplacementFiles(out io.Writer, d applyworkflow.NativeReplacementDisclosure) error {
@@ -46,6 +58,11 @@ func printReplacementFiles(out io.Writer, d applyworkflow.NativeReplacementDiscl
 		}
 		if _, err := fmt.Fprintf(out, "    installed baseline: %s\n", o.InstalledBaseline.Description()); err != nil {
 			return err
+		}
+		for _, hook := range o.Hooks {
+			if _, err := fmt.Fprintf(out, "    referenced by: hook/%s (%s)\n", Escape(hook.Name), hook.Target); err != nil {
+				return err
+			}
 		}
 		if o.Referent != "" && o.Referent != o.File {
 			if _, err := fmt.Fprintf(out, "    qualified file: %s\n", Escape(o.Referent)); err != nil {

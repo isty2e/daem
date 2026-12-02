@@ -17,12 +17,13 @@ type ReplacementOutput struct {
 	File              string
 	Referent          string
 	Consumers         []target.Target
+	Hooks             []HookConsumer
 	Action            string
 }
 
 func replacementFileOutputs(planned commandPlan) ([]ReplacementOutput, error) {
 	var outputs []ReplacementOutput
-	for _, row := range planned.assessment.Reconciliation.ManagedPaths() {
+	for i, row := range planned.assessment.Reconciliation.ManagedPaths() {
 		if row.IsBlocked() {
 			return nil, fmt.Errorf("selected file is blocked: %s", row.Reason())
 		}
@@ -38,9 +39,20 @@ func replacementFileOutputs(planned commandPlan) ([]ReplacementOutput, error) {
 		default:
 			return nil, fmt.Errorf("unsupported selected file action")
 		}
-		request, auth, err := nativeWholeAuthorityRequestFor(planned.assessment.NativeApproval, row.Subject(), row.Destination())
-		if err != nil {
-			return nil, err
+		out := ReplacementOutput{Action: action, Consumers: row.ConsumerTargets()}
+		if len(planned.fileWitnesses) != 0 {
+			if i >= len(planned.fileWitnesses) || planned.fileWitnesses[i].Subject != row.Subject().String() {
+				return nil, fmt.Errorf("file placement differs from its approval evidence")
+			}
+			w := planned.fileWitnesses[i]
+			out.File, out.Referent, out.Hooks = w.File, w.QualifiedFile, slices.Clone(w.Hooks)
+		} else {
+			request, auth, err := nativeWholeAuthorityRequestFor(planned.assessment.NativeApproval, row.Subject(), row.Destination())
+			if err != nil {
+				return nil, err
+			}
+			ref, _ := auth.Reference()
+			out.File, out.Referent = request.Path, ref.Locator()
 		}
 		previous, recorded := row.PreviousState()
 		if !recorded {
@@ -53,8 +65,8 @@ func replacementFileOutputs(planned commandPlan) ([]ReplacementOutput, error) {
 				break
 			}
 		}
-		ref, _ := auth.Reference()
-		outputs = append(outputs, ReplacementOutput{InstalledBaseline: relation, File: request.Path, Referent: ref.Locator(), Action: action, Consumers: slices.Clone(row.ConsumerTargets())})
+		out.InstalledBaseline = relation
+		outputs = append(outputs, out)
 	}
 	return outputs, nil
 }

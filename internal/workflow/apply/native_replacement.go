@@ -60,7 +60,11 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: input.ManifestPath, nativeReplacement: selection})
+	return planSelectedReplacement(ctx, input.ManifestPath, nil, selection)
+}
+
+func planSelectedReplacement(ctx context.Context, manifest string, targets []string, selection topologyprojection.ReplacementSelection) (*NativeReplacementPlan, error) {
+	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: manifest, TargetValues: targets, nativeReplacement: selection})
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -69,7 +73,7 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 		return nil, errors.Join(fmt.Errorf("replacement is blocked by selected key or ownership constraints"), prepared.Close())
 	}
 	planned := prepared.lifecycle.planned
-	payload, err := nativeReplacementApprovalPayload(planned)
+	payload, err := replacementApprovalPayload(planned)
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -78,7 +82,7 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 		Fingerprint: "v1:" + hex.EncodeToString(digest[:]), Declaration: selection.Declaration(),
 		Result: cloneCommandResult(prepared.CommandResult),
 	}
-	if input.WholeDocument {
+	if _, file := selection.(topologyprojection.FileReplacementSelection); file {
 		plan.disclosure.Outputs, err = replacementFileOutputs(planned)
 		if err != nil {
 			return nil, errors.Join(err, prepared.Close())
@@ -135,6 +139,7 @@ func (plan *NativeReplacementPlan) Disclosure() NativeReplacementDisclosure {
 	result.Outputs = slices.Clone(result.Outputs)
 	for i := range result.Outputs {
 		result.Outputs[i].Consumers = slices.Clone(result.Outputs[i].Consumers)
+		result.Outputs[i].Hooks = slices.Clone(result.Outputs[i].Hooks)
 	}
 	result.Result = cloneCommandResult(result.Result)
 	return result
