@@ -1094,10 +1094,12 @@ func loadCommandInputsAtPaths(
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
 	var sourceEpoch lockobserve.SourceEpoch
-	if input.nativeReplacement != nil && !nativeOnly {
-		sourceEpoch, err = lockobserve.ResolveReplacementSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection, input.nativeReplacement.Declaration())
-	} else {
+	_, binding := input.nativeReplacement.(topologyprojection.MCPReplacementSelection)
+	switch {
+	case input.nativeReplacement == nil || nativeOnly:
 		sourceEpoch, err = nativeconfig.ResolveSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection)
+	case !binding:
+		sourceEpoch, err = lockobserve.ResolveReplacementSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection, input.nativeReplacement.Declaration())
 	}
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)

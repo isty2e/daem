@@ -96,6 +96,9 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if file, ok := input.NativeReplacement.(topologyprojection.FileReplacementSelection); ok && file.Declaration().Kind() != entity.KindAgentConfig {
 		return assessOwnedFileReplacement(ctx, input, file)
 	}
+	if binding, ok := input.NativeReplacement.(topologyprojection.MCPReplacementSelection); ok {
+		return assessMCPReplacement(ctx, input, binding)
+	}
 	if input.NativeReplacement != nil {
 		return assessNativeReplacement(ctx, input)
 	}
