@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -16,7 +17,8 @@ type observedEntry struct {
 // Readbacks retains no open descriptors or file bodies. Each view is bound to
 // the path witness from the same observation that produced the reported hash.
 type Readbacks struct {
-	views map[observedEntry]access.View
+	MemberDigests *artifact.MemberDigests
+	views         map[observedEntry]access.View
 }
 
 func (reads *Readbacks) remember(request ManagedPathRequest, view access.View) {

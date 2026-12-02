@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -19,6 +20,7 @@ import (
 
 // Comparison is diagnostic evidence, never a patch or an approved action.
 type Comparison struct {
+	Members         []MemberChange
 	Referent        string
 	File            *FileComparison
 	Relation        string
@@ -104,6 +106,10 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 		}
 		if row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), output.WholePathFootprint()}] {
 			rows[row.Subject()] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
+			continue
+		}
+		if row.ContentKind() == realization.PathProjectionDirectory {
+			rows[row.Subject()] = compareSkill(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, &remaining)
 			continue
 		}
 		rows[row.Subject()] = compareFile(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, reads, resolver, native, &remaining)

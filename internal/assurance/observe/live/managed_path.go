@@ -128,7 +128,11 @@ func observeManagedPathEvidence(
 		fileMode = info.Mode().Perm()
 	}
 	if request.Members.Known() {
-		whole, selected, err := view.ObserveTreeMembers(ctx, request.Members, request.MembershipOnly)
+		var capture artifact.MemberDigestCapture
+		if request.Readbacks != nil {
+			capture = request.Readbacks.MemberDigests.Capture(request.Subject.String()+"\x00"+request.Destination.String(), request.Members)
+		}
+		whole, selected, err := view.ObserveTreeMembersWithDigests(ctx, request.Members, request.MembershipOnly, capture)
 		if err != nil {
 			return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: %w", destination, err)
 		}

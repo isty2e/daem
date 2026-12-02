@@ -97,7 +97,7 @@ func skillLockObservations(
 			}
 		}
 		executables := make(artifact.ExecutablePaths)
-		tree, err := view.TreeInventory(ctx, executables)
+		tree, err := view.TreeInventoryWithMemberDigests(ctx, executables, epoch.MemberDigests.Capture(candidate.locked.SubjectID().String(), artifact.TreeMembers{}))
 		if err != nil {
 			return nil, releaseObservedSkill(cleanup, fmt.Errorf("skill %q: verify source: %w", resource.ID().Name(), err))
 		}

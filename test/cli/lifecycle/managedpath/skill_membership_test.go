@@ -46,6 +46,24 @@ func TestHashOnlySkillBaselineUsesAuthenticatedReleasePaths(t *testing.T) {
 	testkit.AssertFileContent(t, filepath.Join(installed, "SKILL.md"), updated)
 }
 
+func TestStatusDiffComparesOnlyShippedSkillMembers(t *testing.T) {
+	root, manifest, _, _ := prepareManagedSkillProject(t, []string{"codex"})
+	installed := filepath.Join(root, ".agents", "skills", "oracle")
+	testkit.WriteFile(t, installed, "private-note", "user note\n")
+	testkit.WriteFile(t, installed, "SKILL.md", "host edit\n")
+	report := assertManagedSkillCLI(t, 1, "status", "--diff", "--check", "--manifest", manifest)
+	if !strings.Contains(report, "SKILL.md: contents changed") || strings.Contains(report, "private-note") {
+		t.Fatalf("unexpected shipped member comparison: %s", report)
+	}
+	if err := os.Remove(filepath.Join(installed, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	report = assertManagedSkillCLI(t, 1, "status", "--diff", "--check", "--manifest", manifest)
+	if !strings.Contains(report, "SKILL.md: missing") {
+		t.Fatal(report)
+	}
+}
+
 func TestCopiedSkillPayloadMembership(t *testing.T) {
 	root, manifest, _, _ := prepareManagedSkillProject(t, []string{"codex"})
 	installed := filepath.Join(root, ".agents", "skills", "oracle")

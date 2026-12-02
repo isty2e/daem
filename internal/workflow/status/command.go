@@ -27,6 +27,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/supply/artifact"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -83,7 +84,9 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 
 	var readbacks *liveobserve.Readbacks
 	if input.ShowDiff {
-		readbacks = &liveobserve.Readbacks{}
+		members := artifact.NewMemberDigests(16 << 20)
+		readbacks = &liveobserve.Readbacks{MemberDigests: members}
+		loaded.SourceEpoch.MemberDigests = members
 	}
 	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
 	operation, err := nativeconfig.AssessRetained(ctx, readiness.Input{

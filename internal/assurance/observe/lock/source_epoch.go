@@ -30,6 +30,7 @@ type sourceObservationFact struct {
 // SourceEpoch owns raw source resolutions for one exact resource selection.
 // It never stores repaired output or authorizes reuse across commands.
 type SourceEpoch struct {
+	MemberDigests   *artifact.MemberDigests
 	selectedTargets []target.Target
 	instructions    []instructionObservationCandidate
 	skills          []skillObservationCandidate

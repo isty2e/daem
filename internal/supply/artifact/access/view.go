@@ -330,10 +330,15 @@ func (view View) TreeHashes(ctx context.Context, candidate, collect artifact.Exe
 }
 
 func (view View) TreeInventory(ctx context.Context, executables artifact.ExecutablePaths) (artifact.TreeInventory, error) {
+	return view.TreeInventoryWithMemberDigests(ctx, executables, artifact.MemberDigestCapture{})
+}
+
+func (view View) TreeInventoryWithMemberDigests(ctx context.Context, executables artifact.ExecutablePaths, capture artifact.MemberDigestCapture) (artifact.TreeInventory, error) {
 	if view.kind != artifact.ArtifactKindDirectory {
 		return artifact.TreeInventory{}, fmt.Errorf("tree inventory requires a directory")
 	}
 	b := artifact.NewTreeInventoryBuilder(executables)
+	b.RecordMemberDigests(capture)
 	_, err := view.installedTreeHashes(ctx, b)
 	if err != nil {
 		return artifact.TreeInventory{}, err
@@ -343,10 +348,15 @@ func (view View) TreeInventory(ctx context.Context, executables artifact.Executa
 
 // ObserveTreeMembers returns whole-tree hashes only when no entry was skipped.
 func (view View) ObserveTreeMembers(ctx context.Context, members artifact.TreeMembers, skipAdditional bool) (whole artifact.PathHashes, selected artifact.ContentHash, err error) {
+	return view.ObserveTreeMembersWithDigests(ctx, members, skipAdditional, artifact.MemberDigestCapture{})
+}
+
+func (view View) ObserveTreeMembersWithDigests(ctx context.Context, members artifact.TreeMembers, skipAdditional bool, capture artifact.MemberDigestCapture) (whole artifact.PathHashes, selected artifact.ContentHash, err error) {
 	if view.kind != artifact.ArtifactKindDirectory || !members.Known() {
 		return whole, "", fmt.Errorf("tree membership observation requires a directory and inventory")
 	}
 	b := artifact.NewSelectedTreeBuilder(members, skipAdditional)
+	b.RecordMemberDigests(capture)
 	hashes, err := view.installedTreeHashes(ctx, b)
 	if err != nil {
 		return whole, "", err

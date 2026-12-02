@@ -28,6 +28,9 @@ func (input HumanPlanInput) printComparison(out io.Writer, subject topology.Subj
 	if c.Detail != "" {
 		fmt.Fprintln(out, "    "+c.Detail)
 	}
+	for _, member := range c.Members {
+		fmt.Fprintf(out, "    %s: %s\n", Escape(member.Path), member.Change)
+	}
 	if c.File != nil {
 		if !isTextDiffContent(c.File.Actual) || !isTextDiffContent(c.File.Desired) {
 			fmt.Fprintln(out, "    binary content differs; textual comparison omitted")
