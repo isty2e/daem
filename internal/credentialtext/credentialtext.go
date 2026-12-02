@@ -635,8 +635,8 @@ func credentialValueEnd(value string, start int, span valueSpan) int {
 	if span == valueLine || hasHTTPAuthSchemePrefix(value, start) {
 		return lineScopedValueEnd(value, start)
 	}
-	if value[start] == '"' || value[start] == '\'' {
-		return quotedValueEnd(value, start)
+	if end := delimitedValueEnd(value, start); end > start {
+		return end
 	}
 	for index := start; index < len(value); index++ {
 		switch value[index] {
@@ -652,16 +652,16 @@ func credentialValueEnd(value string, start int, span valueSpan) int {
 // unescaped quote that opens inside the current extent extends it to the
 // closing quote and the remainder of that closing line, so a later quoted
 // continuation cannot outrun the first pair. An unclosed quote withholds
-// the rest of the text.
+// the rest of the text, as does a container with no established grammar.
 func lineScopedValueEnd(value string, start int) int {
 	end := lineValueEnd(value, start)
 	for index := start; index < end; {
-		current := value[index]
-		if (current != '"' && current != '\'') || isEscapedQuote(value, index) {
+		next := delimitedValueEnd(value, index)
+		if next == index {
 			index++
 			continue
 		}
-		index = quotedValueEnd(value, index)
+		index = next
 		if index > end {
 			end = lineValueEnd(value, index)
 		}
@@ -669,10 +669,21 @@ func lineScopedValueEnd(value string, start int) int {
 	return end
 }
 
-func quotedValueEnd(value string, start int) int {
+// delimitedValueEnd returns start if no delimiter opens here. Free-form text
+// has no single grammar for nested containers and multiline string escapes;
+// withhold the remainder rather than guess where those values end.
+func delimitedValueEnd(value string, start int) int {
 	quote := value[start]
-	// Free-form text has no single escaping rule for triple-quoted strings.
-	// Keep the remainder protected rather than guessing where disclosure can resume.
+	switch quote {
+	case '[', '{':
+		return len(value)
+	case '"', '\'':
+		if isEscapedQuote(value, start) {
+			return start
+		}
+	default:
+		return start
+	}
 	if len(value)-start >= 3 && value[start+1] == quote && value[start+2] == quote {
 		return len(value)
 	}

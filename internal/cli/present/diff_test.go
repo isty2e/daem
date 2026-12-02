@@ -35,6 +35,29 @@ func TestManagedDiffWithholdsBothSidesAndCredentialContext(t *testing.T) {
 	}
 }
 
+func TestManagedDiffWithholdsCredentialContainers(t *testing.T) {
+	for _, tc := range []struct{ name, document string }{
+		{"TOML array", "mode = \"public\"\ncredentials = [\n  \"private-common\",\n  \"private-value\"\n]\n"},
+		{"JSON object", "{\n  \"mode\": \"public\",\n  \"private_key\": {\n    \"kty\": \"private-common\",\n    \"d\": \"private-value\"\n  }\n}\n"},
+		{"JSON after authorization on the same line", "{\n  \"mode\": \"public\",\n  \"authorization\": \"header\", \"credentials\": [\n    \"private-common\",\n    \"private-value\"\n  ]\n}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			desired := strings.NewReplacer("public", "updated", "private-value", "private-new").Replace(tc.document)
+			var out bytes.Buffer
+			report := DryRunDiffReport{Diffs: []DryRunDiff{{CurrentContent: []byte(tc.document), DesiredContent: []byte(desired)}}}
+			if err := PrintDryRunDiffs(t.Context(), &out, report); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out.String(), "private-") {
+				t.Fatal("managed diff displayed a credential container member")
+			}
+			if !strings.Contains(out.String(), "public") || !strings.Contains(out.String(), "updated") {
+				t.Fatal("managed diff omitted the change before the credential")
+			}
+		})
+	}
+}
+
 func TestDryRunDiffReportFromPreservesTypedFactsAndCopiesMutableContent(t *testing.T) {
 	entityID, err := entity.New(entity.KindInstructions, "project")
 	if err != nil {
