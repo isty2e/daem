@@ -15,6 +15,7 @@ type ManagedPathEvidence struct {
 	subject        topology.SubjectID
 	destination    output.Destination
 	exists         bool
+	wrongKind      string
 	contentHash    artifact.ContentHash
 	hashes         artifact.PathHashes
 	selected       artifact.ContentHash
@@ -23,6 +24,26 @@ type ManagedPathEvidence struct {
 	selectedSource artifact.ContentHash
 	fileMode       os.FileMode
 }
+
+// NewWrongKind records the final directory entry itself, without opening it or
+// using its referent as evidence about managed contents.
+func NewWrongKind(subject topology.SubjectID, destination output.Destination, mode os.FileMode) (ManagedPathEvidence, error) {
+	var kind string
+	switch {
+	case mode&os.ModeSymlink != 0:
+		kind = "symlink"
+	case mode.IsDir():
+		kind = "directory"
+	case mode.IsRegular():
+		kind = "regular file"
+	default:
+		kind = "special file"
+	}
+	e := ManagedPathEvidence{subject: subject, destination: destination, exists: true, wrongKind: kind}
+	return e, e.validate()
+}
+
+func (evidence ManagedPathEvidence) WrongKind() string { return evidence.wrongKind }
 
 // NewManagedPathEvidence constructs current path evidence already observed by
 // a filesystem boundary adapter.
@@ -56,7 +77,7 @@ func (evidence ManagedPathEvidence) validate() error {
 	if err := evidence.destination.Validate(); err != nil {
 		return fmt.Errorf("managed path evidence destination: %w", err)
 	}
-	if evidence.exists && (!evidence.members.Known() || evidence.contentHash != "") {
+	if evidence.exists && evidence.wrongKind == "" && (!evidence.members.Known() || evidence.contentHash != "") {
 		if evidence.contentHash == "" {
 			return fmt.Errorf("managed path evidence content hash is required when present")
 		}

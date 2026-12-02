@@ -1,0 +1,177 @@
+package status
+
+import (
+	"context"
+
+	"github.com/isty2e/daem/internal/assurance/observe"
+	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization"
+	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
+	"github.com/isty2e/daem/internal/workflow/nativeconfig"
+	"github.com/isty2e/daem/internal/workflow/readiness"
+)
+
+// Comparison is diagnostic evidence, never a patch or an approved action.
+type Comparison struct {
+	SelectedFile    string
+	Members         []MemberChange
+	Referent        string
+	File            *FileComparison
+	Relation        string
+	Detail          string
+	Changed         bool
+	Actual, Desired string
+	Key             output.KeyPath
+}
+
+func installedRelation(actual, desired bool) string {
+	return observe.CompareInstalled(actual, desired).Description()
+}
+
+type claimFootprint struct {
+	path output.Destination
+	unit output.Footprint
+}
+
+func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[topology.SubjectID]Comparison, error) {
+	rows := make(map[topology.SubjectID]Comparison)
+	remaining := 16 << 20
+	claims := make(map[claimFootprint]bool)
+	for _, obs := range assessment.Ownership {
+		key := claimFootprint{obs.Destination(), obs.Footprint()}
+		claim, hasClaim := obs.Claim().Get()
+		ok := hasClaim && claim.OwnedBy(assessment.Owner) && claim.State() == ownership.ClaimActive &&
+			obs.PlacementFailure() == "" && obs.CorrelatesClaimAddress()
+		if prior, seen := claims[key]; seen {
+			ok = ok && prior
+		}
+		claims[key] = ok
+	}
+	type documentRoute struct{ selected, referent string }
+	routes := make(map[aggregate.DocumentAddress]documentRoute)
+	for _, e := range assessment.NativeApproval {
+		ref, exact := e.Authority.Reference()
+		if !exact {
+			continue
+		}
+		for _, addr := range e.Aliases {
+			if request, err := e.AuthorityRequest(addr); err == nil {
+				routes[addr] = documentRoute{request.Path, ref.Locator()}
+			}
+		}
+	}
+	for _, doc := range assessment.Reconciliation.Aggregates() {
+		for _, projection := range doc.Projections() {
+			for _, row := range projection.SubjectDecisions() {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				c := Comparison{Relation: "unavailable"}
+				baseline, managed := row.PreviousContribution()
+				nativeSyntax, native := aggregate.AgentConfigSyntaxForCodec(projection.Contract().CodecContractID())
+				_, mcp := topologymcp.ServerID(row.Subject())
+				_, hook := aggregate.HookPlacementForCodec(projection.Contract().CodecContractID())
+				switch {
+				case !managed:
+					c.Relation = "not recorded"
+				case row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), row.Footprint()}]:
+					c.Detail = "ownership not qualified; contents omitted"
+				case hook:
+					c = compareHook(row, projection, baseline, &remaining)
+				case native || mcp:
+					c = compareSingleContribution(ctx, row, projection, baseline, nativeSyntax, native, remaining)
+					remaining -= len(c.Actual) + len(c.Desired)
+				}
+				if managed && c.Relation != "unavailable" {
+					route := routes[projection.Contract().Address().Document()]
+					c.SelectedFile, c.Referent = route.selected, route.referent
+				}
+				rows[row.Subject()] = c
+			}
+		}
+	}
+	type address struct {
+		subject topology.SubjectID
+		path    output.Destination
+	}
+	evidence := make(map[address]observe.ManagedPathEvidence, len(assessment.ManagedPathEvidence))
+	for _, seen := range assessment.ManagedPathEvidence {
+		evidence[address{seen.Subject(), seen.Destination()}] = seen
+	}
+	for _, row := range assessment.Reconciliation.ManagedPaths() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, recorded := row.PreviousState(); !recorded {
+			rows[row.Subject()] = Comparison{Relation: "not recorded"}
+			continue
+		}
+		if row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), output.WholePathFootprint()}] {
+			rows[row.Subject()] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
+			continue
+		}
+		if row.ContentKind() == realization.PathProjectionDirectory {
+			rows[row.Subject()] = compareSkill(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, &remaining)
+			continue
+		}
+		rows[row.Subject()] = compareFile(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, reads, resolver, native, &remaining)
+	}
+	return rows, ctx.Err()
+}
+
+func compareSingleContribution(ctx context.Context, row reconcile.AggregateSubjectDecision, projection reconcile.AggregateProjectionDecision, baseline aggregate.ManagedContribution, nativeSyntax string, native bool, remaining int) Comparison {
+	c := Comparison{Relation: "unavailable", Key: projection.Contract().Address().KeyPath()}
+	if row.IsBlocked() && row.Reason() != reconcile.ReasonDriftedOutput && row.Reason() != reconcile.ReasonMissingOutput {
+		return c
+	}
+	before := projection.Before()
+	desired, ok := projection.Desired()
+	if !ok || !before.Contract().Equal(projection.Contract()) || !baseline.Contract().Equal(projection.Contract()) || !before.Present() && !before.Absent() {
+		return c
+	}
+	items := desired.Contributions()
+	if len(items) != 1 || items[0].SubjectID() != row.Subject() {
+		return c
+	}
+	currentValue, desiredValue := before.DeclaredProjection(), items[0].Contribution().CanonicalContribution()
+	c.Relation = installedRelation(before.Present() && currentValue == baseline.CanonicalContribution(), desiredValue == baseline.CanonicalContribution())
+	if before.Present() && currentValue == desiredValue {
+		return c
+	}
+
+	c.Detail = "value difference; detail omitted"
+	if len(currentValue)+len(desiredValue) > min(remaining, 16*1024) {
+		return c
+	}
+	if native {
+		syntax, err := configdocument.ParseSyntax(nativeSyntax)
+		if err != nil {
+			return c
+		}
+		if before.Present() {
+			currentValue, err = configdocument.DisplayValue(ctx, syntax, currentValue, nativeconfig.DocumentLimits())
+			if err != nil {
+				return c
+			}
+		}
+		desiredValue, err = configdocument.DisplayValue(ctx, syntax, desiredValue, nativeconfig.DocumentLimits())
+		if err != nil {
+			return c
+		}
+	}
+	if !before.Present() {
+		currentValue = "<absent>"
+	}
+	if len(currentValue)+len(desiredValue) > remaining {
+		return c
+	}
+	c.Detail, c.Changed, c.Actual, c.Desired = "", true, currentValue, desiredValue
+	return c
+}

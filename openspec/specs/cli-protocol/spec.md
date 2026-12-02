@@ -32,7 +32,7 @@ For interactive authorization, stdin, stdout and stderr must all be terminals. F
 
 ### Requirement: Keep presentation and executable authority separate
 
-Presentation flags SHALL change disclosure, not selection, planning, authority or effects. JSON excludes `--verbose` and `--diff`; an admitted diff flag requires `--dry-run` and may accompany `--verbose`. Each supporting leaf owns its choices, including selected native-value previews and metadata-only releases. Only `status` and `outdated` use `--check`; it affects the exit decision, not the ordinary result.
+Presentation flags SHALL change disclosure, not selection, planning, authority or effects. JSON excludes `--verbose` and `--diff`; an admitted diff flag may accompany `--verbose`. For effect commands it requires `--dry-run`; `status --diff` is observational and does not take `--dry-run`. Each supporting leaf owns its choices, including selected native-value previews and metadata-only releases. Only `status` and `outdated` use `--check`; it affects the exit decision, not the ordinary result.
 
 The human presentation retains relevant blockers, effects, destructive implications, uncertainty and actionable guidance. Relation no-ops do not describe every secondary host effect. Verbose adds bounded typed evidence and omits unprojectable or incomplete error detail rather than emitting arbitrary raw errors. The [presenter](../../../internal/cli/present) owns quoting, evidence limits, redaction and disclosure rules. Human syntax error locations use one-based line and column when available; unknown keys identify the authored expression using rune columns. Source or placement advice does not perform a repair. An environment failure during path/host-load identity resolution is not automatically invalid declaration input.
 
@@ -40,6 +40,16 @@ The human presentation retains relevant blockers, effects, destructive implicati
 
 - **WHEN** a supported leaf receives both `--json` and `--diff`
 - **THEN** it refuses the conflicting presentations rather than merging a text diff into JSON
+
+#### Scenario: A managed-output diff contains a recognized credential
+
+- **WHEN** status, executable apply or selected replacement would display managed-output text or structured values containing a recognized credential
+- **THEN** omit both raw file bodies under the [file disclosure rule](../inspection-cli/spec.md#requirement-bound-content-disclosure-in-diagnostic-comparisons), or mask sensitive fields and credential option/value pairs in the selected structured value. Preserve the observed comparison, apply's executable-plan boundary and its exit decision
+
+#### Scenario: Inspect drift with a check exit code
+
+- **WHEN** the operator runs `status --check --diff` on a workspace with a blocked managed output
+- **THEN** it delivers its human diagnostic and returns the ordinary nonclean check result without constructing an executable plan
 
 ### Requirement: Preserve argument identity without disclosing unsafe input
 

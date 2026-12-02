@@ -17,6 +17,7 @@ import (
 // ManagedPathRequest is one typed observation request derived from a locked
 // realization or managed-state authority record.
 type ManagedPathRequest struct {
+	Readbacks         *Readbacks
 	LegacyExecutables artifact.ExecutablePaths
 	Members           artifact.TreeMembers
 	MembershipOnly    bool
@@ -105,14 +106,9 @@ func observeManagedPathEvidence(
 		}
 		return observe.ManagedPathEvidence{}, fmt.Errorf("stat destination %q: %w", destination, err)
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: symlinks are not supported yet", destination)
-	}
-	if request.ContentKind == realization.PathProjectionFile && !info.Mode().IsRegular() {
-		return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: expected regular file", destination)
-	}
-	if request.ContentKind == realization.PathProjectionDirectory && !info.IsDir() {
-		return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: expected directory", destination)
+	if request.ContentKind == realization.PathProjectionFile && !info.Mode().IsRegular() ||
+		request.ContentKind == realization.PathProjectionDirectory && !info.IsDir() {
+		return observe.NewWrongKind(request.Subject, destination, info.Mode())
 	}
 	view, err := access.OpenView(hostPath)
 	if err != nil {
@@ -126,12 +122,17 @@ func observeManagedPathEvidence(
 			managedPathKindDescription(request.ContentKind),
 		)
 	}
+	request.Readbacks.remember(request, view)
 	fileMode := os.FileMode(0)
 	if artifactKind == artifact.ArtifactKindFile {
 		fileMode = info.Mode().Perm()
 	}
 	if request.Members.Known() {
-		whole, selected, err := view.ObserveTreeMembers(ctx, request.Members, request.MembershipOnly)
+		var capture artifact.MemberDigestCapture
+		if request.Readbacks != nil {
+			capture = request.Readbacks.MemberDigests.Capture(request.Subject.String()+"\x00"+request.Destination.String(), request.Members)
+		}
+		whole, selected, err := view.ObserveTreeMembersWithDigests(ctx, request.Members, request.MembershipOnly, capture)
 		if err != nil {
 			return observe.ManagedPathEvidence{}, fmt.Errorf("observe destination %q: %w", destination, err)
 		}

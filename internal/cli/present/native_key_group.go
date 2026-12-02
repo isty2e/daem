@@ -69,7 +69,7 @@ func printNativeGroupKey(output io.Writer, decision reconcile.AggregateSubjectDe
 	}
 }
 
-func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts resourcePlanFacts, matched map[resourcePlanKey]bool, options HumanOptions) {
+func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts resourcePlanFacts, matched map[resourcePlanKey]bool, options HumanOptions, input HumanPlanInput) {
 	var visible []reconcile.AggregateSubjectDecision
 	var block configurationBlock
 	documentBlocked := false
@@ -92,6 +92,7 @@ func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts reso
 	printNativeGroupHeader(output, visible[0])
 	for _, row := range visible {
 		printNativeGroupKey(output, row)
+		input.printComparison(output, row.Subject())
 		key := resourcePlanKeyFrom(row.Subject(), row.Target(), row.Scope())
 		printResourcePlanExtras(output, facts.statuses[key], facts.plans[key], options)
 	}

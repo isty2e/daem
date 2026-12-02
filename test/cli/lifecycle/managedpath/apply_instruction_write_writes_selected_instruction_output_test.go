@@ -113,6 +113,38 @@ targets = ["codex", "claude-code"]
 	testkit.AssertStateResource(t, state, "claude-code", "CLAUDE.md", installed)
 }
 
+func TestStatusDiffDistinguishesHostChangesFromLockChanges(t *testing.T) {
+	tempDir := t.TempDir()
+	manifestPath := filepath.Join(tempDir, "daem.toml")
+	lockfilePath := filepath.Join(tempDir, "daem.lock.toml")
+	testkit.WriteFile(t, tempDir, "instructions/AGENTS.md", "new instructions\n")
+	testkit.WriteFile(t, tempDir, "AGENTS.md", "old instructions\n")
+	newHash := testkit.HashPath(t, filepath.Join(tempDir, "instructions/AGENTS.md"))
+	oldHash := testkit.HashPath(t, filepath.Join(tempDir, "AGENTS.md"))
+
+	if err := os.WriteFile(manifestPath, []byte(`
+version = 1
+targets = ["codex"]
+
+[instructions.project]
+source = "instructions/AGENTS.md"
+`), 0o600); err != nil {
+		t.Fatalf("WriteFile returned error: %v", err)
+	}
+	testkit.WriteLockfile(t, lockfilePath, testkit.ExactSupplyLockfile(t, testkit.ExactSupplyFixture{Kind: testkit.ExactSupplyInstructions, Name: "project", SourceID: "local:instructions/AGENTS.md?mode=vendor", ContentHash: newHash}))
+	testkit.WriteStatefile(t, filepath.Join(tempDir, ".daem", "state.json"), testkit.Snapshot(
+		t,
+		testkit.InstructionPathState(t, "project", []string{"codex"}, "project", "AGENTS.md", oldHash),
+	))
+	const edited = "---\napi_key: |\n  private-first\n  private-second\n---\nhost edit\n"
+	testkit.WriteFile(t, tempDir, "AGENTS.md", edited)
+	code, report, stderr := testkit.RunCapturedCLI("status", "--manifest", manifestPath, "--check", "--diff")
+	if code != 1 || !strings.Contains(report, "matches neither actual nor desired") || !strings.Contains(report, "text content differs") || strings.Contains(report, "private-") || strings.Contains(report, "new instructions") {
+		t.Fatalf("file comparison: %d %s %s", code, report, stderr)
+	}
+	testkit.AssertFileContent(t, filepath.Join(tempDir, "AGENTS.md"), edited)
+}
+
 func TestRunApplyUpdatesManagedInstructionOutputAndCapturesBackup(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")

@@ -14,6 +14,31 @@ import (
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
+func TestManagedDiffWithholdsBothBodiesPerFile(t *testing.T) {
+	opaque := "fixture-prefix\napi_key: >-\n  fixture-common\n  fixture-continuation\n"
+	peer := "fixture-common\nfixture-peer\n"
+	for _, tc := range []struct{ name, current, desired, comparison string }{
+		{"host", opaque, peer, "text content differs"},
+		{"lock", peer, opaque, "text content differs"},
+		{"equal bytes", opaque, opaque, "text content unchanged"},
+		{"uninspectable", peer, "%ff\nfixture-uncertain\n", "text content differs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := DryRunDiffReport{Diffs: []DryRunDiff{
+				{CurrentContent: []byte(tc.current), DesiredContent: []byte(tc.desired)},
+				{CurrentContent: []byte("coverage 80%\n"), DesiredContent: []byte("coverage 90%\n")},
+			}}
+			text := printDryRunDiffsForTest(t, report)
+			if strings.Contains(text, "fixture-") || strings.Contains(text, "api_key") || !strings.Contains(text, tc.comparison) {
+				t.Fatalf("unsafe or missing file comparison: %s", text)
+			}
+			if !strings.Contains(text, "-coverage 80%") || !strings.Contains(text, "+coverage 90%") {
+				t.Fatalf("independent file diff was suppressed: %s", text)
+			}
+		})
+	}
+}
+
 func TestDryRunDiffReportFromPreservesTypedFactsAndCopiesMutableContent(t *testing.T) {
 	entityID, err := entity.New(entity.KindInstructions, "project")
 	if err != nil {
@@ -202,7 +227,7 @@ func TestPrintDryRunDiffsBoundsAggregateCellWork(t *testing.T) {
 	if err := printDryRunDiffs(
 		context.Background(),
 		&output,
-		DryRunDiffReport{Diffs: []DryRunDiff{diff, diff}},
+		DryRunDiffReport{Diffs: []DryRunDiff{{DesiredContent: []byte("token=fixture\n")}, diff, diff}},
 		4,
 	); err != nil {
 		t.Fatal(err)

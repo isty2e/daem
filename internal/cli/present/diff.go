@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/isty2e/daem/internal/credentialtext"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
@@ -129,6 +130,7 @@ func printDryRunDiffs(
 			diff.DesiredLabel,
 			diff.DesiredContent,
 			&cellBudget,
+			true,
 		)
 		if omittedForWork {
 			workOmitted++
@@ -159,7 +161,7 @@ func isTextDiffContent(content []byte) bool {
 }
 
 func FormatTextDiff(currentLabel string, currentContent []byte, desiredLabel string, desiredContent []byte) []string {
-	lines, _ := formatTextDiff(currentLabel, currentContent, desiredLabel, desiredContent, nil)
+	lines, _ := formatTextDiff(currentLabel, currentContent, desiredLabel, desiredContent, nil, false)
 	return lines
 }
 
@@ -169,6 +171,7 @@ func formatTextDiff(
 	desiredLabel string,
 	desiredContent []byte,
 	cellBudget *dryRunDiffCellBudget,
+	managedOutput bool,
 ) ([]string, bool) {
 	lines := []string{
 		"--- " + displayDiffLabel(currentLabel),
@@ -183,6 +186,12 @@ func formatTextDiff(
 	desiredLineCount := diffLineCount(desiredContent)
 	if !inlineDiffMatrixWithinBudget(currentLineCount, desiredLineCount) {
 		return append(lines, "text content differs; inline diff omitted because the files are too large"), false
+	}
+	if managedOutput && (credentialtext.WithholdFileBody(string(currentContent)) || credentialtext.WithholdFileBody(string(desiredContent))) {
+		if bytes.Equal(currentContent, desiredContent) {
+			return append(lines, "text content unchanged; safe inline detail unavailable"), false
+		}
+		return append(lines, "text content differs; safe inline detail unavailable"), false
 	}
 	if cellBudget != nil && !cellBudget.admit((currentLineCount+1)*(desiredLineCount+1)) {
 		return append(

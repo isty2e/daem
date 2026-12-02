@@ -17,6 +17,7 @@ import (
 // filesystem traversal. Sibling components use exact Go string order, and a
 // directory precedes every descendant.
 type DirectoryHashBuilder struct {
+	capture              MemberDigestCapture
 	hasher               hash.Hash
 	installed            hash.Hash
 	legacyCandidate      hash.Hash
@@ -86,6 +87,10 @@ func (builder *DirectoryHashBuilder) Inventory() (TreeInventory, error) {
 	return TreeInventory{PathHashes: hashes, Members: members}, err
 }
 
+func (builder *DirectoryHashBuilder) RecordMemberDigests(capture MemberDigestCapture) {
+	builder.capture = capture
+}
+
 // NewSelectedTreeBuilder hashes shipped paths separately from the whole tree.
 // In a read-only membership check the walker need not open unrelated children.
 func NewSelectedTreeBuilder(selection TreeMembers, skipAdditional bool) *DirectoryHashBuilder {
@@ -145,6 +150,9 @@ func (builder *DirectoryHashBuilder) Hashes() (PathHashes, error) {
 func (builder *DirectoryHashBuilder) AddDirectory(relativePath string) error {
 	if err := builder.admit(relativePath); err != nil {
 		return err
+	}
+	if builder.capture.retain(relativePath) {
+		builder.capture.owner.groups[builder.capture.group][relativePath+"/"] = [sha256.Size]byte{}
 	}
 	writeRecord(builder.hasher, "dir", relativePath)
 	if builder.legacyCandidate != nil {
@@ -206,6 +214,11 @@ func (builder *DirectoryHashBuilder) AddFile(
 		writeRecord(builder.legacyCandidate, "file", relativePath, executableLabel(builder.candidateExecutables[relativePath]), strconv.FormatInt(size, 10))
 		destination = io.MultiWriter(destination, builder.legacyCandidate)
 	}
+	var member hash.Hash
+	if builder.capture.retain(relativePath) {
+		member = sha256.New()
+		destination = io.MultiWriter(destination, member)
+	}
 	written, err := io.CopyN(destination, reader, size)
 	if err != nil {
 		return builder.fail(fmt.Errorf("hash directory file %q after %d bytes: %w", relativePath, written, err))
@@ -217,6 +230,9 @@ func (builder *DirectoryHashBuilder) AddFile(
 			readErr = fmt.Errorf("content exceeds declared size %d", size)
 		}
 		return builder.fail(fmt.Errorf("hash directory file %q: %w", relativePath, readErr))
+	}
+	if member != nil {
+		builder.capture.owner.groups[builder.capture.group][relativePath] = [sha256.Size]byte(member.Sum(nil))
 	}
 	writeRecord(builder.hasher, "endfile")
 	if builder.legacyCandidate != nil {

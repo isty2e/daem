@@ -251,8 +251,9 @@ cover read-only queries, operations that can skip a prompt, and JSON mode.
   Failed delivery can leave stdout empty or partial; daem does not repair or
   replace that document.
 - `--json` and `--verbose` are mutually exclusive.
-- `--diff` is accepted by `import`, every add/remove leaf, and `apply`. It
-  requires `--dry-run` and is mutually exclusive with `--json`.
+- `status --diff` is read-only and does not take `--dry-run`. For authoring,
+  replacement and apply commands that support `--diff`, use it with `--dry-run`.
+  In both cases the diff is human output and cannot be combined with `--json`.
 - `--verbose --diff` is allowed.
 - `--check` exists only on `outdated` and `status`. It preserves normal output
   but returns non-zero when that command's clean predicate is false.
@@ -327,7 +328,7 @@ flags.
 | `remove mcp-server` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--yes` |
-| `status` | `--check`, `--json`, `--manifest`, `--target`, `--verbose` |
+| `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `version` | `--json` |
@@ -1589,12 +1590,23 @@ human tree.
 
 ```bash
 daem status [--manifest <path>] [--target <target> ...] [--check]
-  [--json|--verbose]
+  [--diff] [--json|--verbose]
 ```
 
 Status is read-only. It reports convergence across desired resources, exact
 lock identity, managed-state ownership, current host observations, modeled
 relation observations, and retained historical attempt diagnostics.
+
+Use `daem status --diff` to compare the host with the current lock, even when
+drift blocks apply. The installed baseline tells you whether the host changed,
+the desired output changed, both changed, or no installation was recorded.
+An instruction can show a text diff; a copied skill lists changed shipped
+members, not the user's other files. In shared settings, only an identifiable,
+owned contribution is eligible for display. A managed file replaced by a
+symlink appears as a blocked row: daem does not read the link target.
+If either file contains recognized credential syntax or cannot be safely
+inspected, status reports the difference without showing either file's contents.
+A valid report still exits zero unless `--check` finds the selection non-clean.
 
 Read-only means no managed configuration or state mutation. For Native Pi MCP,
 status may run the bounded `pi --version` observation; it does not execute
@@ -1877,7 +1889,11 @@ one consumer or the complete canonical `targets` for a shared file. Collection
 allows up to 4 MiB of combined current and desired content per file, 16 MiB per
 operation, and 4,096 managed-path decisions. It marks omitted content and reports
 the count of uninspected decisions if the decision limit is reached.
-Collection and rendering honor cancellation.
+Collection and rendering honor cancellation. Managed file previews use the
+[same disclosure rule as `status --diff`](#status). Structured settings
+comparisons mask sensitive fields and credential option/value pairs. Review
+local output before sharing it; a fingerprint is an approval token, not a way
+to conceal a guessable value.
 
 The [current rendering budget](../openspec/specs/effect-commands/spec.md#requirement-preview-the-complete-selected-apply-work)
 limits text comparison separately from the content limits. When rendering
