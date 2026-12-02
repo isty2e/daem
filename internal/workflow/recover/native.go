@@ -53,8 +53,9 @@ func recoveryLoadOptions(ctx context.Context, paths daempaths.Paths, filesystem 
 	profile := &journal.Profile{
 		StateCodec: stateCodec, StatefileCodec: physicalCodec, Codecs: codecs, Limits: nativeconfig.DocumentLimits(),
 		Manifest: paths.ManifestRoot, ManifestPath: paths.ManifestPath, Budget: budget,
-		Protection:   protection,
-		ResolvePoint: locations.ResolvePoint,
+		Protection:                  protection,
+		ResolvePoint:                locations.ResolvePoint,
+		RestoreSelectedContribution: aggregatecodec.RestoreSelectedContribution,
 		ResolveRoot: func(reference output.RootReference) (string, error) {
 			location, err := locations.Resolve(reference)
 			if err != nil {

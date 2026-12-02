@@ -99,6 +99,8 @@ func decodeNativeCaptureInventoryJournal(ctx context.Context, snapshot mutationf
 		return journalrecord.Loaded{}, err
 	}
 	switch {
+	case version == journalrecord.SelectedContributionVersion:
+		return journalrecord.DecodeSelectedContributionSnapshot(ctx, snapshot, path, nil)
 	case version == journalrecord.SelectedFileVersion:
 		return journalrecord.DecodeSelectedFileSnapshot(ctx, snapshot, path, nil)
 	case version == journalrecord.SkillVersion:

@@ -459,6 +459,19 @@ func Execute(
 			}, acceptVisibilityChanges)
 			return classifyPostExecutionAuthority(ctx, execution, filesystem, result, err)
 		}
+		if selected, ok := journal.SelectedContributionActiveRecoveryPlan(current.plan); ok {
+			options, err := recoveryLoadOptions(ctx, effectPaths, filesystem, execution.physicalPathBudget)
+			if err != nil {
+				return result, err
+			}
+			err = journal.ExecuteSelectedContributionRecovery(ctx, selected, journalPaths(effectPaths), options, filesystem, func(ctx context.Context) error {
+				if err := validateBeforeActiveEffects(ctx, current.authorityEvidence.initialDocumentWrites); err != nil {
+					return err
+				}
+				return validateVisibilityAuthority(ctx)
+			}, acceptVisibilityChanges)
+			return classifyPostExecutionAuthority(ctx, execution, filesystem, result, err)
+		}
 		if skill, ok := journal.SkillActiveRecoveryPlan(current.plan); ok {
 			options, err := recoveryLoadOptions(ctx, effectPaths, filesystem, execution.physicalPathBudget)
 			if err != nil {

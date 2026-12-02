@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
+	"github.com/isty2e/daem/internal/effect/execute/selecteddocument"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
@@ -41,6 +42,8 @@ type Profile struct {
 	Budget         *physicalwork.Budget
 	StateReader    durable.SnapshotReader
 	RawRegistry    func(context.Context) (ownership.Registry, error)
+
+	RestoreSelectedContribution selecteddocument.Restore
 }
 
 type OwnedRoots struct {

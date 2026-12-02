@@ -262,6 +262,21 @@ func DecodeOrdinaryOrSelectedSnapshot(ctx context.Context, snapshot mutationfs.R
 	if err != nil {
 		return Loaded{}, err
 	}
+	return decodePathOrOrdinary(ctx, snapshot, path, codec, version)
+}
+
+func DecodeInventorySnapshot(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, path string, codec durable.SnapshotCodec) (Loaded, error) {
+	version, err := jsonstrict.ValidateVersionedObject(snapshot.Content(), "recovery inventory journal", MaximumJSONDepth)
+	if err != nil {
+		return Loaded{}, err
+	}
+	if version == SelectedContributionVersion {
+		return DecodeSelectedContributionSnapshot(ctx, snapshot, path, codec)
+	}
+	return decodePathOrOrdinary(ctx, snapshot, path, codec, version)
+}
+
+func decodePathOrOrdinary(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, path string, codec durable.SnapshotCodec, version int) (Loaded, error) {
 	if version == SelectedFileVersion {
 		return DecodeSelectedFileSnapshot(ctx, snapshot, path, nil)
 	}
