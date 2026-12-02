@@ -59,6 +59,21 @@ func ResolveSourceEpoch(
 	return resolveSourceEpochWithResolver(ctx, resolver, environment, locked, selection)
 }
 
+// ResolveReplacementSourceEpoch resolves only the named resource's supply.
+// The full environment is kept for hook asset consumers and generated children.
+func ResolveReplacementSourceEpoch(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, selection targetselection.Selection, id entity.ID) (SourceEpoch, error) {
+	switch id.Kind() {
+	case entity.KindInstructions, entity.KindHookAsset, entity.KindSkill:
+	default:
+		return SourceEpoch{}, fmt.Errorf("%s does not select an ordinary path source", id)
+	}
+	resolver, err := sourceresolution.NewResolver(paths)
+	if err != nil {
+		return SourceEpoch{}, err
+	}
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil, &id)
+}
+
 func resolveSourceEpochWithResolver(
 	ctx context.Context,
 	resolver acquisition.BatchResolver,
@@ -69,7 +84,7 @@ func resolveSourceEpochWithResolver(
 	if err := admitOrdinarySourceEpoch(environment); err != nil {
 		return SourceEpoch{}, err
 	}
-	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil)
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil, nil)
 }
 
 func admitOrdinarySourceEpoch(environment desired.Environment) error {
@@ -86,6 +101,7 @@ func resolveSourceEpochCandidates(
 	locked lock.File,
 	selection targetselection.Selection,
 	nativeDocuments []nativeDocumentObservationCandidate,
+	selected *entity.ID,
 ) (SourceEpoch, error) {
 	instructionCandidates := instructionLockObservationCandidates(
 		environment.Instructions(),
@@ -101,6 +117,15 @@ func resolveSourceEpochCandidates(
 	)
 	if err != nil {
 		return SourceEpoch{}, err
+	}
+
+	if selected != nil {
+		instructionCandidates = slices.DeleteFunc(instructionCandidates, func(c instructionObservationCandidate) bool { return c.resource.ID() != *selected })
+		skillCandidates = slices.DeleteFunc(skillCandidates, func(c skillObservationCandidate) bool { return c.resource.ID() != *selected })
+		hookAssetCandidates = slices.DeleteFunc(hookAssetCandidates, func(c hookAssetObservationCandidate) bool { return c.resource.ID() != *selected })
+		if len(instructionCandidates)+len(skillCandidates)+len(hookAssetCandidates) != 1 || len(nativeDocuments) != 0 {
+			return SourceEpoch{}, fmt.Errorf("no unique selected locked source for %s", *selected)
+		}
 	}
 
 	requests := make([]acquisition.Request, 0, len(instructionCandidates)+len(skillCandidates)+len(hookAssetCandidates)+len(nativeDocuments))

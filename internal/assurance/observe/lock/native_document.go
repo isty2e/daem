@@ -56,7 +56,7 @@ func ResolveNativeDocumentSourceEpoch(ctx context.Context, paths daempaths.Paths
 	if err != nil {
 		return SourceEpoch{}, err
 	}
-	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, candidates)
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, candidates, nil)
 }
 
 func nativeDocumentLockObservationCandidates(ctx context.Context, resources []agentconfig.Config, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) ([]nativeDocumentObservationCandidate, error) {

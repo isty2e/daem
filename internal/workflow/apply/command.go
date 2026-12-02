@@ -990,7 +990,8 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, fmt.Errorf("resolve selected manifest context: %w", err)
 	}
 
-	if input.nativeReplacement != nil {
+	nativeOnly := input.nativeReplacement != nil && input.nativeReplacement.Declaration().Kind() == entity.KindAgentConfig
+	if nativeOnly {
 		environment, err = environment.AgentConfigOnly(input.nativeReplacement.Declaration())
 		if err != nil {
 			return commandContext{}, result, err
@@ -998,7 +999,7 @@ func loadCommandInputsAtPaths(
 		input.TargetValues = []string{string(environment.AgentConfigs()[0].Target())}
 	}
 	locked, lockfileErr := lockfile.Load(ctx, result.LockfilePath)
-	if lockfileErr == nil && input.nativeReplacement != nil {
+	if lockfileErr == nil && nativeOnly {
 		var selected []lock.LockedSubjectContract
 		for _, contract := range locked.Locked.Subjects() {
 			if contract.EntityID() == input.nativeReplacement.Declaration() {
@@ -1085,13 +1086,12 @@ func loadCommandInputsAtPaths(
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
-	sourceEpoch, err := nativeconfig.ResolveSourceEpoch(
-		ctx,
-		paths,
-		runtimeEnvironment,
-		locked,
-		selection,
-	)
+	var sourceEpoch lockobserve.SourceEpoch
+	if input.nativeReplacement != nil && !nativeOnly {
+		sourceEpoch, err = lockobserve.ResolveReplacementSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection, input.nativeReplacement.Declaration())
+	} else {
+		sourceEpoch, err = nativeconfig.ResolveSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection)
+	}
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)
 	}
@@ -1106,6 +1106,9 @@ func loadCommandInputsAtPaths(
 		RelationObservationsExplicit: input.RelationObservations != nil,
 		ManageUnmanagedMatches:       input.ManageUnmanagedMatches,
 		nativeReplacement:            input.nativeReplacement,
+	}
+	if input.nativeReplacement != nil && !nativeOnly {
+		return context, result, nil
 	}
 	skillDiagnostics := diagnose.SkillRepairDiagnosticsFromSourceEpoch(
 		ctx,
