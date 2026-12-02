@@ -36,6 +36,21 @@ func TestNativeReplacementDisclosureMasksSensitiveValues(t *testing.T) {
 	}
 }
 
+func TestSelectedValueDiffRecognizesNestedFieldsAndSplitOptions(t *testing.T) {
+	key, err := output.NewKeyPath("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := applyworkflow.NativeReplacementKey{Path: key, CurrentPresent: true, Current: `["--api-key", "private-argument"]`, Desired: `{"env":{"API_TOKEN":"private-env"}}`}
+	var out bytes.Buffer
+	if err := PrintNativeReplacementDiff(&out, applyworkflow.NativeReplacementDisclosure{Keys: []applyworkflow.NativeReplacementKey{row}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "private-") || !strings.Contains(out.String(), "- [REDACTED]") || !strings.Contains(out.String(), "+ [REDACTED]") {
+		t.Fatalf("masked change: %s", out.String())
+	}
+}
+
 func TestReplacementJSONDistinguishesUnencodableFileFromReplacementCharacter(t *testing.T) {
 	row := applyworkflow.NativeReplacementKey{File: "/dir/\xff"}
 	key, err := output.NewKeyPath("quoted\nkey")

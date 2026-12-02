@@ -16,6 +16,20 @@ type resourcePlanKey struct {
 	scope   string
 }
 
+func (input HumanPlanInput) printComparison(out io.Writer, subject topology.SubjectID) {
+	c, ok := input.Comparisons[subject]
+	if !ok {
+		return
+	}
+	fmt.Fprintf(out, "    installed baseline: %s\n", c.Relation)
+	if c.Detail != "" {
+		fmt.Fprintln(out, "    "+c.Detail)
+	}
+	if c.Changed {
+		fmt.Fprintf(out, "    actual: %s\n    desired: %s\n", humanAgentConfigValue(c.Key, c.Actual), humanAgentConfigValue(c.Key, c.Desired))
+	}
+}
+
 type configurationBlock struct {
 	subjectCount int
 	reason       reconcile.ActionReason
@@ -49,13 +63,14 @@ func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanI
 	matched := make(map[resourcePlanKey]bool)
 	for _, group := range groupHumanDecisions(decisions, options) {
 		if group.native {
-			printNativeGroupPlan(output, group, facts, matched, options)
+			printNativeGroupPlan(output, group, facts, matched, options, input)
 			continue
 		}
 		decision := group.decisions[0]
 		if managed, ok := decision.ManagedPath(); ok {
 			if !managed.IsNoOp() || options.Verbose {
 				printManagedResourcePlan(output, managed, options)
+				input.printComparison(output, managed.Subject())
 			}
 			continue
 		}
@@ -69,6 +84,7 @@ func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanI
 		}
 
 		printAggregateResourcePlan(output, aggregate, options)
+		input.printComparison(output, aggregate.Subject())
 		if path := input.ClaudeHookSettings.PathFor(aggregate.Contract().CodecContractID()); options.Verbose && path != "" {
 			fmt.Fprintf(output, "    resolved_path=%s\n", Quote(path))
 		}

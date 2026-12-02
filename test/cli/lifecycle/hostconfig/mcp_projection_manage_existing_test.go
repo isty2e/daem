@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -103,6 +104,10 @@ func TestMCPPublicCLIManageExistingBlocksFirstMutationAfterBaselineDrift(t *test
 	writeMCPManifest(t, project.root, updated)
 	runMCPLock(t, project)
 	writeMCPConfigWithSibling(t, project.root, `"context7":{"type":"stdio","command":"drifted-daem-test","args":[],"env":{}}`)
+	code, report, errOut := runMCPCLI(t, "status", "--manifest", project.manifestPath, "--target", "claude-code", "--diff", "--check")
+	if code != 1 || !strings.Contains(report, "matches neither actual nor desired") || !strings.Contains(report, "drifted-daem-test") {
+		t.Fatalf("status comparison: %d %s %s", code, report, errOut)
+	}
 	driftedConfig := readMCPConfig(t, project.root)
 
 	exitCode, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--target", "claude-code", "--yes", "--json")

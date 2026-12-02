@@ -27,11 +27,13 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
+	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 type CommandInput struct {
+	ShowDiff             bool
 	ManifestPath         string
 	LockfilePath         string
 	TargetValues         []string
@@ -39,6 +41,7 @@ type CommandInput struct {
 }
 
 type CommandResult struct {
+	Comparisons             map[topology.SubjectID]Comparison
 	ClaudeHookSettings      durable.ClaudeHookSettings
 	PermissionProtection    ownershipobserve.ProtectionObservation
 	ManifestPath            string
@@ -98,6 +101,12 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		return result, err
 	}
 	result.Reconciliation = assessment.Reconciliation
+	if input.ShowDiff {
+		result.Comparisons, err = comparisons(ctx, assessment)
+		if err != nil {
+			return result, err
+		}
+	}
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
 	result.Diagnostics = append(
 		loaded.Diagnostics,

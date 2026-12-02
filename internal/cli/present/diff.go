@@ -199,13 +199,17 @@ func formatTextDiff(
 	var withheld map[string]bool
 	if managedOutput {
 		withheld = make(map[string]bool)
-		markProtectedLines(currentContent, currentLines, withheld)
-		markProtectedLines(desiredContent, desiredLines, withheld)
+		if !markProtectedLines(currentContent, currentLines, withheld) || !markProtectedLines(desiredContent, desiredLines, withheld) {
+			return append(lines, "text content differs; inline diff withheld because the content could not be inspected"), false
+		}
 	}
 	for _, op := range lineDiff(currentLines, desiredLines, currentIDs, desiredIDs) {
 		if withheld[op.line] {
-			lines = append(lines, string(op.prefix)+"[credential-bearing line withheld]")
-			continue
+			marker := "[protected line withheld]"
+			if strings.HasSuffix(op.line, "\n") {
+				marker += "\n"
+			}
+			op.line = marker
 		}
 		lines = append(lines, formatLineDiffOp(op)...)
 	}
@@ -213,8 +217,11 @@ func formatTextDiff(
 	return lines, false
 }
 
-func markProtectedLines(content []byte, lines []string, withheld map[string]bool) {
-	spans := credentialtext.ProtectedRanges(string(content))
+func markProtectedLines(content []byte, lines []string, withheld map[string]bool) bool {
+	spans, inspected := credentialtext.ProtectedFileRanges(string(content))
+	if !inspected {
+		return false
+	}
 	start := 0
 	for _, line := range lines {
 		end := start + len(line)
@@ -229,6 +236,7 @@ func markProtectedLines(content []byte, lines []string, withheld map[string]bool
 		}
 		start = end
 	}
+	return true
 }
 
 func displayDiffLabel(label string) string {

@@ -13,10 +13,12 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/topology"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
+	statusworkflow "github.com/isty2e/daem/internal/workflow/status"
 )
 
 // HumanPlanInput carries plan facts without execution or result-history authority.
 type HumanPlanInput struct {
+	Comparisons        map[topology.SubjectID]statusworkflow.Comparison
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result
 	MCPStatuses        []MCPStatus
