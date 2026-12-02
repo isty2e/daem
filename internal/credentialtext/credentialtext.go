@@ -50,6 +50,40 @@ func ContainsCredential(value string) bool {
 		decoded != value && containsField(decoded, true, false)
 }
 
+// ContainsCredentialOption recognizes an argument-taking credential option in a
+// rendered value, including an argv array where its value is a separate element.
+func ContainsCredentialOption(value string) bool {
+	decoded, _, stable := CanonicalDecode(value)
+	return !stable || containsSeparatedCredentialOption(decoded)
+}
+
+func containsSeparatedCredentialOption(decoded string) bool {
+	for i := 0; i < len(decoded); {
+		if decoded[i] != '-' || (i > 0 && isIdentifierByte(decoded[i-1])) {
+			i++
+			continue
+		}
+		start := i
+		for i < len(decoded) && isIdentifierByte(decoded[i]) {
+			i++
+		}
+		if i == start {
+			i++
+			continue
+		}
+		if i < len(decoded) && (decoded[i] == '=' || decoded[i] == ':') {
+			continue
+		}
+		if i-start > maxCredentialKeyBytes {
+			return true
+		}
+		if _, sensitive := classifyCredentialKey(decoded[start:i]); sensitive {
+			return true
+		}
+	}
+	return false
+}
+
 // ContainsCredentialAssignment reports whether value contains a
 // credential-bearing key followed by '='. It is intended for grammars where
 // ':' is structural data rather than a field delimiter.
@@ -89,6 +123,10 @@ const maxCanonicalDecodeRounds = 4
 // a form without unresolved escapes within the budget; admission and
 // disclosure decisions must fail closed when it is false.
 func CanonicalDecode(value string) (string, []int32, bool) {
+	return canonicalDecode(value, false)
+}
+
+func canonicalDecode(value string, allowLiteralPercent bool) (string, []int32, bool) {
 	decoded := value
 	var composed []int32
 	var literals []bool
@@ -97,7 +135,7 @@ func CanonicalDecode(value string) (string, []int32, bool) {
 			break
 		}
 		next, offsets, nextLiterals, malformed := canonicalDecodeOnce(decoded, literals)
-		if malformed {
+		if malformed && !allowLiteralPercent {
 			return decoded, composed, false
 		}
 		if next == decoded {
@@ -203,12 +241,55 @@ func Redact(value string, marker string, explicitSecrets []string) (string, bool
 // rendered once. Sequential rewriting of already-redacted text is not a
 // valid composition.
 func RedactWithSpans(value string, marker string, explicitSecrets []string, extra []Span) (string, bool) {
-	decoded, offsets, stable := CanonicalDecode(value)
+	spans, inspected := protectedSpans(value, explicitSecrets, extra, false)
+	if !inspected {
+		return marker, true
+	}
+	if len(spans) == 0 {
+		return value, false
+	}
+	var result strings.Builder
+	result.Grow(len(value))
+	cursor := 0
+	for _, span := range spans {
+		result.WriteString(value[cursor:span.start])
+		spanMarker := span.marker
+		if spanMarker == "" {
+			spanMarker = marker
+		}
+		result.WriteString(spanMarker)
+		cursor = span.end
+	}
+	result.WriteString(value[cursor:])
+	return result.String(), true
+}
+
+// ProtectedFileRanges inspects free-form text, where a bare percent sign is literal.
+// Valid escapes are still decoded to the same bounded depth as credential values.
+func ProtectedFileRanges(value string) ([]Span, bool) {
+	spans, inspected := protectedSpans(value, nil, nil, true)
+	if !inspected {
+		return nil, false
+	}
+	out := make([]Span, len(spans))
+	for i, span := range spans {
+		out[i] = Span{Start: span.start, End: span.end}
+	}
+	return out, true
+}
+
+func protectedSpans(value string, explicitSecrets []string, extra []Span, fileText bool) ([]textSpan, bool) {
+	decoded, offsets, stable := canonicalDecode(value, fileText)
 	if !stable || !utf8.ValidString(decoded) {
 		// Unresolved escapes leave the value uninspectable: a delimiter or
 		// explicit secret may still hide behind the remaining layers. Public
 		// output fails closed and withholds the whole value.
-		return marker, true
+		return nil, false
+	}
+	// In free-form documents the following argument may be separated by
+	// comments, delimiters or newlines. No single line bounds its value.
+	if fileText && containsSeparatedCredentialOption(decoded) {
+		return nil, false
 	}
 	spans := credentialSpans(value)
 	spans = append(spans, bearerCredentialSpans(value)...)
@@ -238,23 +319,7 @@ func RedactWithSpans(value string, marker string, explicitSecrets []string, extr
 		}
 		spans = append(spans, textSpan{start: span.Start, end: span.End, marker: span.Marker})
 	}
-	if len(spans) == 0 {
-		return value, false
-	}
-	var result strings.Builder
-	result.Grow(len(value))
-	cursor := 0
-	for _, span := range mergeTextSpans(spans) {
-		result.WriteString(value[cursor:span.start])
-		spanMarker := span.marker
-		if spanMarker == "" {
-			spanMarker = marker
-		}
-		result.WriteString(spanMarker)
-		cursor = span.end
-	}
-	result.WriteString(value[cursor:])
-	return result.String(), true
+	return mergeTextSpans(spans), true
 }
 
 func mapCanonicalSpan(span textSpan, offsets []int32) textSpan {

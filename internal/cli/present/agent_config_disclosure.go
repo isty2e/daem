@@ -32,7 +32,7 @@ func agentConfigValueSnippet(key output.KeyPath, value string) string {
 	if len(value) > maximumHumanErrorDetailRunes {
 		return overBudget
 	}
-	if _, protected := credentialtext.Redact(value, errorEvidenceRedactionMarker, nil); protected {
+	if _, protected := credentialtext.Redact(value, errorEvidenceRedactionMarker, nil); protected || credentialtext.ContainsCredentialOption(value) {
 		return errorEvidenceRedactionMarker
 	}
 	policy := subprocess.NewCapturePolicy(nil, maximumHumanErrorDetailRunes)

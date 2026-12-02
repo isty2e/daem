@@ -14,7 +14,7 @@ For an already managed path, match current content to the installed baseline bef
 
 A missing desired path can be recreated. For a copied output shared by consumer targets of one declaration, check the live baseline before dropping any selected consumer; retain the output while another consumer remains. See [qualified absence](#requirement-retire-management-after-confirming-absence) for retirement and [native document lifecycle](../native-document-lifecycle/spec.md) for native move rules.
 
-Report `drifted_output` for a conflicting managed baseline and `unmanaged_output_exists` for an occupied unowned destination without qualified adoption. Do not offer a content diff as if a blocked plan could write. No general force, automatic baseline restore, or use of `recover` to rewrite ordinary drift is provided. A hash is evidence, not a backup.
+Report `drifted_output` for a conflicting managed baseline and `unmanaged_output_exists` for an occupied unowned destination without qualified adoption. An apply preview does not offer a content diff as if a blocked plan could write. A status comparison describes observed differences without authorizing a write. No general force, automatic baseline restore, or use of `recover` to rewrite ordinary drift is provided. A hash is evidence, not a backup.
 
 #### Scenario: Matching bytes belong to another manifest
 

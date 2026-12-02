@@ -780,11 +780,10 @@ relation and release only daem's management authority.
 
 ## A Managed Output Drifted
 
-Daem refuses to overwrite or remove a managed output that differs from its
-recorded baseline. First preserve the local edits and inspect `daem status
---verbose` for the destination and mismatch. A blocked `apply --dry-run --diff`
-does **not** produce content diffs. Compare reviewed copies outside daem; a
-recorded hash is not a backup.
+Ordinary apply refuses to overwrite or remove a managed output that differs
+from its recorded baseline. Preserve local edits, then run `daem status --diff`
+with the same manifest and targets. It compares the host with the current lock
+even when `apply --dry-run --diff` is blocked. A recorded hash is not a backup.
 
 For a copied skill, changing or removing a shipped file is drift even if the
 next release no longer ships that file. Adding a cache or a note is not drift;
@@ -820,6 +819,12 @@ Choose the intended direction before changing files:
   release retained management after you remove the declaration. For an
   eligible extension, [`unmanage extension`](cli.md#unmanage-extension) keeps
   the host relation; it cannot release a pending Pi pin change.
+
+If the reason is `wrong_output_kind`, the recorded file or directory has been
+replaced by another kind of entry, such as a symlink. Daem leaves it alone.
+Move the conflicting entry aside, then preview apply to recreate the managed
+output. An occupied destination that daem never owned is instead reported as
+`unmanaged_output_exists`.
 
 For a config entry, reconcile only its owned contribution and preserve disjoint
 host fields. For a moved or removed destination, source changes alone do not

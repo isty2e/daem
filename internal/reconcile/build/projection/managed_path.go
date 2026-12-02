@@ -341,6 +341,8 @@ func buildManagedPathDecisions(
 		}
 		var decision managedPathDecision
 		switch {
+		case current.WrongKind() != "":
+			decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "unexpected "+current.WrongKind()+" at destination; contents not inspected")
 		case !current.Exists() && len(remaining) == 0 && retiring:
 			facts.ConsumerTargets = nil
 			facts.DesiredHash, facts.DesiredFileMode = "", 0

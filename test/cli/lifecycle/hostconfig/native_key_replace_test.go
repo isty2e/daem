@@ -73,6 +73,10 @@ ownership = "keys"
 		name = result.Declaration
 		return result.Fingerprint
 	}
+	code, unowned, detail := testkit.RunCapturedCLI("status", "--manifest", manifest, "--diff")
+	if code != 0 || strings.Contains(unowned, `"local"`) || !strings.Contains(unowned, "not recorded") {
+		t.Fatalf("unowned status: %d %s %s", code, unowned, detail)
+	}
 	before := string(read())
 	fingerprint := preview()
 	if string(read()) != before {
@@ -101,6 +105,14 @@ ownership = "keys"
 	if code, _, _ := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes"); code == 0 {
 		t.Fatal("ordinary apply overwrote managed drift")
 	}
+	code, report, detail := testkit.RunCapturedCLI("status", "--manifest", manifest, "--check", "--diff")
+	if code != 1 || !strings.Contains(report, "later-local") || !strings.Contains(report, "matches desired only") || !strings.Contains(report, "desired:") {
+		t.Fatalf("status drift comparison: %d %s %s", code, report, detail)
+	}
+	if code, out, _ := testkit.RunCapturedCLI("status", "--manifest", manifest, "--json", "--diff"); code == 0 || strings.Contains(out, "later-local") {
+		t.Fatalf("unexpected JSON diff: %s", out)
+	}
+
 	fingerprint = preview()
 	testkit.WriteFile(t, workspace, ".codex/config.toml", "model = \"third\"\nunmanaged = 2\n")
 	if code, _, _ := testkit.RunCapturedCLI("replace", "agent-config", "preferences", "--manifest", manifest, "--key", "/model", "--yes", "--expect-plan", fingerprint); code == 0 {

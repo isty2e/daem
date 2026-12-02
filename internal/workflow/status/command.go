@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -26,12 +27,15 @@ import (
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/supply/artifact"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
+	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 type CommandInput struct {
+	ShowDiff             bool
 	ManifestPath         string
 	LockfilePath         string
 	TargetValues         []string
@@ -39,6 +43,7 @@ type CommandInput struct {
 }
 
 type CommandResult struct {
+	Comparisons             map[topology.SubjectID]Comparison
 	ClaudeHookSettings      durable.ClaudeHookSettings
 	PermissionProtection    ownershipobserve.ProtectionObservation
 	ManifestPath            string
@@ -77,10 +82,18 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		return result, err
 	}
 
-	assessment, err := nativeconfig.Assess(ctx, readiness.Input{
+	var readbacks *liveobserve.Readbacks
+	if input.ShowDiff {
+		members := artifact.NewMemberDigests(16 << 20)
+		readbacks = &liveobserve.Readbacks{MemberDigests: members}
+		loaded.SourceEpoch.MemberDigests = members
+	}
+	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
+	operation, err := nativeconfig.AssessRetained(ctx, readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
-		Resolver:                liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve),
+		Resolver:                resolver,
+		Readbacks:               readbacks,
 		Environment:             loaded.RuntimeEnvironment,
 		Lockfile:                loaded.Lockfile,
 		Selection:               loaded.Selection,
@@ -97,7 +110,15 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		}
 		return result, err
 	}
+	assessment := operation.Assessment()
 	result.Reconciliation = assessment.Reconciliation
+	if input.ShowDiff {
+		native, _ := operation.NativeInput()
+		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver, &native)
+	}
+	if err = errors.Join(err, operation.Close()); err != nil {
+		return result, err
+	}
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
 	result.Diagnostics = append(
 		loaded.Diagnostics,

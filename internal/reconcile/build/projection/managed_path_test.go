@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"os"
 	"reflect"
 	"testing"
 
@@ -240,6 +241,47 @@ func TestBuildManagedPathDecisionsRequiresFreshTruthForDriftAndRelocation(t *tes
 	}
 	if len(decisions) != 1 || decisions[0].Kind() != reconcile.ManagedPathBlocked || decisions[0].Reason() != reconcile.ReasonDriftedOutput {
 		t.Fatalf("drift decision = %#v", decisions)
+	}
+}
+
+func TestEntryKindBlockerFollowsRecordedAddress(t *testing.T) {
+	locked, supply, projection := managedPathLock(t, "oracle", "review", []target.Target{target.TargetCodex}, "new")
+	state := managedPathState(t, projection, []target.Target{target.TargetCodex}, ".agents/skills/oracle", "old")
+	old := managedPathEvidence(t, projection, ".agents/skills/oracle", true, "old")
+	dest := managedPathEvidence(t, projection, ".agents/skills/review", false, "")
+	link := func(entry observe.ManagedPathEvidence) observe.ManagedPathEvidence {
+		t.Helper()
+		found, err := observe.NewWrongKind(entry.Subject(), entry.Destination(), os.ModeSymlink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	for _, tc := range []struct {
+		name    string
+		moving  bool
+		entries []observe.ManagedPathEvidence
+		reason  reconcile.ActionReason
+	}{
+		{"first installation", false, []observe.ManagedPathEvidence{link(dest)}, reconcile.ReasonUnmanagedOutputExists},
+		{"occupied move destination", true, []observe.ManagedPathEvidence{old, link(dest)}, reconcile.ReasonUnmanagedOutputExists},
+		{"changed move source", true, []observe.ManagedPathEvidence{link(old), dest}, reconcile.ReasonWrongOutputKind},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := ManagedPathInput{
+				Locked: locked, Expectations: []ManagedPathExpectation{managedPathExpectation(t, projection)},
+				SelectedTargets:    planSelectedTargets(t, target.TargetCodex),
+				SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
+				Evidence:           tc.entries, ManageUnmanagedMatches: true,
+			}
+			if tc.moving {
+				input.States = []durable.ManagedPathState{state}
+			}
+			rows, err := BuildManagedPathDecisions(input)
+			if err != nil || len(rows) != 1 || !rows[0].IsBlocked() || rows[0].Reason() != tc.reason {
+				t.Fatalf("got %v, %v; want blocker %s", rows, err, tc.reason)
+			}
+		})
 	}
 }
 

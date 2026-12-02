@@ -474,6 +474,47 @@ ownership = "keys"
 	}
 }
 
+func TestStatusDiffComparesOnlyTheOwnedNativeDocument(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	body := `version = 1
+targets = ["codex"]
+[[agent_config]]
+id = "preferences"
+path = "extension/preferences.toml"
+source = "./fragment"
+ownership = "document"
+`
+	fragment := "model = \"native-test\"\n"
+	testkit.WriteFile(t, workspace, "daem.toml", body)
+	testkit.WriteFile(t, workspace, "fragment", fragment)
+	if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 {
+		t.Fatalf("lock failed: %d %s %s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes"); code != 0 {
+		t.Fatalf("apply failed: %d %s %s", code, stdout, stderr)
+	}
+	hostFile := filepath.Join(workspace, ".codex", "extension", "preferences.toml")
+	testkit.AssertFileContent(t, hostFile, fragment)
+	const edited = "model = \"host-test\"\n"
+	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", edited)
+	code, stdout, stderr := testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
+	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") {
+		t.Fatalf("expected read-only comparison with retained native location: %d %s %s", code, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, hostFile, edited)
+
+	const withArgs = "args = [\"--api-key\",\n  \"private-argument\"]\n"
+	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", withArgs)
+	code, stdout, stderr = testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
+	if code != 1 || !strings.Contains(stdout, "text content differs") || strings.Contains(stdout, "private-argument") {
+		t.Fatalf("unsafe argument comparison: %d %s %s", code, stdout, stderr)
+	}
+}
+
 func TestNativeDocumentCLIPlanningIsReadOnly(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
