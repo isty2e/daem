@@ -67,6 +67,11 @@ func PrintRecoverPlanWithFenceOptions(
 		printContinuingFileSetFence(output, fileSetFence)
 		return
 	}
+	if p, ok := disclosure.(selectedRecovery); ok {
+		printSelectedRecoverPlan(output, p, options)
+		printContinuingFileSetFence(output, fileSetFence)
+		return
+	}
 	if native, ok := journal.NativeActiveRecoveryPlan(disclosure); ok {
 		printNativeRecoverPlan(output, native, options)
 		printContinuingFileSetFence(output, fileSetFence)
@@ -262,6 +267,7 @@ type recoveryCleanupObligationOutput struct {
 }
 
 type recoveryPlanJSONAction struct {
+	Members     []string                 `json:"members,omitempty"`
 	Kind        string                   `json:"kind"`
 	Reason      string                   `json:"reason,omitempty"`
 	Subject     *planJSONSubject         `json:"subject,omitempty"`
@@ -382,6 +388,9 @@ func recoveryJSONPayload(
 			ContinuingFileSetFence: fileSetFenceValue,
 		}, nil
 	}
+	if p, ok := disclosure.(selectedRecovery); ok {
+		return selectedRecoveryJSON(mode, phase, fileSetFenceValue, p)
+	}
 	if native, ok := journal.NativeActiveRecoveryPlan(disclosure); ok {
 		return nativeRecoveryJSONPayload(mode, phase, fileSetFenceValue, native), nil
 	}
@@ -426,6 +435,9 @@ func recoveryJSONPayload(
 }
 
 func recoveryOperationID(disclosure journal.RecoverablePlan) string {
+	if p, ok := disclosure.(selectedRecovery); ok {
+		return p.OperationID()
+	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(disclosure); ok {
 		return release.OperationID()
 	}

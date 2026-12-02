@@ -405,13 +405,15 @@ func reserveRetirementExecution(
 		}
 		// If an authorized journal CAS changes the retirement identity, the
 		// obsolete artifact names must be proved absent before pure rebinding.
-		for _, destination := range []rootedpath.Destination{
-			destinations.control,
-			destinations.residue,
-			destinations.garbage,
-		} {
-			if err := reserveAccesses(destination, 1); err != nil {
-				return fmt.Errorf("reserve active journal retirement rebind work: %w", err)
+		if execution.selectedPayloads == nil {
+			for _, destination := range []rootedpath.Destination{
+				destinations.control,
+				destinations.residue,
+				destinations.garbage,
+			} {
+				if err := reserveAccesses(destination, 1); err != nil {
+					return fmt.Errorf("reserve active journal retirement rebind work: %w", err)
+				}
 			}
 		}
 		activeEnvelopeWork, err := workmeasure.NewArtifactWork(
@@ -421,19 +423,16 @@ func reserveRetirementExecution(
 		if err != nil {
 			return err
 		}
-		// One authorized basis refresh and three exact snapshots surround the
-		// visibility transitions. Rooted cleanup reserves its own fixed envelope.
-		if err := budget.ReserveRetirementDirectoryPasses(activeEnvelopeWork, 4); err != nil {
-			return err
-		}
-		if err := reserveCleanup(destinations.residue, activeEnvelopeWork); err != nil {
-			return err
-		}
-		journalWork, err := workmeasure.NewArtifactWork(0, journalrecord.MaximumBytes)
+		validationWork, err := destinations.residue.ParentChainValidationWork()
 		if err != nil {
 			return err
 		}
-		if err := budget.ReserveRetirementFilePasses(journalWork, 1); err != nil {
+		if execution.selectedPayloads != nil {
+			err = budget.ReserveImmutableActiveRetirementTree(activeEnvelopeWork, evidence.active.fileSizes[journalrecord.FileName], validationWork)
+		} else {
+			err = budget.ReserveActiveRetirementTree(activeEnvelopeWork, journalrecord.MaximumBytes, validationWork)
+		}
+		if err != nil {
 			return err
 		}
 	}

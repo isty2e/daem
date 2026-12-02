@@ -32,6 +32,7 @@ type retirementTreeEvidence struct {
 	stableFingerprint string
 	fileSizes         map[string]int64
 	fileFingerprints  map[string]string
+	selectedModes     map[string]fs.FileMode
 }
 
 func (evidence retirementTreeEvidence) valid() bool {
@@ -69,6 +70,7 @@ type retirementTreeSnapshotSink struct {
 	bytes            int64
 	fileSizes        map[string]int64
 	fileFingerprints map[string]string
+	selectedModes    map[string]fs.FileMode
 	failure          error
 }
 
@@ -89,6 +91,9 @@ func newRetirementTreeSnapshotSinkWithMutableFile(
 }
 
 func (sink *retirementTreeSnapshotSink) VisitRoot(mode fs.FileMode) error {
+	if sink.selectedModes != nil {
+		sink.selectedModes["."] = mode.Perm()
+	}
 	return sink.writeStableRecord("root", strconv.FormatUint(uint64(mode.Perm()), 8))
 }
 
@@ -96,6 +101,9 @@ func (sink *retirementTreeSnapshotSink) VisitDirectory(
 	path mutationfs.TreeRelativePath,
 	mode fs.FileMode,
 ) error {
+	if sink.selectedModes != nil {
+		sink.selectedModes[path.Path()] = mode.Perm()
+	}
 	sink.entries++
 	return sink.writeStableRecord(
 		"directory",
@@ -112,6 +120,9 @@ func (sink *retirementTreeSnapshotSink) VisitRegularFile(
 ) error {
 	sink.entries++
 	sink.bytes += size
+	if sink.selectedModes != nil {
+		sink.selectedModes[path.Path()] = mode.Perm()
+	}
 	sink.fileSizes[path.Path()] = size
 	fields := []string{
 		"file",
@@ -190,6 +201,7 @@ func (sink *retirementTreeSnapshotSink) evidence(
 		stableFingerprint: hex.EncodeToString(sink.stableHasher.Sum(nil)),
 		fileSizes:         sink.fileSizes,
 		fileFingerprints:  sink.fileFingerprints,
+		selectedModes:     sink.selectedModes,
 	}, nil
 }
 
@@ -201,6 +213,7 @@ func requireJournalFingerprintWithDecoder(
 	stateCodec durable.SnapshotCodec,
 	label string,
 	decoder journalinventory.JournalDecoder,
+	maxBytes int64,
 ) error {
 	if authority == nil {
 		return fmt.Errorf("%s record authority is required", label)
@@ -218,7 +231,7 @@ func requireJournalFingerprintWithDecoder(
 	if err != nil {
 		return err
 	}
-	content, mode, identity, readErr := filesystem.ReadRootedRegularFileUpTo(ctx, capability, journalrecord.MaximumBytes)
+	content, mode, identity, readErr := filesystem.ReadRootedRegularFileUpTo(ctx, capability, maxBytes)
 	if readErr != nil {
 		return errors.Join(readErr, capability.Close())
 	}
@@ -447,6 +460,7 @@ func observeRetirementPreparation(
 			journalinventory.RecoveryTreeTraversalLimits().MaximumEntries(),
 			journalinventory.RecoveryTreeTraversalLimits().MaximumDepth(),
 			journalinventory.RecoveryTreeTraversalLimits().MaximumBytes(),
+			execution.selectedPayloads != nil,
 		)
 		if err != nil {
 			return retirementExecutionEvidence{}, fmt.Errorf("observe active recovery journal: %w", err)
@@ -468,9 +482,16 @@ func observeRetirementPreparation(
 		if err != nil {
 			return retirementExecutionEvidence{}, err
 		}
-		evidence.activeEnvelopeLimits, err = activeRetirementEnvelopeLimits(evidence.active)
-		if err != nil {
-			return retirementExecutionEvidence{}, err
+		if execution.selectedPayloads != nil {
+			if err := validateRetirementPayloads(evidence.active, execution.selectedPayloads); err != nil {
+				return retirementExecutionEvidence{}, err
+			}
+			evidence.activeEnvelopeLimits = evidence.activeLimits
+		} else {
+			evidence.activeEnvelopeLimits, err = activeRetirementEnvelopeLimits(evidence.active)
+			if err != nil {
+				return retirementExecutionEvidence{}, err
+			}
 		}
 	}
 
@@ -667,6 +688,7 @@ func observeActiveRetirementDirectory(
 	maximumEntries int,
 	maximumDepth int,
 	maximumBytes int64,
+	selected bool,
 ) (retirementTreeEvidence, error) {
 	limits, err := retirementPreparationLimits(
 		budget,
@@ -677,12 +699,16 @@ func observeActiveRetirementDirectory(
 	if err != nil {
 		return retirementTreeEvidence{}, err
 	}
+	sink := newRetirementTreeSnapshotSinkWithMutableFile(journalrecord.FileName)
+	if selected {
+		sink.selectedModes = make(map[string]fs.FileMode)
+	}
 	evidence, err := observeRetirementDirectoryWithLimits(
 		ctx,
 		filesystem,
 		authority,
 		limits,
-		newRetirementTreeSnapshotSinkWithMutableFile(journalrecord.FileName),
+		sink,
 	)
 	if err != nil {
 		return retirementTreeEvidence{}, err
@@ -753,6 +779,29 @@ func activeRetirementEnvelopeLimits(
 		return mutationfs.TreeTraversalLimits{}, err
 	}
 	return exactRetirementTreeLimits(work, journalinventory.RecoveryTreeTraversalLimits().MaximumDepth())
+}
+
+// An immutable selected journal's initial retirement seal is also its complete
+// payload integrity check. Later retirement checks compare that exact seal.
+func validateRetirementPayloads(observed retirementTreeEvidence, record journalrecord.SelectedPayloadRecord) error {
+	payloads := record.Payloads()
+	entries := 1 + len(payloads)
+	if len(payloads) > 0 {
+		entries++
+	}
+	if len(observed.fileSizes) != 1+len(payloads) || observed.work.Entries() != entries {
+		return fmt.Errorf("selected retirement tree does not match its image inventory")
+	}
+	if observed.selectedModes["."] != retirement.DirectoryMode || observed.selectedModes[journalrecord.FileName] != journalrecord.Mode || len(payloads) > 0 && observed.selectedModes[journalrecord.SkillBlobDirectory] != retirement.DirectoryMode {
+		return fmt.Errorf("selected retirement journal metadata differs from its private layout")
+	}
+	for _, b := range payloads {
+		name := journalrecord.SkillBlobDirectory + "/" + b.Name
+		if observed.selectedModes[name] != journalrecord.Mode || observed.fileSizes[name] != b.Size || "sha256:"+observed.fileFingerprint(name) != b.Digest {
+			return fmt.Errorf("selected retirement image %q differs from its record", b.Name)
+		}
+	}
+	return nil
 }
 
 func journalFingerprintMatchesEvidence(

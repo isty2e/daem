@@ -8,6 +8,18 @@ import (
 	"github.com/isty2e/daem/internal/output"
 )
 
+// RequireActiveWholePath corroborates the exact global placement used for both replacement and compensation.
+func (registry Registry) RequireActiveWholePath(owner stateauthority.Key, exact pathauthority.Exact) error {
+	address, err := NewManagedAddress(exact, output.WholePathFootprint())
+	if err != nil {
+		return err
+	}
+	if claim, ok := registry.Exact(address); !ok || claim.State() != ClaimActive || claim.Owner().Key() != owner {
+		return fmt.Errorf("global selected path requires its active whole-path ownership claim")
+	}
+	return nil
+}
+
 // Overlapping returns every actual claim overlapping address in canonical order.
 // A matching first claim is not evidence that a whole request has no blockers.
 func (registry Registry) Overlapping(address ManagedAddress) ([]Claim, error) {
