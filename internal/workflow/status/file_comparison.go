@@ -49,6 +49,10 @@ func compareFile(ctx context.Context, row reconcile.ManagedPathDecision, seen ob
 		}
 	}
 	if seen.Matches(row.DesiredHash()) {
+		c.Relation = installedRelation(actualMatches, actualMatches)
+		if row.Kind() == reconcile.ManagedPathRecord {
+			c.Detail = "file is already desired; only the recorded state needs updating"
+		}
 		return c
 	}
 	c.Detail = "file difference; current or desired contents unavailable"
@@ -74,8 +78,6 @@ func compareFile(ctx context.Context, row reconcile.ManagedPathDecision, seen ob
 		c.Detail = "file difference; comparison budget exhausted"
 		return c
 	}
-	// Charge the admitted read even if a changed or oversized input is omitted.
-	*remaining -= maximum
 	var actual []byte
 	if seen.Exists() && whole {
 		if original.ContentSize() > int64(maximum) {
@@ -86,32 +88,40 @@ func compareFile(ctx context.Context, row reconcile.ManagedPathDecision, seen ob
 	} else if seen.Exists() {
 		view, err := reads.ObservedView(row.Subject(), row.Destination(), resolver)
 		if err != nil {
+			c.Detail = "file difference; path changed or unavailable after assessment"
 			return c
 		}
 		content, err := view.ReadFile(ctx, ".", int64(maximum))
 		if err != nil {
+			// The read did not return a byte count. Charge its full admission.
+			*remaining -= maximum
 			c.Detail = fileReadOmission(err)
 			return c
 		}
 		actual = content.Bytes()
 		if !seen.InstalledHash().MatchesFile(actual) {
+			*remaining -= len(actual)
+			c.Detail = "file difference; current file changed after assessment"
 			return c
 		}
 	}
+	*remaining -= len(actual)
 	if len(actual) >= maximum {
 		c.Detail = "file difference; comparison size limit reached"
 		return c
 	}
 	content, err := resolution.View().ReadRootFileVerified(ctx, locked, int64(maximum-len(actual)))
 	if err != nil {
+		*remaining -= maximum - len(actual)
 		c.Detail = fileReadOmission(err)
 		return c
 	}
 	desired := content.Bytes()
+	*remaining -= len(desired)
 	if !row.DesiredHash().MatchesFile(desired) {
+		c.Detail = "file difference; desired file changed after assessment"
 		return c
 	}
-	*remaining += maximum - len(actual) - len(desired)
 	c.Relation = installedRelation(actualMatches, base.MatchesFile(desired))
 	if seen.Exists() && bytes.Equal(actual, desired) {
 		c.Detail = "file bytes already match"

@@ -95,6 +95,10 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if _, recorded := row.PreviousState(); !recorded {
+			rows[row.Subject()] = Comparison{Relation: "not recorded"}
+			continue
+		}
 		if row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), output.WholePathFootprint()}] {
 			rows[row.Subject()] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
 			continue
