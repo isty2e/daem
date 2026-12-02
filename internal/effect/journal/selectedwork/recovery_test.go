@@ -121,7 +121,7 @@ func TestSkillRecoveryAdmissionLargeFlatRecordWithoutPhysicalPayloads(t *testing
 			if _, err := JournalTree(int64(len(encoded)), value.Payloads()); err != nil {
 				t.Fatalf("both trees must fit staging: %v", err)
 			}
-			if err := Admission("/project/state/recovery", id, value, 2*fileCount+2); (err != nil) != test.reject {
+			if err := ReserveInvocation("/project/state/recovery", id, value, 2*fileCount+2, physicalwork.NewCaptureBudget(nil)); (err != nil) != test.reject {
 				t.Fatalf("admission error=%v, want refusal=%v", err, test.reject)
 			}
 		})

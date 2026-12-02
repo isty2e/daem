@@ -37,13 +37,14 @@ import (
 )
 
 type skillRecoveryFixture struct {
-	input  PlanInput
-	paths  daempaths.Paths
-	host   string
-	active journalinventory.ActiveJournal
-	before durable.Snapshot
-	after  durable.Snapshot
-	record journalrecord.Skill
+	listingWork int
+	input       PlanInput
+	paths       daempaths.Paths
+	host        string
+	active      journalinventory.ActiveJournal
+	before      durable.Snapshot
+	after       durable.Snapshot
+	record      journalrecord.Skill
 }
 
 func prepareSkillRecoveryFixture(t *testing.T, identicalState bool, large ...bool) skillRecoveryFixture {
@@ -175,7 +176,7 @@ func prepareSkillRecoveryFixture(t *testing.T, identicalState bool, large ...boo
 	if err := plan.Execute(t.Context(), active); err != nil {
 		t.Fatal(err)
 	}
-	return skillRecoveryFixture{input: input, paths: paths, host: host, active: active, before: before, after: after, record: value}
+	return skillRecoveryFixture{input: input, paths: paths, host: host, active: active, before: before, after: after, record: value, listingWork: plan.RecoveryListingWork()}
 }
 
 func TestSkillRecoveryUsesDurableStateBoundary(t *testing.T) {

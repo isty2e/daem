@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/isty2e/daem/internal/effect/fileset"
 	"github.com/isty2e/daem/internal/effect/journal/inventory"
 	"github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
@@ -16,6 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/effect/workmeasure"
+	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 )
 
 // JournalTree accounts the JSON and every payload leaf, including the payload
@@ -116,10 +118,25 @@ func mutationWork(depth int, payloadBytes int64) observation {
 	return observation{paths: selectedMetadataPathWork(depth) + storage.PathWork(), entries: 1, bytes: payloadBytes}
 }
 
-func Admission(recoveryRoot, operationID string, value record.SelectedPayloadRecord, listings int) error {
-	// This allocation is a read-only dry-run of a future complete recover.
-	// The actual invocation shares its own budget from plan through execution.
-	budget := physicalwork.NewCaptureBudget(nil)
+// ReserveInvocation projects a complete recover onto a scratch allocation.
+// The command and its rollback must fit the same physical operation budget.
+func ReserveInvocation(recoveryRoot, operationID string, value record.SelectedPayloadRecord, listings int, budget *physicalwork.Budget) error {
+	census, err := fileset.MaximumFenceCensusWork(filepath.Dir(recoveryRoot), physicalwork.MaximumPhysicalPathDepth)
+	if err != nil {
+		return err
+	}
+	// Public planning, the leased replan, and terminal reporting each inspect
+	// the file-set fence. The first two also read the protection registry.
+	for range 3 {
+		if err := budget.AdmitPhysicalWork(census.PathComponents, census.Entries, census.Bytes); err != nil {
+			return err
+		}
+	}
+	for range 2 {
+		if err := ownershipstore.ReserveProtectionRegistryPayload(budget); err != nil {
+			return err
+		}
+	}
 	return reserve(recoveryRoot, operationID, value, listings, budget, false)
 }
 

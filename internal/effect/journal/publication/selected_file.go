@@ -160,7 +160,7 @@ func AdmitSelectedFileRecovery(paths Paths, value journalrecord.SelectedFile, pl
 			return fmt.Errorf("selected recovery plan differs from its record")
 		}
 	}
-	if err := selectedwork.Admission(paths.RecoveryDir, value.OperationID(), value, listingWork); err != nil {
+	if err := selectedwork.ReserveInvocation(paths.RecoveryDir, value.OperationID(), value, listingWork, physicalwork.NewCaptureBudget(nil)); err != nil {
 		return fmt.Errorf("selected changes do not fit a recoverable operation: %w", err)
 	}
 	return nil

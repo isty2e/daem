@@ -5,8 +5,55 @@ package recover
 import (
 	"testing"
 
+	"github.com/isty2e/daem/internal/effect/journal/record"
+	"github.com/isty2e/daem/internal/effect/journal/selectedwork"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 )
+
+func TestSelectedRecoveryFitsItsPublicationEstimate(t *testing.T) {
+	for _, family := range []string{"skill", "file"} {
+		t.Run(family, func(t *testing.T) {
+			var input PlanInput
+			var value record.SelectedPayloadRecord
+			var root, id, dir string
+			var listings int
+			if family == "skill" {
+				f := prepareSkillRecoveryFixture(t, false)
+				input, value, listings = f.input, f.record, f.listingWork
+				root, id, dir = f.paths.RecoveryDir, f.record.OperationID(), f.active.OperationDir()
+			} else {
+				f := prepareSelectedFileFixture(t, selectedFileFixtureOptions{})
+				for _, p := range f.plans {
+					if err := p.Execute(t.Context(), f.active); err != nil {
+						t.Fatal(err)
+					}
+				}
+				input, value = f.input, f.value
+				root, id, dir = f.paths.RecoveryDir, f.value.OperationID(), f.active.OperationDir()
+			}
+			projection := physicalwork.NewCaptureBudget(nil)
+			if err := selectedwork.ReserveInvocation(root, id, value, listings, projection); err != nil {
+				t.Fatal(err)
+			}
+			prepared, err := Plan(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer prepared.Close()
+
+			// Remove the projected surplus, not the cost already spent on
+			// public planning. Replanning and retirement share what's left.
+			live := prepared.lifecycle.planned.(recoveryPreparation).physicalPathBudget.(*physicalwork.Budget)
+			if err := live.AdmitPhysicalWork(0, projection.RemainingEntries(), projection.RemainingBytes()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Execute(t.Context(), prepared, ExecuteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			assertRecoverPathAbsent(t, dir)
+		})
+	}
+}
 
 func TestSelectedRecoveryAdmitsAndRefusesAgainstRemainingRetirementWork(t *testing.T) {
 	for _, family := range []string{"skill", "file"} {
