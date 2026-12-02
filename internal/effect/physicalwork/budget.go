@@ -877,3 +877,17 @@ func rootedCleanupWorkEnvelope(
 	}
 	return mutationfs.NewRootedCleanupWorkEnvelope(kind, limits)
 }
+
+// CheckPhysicalCapacity tests a proposed remaining schedule without taking
+// credit or replenishing the receiver. Production work continues to use the
+// existing allocation, including any already-reserved retirement work.
+func (budget *Budget) CheckPhysicalCapacity(check func(*Budget) error) error {
+	if budget == nil || check == nil {
+		return fmt.Errorf("physical capacity check requires its invocation budget")
+	}
+	probe := *budget
+	// Testing capacity must not spend the shared traversal budget. The
+	// receiver still owns its own unchanged, independently enforced ceiling.
+	probe.sharedPathBudget = nil
+	return check(&probe)
+}

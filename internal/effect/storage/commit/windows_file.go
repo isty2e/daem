@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -49,6 +50,9 @@ func commitWindowsFileWithFaultsAndParent(
 	}
 	if err := ctx.Err(); err != nil {
 		return EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, request.path, err)
+	}
+	if request.stream != nil && request.stream.group != "" {
+		return EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, request.path, fmt.Errorf("numeric creation group not supported for this host"))
 	}
 	if err := validateCommitPath(request.path); err != nil {
 		return EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, request.path, err)
@@ -170,7 +174,13 @@ func commitWindowsFileWithFaultsAndParent(
 	if err := faults.check(ctx, phaseWritePayload); err != nil {
 		return cleanupStage(err, phaseWritePayload)
 	}
-	if err := writeWindowsPayload(ctx, stage.handle.Handle(), request.payload); err != nil {
+	var payloadWriteErr error
+	if request.stream != nil {
+		payloadWriteErr = request.stream.verify(windowsSkillFileWriter{ctx, stage.handle.Handle()}, request.stream.copy)
+	} else {
+		payloadWriteErr = writeWindowsPayload(ctx, stage.handle.Handle(), request.payload)
+	}
+	if err := payloadWriteErr; err != nil {
 		return cleanupStage(err, phaseWritePayload)
 	}
 	if err := faults.check(ctx, phaseSyncPayload); err != nil {
@@ -190,7 +200,7 @@ func commitWindowsFileWithFaultsAndParent(
 	if err != nil {
 		return cleanupStage(err, phaseCaptureMetadata)
 	}
-	if stageFacts.standard.directory || stageFacts.standard.endOfFile != int64(len(request.payload)) {
+	if stageFacts.standard.directory || stageFacts.standard.endOfFile != request.payloadSize() {
 		return cleanupStage(fmt.Errorf("Windows file stage payload facts are inconsistent"), phaseRevalidateEntry)
 	}
 	if err := validateWindowsCanonicalEntryAttributes(stageFacts.attribute.attributes, false); err != nil {
@@ -221,7 +231,7 @@ func commitWindowsFileWithFaultsAndParent(
 	reopenedFacts, factsErr := queryWindowsEntryFacts(stage.handle.Handle())
 	reopenedMetadata, metadataErr := queryWindowsMetadataFacts(stage.handle.Handle())
 	if factsErr != nil || metadataErr != nil || !stageFacts.identity.equal(reopenedFacts.identity) ||
-		reopenedFacts.standard.directory || reopenedFacts.standard.endOfFile != int64(len(request.payload)) {
+		reopenedFacts.standard.directory || reopenedFacts.standard.endOfFile != request.payloadSize() {
 		return cleanupStage(
 			errors.Join(factsErr, metadataErr, fmt.Errorf("reopened Windows file stage changed after payload close")),
 			phaseRevalidateEntry,
@@ -314,7 +324,7 @@ func commitWindowsFileWithFaultsAndParent(
 		)
 	}
 	if !postRenameStageFacts.identity.equal(publishedFacts.identity) || publishedFacts.standard.directory ||
-		publishedFacts.standard.endOfFile != int64(len(request.payload)) {
+		publishedFacts.standard.endOfFile != request.payloadSize() {
 		return EntryIdentity{}, newFailure(
 			failureIndeterminateCommit,
 			phaseVerifyEntry,
@@ -353,14 +363,24 @@ func commitWindowsFileWithFaultsAndParent(
 	}
 	finalFacts, finalFactsErr := queryWindowsEntryFacts(finalPublished.handle.Handle())
 	finalMetadata, finalMetadataErr := queryWindowsMetadataFacts(finalPublished.handle.Handle())
-	actualPayload, payloadErr := readWindowsPayloadUpTo(ctx, finalPublished.handle.Handle(), max(1, int64(len(request.payload))))
+	var payloadErr error
+	payloadMatches := true
+	if request.stream != nil {
+		payloadErr = request.stream.verify(io.Discard, func(w io.Writer) error {
+			return copyWindowsPayloadWithFaults(ctx, finalPublished.handle.Handle(), request.payloadSize(), faultPlan{}, w)
+		})
+	} else {
+		var actualPayload []byte
+		actualPayload, payloadErr = readWindowsPayloadUpTo(ctx, finalPublished.handle.Handle(), max(1, request.payloadSize()))
+		payloadMatches = bytes.Equal(actualPayload, request.payload)
+	}
 	afterReadFacts, afterReadErr := queryWindowsEntryFacts(finalPublished.handle.Handle())
 	finalCloseErr := finalPublished.handle.Close()
 	if err := joinWindowsErrors(finalFactsErr, finalMetadataErr, payloadErr, afterReadErr, finalCloseErr); err != nil {
 		return EntryIdentity{}, newFailure(failureIndeterminateCommit, phaseVerifyEntry, request.path, err)
 	}
 	if !publishedFacts.identity.equal(finalFacts.identity) || !finalFacts.identity.equal(afterReadFacts.identity) ||
-		!bytes.Equal(actualPayload, request.payload) {
+		!payloadMatches {
 		return EntryIdentity{}, newFailure(failureIndeterminateCommit, phaseVerifyEntry, request.path, fmt.Errorf("published Windows payload differs"))
 	}
 	if err := validateWindowsCanonicalEntryAttributes(finalFacts.attribute.attributes, false); err != nil {
@@ -619,4 +639,16 @@ func windowsUnsupportedCause(err error) error {
 		return unsupported("Windows rooted-path authority guarantee is unavailable", err)
 	}
 	return err
+}
+
+type windowsSkillFileWriter struct {
+	ctx    context.Context
+	handle windows.Handle
+}
+
+func (w windowsSkillFileWriter) Write(p []byte) (int, error) {
+	if err := writeWindowsPayload(w.ctx, w.handle, p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
