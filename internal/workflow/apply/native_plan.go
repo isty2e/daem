@@ -51,6 +51,9 @@ type nativePlanInputs struct {
 }
 
 func rejectUnsupportedCommandPlan(planned commandPlan) error {
+	if len(planned.fileWitnesses) > 0 {
+		return nil
+	}
 	if _, ok := planned.context.nativeReplacement.(topologyprojection.SkillReplacementSelection); ok && len(planned.assessment.SkillRepairs) > 0 {
 		return nil
 	}
@@ -86,6 +89,9 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 }
 
 func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
+	if len(planned.fileWitnesses) > 0 {
+		return nil
+	}
 	if _, ok := planned.context.nativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
 		if len(planned.assessment.SkillRepairs) == 0 {
 			return fmt.Errorf("no selected skill repair placements")

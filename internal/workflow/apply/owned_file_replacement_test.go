@@ -92,6 +92,27 @@ targets=["claude-code"]
 	if first.Equal(fingerprint()) {
 		t.Fatal("changed selected bytes retained consent")
 	}
+	preview, err := planSelectedReplacement(t.Context(), manifest, []string{"codex"}, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer preview.Close()
+	result, err := ExecuteNativeReplacement(t.Context(), preview, preview.Disclosure().Fingerprint, ExecuteOptions{})
+	if err != nil || result.ActionCount != 1 {
+		t.Fatalf("repair instruction: %v %v", result.ActionCount, err)
+	}
+	assertApplyFileContent(t, filepath.Join(root, "AGENTS.md"), "declared\n")
+	assertApplyFileContent(t, filepath.Join(root, "CLAUDE.md"), "another independent edit\n")
+	assertApplyFileContent(t, filepath.Join(root, ".claude", member), "private edit\n")
+	current, err := planSelectedReplacement(t.Context(), manifest, []string{"codex"}, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer current.Close()
+	result, err = ExecuteNativeReplacement(t.Context(), current, current.Disclosure().Fingerprint, ExecuteOptions{})
+	if err != nil || result.ExecutionAttempted || result.ActionCount != 0 {
+		t.Fatalf("current instruction: %v %v", result, err)
+	}
 }
 
 func TestSelectedHookAssetDisclosesEveryReferencingHook(t *testing.T) {
@@ -157,4 +178,12 @@ targets=["codex"]
 		}
 	}
 	assertApplyFileContent(t, files[0], "host-edited\n")
+	result, err := ExecuteNativeReplacement(t.Context(), preview, preview.Disclosure().Fingerprint, ExecuteOptions{})
+	if err != nil || result.ActionCount != 1 {
+		t.Fatalf("restore shared hook asset: count=%d, err=%v", result.ActionCount, err)
+	}
+	assertApplyFileContent(t, files[0], "#!/bin/sh\nexit 0\n")
+	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("restored asset mode: %v %v", info, err)
+	}
 }

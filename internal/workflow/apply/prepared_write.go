@@ -167,6 +167,10 @@ func closeCommandPlan(planned *commandPlan) error {
 		err = planned.skillRepair.close()
 		planned.skillRepair = nil
 	}
+	if planned.fileRepair != nil {
+		err = errors.Join(err, planned.fileRepair.namespace.Close())
+		planned.fileRepair = nil
+	}
 	if planned.nativeOperation != nil {
 		err = errors.Join(err, planned.nativeOperation.Close())
 		planned.nativeOperation = nil

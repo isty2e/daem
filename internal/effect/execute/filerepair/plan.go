@@ -30,6 +30,8 @@ type Options struct {
 	Installed   durable.ManagedPathState
 	Source      access.View
 	Desired     artifact.ExactIdentity
+	OutputHash  artifact.ContentHash
+	Executable  bool
 	Filesystem  mutationfs.RootedReader
 }
 
@@ -63,7 +65,7 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	if !ok || id.Kind() != entity.KindInstructions && id.Kind() != entity.KindHookAsset {
 		return Plan{}, fmt.Errorf("selected file requires an owned instruction or hook asset")
 	}
-	after, hash, err := sourceImage(ctx, options.Source, options.Desired)
+	after, hash, err := sourceImage(ctx, options.Source, options.Desired, options.OutputHash, options.Executable)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -100,20 +102,36 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	placement := record.SelectedFilePlacement{SubjectKey: id.String(), Projection: state.Subject().Namespace(), Scope: state.Scope(), Destination: state.Destination().String(), Consumers: state.ConsumerTargets(), HostPath: options.Destination.HostPath(), RootPath: provenance.PhysicalRoot(), RootObject: provenance.ObjectFingerprint(), RootMount: provenance.MountFingerprint(), ParentObject: parent.ObjectFingerprint(), ParentMount: parent.MountFingerprint(), InstalledBaseline: state.ContentHash(), InstalledMode: state.FileMode(), DesiredSource: options.Desired.ContentHash(), DesiredInstalled: hash, Permissions: state.PermissionPolicy(), DesiredMode: desiredMode, Before: before.image, After: after}
+	placement := record.SelectedFilePlacement{SubjectKey: id.String(), Projection: state.Subject().Namespace(), Scope: state.Scope(), Destination: state.Destination().String(), Consumers: state.ConsumerTargets(), HostPath: options.Destination.HostPath(), RootPath: provenance.PhysicalRoot(), RootObject: provenance.ObjectFingerprint(), RootMount: provenance.MountFingerprint(), ParentObject: parent.ObjectFingerprint(), ParentMount: parent.MountFingerprint(), InstalledBaseline: state.ContentHash(), InstalledMode: state.FileMode(), DesiredSource: options.OutputHash, DesiredInstalled: hash, Permissions: state.PermissionPolicy(), DesiredMode: desiredMode, Before: before.image, After: after}
+	p := Plan{options: options, placement: placement, identity: before.identity}
+	p.fingerprint, err = p.signature(placement)
+	return p, err
+}
+
+// ApprovalFingerprint binds the entry identity and the change, not ordinary
+// instruction permissions which the writer preserves from the fresh file.
+func (p Plan) ApprovalFingerprint() (string, error) {
+	placement := p.Placement()
+	if id, _ := entity.Parse(placement.SubjectKey); id.Kind() == entity.KindInstructions && placement.Before.Present {
+		placement.Before.Mode, placement.After.Mode = 0, 0
+	}
+	return p.signature(placement)
+}
+
+func (p Plan) signature(placement record.SelectedFilePlacement) (string, error) {
 	wire, err := placement.Fingerprint()
 	if err != nil {
-		return Plan{}, err
+		return "", err
 	}
 	object := ""
-	if before.identity != nil {
-		witness, ok := before.identity.(interface{ ObjectFingerprint() (string, error) })
+	if p.identity != nil {
+		witness, ok := p.identity.(interface{ ObjectFingerprint() (string, error) })
 		if !ok {
-			return Plan{}, fmt.Errorf("selected file object evidence is unavailable")
+			return "", fmt.Errorf("selected file object evidence is unavailable")
 		}
 		object, err = witness.ObjectFingerprint()
 		if err != nil {
-			return Plan{}, err
+			return "", err
 		}
 	}
 	approved, err := json.Marshal(struct {
@@ -121,11 +139,11 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 		Object    string
 		Source    artifact.SourceID
 		Ref       artifact.ResolvedRef
-	}{wire, object, options.Desired.SourceID(), options.Desired.ResolvedRef()})
+	}{wire, object, p.options.Desired.SourceID(), p.options.Desired.ResolvedRef()})
 	if err != nil {
-		return Plan{}, err
+		return "", err
 	}
-	return Plan{options, placement, record.Fingerprint(approved), before.identity}, nil
+	return record.Fingerprint(approved), nil
 }
 
 // StageBlobs checks the exact approved placement before copying actual displaced

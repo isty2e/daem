@@ -48,14 +48,15 @@ func copyFileSource(ctx context.Context, view access.View, desired artifact.Exac
 	return view.CopyVerifiedWithLimits(ctx, desired, sink, limit, structure)
 }
 
-func sourceImage(ctx context.Context, view access.View, desired artifact.ExactIdentity) (image record.SelectedFileImage, installed artifact.ContentHash, resultErr error) {
+func sourceImage(ctx context.Context, view access.View, desired artifact.ExactIdentity, outputHash artifact.ContentHash, executable bool) (image record.SelectedFileImage, installed artifact.ContentHash, resultErr error) {
 	var seen bool
 	err := copyFileSource(ctx, view, desired, fileSink{open: func(mode fs.FileMode, size int64) (io.WriteCloser, error) {
 		if seen {
 			return nil, fmt.Errorf("selected source yielded more than one file")
 		}
 		seen = true
-		executable := mode.Perm()&0o111 != 0
+		// The verified stream is the supplied file; its locked materialization
+		// can select a different executable class without changing the bytes.
 		image = record.SelectedFileImage{Present: true, Size: size, Mode: 0o600}
 		if executable {
 			image.Mode = 0o700
@@ -65,6 +66,9 @@ func sourceImage(ctx context.Context, view access.View, desired artifact.ExactId
 		go func() {
 			hash := sha256.New()
 			hashes, err := artifact.FileHashesFromReader(ctx, io.TeeReader(r, hash), size, executable)
+			if err == nil && hashes.Source != outputHash {
+				err = fmt.Errorf("selected source does not match locked file materialization")
+			}
 			if err == nil {
 				image.Digest = fmt.Sprintf("sha256:%x", hash.Sum(nil))
 				installed = hashes.Installed

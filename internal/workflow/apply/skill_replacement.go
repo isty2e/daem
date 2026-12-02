@@ -120,7 +120,7 @@ func (p *commandPlan) prepareSkillRepair(ctx context.Context) error {
 	if !slices.ContainsFunc(repair.outputs, func(o ReplacementOutput) bool { return o.Action != "current" }) {
 		return nil
 	}
-	if err := p.requireSkillWriteExclusion(ctx); err != nil {
+	if err := p.requireReplacementWriteExclusion(ctx, repair.outputs); err != nil {
 		return err
 	}
 	_, codec, _, err := nativePersistenceCodecs(ctx)

@@ -34,6 +34,7 @@ type fileReplacementNamespace struct {
 type fileReplacementWitness struct {
 	Subject, File, QualifiedFile, Protection string
 	Namespace                                fileReplacementNamespace
+	Selected                                 string
 	Hooks                                    []HookConsumer
 }
 

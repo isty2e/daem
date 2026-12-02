@@ -11,10 +11,14 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/execute/controlentry"
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
+	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
+	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
@@ -31,7 +35,7 @@ func (r *selectedSkillRepair) journal(id string, current durable.Snapshot, codec
 
 // Require the physical registry exclusion for both project and global roots.
 // Directory ownership does not permit clobbering a different workspace's alias.
-func (p commandPlan) requireSkillWriteExclusion(ctx context.Context) error {
+func (p commandPlan) requireReplacementWriteExclusion(ctx context.Context, outputs []ReplacementOutput) error {
 	store, err := ownershipstore.New(p.context.Paths.OwnershipRegistryPath)
 	if err != nil {
 		return err
@@ -43,7 +47,7 @@ func (p commandPlan) requireSkillWriteExclusion(ctx context.Context) error {
 	var observations []mutation.DirectoryEntryAuthorityObservation
 	var exact []pathauthority.Exact
 	var missing []pathauthority.Provisional
-	for _, o := range p.skillRepair.outputs {
+	for _, o := range outputs {
 		observation, err := mutation.ObserveDirectoryEntryAuthorityBounded(o.File, physicalwork.MaximumPhysicalPathDepth, p.context.physicalBudget)
 		if err != nil {
 			return err
@@ -67,8 +71,33 @@ func (p commandPlan) requireSkillWriteExclusion(ctx context.Context) error {
 	return registry.RequireWriteExclusion(p.assessment.Owner.Key(), nil, exact, nil, missing)
 }
 
-func executeSkillReplacement(ctx context.Context, p commandPlan, leases *mutation.LeaseSet, guard applyExecutionGuard, options ExecuteOptions, markAttempt func()) (count int, retErr error) {
-	repair := p.skillRepair
+type pathRepairEffect interface {
+	Execute(context.Context, journalinventory.ActiveJournal) error
+	RequirePublished(context.Context) error
+}
+type pathRepairRecord interface {
+	OperationID() string
+	RequireTerminalState(durable.Snapshot, durable.SnapshotEncoder, bool) error
+}
+type pathRepairBatch[P pathRepairEffect, R pathRepairRecord] struct {
+	plans     []P
+	outputs   []ReplacementOutput
+	successor durable.Snapshot
+	journal   func(string, durable.Snapshot, durable.SnapshotEncoder) (R, error)
+	capture   func(context.Context, journalpublication.Paths, R, *rootedpath.EntryAuthority, *physicalwork.Budget) (journalinventory.ActiveJournal, error)
+	retire    func(context.Context, journalinventory.ActiveJournal, *physicalwork.Budget, mutationfs.RootedStore, durable.SnapshotCodec) (*recoveryoperation.SelectedRetirement, error)
+}
+
+func (r *selectedSkillRepair) batch() pathRepairBatch[skillrepair.Plan, journalrecord.Skill] {
+	return pathRepairBatch[skillrepair.Plan, journalrecord.Skill]{
+		r.plans, r.outputs, r.successor, r.journal,
+		func(ctx context.Context, paths journalpublication.Paths, record journalrecord.Skill, authority *rootedpath.EntryAuthority, budget *physicalwork.Budget) (journalinventory.ActiveJournal, error) {
+			return journalpublication.CaptureSkill(ctx, paths, record, journalpublication.SkillPublicationOptions{OperationAuthority: authority, Filesystem: storagecommit.Adapter{}, Budget: budget, Plans: r.plans})
+		}, recoveryoperation.PrepareSkillRetirement,
+	}
+}
+
+func executePathReplacement[P pathRepairEffect, R pathRepairRecord](ctx context.Context, p commandPlan, repair pathRepairBatch[P, R], leases *mutation.LeaseSet, guard applyExecutionGuard, options ExecuteOptions, markAttempt func()) (count int, retErr error) {
 	for _, o := range repair.outputs {
 		if o.Action != "current" {
 			count++
@@ -116,7 +145,7 @@ func executeSkillReplacement(ctx context.Context, p commandPlan, leases *mutatio
 		if _, err := p.barrier.ExistingStateDir(ctx); err != nil {
 			return err
 		}
-		if err := guard.requireDeclarationsCurrent(ctx, "selected skill repair"); err != nil {
+		if err := guard.requireDeclarationsCurrent(ctx, "selected replacement"); err != nil {
 			return err
 		}
 		if _, err := projectRootFingerprint(p); err != nil {
@@ -129,7 +158,7 @@ func executeSkillReplacement(ctx context.Context, p commandPlan, leases *mutatio
 		if !matches {
 			return ErrReplacementPlanChanged
 		}
-		if err = p.requireSkillWriteExclusion(ctx); err != nil {
+		if err = p.requireReplacementWriteExclusion(ctx, repair.outputs); err != nil {
 			return err
 		}
 		snapshot, err := state.Read(ctx, physical, budget)
@@ -159,7 +188,7 @@ func executeSkillReplacement(ctx context.Context, p commandPlan, leases *mutatio
 	events.Emit(executionevent.JournalCaptureStarted, executionevent.StageJournalCapture, nil, nil)
 	markAttempt()
 	journalPaths := journalpublication.Paths{RecoveryDir: paths.RecoveryDir, StatefilePath: paths.StatefilePath, ManifestRoot: paths.ManifestRoot, DataDir: paths.DataDir}
-	active, err := journalpublication.CaptureSkill(ctx, journalPaths, record, journalpublication.SkillPublicationOptions{OperationAuthority: journal.Directory(), Filesystem: fs, Budget: budget, Plans: repair.plans})
+	active, err := repair.capture(ctx, journalPaths, record, journal.Directory(), budget)
 	if err != nil {
 		return 0, err
 	}
@@ -167,14 +196,14 @@ func executeSkillReplacement(ctx context.Context, p commandPlan, leases *mutatio
 	// not clean it up or overwrite a member whose live state is unrecognized.
 	defer func() {
 		if retErr != nil {
-			retErr = fmt.Errorf("selected skill repair: inspect daem recover before retrying: %w", retErr)
+			retErr = fmt.Errorf("selected replacement: inspect daem recover before retrying: %w", retErr)
 		}
 	}()
 	events.Emit(executionevent.JournalCaptured, executionevent.StageJournalCapture, nil, nil)
 	if err = accept(); err != nil {
 		return 0, err
 	}
-	retirement, err := recoveryoperation.PrepareSkillRetirement(ctx, active, budget, fs, codec)
+	retirement, err := repair.retire(ctx, active, budget, fs, codec)
 	if err != nil {
 		return 0, err
 	}

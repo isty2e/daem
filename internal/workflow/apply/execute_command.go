@@ -172,7 +172,7 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		if planned.skillRepair == nil {
+		if planned.skillRepair == nil && planned.fileRepair == nil {
 			metadataErr = attemptMetadataConversion(ctx, planned)
 		}
 	}
@@ -266,7 +266,7 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	current.projectRoot = planned.projectRoot
-	if err := current.prepareSkillRepair(ctx); err != nil {
+	if err := current.preparePathRepair(ctx); err != nil {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	currentOperation, err := applyOperationFingerprint(current, execution.operationContext)
@@ -302,7 +302,13 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	if current.skillRepair != nil {
-		count, err := executeSkillReplacement(ctx, current, leases, executionGuard, options, markExecutionAttempted)
+		count, err := executePathReplacement(ctx, current, current.skillRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		result := disclose(current)
+		result.ActionCount = count
+		return result, err
+	}
+	if current.fileRepair != nil {
+		count, err := executePathReplacement(ctx, current, current.fileRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
 		result := disclose(current)
 		result.ActionCount = count
 		return result, err

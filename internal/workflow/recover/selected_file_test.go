@@ -202,7 +202,7 @@ func prepareSelectedFileFixture(t *testing.T, opts selectedFileFixtureOptions) s
 		if err != nil {
 			t.Fatal(err)
 		}
-		plan, err := filerepair.Prepare(t.Context(), filerepair.Options{Namespace: space, Destination: bound, Installed: old, Source: view, Desired: locked, Filesystem: commit.Adapter{}})
+		plan, err := filerepair.Prepare(t.Context(), filerepair.Options{Namespace: space, Destination: bound, Installed: old, Source: view, Desired: locked, OutputHash: locked.ContentHash(), Executable: opts.asset, Filesystem: commit.Adapter{}})
 		if err != nil {
 			t.Fatal(err)
 		}
