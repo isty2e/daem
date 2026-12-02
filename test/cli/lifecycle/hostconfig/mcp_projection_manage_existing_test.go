@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -103,6 +105,10 @@ func TestMCPPublicCLIManageExistingBlocksFirstMutationAfterBaselineDrift(t *test
 	writeMCPManifest(t, project.root, updated)
 	runMCPLock(t, project)
 	writeMCPConfigWithSibling(t, project.root, `"context7":{"type":"stdio","command":"drifted-daem-test","args":[],"env":{}}`)
+	code, report, errOut := runMCPCLI(t, "status", "--manifest", project.manifestPath, "--target", "claude-code", "--diff", "--check")
+	if code != 1 || !strings.Contains(report, "matches neither actual nor desired") || !strings.Contains(report, "drifted-daem-test") {
+		t.Fatalf("status comparison: %d %s %s", code, report, errOut)
+	}
 	driftedConfig := readMCPConfig(t, project.root)
 
 	exitCode, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--target", "claude-code", "--yes", "--json")
@@ -112,6 +118,64 @@ func TestMCPPublicCLIManageExistingBlocksFirstMutationAfterBaselineDrift(t *test
 	drifted := clijson.DecodeApplyResult(t, []byte(stdout))
 	assertApplyResultSubjectActionReason(t, drifted, "error", "drifted_output", "context7")
 	assertMCPConfigBytesEqual(t, project.root, driftedConfig, "drifted update")
+}
+
+func TestMCPComparisonWithholdsValuesUnderSensitiveServerName(t *testing.T) {
+	project := newMCPCLIProject(t)
+	testkit.WriteFile(t, project.root, "daem.toml", `version=1
+targets=["claude-code"]
+[[mcp_server]]
+name="token"
+transport="stdio"
+command="example-locked-body"
+`)
+	runMCPLock(t, project)
+	runMCPCLIWithSuccessfulDelegate(t, "apply", "--manifest", project.manifestPath, "--yes")
+	writeMCPConfigWithSibling(t, project.root, `"token":{"type":"stdio","command":"example-actual-body","args":[],"env":{}}`)
+	for _, args := range [][]string{{"status", "--diff"}, {"replace", "mcp-server", "token", "--dry-run", "--diff"}} {
+		code, out, detail := runMCPCLI(t, append(args, "--manifest", project.manifestPath)...)
+		if code != 0 || !strings.Contains(out, "[REDACTED") || strings.Contains(out+detail, "example-actual-body") || strings.Contains(out+detail, "example-locked-body") {
+			t.Fatalf("%s failed to withhold a sensitive entry, exit=%d", args[0], code)
+		}
+	}
+}
+
+func TestMCPReplacementCLIWithholdsSelectedCredentialAndPreservesPeer(t *testing.T) {
+	project := newMCPCLIProject(t)
+	spec := mcpManifestSpec{Command: "npx", Args: []string{"@example/mcp-server"}}
+	writeMCPManifest(t, project.root, spec)
+	writeMCPConfigWithSibling(t, project.root, `"context7":`+string(canonicalMCPEntryForSpec(t, "context7", spec)))
+	runMCPLock(t, project)
+	runMCPCLIWithSuccessfulDelegate(t, "apply", "--manifest", project.manifestPath, "--target", "claude-code", "--manage-existing", "--yes")
+
+	const secret = "selected-test-private"
+	writeMCPConfigWithSibling(t, project.root, `"context7":{"type":"stdio","command":"other","args":["--api-key","selected-test-private"],"env":{}}`)
+	args := []string{"replace", "mcp-server", "context7", "--target", "claude-code", "--manifest", project.manifestPath}
+	run := func(flags ...string) string {
+		t.Helper()
+		code, out, detail := runMCPCLI(t, append(args, flags...)...)
+		if code != 0 || strings.Contains(out+detail, secret) {
+			t.Fatalf("selected replacement exit=%d or unsafe disclosure", code)
+		}
+		return out
+	}
+	before := readMCPConfig(t, project.root)
+	report := run("--dry-run", "--diff")
+	if !strings.Contains(report, "[REDACTED") {
+		t.Fatalf("credential omission missing in %s", report)
+	}
+	var preview struct {
+		Command, Fingerprint string
+		Outputs              []struct{ Action string }
+	}
+	raw := run("--dry-run", "--json")
+	if err := json.Unmarshal([]byte(raw), &preview); err != nil || preview.Command != "replace mcp-server" || preview.Fingerprint == "" || len(preview.Outputs) != 1 || preview.Outputs[0].Action != "replace" {
+		t.Fatalf("unexpected preview %s (%v)", raw, err)
+	}
+	assertMCPConfigBytesEqual(t, project.root, before, "selected preview")
+	run("--yes", "--expect-plan", preview.Fingerprint)
+	assertMCPConfigEquivalent(t, project.root, "context7", spec)
+	assertMCPConfigPreservesHostFields(t, project.root)
 }
 
 func TestMCPPublicCLIManageExistingRejectsUnsupportedOrNonEquivalentEntries(t *testing.T) {

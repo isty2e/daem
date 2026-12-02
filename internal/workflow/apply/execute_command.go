@@ -172,7 +172,9 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		metadataErr = attemptMetadataConversion(ctx, planned)
+		if planned.skillRepair == nil && planned.fileRepair == nil && planned.contributionRepair == nil {
+			metadataErr = attemptMetadataConversion(ctx, planned)
+		}
 	}
 	if recoverygate.IsCancellation(metadataErr) {
 		return disclose(planned), metadataErr
@@ -236,7 +238,7 @@ func executeWithDependencies(
 		return disclose(planned), err
 	}
 	assessor := readinessAssessor(previewReadiness)
-	if planned.nativePlan != nil {
+	if planned.nativePlan != nil || planned.contributionRepair != nil {
 		assessor = retainedReadiness
 	}
 	current, err := planReadinessAtPathsWithAssessor(
@@ -254,9 +256,7 @@ func executeWithDependencies(
 	if !planned.context.PersistenceEpoch.MissingState().Equal(current.context.PersistenceEpoch.MissingState()) {
 		return disclose(planned), staleApplyError(options.PlanWasDisclosed, nil)
 	}
-	if err := rejectLocalSourceMutationOverlap(current); err != nil {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
+
 	if err := rejectUnsupportedCommandPlan(current); err != nil {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
@@ -264,6 +264,12 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	current.projectRoot = planned.projectRoot
+	if err := current.preparePathRepair(ctx); err != nil {
+		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
+	if err := rejectLocalSourceMutationOverlap(current); err != nil {
+		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
 	currentOperation, err := applyOperationFingerprint(current, execution.operationContext)
 	if err != nil {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
@@ -295,6 +301,24 @@ func executeWithDependencies(
 	}
 	if covered, err := leases.CoversPhysicalAuthority(currentAuthority.documentWrites); err != nil || !covered {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+	}
+	if current.contributionRepair != nil {
+		count, err := executeSelectedReplacement(ctx, current, current.contributionRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		result := disclose(current)
+		result.ActionCount = count
+		return result, err
+	}
+	if current.skillRepair != nil {
+		count, err := executeSelectedReplacement(ctx, current, current.skillRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		result := disclose(current)
+		result.ActionCount = count
+		return result, err
+	}
+	if current.fileRepair != nil {
+		count, err := executeSelectedReplacement(ctx, current, current.fileRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		result := disclose(current)
+		result.ActionCount = count
+		return result, err
 	}
 	providerActions, err := prepareMCPProviderPrerequisiteActions(
 		current,

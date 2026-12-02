@@ -124,7 +124,7 @@ func BuildAggregateDecisions(input AggregateInput) ([]reconcile.AggregateDecisio
 	return buildAggregateDecisions(input, nil)
 }
 
-func buildAggregateDecisions(input AggregateInput, replacement *topologyprojection.AgentConfigKeySelection) ([]reconcile.AggregateDecision, error) {
+func buildAggregateDecisions(input AggregateInput, replacement topologyprojection.ReplacementSelection) ([]reconcile.AggregateDecision, error) {
 	selection := selectedTargetSet(input.SelectedTargets)
 	expected, blocked, err := expectedAggregateSubjects(
 		input.Locked,

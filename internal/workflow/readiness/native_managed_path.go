@@ -105,6 +105,21 @@ func (input *NativeAssessmentInput) wholeFileAlias(subject topology.SubjectID, d
 	return journalnamespace.Alias{}, fmt.Errorf("native whole-file request has no selected namespace")
 }
 
+// ObservedWholeDocument returns immutable input from this operation, not a new
+// read of the host spelling or the shared document behind a key projection.
+func (input *NativeAssessmentInput) ObservedWholeDocument(subject topology.SubjectID, destination output.Destination) (aggregate.Document, string, bool) {
+	alias, err := input.wholeFileAlias(subject, destination)
+	if err != nil {
+		return aggregate.Document{}, "", false
+	}
+	document, _, found := input.Documents.Evidence().Document(alias.Address())
+	ref, exact := alias.Observation().Reference()
+	if !found || document.Exists() && !exact {
+		return aggregate.Document{}, "", false
+	}
+	return document, ref.Locator(), true
+}
+
 func nativeWholePathEvidence(ctx context.Context, subject topology.SubjectID, alias aggregate.DocumentAddress, batch journalobservation.Batch) (observe.ManagedPathEvidence, error) {
 	if err := ctx.Err(); err != nil {
 		return observe.ManagedPathEvidence{}, err

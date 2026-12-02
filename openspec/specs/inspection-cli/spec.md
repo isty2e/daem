@@ -82,3 +82,60 @@ For selected shared Pi MCP declarations, report [passive reader evidence](../pi-
 
 - **WHEN** doctor verifies a disposable operation on a qualified root
 - **THEN** it can report that operation's result without claiming concurrent-writer or post-crash recovery guarantees
+
+### Requirement: Inspect differences without constructing a write plan
+
+Human `status --diff` SHALL explain differences within the ordinary status selection even when apply is blocked. Compare the current observation with the output rendered from verified locked input. Identify what the installed record establishes independently. Do not change status counts or the check decision, perform a host effect, fetch missing supply, or convert an inspection result into write approval.
+
+#### Scenario: Host and locked input both changed
+
+- **WHEN** a file was installed as A, the current file is B and the lock now renders C
+- **THEN** show B to C as a comparison, distinguish the recorded digest from either, and do not label individual lines as edits since A or claim to have A's bytes
+
+#### Scenario: A blocked file and an unrelated pending update coexist
+
+- **WHEN** ordinary apply refuses the plan due to one conflict
+- **THEN** report each selected row on its own evidence, including the unrelated pending change; no row says that the diagnostic will write it
+
+### Requirement: Compare only the managed subject
+
+Status SHALL compare a shared document at the contribution level and a copied skill at the level of shipped members. Keep existing typed relation, order or delegated observations where bytes or values are not the product's contract. Distinguish missing, changed, unobservable and omitted detail. Insufficient evidence for one comparison does not suppress independent rows in an otherwise valid status assessment.
+
+#### Scenario: Equal display masks hide different values
+
+- **WHEN** two managed values differ but their bounded, masked renderings are identical
+- **THEN** report the difference without revealing either value or including unrelated entries or context from the shared document
+
+#### Scenario: No authority to inspect an occupied path's contents
+
+- **WHEN** another manifest owns the destination or the selected output is unclaimed
+- **THEN** report the evidenced status without printing the occupant's contents as a managed diff or reading the other owner's state to reconstruct a baseline
+
+#### Scenario: An unclaimed native key has an explicit takeover route
+
+- **WHEN** status finds an unclaimed native configuration key
+- **THEN** show occupancy and direct the operator to an explicit replacement preview, which alone evaluates key takeover and its disclosure; do not expose the occupant's value in status
+
+#### Scenario: A managed file entry has become a symlink
+
+- **WHEN** an expected regular-file entry now points elsewhere
+- **THEN** ordinary status reports a blocked kind mismatch and a nonclean check without opening the referent; apply remains blocked. A legitimately linked shared document keeps its established authority checks; inability to qualify the root is not mere kind mismatch
+
+#### Scenario: Content is not a comparable runtime fact
+
+- **WHEN** a host installation is known only by its observed relation, or that observation is unavailable
+- **THEN** report the supported facts or unknown state, without claiming byte equality or triggering a probe
+
+### Requirement: Bound content disclosure in diagnostic comparisons
+
+Body disclosure SHALL be opt-in and limited to the qualified subject and bounded evidence. Mask structured sensitive values and withhold recognized credential-bearing lines, including context, for text members and files. Compare actual values before masking. Raw historical state, unrelated settings and unqualified referents are not diagnostic output.
+
+#### Scenario: Text body contains a recognized credential
+
+- **WHEN** the current or desired file contains a line with recognized credential syntax
+- **THEN** omit the sensitive line in human output and indicate the omission; neither normal status nor JSON gains a file body. Arbitrary secret detection is not promised
+
+#### Scenario: Only an extra content read fails
+
+- **WHEN** the normal status result is available but the extra read changes underfoot or exceeds its work budget
+- **THEN** preserve the row and check result with the cause of unavailable or omitted detail, without retrying via a less qualified source

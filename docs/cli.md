@@ -18,7 +18,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
   [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
   [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
   [`lock`](#lock), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
-  [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
+  [`replace agent-config`](#replace-agent-config), [managed-output replacement](#replace-a-managed-output), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
   [`migrate metadata`](#migrate-metadata), [`doctor`](#doctor),
   [`probe mcp-server`](#probe-mcp-server), [`refresh extension`](#refresh-extension)
@@ -200,7 +200,7 @@ writes the lock immediately, while `daem apply` normally shows a plan and
 asks first. Do not pipe `yes` into an interactive command: confirmation needs
 terminal stdin, stdout and stderr. Use the command's noninteractive mode only
 after reviewing the plan and checking what that mode authorizes. For
-`import agent-config` and `replace agent-config`, pass `--expect-plan` from the
+`import agent-config` and every `replace` command, pass `--expect-plan` from the
 reviewed preview. [`recover --yes`](#recover) selects the current recovery
 instead of binding the write to an earlier preview. The
 [execution mode rules](../openspec/specs/cli-protocol/spec.md#requirement-require-the-mode-appropriate-to-the-effect)
@@ -251,8 +251,9 @@ cover read-only queries, operations that can skip a prompt, and JSON mode.
   Failed delivery can leave stdout empty or partial; daem does not repair or
   replace that document.
 - `--json` and `--verbose` are mutually exclusive.
-- `--diff` is accepted by `import`, every add/remove leaf, and `apply`. It
-  requires `--dry-run` and is mutually exclusive with `--json`.
+- `status --diff` is read-only and does not take `--dry-run`. For authoring,
+  replacement and apply commands that support `--diff`, use it with `--dry-run`.
+  In both cases the diff is human output and cannot be combined with `--json`.
 - `--verbose --diff` is allowed.
 - `--check` exists only on `outdated` and `status`. It preserves normal output
   but returns non-zero when that command's clean predicate is false.
@@ -326,8 +327,13 @@ flags.
 | `remove instruction` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove mcp-server` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
-| `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--yes` |
-| `status` | `--check`, `--json`, `--manifest`, `--target`, `--verbose` |
+| `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
+| `replace hook` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace hook-asset` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace instruction` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace mcp-server` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace skill` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `version` | `--json` |
@@ -375,7 +381,7 @@ Quoted dotted-path segments distinguish `ext."a/b"` and `"a.b"` from nested keys
 agent configuration keys. Other rows omit both fields. The machine `subject`,
 optional `resource_id` and row counts are unchanged.
 
-`import agent-config --json` and `replace agent-config --json` return exact
+`import agent-config --json` and key-mode `replace agent-config --json` return exact
 declaration names, file paths and key segments. If a result requires an
 identifier that is not valid UTF-8 or that the credential policy would mask,
 the command returns `cli_error` naming the field without printing its value.
@@ -1589,12 +1595,21 @@ human tree.
 
 ```bash
 daem status [--manifest <path>] [--target <target> ...] [--check]
-  [--json|--verbose]
+  [--diff] [--json|--verbose]
 ```
 
 Status is read-only. It reports convergence across desired resources, exact
 lock identity, managed-state ownership, current host observations, modeled
 relation observations, and retained historical attempt diagnostics.
+
+Use `daem status --diff` to compare the host with the current lock, even when
+drift blocks apply. The installed baseline tells you whether the host changed,
+the desired output changed, both changed, or no installation was recorded.
+An instruction can show a text diff; a copied skill lists changed shipped
+members, not the user's other files. In shared settings, only an identifiable,
+owned contribution is eligible for display. A managed file replaced by a
+symlink appears as a blocked row: daem does not read the link target.
+A valid report still exits zero unless `--check` finds the selection non-clean.
 
 Read-only means no managed configuration or state mutation. For Native Pi MCP,
 status may run the bounded `pi --version` observation; it does not execute
@@ -1718,8 +1733,10 @@ runs, and other resources and unselected keys are not applied. Without `--key`,
 the command selects the declaration's current atomic key set. Repeat `--key` to
 narrow it using RFC 6901 pointers. Selecting an object selects only its currently
 declared atomic descendants, not future or undeclared children. Array elements
-cannot be selected independently. Whole-document ownership, ownership-mode
-changes, and moving recorded ownership to another host, scope or file are refused.
+cannot be selected independently. For a dedicated document already recorded
+under whole-document ownership, use `--whole-document` instead of `--key`.
+It replaces the owned file at the same location. Neither form changes
+ownership mode or moves recorded ownership to another host, scope or file.
 Replacement also checks the resolved file for reserved keys, scope restrictions,
 and overlapping management, just as `apply` does.
 
@@ -1733,7 +1750,7 @@ Execution rereads unselected values, comments and formatting so it can preserve
 edits made since the preview. Replacing the inode alone does not invalidate
 consent when the path and the approved facts still match.
 
-The JSON envelope is schema version 2 with `command = "replace agent-config"`,
+The key-mode JSON envelope is schema version 2 with `command = "replace agent-config"`,
 `mode` (`dry-run` or `executed`), `fingerprint`, `declaration` (the literal name
 accepted by the command), `action_count` and `keys`. Each key has a literal-name
 `key_path` array, `file` (the selected host path, which may be a symlink), `action`
@@ -1754,6 +1771,39 @@ restores the selected value from immediately before replacement, not an older
 managed baseline. After commit, recovery finalizes without replaying host writes.
 Unknown third values block recovery. A successful replacement does not retain
 an undo backup. See [interruption troubleshooting](troubleshooting.md#apply-was-interrupted).
+
+## Replace a managed output
+
+Use `daem replace <kind> <name> --dry-run` to preview restoring one named
+declaration from the **current lock**. For example, if the instruction named
+`project-rules` has been edited on the host:
+
+```bash
+daem status --target codex --diff
+daem replace instruction project-rules --target codex --dry-run --diff
+daem replace instruction project-rules --target codex
+```
+
+Review the affected destinations before confirming the last command. With no
+`--target`, the command selects all placements of the named declaration.
+Narrowing the target still shows every consumer of a shared physical output.
+For automation, read the fingerprint from `--dry-run --json` and pass it to
+the same command with `--yes --expect-plan`. The JSON placements include the
+action and installed-baseline comparison, without file or entry contents.
+This also applies to `replace agent-config --whole-document`.
+
+| Kind | What the command restores |
+| --- | --- |
+| `instruction` | The installed copy at its recorded destination. |
+| `skill` | Shipped members of one copied skill. For a skill group, use the exact child name reported from the lock. Unrelated local files stay in place. An existing file **or directory** at a newly shipped path blocks replacement. |
+| `hook` | The selected handler when its original identity or its absence can be proved. A host-edited command is not identified by position, even if it is the only remaining handler. |
+| `hook-asset` | The separately declared script at its recorded path. Replacing a handler does not repair its script; replacing the script does not run it. |
+| `mcp-server` | The directly managed configuration entry. Its publication prerequisites still apply; the command neither installs a provider nor runs a companion host operation. |
+
+For a lock-only change, preview ordinary `apply`. For a host edit you want
+to keep, update the source or declaration, lock it, and preview apply.
+See [A Managed Output Drifted](troubleshooting.md#a-managed-output-drifted)
+for what to do when replacement refuses.
 
 ## `apply`
 
@@ -1877,7 +1927,12 @@ one consumer or the complete canonical `targets` for a shared file. Collection
 allows up to 4 MiB of combined current and desired content per file, 16 MiB per
 operation, and 4,096 managed-path decisions. It marks omitted content and reports
 the count of uninspected decisions if the decision limit is reached.
-Collection and rendering honor cancellation.
+Collection and rendering honor cancellation. All human managed-output diffs
+withhold recognized credential-bearing lines on either side, including
+unchanged context. Sensitive structured fields and credential option/value
+pairs are masked. When safe inline display is unavailable, the report still
+indicates that the underlying values differ. Review local output before sharing
+it; a fingerprint is an approval token, not a way to conceal a guessable value.
 
 The [current rendering budget](../openspec/specs/effect-commands/spec.md#requirement-preview-the-complete-selected-apply-work)
 limits text comparison separately from the content limits. When rendering

@@ -16,6 +16,39 @@ type resourcePlanKey struct {
 	scope   string
 }
 
+func (input HumanPlanInput) printComparison(out io.Writer, subject topology.SubjectID) {
+	c, ok := input.Comparisons[subject]
+	if !ok {
+		return
+	}
+	if c.SelectedFile != "" && c.SelectedFile != c.Referent {
+		fmt.Fprintf(out, "    selected file: %s\n", Escape(c.SelectedFile))
+	}
+	if c.Referent != "" {
+		fmt.Fprintf(out, "    qualified file: %s\n", Escape(c.Referent))
+	}
+	fmt.Fprintf(out, "    installed baseline: %s\n", c.Relation)
+	if c.Detail != "" {
+		fmt.Fprintln(out, "    "+c.Detail)
+	}
+	for _, member := range c.Members {
+		fmt.Fprintf(out, "    %s: %s\n", Escape(member.Path), member.Change)
+	}
+	if c.File != nil {
+		if !isTextDiffContent(c.File.Actual) || !isTextDiffContent(c.File.Desired) {
+			fmt.Fprintln(out, "    binary content differs; textual comparison omitted")
+			return
+		}
+		lines, _ := formatTextDiff("actual", c.File.Actual, "desired", c.File.Desired, input.comparisonBudget, true)
+		for _, line := range lines {
+			fmt.Fprintln(out, "    "+line)
+		}
+	}
+	if c.Changed {
+		fmt.Fprintf(out, "    actual: %s\n    desired: %s\n", humanAgentConfigValue(c.Key, c.Actual), humanAgentConfigValue(c.Key, c.Desired))
+	}
+}
+
 type configurationBlock struct {
 	subjectCount int
 	reason       reconcile.ActionReason
@@ -29,6 +62,9 @@ type resourcePlanFacts struct {
 }
 
 func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanInput, options HumanOptions) {
+	if input.Comparisons != nil {
+		input.comparisonBudget = &dryRunDiffCellBudget{remaining: maximumDryRunDiffReportCells}
+	}
 	decisions := sortedHumanRows(input.Reconciliation.Decisions(), humanDecisionOrder)
 	current, pending, blocked := 0, 0, 0
 	for _, decision := range decisions {
@@ -49,13 +85,14 @@ func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanI
 	matched := make(map[resourcePlanKey]bool)
 	for _, group := range groupHumanDecisions(decisions, options) {
 		if group.native {
-			printNativeGroupPlan(output, group, facts, matched, options)
+			printNativeGroupPlan(output, group, facts, matched, options, input)
 			continue
 		}
 		decision := group.decisions[0]
 		if managed, ok := decision.ManagedPath(); ok {
 			if !managed.IsNoOp() || options.Verbose {
 				printManagedResourcePlan(output, managed, options)
+				input.printComparison(output, managed.Subject())
 			}
 			continue
 		}
@@ -69,6 +106,7 @@ func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanI
 		}
 
 		printAggregateResourcePlan(output, aggregate, options)
+		input.printComparison(output, aggregate.Subject())
 		if path := input.ClaudeHookSettings.PathFor(aggregate.Contract().CodecContractID()); options.Verbose && path != "" {
 			fmt.Fprintf(output, "    resolved_path=%s\n", Quote(path))
 		}

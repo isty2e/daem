@@ -6,7 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/realization"
@@ -14,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestManagedPathEvidenceRejectsLinkAndSpecialFileDestinations(t *testing.T) {
+func TestManagedPathEvidenceObservesLinksAndSpecialFilesWithoutOpeningThem(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	writeTestFile(t, outside, "outside.md", "outside\n")
@@ -36,15 +35,15 @@ func TestManagedPathEvidenceRejectsLinkAndSpecialFileDestinations(t *testing.T) 
 	}{
 		{name: "final symlink", destination: "final-link", want: "symlink"},
 		{name: "dangling final symlink", destination: "dangling-link", want: "symlink"},
-		{name: "fifo", destination: "fifo", want: "expected regular file"},
+		{name: "fifo", destination: "fifo", want: "special file"},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			request := managedPathTestRequest(t, test.name, outputtest.Parse(t, test.destination), realization.PathProjectionFile)
-			_, err := ManagedPathEvidence(context.Background(), managedPathTestResolver(root), []ManagedPathRequest{request})
-			if err == nil || !strings.Contains(strings.ToLower(err.Error()), test.want) {
-				t.Fatalf("ManagedPathEvidence error = %v, want %q", err, test.want)
+			list, err := ManagedPathEvidence(context.Background(), managedPathTestResolver(root), []ManagedPathRequest{request})
+			if err != nil || len(list) != 1 || list[0].WrongKind() != test.want || list[0].ContentHash() != "" || !list[0].Exists() {
+				t.Fatalf("observation = %v, %v; want only kind %s", list, err, test.want)
 			}
 		})
 	}

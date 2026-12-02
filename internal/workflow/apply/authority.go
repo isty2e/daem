@@ -289,6 +289,23 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return addNativeDocument(document, write)
 	}
 
+	if repair := planned.contributionRepair; repair != nil {
+		requiresRegistry = true
+		for _, request := range repair.requests {
+			if err := builder.AddDocumentWritePair(request.Path, request.Target, request.Scope); err != nil {
+				return applyAuthorityEvidence{}, err
+			}
+		}
+	}
+	for _, placement := range planned.assessment.SkillRepairs {
+		path := placement.Installed
+		if path.Scope() == target.ScopeGlobal {
+			requiresRegistry = true
+		}
+		if err := addWholePath(path.Scope(), path.Destination(), path.ConsumerTargets(), false, true); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+	}
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
 		consumers := decision.ConsumerTargets()
 		previous, hasPrevious := decision.PreviousState()
@@ -307,6 +324,9 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		}
 	}
 	for _, decision := range planned.assessment.Reconciliation.Aggregates() {
+		if planned.contributionRepair != nil {
+			continue
+		} // Selected documents use every physically qualified alias above.
 		document := decision.DocumentAddress()
 		_, native := nativeActors[document]
 		_, nativeCodec := aggregate.AgentConfigSyntaxForCodec(decision.CodecContractID())

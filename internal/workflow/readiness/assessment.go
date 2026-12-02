@@ -18,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
+	"github.com/isty2e/daem/internal/desired/entity"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -38,6 +39,8 @@ import (
 )
 
 type Assessment struct {
+	SelectedContributions  []SelectedContribution
+	SkillRepairs           []reconcileprojection.SkillRepairPlacement
 	StatePath              string
 	CurrentState           durable.Snapshot
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -71,6 +74,7 @@ func (assessment Assessment) NativeObservedDocuments(scope ownership.DocumentSco
 // Input contains canonical inputs for shared non-mutating apply/status
 // assessment.
 type Input struct {
+	Readbacks               *liveobserve.Readbacks
 	Context                 reconcile.OperationContext
 	Paths                   daempaths.Paths
 	Resolver                liveobserve.DestinationResolver
@@ -85,12 +89,24 @@ type Input struct {
 	HookContributionEncoder commandhook.ContributionEncoder
 	MCPContributionEncoder  lockrefine.MCPContributionEncoder
 	Native                  *NativeAssessmentInput
-	NativeReplacement       *topologyprojection.AgentConfigKeySelection
+	NativeReplacement       topologyprojection.ReplacementSelection
 }
 
 // Assess sequences fresh observations and persistence reads, then delegates
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
+	if file, ok := input.NativeReplacement.(topologyprojection.FileReplacementSelection); ok && file.Declaration().Kind() != entity.KindAgentConfig {
+		return assessOwnedPathReplacement(ctx, input, file)
+	}
+	if skill, ok := input.NativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
+		return assessOwnedPathReplacement(ctx, input, skill)
+	}
+	if handler, ok := input.NativeReplacement.(topologyprojection.HookReplacementSelection); ok {
+		return assessHookReplacement(ctx, input, handler)
+	}
+	if binding, ok := input.NativeReplacement.(topologyprojection.MCPReplacementSelection); ok {
+		return assessMCPReplacement(ctx, input, binding)
+	}
 	if input.NativeReplacement != nil {
 		return assessNativeReplacement(ctx, input)
 	}
@@ -156,6 +172,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.MCPContributionEncoder,
 		input.Context,
 		input.RelationObservations,
+		input.Readbacks,
 		persistenceEpoch.physicalBudget,
 		native,
 	)
@@ -185,6 +202,7 @@ func buildAssessment(
 	mcpEncoder lockrefine.MCPContributionEncoder,
 	operationContext reconcile.OperationContext,
 	providedRelationObservations *relationobserve.Batch,
+	readbacks *liveobserve.Readbacks,
 	physicalBudget *physicalwork.Budget,
 	native ...nativeAssessmentSources,
 ) (Assessment, error) {
@@ -204,6 +222,9 @@ func buildAssessment(
 	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection)
 	if err != nil {
 		return Assessment{}, err
+	}
+	for i := range managedInputs.requests {
+		managedInputs.requests[i].Readbacks = readbacks
 	}
 	aggregateInputs, err := buildManagedAggregatePlanningInputs(
 		ctx,

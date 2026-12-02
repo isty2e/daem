@@ -14,6 +14,27 @@ import (
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
+func TestManagedDiffWithholdsBothSidesAndCredentialContext(t *testing.T) {
+	var out bytes.Buffer
+	report := DryRunDiffReport{Diffs: []DryRunDiff{{
+		CurrentContent: []byte("unchanged 80%\nAuthorization: Bearer context-credential\n--api-key=old-key\napi_key = \"first-line\nsecond-line\"\nold public line\n"),
+		DesiredContent: []byte("unchanged 80%\nAuthorization: Bearer context-credential\n--api-key=new-key\nnew public line\n--password=end-secret"),
+	}}}
+	if err := PrintDryRunDiffs(context.Background(), &out, report); err != nil {
+		t.Fatal(err)
+	}
+	for _, sensitive := range []string{"context-credential", "old-key", "new-key", "Authorization:", "second-line", "end-secret"} {
+		if strings.Contains(out.String(), sensitive) {
+			t.Fatalf("managed diff disclosed %q", sensitive)
+		}
+	}
+	for _, detail := range []string{"-[protected line withheld]", "+[protected line withheld]", " [protected line withheld]", "-old public line", "+new public line", "unchanged 80%", "No newline at end of file"} {
+		if !strings.Contains(out.String(), detail) {
+			t.Fatalf("diff omitted %q: %s", detail, &out)
+		}
+	}
+}
+
 func TestDryRunDiffReportFromPreservesTypedFactsAndCopiesMutableContent(t *testing.T) {
 	entityID, err := entity.New(entity.KindInstructions, "project")
 	if err != nil {

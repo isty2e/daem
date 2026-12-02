@@ -3,10 +3,12 @@
 package commit
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -252,16 +254,25 @@ func readWindowsRegularFile(
 	maximumBytes int64,
 	chargeWork bool,
 ) ([]byte, fs.FileMode, EntryIdentity, error) {
-	path, err := rootedCapabilityPath(capability)
+	var content bytes.Buffer
+	mode, id, err := copyWindowsRegularFile(ctx, capability, maximumBytes, chargeWork, &content)
 	if err != nil {
 		return nil, 0, EntryIdentity{}, err
 	}
+	return content.Bytes(), mode, id, nil
+}
+
+func copyWindowsRegularFile(ctx context.Context, capability rootedpath.CommitCapability, maximumBytes int64, chargeWork bool, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
+	path, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return 0, EntryIdentity{}, err
+	}
 	if chargeWork {
 		if err := ctx.Err(); err != nil {
-			return nil, 0, EntryIdentity{}, err
+			return 0, EntryIdentity{}, err
 		}
 		if err := capability.AdmitPhysicalWork(0, 1, 0); err != nil {
-			return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, err)
+			return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, err)
 		}
 	}
 	anchor, err := openWindowsDestinationAnchor(ctx, capability, false)
@@ -269,42 +280,41 @@ func readWindowsRegularFile(
 		defer anchor.close()
 	}
 	if err != nil {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureIdentity, path, err)
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureIdentity, path, err)
 	}
 	observed, err := openWindowsObservedEntry(ctx, anchor, true, true, false)
 	if observed != nil {
 		defer observed.close()
 	}
 	if err != nil {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureIdentity, path, err)
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureIdentity, path, err)
 	}
 	if observed.identity.kind == entryKindSymlink {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureIdentity, path, rootedFinalSymlinkFailure(path))
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureIdentity, path, rootedFinalSymlinkFailure(path))
 	}
 	if observed.identity.kind != entryKindRegular {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, path, fmt.Errorf("entry is not a regular file"))
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, path, fmt.Errorf("entry is not a regular file"))
 	}
 	if err := validateWindowsCanonicalEntryAttributes(observed.facts.attribute.attributes, false); err != nil {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureMetadata, path, err)
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseCaptureMetadata, path, err)
 	}
 	if chargeWork {
 		size := observed.facts.standard.endOfFile
 		if size < 0 || size > maximumBytes {
-			return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, newRegularFileReadLimitError(maximumBytes, size))
+			return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, newRegularFileReadLimitError(maximumBytes, size))
 		}
 		if err := capability.AdmitPhysicalWork(0, 0, size); err != nil {
-			return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, err)
+			return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, err)
 		}
 		maximumBytes = size
 	}
-	content, err := readWindowsPayloadUpTo(ctx, observed.handle.Handle(), maximumBytes)
-	if err != nil {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, err)
+	if err := copyWindowsPayloadWithFaults(ctx, observed.handle.Handle(), maximumBytes, faultPlan{}, sink); err != nil {
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseReadPayload, path, err)
 	}
 	if err := revalidateWindowsObservedEntry(ctx, anchor, observed); err != nil {
-		return nil, 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseRevalidateEntry, path, err)
+		return 0, EntryIdentity{}, windowsFailureBeforeVisibility(phaseRevalidateEntry, path, err)
 	}
-	return content, observed.mode, observed.identity, nil
+	return observed.mode, observed.identity, nil
 }
 
 // SnapshotRootedDirectoryEntries returns one stable immediate-child inventory

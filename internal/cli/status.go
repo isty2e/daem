@@ -16,6 +16,7 @@ func prepareStatusInvocation(args []string, stdout io.Writer, stderr io.Writer, 
 	manifestPath := flags.String("manifest", "", "path to daem.toml")
 	checkOutput := flags.Bool("check", false, "exit non-zero when status is not clean")
 	flags.Bool("json", false, "emit structured JSON output")
+	showDiff := flags.Bool("diff", false, "compare observed managed outputs with their desired values")
 	verbose := flags.Bool("verbose", false, "emit additional human-readable evidence")
 	flags.Var(&targetValues, "target", "target to inspect; may be repeated")
 	plan := prepareGoArguments(flags, args)
@@ -32,7 +33,7 @@ func prepareStatusInvocation(args []string, stdout io.Writer, stderr io.Writer, 
 		if flags.NArg() != 0 {
 			return response.failure(usageFailure, unexpectedArgumentDiagnostic(flags.Arg(0), targetValues))
 		}
-		if err := validatePresentationFlags("status", plan.output == requestedJSON, *verbose, false); err != nil {
+		if err := validatePresentationFlags("status", plan.output == requestedJSON, *verbose, *showDiff); err != nil {
 			return response.failure(usageFailure, humanFailureDiagnostic(err))
 		}
 
@@ -40,6 +41,7 @@ func prepareStatusInvocation(args []string, stdout io.Writer, stderr io.Writer, 
 			ManifestPath: *manifestPath,
 			LockfilePath: "",
 			TargetValues: targetValues.strings(),
+			ShowDiff:     *showDiff,
 		})
 		if err != nil {
 			diagnostic := assessmentFailureDiagnostic(err).WithPermissionProtection(result.PermissionProtection).WithPrefix("status failed: ")
@@ -90,6 +92,7 @@ func prepareStatusInvocation(args []string, stdout io.Writer, stderr io.Writer, 
 		humanOptions := clipresent.HumanOptions{Verbose: *verbose}
 		clipresent.PrintPermissionProtection(stdout, result.PermissionProtection)
 		clipresent.PrintStatusPlanWithOptions(stdout, clipresent.HumanPlanInput{
+			Comparisons:        result.Comparisons,
 			ClaudeHookSettings: result.ClaudeHookSettings,
 			Reconciliation:     result.Reconciliation,
 			MCPStatuses:        mcpStatuses,

@@ -87,6 +87,7 @@ type journalDirectoryEvidence struct {
 type ActiveJournal struct {
 	journalDirectoryEvidence
 	physicalAuthority ActiveJournalAuthority
+	selectedPayloads  map[string]mutationfs.EntryIdentity
 }
 
 func (inventory RootInventory) Decision() retirement.Decision { return inventory.decision }
@@ -574,12 +575,29 @@ func loadResidueJournalEvidence(
 	entry mutationfs.DirectoryEntrySnapshot,
 	options Options,
 ) (journalDirectoryEvidence, error) {
-	return loadJournalDirectoryEvidence(
-		ctx,
-		filepath.Join(recoveryRoot, entry.Name()),
-		entry,
-		options,
-	)
+	path := filepath.Join(recoveryRoot, entry.Name())
+	loaded, err := loadJournalDirectoryEvidence(ctx, path, entry, options)
+	if err != nil {
+		return journalDirectoryEvidence{}, err
+	}
+	if selected, ok := loaded.record.SelectedPayloadRecord(); ok {
+		witness, err := NewActiveAuthority(entry.Identity())
+		if err != nil {
+			return journalDirectoryEvidence{}, err
+		}
+		budget := options.PhysicalPathBudget
+		if _, ok := budget.(interface{ AdmitPhysicalWork(int, int, int64) error }); !ok {
+			budget = physicalwork.NewCaptureBudget(budget)
+		}
+		blobs, err := openSelectedPayloads(ctx, path, witness, selected, options.Filesystem, budget)
+		if err != nil {
+			return journalDirectoryEvidence{}, err
+		}
+		if err := errors.Join(blobs.Verify(ctx, selected), blobs.Close()); err != nil {
+			return journalDirectoryEvidence{}, err
+		}
+	}
+	return loaded, nil
 }
 
 func loadJournalDirectoryEvidence(
@@ -654,11 +672,26 @@ func loadJournalDirectoryEvidence(
 	}
 	decode := options.Decoder
 	if decode == nil {
-		decode = journalrecord.DecodeOrdinarySnapshot
+		decode = journalrecord.DecodeInventorySnapshot
 	}
 	record, err := decode(ctx, snapshot, journalPath, options.StateCodec)
 	if err != nil {
 		return journalDirectoryEvidence{}, err
+	}
+	if selected, ok := record.SelectedPayloadRecord(); ok {
+		wantsBlobs := len(selected.Payloads()) != 0
+		children := before.Entries()
+		if len(children) != 1 && !wantsBlobs || len(children) != 2 && wantsBlobs {
+			return journalDirectoryEvidence{}, fmt.Errorf("skill journal has unexpected member storage layout")
+		}
+		for _, child := range children {
+			if child.Name() == journalrecord.FileName {
+				continue
+			}
+			if !wantsBlobs || child.Name() != journalrecord.SkillBlobDirectory || child.Kind() != mutationfs.EntryKindDirectory || !child.OwnedByInvoker() || child.Mode().Perm() != retirement.DirectoryMode {
+				return journalDirectoryEvidence{}, fmt.Errorf("skill journal member storage is unqualified")
+			}
+		}
 	}
 	if !record.Initialized() {
 		return journalDirectoryEvidence{}, fmt.Errorf("recovery inventory has no admitted journal record")

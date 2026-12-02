@@ -21,7 +21,7 @@ The current CLI has no top-level `update`, `plan`, `diff`, `install`, `uninstall
 
 ### Requirement: Require the mode appropriate to the effect
 
-The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage` and `lock` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and `replace agent-config` require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
+The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage` and `lock` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and every `replace` leaf require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
 
 For interactive authorization, stdin, stdout and stderr must all be terminals. Finish the disclosure to stdout before printing the prompt to stderr. Accept `y` or `yes` after trimming whitespace and folding case; EOF, interruption and output failure cannot approve. JSON does not share an interactive prompt. An empty host/runtime plan or an already completed state migration can skip the prompt. Command admission still applies: even a bare completed migration repeat requires the three terminals, or an explicit noninteractive mode.
 
@@ -32,7 +32,7 @@ For interactive authorization, stdin, stdout and stderr must all be terminals. F
 
 ### Requirement: Keep presentation and executable authority separate
 
-Presentation flags SHALL change disclosure, not selection, planning, authority or effects. JSON excludes `--verbose` and `--diff`; an admitted diff flag requires `--dry-run` and may accompany `--verbose`. Each supporting leaf owns its choices, including selected native-value previews and metadata-only releases. Only `status` and `outdated` use `--check`; it affects the exit decision, not the ordinary result.
+Presentation flags SHALL change disclosure, not selection, planning, authority or effects. JSON excludes `--verbose` and `--diff`; an admitted diff flag may accompany `--verbose`. For effect commands it requires `--dry-run`; `status --diff` is observational and does not take `--dry-run`. Each supporting leaf owns its choices, including selected native-value previews and metadata-only releases. Only `status` and `outdated` use `--check`; it affects the exit decision, not the ordinary result.
 
 The human presentation retains relevant blockers, effects, destructive implications, uncertainty and actionable guidance. Relation no-ops do not describe every secondary host effect. Verbose adds bounded typed evidence and omits unprojectable or incomplete error detail rather than emitting arbitrary raw errors. The [presenter](../../../internal/cli/present) owns quoting, evidence limits, redaction and disclosure rules. Human syntax error locations use one-based line and column when available; unknown keys identify the authored expression using rune columns. Source or placement advice does not perform a repair. An environment failure during path/host-load identity resolution is not automatically invalid declaration input.
 
@@ -40,6 +40,16 @@ The human presentation retains relevant blockers, effects, destructive implicati
 
 - **WHEN** a supported leaf receives both `--json` and `--diff`
 - **THEN** it refuses the conflicting presentations rather than merging a text diff into JSON
+
+#### Scenario: A managed-output diff contains a recognized credential
+
+- **WHEN** status, executable apply or selected replacement would display managed-output text or structured values containing a recognized credential
+- **THEN** use the same subject-appropriate bounded disclosure, including context lines, nested sensitive fields and split credential option/value arguments; withhold details that cannot safely be rendered and preserve the observed comparison. Apply's executable-plan boundary and exit decision are unchanged
+
+#### Scenario: Inspect drift with a check exit code
+
+- **WHEN** the operator runs `status --check --diff` on a workspace with a blocked managed output
+- **THEN** it delivers its human diagnostic and returns the ordinary nonclean check result without constructing an executable plan
 
 ### Requirement: Preserve argument identity without disclosing unsafe input
 
@@ -76,7 +86,8 @@ The current families correspond to their [version constants](../../../internal/c
 | `lock`, `outdated` | 6 |
 | List resources; outputs; paths | 4; 8; 2 |
 | Reconciliation plan (`status`, apply preview); apply result | 22; 28 |
-| `replace agent-config`; `import agent-config` and its recovery | 2; 3 |
+| `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
+| Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 12 |
 | `migrate state`; `migrate metadata` (independent) | 1 each |
 | `doctor`; `probe mcp-server`; `refresh extension` | 3; 1; 4 |

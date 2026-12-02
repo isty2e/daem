@@ -108,3 +108,22 @@ Daem SHALL recover interrupted Codex work only using its recorded destination au
 
 - **WHEN** an interrupted operation has a recorded Codex destination and the current selection differs
 - **THEN** recovery uses the recorded authority subject to its qualification requirements
+
+### Requirement: Recover only the content displaced by selected replacement
+
+Before the first selected mutation, replacement SHALL journal evidence for its actual effects at the granularity used to write them. A skill member and a handler in a shared document cannot be rolled back by blindly replacing their entire container. Recovery uses the recorded placement and scope, guards against a third state and does not read the latest lock as the undo source.
+
+#### Scenario: A disjoint cache changes during an interrupted skill repair
+
+- **WHEN** selected shipped members have been changed but their management state has not committed, and an unrelated cache now differs
+- **THEN** restore the displaced owned members against qualified pre/post evidence without backing up, moving, deleting or restoring the cache
+
+#### Scenario: A neighboring handler changes during an interrupted hook repair
+
+- **WHEN** the affected handler and its placement can still be independently qualified but an unrelated handler has changed
+- **THEN** compensate the selected change without restoring a stale hooks container or its ordering; refuse if the selected edit cannot be isolated
+
+#### Scenario: An older executable cannot represent a recorded effect
+
+- **WHEN** recovery encounters a journal version or effect it does not understand
+- **THEN** leave the journal and destinations in place rather than attempting a whole-file or whole-tree fallback

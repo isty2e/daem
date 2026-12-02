@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/output"
@@ -36,49 +35,35 @@ func TestManagedPathEvidenceObservesCanonicalFileAndDirectory(t *testing.T) {
 	}
 }
 
-func TestManagedPathEvidenceRejectsCrossKindAndDuplicateRequests(t *testing.T) {
+func TestManagedPathEvidenceSeparatesEntryKindFromInvalidRequest(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "AGENTS.md", "instructions\n")
 	if err := os.Mkdir(filepath.Join(root, "directory"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-
-	tests := []struct {
-		name     string
-		requests []ManagedPathRequest
-		want     string
-	}{
-		{
-			name: "directory cannot satisfy file request",
-			requests: []ManagedPathRequest{
-				managedPathTestRequest(t, "file", outputtest.Parse(t, "directory"), realization.PathProjectionFile),
-			},
-			want: "expected regular file",
-		},
-		{
-			name: "file cannot satisfy directory request",
-			requests: []ManagedPathRequest{
-				managedPathTestRequest(t, "directory", outputtest.Parse(t, "AGENTS.md"), realization.PathProjectionDirectory),
-			},
-			want: "expected directory",
-		},
-		{
-			name: "same subject and address cannot change kind",
-			requests: []ManagedPathRequest{
-				managedPathTestRequest(t, "duplicate", outputtest.Parse(t, "AGENTS.md"), realization.PathProjectionFile),
-				managedPathTestRequest(t, "duplicate", outputtest.Parse(t, "AGENTS.md"), realization.PathProjectionDirectory),
-			},
-			want: "conflicts with duplicate subject/address",
-		},
+	resolver := managedPathTestResolver(root)
+	file := managedPathTestRequest(t, "file", outputtest.Parse(t, "directory"), realization.PathProjectionFile)
+	dir := managedPathTestRequest(t, "tree", outputtest.Parse(t, "AGENTS.md"), realization.PathProjectionDirectory)
+	found, err := ManagedPathEvidence(context.Background(), resolver, []ManagedPathRequest{file, dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"directory": "directory", "AGENTS.md": "regular file"}
+	for _, entry := range found {
+		path := entry.Destination().String()
+		if !entry.Exists() || entry.WrongKind() != want[path] || entry.ContentHash() != "" {
+			t.Fatalf("unexpected evidence for %s: %+v", path, entry)
+		}
+		delete(want, path)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing observations: %v", want)
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := ManagedPathEvidence(context.Background(), managedPathTestResolver(root), test.requests)
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("ManagedPathEvidence error = %v, want %q", err, test.want)
-			}
-		})
+	conflict := file
+	conflict.ContentKind = realization.PathProjectionDirectory
+	if _, err := ManagedPathEvidence(context.Background(), resolver, []ManagedPathRequest{file, conflict}); err == nil {
+		t.Fatal("accepted conflicting observation requests")
 	}
 }
 

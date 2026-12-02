@@ -214,6 +214,18 @@ func ObservedTreeBaseline(plan RecoverablePlan) recovery.TreeBaseline {
 func ActiveRecoveryJournalAuthority(
 	recoverable RecoverablePlan,
 ) (journalinventory.ActiveJournalAuthority, bool) {
+	if selected, ok := SelectedFileActiveRecoveryPlan(recoverable); ok {
+		active := selected.source.PhysicalAuthority()
+		return active, active.Validate() == nil
+	}
+	if selected, ok := SelectedContributionActiveRecoveryPlan(recoverable); ok {
+		active := selected.source.PhysicalAuthority()
+		return active, active.Validate() == nil
+	}
+	if skill, ok := SkillActiveRecoveryPlan(recoverable); ok {
+		active := skill.source.PhysicalAuthority()
+		return active, active.Validate() == nil
+	}
 	if release, ok := NativeReleaseActiveRecoveryPlan(recoverable); ok {
 		active := release.Source().PhysicalAuthority()
 		return active, active.Validate() == nil
@@ -266,6 +278,30 @@ func LoadRecoverablePlanWithOptions(
 			return nil, err
 		}
 		if inventory.Active() != nil {
+			if _, selected := inventory.Active().Record().SelectedFile(); selected {
+				if options.ValidateBeforeActiveObservation != nil {
+					if err := options.ValidateBeforeActiveObservation(ctx, inventory.Active().Record()); err != nil {
+						return nil, err
+					}
+				}
+				return loadSelectedFileRecoveryPlan(ctx, paths, options, inventory)
+			}
+			if _, selected := inventory.Active().Record().SelectedContribution(); selected {
+				if options.ValidateBeforeActiveObservation != nil {
+					if err := options.ValidateBeforeActiveObservation(ctx, inventory.Active().Record()); err != nil {
+						return nil, err
+					}
+				}
+				return loadSelectedContributionPlan(ctx, paths, options, inventory)
+			}
+			if _, skill := inventory.Active().Record().Skill(); skill {
+				if options.ValidateBeforeActiveObservation != nil {
+					if err := options.ValidateBeforeActiveObservation(ctx, inventory.Active().Record()); err != nil {
+						return nil, err
+					}
+				}
+				return loadSkillRecoveryPlan(ctx, paths, options, inventory)
+			}
 			if _, release := inventory.Active().Record().NativeRelease(); release {
 				if !options.TreeBaseline.Empty() {
 					return nil, fmt.Errorf("a baseline tree requires an active journal with a recorded directory")

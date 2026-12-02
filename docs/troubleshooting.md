@@ -780,11 +780,10 @@ relation and release only daem's management authority.
 
 ## A Managed Output Drifted
 
-Daem refuses to overwrite or remove a managed output that differs from its
-recorded baseline. First preserve the local edits and inspect `daem status
---verbose` for the destination and mismatch. A blocked `apply --dry-run --diff`
-does **not** produce content diffs. Compare reviewed copies outside daem; a
-recorded hash is not a backup.
+Ordinary apply refuses to overwrite or remove a managed output that differs
+from its recorded baseline. Preserve local edits, then run `daem status --diff`
+with the same manifest and targets. It compares the host with the current lock
+even when `apply --dry-run --diff` is blocked. A recorded hash is not a backup.
 
 For a copied skill, changing or removing a shipped file is drift even if the
 next release no longer ships that file. Adding a cache or a note is not drift;
@@ -807,12 +806,13 @@ Choose the intended direction before changing files:
   just the generated `AGENTS.md`. When the live content and required metadata
   exactly match the newly locked output, apply can record the current managed
   state. Recheck the whole preview before authorization.
-- **Restore declared content:** after preserving the edit, independently restore
-  the known managed baseline, including required metadata. Then preview apply
-  again; it can update that baseline to the locked desired output. Daem has no
-  general automatic baseline-restore or force-overwrite command. If the baseline
-  is unavailable or uncertain, stop for manual analysis rather than deleting
-  state or replacing the output speculatively.
+- **Restore declared content:** preview [replacement of the named output](cli.md#replace-a-managed-output).
+  For an instruction named `project-rules`, use
+  `daem replace instruction project-rules --dry-run --diff`. For a managed
+  configuration key, use `daem replace agent-config codex-preferences --key /tui/notifications --dry-run`.
+  Replacement uses the current lock, not an archived installation. If daem
+  cannot identify a host-edited hook, inspect the settings yourself; do not
+  remove an unrelated handler to make the preview pass.
 - **Release ownership:** removing a declaration and applying is a removal path,
   not a way to leave the output in place. For an agent configuration declaration,
   [`unmanage agent-config`](cli.md#unmanage-agent-config) keeps the current file
@@ -820,6 +820,12 @@ Choose the intended direction before changing files:
   release retained management after you remove the declaration. For an
   eligible extension, [`unmanage extension`](cli.md#unmanage-extension) keeps
   the host relation; it cannot release a pending Pi pin change.
+
+If the reason is `wrong_output_kind`, the recorded file or directory has been
+replaced by another kind of entry, such as a symlink. Daem leaves it alone.
+Move the conflicting entry aside, then preview apply to recreate the managed
+output. An occupied destination that daem never owned is instead reported as
+`unmanaged_output_exists`.
 
 For a config entry, reconcile only its owned contribution and preserve disjoint
 host fields. For a moved or removed destination, source changes alone do not

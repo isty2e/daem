@@ -25,9 +25,10 @@ import (
 var ErrReplacementPlanChanged = errors.New("replacement plan changed; request a fresh dry-run and approval")
 
 type NativeReplacementInput struct {
-	ManifestPath string
-	ID           string
-	Keys         []string
+	WholeDocument bool
+	ManifestPath  string
+	ID            string
+	Keys          []string
 }
 
 // NativeReplacementPlan owns one prepared, not-yet-approved direct operation.
@@ -38,10 +39,12 @@ type NativeReplacementPlan struct {
 }
 
 type NativeReplacementDisclosure struct {
-	Fingerprint string
-	Declaration entity.ID
-	Keys        []NativeReplacementKey
-	Result      CommandResult
+	Contributions []ContributionDiff
+	Outputs       []ReplacementOutput
+	Fingerprint   string
+	Declaration   entity.ID
+	Keys          []NativeReplacementKey
+	Result        CommandResult
 }
 
 type NativeReplacementKey struct {
@@ -53,12 +56,68 @@ type NativeReplacementKey struct {
 	Desired        string
 }
 
+func (d NativeReplacementDisclosure) ActionCount() int {
+	if len(d.Outputs) == 0 {
+		return len(d.Result.Reconciliation.MutatingDecisions())
+	}
+	count := 0
+	for _, o := range d.Outputs {
+		if o.Action != "current" {
+			count++
+		}
+	}
+	return count
+}
+
+func PlanManagedPathReplacement(ctx context.Context, manifest, subject, name string, targets []string) (*NativeReplacementPlan, error) {
+	var kind entity.Kind
+	switch subject {
+	case "instruction":
+		kind = entity.KindInstructions
+	case "skill":
+		kind = entity.KindSkill
+	case "hook-asset":
+		kind = entity.KindHookAsset
+	case "hook":
+		kind = entity.KindHook
+	case "mcp-server":
+		kind = entity.KindMCPServer
+	default:
+		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement subject %q", subject)}
+	}
+	id, err := entity.New(kind, name)
+	if err != nil {
+		return nil, commandInputError{cause: err}
+	}
+	var selection topologyprojection.ReplacementSelection
+	switch kind {
+	case entity.KindInstructions, entity.KindHookAsset:
+		selection, err = topologyprojection.SelectOwnedFiles(id)
+	case entity.KindSkill:
+		selection, err = topologyprojection.SelectSkillMembers(id)
+	case entity.KindHook:
+		selection, err = topologyprojection.SelectHookHandlers(id)
+	case entity.KindMCPServer:
+		selection, err = topologyprojection.SelectMCPBindings(id)
+	default:
+		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement kind %q", kind)}
+	}
+	if err != nil {
+		return nil, commandInputError{cause: err}
+	}
+	return planSelectedReplacement(ctx, manifest, targets, selection)
+}
+
 func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*NativeReplacementPlan, error) {
 	selection, err := normalizeNativeReplacementInput(input)
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: input.ManifestPath, nativeReplacement: &selection})
+	return planSelectedReplacement(ctx, input.ManifestPath, nil, selection)
+}
+
+func planSelectedReplacement(ctx context.Context, manifest string, targets []string, selection topologyprojection.ReplacementSelection) (*NativeReplacementPlan, error) {
+	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: manifest, TargetValues: targets, nativeReplacement: selection})
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -67,7 +126,7 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 		return nil, errors.Join(fmt.Errorf("replacement is blocked by selected key or ownership constraints"), prepared.Close())
 	}
 	planned := prepared.lifecycle.planned
-	payload, err := nativeReplacementApprovalPayload(planned)
+	payload, err := replacementApprovalPayload(planned)
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -75,6 +134,20 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 	plan.disclosure = NativeReplacementDisclosure{
 		Fingerprint: "v1:" + hex.EncodeToString(digest[:]), Declaration: selection.Declaration(),
 		Result: cloneCommandResult(prepared.CommandResult),
+	}
+	if r := planned.contributionRepair; r != nil {
+		plan.disclosure.Outputs = r.outputs
+		plan.disclosure.Contributions = r.diff
+		return plan, nil
+	}
+	if planned.skillRepair != nil {
+		plan.disclosure.Outputs = planned.skillRepair.outputs
+	}
+	if _, file := selection.(topologyprojection.FileReplacementSelection); file {
+		plan.disclosure.Outputs, err = replacementFileOutputs(planned)
+		if err != nil {
+			return nil, errors.Join(err, prepared.Close())
+		}
 	}
 	for _, decision := range planned.assessment.Reconciliation.Aggregates() {
 		request, err := nativeAuthorityRequestFor(planned, decision.DocumentAddress())
@@ -124,6 +197,14 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 func (plan *NativeReplacementPlan) Disclosure() NativeReplacementDisclosure {
 	result := plan.disclosure
 	result.Keys = append([]NativeReplacementKey(nil), result.Keys...)
+	result.Outputs = slices.Clone(result.Outputs)
+	result.Contributions = slices.Clone(result.Contributions)
+	for i := range result.Outputs {
+		result.Outputs[i].Consumers = slices.Clone(result.Outputs[i].Consumers)
+		result.Outputs[i].Hooks = slices.Clone(result.Outputs[i].Hooks)
+		result.Outputs[i].Assets = slices.Clone(result.Outputs[i].Assets)
+		result.Outputs[i].Members = slices.Clone(result.Outputs[i].Members)
+	}
 	result.Result = cloneCommandResult(result.Result)
 	return result
 }
@@ -229,10 +310,16 @@ func nativeReplacementApprovalPayload(planned commandPlan) ([]byte, error) {
 	return operationplan.NativeReplacementPayload(identity, source, protections, limits)
 }
 
-func normalizeNativeReplacementInput(input NativeReplacementInput) (topologyprojection.AgentConfigKeySelection, error) {
+func normalizeNativeReplacementInput(input NativeReplacementInput) (topologyprojection.ReplacementSelection, error) {
 	id, err := entity.New(entity.KindAgentConfig, input.ID)
 	if err != nil {
 		return topologyprojection.AgentConfigKeySelection{}, commandInputError{cause: err}
+	}
+	if input.WholeDocument {
+		if len(input.Keys) != 0 {
+			return nil, commandInputError{cause: fmt.Errorf("--key and --whole-document are mutually exclusive")}
+		}
+		return topologyprojection.SelectOwnedFiles(id)
 	}
 	keys := make([]output.KeyPath, 0, len(input.Keys))
 	for _, raw := range input.Keys {

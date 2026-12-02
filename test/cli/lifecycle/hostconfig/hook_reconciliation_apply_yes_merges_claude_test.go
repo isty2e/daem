@@ -128,11 +128,11 @@ targets = ["claude-code"]
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	exitCode := testkit.RunVerboseCLI([]string{"status", "--manifest", manifestPath}, &stdout, &stderr)
+	exitCode := testkit.RunVerboseCLI([]string{"status", "--diff", "--manifest", manifestPath}, &stdout, &stderr)
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "reason=drifted_output") {
+	if !strings.Contains(stdout.String(), "reason=drifted_output") || !strings.Contains(stdout.String(), "cannot be independently identified") || strings.Contains(stdout.String(), "make hacked") {
 		t.Fatalf("stdout = %q, want managed hook drift blocked", stdout.String())
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
+	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -29,6 +30,7 @@ type retirementExecution struct {
 	activePath         string
 	activeAuthority    journalinventory.ActiveJournalAuthority
 	journalFingerprint string
+	selectedPayloads   journalrecord.SelectedPayloadRecord
 	start              retirementStart
 }
 
@@ -165,6 +167,10 @@ func executePreparedRetirement(
 		); err != nil {
 			return err
 		}
+		maxRecordBytes := journalrecord.MaximumBytes
+		if execution.selectedPayloads != nil {
+			maxRecordBytes = evidence.active.fileSizes[journalrecord.FileName]
+		}
 		if err := executeRetirementStep(
 			gate,
 			RetirementStepValidateActiveRecord,
@@ -177,6 +183,7 @@ func executePreparedRetirement(
 					prepared.stateCodec,
 					"active recovery journal",
 					prepared.journalDecoder,
+					maxRecordBytes,
 				)
 			},
 		); err != nil {

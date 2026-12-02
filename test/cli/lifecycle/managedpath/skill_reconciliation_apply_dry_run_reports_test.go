@@ -157,7 +157,7 @@ targets = ["codex"]
 	}
 }
 
-func TestRunStatusRejectsFileAtManagedSkillDirectoryDestination(t *testing.T) {
+func TestStatusReportsFileAtManagedSkillDirectoryWithoutInspectingContents(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")
 	lockfilePath := filepath.Join(tempDir, "daem.lock.toml")
@@ -181,18 +181,21 @@ targets = ["codex"]
 		testkit.SkillPathState(t, "oracle", []string{"codex"}, "project", ".agents/skills/oracle", "sha256:old-dir"),
 	))
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := testkit.RunVerboseCLI([]string{"status", "--manifest", manifestPath}, &stdout, &stderr)
-	if exitCode != 1 {
-		t.Fatalf("exitCode = %d, want 1", exitCode)
+	for _, tc := range []struct {
+		args []string
+		exit int
+	}{
+		{[]string{"status"}, 0},
+		{[]string{"status", "--check"}, 1},
+		{[]string{"apply", "--dry-run"}, 1},
+		{[]string{"apply", "--yes"}, 1},
+	} {
+		code, out, errOut := testkit.RunCapturedCLI(append(tc.args, "--manifest", manifestPath, "--json")...)
+		if code != tc.exit || !strings.Contains(out, "wrong_output_kind") || strings.Contains(out, "not a directory\\n") {
+			t.Fatalf("%v: exit %d, stdout %s, stderr %s", tc.args, code, out, errOut)
+		}
 	}
-	if stdout.Len() != 0 {
-		t.Fatalf("stdout = %q, want empty", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), `observe destination ".agents/skills/oracle": expected directory`) {
-		t.Fatalf("stderr = %q, want expected directory diagnostic", stderr.String())
-	}
+	testkit.AssertFileContent(t, filepath.Join(tempDir, ".agents/skills/oracle"), "not a directory\n")
 }
 
 func TestRunApplyYesManagesMatchingUnmanagedSkillDirectory(t *testing.T) {

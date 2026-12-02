@@ -47,6 +47,8 @@ func AgentConfigReconciliationGuidance(result reconcile.Result, manifestPath str
 		}
 		if _, present := declared[id]; !present {
 			guidance = append(guidance, agentConfigDocumentRetirementGuidance(decision, id, manifestPath)...)
+		} else if previous, ok := decision.PreviousState(); ok && previous.Destination() == decision.Destination() && decision.DesiredHash() != "" {
+			guidance = append(guidance, agentConfigPreviewGuidance("replace", id, manifestPath, "preview restoring the owned file from the current lock", "--whole-document", "--diff"))
 		}
 	}
 	return guidance
@@ -169,7 +171,11 @@ func agentConfigReleaseGuidance(id entity.ID, selected target.Target, scope targ
 }
 
 func agentConfigPreviewGuidance(operation string, id entity.ID, manifestPath, purpose string, options ...string) Guidance {
-	command := []string{"daem", operation, AgentConfigResourceName}
+	return resourcePreviewGuidance(operation, AgentConfigResourceName, id, manifestPath, purpose, options...)
+}
+
+func resourcePreviewGuidance(operation, kind string, id entity.ID, manifestPath, purpose string, options ...string) Guidance {
+	command := []string{"daem", operation, kind}
 	literal := strings.HasPrefix(id.Name(), "-")
 	if !literal {
 		command = append(command, id.Name())
@@ -184,7 +190,7 @@ func agentConfigPreviewGuidance(operation string, id entity.ID, manifestPath, pu
 	}
 	guidance, err := CommandGuidance(command, purpose)
 	if err != nil {
-		return InstructionGuidance(fmt.Sprintf("preview %s agent-config for the selected declaration in the same manifest", operation))
+		return InstructionGuidance(fmt.Sprintf("preview %s %s for the selected declaration in the same manifest", operation, kind))
 	}
 	return guidance
 }

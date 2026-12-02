@@ -69,6 +69,10 @@ func PrepareRootedTreeWithLimits(
 	limits mutationfs.TreeTraversalLimits,
 	populate func(mutationfs.RootedTreeWriter) error,
 ) (*PreparedRootedTree, error) {
+	return prepareRootedTreeWithLimits(ctx, capability, limits, populate, true)
+}
+
+func prepareRootedTreeWithLimits(ctx context.Context, capability rootedpath.CommitCapability, limits mutationfs.TreeTraversalLimits, populate func(mutationfs.RootedTreeWriter) error, createAncestors bool) (*PreparedRootedTree, error) {
 	if ctx == nil {
 		if capability != nil {
 			_ = capability.Close()
@@ -98,7 +102,7 @@ func PrepareRootedTreeWithLimits(
 		return nil, fmt.Errorf("rooted tree write limits: %w", err)
 	}
 
-	anchor, err := openRootedAnchoredParent(path, capability, true)
+	anchor, err := openRootedAnchoredParent(path, capability, createAncestors)
 	if err != nil {
 		failure := failFileBeforeVisibility(path, phaseCreateAncestors, err, anchor, "", EntryIdentity{}, faultPlan{})
 		if anchor != nil {

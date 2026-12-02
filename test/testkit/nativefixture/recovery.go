@@ -454,6 +454,13 @@ func RecoveryCLIHelperProcess(t *testing.T) {
 		}
 	}
 	execution := applyworkflow.ExecuteOptions{NativeFilesystem: store}
+	if boundary == "selected-host" || boundary == "selected-state" {
+		execution.ExecuteEvents = func(e executionevent.Event) {
+			if boundary == "selected-host" && e.Kind == executionevent.ActionDone || boundary == "selected-state" && e.Kind == executionevent.StatefileWritten {
+				os.Exit(RecoveryExit)
+			}
+		}
+	}
 	execution.HostRouteExecutor = subprocess.NewCommandExecutor(subprocess.CommandOptions{Runner: func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
 		if boundary != "carrier-install" || request.Command != "pi" || len(request.Args) != 3 || request.Args[0] != "install" || request.Args[2] != "-l" {
 			t.Fatalf("native recovery fixture invoked an unexpected host route: %#v", request)

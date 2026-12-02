@@ -46,6 +46,33 @@ func TestHashOnlySkillBaselineUsesAuthenticatedReleasePaths(t *testing.T) {
 	testkit.AssertFileContent(t, filepath.Join(installed, "SKILL.md"), updated)
 }
 
+func TestStatusDiffComparesOnlyShippedSkillMembers(t *testing.T) {
+	root, manifest, _, _ := prepareManagedSkillProject(t, []string{"codex"})
+	installed := filepath.Join(root, ".agents", "skills", "oracle")
+	source := filepath.Join(root, "skills", "oracle")
+	testkit.WriteFile(t, source, "unchanged/nested", "shared unchanged member\n")
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	assertManagedSkillCLI(t, 0, "apply", "--yes", "--manifest", manifest)
+	testkit.WriteFile(t, installed, "future", "private colliding bytes\n")
+	testkit.WriteFile(t, source, "future", "now shipped\n")
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+
+	testkit.WriteFile(t, installed, "private-note", "user note\n")
+	testkit.WriteFile(t, installed, "SKILL.md", "host edit\n")
+	report := assertManagedSkillCLI(t, 1, "status", "--diff", "--check", "--manifest", manifest)
+	if !strings.Contains(report, "SKILL.md: differs from desired") || !strings.Contains(report, "future: newly shipped") ||
+		strings.Contains(report, "private") || strings.Contains(report, "unchanged/") {
+		t.Fatalf("unexpected shipped member comparison: %s", report)
+	}
+	if err := os.Remove(filepath.Join(installed, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	report = assertManagedSkillCLI(t, 1, "status", "--diff", "--check", "--manifest", manifest)
+	if !strings.Contains(report, "SKILL.md: missing") {
+		t.Fatal(report)
+	}
+}
+
 func TestCopiedSkillPayloadMembership(t *testing.T) {
 	root, manifest, _, _ := prepareManagedSkillProject(t, []string{"codex"})
 	installed := filepath.Join(root, ".agents", "skills", "oracle")

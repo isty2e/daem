@@ -71,6 +71,12 @@ func (prepared PreparedProtectionStore) ReserveRead(budget mutation.PhysicalObse
 	if err := prepared.observation.ReserveObservation(budget); err != nil {
 		return err
 	}
+	return ReserveProtectionRegistryPayload(budget)
+}
+
+// ReserveProtectionRegistryPayload charges the contents of one bounded registry read.
+// Root and path qualification are accounted for separately.
+func ReserveProtectionRegistryPayload(budget mutation.PhysicalObservationBudget) error {
 	return budget.AdmitPhysicalWork(0, 1, maximumOwnershipRegistryBytes)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -19,6 +20,25 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 		return readiness.Assessment{}, err
 	}
 	input.Codecs = codecs
+	switch input.NativeReplacement.(type) {
+	case topologyprojection.HookReplacementSelection, topologyprojection.MCPReplacementSelection:
+		addresses, err := readiness.SelectedContributionAddresses(input)
+		if err != nil {
+			return readiness.Assessment{}, err
+		}
+		operation.documents, err = ObserveSelectedContributionDocuments(ctx, DocumentObservationInput{
+			Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch,
+		}, addresses)
+		if err != nil {
+			return readiness.Assessment{}, err
+		}
+		native, ok := operation.documents.NativeInput()
+		if !ok {
+			return readiness.Assessment{}, fmt.Errorf("selected contribution has no retained observation")
+		}
+		input.Native = &native
+		return readiness.Assess(ctx, input)
+	}
 	if input.SourceEpoch == nil {
 		epoch, err := ResolveSourceEpoch(ctx, input.Paths, input.Environment, input.Lockfile, input.Selection)
 		if err != nil {

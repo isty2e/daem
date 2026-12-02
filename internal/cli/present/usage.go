@@ -258,9 +258,9 @@ func helpPages(context UsageContext) map[string]helpPage {
 			{"mcp-server", "Remove an MCP server row."},
 			{"skill", "Remove a skill or skill-group resource."},
 		}, "Omitted selectors remove an unambiguous whole resource. Remove writes by default; use --dry-run to preview."),
-		"replace": groupPage("daem replace", "explicitly replace selected configuration values", []helpRow{{"agent-config", "Set selected agent configuration keys to their locked values."}}, "Ordinary apply never gains replacement authority."),
-		"replace agent-config": leaf("daem replace agent-config", "daem replace agent-config <id> [--manifest <path>] [--key <pointer> ...] [options]", "replace selected agent configuration keys using explicit consent", nil,
-			[]helpRow{workspace, {"--key <pointer>", "Narrow the current declared atomic key set using RFC 6901; repeatable."}, dryRun, {"--yes", "Execute only with --expect-plan from a reviewed dry-run."}, {"--expect-plan <fingerprint>", "Require the exact versioned semantic plan; requires --yes."}, diff, jsonOutputWithDiff, verbose},
+		"replace": groupPage("daem replace", "restore one managed declaration", []helpRow{{"agent-config", "Restore locked keys or an explicitly selected dedicated file."}, {"instruction", "Restore an owned instruction file."}, {"skill", "Restore shipped skill members, leaving unrelated local files in place."}, {"hook-asset", "Restore the shared script without changing or executing its hooks."}, {"hook", "Restore one identifiable handler, not its script or neighboring handlers."}, {"mcp-server", "Restore the direct configuration entry without running a host command."}}, "Ordinary apply never gains replacement authority."),
+		"replace agent-config": leaf("daem replace agent-config", "daem replace agent-config <id> [--manifest <path>] [--key <pointer> ... | --whole-document] [options]", "replace selected configuration using explicit consent", nil,
+			[]helpRow{workspace, {"--key <pointer>", "Narrow the current declared atomic key set using RFC 6901; repeatable."}, {"--whole-document", "Restore the dedicated file of a document-owned declaration. Excludes --key."}, dryRun, {"--yes", "Execute only with --expect-plan from a reviewed dry-run."}, {"--expect-plan <fingerprint>", "Require the exact versioned semantic plan; requires --yes."}, diff, jsonOutputWithDiff, verbose},
 			[]helpRow{{"", "Interactive execution shows selected current and declared values, then asks once. Noninteractive execution requires --yes --expect-plan."}, {"", "Replacement does not run host CLIs or modify other resources. --key cannot add undeclared keys or array elements."}},
 			[]string{"daem replace agent-config preferences --dry-run --json", "daem replace agent-config preferences --key /tui/theme"}, cliDocumentReference),
 		"attach": groupPage("daem attach", "record the original home of retained management records", []helpRow{
@@ -318,8 +318,8 @@ func helpPages(context UsageContext) map[string]helpPage {
 		"outdated": leaf("daem outdated", "daem outdated [--manifest <path>] [--check] [--json|--verbose]", "check whether locked sources can advance", nil,
 			[]helpRow{workspace, check, jsonOutput, verbose}, nil,
 			[]string{"daem outdated --check"}, cliDocumentReference),
-		"status": leaf("daem status", "daem status [--manifest <path>] [--target <target> ...] [--check] [--json|--verbose]", "compare desired, locked, managed, and live state", nil,
-			[]helpRow{workspace, target, check, jsonOutput, verbose},
+		"status": leaf("daem status", "daem status [--manifest <path>] [--target <target> ...] [--check] [--diff] [--json|--verbose]", "compare desired, locked, managed, and live state", nil,
+			[]helpRow{workspace, target, check, {"--diff", "Show observed managed differences (human output only)."}, jsonOutput, verbose},
 			[]helpRow{{"", "Omitted --target inspects every effective target represented by desired state."}},
 			[]string{"daem status", "daem status --target codex --check --json"}, cliDocumentReference),
 		"version": leaf("daem version", "daem version [--json]", "show this executable's embedded build identity", nil,
@@ -380,6 +380,10 @@ func helpPages(context UsageContext) map[string]helpPage {
 		[]helpRow{workspace, {"--target <target>", "Select one exact retained target."}, {"--scope <scope>", "Select one exact retained scope."}, dryRun, diff, jsonOutputWithDiff, verbose},
 		[]helpRow{{"", "Removes any remaining declaration and locked outputs, then releases only its own recorded management."}, {"", "Sources and a current lock are not required. Missing declaration/lock files remain absent; conflicting or ambiguous identities refuse."}, {"", "Host bytes, including drift, and other owners are preserved. Writes by default; interrupted management release is completed with daem recover."}},
 		[]string{"daem unmanage agent-config preferences --dry-run --diff", "daem unmanage agent-config preferences --target codex --scope global"}, cliDocumentReference)
+	for _, subject := range []string{"instruction", "skill", "hook-asset", "hook", "mcp-server"} {
+		command := "daem replace " + subject
+		pages["replace "+subject] = leaf(command, command+" <name> [--target <target> ...] [options]", "restore the selected declaration from the lock", nil, []helpRow{workspace, target, dryRun, diff, jsonOutputWithDiff, verbose, {"--yes --expect-plan <fingerprint>", "Execute the exact reviewed plan without a prompt."}}, []helpRow{{"", "With no target, select all placements. Shared outputs disclose every consumer. Interactive execution shows the affected outputs before confirmation."}}, nil, cliDocumentReference)
+	}
 	return pages
 }
 
