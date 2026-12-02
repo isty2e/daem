@@ -47,6 +47,54 @@ func nativeReplacementRecoveryFixture(t *testing.T, kind string) nativefixture.R
 	return fixture
 }
 
+func TestOwnedDocumentReplacementRecovery(t *testing.T) {
+	for _, boundary := range []string{"host", "state"} {
+		t.Run(boundary, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			nativefixture.SetRecoveryEnvironment(t, root)
+			workspace := filepath.Join(root, "workspace")
+			fixture := nativefixture.RecoveryFixture{Manifest: filepath.Join(workspace, "daem.toml"), Destination: filepath.Join(workspace, ".codex", "extension", "preferences.toml")}
+			const manifest = "version = 1\ntargets=['codex']\n[[agent_config]]\nid='preferences'\npath='extension/preferences.toml'\nsource='./fragment'\nownership='document'\n"
+			const desired = "model='declared'\n"
+			const displaced = "# host edits\nmodel='local'\n"
+			testkit.WriteFile(t, workspace, "daem.toml", manifest)
+			testkit.WriteFile(t, workspace, "fragment", desired)
+			nativefixture.RunRecoveryCommand(t, fixture, "none", "lock")
+			nativefixture.RunRecoveryCommand(t, fixture, "none", "apply", "--yes")
+			testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), displaced)
+			args := []string{"replace", "agent-config", "preferences", "--whole-document"}
+			_, preview, _ := nativefixture.RunRecoveryCommand(t, fixture, "none", append(args, "--dry-run", "--json")...)
+			var plan struct{ Fingerprint string }
+			if err := json.Unmarshal([]byte(preview), &plan); err != nil {
+				t.Fatal(err)
+			}
+			code, out, detail := nativefixture.InvokeRecoveryCommand(t, fixture, boundary, append(args, "--yes", "--expect-plan", plan.Fingerprint)...)
+			if code != nativefixture.RecoveryExit || !strings.Contains(detail, nativefixture.RecoveryReceipt(fixture.Destination)) {
+				t.Fatalf("no confirmed interruption at %s: %d %s %s", boundary, code, out, detail)
+			}
+			testkit.AssertFileContent(t, fixture.Destination, desired)
+			info, err := os.Stat(fixture.Destination)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nativefixture.RunRecoveryCommand(t, fixture, "none", "recover", "--yes")
+			if boundary == "host" {
+				testkit.AssertFileContent(t, fixture.Destination, displaced)
+			} else {
+				testkit.AssertFileContent(t, fixture.Destination, desired)
+				after, err := os.Stat(fixture.Destination)
+				if err != nil || !os.SameFile(info, after) {
+					t.Fatalf("committed file republished: %v", err)
+				}
+			}
+			testkit.AssertNoRecoveryArtifacts(t, workspace)
+		})
+	}
+}
+
 func TestNativeKeyReplacementRecoversActualOriginalValue(t *testing.T) {
 	for _, kind := range []string{"unmanaged", "managed", "same-baseline"} {
 		for _, boundary := range []string{"host", "state"} {
