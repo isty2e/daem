@@ -16,7 +16,7 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 	for _, guidance := range native {
 		fmt.Fprintln(output, guidance.HumanText())
 	}
-	var drift, unmanaged, pendingPin bool
+	var drift, unmanaged, wrongKind, pendingPin bool
 	for _, decision := range result.Decisions() {
 		var reason reconcile.ActionReason
 		if managed, ok := decision.ManagedPath(); ok && managed.IsBlocked() {
@@ -33,6 +33,8 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 		switch reason {
 		case reconcile.ReasonDriftedOutput:
 			drift = true
+		case reconcile.ReasonWrongOutputKind:
+			wrongKind = true
 		case reconcile.ReasonUnmanagedOutputExists:
 			unmanaged = true
 		}
@@ -51,6 +53,9 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 		fmt.Fprintln(output, "  to discard it, first preserve a copy and independently restore the known managed baseline; daem has no automatic baseline restore")
 		fmt.Fprintln(output, "  blocked plans do not produce content diffs; inspect the destination and compare reviewed copies outside daem")
 	}
+	if wrongKind {
+		fmt.Fprintln(output, "unexpected output type: move the conflicting entry aside, then preview apply; daem will not follow a substituted link or remove the entry")
+	}
 	if unmanaged {
 		fmt.Fprintln(output, "unmanaged content is preserved: compare the selected destination or config entry with its declaration before changing either")
 		fmt.Fprintln(output, "  --manage-existing can adopt an eligible exact match, not overwrite a mismatch; preview it and review any other disclosed effects")
@@ -59,7 +64,7 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 		fmt.Fprintln(output, "pending pin changes: preserve the original pending target in the manifest and lock; inspect scoped settings and conflicting consumers")
 		fmt.Fprintln(output, "  retry only after a fresh apply --dry-run with the same selection and new authorization; settings alone do not finish the attempt, and recover cannot roll back Pi")
 	}
-	if drift || unmanaged || pendingPin || len(native) != 0 {
+	if drift || unmanaged || wrongKind || pendingPin || len(native) != 0 {
 		fmt.Fprintln(output, "help: https://github.com/isty2e/daem/blob/main/docs/troubleshooting.md")
 		return true
 	}

@@ -18,9 +18,6 @@ func reconcileManagedPathDesired(
 	evidence map[managedPathEvidenceKey]observe.ManagedPathEvidence,
 	manageUnmanagedMatches bool,
 ) managedPathDecision {
-	if kind := current.WrongKind(); kind != "" {
-		return newManagedPathBlocked(input, reconcile.ReasonWrongOutputKind, "unexpected "+kind+" at destination; contents not inspected")
-	}
 	matchesBaseline := hasState && current.MatchesBaseline(state.ContentHash())
 	if !hasState {
 		if !current.Exists() {
@@ -58,6 +55,9 @@ func reconcileManagedPathDesired(
 		return newManagedPathReplace(input, reconcile.ReasonContentChanged, "managed destination changed")
 	}
 
+	if kind := current.WrongKind(); kind != "" {
+		return newManagedPathBlocked(input, reconcile.ReasonWrongOutputKind, "unexpected "+kind+" at destination; contents not inspected")
+	}
 	if !current.Exists() {
 		return newManagedPathCreate(input, reconcile.ReasonMissingOutput)
 	}
