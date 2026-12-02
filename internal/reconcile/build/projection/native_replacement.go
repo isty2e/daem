@@ -52,5 +52,5 @@ func BuildNativeReplacementDecisions(input AggregateInput, selection topologypro
 		return nil, err
 	}
 	input.Locked = section
-	return buildAggregateDecisions(input, &selection)
+	return buildAggregateDecisions(input, selection)
 }

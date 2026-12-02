@@ -62,7 +62,7 @@ Old executable-aware baselines have distinct verification. For a file, compare i
 
 A managed copied skill with recorded membership SHALL be current when its shipped relative paths, kinds, and contents match. Changing or removing a shipped entry is drift even if the next release no longer contains that entry. Extra files, caches and directories are not drift by themselves and are left in place on a no-op. This matching does not establish which code the host loads. A same-name directory at another cataloged discovery path can produce a nonblocking `skill_discovery_duplicate_retained` warning, not an adoption, deletion, or precedence decision.
 
-Actual replacement, relocation or removal still checks and backs up the whole affected tree. Warn that the old tree will be removed with any extra entries, whether or not any were found; the warning is not an inventory. A tree that cannot safely be captured or revalidated, for example because of an unsupported extra entry or changed contents, can block that change even when the shipped subset was sufficient for a no-op. An update preserves the [current permissions of entries shipped at the same path and kind](../skills/spec.md#requirement-preserve-permissions-for-copied-skill-entries-that-persist); do not inherit the mode of a local extra that becomes newly shipped. On interrupted replacement, restore removed extras as well as shipped content; keep current permissions for matching path/kind members shipped on both sides, and use the recorded prior modes for the rest. Successful update and retirement are not an archive.
+An ordinary apply replacement, relocation or removal still checks and backs up the whole affected tree. Warn that the old tree will be removed with any extra entries, whether or not any were found; the warning is not an inventory. A tree that cannot safely be captured or revalidated, for example because of an unsupported extra entry or changed contents, can block that change even when the shipped subset was sufficient for a no-op. An update preserves the [current permissions of entries shipped at the same path and kind](../skills/spec.md#requirement-preserve-permissions-for-copied-skill-entries-that-persist); do not inherit the mode of a local extra that becomes newly shipped. On interrupted replacement, restore removed extras as well as shipped content; keep current permissions for matching path/kind members shipped on both sides, and use the recorded prior modes for the rest. Successful update and retirement are not an archive.
 
 An older hash-only skill record can match the complete tree or use a path list from verified locked supply. For an installed-content digest, the live projection at those paths must reproduce the recorded digest. This can work even after relocking if the paths and kinds did not change. For an older source digest, the locked supply must itself match that digest and the projected installed content must match the verified release. Without usable membership or a successful whole-tree match, leave the directory in place; [baseline conversion](../metadata-migration/spec.md) can record the original membership even after removing a declaration. Read-only observation and no-op apply do not rewrite the old record. A newly recorded installation or verified conversion saves shipped membership for later checks without the original source.
 
@@ -94,3 +94,50 @@ Daem SHALL keep global Codex outputs at their qualified location. A change to or
 
 - **WHEN** the new home would use a claim from another output, even one with identical content
 - **THEN** the selected plan cannot change that output or the recorded Codex placement
+
+### Requirement: Replace only a selected owned output at its current placement
+
+A selected replacement SHALL restore the current locked desired result only for an expressly selected, still-declared, directly managed output at its qualified recorded placement. Resolve its complete physical consumer set, subject and effects before accepting consent. Never substitute ordinary apply, take ownership from another workspace, follow a move, delete an omitted declaration or run a delegated host operation.
+
+#### Scenario: Discard one local edit with unrelated pending work
+
+- **WHEN** the operator selects an owned instruction file that has been edited locally while an unrelated configuration update is pending
+- **THEN** replacement can restore the file and its selected management state without executing, settling or recording the configuration update
+
+#### Scenario: One declaration has multiple target placements
+
+- **WHEN** one of the selected placements is not qualified
+- **THEN** refuse the entire write; a fresh preview with an explicit target can narrow the selection, but must still disclose every consumer sharing a physical output
+
+#### Scenario: A changed copied skill has a local cache
+
+- **WHEN** a tree write would discard a nonshipped file or directory, absorb one as newly shipped (including an existing directory at a newly shipped directory path), or cannot establish that no such extra would be affected
+- **THEN** refuse before mutation; revalidate affected member paths and topology, not unrelated extra contents. A disjoint cache survives forward replacement and rollback and need not remain unchanged after preview
+
+#### Scenario: Local files beside shipped members survive repair
+
+- **WHEN** a shipped file was edited and a disjoint nonshipped note or cache exists or changes after consent
+- **THEN** restore only affected shipped members, with no root swap, backup, copy or reset of the extra. A new collision with a selected member is a reason to refuse, not an invitation to take over the path
+
+### Requirement: Bind replacement to the actual displacement
+
+Replacement SHALL require fresh consent for the selected effect and revalidate the underlying facts, not rendered labels or masked values. Maintain the existing permission, source-overlap, ownership and recovery rules. Before commit the supported rollback restores the actual displaced content; after commit recovery finalizes without replay. A successful replacement does not retain a backup for later undo.
+
+#### Scenario: Host content changes after the preview
+
+- **WHEN** the selected current contents or physical placement no longer match the approved plan
+- **THEN** refuse the stale request; an unrelated shared key edit is preserved rather than treated as consent to restore the whole document
+
+#### Scenario: A replacement preview follows a masked diagnostic
+
+- **WHEN** an operator previews replacing an instruction file containing a recognized credential or a structured item with a sensitive leaf
+- **THEN** human preview follows the diagnostic's withholding and masking rules, shared with executable managed-file apply diffs; new replacement JSON reports the effect and fingerprint without file bodies or raw values. Existing native-key JSON keeps its documented bounded, masked value fields
+
+#### Scenario: Recovery encounters a third value
+
+- **WHEN** a journaled selected replacement is interrupted and a selected host value is neither its pre-write nor its expected post-write value
+- **THEN** do not overwrite the intervening edit under rollback authority
+
+### Requirement: Select a declaration without borrowing its other effects
+
+Explicit replacement SHALL select one literal named declaration (or a locked skill child) and qualify its selected placements. Target narrowing does not hide shared consumers. Address separately declared hook assets independently of their referencing hooks.

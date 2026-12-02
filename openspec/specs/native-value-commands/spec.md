@@ -45,7 +45,7 @@ Execution rereads unrelated values/comments before composing the edit. If compen
 
 If replacement leaves an interrupted Apply journal, use the [journal recovery route](../interrupted-operations/spec.md#requirement-recover-an-active-journal-from-recorded-authority-rather-than-desired-state).
 
-An explicit `--whole-document` selects one named, still-owned dedicated document for selected replacement. It cannot be combined with `--key`, does not change ownership mode, and cannot select a shared document. Key-mode JSON, consent and admitted key takeover remain unchanged.
+An explicit `--whole-document` selects one named, still-owned dedicated document for [selected replacement](../managed-output/spec.md#requirement-replace-only-a-selected-owned-output-at-its-current-placement). It cannot be combined with `--key`, does not change ownership mode, and cannot select a shared document. Key-mode JSON, consent and admitted key takeover remain unchanged.
 
 #### Scenario: An unrelated key is edited after review
 

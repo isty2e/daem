@@ -7,13 +7,15 @@ import (
 
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 // PrintReconciliationGuidance reports whether selected recovery guidance was emitted.
 func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, manifestPath string, agentConfigDeclarations []entity.ID) bool {
 	native := AgentConfigReconciliationGuidance(result, manifestPath, agentConfigDeclarations)
-	for _, guidance := range native {
+	selected := selectedOutputPreviews(result, manifestPath)
+	for _, guidance := range append(native, selected...) {
 		fmt.Fprintln(output, guidance.HumanText())
 	}
 	var drift, unmanaged, wrongKind, pendingPin bool
@@ -50,7 +52,7 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 	if drift {
 		fmt.Fprintln(output, "drift: preserve the local edits before choosing a direction; --manage-existing does not override drift")
 		fmt.Fprintln(output, "  to keep an intentional edit at the same destination, align its source or declaration, run lock, then preview apply again")
-		fmt.Fprintln(output, "  to discard it, first preserve a copy and independently restore the known managed baseline; daem has no automatic baseline restore")
+		fmt.Fprintln(output, "  to discard a managed edit, review a named replacement against the current lock; a recorded baseline hash is not a backup")
 		fmt.Fprintln(output, "  use daem status --diff with the same selection to compare managed contents against the current lock, including blocked outputs")
 	}
 	if wrongKind {
@@ -64,11 +66,38 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 		fmt.Fprintln(output, "pending pin changes: preserve the original pending target in the manifest and lock; inspect scoped settings and conflicting consumers")
 		fmt.Fprintln(output, "  retry only after a fresh apply --dry-run with the same selection and new authorization; settings alone do not finish the attempt, and recover cannot roll back Pi")
 	}
-	if drift || unmanaged || wrongKind || pendingPin || len(native) != 0 {
+	if drift || unmanaged || wrongKind || pendingPin || len(native)+len(selected) != 0 {
 		fmt.Fprintln(output, "help: https://github.com/isty2e/daem/blob/main/docs/troubleshooting.md")
 		return true
 	}
 	return false
+}
+
+func selectedOutputPreviews(result reconcile.Result, manifest string) []Guidance {
+	var guidance []Guidance
+	add := func(id entity.ID, t target.Target) {
+		kind := ResourceKindName(id.Kind())
+		if id.Kind() == entity.KindHookAsset {
+			kind = "hook-asset"
+		}
+		guidance = append(guidance, resourcePreviewGuidance("replace", kind, id, manifest, "to preview restoring just this managed output", "--target", string(t)))
+	}
+	relevant := func(reason reconcile.ActionReason) bool {
+		return reason == reconcile.ReasonDriftedOutput || reason == reconcile.ReasonMissingOutput
+	}
+	for _, row := range result.ManagedPaths() {
+		old, recorded := row.PreviousState()
+		id, ok := topologyprojection.EntityID(row.Subject())
+		targets := row.ConsumerTargets()
+		if !relevant(row.Reason()) || !recorded || !ok || old.Destination() != row.Destination() || old.Scope() != row.Scope() || row.DesiredHash() == "" || len(targets) == 0 {
+			continue
+		}
+		switch id.Kind() {
+		case entity.KindInstructions, entity.KindSkill, entity.KindHookAsset:
+			add(id, targets[0])
+		}
+	}
+	return guidance
 }
 
 // PrintReconciliationFailureGuidance keeps inspection available even when the

@@ -21,6 +21,10 @@ type projectRootFingerprintFacts struct {
 }
 
 func requiresProjectRootAuthority(planned commandPlan) bool {
+	if len(planned.assessment.SkillRepairs) != 0 || len(planned.fileWitnesses) != 0 {
+		// Current and global placements still require the selected root witness.
+		return true
+	}
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
 		if decision.InvolvesScope(target.ScopeProject) {
 			return true

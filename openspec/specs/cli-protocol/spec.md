@@ -21,7 +21,7 @@ The current CLI has no top-level `update`, `plan`, `diff`, `install`, `uninstall
 
 ### Requirement: Require the mode appropriate to the effect
 
-The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage` and `lock` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and `replace agent-config` require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
+The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage` and `lock` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and every `replace` leaf require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
 
 For interactive authorization, stdin, stdout and stderr must all be terminals. Finish the disclosure to stdout before printing the prompt to stderr. Accept `y` or `yes` after trimming whitespace and folding case; EOF, interruption and output failure cannot approve. JSON does not share an interactive prompt. An empty host/runtime plan or an already completed state migration can skip the prompt. Command admission still applies: even a bare completed migration repeat requires the three terminals, or an explicit noninteractive mode.
 

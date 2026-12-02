@@ -55,12 +55,60 @@ type NativeReplacementKey struct {
 	Desired        string
 }
 
+func (d NativeReplacementDisclosure) ActionCount() int {
+	if len(d.Outputs) == 0 {
+		return len(d.Result.Reconciliation.MutatingDecisions())
+	}
+	count := 0
+	for _, o := range d.Outputs {
+		if o.Action != "current" {
+			count++
+		}
+	}
+	return count
+}
+
+func PlanManagedPathReplacement(ctx context.Context, manifest, subject, name string, targets []string) (*NativeReplacementPlan, error) {
+	var kind entity.Kind
+	switch subject {
+	case "instruction":
+		kind = entity.KindInstructions
+	case "skill":
+		kind = entity.KindSkill
+	case "hook-asset":
+		kind = entity.KindHookAsset
+	default:
+		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement subject %q", subject)}
+	}
+	id, err := entity.New(kind, name)
+	if err != nil {
+		return nil, commandInputError{cause: err}
+	}
+	var selection topologyprojection.ReplacementSelection
+	switch kind {
+	case entity.KindInstructions, entity.KindHookAsset:
+		selection, err = topologyprojection.SelectOwnedFiles(id)
+	case entity.KindSkill:
+		selection, err = topologyprojection.SelectSkillMembers(id)
+	default:
+		return nil, commandInputError{cause: fmt.Errorf("unsupported replacement kind %q", kind)}
+	}
+	if err != nil {
+		return nil, commandInputError{cause: err}
+	}
+	return planSelectedReplacement(ctx, manifest, targets, selection)
+}
+
 func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*NativeReplacementPlan, error) {
 	selection, err := normalizeNativeReplacementInput(input)
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: input.ManifestPath, nativeReplacement: selection})
+	return planSelectedReplacement(ctx, input.ManifestPath, nil, selection)
+}
+
+func planSelectedReplacement(ctx context.Context, manifest string, targets []string, selection topologyprojection.ReplacementSelection) (*NativeReplacementPlan, error) {
+	prepared, err := PlanWrite(ctx, CommandInput{ManifestPath: manifest, TargetValues: targets, nativeReplacement: selection})
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -69,7 +117,7 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 		return nil, errors.Join(fmt.Errorf("replacement is blocked by selected key or ownership constraints"), prepared.Close())
 	}
 	planned := prepared.lifecycle.planned
-	payload, err := nativeReplacementApprovalPayload(planned)
+	payload, err := replacementApprovalPayload(planned)
 	if err != nil {
 		return nil, errors.Join(err, prepared.Close())
 	}
@@ -78,7 +126,10 @@ func PlanNativeReplacement(ctx context.Context, input NativeReplacementInput) (*
 		Fingerprint: "v1:" + hex.EncodeToString(digest[:]), Declaration: selection.Declaration(),
 		Result: cloneCommandResult(prepared.CommandResult),
 	}
-	if input.WholeDocument {
+	if planned.skillRepair != nil {
+		plan.disclosure.Outputs = planned.skillRepair.outputs
+	}
+	if _, file := selection.(topologyprojection.FileReplacementSelection); file {
 		plan.disclosure.Outputs, err = replacementFileOutputs(planned)
 		if err != nil {
 			return nil, errors.Join(err, prepared.Close())
@@ -135,6 +186,8 @@ func (plan *NativeReplacementPlan) Disclosure() NativeReplacementDisclosure {
 	result.Outputs = slices.Clone(result.Outputs)
 	for i := range result.Outputs {
 		result.Outputs[i].Consumers = slices.Clone(result.Outputs[i].Consumers)
+		result.Outputs[i].Hooks = slices.Clone(result.Outputs[i].Hooks)
+		result.Outputs[i].Members = slices.Clone(result.Outputs[i].Members)
 	}
 	result.Result = cloneCommandResult(result.Result)
 	return result

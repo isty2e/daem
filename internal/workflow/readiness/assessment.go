@@ -18,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
+	"github.com/isty2e/daem/internal/desired/entity"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -38,6 +39,7 @@ import (
 )
 
 type Assessment struct {
+	SkillRepairs           []reconcileprojection.SkillRepairPlacement
 	StatePath              string
 	CurrentState           durable.Snapshot
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -92,6 +94,12 @@ type Input struct {
 // Assess sequences fresh observations and persistence reads, then delegates
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
+	if file, ok := input.NativeReplacement.(topologyprojection.FileReplacementSelection); ok && file.Declaration().Kind() != entity.KindAgentConfig {
+		return assessOwnedPathReplacement(ctx, input, file)
+	}
+	if skill, ok := input.NativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
+		return assessOwnedPathReplacement(ctx, input, skill)
+	}
 	if input.NativeReplacement != nil {
 		return assessNativeReplacement(ctx, input)
 	}

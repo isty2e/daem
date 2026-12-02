@@ -79,7 +79,7 @@ var commandRuntimeCatalog = map[string]commandWorkspacePreflight{
 			"extension", "instruction", "hook", agentConfigSubject, "mcp-server", "skill", "skill-group",
 		},
 	},
-	"replace":  {scope: workspacePreflightSelectedSubject, subjects: []string{agentConfigSubject}},
+	"replace":  {scope: workspacePreflightSelectedSubject, subjects: []string{agentConfigSubject, "instruction", "skill", "hook-asset"}},
 	"apply":    {scope: workspacePreflightWholeCommand},
 	"attach":   {scope: workspacePreflightSelectedSubject, subjects: []string{"extension"}},
 	"doctor":   {},
@@ -245,7 +245,7 @@ func runCommand(args []string, stdout io.Writer, stderr io.Writer, options RunOp
 			printCommandUsage([]string{"replace"}, stdout, options.HelpWidth)
 			return 0
 		}
-		fmt.Fprintln(stderr, "replace requires the agent-config subject and one declaration id")
+		fmt.Fprintln(stderr, "replace requires a supported resource kind and one declaration id")
 		printCommandHelpHint(stderr, []string{"replace"})
 		return 2
 	case "unmanage":

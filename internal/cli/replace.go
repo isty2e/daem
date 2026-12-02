@@ -20,8 +20,14 @@ func (values *replacementKeyValues) Set(raw string) error {
 	return nil
 }
 
-func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer, options commandOptions) *preparedInvocation {
-	path := []string{"replace", agentConfigSubject}
+func prepareReplaceInvocation(subject string, args []string, stdout, stderr io.Writer, options commandOptions) *preparedInvocation {
+	switch subject {
+	case agentConfigSubject, "skill", "instruction", "hook-asset":
+	default:
+		return nil
+	}
+	path := []string{"replace", subject}
+	command := "replace " + subject
 	flags := newCommandFlagSet(path, stderr)
 	manifest := flags.String("manifest", "", "path to daem.toml")
 	dryRun := flags.Bool("dry-run", false, "preview selected replacement without effects")
@@ -30,9 +36,15 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 	showDiff := flags.Bool("diff", false, "show selected current and declared values with --dry-run")
 	verbose := flags.Bool("verbose", false, "include additional failure evidence")
 	flags.Bool("json", false, "emit structured JSON output")
-	whole := flags.Bool("whole-document", false, "replace the selected dedicated file under document ownership")
+	var whole bool
 	var keys replacementKeyValues
-	flags.Var(&keys, "key", "RFC 6901 selector narrowing the declaration's atomic keys; repeatable")
+	var targets targetFlagValues
+	if subject == agentConfigSubject {
+		flags.BoolVar(&whole, "whole-document", false, "replace the selected dedicated file under document ownership")
+		flags.Var(&keys, "key", "RFC 6901 selector narrowing the declaration's atomic keys; repeatable")
+	} else {
+		flags.Var(&targets, "target", "narrow selected placements; repeatable")
+	}
 	arguments := prepareAuthoringArguments(flags, args, 1)
 	response := newCommandResponse(strings.Join(path, " "), arguments.output, stdout, stderr)
 	return &preparedInvocation{response: response, execute: func() int {
@@ -46,9 +58,9 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 		if err := arguments.bind(flags); err != nil {
 			return response.failure(usageFailure, flagBindingDiagnostic(path, err))
 		}
-		name, operandErr := requiredAuthoringOperand(arguments, "replace agent-config requires one declaration id")
+		name, operandErr := requiredAuthoringOperand(arguments, command+" requires one declaration id")
 		if operandErr != nil {
-			return fail(usageFailure, fmt.Errorf("replace agent-config requires one declaration id"))
+			return fail(usageFailure, operandErr)
 		}
 		if *dryRun && *yes {
 			return fail(usageFailure, fmt.Errorf("--dry-run and --yes are mutually exclusive"))
@@ -68,10 +80,16 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 		if !*dryRun && !*yes && !options.confirmation.allowsInteractiveAuthorization() {
 			return fail(usageFailure, fmt.Errorf("replacement needs terminal confirmation or --yes --expect-plan <fingerprint>; review --dry-run first"))
 		}
-		if err := validatePresentationFlags("replace agent-config", arguments.output == requestedJSON, *verbose, *showDiff); err != nil {
+		if err := validatePresentationFlags(command, arguments.output == requestedJSON, *verbose, *showDiff); err != nil {
 			return fail(usageFailure, err)
 		}
-		plan, err := applyworkflow.PlanNativeReplacement(options.context, applyworkflow.NativeReplacementInput{ManifestPath: *manifest, ID: name, Keys: keys, WholeDocument: *whole})
+		var plan *applyworkflow.NativeReplacementPlan
+		var err error
+		if subject == agentConfigSubject {
+			plan, err = applyworkflow.PlanNativeReplacement(options.context, applyworkflow.NativeReplacementInput{ManifestPath: *manifest, ID: name, Keys: keys, WholeDocument: whole})
+		} else {
+			plan, err = applyworkflow.PlanManagedPathReplacement(options.context, *manifest, subject, name, targets.strings())
+		}
 		if err != nil {
 			if _, invalid := applyworkflow.InputErrorCause(err); invalid {
 				return fail(usageFailure, err)
@@ -92,7 +110,7 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 		}
 		var preparedJSON []byte
 		if arguments.output == requestedJSON {
-			preparedJSON, err = clipresent.NativeReplacementJSON(disclosure, mode, len(disclosure.Result.Reconciliation.MutatingDecisions()))
+			preparedJSON, err = clipresent.NativeReplacementJSON(disclosure, mode, disclosure.ActionCount())
 			if err != nil {
 				return fail(operationFailure, err)
 			}
@@ -112,12 +130,12 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 		if !*dryRun {
 			approved := *expect
 			if !*yes {
-				confirmed, err := options.confirmation.prompt("replace agent-config")
+				confirmed, err := options.confirmation.prompt(command)
 				if err != nil {
 					return fail(operationFailure, err)
 				}
 				if !confirmed {
-					return fail(operationFailure, fmt.Errorf("replace agent-config canceled"))
+					return fail(operationFailure, fmt.Errorf("%s canceled", command))
 				}
 				approved = disclosure.Fingerprint
 			}
@@ -125,7 +143,7 @@ func prepareReplaceAgentConfigInvocation(args []string, stdout, stderr io.Writer
 				return fail(operationFailure, err)
 			}
 		}
-		if *showDiff && *whole {
+		if *showDiff && (whole || subject == "instruction" || subject == "hook-asset") {
 			diffs, err := plan.FileDiffs(options.context)
 			if err != nil {
 				return fail(operationFailure, err)

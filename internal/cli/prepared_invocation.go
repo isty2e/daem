@@ -31,8 +31,8 @@ func prepareInvocation(args []string, stdout, stderr io.Writer, options commandO
 		}
 		return nil
 	case "replace":
-		if len(args) > 1 && args[1] == agentConfigSubject {
-			return prepareReplaceAgentConfigInvocation(args[2:], stdout, stderr, options)
+		if len(args) > 1 {
+			return prepareReplaceInvocation(args[1], args[2:], stdout, stderr, options)
 		}
 		return nil
 	case "unmanage":

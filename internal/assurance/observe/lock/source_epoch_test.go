@@ -69,6 +69,22 @@ func TestSourceEpochBatchesInLegacyErrorOrderAndObservesCanonicalOrder(t *testin
 	}
 }
 
+func TestReplacementReadsOnlyTheNamedSupply(t *testing.T) {
+	fixture := newMixedSourceEpochFixture(t)
+	for _, id := range []entity.ID{fixture.environment.Instructions()[0].ID(), fixture.environment.Skills()[0].ID(), fixture.environment.HookAssets()[0].ID()} {
+		recorder := &recordingSourceBatchResolver{inner: fixture.resolver}
+		epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, nil, &id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen, err := epoch.Observations(t.Context())
+		want := mustExactSupplySubject(t, fixture.locked, id).SubjectID()
+		if err != nil || len(recorder.requests) != 1 || len(seen.ExactSupplies()) != 1 || seen.ExactSupplies()[0].Subject() != want {
+			t.Fatalf("%s: %d source requests, observed %+v: %v", id, len(recorder.requests), seen, err)
+		}
+	}
+}
+
 func TestSourceEpochRetainsSuccessfulSiblingFactWhenAnotherRequestFails(t *testing.T) {
 	fixture := newMixedSourceEpochFixture(t)
 	resolver := &failingSourceBatchResolver{

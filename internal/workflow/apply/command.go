@@ -533,6 +533,9 @@ type commandContext struct {
 }
 
 type commandPlan struct {
+	fileWitnesses      []fileReplacementWitness
+	skillRepair        *selectedSkillRepair
+	fileRepair         *selectedFileRepair
 	result             CommandResult
 	context            commandContext
 	assessment         readiness.Assessment
@@ -694,6 +697,9 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 	}
 	if planned.projectRoot != nil {
 		root = nil
+	}
+	if err := planned.preparePathRepair(ctx); err != nil {
+		return unavailablePreparedWrite(planned.result), errors.Join(err, closeCommandPlan(&planned))
 	}
 	operationEvidence, err := applyOperationFingerprint(planned, operationContext)
 	if err != nil {
@@ -858,6 +864,12 @@ func planReadinessAtPathsWithAssessor(
 
 	planned.result = result
 	planned.assessment = planning
+	if selected, ok := input.nativeReplacement.(topologyprojection.FileReplacementSelection); ok && selected.Declaration().Kind() != entity.KindAgentConfig {
+		planned.fileWitnesses, err = observeReplacementFiles(ctx, planned, selected)
+		if err != nil {
+			return planned, err
+		}
+	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
 		if err := admitNativeCommandPlan(ctx, &planned); err != nil {
 			return planned, err
@@ -990,7 +1002,8 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, fmt.Errorf("resolve selected manifest context: %w", err)
 	}
 
-	if input.nativeReplacement != nil {
+	nativeOnly := input.nativeReplacement != nil && input.nativeReplacement.Declaration().Kind() == entity.KindAgentConfig
+	if nativeOnly {
 		environment, err = environment.AgentConfigOnly(input.nativeReplacement.Declaration())
 		if err != nil {
 			return commandContext{}, result, err
@@ -998,7 +1011,7 @@ func loadCommandInputsAtPaths(
 		input.TargetValues = []string{string(environment.AgentConfigs()[0].Target())}
 	}
 	locked, lockfileErr := lockfile.Load(ctx, result.LockfilePath)
-	if lockfileErr == nil && input.nativeReplacement != nil {
+	if lockfileErr == nil && nativeOnly {
 		var selected []lock.LockedSubjectContract
 		for _, contract := range locked.Locked.Subjects() {
 			if contract.EntityID() == input.nativeReplacement.Declaration() {
@@ -1085,13 +1098,13 @@ func loadCommandInputsAtPaths(
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
-	sourceEpoch, err := nativeconfig.ResolveSourceEpoch(
-		ctx,
-		paths,
-		runtimeEnvironment,
-		locked,
-		selection,
-	)
+	var sourceEpoch lockobserve.SourceEpoch
+	switch {
+	case input.nativeReplacement == nil || nativeOnly:
+		sourceEpoch, err = nativeconfig.ResolveSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection)
+	default:
+		sourceEpoch, err = lockobserve.ResolveReplacementSourceEpoch(ctx, paths, runtimeEnvironment, locked, selection, input.nativeReplacement.Declaration())
+	}
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)
 	}
@@ -1106,6 +1119,9 @@ func loadCommandInputsAtPaths(
 		RelationObservationsExplicit: input.RelationObservations != nil,
 		ManageUnmanagedMatches:       input.ManageUnmanagedMatches,
 		nativeReplacement:            input.nativeReplacement,
+	}
+	if input.nativeReplacement != nil && !nativeOnly {
+		return context, result, nil
 	}
 	skillDiagnostics := diagnose.SkillRepairDiagnosticsFromSourceEpoch(
 		ctx,

@@ -18,7 +18,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
   [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
   [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
   [`lock`](#lock), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
-  [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
+  [`replace agent-config`](#replace-agent-config), [managed-output replacement](#replace-a-managed-output), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
   [`migrate metadata`](#migrate-metadata), [`doctor`](#doctor),
   [`probe mcp-server`](#probe-mcp-server), [`refresh extension`](#refresh-extension)
@@ -200,7 +200,7 @@ writes the lock immediately, while `daem apply` normally shows a plan and
 asks first. Do not pipe `yes` into an interactive command: confirmation needs
 terminal stdin, stdout and stderr. Use the command's noninteractive mode only
 after reviewing the plan and checking what that mode authorizes. For
-`import agent-config` and `replace agent-config`, pass `--expect-plan` from the
+`import agent-config` and every `replace` command, pass `--expect-plan` from the
 reviewed preview. [`recover --yes`](#recover) selects the current recovery
 instead of binding the write to an earlier preview. The
 [execution mode rules](../openspec/specs/cli-protocol/spec.md#requirement-require-the-mode-appropriate-to-the-effect)
@@ -328,6 +328,9 @@ flags.
 | `remove mcp-server` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
+| `replace hook-asset` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace instruction` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace skill` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -1766,6 +1769,37 @@ restores the selected value from immediately before replacement, not an older
 managed baseline. After commit, recovery finalizes without replaying host writes.
 Unknown third values block recovery. A successful replacement does not retain
 an undo backup. See [interruption troubleshooting](troubleshooting.md#apply-was-interrupted).
+
+## Replace a managed output
+
+Use `daem replace <kind> <name> --dry-run` to preview restoring one named
+declaration from the **current lock**. For example, if the instruction named
+`project-rules` has been edited on the host:
+
+```bash
+daem status --target codex --diff
+daem replace instruction project-rules --target codex --dry-run --diff
+daem replace instruction project-rules --target codex
+```
+
+Review the affected destinations before confirming the last command. With no
+`--target`, the command selects all placements of the named declaration.
+Narrowing the target still shows every consumer of a shared physical output.
+For automation, read the fingerprint from `--dry-run --json` and pass it to
+the same command with `--yes --expect-plan`. The JSON placements include the
+action and installed-baseline comparison, without file or entry contents.
+This also applies to `replace agent-config --whole-document`.
+
+| Kind | What the command restores |
+| --- | --- |
+| `instruction` | The installed copy at its recorded destination. |
+| `skill` | Shipped members of one copied skill. For a skill group, use the exact child name reported from the lock. Unrelated local files stay in place. An existing file **or directory** at a newly shipped path blocks replacement. |
+| `hook-asset` | The separately declared script at its recorded path. Replacing the script does not run it. |
+
+For a lock-only change, preview ordinary `apply`. For a host edit you want
+to keep, update the source or declaration, lock it, and preview apply.
+See [A Managed Output Drifted](troubleshooting.md#a-managed-output-drifted)
+for what to do when replacement refuses.
 
 ## `apply`
 

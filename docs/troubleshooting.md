@@ -806,12 +806,11 @@ Choose the intended direction before changing files:
   just the generated `AGENTS.md`. When the live content and required metadata
   exactly match the newly locked output, apply can record the current managed
   state. Recheck the whole preview before authorization.
-- **Restore declared content:** after preserving the edit, independently restore
-  the known managed baseline, including required metadata. Then preview apply
-  again; it can update that baseline to the locked desired output. Daem has no
-  general automatic baseline-restore or force-overwrite command. If the baseline
-  is unavailable or uncertain, stop for manual analysis rather than deleting
-  state or replacing the output speculatively.
+- **Restore declared content:** preview [replacement of the named output](cli.md#replace-a-managed-output).
+  For an instruction named `project-rules`, use
+  `daem replace instruction project-rules --dry-run --diff`. For a managed
+  configuration key, use `daem replace agent-config codex-preferences --key /tui/notifications --dry-run`.
+  Replacement uses the current lock, not an archived installation.
 - **Release ownership:** removing a declaration and applying is a removal path,
   not a way to leave the output in place. For an agent configuration declaration,
   [`unmanage agent-config`](cli.md#unmanage-agent-config) keeps the current file

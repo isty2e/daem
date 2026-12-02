@@ -165,7 +165,7 @@ func TestNativeDocumentSourceEpochSharesBatchAndRetainsRawSiblingWithoutPartialO
 	if err != nil {
 		t.Fatal(err)
 	}
-	epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, candidates)
+	epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, candidates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
