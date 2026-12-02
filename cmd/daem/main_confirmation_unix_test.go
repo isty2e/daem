@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -63,6 +62,14 @@ func TestMainConfirmationPTYRejectsRedirectedOrPipedRoles(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			manifestPath := writePTYApplyFixture(t)
 			process := startConfirmationPTYProcess(t, manifestPath, test.stdin, test.stdoutTTY, test.stderrTTY)
+			if test.stdin != nil {
+				// Read the piped-input refusal only after the child has exited.
+				select {
+				case <-process.exited:
+				case <-time.After(subprocessTestTimeout):
+					t.Fatal("piped-input helper did not exit")
+				}
+			}
 			if exitCode := process.Wait(t); exitCode != 2 {
 				t.Fatalf("exit code = %d, terminal = %q stdout = %q stderr = %q", exitCode, process.terminal.String(), process.stdout.String(), process.stderr.String())
 			}
@@ -179,10 +186,11 @@ func TestConfirmationPTYHelperProcess(t *testing.T) {
 type confirmationPTYProcess struct {
 	command  *exec.Cmd
 	master   *os.File
-	terminal synchronizedBuffer
+	terminal bytes.Buffer
 	stdout   bytes.Buffer
 	stderr   bytes.Buffer
-	copyDone chan struct{}
+	exited   chan struct{}
+	waitErr  error
 }
 
 func startConfirmationPTYProcess(t *testing.T, manifestPath string, stdin io.Reader, stdoutTTY bool, stderrTTY bool) *confirmationPTYProcess {
@@ -224,10 +232,25 @@ func startConfirmationPTYCommandProcessWithEnv(
 	command := exec.Command(executable, commandArguments...)
 	command.Env = append(os.Environ(), confirmationPTYHelperMode+"=1")
 	command.Env = append(command.Env, extraEnv...)
-	process := &confirmationPTYProcess{command: command, copyDone: make(chan struct{})}
-	if stdin != nil {
+
+	master, terminal, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Darwin can discard queued output when the last slave closes.
+	closePTY := func() {
+		_ = master.Close()
+		_ = terminal.Close()
+	}
+
+	process := &confirmationPTYProcess{command: command, master: master, exited: make(chan struct{})}
+	if stdin == nil {
+		command.Stdin = terminal
+		command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	} else {
 		command.Stdin = stdin
 	}
+	command.Stdout, command.Stderr = terminal, terminal
 	if !stdoutTTY {
 		command.Stdout = &process.stdout
 	}
@@ -235,23 +258,18 @@ func startConfirmationPTYCommandProcessWithEnv(
 		command.Stderr = &process.stderr
 	}
 
-	attributes := &syscall.SysProcAttr{}
-	if stdin == nil {
-		attributes.Setsid = true
-		attributes.Setctty = true
-	}
-	master, err := pty.StartWithAttrs(command, nil, attributes)
-	if err != nil {
+	if err := command.Start(); err != nil {
+		closePTY()
 		t.Fatalf("start PTY helper: %v", err)
 	}
-	process.master = master
 	go func() {
-		_, _ = io.Copy(&process.terminal, master)
-		close(process.copyDone)
+		process.waitErr = command.Wait()
+		close(process.exited)
 	}()
 	t.Cleanup(func() {
 		_ = command.Process.Kill()
-		_ = master.Close()
+		closePTY()
+		<-process.exited
 	})
 	return process
 }
@@ -260,6 +278,7 @@ func (process *confirmationPTYProcess) WaitForOutput(t *testing.T, want string) 
 	t.Helper()
 	deadline := time.Now().Add(subprocessTestTimeout)
 	for time.Now().Before(deadline) {
+		process.drainOutput(t)
 		if strings.Contains(process.terminal.String(), want) {
 			return
 		}
@@ -270,25 +289,24 @@ func (process *confirmationPTYProcess) WaitForOutput(t *testing.T, want string) 
 
 func (process *confirmationPTYProcess) Wait(t *testing.T) int {
 	t.Helper()
-	done := make(chan error, 1)
-	go func() {
-		done <- process.command.Wait()
-	}()
+	timeout := time.After(subprocessTestTimeout)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 
-	var waitErr error
-	select {
-	case waitErr = <-done:
-	case <-time.After(subprocessTestTimeout):
-		_ = process.command.Process.Kill()
-		waitErr = <-done
-		t.Fatalf("timed out waiting for PTY helper; terminal = %q, wait error = %v", process.terminal.String(), waitErr)
+waiting:
+	for {
+		select {
+		case <-process.exited:
+			break waiting
+		case <-tick.C:
+			process.drainOutput(t)
+		case <-timeout:
+			t.Fatalf("timed out waiting for PTY helper; terminal = %q", process.terminal.String())
+		}
 	}
-	_ = process.master.Close()
-	select {
-	case <-process.copyDone:
-	case <-time.After(time.Second):
-		t.Fatalf("timed out draining PTY output")
-	}
+	process.drainOutput(t)
+
+	waitErr := process.waitErr
 	if waitErr == nil {
 		return 0
 	}
@@ -299,21 +317,33 @@ func (process *confirmationPTYProcess) Wait(t *testing.T) int {
 	return exitErr.ExitCode()
 }
 
-type synchronizedBuffer struct {
-	mutex  sync.Mutex
-	buffer bytes.Buffer
-}
-
-func (buffer *synchronizedBuffer) Write(payload []byte) (int, error) {
-	buffer.mutex.Lock()
-	defer buffer.mutex.Unlock()
-	return buffer.buffer.Write(payload)
-}
-
-func (buffer *synchronizedBuffer) String() string {
-	buffer.mutex.Lock()
-	defer buffer.mutex.Unlock()
-	return buffer.buffer.String()
+func (process *confirmationPTYProcess) drainOutput(t *testing.T) {
+	t.Helper()
+	fd := int(process.master.Fd())
+	if fd < 0 { // The terminal-loss test closes the master deliberately.
+		return
+	}
+	// Fd may restore blocking mode on pollable files, so set it after Fd.
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		t.Fatal(err)
+	}
+	var chunk [4096]byte
+	for {
+		n, err := syscall.Read(fd, chunk[:])
+		switch err {
+		case syscall.EINTR:
+			continue
+		case nil:
+			if n == 0 {
+				return
+			}
+			process.terminal.Write(chunk[:n])
+		case syscall.EAGAIN, syscall.EIO: // No queued bytes, or a hung-up Linux PTY.
+			return
+		default:
+			t.Fatalf("read PTY output: %v", err)
+		}
+	}
 }
 
 func writePTYApplyFixture(t *testing.T) string {
