@@ -51,6 +51,9 @@ type nativePlanInputs struct {
 }
 
 func rejectUnsupportedCommandPlan(planned commandPlan) error {
+	if len(planned.assessment.SelectedContributions) != 0 {
+		return nil
+	}
 	if len(planned.fileWitnesses) > 0 {
 		return nil
 	}
@@ -89,6 +92,12 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 }
 
 func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
+	if selectsContribution(planned.context.nativeReplacement) {
+		if len(planned.assessment.SelectedContributions) == 0 {
+			return fmt.Errorf("no qualified selected contribution")
+		}
+		return nil
+	}
 	if len(planned.fileWitnesses) > 0 {
 		return nil
 	}

@@ -39,6 +39,7 @@ import (
 )
 
 type Assessment struct {
+	SelectedContributions  []SelectedContribution
 	SkillRepairs           []reconcileprojection.SkillRepairPlacement
 	StatePath              string
 	CurrentState           durable.Snapshot
@@ -99,6 +100,12 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	}
 	if skill, ok := input.NativeReplacement.(topologyprojection.SkillReplacementSelection); ok {
 		return assessOwnedPathReplacement(ctx, input, skill)
+	}
+	if handler, ok := input.NativeReplacement.(topologyprojection.HookReplacementSelection); ok {
+		return assessHookReplacement(ctx, input, handler)
+	}
+	if binding, ok := input.NativeReplacement.(topologyprojection.MCPReplacementSelection); ok {
+		return assessMCPReplacement(ctx, input, binding)
 	}
 	if input.NativeReplacement != nil {
 		return assessNativeReplacement(ctx, input)

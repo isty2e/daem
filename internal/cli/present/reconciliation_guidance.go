@@ -6,8 +6,10 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -95,6 +97,28 @@ func selectedOutputPreviews(result reconcile.Result, manifest string) []Guidance
 		switch id.Kind() {
 		case entity.KindInstructions, entity.KindSkill, entity.KindHookAsset:
 			add(id, targets[0])
+		}
+	}
+	for _, doc := range result.Aggregates() {
+		for _, p := range doc.Projections() {
+			desired, ok := p.Desired()
+			if !ok {
+				continue
+			}
+			entries := desired.Contributions()
+			for _, row := range p.SubjectDecisions() {
+				_, recorded := row.PreviousContribution()
+				if !recorded || !relevant(row.Reason()) || !slices.ContainsFunc(entries, func(entry aggregate.SubjectContribution) bool { return entry.SubjectID() == row.Subject() }) {
+					continue
+				}
+				if name, ok := topologymcp.ServerID(row.Subject()); ok {
+					if id, err := entity.New(entity.KindMCPServer, name); err == nil {
+						add(id, row.Target())
+					}
+				} else if id, ok := topologyprojection.EntityID(row.Subject()); ok && id.Kind() == entity.KindHook {
+					add(id, row.Target())
+				}
+			}
 		}
 	}
 	return guidance

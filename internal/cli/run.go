@@ -79,7 +79,7 @@ var commandRuntimeCatalog = map[string]commandWorkspacePreflight{
 			"extension", "instruction", "hook", agentConfigSubject, "mcp-server", "skill", "skill-group",
 		},
 	},
-	"replace":  {scope: workspacePreflightSelectedSubject, subjects: []string{agentConfigSubject, "instruction", "skill", "hook-asset"}},
+	"replace":  {scope: workspacePreflightSelectedSubject, subjects: []string{agentConfigSubject, "instruction", "skill", "hook-asset", "hook", "mcp-server"}},
 	"apply":    {scope: workspacePreflightWholeCommand},
 	"attach":   {scope: workspacePreflightSelectedSubject, subjects: []string{"extension"}},
 	"doctor":   {},

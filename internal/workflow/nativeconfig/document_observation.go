@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
@@ -67,7 +68,7 @@ func ObserveSelectedDocuments(ctx context.Context, paths daempaths.Paths, epoch 
 		return nil, fmt.Errorf("selected native observation requires context, persistence and addresses")
 	}
 	operation := &DocumentObservation{}
-	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, false, operation); err != nil {
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, false, operation, nil); err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
 	return operation, nil
@@ -152,10 +153,10 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, r
 	if err != nil {
 		return nil, err
 	}
-	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, reportReadFailures, operation)
+	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, reportReadFailures, operation, nil)
 }
 
-func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement, reportReadFailures bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement, reportReadFailures bool, operation *DocumentObservation, selectedRoutes map[aggregate.DocumentAddress]contributionAliasRoutes) (result *readiness.NativeAssessmentInput, resultErr error) {
 	locations, err := nativehostpath.CaptureLocationsForPaths(paths)
 	if err != nil {
 		return nil, err
@@ -202,39 +203,52 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	if err != nil {
 		return nil, err
 	}
-	for _, alias := range addresses {
+	projectRoots := roots
+	captureAliasRoot := func(alias aggregate.DocumentAddress, space *journalnamespace.Roots, custody *[]io.Closer, installedClaude bool) error {
 		binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: alias.Target(), Scope: alias.Scope(), Destination: alias.AggregateRoot()})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		reference := binding.RootReference()
-		if _, supplied := roots.Selection(reference); supplied {
-			continue
+		if _, supplied := space.Selection(reference); supplied {
+			return nil
 		}
 		point, err := configuration.NativeRootIsPoint(reference)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var selection journalnamespace.RootSelection
 		if point {
 			candidates, candidateErr := locations.PointCandidates(reference)
 			if candidateErr != nil {
-				return nil, candidateErr
+				return candidateErr
 			}
 			selection, err = journalnamespace.CaptureEndpointRoot(ctx, candidates, budget)
 		} else {
-			location, locationErr := locations.Resolve(reference)
-			if locationErr != nil {
-				return nil, locationErr
+			selector := ""
+			if installedClaude {
+				selector, err = resolveSelectedContributionRoot(paths, before, reference, locations)
+			} else {
+				location, locationErr := locations.Resolve(reference)
+				selector, err = location.Path(), locationErr
 			}
-			selection, err = journalnamespace.CaptureRootSelector(ctx, location.Path(), budget)
+			if err != nil {
+				return err
+			}
+			selection, err = journalnamespace.CaptureRootSelector(ctx, selector, budget)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("observe selected native root %q without creating it: %w", reference.Identity(), err)
+			return fmt.Errorf("observe selected native root %q without creating it: %w", reference.Identity(), err)
 		}
-		retained = append(retained, selection)
-		roots, err = roots.With(reference, selection)
+		*custody = append(*custody, selection)
+		*space, err = space.With(reference, selection)
 		if err != nil {
+			return err
+		}
+		return nil
+	}
+	for _, alias := range addresses {
+		if err := captureAliasRoot(alias, &roots, &retained, selectedRoutes != nil); err != nil {
 			return nil, err
 		}
 	}
@@ -251,9 +265,73 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	if replacement {
 		observeCandidates = journalnamespace.ObserveReplacementAliasCandidates
 	}
+	if selectedRoutes != nil {
+		for alias, routes := range selectedRoutes {
+			if routes&ordinaryContributionRoute != 0 {
+				candidates = append(candidates, alias)
+			}
+		}
+		slices.SortFunc(candidates, journaldocument.CompareAliases)
+	}
 	ordinaryAliases, err := observeCandidates(ctx, candidates, resolver.Resolve, budget)
 	if err != nil {
 		return nil, err
+	}
+	if selectedRoutes != nil {
+		var observations []mutation.DirectoryEntryAuthorityObservation
+		for _, address := range addresses {
+			observed, err := journalnamespace.ObserveAlias(ctx, address, roots, budget)
+			if err != nil {
+				return nil, err
+			}
+			observations = append(observations, observed)
+		}
+		matches := func(value mutation.DirectoryEntryAuthorityObservation) bool {
+			return slices.ContainsFunc(observations, value.Equal)
+		}
+		probes := projectRoots
+		var probeRoots []io.Closer
+		defer func() {
+			for _, root := range probeRoots {
+				resultErr = errors.Join(resultErr, root.Close())
+			}
+		}()
+		if ordinaryAliases == nil {
+			ordinaryAliases = make(map[aggregate.DocumentAddress]mutation.DirectoryEntryAuthorityObservation)
+		}
+		ordered := slices.Collect(maps.Keys(selectedRoutes))
+		slices.SortFunc(ordered, journaldocument.CompareAliases)
+		for _, candidate := range ordered {
+			routes := selectedRoutes[candidate]
+			observed, ordinary := ordinaryAliases[candidate]
+			if routes&nativeContributionRoute != 0 {
+				// A native route can be in a different profile from its lexical
+				// destination. Observe metadata with the actual native selector.
+				if err := captureAliasRoot(candidate, &probes, &probeRoots, false); err != nil {
+					return nil, err
+				}
+				native, err := journalnamespace.ObserveAlias(ctx, candidate, probes, budget)
+				if journalnamespace.ProvesUnreachableReferent(err) && !ordinary {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				if routes&ordinaryContributionRoute != 0 && (!ordinary || !observed.Equal(native)) && (matches(observed) || matches(native)) {
+					return nil, fmt.Errorf("selected document alias has conflicting ordinary and native routes")
+				}
+				if !ordinary {
+					observed = native
+				}
+			}
+			if !matches(observed) {
+				continue
+			}
+			if err := captureAliasRoot(candidate, &roots, &retained, ordinary); err != nil {
+				return nil, err
+			}
+			ordinaryAliases[candidate] = observed
+		}
 	}
 	reader, err := ownershipstore.NewRecoveryReader(paths.OwnershipRegistryPath)
 	if err != nil {

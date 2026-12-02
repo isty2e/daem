@@ -810,7 +810,9 @@ Choose the intended direction before changing files:
   For an instruction named `project-rules`, use
   `daem replace instruction project-rules --dry-run --diff`. For a managed
   configuration key, use `daem replace agent-config codex-preferences --key /tui/notifications --dry-run`.
-  Replacement uses the current lock, not an archived installation.
+  Replacement uses the current lock, not an archived installation. If daem
+  cannot identify a host-edited hook, inspect the settings yourself; do not
+  remove an unrelated handler to make the preview pass.
 - **Release ownership:** removing a declaration and applying is a removal path,
   not a way to leave the output in place. For an agent configuration declaration,
   [`unmanage agent-config`](cli.md#unmanage-agent-config) keeps the current file

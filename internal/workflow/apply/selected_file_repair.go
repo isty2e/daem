@@ -26,6 +26,9 @@ type selectedFileRepair struct {
 }
 
 func (p *commandPlan) preparePathRepair(ctx context.Context) error {
+	if selectsContribution(p.context.nativeReplacement) {
+		return p.prepareContributionRepair(ctx)
+	}
 	if len(p.fileWitnesses) == 0 {
 		return p.prepareSkillRepair(ctx)
 	}

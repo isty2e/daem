@@ -11,6 +11,11 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+type ReferencedAsset struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
 // ReplacementOutput is text-free placement disclosure. The approved plan
 // binds actual and desired content separately from this display summary.
 type ReplacementOutput struct {
@@ -21,6 +26,8 @@ type ReplacementOutput struct {
 	Referent          string
 	Consumers         []target.Target
 	Hooks             []HookConsumer
+	Assets            []ReferencedAsset
+	Companion         string
 	Action            string
 }
 

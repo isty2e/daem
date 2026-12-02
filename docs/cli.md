@@ -328,8 +328,10 @@ flags.
 | `remove mcp-server` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
+| `replace hook` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
 | `replace hook-asset` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
 | `replace instruction` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `replace mcp-server` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
 | `replace skill` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--manifest`, `--target`, `--verbose`, `--yes` |
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -1794,7 +1796,9 @@ This also applies to `replace agent-config --whole-document`.
 | --- | --- |
 | `instruction` | The installed copy at its recorded destination. |
 | `skill` | Shipped members of one copied skill. For a skill group, use the exact child name reported from the lock. Unrelated local files stay in place. An existing file **or directory** at a newly shipped path blocks replacement. |
-| `hook-asset` | The separately declared script at its recorded path. Replacing the script does not run it. |
+| `hook` | The selected handler when its original identity or its absence can be proved. A host-edited command is not identified by position, even if it is the only remaining handler. |
+| `hook-asset` | The separately declared script at its recorded path. Replacing a handler does not repair its script; replacing the script does not run it. |
+| `mcp-server` | The directly managed configuration entry. Its publication prerequisites still apply; the command neither installs a provider nor runs a companion host operation. |
 
 For a lock-only change, preview ordinary `apply`. For a host edit you want
 to keep, update the source or declaration, lock it, and preview apply.

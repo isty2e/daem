@@ -77,6 +77,18 @@ func PrintNativeReplacement(output io.Writer, disclosure applyworkflow.NativeRep
 }
 
 func PrintNativeReplacementDiff(output io.Writer, disclosure applyworkflow.NativeReplacementDisclosure) error {
+	for _, row := range disclosure.Contributions {
+		if row.Present && row.Current == row.Desired {
+			continue
+		}
+		current := "<absent>"
+		if row.Present {
+			current = humanAgentConfigValue(row.Key, row.Current)
+		}
+		if _, err := fmt.Fprintf(output, "@@ %s @@\n- %s\n+ %s\n", Escape(row.File), current, humanAgentConfigValue(row.Key, row.Desired)); err != nil {
+			return err
+		}
+	}
 	for _, row := range disclosure.Keys {
 		if row.CurrentPresent && row.Current == row.Desired {
 			continue

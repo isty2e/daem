@@ -116,6 +116,15 @@ func nativeWholeAuthorityRequestFor(evidence []journalobservation.ApprovalEviden
 }
 
 func hostMutationPaths(planned commandPlan) ([]string, error) {
+	if r := planned.contributionRepair; r != nil {
+		var paths []string
+		for _, o := range r.outputs {
+			if o.Action == "replace" || o.Action == "recreate" {
+				paths = append(paths, o.Referent)
+			}
+		}
+		return paths, nil
+	}
 	planResult := planned.assessment.Reconciliation
 	paths := make([]string, 0)
 	for _, placement := range planned.assessment.SkillRepairs {

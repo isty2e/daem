@@ -119,6 +119,11 @@ A selected replacement SHALL restore the current locked desired result only for 
 - **WHEN** a shipped file was edited and a disjoint nonshipped note or cache exists or changes after consent
 - **THEN** restore only affected shipped members, with no root swap, backup, copy or reset of the extra. A new collision with a selected member is a reason to refuse, not an invitation to take over the path
 
+#### Scenario: A shared entry cannot be identified
+
+- **WHEN** the recorded handler is not present exactly and any host entry, including a single remaining candidate, could be its edited form
+- **THEN** refuse without guessing, duplicating the handler, or rewriting the hooks container. If the recorded handler is uniquely identifiable instead, patch only that handler in the fresh document and preserve peer handlers and order in both execution and compensation
+
 ### Requirement: Bind replacement to the actual displacement
 
 Replacement SHALL require fresh consent for the selected effect and revalidate the underlying facts, not rendered labels or masked values. Maintain the existing permission, source-overlap, ownership and recovery rules. Before commit the supported rollback restores the actual displaced content; after commit recovery finalizes without replay. A successful replacement does not retain a backup for later undo.
@@ -133,6 +138,11 @@ Replacement SHALL require fresh consent for the selected effect and revalidate t
 - **WHEN** an operator previews replacing an instruction file containing a recognized credential or a structured item with a sensitive leaf
 - **THEN** human preview follows the diagnostic's withholding and masking rules, shared with executable managed-file apply diffs; new replacement JSON reports the effect and fingerprint without file bodies or raw values. Existing native-key JSON keeps its documented bounded, masked value fields
 
+#### Scenario: A hook references a missing or unverified asset
+
+- **WHEN** a selected hook preview assesses its configuration binding
+- **THEN** report each referenced asset's status or uncertainty and separate selection; do not fix, invoke, or certify the script as part of the binding
+
 #### Scenario: Recovery encounters a third value
 
 - **WHEN** a journaled selected replacement is interrupted and a selected host value is neither its pre-write nor its expected post-write value
@@ -140,4 +150,14 @@ Replacement SHALL require fresh consent for the selected effect and revalidate t
 
 ### Requirement: Select a declaration without borrowing its other effects
 
-Explicit replacement SHALL select one literal named declaration (or a locked skill child) and qualify its selected placements. Target narrowing does not hide shared consumers. Address separately declared hook assets independently of their referencing hooks.
+Explicit replacement SHALL select one literal named declaration (or a locked skill child) and qualify its selected placements. Target narrowing does not hide shared consumers. Address separately declared hook assets independently of their referencing hooks. For a direct MCP configuration binding, respect its publication prerequisites; exclude provider installation, delegated commands and changes to unrelated outputs.
+
+#### Scenario: Several hooks reference the same asset
+
+- **WHEN** replacing an owned asset would affect hooks across targets
+- **THEN** the asset preview identifies those consumers without rewriting any hook binding; replacing a hook instead cannot write the asset
+
+#### Scenario: A selected MCP binding has a separate host action
+
+- **WHEN** the configuration can be published independently at its admitted placement
+- **THEN** a binding replacement may update that configuration only, reports that independent actions are not executed, and does not record them as completed

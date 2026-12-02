@@ -22,7 +22,7 @@ func (values *replacementKeyValues) Set(raw string) error {
 
 func prepareReplaceInvocation(subject string, args []string, stdout, stderr io.Writer, options commandOptions) *preparedInvocation {
 	switch subject {
-	case agentConfigSubject, "skill", "instruction", "hook-asset":
+	case agentConfigSubject, "skill", "instruction", "hook-asset", "hook", "mcp-server":
 	default:
 		return nil
 	}
