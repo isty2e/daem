@@ -140,46 +140,6 @@ func prepareRootedSkillDirectory(ctx context.Context, capability rootedpath.Comm
 	return prepareRootedTreeWithLimits(ctx, capability, limits, populate, false)
 }
 
-// RequireRootedSkillRootName distinguishes an absent selected root from an
-// unreachable parent or an existing entry reached through an alias spelling.
-func RequireRootedSkillRootName(ctx context.Context, capability rootedpath.CommitCapability, maximumEntries int) error {
-	name, err := rootedCapabilityPath(capability)
-	if err != nil {
-		return err
-	}
-	anchor, err := openReadParent(name, capability)
-	if anchor != nil {
-		defer anchor.close()
-	}
-	if err != nil {
-		return err
-	}
-	before, _, err := anchor.observe(anchor.base, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return anchor.verifyChain()
-	}
-	if err != nil {
-		return err
-	}
-	names, more, err := readDirectoryNamePrefix(ctx, anchor.parentFD(), name, maximumEntries)
-	if err != nil {
-		return err
-	}
-	if err := capability.AdmitPhysicalWork(0, len(names)+1, 0); err != nil {
-		return err
-	}
-	for _, actual := range names {
-		if actual == anchor.base {
-			_, _, err := anchor.requireExpected(anchor.base, name, before)
-			return err
-		}
-	}
-	if more {
-		return fmt.Errorf("cannot establish exact skill root spelling within directory bound")
-	}
-	return fmt.Errorf("skill root %q resolves through a different entry name", name)
-}
-
 // HashRootedSkillFile streams one bounded no-follow member digest without
 // materializing a backup for an unchanged file.
 func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64) ([sha256.Size]byte, fs.FileMode, EntryIdentity, error) {

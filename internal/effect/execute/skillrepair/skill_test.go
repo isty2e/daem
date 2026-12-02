@@ -133,8 +133,8 @@ func TestSkillRepairRejectsAlternateSpellingOfInstalledDirectory(t *testing.T) {
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := skillrepair.Prepare(t.Context(), f.options); err == nil {
-		t.Fatal("treated a different stored spelling as the managed directory")
+	if _, err := skillrepair.Prepare(t.Context(), f.options); err == nil || !strings.Contains(err.Error(), "spelling") {
+		t.Fatalf("expected exact spelling refusal, got %v", err)
 	}
 	want(t, alternate, "SKILL.md", "local")
 }

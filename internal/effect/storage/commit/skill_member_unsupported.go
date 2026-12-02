@@ -38,10 +38,6 @@ func prepareRootedSkillDirectory(ctx context.Context, capability rootedpath.Comm
 	return PrepareRootedTreeWithLimits(ctx, capability, limits, populate)
 }
 
-func RequireRootedSkillRootName(context.Context, rootedpath.CommitCapability, int) error {
-	return unsupported("rooted skill member qualification", nil)
-}
-
 // HashRootedSkillFile streams one bounded no-follow member digest without
 // materializing a backup for an unchanged file.
 func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64) ([sha256.Size]byte, fs.FileMode, EntryIdentity, error) {

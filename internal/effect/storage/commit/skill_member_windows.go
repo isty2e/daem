@@ -90,34 +90,6 @@ func prepareRootedSkillDirectory(ctx context.Context, capability rootedpath.Comm
 	return PrepareRootedTreeWithLimits(ctx, capability, limits, populate)
 }
 
-func RequireRootedSkillRootName(ctx context.Context, capability rootedpath.CommitCapability, maximumEntries int) error {
-	anchor, err := openWindowsDestinationAnchor(ctx, capability, false)
-	if err != nil {
-		return err
-	}
-	defer anchor.close()
-	observed, err := observeWindowsEntryAt(anchor.parentDirectory(), anchor.name.String())
-	if err != nil {
-		return err
-	}
-	if !observed.exists {
-		return anchor.revalidate(ctx)
-	}
-	entries, err := enumerateWindowsDirectoryOnce(ctx, anchor.parentHandle(), maximumEntries)
-	if err != nil {
-		return err
-	}
-	if err := capability.AdmitPhysicalWork(0, len(entries)+1, 0); err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.name == anchor.name.String() {
-			return anchor.revalidate(ctx)
-		}
-	}
-	return fmt.Errorf("skill root %q resolves through a different entry name", anchor.path)
-}
-
 // HashRootedSkillFile streams one bounded no-follow member digest without
 // materializing a backup for an unchanged file.
 func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64) ([sha256.Size]byte, fs.FileMode, EntryIdentity, error) {
