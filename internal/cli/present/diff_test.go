@@ -14,24 +14,28 @@ import (
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
-func TestManagedDiffWithholdsBothSidesAndCredentialContext(t *testing.T) {
-	var out bytes.Buffer
-	report := DryRunDiffReport{Diffs: []DryRunDiff{{
-		CurrentContent: []byte("unchanged 80%\nAuthorization: Bearer context-credential\n--api-key=old-key\napi_key = \"first-line\nsecond-line\"\nold public line\n"),
-		DesiredContent: []byte("unchanged 80%\nAuthorization: Bearer context-credential\n--api-key=new-key\nnew public line\n--password=end-secret"),
-	}}}
-	if err := PrintDryRunDiffs(context.Background(), &out, report); err != nil {
-		t.Fatal(err)
-	}
-	for _, sensitive := range []string{"context-credential", "old-key", "new-key", "Authorization:", "second-line", "end-secret"} {
-		if strings.Contains(out.String(), sensitive) {
-			t.Fatalf("managed diff disclosed %q", sensitive)
-		}
-	}
-	for _, detail := range []string{"-[protected line withheld]", "+[protected line withheld]", " [protected line withheld]", "-old public line", "+new public line", "unchanged 80%", "No newline at end of file"} {
-		if !strings.Contains(out.String(), detail) {
-			t.Fatalf("diff omitted %q: %s", detail, &out)
-		}
+func TestManagedDiffWithholdsBothBodiesPerFile(t *testing.T) {
+	opaque := "fixture-prefix\napi_key: >-\n  fixture-common\n  fixture-continuation\n"
+	peer := "fixture-common\nfixture-peer\n"
+	for _, tc := range []struct{ name, current, desired, comparison string }{
+		{"host", opaque, peer, "text content differs"},
+		{"lock", peer, opaque, "text content differs"},
+		{"equal bytes", opaque, opaque, "text content unchanged"},
+		{"uninspectable", peer, "%ff\nfixture-uncertain\n", "text content differs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := DryRunDiffReport{Diffs: []DryRunDiff{
+				{CurrentContent: []byte(tc.current), DesiredContent: []byte(tc.desired)},
+				{CurrentContent: []byte("coverage 80%\n"), DesiredContent: []byte("coverage 90%\n")},
+			}}
+			text := printDryRunDiffsForTest(t, report)
+			if strings.Contains(text, "fixture-") || strings.Contains(text, "api_key") || !strings.Contains(text, tc.comparison) {
+				t.Fatalf("unsafe or missing file comparison: %s", text)
+			}
+			if !strings.Contains(text, "-coverage 80%") || !strings.Contains(text, "+coverage 90%") {
+				t.Fatalf("independent file diff was suppressed: %s", text)
+			}
+		})
 	}
 }
 
@@ -223,7 +227,7 @@ func TestPrintDryRunDiffsBoundsAggregateCellWork(t *testing.T) {
 	if err := printDryRunDiffs(
 		context.Background(),
 		&output,
-		DryRunDiffReport{Diffs: []DryRunDiff{diff, diff}},
+		DryRunDiffReport{Diffs: []DryRunDiff{{DesiredContent: []byte("token=fixture\n")}, diff, diff}},
 		4,
 	); err != nil {
 		t.Fatal(err)

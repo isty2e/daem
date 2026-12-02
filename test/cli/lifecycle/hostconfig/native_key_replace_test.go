@@ -102,6 +102,10 @@ ownership = "keys"
 		t.Fatalf("replacement exceeded scope or lost fresh unrelated content: %s %v", read(), err)
 	}
 	testkit.WriteFile(t, workspace, ".codex/config.toml", "# fresh comment\nmodel = \"later-local\"\nunmanaged = 2\n")
+	if code, _, _ := testkit.RunCapturedCLI("replace", "agent-config", name, "--manifest", manifest, "--whole-document", "--dry-run"); code == 0 {
+		t.Fatal("whole-document mode accepted a declaration that owns only keys")
+	}
+
 	if code, _, _ := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes"); code == 0 {
 		t.Fatal("ordinary apply overwrote managed drift")
 	}

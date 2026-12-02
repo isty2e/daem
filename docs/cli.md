@@ -1604,6 +1604,8 @@ An instruction can show a text diff; a copied skill lists changed shipped
 members, not the user's other files. In shared settings, only an identifiable,
 owned contribution is eligible for display. A managed file replaced by a
 symlink appears as a blocked row: daem does not read the link target.
+If either file contains recognized credential syntax or cannot be safely
+inspected, status reports the difference without showing either file's contents.
 A valid report still exits zero unless `--check` finds the selection non-clean.
 
 Read-only means no managed configuration or state mutation. For Native Pi MCP,
@@ -1728,19 +1730,25 @@ runs, and other resources and unselected keys are not applied. Without `--key`,
 the command selects the declaration's current atomic key set. Repeat `--key` to
 narrow it using RFC 6901 pointers. Selecting an object selects only its currently
 declared atomic descendants, not future or undeclared children. Array elements
-cannot be selected independently. For a dedicated document already recorded
-under whole-document ownership, use `--whole-document` instead of `--key`.
-It replaces the owned file at the same location. Neither form changes
-ownership mode or moves recorded ownership to another host, scope or file.
+cannot be selected independently.
+
+To restore a dedicated file already under whole-document ownership, use
+`--whole-document` instead of `--key`. This restores the entire locked file,
+including comments and formatting, at its recorded location. A declaration that
+owns only keys cannot overwrite the file. Neither form changes ownership mode
+or moves recorded ownership to another host, scope or file.
 Replacement also checks the resolved file for reserved keys, scope restrictions,
 and overlapping management, just as `apply` does.
 
 For noninteractive execution, first inspect `--dry-run --json`. Copy its opaque
 `fingerprint` into `--expect-plan` and execute with both `--yes` and
-`--expect-plan`. Bare `--yes` is refused. The declaration, source, selected values,
-management claims, and the file's owner, group, kind and special mode bits must
-still match the approved plan. Changing ordinary read, write or execute permissions
-does not require a fresh preview; the replacement keeps the current permissions.
+`--expect-plan`. Bare `--yes` is refused. With `--whole-document`, the file's
+contents must still match the preview, including comments and formatting.
+
+In key mode, the declaration, source, selected values, management claims, and
+the file's owner, group, kind and special mode bits must still match the approved
+plan. Changing ordinary read, write or execute permissions does not require a
+fresh preview; the replacement keeps the current permissions.
 Execution rereads unselected values, comments and formatting so it can preserve
 edits made since the preview. Replacing the inode alone does not invalidate
 consent when the path and the approved facts still match.
@@ -1756,8 +1764,13 @@ size. Matching display strings need not mean matching values; use the preview's
 `fingerprint` for approval. `action_count` counts selected state or host mutations;
 already-current keys do not count. `record` refreshes stale management state when
 the host value already matches the declaration without rewriting that value.
-`--diff` adds a selected-value diff to human
-dry-run output; it cannot be combined with `--json`.
+`--diff` adds a selected-value diff to human dry-run output; it cannot be
+combined with `--json`.
+
+With `--whole-document`, JSON uses schema version 1. Its `outputs` array
+reports the file, its targets, its relation to the installed baseline, and the
+planned action without including file contents. For a text comparison, use
+`--dry-run --diff`; it follows the same disclosure rules as `status --diff`.
 
 If replacement leaves an Apply journal, run `daem recover --dry-run` with the
 same manifest selection, then [approve recovery](troubleshooting.md#approving-a-recovery-plan)
@@ -1889,12 +1902,11 @@ one consumer or the complete canonical `targets` for a shared file. Collection
 allows up to 4 MiB of combined current and desired content per file, 16 MiB per
 operation, and 4,096 managed-path decisions. It marks omitted content and reports
 the count of uninspected decisions if the decision limit is reached.
-Collection and rendering honor cancellation. All human managed-output diffs
-withhold recognized credential-bearing lines on either side, including
-unchanged context. Sensitive structured fields and credential option/value
-pairs are masked. When safe inline display is unavailable, the report still
-indicates that the underlying values differ. Review local output before sharing
-it; a fingerprint is an approval token, not a way to conceal a guessable value.
+Collection and rendering honor cancellation. Managed file previews use the
+[same disclosure rule as `status --diff`](#status). Structured settings
+comparisons mask sensitive fields and credential option/value pairs. Review
+local output before sharing it; a fingerprint is an approval token, not a way
+to conceal a guessable value.
 
 The [current rendering budget](../openspec/specs/effect-commands/spec.md#requirement-preview-the-complete-selected-apply-work)
 limits text comparison separately from the content limits. When rendering

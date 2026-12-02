@@ -529,11 +529,26 @@ ownership = "document"
 	if code != 0 || !strings.Contains(out, "-model = \"local-edit\"") {
 		t.Fatalf("diff %d: %s %s", code, out, stderr)
 	}
-	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", "model = \"another-edit\"\n")
+	if code, _, _ := testkit.RunCapturedCLI("replace", "agent-config", "preferences", "--manifest", manifest, "--yes", "--expect-plan", fp); code == 0 {
+		t.Fatal("key mode accepted a whole-document approval")
+	}
+	testkit.AssertFileContent(t, hostFile, drift)
+
+	const sensitiveEdit = drift + "# api_key = \"private-fixture\"\n"
+	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", sensitiveEdit)
+	code, out, stderr = run("--dry-run", "--diff")
+	if code != 0 || !strings.Contains(out, "text content differs") {
+		t.Fatalf("missing whole-document comparison: %d %s %s", code, out, stderr)
+	}
+	for _, body := range []string{"local-edit", "private-fixture", "native-test"} {
+		if strings.Contains(out+stderr, body) {
+			t.Fatal("whole-document preview disclosed file contents")
+		}
+	}
 	if code, _, _ := run("--yes", "--expect-plan", fp); code == 0 {
 		t.Fatal("accepted stale preview")
 	}
-	testkit.AssertFileContent(t, hostFile, "model = \"another-edit\"\n")
+	testkit.AssertFileContent(t, hostFile, sensitiveEdit)
 	if code, out, stderr := run("--yes", "--expect-plan", preview()); code != 0 {
 		t.Fatalf("execute %d: %s %s", code, out, stderr)
 	}
@@ -574,11 +589,15 @@ ownership = "document"
 	}
 	testkit.AssertFileContent(t, hostFile, edited)
 
-	const withArgs = "args = [\"--api-key\",\n  \"private-argument\"]\n"
-	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", withArgs)
-	code, stdout, stderr = testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
-	if code != 1 || !strings.Contains(stdout, "text content differs") || strings.Contains(stdout, "private-argument") {
-		t.Fatalf("unsafe argument comparison: %d %s %s", code, stdout, stderr)
+	for _, sensitive := range []string{
+		"model = \"private-mode\"\napi_key = '''\nprivate-context\nprivate-host\n'''\n",
+		"args = [\"--api-key\",\n  \"private-argument\"]\n",
+	} {
+		testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", sensitive)
+		code, stdout, stderr = testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
+		if code != 1 || !strings.Contains(stdout, "text content differs") || strings.Contains(stdout+stderr, "private-") || strings.Contains(stdout, "native-test") {
+			t.Fatalf("unsafe or missing native file comparison: %d %s %s", code, stdout, stderr)
+		}
 	}
 }
 
