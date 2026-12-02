@@ -13,6 +13,7 @@ import (
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -63,7 +64,10 @@ func CaptureSkill(ctx context.Context, paths Paths, journal journalrecord.Skill,
 	if err := journalinventory.RequireClear(ctx, paths.RecoveryDir, inventoryOptions); err != nil {
 		return source, err
 	}
-	directory := filepath.Join(paths.RecoveryDir, journal.OperationID())
+	directory, err := mutation.CanonicalDirectoryEntryPathBounded(filepath.Join(paths.RecoveryDir, journal.OperationID()), physicalwork.MaximumPhysicalPathDepth, options.Budget)
+	if err != nil {
+		return source, err
+	}
 	capability, err := options.OperationAuthority.Acquire()
 	if err != nil {
 		return source, err

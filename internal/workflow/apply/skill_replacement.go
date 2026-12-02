@@ -9,9 +9,9 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
-
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
 	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
+	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	payloadbuild "github.com/isty2e/daem/internal/effect/payload/build"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
@@ -114,6 +114,20 @@ func (p *commandPlan) prepareSkillRepair(ctx context.Context) error {
 		return fmt.Errorf("missing recorded skill placement")
 	}
 	repair.successor, err = p.assessment.CurrentState.WithManagedPaths(rows)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(repair.outputs, func(o ReplacementOutput) bool { return o.Action != "current" }) {
+		return nil
+	}
+	if err := p.requireSkillWriteExclusion(ctx); err != nil {
+		return err
+	}
+	_, codec, _, err := nativePersistenceCodecs(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = repair.journal(journalpublication.PlanningOperationID(), p.assessment.CurrentState, codec)
 	return err
 }
 

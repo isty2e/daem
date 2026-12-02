@@ -172,7 +172,9 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		metadataErr = attemptMetadataConversion(ctx, planned)
+		if planned.skillRepair == nil {
+			metadataErr = attemptMetadataConversion(ctx, planned)
+		}
 	}
 	if recoverygate.IsCancellation(metadataErr) {
 		return disclose(planned), metadataErr
@@ -300,7 +302,10 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	if current.skillRepair != nil {
-		return disclose(current), fmt.Errorf("selected member replacement requires its journal executor")
+		count, err := executeSkillReplacement(ctx, current, leases, executionGuard, options, markExecutionAttempted)
+		result := disclose(current)
+		result.ActionCount = count
+		return result, err
 	}
 	providerActions, err := prepareMCPProviderPrerequisiteActions(
 		current,

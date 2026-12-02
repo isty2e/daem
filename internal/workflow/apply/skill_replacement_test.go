@@ -74,4 +74,33 @@ source={path="source",mode="vendor"}
 	}
 	assertApplyFileContent(t, member, "a new local edit\n")
 	assertApplyFileContent(t, note, "another private note\n")
+
+	approved := preview()
+	writeApplyFile(t, note, "external edit between approval and execution\n")
+	result, err := ExecuteNativeReplacement(t.Context(), approved, approved.Disclosure().Fingerprint, ExecuteOptions{})
+	if err != nil || result.ActionCount != 1 {
+		t.Fatalf("replace selected member: count=%d, err=%v", result.ActionCount, err)
+	}
+	assertApplyFileContent(t, member, declared)
+	assertApplyFileContent(t, note, "external edit between approval and execution\n")
+	idle := preview()
+	result, err = ExecuteNativeReplacement(t.Context(), idle, idle.Disclosure().Fingerprint, ExecuteOptions{})
+	if err != nil || result.ExecutionAttempted || result.ActionCount != 0 {
+		t.Fatalf("current skill performed work: %v %v", result, err)
+	}
+
+	writeApplyFile(t, filepath.Join(dir, "source", "reference.md"), "new shipped file\n")
+	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
+		t.Fatal(err)
+	}
+	update := preview()
+	result, err = ExecuteNativeReplacement(t.Context(), update, update.Disclosure().Fingerprint, ExecuteOptions{})
+	if err != nil || result.ActionCount != 1 {
+		t.Fatalf("publish new membership: %v, %v", result.ActionCount, err)
+	}
+	assertApplyFileContent(t, filepath.Join(host, "reference.md"), "new shipped file\n")
+	assertApplyFileContent(t, note, "external edit between approval and execution\n")
+	if o := preview().Disclosure().Outputs[0]; o.Action != "current" || len(o.Members) != 0 {
+		t.Fatalf("membership not settled: %+v", o)
+	}
 }
