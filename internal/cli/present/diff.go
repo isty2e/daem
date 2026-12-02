@@ -200,7 +200,7 @@ func formatTextDiff(
 	if managedOutput {
 		withheld = make(map[string]bool)
 		if !markProtectedLines(currentContent, currentLines, withheld) || !markProtectedLines(desiredContent, desiredLines, withheld) {
-			return append(lines, "text content differs; inline diff withheld because the content could not be inspected"), false
+			return append(lines, "text content differs; safe inline detail unavailable"), false
 		}
 	}
 	for _, op := range lineDiff(currentLines, desiredLines, currentIDs, desiredIDs) {

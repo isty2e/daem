@@ -506,6 +506,13 @@ ownership = "document"
 		t.Fatalf("expected read-only comparison with retained native location: %d %s %s", code, stdout, stderr)
 	}
 	testkit.AssertFileContent(t, hostFile, edited)
+
+	const withArgs = "args = [\"--api-key\",\n  \"private-argument\"]\n"
+	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", withArgs)
+	code, stdout, stderr = testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
+	if code != 1 || !strings.Contains(stdout, "text content differs") || strings.Contains(stdout, "private-argument") {
+		t.Fatalf("unsafe argument comparison: %d %s %s", code, stdout, stderr)
+	}
 }
 
 func TestNativeDocumentCLIPlanningIsReadOnly(t *testing.T) {

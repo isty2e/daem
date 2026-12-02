@@ -54,11 +54,12 @@ func ContainsCredential(value string) bool {
 // rendered value, including an argv array where its value is a separate element.
 func ContainsCredentialOption(value string) bool {
 	decoded, _, stable := CanonicalDecode(value)
-	if !stable {
-		return true
-	}
+	return !stable || containsSeparatedCredentialOption(decoded)
+}
+
+func containsSeparatedCredentialOption(decoded string) bool {
 	for i := 0; i < len(decoded); {
-		if decoded[i] != '-' {
+		if decoded[i] != '-' || (i > 0 && isIdentifierByte(decoded[i-1])) {
 			i++
 			continue
 		}
@@ -68,6 +69,9 @@ func ContainsCredentialOption(value string) bool {
 		}
 		if i == start {
 			i++
+			continue
+		}
+		if i < len(decoded) && (decoded[i] == '=' || decoded[i] == ':') {
 			continue
 		}
 		if i-start > maxCredentialKeyBytes {
@@ -280,6 +284,11 @@ func protectedSpans(value string, explicitSecrets []string, extra []Span, fileTe
 		// Unresolved escapes leave the value uninspectable: a delimiter or
 		// explicit secret may still hide behind the remaining layers. Public
 		// output fails closed and withholds the whole value.
+		return nil, false
+	}
+	// In free-form documents the following argument may be separated by
+	// comments, delimiters or newlines. No single line bounds its value.
+	if fileText && containsSeparatedCredentialOption(decoded) {
 		return nil, false
 	}
 	spans := credentialSpans(value)
