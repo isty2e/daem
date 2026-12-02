@@ -80,33 +80,43 @@ func (p commandPlan) requireReplacementWriteExclusion(ctx context.Context, outpu
 	return registry.RequireWriteExclusion(p.assessment.Owner.Key(), nil, exact, nil, missing)
 }
 
-type pathRepairEffect interface {
+type selectedRepairEffect interface {
 	Execute(context.Context, journalinventory.ActiveJournal) error
 	RequirePublished(context.Context) error
 }
-type pathRepairRecord interface {
+type selectedRepairRecord interface {
 	OperationID() string
 	RequireTerminalState(durable.Snapshot, durable.SnapshotEncoder, bool) error
 }
-type pathRepairBatch[P pathRepairEffect, R pathRepairRecord] struct {
-	plans     []P
-	outputs   []ReplacementOutput
-	successor durable.Snapshot
-	journal   func(string, durable.Snapshot, durable.SnapshotEncoder) (R, error)
-	capture   func(context.Context, journalpublication.Paths, R, *rootedpath.EntryAuthority, *physicalwork.Budget) (journalinventory.ActiveJournal, error)
-	retire    func(context.Context, journalinventory.ActiveJournal, *physicalwork.Budget, mutationfs.RootedStore, durable.SnapshotCodec) (*recoveryoperation.SelectedRetirement, error)
+type repairRetirement interface {
+	Complete(context.Context, func(context.Context) error) error
+	Close() error
 }
 
-func (r *selectedSkillRepair) batch() pathRepairBatch[skillrepair.Plan, journalrecord.Skill] {
-	return pathRepairBatch[skillrepair.Plan, journalrecord.Skill]{
+func checkSelectedPathWrites(ctx context.Context, p commandPlan, outputs []ReplacementOutput) error {
+	return p.requireReplacementWriteExclusion(ctx, outputs)
+}
+
+type selectedRepairBatch[P selectedRepairEffect, R selectedRepairRecord, T repairRetirement] struct {
+	plans       []P
+	outputs     []ReplacementOutput
+	successor   durable.Snapshot
+	journal     func(string, durable.Snapshot, durable.SnapshotEncoder) (R, error)
+	capture     func(context.Context, journalpublication.Paths, R, *rootedpath.EntryAuthority, *physicalwork.Budget) (journalinventory.ActiveJournal, error)
+	retire      func(context.Context, journalinventory.ActiveJournal, *physicalwork.Budget, mutationfs.RootedStore, durable.SnapshotCodec) (T, error)
+	checkWrites func(context.Context, commandPlan, []ReplacementOutput) error
+}
+
+func (r *selectedSkillRepair) batch() selectedRepairBatch[skillrepair.Plan, journalrecord.Skill, *recoveryoperation.SelectedRetirement] {
+	return selectedRepairBatch[skillrepair.Plan, journalrecord.Skill, *recoveryoperation.SelectedRetirement]{
 		r.plans, r.outputs, r.successor, r.journal,
 		func(ctx context.Context, paths journalpublication.Paths, record journalrecord.Skill, authority *rootedpath.EntryAuthority, budget *physicalwork.Budget) (journalinventory.ActiveJournal, error) {
 			return journalpublication.CaptureSkill(ctx, paths, record, journalpublication.SkillPublicationOptions{OperationAuthority: authority, Filesystem: storagecommit.Adapter{}, Budget: budget, Plans: r.plans})
-		}, recoveryoperation.PrepareSkillRetirement,
+		}, recoveryoperation.PrepareSkillRetirement, checkSelectedPathWrites,
 	}
 }
 
-func executePathReplacement[P pathRepairEffect, R pathRepairRecord](ctx context.Context, p commandPlan, repair pathRepairBatch[P, R], leases *mutation.LeaseSet, guard applyExecutionGuard, options ExecuteOptions, markAttempt func()) (count int, retErr error) {
+func executeSelectedReplacement[P selectedRepairEffect, R selectedRepairRecord, T repairRetirement](ctx context.Context, p commandPlan, repair selectedRepairBatch[P, R, T], leases *mutation.LeaseSet, guard applyExecutionGuard, options ExecuteOptions, markAttempt func()) (count int, retErr error) {
 	for _, o := range repair.outputs {
 		if o.Action != "current" {
 			count++
@@ -167,7 +177,7 @@ func executePathReplacement[P pathRepairEffect, R pathRepairRecord](ctx context.
 		if !matches {
 			return ErrReplacementPlanChanged
 		}
-		if err = p.requireReplacementWriteExclusion(ctx, repair.outputs); err != nil {
+		if err = repair.checkWrites(ctx, p, repair.outputs); err != nil {
 			return err
 		}
 		snapshot, err := state.Read(ctx, physical, budget)

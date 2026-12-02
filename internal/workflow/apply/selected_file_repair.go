@@ -138,11 +138,11 @@ func (r *selectedFileRepair) journal(id string, before durable.Snapshot, codec d
 	return journalrecord.NewSelectedFile(id, before, r.successor, placements, codec)
 }
 
-func (r *selectedFileRepair) batch() pathRepairBatch[filerepair.Plan, journalrecord.SelectedFile] {
-	return pathRepairBatch[filerepair.Plan, journalrecord.SelectedFile]{
+func (r *selectedFileRepair) batch() selectedRepairBatch[filerepair.Plan, journalrecord.SelectedFile, *recoveryoperation.SelectedRetirement] {
+	return selectedRepairBatch[filerepair.Plan, journalrecord.SelectedFile, *recoveryoperation.SelectedRetirement]{
 		r.plans, r.outputs, r.successor, r.journal,
 		func(ctx context.Context, paths journalpublication.Paths, record journalrecord.SelectedFile, authority *rootedpath.EntryAuthority, budget *physicalwork.Budget) (journalinventory.ActiveJournal, error) {
 			return journalpublication.CaptureSelectedFile(ctx, paths, record, journalpublication.SelectedFilePublicationOptions{OperationAuthority: authority, Filesystem: storagecommit.Adapter{}, Budget: budget, Plans: r.plans})
-		}, recoveryoperation.PrepareSelectedFileRetirement,
+		}, recoveryoperation.PrepareSelectedFileRetirement, checkSelectedPathWrites,
 	}
 }

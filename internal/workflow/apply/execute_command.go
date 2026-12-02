@@ -302,13 +302,13 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	if current.skillRepair != nil {
-		count, err := executePathReplacement(ctx, current, current.skillRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		count, err := executeSelectedReplacement(ctx, current, current.skillRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
 		result := disclose(current)
 		result.ActionCount = count
 		return result, err
 	}
 	if current.fileRepair != nil {
-		count, err := executePathReplacement(ctx, current, current.fileRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
+		count, err := executeSelectedReplacement(ctx, current, current.fileRepair.batch(), leases, executionGuard, options, markExecutionAttempted)
 		result := disclose(current)
 		result.ActionCount = count
 		return result, err

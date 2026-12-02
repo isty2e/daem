@@ -11,6 +11,7 @@ import (
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -49,11 +50,15 @@ func CaptureSelectedContribution(ctx context.Context, paths Paths, record journa
 	if err != nil {
 		return journalinventory.ActiveJournal{}, err
 	}
+	directory, err := mutation.CanonicalDirectoryEntryPathBounded(filepath.Join(paths.RecoveryDir, record.OperationID()), physicalwork.MaximumPhysicalPathDepth, options.Budget)
+	if err != nil {
+		return journalinventory.ActiveJournal{}, err
+	}
 	capability, err := options.OperationAuthority.Acquire()
 	if err != nil {
 		return journalinventory.ActiveJournal{}, err
 	}
-	directory := filepath.Join(paths.RecoveryDir, record.OperationID())
+
 	if err := journalqualification.RequireOperationDestination(capability, directory); err != nil {
 		return journalinventory.ActiveJournal{}, errors.Join(err, capability.Close())
 	}
