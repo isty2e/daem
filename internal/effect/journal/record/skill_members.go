@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
@@ -31,24 +32,38 @@ type SkillMemberState struct {
 	Mode   fs.FileMode     `json:"mode,omitempty"`
 	Size   int64           `json:"size,omitempty"`
 	Digest string          `json:"digest,omitempty"`
+	Group  string          `json:"group,omitempty"`
 }
 
 func (s SkillMemberState) Equal(other SkillMemberState) bool {
 	return s == other
 }
 
+// The group field is absent on platforms without numeric creation GIDs.
+func validSkillGroup(group string) bool {
+	if group == "" {
+		return true
+	}
+	value, ok := strings.CutPrefix(group, "gid:")
+	if !ok {
+		return false
+	}
+	n, err := strconv.ParseUint(value, 10, 32)
+	return err == nil && value == strconv.FormatUint(n, 10)
+}
+
 func (s SkillMemberState) validate() error {
 	switch s.Kind {
 	case SkillAbsent:
-		if s.Mode == 0 && s.Size == 0 && s.Digest == "" {
+		if s.Mode == 0 && s.Size == 0 && s.Digest == "" && s.Group == "" {
 			return nil
 		}
 	case SkillDirectory:
-		if s.Mode == s.Mode.Perm() && s.Size == 0 && s.Digest == "" {
+		if s.Mode == s.Mode.Perm() && s.Size == 0 && s.Digest == "" && validSkillGroup(s.Group) {
 			return nil
 		}
 	case SkillFile:
-		if s.Mode == s.Mode.Perm() && s.Size >= 0 && s.Size <= artifact.MaximumInstalledTreeBytes && artifact.ContentHash(s.Digest).Validate() == nil {
+		if s.Mode == s.Mode.Perm() && s.Size >= 0 && s.Size <= artifact.MaximumInstalledTreeBytes && artifact.ContentHash(s.Digest).Validate() == nil && validSkillGroup(s.Group) {
 			return nil
 		}
 	}

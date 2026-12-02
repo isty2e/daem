@@ -75,14 +75,14 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 		}
 		actions = append(actions, record.SkillMemberEffect{Path: e.Path, Before: current.state, After: e.Before})
 	}
-	for _, e := range actions {
-		if e.Before.Kind == record.SkillAbsent || e.Before.Kind == e.After.Kind {
-			continue
-		}
-		if err := b.qualifyRemoval(ctx, e.Path, observed[e.Path]); err != nil {
-			return nil, err
-		}
-		if e.Before.Kind != record.SkillDirectory {
+	// Remove newly shipped directories only when the recorded members account
+	// for every descendant that would leave. An adopted extra can keep a pure
+	// addition as an unmanaged container, never one that must restore a file.
+	slices.SortFunc(actions, compareSkillEffectPath)
+	kept := make(map[string]bool)
+	for i := len(actions) - 1; i >= 0; i-- {
+		e := actions[i]
+		if e.Before.Kind != record.SkillDirectory || e.After.Kind == record.SkillDirectory {
 			continue
 		}
 		dir, err := loadListing(ctx, b, e.Path, observed[e.Path], topology.listings, &topology.remaining)
@@ -90,10 +90,28 @@ func PrepareRollback(ctx context.Context, namespace mutationnamespace.Namespace,
 			return nil, err
 		}
 		for child := range dir.entries {
-			if intended[path.Join(e.Path, child)].Kind != record.SkillAbsent {
-				return nil, fmt.Errorf("unmanaged entry prevents undoing skill directory %q", e.Path)
+			member := path.Join(e.Path, child)
+			if intended[member].Kind == record.SkillAbsent && !kept[member] {
+				continue
 			}
+			if e.After.Kind != record.SkillAbsent {
+				return nil, fmt.Errorf("unmanaged entry prevents restoring a file at skill directory %q", e.Path)
+			}
+			kept[e.Path] = true
+			break
 		}
+	}
+	actions = slices.DeleteFunc(actions, func(e record.SkillMemberEffect) bool { return kept[e.Path] })
+	for _, e := range actions {
+		if e.Before.Kind == record.SkillAbsent || e.Before.Kind == e.After.Kind {
+			continue
+		}
+		if err := b.qualifyRemoval(ctx, e.Path, observed[e.Path]); err != nil {
+			return nil, err
+		}
+	}
+	if err := b.requireWritableParents(ctx, actions, topology.entries); err != nil {
+		return nil, err
 	}
 	return actions, nil
 }
@@ -158,17 +176,19 @@ func (b binding) openBlobs(ctx context.Context, active inventory.ActiveJournal, 
 	}, nil
 }
 
+func compareSkillEffectPath(a, b record.SkillMemberEffect) int {
+	if a.Path == "." && b.Path != "." {
+		return -1
+	}
+	if b.Path == "." && a.Path != "." {
+		return 1
+	}
+	return strings.Compare(a.Path, b.Path)
+}
+
 func (b binding) apply(ctx context.Context, effects []record.SkillMemberEffect, qualified map[string]mutationfs.EntryIdentity, copyBlob copySkillBlob) error {
 	ordered := slices.Clone(effects)
-	slices.SortFunc(ordered, func(a, b record.SkillMemberEffect) int {
-		if a.Path == "." && b.Path != "." {
-			return -1
-		}
-		if b.Path == "." && a.Path != "." {
-			return 1
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
+	slices.SortFunc(ordered, compareSkillEffectPath)
 	for i := len(ordered) - 1; i >= 0; i-- {
 		e := ordered[i]
 		if e.Before.Kind == record.SkillAbsent || e.Before.Kind == e.After.Kind {
@@ -226,9 +246,9 @@ func (b binding) applyMember(ctx context.Context, name string, before, after rec
 	case record.SkillAbsent:
 		return commit.RemoveRootedSkillMember(ctx, capability, current.id)
 	case record.SkillFile:
-		return commit.WriteRootedSkillFile(ctx, capability, after.Size, after.Digest, func(sink io.Writer) error { return copyBlob(name, sink) }, after.Mode, current.id)
+		return commit.WriteRootedSkillFile(ctx, capability, after.Size, after.Digest, after.Group, func(sink io.Writer) error { return copyBlob(name, sink) }, after.Mode, current.id)
 	case record.SkillDirectory:
-		prepared, err := commit.PrepareRootedSkillDirectory(ctx, capability, after.Mode)
+		prepared, err := commit.PrepareRootedSkillDirectory(ctx, capability, after.Mode, after.Group)
 		if err != nil {
 			return err
 		}

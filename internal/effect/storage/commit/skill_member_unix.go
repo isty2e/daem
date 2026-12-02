@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
+	"strconv"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -68,10 +68,7 @@ func qualifySkillMember(ctx context.Context, anchor *anchoredParent, expected En
 			if err := unix.Fstat(anchor.parentFD(), &parent); err != nil {
 				return 0, err
 			}
-			gid := uint32(os.Getegid())
-			if parent.Mode&unix.S_ISGID != 0 {
-				gid = parent.Gid
-			}
+			gid := skillCreateGroup(&parent)
 			if stat.Gid != gid || len(metadata.xattrs) != 0 || len(metadata.selinuxLabel) != 0 || metadata.noDump {
 				return 0, unsupported("removed skill member has metadata that cannot be restored", nil)
 			}
@@ -183,4 +180,92 @@ func CopyRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapabi
 		return 0, EntryIdentity{}, err
 	}
 	return copyRegularFileSnapshotWithin(ctx, path, capability, &limit, faultPlan{}, true, sink)
+}
+
+func RequireRootedSkillWritableParent(ctx context.Context, capability rootedpath.CommitCapability) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return err
+	}
+	anchor, err := openReadParent(name, capability)
+	if anchor != nil {
+		defer anchor.close()
+	}
+	if err != nil {
+		return err
+	}
+	if err := unix.Faccessat(anchor.parentFD(), ".", unix.W_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
+		return err
+	}
+	return anchor.verifyChain()
+}
+
+func formatSkillGID(gid uint32) string { return "gid:" + strconv.FormatUint(uint64(gid), 10) }
+
+func ObserveRootedSkillGroup(ctx context.Context, capability rootedpath.CommitCapability, expected mutationfs.EntryIdentity) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	name, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return "", err
+	}
+	anchor, err := openReadParent(name, capability)
+	if anchor != nil {
+		defer anchor.close()
+	}
+	if err != nil {
+		return "", err
+	}
+	identity, err := concreteEntryIdentity(expected)
+	if err != nil {
+		return "", err
+	}
+	_, stat, err := anchor.requireExpected(anchor.base, name, identity)
+	if err != nil {
+		return "", err
+	}
+	return formatSkillGID(stat.Gid), anchor.verifyChain()
+}
+
+func RootedSkillParentCreationGroup(ctx context.Context, capability rootedpath.CommitCapability) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	name, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return "", err
+	}
+	anchor, err := openReadParent(name, capability)
+	if anchor != nil {
+		defer anchor.close()
+	}
+	if err != nil {
+		return "", err
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(anchor.parentFD(), &stat); err != nil {
+		return "", err
+	}
+	return formatSkillGID(skillCreateGroup(&stat)), anchor.verifyChain()
+}
+
+func requirePreparedSkillDirectoryGroup(value mutationfs.PreparedRootedTree, group string) error {
+	prepared, ok := value.(*PreparedRootedTree)
+	if !ok {
+		return fmt.Errorf("staged skill directory authority is unavailable")
+	}
+	prepared.mu.Lock()
+	defer prepared.mu.Unlock()
+	var stat unix.Stat_t
+	if err := unix.Fstat(prepared.stageFD, &stat); err != nil {
+		return err
+	}
+	if formatSkillGID(stat.Gid) != group {
+		return fmt.Errorf("staged skill directory did not reconstruct the recorded group")
+	}
+	return nil
 }

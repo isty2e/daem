@@ -51,6 +51,9 @@ func commitWindowsFileWithFaultsAndParent(
 	if err := ctx.Err(); err != nil {
 		return EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, request.path, err)
 	}
+	if request.stream != nil && request.stream.group != "" {
+		return EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, request.path, fmt.Errorf("numeric creation group not supported for this host"))
+	}
 	if err := validateCommitPath(request.path); err != nil {
 		return EntryIdentity{}, windowsFailureBeforeVisibility(phaseValidate, request.path, err)
 	}

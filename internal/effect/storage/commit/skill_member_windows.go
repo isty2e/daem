@@ -117,3 +117,27 @@ func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapabi
 func CopyRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
 	return copyWindowsRegularFile(ctx, capability, limit, true, sink)
 }
+
+func RequireRootedSkillWritableParent(ctx context.Context, capability rootedpath.CommitCapability) error {
+	anchor, err := openWindowsDestinationAnchor(ctx, capability, true)
+	if err != nil {
+		return err
+	}
+	defer anchor.close()
+	return anchor.revalidate(ctx)
+}
+
+func ObserveRootedSkillGroup(context.Context, rootedpath.CommitCapability, mutationfs.EntryIdentity) (string, error) {
+	return "", nil
+}
+
+func RootedSkillParentCreationGroup(context.Context, rootedpath.CommitCapability) (string, error) {
+	return "", nil
+}
+func PlannedSkillChildGroup(parent string) string { return "" }
+func requirePreparedSkillDirectoryGroup(_ mutationfs.PreparedRootedTree, group string) error {
+	if group != "" {
+		return fmt.Errorf("numeric creation group not supported for this host")
+	}
+	return nil
+}

@@ -105,13 +105,17 @@ func (b binding) observe(ctx context.Context, name string, parent listing, limit
 	if err != nil {
 		return observed{}, err
 	}
+	group, err := commit.ObserveRootedSkillGroup(ctx, capability, identity)
+	if err != nil {
+		return observed{}, err
+	}
 	if identity.Kind() == mutationfs.EntryKindDirectory {
-		return observed{state: record.SkillMemberState{Kind: record.SkillDirectory, Mode: mode}, id: identity}, nil
+		return observed{state: record.SkillMemberState{Kind: record.SkillDirectory, Mode: mode, Group: group}, id: identity}, nil
 	}
 	if identity.Kind() != mutationfs.EntryKindFile {
 		return observed{}, fmt.Errorf("unsafe skill member type at %q", name)
 	}
-	state := record.SkillMemberState{Kind: record.SkillFile, Mode: mode}
+	state := record.SkillMemberState{Kind: record.SkillFile, Mode: mode, Group: group}
 	if filePayload {
 		size := entry.Size()
 		if size < 0 || size > limit {
@@ -189,4 +193,62 @@ func (s *observationSet) observe(ctx context.Context, b binding, name string, li
 		s.entries[name] = value
 	}
 	return value, err
+}
+
+// Require each touched immediate parent to admit namespace updates. Existing
+// parents are checked through retained-root platform authority. A newly
+// planned read-only container cannot publish or compensate its descendants
+// without a separate permission-changing effect, which this route does not
+// select.
+func (b binding) requireWritableParents(ctx context.Context, effects []record.SkillMemberEffect, current map[string]observed) error {
+	created := make(map[string]record.SkillMemberState)
+	for _, e := range effects {
+		if e.After.Kind == record.SkillDirectory && e.Before.Kind != record.SkillDirectory {
+			created[e.Path] = e.After
+		}
+	}
+	groupByParent := make(map[string]string)
+	for _, e := range effects {
+		parent := path.Dir(e.Path)
+		if e.Path == "." {
+			parent = ""
+		}
+		group, checked := groupByParent[parent]
+		if !checked {
+			if parent != "" && current[parent].state.Kind != record.SkillDirectory {
+				planned, ok := created[parent]
+				if !ok || planned.Mode&0o300 != 0o300 {
+					return fmt.Errorf("planned skill parent %q does not permit member publication: %w", parent, fs.ErrPermission)
+				}
+				group = commit.PlannedSkillChildGroup(planned.Group)
+			} else {
+				capability, err := b.acquire(e.Path)
+				if err != nil {
+					return err
+				}
+				parentErr := commit.RequireRootedSkillWritableParent(ctx, capability)
+				var groupErr error
+				if parentErr == nil {
+					group, groupErr = commit.RootedSkillParentCreationGroup(ctx, capability)
+				}
+				if err := errors.Join(parentErr, groupErr, capability.Close()); err != nil {
+					return fmt.Errorf("skill member %q requires a writable parent: %w", e.Path, err)
+				}
+			}
+			groupByParent[parent] = group
+		}
+		if e.After.Kind != record.SkillAbsent && e.After.Group != group {
+			return fmt.Errorf("skill member %q cannot reconstruct the recorded group", e.Path)
+		}
+	}
+	return nil
+}
+
+func (b binding) rootCreationGroup(ctx context.Context) (string, error) {
+	capability, err := b.acquire(".")
+	if err != nil {
+		return "", err
+	}
+	group, groupErr := commit.RootedSkillParentCreationGroup(ctx, capability)
+	return group, errors.Join(groupErr, capability.Close())
 }

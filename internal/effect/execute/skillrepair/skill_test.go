@@ -374,35 +374,90 @@ func publishPlan(t *testing.T, f fixture, p skillrepair.Plan) inventory.ActiveJo
 	return active
 }
 
-func TestSkillMemberPublicationReadOnlyNewParentIsRecoverable(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can write read-only directories")
+func TestSkillReplacementRefusesRestrictiveAncestorBeforeEffects(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		name := "planned restrictive parent"
+		installed := []string{"SKILL.md"}
+		if existing {
+			name = "retained restrictive parent"
+			installed = append(installed, "readonly/")
+		}
+		t.Run(name, func(t *testing.T) {
+			if existing && os.Geteuid() == 0 {
+				t.Skip("root can write read-only directories")
+			}
+			f := setup(t, installed, map[string]string{"SKILL.md": "drift", "extras/note": "preserve"}, map[string]string{"SKILL.md": "locked", "readonly/child": "wanted"})
+			restrict := filepath.Join(f.source, "readonly")
+			if existing {
+				put(t, f.host, "readonly/", "")
+				restrict = filepath.Join(f.host, "readonly")
+			}
+			if err := os.Chmod(restrict, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(restrict, 0o700) })
+			hash, err := f.options.Source.Hash(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.options.Desired, err = artifact.NewExactIdentity("test:skill", "", artifact.ArtifactKindDirectory, hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := skillrepair.Prepare(t.Context(), f.options); !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("restrictive ancestor was not refused before publication: %v", err)
+			}
+			want(t, f.host, "SKILL.md", "drift")
+			want(t, f.host, "extras/note", "preserve")
+			if !existing {
+				missing(t, f.host, "readonly")
+			} else {
+				st, err := os.Stat(restrict)
+				if err != nil || st.Mode().Perm() != 0o555 {
+					t.Fatalf("retained ancestor was modified: %v, %v", st, err)
+				}
+			}
+		})
 	}
-	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "drift", "extras/note": "preserve"}, map[string]string{"SKILL.md": "locked", "readonly/child": "wanted"})
-	if err := os.Chmod(filepath.Join(f.source, "readonly"), 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(filepath.Join(f.source, "readonly"), 0o700) })
-	hash, err := f.options.Source.Hash(t.Context())
+}
+
+func TestSkillRollbackKeepsNewNestedContainersForDisjointExtras(t *testing.T) {
+	f := setup(t, []string{"SKILL.md"}, map[string]string{"SKILL.md": "drift"}, map[string]string{"SKILL.md": "locked", "new/deep/owned": "shipped"})
+	p, err := skillrepair.Prepare(t.Context(), f.options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.options.Desired, err = artifact.NewExactIdentity("test:skill", "", artifact.ArtifactKindDirectory, hash)
-	if err != nil {
+	active := publishPlan(t, f, p)
+	if err := p.Execute(t.Context(), active); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := skillrepair.Prepare(t.Context(), f.options)
-	if err != nil {
+	put(t, f.host, "new/deep/extra", "edited after publish")
+	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, p.Placement(), active); err != nil {
 		t.Fatal(err)
 	}
-	active := publishPlan(t, f, plan)
-	if err := plan.Execute(t.Context(), active); !errors.Is(err, fs.ErrPermission) {
-		t.Fatalf("member publication into a read-only directory: %v", err)
-	}
-	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, plan.Placement(), active); err != nil {
-		t.Fatal(err)
-	}
-	missing(t, f.host, "readonly")
 	want(t, f.host, "SKILL.md", "drift")
-	want(t, f.host, "extras/note", "preserve")
+	want(t, f.host, "new/deep/extra", "edited after publish")
+	missing(t, f.host, "new/deep/owned")
+	undo, err := skillrepair.PrepareRollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, p.Placement())
+	if err != nil || len(undo) != 0 {
+		t.Fatalf("completed rollback did not requalify: %v %v", undo, err)
+	}
+}
+
+func TestSkillRollbackRefusesExtraWhenFileMustReplaceDirectory(t *testing.T) {
+	f := setup(t, []string{"change"}, map[string]string{"change": "original file"}, map[string]string{"change/owned": "published member"})
+	p, err := skillrepair.Prepare(t.Context(), f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := publishPlan(t, f, p)
+	if err := p.Execute(t.Context(), active); err != nil {
+		t.Fatal(err)
+	}
+	put(t, f.host, "change/disjoint", "extra")
+	if err := skillrepair.Rollback(t.Context(), f.options.Namespace, f.options.Destination, f.options.Filesystem, p.Placement(), active); err == nil {
+		t.Fatal("rollback admitted deletion of a disjoint extra")
+	}
+	want(t, f.host, "change/owned", "published member")
+	want(t, f.host, "change/disjoint", "extra")
 }

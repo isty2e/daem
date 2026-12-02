@@ -569,6 +569,9 @@ func verifyFileAt(
 	if err != nil {
 		return err
 	}
+	if request.stream != nil && formatSkillGID(stat.Gid) != request.stream.group {
+		return fmt.Errorf("skill file staging did not reconstruct the recorded group")
+	}
 	if !temporary.sameObject(observed) {
 		return fmt.Errorf("entry does not identify the prepared payload")
 	}

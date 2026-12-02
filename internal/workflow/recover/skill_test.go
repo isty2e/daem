@@ -396,3 +396,36 @@ func TestSkillRecoveryRejectsMissingOrSubstitutedBlobBeforeCompensation(t *testi
 		})
 	}
 }
+
+func TestSkillPreparedRetirementRejectsCorruptResidueBlob(t *testing.T) {
+	f := prepareSkillRecoveryFixture(t, true)
+	store := &failRetirementRecordAdvanceStore{Store: commit.Adapter{}}
+	pending, err := journal.PrepareSkillRetirement(t.Context(), f.active, physicalwork.NewCaptureBudget(nil), store, statefile.Codec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = pending.Complete(t.Context(), func(ctx context.Context) error {
+		return f.record.RequireTerminalState(f.after, statefile.Codec{}, true)
+	})
+	if err == nil || store.failures != 1 {
+		t.Fatalf("retirement did not interrupt after moving active journal: %v", err)
+	}
+	if err := pending.Close(); err != nil {
+		t.Fatal(err)
+	}
+	residue := filepath.Join(f.paths.RecoveryDir, f.active.Identity().ResidueName())
+	assertRecoverPathPresent(t, residue)
+	path := filepath.Join(residue, journalrecord.SkillBlobDirectory, f.record.Blobs()[0].Name)
+	data := readRecoverTestFile(t, path)
+	data[0] ^= 0x10
+	writeRecoverTestFile(t, path, data)
+	prepared, err := Plan(t.Context(), f.input)
+	if err == nil {
+		_ = prepared.Close()
+		t.Fatal("cleanup advanced past corrupt prepared residue blob")
+	}
+	assertRecoverPathPresent(t, path)
+	if got := string(readRecoverTestFile(t, filepath.Join(f.host, "guide"))); got != "locked guide" {
+		t.Fatalf("cleanup rewrote host after commit: %q", got)
+	}
+}

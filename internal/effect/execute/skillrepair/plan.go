@@ -13,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
 	"github.com/isty2e/daem/internal/effect/journal/record"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
+	"github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 )
@@ -187,6 +188,7 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	// The effect budget is for payloads actually displaced or published; an
 	// unchanged shipped file never becomes a journal backup.
 	effects := make([]record.SkillMemberEffect, 0)
+	plannedGroups := make(map[string]string)
 	for _, name := range names {
 		if kept[name] || unchanged[name] {
 			continue
@@ -195,11 +197,26 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 		after := absent
 		if want != nil {
 			after = record.SkillMemberState{Kind: want.kind, Mode: want.mode, Size: want.size, Digest: want.digest}
-			if before.state.Kind == want.kind {
-				if want.kind == record.SkillDirectory {
-					continue
+			if before.state.Kind == record.SkillDirectory && want.kind == record.SkillDirectory {
+				plannedGroups[name] = before.state.Group
+				continue
+			}
+			if name == "." {
+				after.Group, err = b.rootCreationGroup(ctx)
+				if err != nil {
+					return Plan{}, err
 				}
+			} else {
+				after.Group = commit.PlannedSkillChildGroup(plannedGroups[path.Dir(name)])
+			}
+			if want.kind == record.SkillDirectory {
+				plannedGroups[name] = after.Group
+			}
+			if before.state.Kind == record.SkillFile && want.kind == record.SkillFile {
 				after.Mode = before.state.Mode
+				if before.state.Group != after.Group {
+					return Plan{}, fmt.Errorf("replacement of skill member %q cannot preserve its group", name)
+				}
 			}
 		}
 		if before.state.Equal(after) {
@@ -211,6 +228,9 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 			}
 		}
 		effects = append(effects, record.SkillMemberEffect{Path: name, Before: before.state, After: after})
+	}
+	if err := b.requireWritableParents(ctx, effects, entries); err != nil {
+		return Plan{}, err
 	}
 	slices.SortFunc(effects, func(a, b record.SkillMemberEffect) int { return strings.Compare(a.Path, b.Path) })
 	provenance, err := options.Destination.RootedPath().Root().Provenance()

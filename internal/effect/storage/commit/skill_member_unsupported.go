@@ -5,6 +5,7 @@ package commit
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"io/fs"
 
@@ -37,4 +38,23 @@ func HashRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapabi
 
 func CopyRootedSkillFile(ctx context.Context, capability rootedpath.CommitCapability, limit int64, sink io.Writer) (fs.FileMode, EntryIdentity, error) {
 	return 0, EntryIdentity{}, unsupported("rooted skill member reading", nil)
+}
+
+func RequireRootedSkillWritableParent(ctx context.Context, capability rootedpath.CommitCapability) error {
+	return unsupported("rooted skill parent write qualification", nil)
+}
+
+func ObserveRootedSkillGroup(context.Context, rootedpath.CommitCapability, mutationfs.EntryIdentity) (string, error) {
+	return "", unsupported("rooted skill group qualification", nil)
+}
+
+func RootedSkillParentCreationGroup(context.Context, rootedpath.CommitCapability) (string, error) {
+	return "", unsupported("rooted skill group qualification", nil)
+}
+func PlannedSkillChildGroup(parent string) string { return "" }
+func requirePreparedSkillDirectoryGroup(_ mutationfs.PreparedRootedTree, group string) error {
+	if group != "" {
+		return fmt.Errorf("numeric creation group not supported for this host")
+	}
+	return nil
 }
