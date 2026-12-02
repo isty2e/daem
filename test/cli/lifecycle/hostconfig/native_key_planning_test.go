@@ -569,7 +569,7 @@ ownership = "document"
 	const edited = "model = \"host-test\"\n"
 	testkit.WriteFile(t, workspace, ".codex/extension/preferences.toml", edited)
 	code, stdout, stderr := testkit.RunCapturedCLI("status", "--diff", "--check", "--manifest", manifest)
-	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") {
+	if code != 1 || !strings.Contains(stdout, "-model = \"host-test\"") || !strings.Contains(stdout, "+model = \"native-test\"") || !strings.Contains(stdout, "qualified file: ") || !strings.Contains(stdout, "--whole-document") {
 		t.Fatalf("expected read-only comparison with retained native location: %d %s %s", code, stdout, stderr)
 	}
 	testkit.AssertFileContent(t, hostFile, edited)

@@ -21,6 +21,9 @@ func (input HumanPlanInput) printComparison(out io.Writer, subject topology.Subj
 	if !ok {
 		return
 	}
+	if c.SelectedFile != "" && c.SelectedFile != c.Referent {
+		fmt.Fprintf(out, "    selected file: %s\n", Escape(c.SelectedFile))
+	}
 	if c.Referent != "" {
 		fmt.Fprintf(out, "    qualified file: %s\n", Escape(c.Referent))
 	}

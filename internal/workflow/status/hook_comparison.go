@@ -22,6 +22,7 @@ func compareHook(row reconcile.AggregateSubjectDecision, projection reconcile.Ag
 	*remaining -= size
 	set, ok := projection.Desired()
 	if !ok {
+		c.Detail = "no declared handler to compare"
 		return c
 	}
 	for _, item := range set.Contributions() {
@@ -57,5 +58,6 @@ func compareHook(row reconcile.AggregateSubjectDecision, projection reconcile.Ag
 		c.Changed = true
 		return c
 	}
+	c.Detail = "no declared handler to compare"
 	return c
 }

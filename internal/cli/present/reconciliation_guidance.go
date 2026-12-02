@@ -51,7 +51,7 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 		fmt.Fprintln(output, "drift: preserve the local edits before choosing a direction; --manage-existing does not override drift")
 		fmt.Fprintln(output, "  to keep an intentional edit at the same destination, align its source or declaration, run lock, then preview apply again")
 		fmt.Fprintln(output, "  to discard it, first preserve a copy and independently restore the known managed baseline; daem has no automatic baseline restore")
-		fmt.Fprintln(output, "  blocked plans do not produce content diffs; inspect the destination and compare reviewed copies outside daem")
+		fmt.Fprintln(output, "  use daem status --diff with the same selection to compare managed contents against the current lock, including blocked outputs")
 	}
 	if wrongKind {
 		fmt.Fprintln(output, "unexpected output type: move the conflicting entry aside, then preview apply; daem will not follow a substituted link or remove the entry")

@@ -20,6 +20,7 @@ import (
 
 // Comparison is diagnostic evidence, never a patch or an approved action.
 type Comparison struct {
+	SelectedFile    string
 	Members         []MemberChange
 	Referent        string
 	File            *FileComparison
@@ -53,6 +54,19 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 		}
 		claims[key] = ok
 	}
+	type documentRoute struct{ selected, referent string }
+	routes := make(map[aggregate.DocumentAddress]documentRoute)
+	for _, e := range assessment.NativeApproval {
+		ref, exact := e.Authority.Reference()
+		if !exact {
+			continue
+		}
+		for _, addr := range e.Aliases {
+			if request, err := e.AuthorityRequest(addr); err == nil {
+				routes[addr] = documentRoute{request.Path, ref.Locator()}
+			}
+		}
+	}
 	for _, doc := range assessment.Reconciliation.Aggregates() {
 		for _, projection := range doc.Projections() {
 			for _, row := range projection.SubjectDecisions() {
@@ -74,6 +88,10 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 				case native || mcp:
 					c = compareSingleContribution(ctx, row, projection, baseline, nativeSyntax, native, remaining)
 					remaining -= len(c.Actual) + len(c.Desired)
+				}
+				if managed && c.Relation != "unavailable" {
+					route := routes[projection.Contract().Address().Document()]
+					c.SelectedFile, c.Referent = route.selected, route.referent
 				}
 				rows[row.Subject()] = c
 			}
