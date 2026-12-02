@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
 	"github.com/isty2e/daem/internal/effect/execute/skillrepair"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
@@ -21,7 +20,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -195,7 +193,7 @@ func assessSkillRecovery(ctx context.Context, paths journalpublication.Paths, op
 			if !ok {
 				return plan, fmt.Errorf("global skill compensation requires an exact registered placement")
 			}
-			if err := requireActiveSelectedPathClaim(registry, owner, exact); err != nil {
+			if err := registry.RequireActiveWholePath(owner, exact); err != nil {
 				return plan, err
 			}
 		}
@@ -284,21 +282,4 @@ func ExecuteSkillRecovery(ctx context.Context, plan SkillRecoveryPlan, paths jou
 		}
 		return nil
 	})
-}
-
-func requireActiveSelectedPathClaim(registry ownership.Registry, owner stateauthority.Key, exact pathauthority.Exact) error {
-	address, err := ownership.NewManagedAddress(exact, output.WholePathFootprint())
-	if err != nil {
-		return err
-	}
-	claims, err := registry.Overlapping(address)
-	if err != nil {
-		return err
-	}
-	for _, claim := range claims {
-		if claim.State() == ownership.ClaimActive && claim.Owner().Key() == owner && claim.Address().Equal(address) {
-			return nil
-		}
-	}
-	return fmt.Errorf("global selected-path compensation requires its active whole-path ownership claim")
 }

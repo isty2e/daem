@@ -178,7 +178,7 @@ func assessSelectedFileRecovery(ctx context.Context, paths journalpublication.Pa
 			return plan, fmt.Errorf("selected file compensation requires an exact current path namespace")
 		}
 		if p.Scope == target.ScopeGlobal {
-			if err := requireActiveSelectedPathClaim(registry, owner, exact); err != nil {
+			if err := registry.RequireActiveWholePath(owner, exact); err != nil {
 				return plan, err
 			}
 		}

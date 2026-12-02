@@ -14,6 +14,7 @@ import (
 // ReplacementOutput is text-free placement disclosure. The approved plan
 // binds actual and desired content separately from this display summary.
 type ReplacementOutput struct {
+	Scope             target.Scope
 	Members           []skillrepair.MemberChange
 	InstalledBaseline observe.InstalledRelation
 	File              string
@@ -41,7 +42,7 @@ func replacementFileOutputs(planned commandPlan) ([]ReplacementOutput, error) {
 		default:
 			return nil, fmt.Errorf("unsupported selected file action")
 		}
-		out := ReplacementOutput{Action: action, Consumers: row.ConsumerTargets()}
+		out := ReplacementOutput{Scope: row.Scope(), Action: action, Consumers: row.ConsumerTargets()}
 		if len(planned.fileWitnesses) != 0 {
 			if i >= len(planned.fileWitnesses) || planned.fileWitnesses[i].Subject != row.Subject().String() {
 				return nil, fmt.Errorf("file placement differs from its approval evidence")

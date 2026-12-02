@@ -62,7 +62,7 @@ func TestSkillCompensationRequiresExactActiveOwnGlobalClaim(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := requireActiveSelectedPathClaim(reg, local.Key(), placement); (err == nil) != test.permit {
+			if err := reg.RequireActiveWholePath(local.Key(), placement); (err == nil) != test.permit {
 				t.Fatalf("require exact active claim = %v, permit = %v", err, test.permit)
 			}
 		})

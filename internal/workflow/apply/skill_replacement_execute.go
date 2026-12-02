@@ -23,6 +23,7 @@ import (
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/target"
 )
 
 func (r *selectedSkillRepair) journal(id string, current durable.Snapshot, codec durable.SnapshotEncoder) (journalrecord.Skill, error) {
@@ -54,8 +55,16 @@ func (p commandPlan) requireReplacementWriteExclusion(ctx context.Context, outpu
 		}
 		observations = append(observations, observation)
 		if v, ok := observation.Exact(); ok {
+			if o.Scope == target.ScopeGlobal {
+				if err := registry.RequireActiveWholePath(p.assessment.Owner.Key(), v); err != nil {
+					return err
+				}
+			}
 			exact = append(exact, v)
 		} else if v, ok := observation.Provisional(); ok {
+			if o.Scope == target.ScopeGlobal {
+				return fmt.Errorf("global selected path has no exact placement")
+			}
 			missing = append(missing, v)
 		} else {
 			return fmt.Errorf("skill placement has no qualified namespace")

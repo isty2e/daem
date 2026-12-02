@@ -90,7 +90,7 @@ func (p *commandPlan) prepareSkillRepair(ctx context.Context) error {
 			return fmt.Errorf("locked skill membership changed during replacement planning")
 		}
 		changes := plan.MemberChanges()
-		out := ReplacementOutput{File: bound.HostPath(), Consumers: next.ConsumerTargets(), Action: "current", Members: changes, InstalledBaseline: placement.Observed.CompareInstalledHashes(old.ContentHash(), next.ContentHash())}
+		out := ReplacementOutput{Scope: next.Scope(), File: bound.HostPath(), Consumers: next.ConsumerTargets(), Action: "current", Members: changes, InstalledBaseline: placement.Observed.CompareInstalledHashes(old.ContentHash(), next.ContentHash())}
 		switch {
 		case len(changes) > 0 && !placement.Observed.Exists():
 			out.Action = "recreate"
