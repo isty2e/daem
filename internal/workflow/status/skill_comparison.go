@@ -19,6 +19,7 @@ func compareSkill(ctx context.Context, row reconcile.ManagedPathDecision, seen o
 	if !ok || previous.Destination() != row.Destination() || previous.Scope() != row.Scope() || row.PlacementMode() != realization.PathProjectionCopy || seen.Subject() != row.Subject() || seen.WrongKind() != "" || row.IsBlocked() && row.Reason() != reconcile.ReasonDriftedOutput {
 		return c
 	}
+	c.Relation = seen.CompareInstalledHashes(previous.ContentHash(), row.DesiredHash()).Description()
 	installed, desired := previous.TreeMembers(), row.DesiredMembers()
 	if !installed.Known() {
 		installed = seen.VerifiedMembers(previous.ContentHash())
@@ -36,22 +37,33 @@ func compareSkill(ctx context.Context, row reconcile.ManagedPathDecision, seen o
 		return c
 	}
 	store := loaded.SourceEpoch.MemberDigests
-	locked, ok := store.Files(supply.SubjectID().String())
-	if !ok {
+	locked, omitted := store.Files(supply.SubjectID().String())
+	if locked == nil {
+		c.Detail = "locked source members could not be verified"
+		if omitted {
+			c.Detail = "desired member details omitted: digest budget exhausted"
+		}
 		return c
 	}
-	live, observed := store.Files(row.Subject().String() + "\x00" + row.Destination().String())
-	if seen.Exists() && !observed {
+	live, omitted := store.Files(row.Subject().String() + "\x00" + row.Destination().String())
+	if seen.Exists() && live == nil {
+		c.Detail = "installed members could not be observed"
+		if omitted {
+			c.Detail = "installed member details omitted: digest budget exhausted"
+		}
 		return c
-	}
-	if previous.ContentHash().IsInstalled() == row.DesiredHash().IsInstalled() {
-		c.Relation = installedRelation(seen.MatchesBaseline(previous.ContentHash()), previous.ContentHash() == row.DesiredHash())
 	}
 	c.Detail = ""
+	if !seen.Exists() {
+		c.Detail = "installed skill directory is absent"
+	}
 	add := func(name, change string) bool {
 		cost := len(name) + len(change)
 		if cost > *remaining {
-			c.Detail = "additional shipped member details omitted: comparison budget exhausted"
+			if c.Detail != "" {
+				c.Detail += "; "
+			}
+			c.Detail += "additional shipped member details omitted: comparison budget exhausted"
 			return false
 		}
 		*remaining -= cost
@@ -80,7 +92,7 @@ func compareSkill(ctx context.Context, row reconcile.ManagedPathDecision, seen o
 		case !present:
 			change = "missing or changed kind"
 		case got != want:
-			change = "contents changed"
+			change = "differs from desired"
 		}
 		if change != "" && !add(name, change) {
 			return c
@@ -92,8 +104,5 @@ func compareSkill(ctx context.Context, row reconcile.ManagedPathDecision, seen o
 		}
 	}
 	slices.SortFunc(c.Members, func(a, b MemberChange) int { return strings.Compare(a.Path, b.Path) })
-	if !seen.Exists() {
-		c.Detail = "installed skill directory is absent"
-	}
 	return c
 }

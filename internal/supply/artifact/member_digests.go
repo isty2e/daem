@@ -21,19 +21,25 @@ type MemberDigestCapture struct {
 }
 
 func (d *MemberDigests) Capture(group string, members TreeMembers) MemberDigestCapture {
-	if d == nil || d.remaining <= 0 {
+	if d == nil {
+		return MemberDigestCapture{}
+	}
+	if d.remaining <= 0 {
+		d.groups[group] = nil
 		return MemberDigestCapture{}
 	}
 	d.groups[group] = make(map[string][sha256.Size]byte)
 	return MemberDigestCapture{d, group, members}
 }
 
-func (d *MemberDigests) Files(group string) (map[string][sha256.Size]byte, bool) {
+// Files returns the captured names, or nil if no complete capture is available.
+// The second result distinguishes budget omission from a missing observation.
+func (d *MemberDigests) Files(group string) (files map[string][sha256.Size]byte, omitted bool) {
 	if d == nil {
 		return nil, false
 	}
-	m := d.groups[group]
-	return m, m != nil
+	files, attempted := d.groups[group]
+	return files, attempted && files == nil
 }
 
 func (c MemberDigestCapture) retain(name string) bool {
@@ -48,6 +54,6 @@ func (c MemberDigestCapture) retain(name string) bool {
 		d.remaining -= n
 		return true
 	}
-	delete(d.groups, c.group)
+	d.groups[c.group] = nil
 	return false
 }
