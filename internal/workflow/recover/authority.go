@@ -76,6 +76,9 @@ func recoveryOperationFingerprint(
 	stateDir recoverygate.StateDirAuthority,
 	activeStateDir bool,
 ) (mutation.OperationFingerprint, error) {
+	if skill, ok := journal.SkillActiveRecoveryPlan(selection); ok {
+		return skillRecoveryFingerprint(paths, skill, stateDir)
+	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(selection); ok {
 		if !activeStateDir {
 			return mutation.OperationFingerprint{}, fmt.Errorf("active native release StateDir authority is required")
@@ -235,6 +238,9 @@ func buildRecoveryAuthorityEvidence(
 	activeStateDir bool,
 	budget rootedpath.PhysicalTraversalBudget,
 ) (recoveryAuthorityEvidence, error) {
+	if skill, ok := journal.SkillActiveRecoveryPlan(selection); ok {
+		return buildSkillRecoveryAuthority(paths, skill, stateDir)
+	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(selection); ok {
 		if !activeStateDir {
 			return recoveryAuthorityEvidence{}, fmt.Errorf("active native release StateDir authority is required")

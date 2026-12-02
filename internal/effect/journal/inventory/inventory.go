@@ -654,7 +654,7 @@ func loadJournalDirectoryEvidence(
 	}
 	decode := options.Decoder
 	if decode == nil {
-		decode = journalrecord.DecodeOrdinarySnapshot
+		decode = journalrecord.DecodeOrdinaryOrSkillSnapshot
 	}
 	record, err := decode(ctx, snapshot, journalPath, options.StateCodec)
 	if err != nil {

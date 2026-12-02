@@ -15,6 +15,7 @@ import (
 // Loaded records retain decoded family facts and native codec custody. Neither
 // this value nor its projections prove publication or grant execution rights.
 type Loaded struct {
+	skill       *Skill
 	ordinary    *Ordinary
 	native      *Native
 	release     *NativeRelease
@@ -46,6 +47,9 @@ func (record Loaded) WithTreeBaseline(proof recovery.TreeBaseline) (Loaded, erro
 }
 
 func (record Loaded) Initialized() bool {
+	if record.skill != nil {
+		return record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.skill.Validate() == nil
+	}
 	if record.ordinary != nil {
 		return record.native == nil && record.release == nil && record.nativeCodec == nil && record.ordinary.Validate() == nil
 	}
@@ -65,6 +69,13 @@ func (record Loaded) ClaudeHookPlacement() (durable.ClaudeHookSettings, error) {
 		return native.Before().ClaudeHookPlacementForTransition(native.After())
 	}
 	return durable.ClaudeHookSettings{}, nil
+}
+
+func (record Loaded) Skill() (Skill, bool) {
+	if record.skill == nil || !record.Initialized() {
+		return Skill{}, false
+	}
+	return *record.skill, true
 }
 
 func (record Loaded) Ordinary() (Ordinary, bool) {
@@ -93,6 +104,9 @@ func (record Loaded) OperationID() string {
 	if !record.Initialized() {
 		return ""
 	}
+	if record.skill != nil {
+		return record.skill.OperationID()
+	}
 	if record.ordinary != nil {
 		return record.ordinary.OperationID()
 	}
@@ -105,6 +119,13 @@ func (record Loaded) OperationID() string {
 func (record Loaded) AuthorityFingerprint(ctx context.Context, codec durable.SnapshotCodec) (string, error) {
 	if !record.Initialized() {
 		return "", fmt.Errorf("loaded recovery journal record is required")
+	}
+	if record.skill != nil {
+		data, err := record.skill.Encode()
+		if err != nil {
+			return "", err
+		}
+		return Fingerprint(data), nil
 	}
 	if record.ordinary != nil {
 		return record.ordinary.AuthorityFingerprint(ctx, codec)

@@ -157,7 +157,7 @@ func commitFileWithFaultsAndParentRefresh(
 		return newFailure(failureUncommitted, phaseValidate, request.path, err)
 	}
 
-	anchor, err := openCommitParent(request.path, request.capability, true)
+	anchor, err := openCommitParent(request.path, request.capability, !request.noAncestorCreation)
 	if anchor != nil {
 		defer anchor.close()
 		defer cleanup.capture(anchor)
