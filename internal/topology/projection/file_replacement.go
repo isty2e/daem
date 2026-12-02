@@ -6,6 +6,17 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 )
 
+// ReplacementSelection distinguishes a key command (including all declared
+// keys) from explicit replacement of the owned file itself.
+type ReplacementSelection interface {
+	Declaration() entity.ID
+	Validate() error
+	replacementSelection()
+}
+
+func (AgentConfigKeySelection) replacementSelection()  {}
+func (FileReplacementSelection) replacementSelection() {}
+
 // FileReplacementSelection names a declaration whose locked placements may be
 // individual owned files. It does not qualify any destination or authorize I/O.
 type FileReplacementSelection struct{ declaration entity.ID }

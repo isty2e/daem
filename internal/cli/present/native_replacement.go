@@ -25,6 +25,9 @@ func NativeReplacementJSON(disclosure applyworkflow.NativeReplacementDisclosure,
 	if err := checkExactDisclosureIdentifier("declaration", name); err != nil {
 		return nil, err
 	}
+	if len(disclosure.Outputs) > 0 {
+		return outputReplacementJSON(disclosure, mode, actionCount)
+	}
 	keys := make([]nativeReplacementKeyJSON, 0, len(disclosure.Keys))
 	for i, row := range disclosure.Keys {
 		if err := checkExactDisclosureIdentifier(fmt.Sprintf("keys[%d].file", i), row.File); err != nil {
@@ -55,6 +58,9 @@ func NativeReplacementJSON(disclosure applyworkflow.NativeReplacementDisclosure,
 
 func PrintNativeReplacement(output io.Writer, disclosure applyworkflow.NativeReplacementDisclosure) error {
 	if _, err := fmt.Fprintf(output, "Replace %s\n", humanErrorDetail(disclosure.Declaration.String())); err != nil {
+		return err
+	}
+	if err := printReplacementFiles(output, disclosure); err != nil {
 		return err
 	}
 	for _, row := range disclosure.Keys {

@@ -258,9 +258,9 @@ func helpPages(context UsageContext) map[string]helpPage {
 			{"mcp-server", "Remove an MCP server row."},
 			{"skill", "Remove a skill or skill-group resource."},
 		}, "Omitted selectors remove an unambiguous whole resource. Remove writes by default; use --dry-run to preview."),
-		"replace": groupPage("daem replace", "explicitly replace selected configuration values", []helpRow{{"agent-config", "Set selected agent configuration keys to their locked values."}}, "Ordinary apply never gains replacement authority."),
-		"replace agent-config": leaf("daem replace agent-config", "daem replace agent-config <id> [--manifest <path>] [--key <pointer> ...] [options]", "replace selected agent configuration keys using explicit consent", nil,
-			[]helpRow{workspace, {"--key <pointer>", "Narrow the current declared atomic key set using RFC 6901; repeatable."}, dryRun, {"--yes", "Execute only with --expect-plan from a reviewed dry-run."}, {"--expect-plan <fingerprint>", "Require the exact versioned semantic plan; requires --yes."}, diff, jsonOutputWithDiff, verbose},
+		"replace": groupPage("daem replace", "restore selected managed configuration", []helpRow{{"agent-config", "Restore locked keys or an explicitly selected dedicated file."}}, "Ordinary apply never gains replacement authority."),
+		"replace agent-config": leaf("daem replace agent-config", "daem replace agent-config <id> [--manifest <path>] [--key <pointer> ... | --whole-document] [options]", "replace selected configuration using explicit consent", nil,
+			[]helpRow{workspace, {"--key <pointer>", "Narrow the current declared atomic key set using RFC 6901; repeatable."}, {"--whole-document", "Restore the dedicated file of a document-owned declaration. Excludes --key."}, dryRun, {"--yes", "Execute only with --expect-plan from a reviewed dry-run."}, {"--expect-plan <fingerprint>", "Require the exact versioned semantic plan; requires --yes."}, diff, jsonOutputWithDiff, verbose},
 			[]helpRow{{"", "Interactive execution shows selected current and declared values, then asks once. Noninteractive execution requires --yes --expect-plan."}, {"", "Replacement does not run host CLIs or modify other resources. --key cannot add undeclared keys or array elements."}},
 			[]string{"daem replace agent-config preferences --dry-run --json", "daem replace agent-config preferences --key /tui/theme"}, cliDocumentReference),
 		"attach": groupPage("daem attach", "record the original home of retained management records", []helpRow{
