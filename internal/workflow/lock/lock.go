@@ -64,10 +64,9 @@ func (result Result) Comparison() *lock.Delta {
 
 // CommandError wraps workflow failures with resolved command path facts for CLI diagnostics.
 type CommandError struct {
-	ManifestPath     string
-	LockfilePath     string
-	ExplicitLockfile bool
-	Err              error
+	ManifestPath string
+	LockfilePath string
+	Err          error
 }
 
 func (err CommandError) Error() string {
@@ -146,9 +145,8 @@ func previewLock(
 	}
 	outputPath := outputLockfilePath(lockfilePath, paths)
 	errorContext := CommandError{
-		ManifestPath:     paths.ManifestPath,
-		LockfilePath:     outputPath,
-		ExplicitLockfile: lockfilePath != "",
+		ManifestPath: paths.ManifestPath,
+		LockfilePath: outputPath,
 	}
 	requireMetadata := recoverygate.RequireFileSetClear
 	if standalone {

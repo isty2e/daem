@@ -31,9 +31,8 @@ func runLockMutation(ctx context.Context, input LockInput) (result Result, retur
 	}
 	outputPath := outputLockfilePath(input.LockfilePath, paths)
 	errorContext := CommandError{
-		ManifestPath:     paths.ManifestPath,
-		LockfilePath:     outputPath,
-		ExplicitLockfile: input.LockfilePath != "",
+		ManifestPath: paths.ManifestPath,
+		LockfilePath: outputPath,
 	}
 	metadataTransactionPath, err := fileset.FileSetAuthorityPath(paths.StateDir)
 	if err != nil {
