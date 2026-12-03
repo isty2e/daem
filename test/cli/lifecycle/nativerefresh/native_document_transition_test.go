@@ -71,7 +71,6 @@ func newNativeDocumentTransitionFixture(t *testing.T, selected target.Target, sc
 	f.declaration = fmt.Sprintf("version=1\ntargets=[%q]\n[[agent_config]]\nid='prefs'\ntargets=[%q]\nscope=%q\npath=%q\nsource=%q\nownership=", selected, selected, scope, name, f.source)
 	testkit.WriteFile(t, f.workspace, filepath.Base(f.source), f.original)
 	f.writeMode(t, "document")
-	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
 	return f
 }
 
@@ -82,6 +81,7 @@ func (f nativeDocumentTransitionFixture) writeMode(t *testing.T, mode string) {
 
 func (f nativeDocumentTransitionFixture) applyWhole(t *testing.T) {
 	t.Helper()
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
 	nativefixture.RunLifecycleCommand(t, "apply", "--manifest", f.Manifest, "--yes", "--json")
 	testkit.AssertFileContent(t, f.Destination, f.original)
 	snapshot, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, f.Paths.StatefilePath))
@@ -246,6 +246,7 @@ func TestNativeDocumentPreparedWholePipeline(t *testing.T) {
 		testkit.AssertPathMissing(t, f.Destination)
 	})
 	f := newNativeDocumentTransitionFixture(t, target.TargetPi, target.ScopeProject)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
 	prepared, err := applyworkflow.PlanWrite(t.Context(), applyworkflow.CommandInput{ManifestPath: f.Manifest})
 	if err != nil {
 		t.Fatal("prepare whole", err)
@@ -269,58 +270,79 @@ func TestNativeDocumentPreparedWholePipeline(t *testing.T) {
 }
 
 func TestNativeDocumentNarrowingRecoveryUsesRealWholeBaseline(t *testing.T) {
-	for _, selected := range []target.Target{target.TargetCodex, target.TargetPi} {
-		for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
-			for _, boundary := range []string{"host", "state"} {
-				t.Run(fmt.Sprintf("%s/%s/%s", selected, scope, boundary), func(t *testing.T) {
-					f := newNativeDocumentTransitionFixture(t, selected, scope)
-					f.original, f.changed = "[prefs]", "[prefs]\nfoo=3\n[new]\nvalue=4\n"
-					if selected == target.TargetPi {
-						f.original, f.changed = `{"prefs":{}}`, `{"prefs":{"foo":3},"new":{"value":4}}`
-					}
-					testkit.WriteFile(t, f.workspace, filepath.Base(f.source), f.original)
-					nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
-					f.applyWhole(t)
-					before := testkit.ReadFile(t, f.Paths.StatefilePath)
-					f.narrow(t, f.changed)
-					code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, f.RecoveryFixture, boundary, "apply", "--yes")
-					if code != nativefixture.RecoveryExit {
-						t.Fatalf("real narrowing did not reach %s publication: %d %s %s", boundary, code, stdout, stderr)
-					}
-					current := testkit.ReadFile(t, f.Destination)
-					info, err := os.Stat(f.Destination)
-					if err != nil {
-						t.Fatal(err)
-					}
-					nativefixture.RunLifecycleCommand(t, "recover", "--manifest", f.Manifest, "--dry-run")
-					nativefixture.RunLifecycleCommand(t, "recover", "--manifest", f.Manifest, "--yes")
-					if boundary == "host" {
-						testkit.AssertFileContent(t, f.Destination, f.original)
-						if !bytes.Equal(before, testkit.ReadFile(t, f.Paths.StatefilePath)) {
-							t.Fatal("rollback changed the actual persisted whole baseline")
-						}
-						f.writeMode(t, "document")
-						testkit.WriteFile(t, f.workspace, filepath.Base(f.source), f.original)
-						nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
-						nativefixture.RunLifecycleCommand(t, "status", "--manifest", f.Manifest, "--check", "--json")
-						f.narrow(t, f.changed)
-					} else {
-						after, err := os.Stat(f.Destination)
-						if err != nil || !os.SameFile(info, after) || !bytes.Equal(current, testkit.ReadFile(t, f.Destination)) {
-							t.Fatal("finalization replayed host publication", err)
-						}
-					}
-					settled := nativefixture.SnapshotRecoveryEvidence(t, f.RecoveryFixture)
-					nativefixture.InvokeRecoveryCommand(t, f.RecoveryFixture, "none", "recover", "--yes")
-					if !reflect.DeepEqual(settled, nativefixture.SnapshotRecoveryEvidence(t, f.RecoveryFixture)) {
-						t.Fatal("repeat recovery changed a settled operation")
-					}
-					nativefixture.RunLifecycleCommand(t, "apply", "--manifest", f.Manifest, "--yes")
-					nativefixture.RunLifecycleCommand(t, "status", "--manifest", f.Manifest, "--check", "--json")
-					testkit.AssertNoRecoveryArtifacts(t, f.workspace)
-				})
+	// Each phase covers both formats and scopes. The command-prefix test crosses all placements.
+	for _, test := range []struct {
+		target   target.Target
+		scope    target.Scope
+		boundary string
+	}{
+		{target.TargetCodex, target.ScopeGlobal, "host"},
+		{target.TargetPi, target.ScopeProject, "host"},
+		{target.TargetCodex, target.ScopeProject, "state"},
+		{target.TargetPi, target.ScopeGlobal, "state"},
+	} {
+		t.Run(fmt.Sprintf("%s/%s/%s", test.target, test.scope, test.boundary), func(t *testing.T) {
+			f := newNativeDocumentTransitionFixture(t, test.target, test.scope)
+			f.original, f.changed = "[prefs]", "[prefs]\nfoo=3\n[new]\nvalue=4\n"
+			if test.target == target.TargetPi {
+				f.original, f.changed = `{"prefs":{}}`, `{"prefs":{"foo":3},"new":{"value":4}}`
 			}
-		}
+			testkit.WriteFile(t, f.workspace, filepath.Base(f.source), f.original)
+			f.applyWhole(t)
+			before := testkit.ReadFile(t, f.Paths.StatefilePath)
+			f.narrow(t, f.changed)
+
+			code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, f.RecoveryFixture, test.boundary, "apply", "--yes")
+			if code != nativefixture.RecoveryExit {
+				t.Fatalf("real narrowing did not reach %s publication: %d %s %s", test.boundary, code, stdout, stderr)
+			}
+			current := testkit.ReadFile(t, f.Destination)
+			nativefixture.RequireSharedValues(t, f.syntax, current, f.changed, true)
+			info, err := os.Stat(f.Destination)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const editedMode = 0o640
+			if test.boundary == "host" {
+				if err := os.Chmod(f.Destination, editedMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			nativefixture.RunLifecycleCommand(t, "recover", "--manifest", f.Manifest, "--dry-run")
+			nativefixture.RunLifecycleCommand(t, "recover", "--manifest", f.Manifest, "--yes")
+			if test.boundary == "host" {
+				testkit.AssertFileContent(t, f.Destination, f.original)
+				nativefixture.RequireSharedMode(t, f.Destination, editedMode)
+				if !bytes.Equal(before, testkit.ReadFile(t, f.Paths.StatefilePath)) {
+					t.Fatal("rollback changed the actual persisted whole baseline")
+				}
+
+				f.writeMode(t, "document")
+				testkit.WriteFile(t, f.workspace, filepath.Base(f.source), f.original)
+				nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
+				nativefixture.RunLifecycleCommand(t, "status", "--manifest", f.Manifest, "--check", "--json")
+				f.narrow(t, f.changed)
+			} else {
+				after, err := os.Stat(f.Destination)
+				if err != nil || !os.SameFile(info, after) || !bytes.Equal(current, testkit.ReadFile(t, f.Destination)) {
+					t.Fatal("finalization replayed host publication", err)
+				}
+				snapshot, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, f.Paths.StatefilePath))
+				if err != nil || len(snapshot.ManagedPaths()) != 0 || len(snapshot.ManagedAggregates()) != 2 {
+					t.Fatal("finalization lost the committed key ownership", err)
+				}
+			}
+
+			settled := nativefixture.SnapshotRecoveryEvidence(t, f.RecoveryFixture)
+			nativefixture.InvokeRecoveryCommand(t, f.RecoveryFixture, "none", "recover", "--yes")
+			if !reflect.DeepEqual(settled, nativefixture.SnapshotRecoveryEvidence(t, f.RecoveryFixture)) {
+				t.Fatal("repeat recovery changed a settled operation")
+			}
+			nativefixture.RunLifecycleCommand(t, "apply", "--manifest", f.Manifest, "--yes")
+			nativefixture.RunLifecycleCommand(t, "status", "--manifest", f.Manifest, "--check", "--json")
+			testkit.AssertNoRecoveryArtifacts(t, f.workspace)
+		})
 	}
 }
 
@@ -464,7 +486,6 @@ func TestNativeDocumentNarrowingReturnedErrors(t *testing.T) {
 					f.original, f.changed = `{"prefs":{}}`, `{"prefs":{"foo":3},"new":{"value":4}}`
 				}
 				testkit.WriteFile(t, f.workspace, filepath.Base(f.source), f.original)
-				nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
 				f.applyWhole(t)
 				before := testkit.ReadFile(t, f.Paths.StatefilePath)
 				f.narrow(t, f.changed)
@@ -595,6 +616,8 @@ func TestNativeDocumentWholeRecovery(t *testing.T) {
 						if boundary == "host" {
 							checkpoint = "host-removal"
 						}
+					} else {
+						nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
 					}
 					code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, f.RecoveryFixture, checkpoint, "apply", "--yes")
 					if code != nativefixture.RecoveryExit {
@@ -640,6 +663,7 @@ func TestNativeDocumentWholeRecovery(t *testing.T) {
 
 func TestNativeDocumentRollbackLeavesDisjointPermissionProtection(t *testing.T) {
 	f := newNativeDocumentTransitionFixture(t, target.TargetCodex, target.ScopeProject)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
 	code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, f.RecoveryFixture, "host", "apply", "--yes")
 	if code != nativefixture.RecoveryExit {
 		t.Fatalf("native Apply did not reach host publication: %d %s %s", code, stdout, stderr)
