@@ -32,13 +32,6 @@ export GOENV=off
 unset GOFLAGS
 export GOWORK=off
 
-packages=(
-	./internal/recoverygate
-	./internal/effect/fileset
-	./internal/workflow/apply
-	./internal/workflow/refresh
-	./internal/workflow/recover
-)
 arguments=(-mod=readonly -count=1)
 if ((race)); then
 	tools/test-race-proof.sh
@@ -54,4 +47,11 @@ if [[ $(go env GOOS) == windows ]]; then
 		-run '^TestClassifyAdmittedStatesAndCleanupAuthority$' \
 		./internal/effect/journal/retirement
 fi
-exec tools/test-go.sh "${arguments[@]}" "${packages[@]}"
+packages=$(tools/test.sh packages state-barrier)
+if [[ -z ${packages} ]]; then
+	echo "State Barrier lane has no test packages" >&2
+	exit 1
+fi
+# Package import paths cannot contain whitespace.
+# shellcheck disable=SC2086
+exec tools/test-go.sh "${arguments[@]}" ${packages}

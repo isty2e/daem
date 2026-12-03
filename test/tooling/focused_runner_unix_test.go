@@ -170,7 +170,7 @@ func TestFocusedRunnerPreservesFailureAndCleansRoot(t *testing.T) {
 	)
 	command.Dir = fixtureRoot
 	command.Env = append(
-		focusedFixtureEnvironment(),
+		isolatedFixtureEnvironment(),
 		"TMPDIR="+temporaryRoot,
 	)
 	output, err := command.CombinedOutput()
@@ -221,7 +221,7 @@ func runFocusedFixture(t *testing.T, root string, fixtureRoot string, environmen
 	)
 	command.Dir = fixtureRoot
 	command.Env = append(
-		focusedFixtureEnvironment(),
+		isolatedFixtureEnvironment(),
 		"GOENV="+filepath.Join(root, "internal", "archguard", "testdata", "hostile-go.env"),
 		"GOFLAGS=-run=^NoFocusedTestsShouldMatch$",
 		"GOWORK="+filepath.Join(root, "internal", "archguard", "testdata", "missing.work"),
@@ -243,7 +243,7 @@ func focusedProbeCommand(root, fixtureRoot string, environment ...string) *exec.
 	)
 	command.Dir = fixtureRoot
 	command.Env = append(
-		focusedFixtureEnvironment(),
+		isolatedFixtureEnvironment(),
 		"GOENV="+filepath.Join(root, "internal", "archguard", "testdata", "hostile-go.env"),
 		"GOFLAGS=-run=^NoFocusedTestsShouldMatch$",
 		"GOWORK="+filepath.Join(root, "internal", "archguard", "testdata", "missing.work"),
@@ -252,7 +252,7 @@ func focusedProbeCommand(root, fixtureRoot string, environment ...string) *exec.
 	return command
 }
 
-func focusedFixtureEnvironment() []string {
+func isolatedFixtureEnvironment() []string {
 	var environment []string
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, "GIT_") {
@@ -315,7 +315,7 @@ func createFocusedFixtureRepository(t *testing.T) string {
 	} {
 		command := exec.Command("git", arguments...)
 		command.Dir = root
-		command.Env = focusedFixtureEnvironment()
+		command.Env = isolatedFixtureEnvironment()
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("git %v for focused fixture: %v\n%s", arguments, err, output)
 		}

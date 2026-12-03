@@ -20,6 +20,14 @@ scale_packages=(
 	./test/cli/lifecycle/capacity
 )
 
+state_barrier_packages=(
+	./internal/recoverygate
+	./internal/effect/fileset
+	./internal/workflow/apply
+	./internal/workflow/refresh
+	./internal/workflow/recover
+)
+
 product_package_paths() {
 	local module_path
 	module_path=$(env GOENV=off GOFLAGS='' GOWORK=off go list -m -f '{{.Path}}')
@@ -65,6 +73,8 @@ lanes:
   repository  semantic architecture contracts
   tooling     test-runner lifecycle and isolation contracts
   scale       allocation and maximum-size resource contracts
+  full-without-state-barrier, race-without-state-barrier
+              CI remainders; run alongside the matching State Barrier job
 
 inspection:
   packages <lane>  print the package selectors owned by a lane
@@ -84,11 +94,16 @@ print_packages() {
 	core)
 		core_package_paths
 		;;
-	full)
+	full | race)
 		product_package_paths
 		;;
-	race)
-		product_package_paths
+	full-without-state-barrier | race-without-state-barrier)
+		local omitted
+		omitted=$(print_packages state-barrier) || return
+		product_package_paths | grep -F -x -v -f <(printf '%s\n' "${omitted}")
+		;;
+	state-barrier)
+		env GOENV=off GOFLAGS='' GOWORK=off go list -f '{{.ImportPath}}' "${state_barrier_packages[@]}"
 		;;
 	repository)
 		printf '%s\n' "${repository_packages[@]}"
@@ -130,9 +145,9 @@ core)
 	# shellcheck disable=SC2086
 	exec tools/test-go.sh -mod=readonly -count=1 ${core_packages}
 	;;
-full)
+full | full-without-state-barrier)
 	require_no_arguments "$@"
-	full_packages=$(product_package_paths)
+	full_packages=$(print_packages "$lane")
 	if [[ -z ${full_packages} ]]; then
 		echo "full lane has no owned product test packages" >&2
 		exit 1
@@ -141,10 +156,10 @@ full)
 	# shellcheck disable=SC2086
 	exec tools/test-go.sh -mod=readonly -count=1 -timeout=25m ${full_packages}
 	;;
-race)
+race | race-without-state-barrier)
 	require_no_arguments "$@"
 	tools/test-race-proof.sh
-	race_packages=$(product_package_paths)
+	race_packages=$(print_packages "$lane")
 	if [[ -z ${race_packages} ]]; then
 		echo "race lane has no owned test packages" >&2
 		exit 1

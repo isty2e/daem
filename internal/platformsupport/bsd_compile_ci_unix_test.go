@@ -24,8 +24,8 @@ func TestBSDCompileCIExecutesEveryTargetAndPreservesFailures(t *testing.T) {
 		t.Fatalf("BSD compile job shape = runner %q, timeout %d, matrix rows %d; want one bounded Linux job",
 			job.RunsOn, job.TimeoutMinutes, len(job.Strategy.Matrix.Include))
 	}
-	if job.If != "" || job.ContinueOnError != nil {
-		t.Fatal("BSD compile job must run unconditionally and propagate failure")
+	if job.If != workflow.Jobs["compile_only"].If || job.ContinueOnError != nil {
+		t.Fatal("BSD compile job must follow compile-only eligibility and propagate failure")
 	}
 	var compile releaseStep
 	for _, step := range job.Steps {
