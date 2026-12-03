@@ -18,6 +18,10 @@ func TestPiNativeConfiguredAdapterRefusesWithoutInventoryOrLocationQueries(t *te
 		`{"source":"npm:pi-mcp-adapter@2.15.0","extensions":["-index.ts"]}`,
 		`{"source":"npm:pi-mcp-adapter@2.15.0","autoload":false,"extensions":[]}`,
 		`{"source":"npm:pi-mcp-adapter@2.15.0","autoload":false,"extensions":["-index.ts"]}`,
+		`{"source":"npm:pi-mcp-adapter@2.15.0","extensions":["**/*.ts"]}`,
+		`{"source":"npm:pi-mcp-adapter@2.15.0","extensions":null}`,
+		`{"source":"npm:pi-mcp-adapter@2.15.0","extensions":[]},"npm:pi-mcp-adapter@2.13.0"`,
+		`{"source":"git:git@GiThUb.CoM:nicobailon/pi-mcp-adapter.git","autoload":false,"extensions":[]}`,
 	} {
 		for _, scope := range []target.Scope{target.ScopeGlobal, target.ScopeProject} {
 			t.Run(entry+"/"+string(scope), func(t *testing.T) {
