@@ -98,6 +98,11 @@ run all checks. Review rendered documents, links, and diffs directly; use the
 specification and architecture tools below when changing those files.
 Do not add tests that assert prose contains or omits particular wording.
 
+In hosted CI, the named State Barrier jobs run their Unix package cohort
+separately from the native, minimum-Go, and race jobs. Each pair covers its
+complete suite without testing those packages twice. Local `full` and `race`
+still include both parts.
+
 ### Verify Specifications And Architecture
 
 Use the [OpenSpec CLI](https://github.com/Fission-AI/OpenSpec) and the
