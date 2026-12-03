@@ -122,16 +122,12 @@ targets = ["unknown"]
 	}
 }
 
-func TestRunLockDoesNotReplaceExplicitLockfileWhenHookSourceIsDeclared(t *testing.T) {
+func TestRunLockPreservesSelectedLockfileWhenHookSourceIsRejected(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")
-	lockfilePath := filepath.Join(tempDir, "locks", "daem.lock.toml")
+	lockfilePath := filepath.Join(tempDir, "daem.lock.toml")
 
-	originalLockfile := []byte("version = 1\n# keep explicit\n")
-	if err := os.MkdirAll(filepath.Dir(lockfilePath), 0o700); err != nil {
-		t.Fatalf("MkdirAll returned error: %v", err)
-	}
-
+	originalLockfile := []byte("version = 1\n# keep on hook.source rejection\n")
 	if err := os.WriteFile(lockfilePath, originalLockfile, 0o600); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
@@ -166,8 +162,8 @@ source = { path = "hooks/missing.py", mode = "vendor" }
 		t.Fatalf("ReadFile returned error: %v", err)
 	}
 
-	if string(currentLockfile) != string(originalLockfile) {
-		t.Fatalf("explicit lockfile was replaced on failure:\n%s", currentLockfile)
+	if !bytes.Equal(currentLockfile, originalLockfile) {
+		t.Fatalf("lockfile changed after rejecting hook.source: got %q, want %q", currentLockfile, originalLockfile)
 	}
 }
 
