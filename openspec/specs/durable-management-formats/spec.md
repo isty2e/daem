@@ -80,6 +80,17 @@ If using the writer of a v10 Linux journal, independently establish that capture
 - **THEN** recovery uses the corresponding v23 or v24 format, including any other required recovery evidence
 - **AND** a reader without support for that format refuses the journal
 
+### Requirement: Verify selected file and skill journals
+
+The journal inventory recognizes v26 for affected members of copied skills and v27 for selected instruction and hook-asset files. Both bind placements and before/after State fingerprints.
+
+The publisher SHALL reopen the exact committed directory, match the record fingerprint and verify the size and SHA-256 digest of each listed image before returning a usable journal. It publishes only the journal. `daem recover` refuses active recovery of either format.
+
+#### Scenario: A published image has the right size but the wrong digest
+
+- **WHEN** the journal directory has been committed and a listed image fails verification on reopening
+- **THEN** the publisher reports the commit outcome and the verification error, leaves the committed journal in place, and returns no usable journal
+
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
 A recovery route SHALL use the reader for its file-set format and match the evidence applicable to that route:

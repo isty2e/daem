@@ -104,6 +104,11 @@ model {
   daem.owners.effect .coordination daem.io.storage 'Applies, verifies or compensates selected host writes'
   daem.owners.effect .coordination files.state 'Commits verified state transitions'
   daem.owners.effect .coordination files.registries 'Reserves and settles claims'
+
+  daem.owners.effect.selectedCapture .coordination daem.owners.effect.selectedPlans 'Requests images from the matching file or skill plans'
+  daem.owners.effect.selectedCapture .coordination daem.io.storage 'Stages and commits the bounded journal tree'
+  daem.owners.effect.selectedCapture .coordination daem.io.journal 'Checks the recovery work estimate and verifies the published journal'
+
   daem.io.journal .coordination files.recovery 'Manages exact journal and retirement evidence'
   daem.commands.init .coordination daem.io.storage 'Publishes the selected starter manifest'
   daem.commands.lock .coordination daem.io.storage 'Publishes the selected lockfile'

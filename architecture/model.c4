@@ -270,6 +270,17 @@ model {
         description 'Turns decisions into authorized transitions, with journal-before-mutation, verification, compensation and durable successors. It does not select desired policy or render results.'
         link ../internal/effect/execute 'Execution and settlement'
         link ../internal/effect/execute/nativeoperation 'Native document effects'
+
+        selectedPlans = component 'File and skill capture plans' {
+          description 'The file plan qualifies an instruction or hook asset at its destination. The skill plan compares installed and locked membership and checks the affected directory entries. Each streams the file images for its own placements.'
+          link ../internal/effect/execute/selectedfile/plan.go 'Instruction and hook-asset placements'
+          link ../internal/effect/execute/selectedskill/plan.go 'Copied-skill placements and affected members'
+        }
+        selectedCapture = component 'Selected journal publisher' {
+          description 'Matches a complete set of plans to the recorded placements, stages their images, and returns a journal only after verifying the published tree.'
+          link ../internal/effect/execute/selectedcapture/capture.go 'Bind the selected plans and estimate recovery work'
+          link ../internal/effect/execute/selectedcapture/publication.go 'Stage, commit and reopen the journal'
+        }
       }
     }
 
@@ -388,7 +399,7 @@ model {
         link ../internal/effect/physicalwork 'Physical work accounting'
       }
       journal = component 'Journal and retirement' {
-        description 'Owns publication, before/after evidence and retirement namespaces. Backups are not user archives.'
+        description 'Owns ordinary and native journal publication, recovery work estimates, record and backup inspection, and retirement namespaces. Backups are not user archives.'
         link ../internal/effect/journal/publication 'Journal publication'
         link ../internal/effect/journal/recoveryoperation 'Selected recovery operations'
         link ../internal/effect/journal/retirement 'Retirement controls and residue'

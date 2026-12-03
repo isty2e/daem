@@ -36,8 +36,8 @@ model {
         shipped-members projection answer different questions. For a copied skill, user-added files can be outside
         the no-op comparison; changed or missing shipped files cannot. For a legacy source-digest row, fresh Supply
         can provide the member paths only when the lock still pins the recorded digest. Membership-only observation
-        for an installed digest requires the same placement and installed release digest. Replacement and removal
-        need the whole affected tree. Matching bytes in a user-added file do not make it a previously shipped member.
+        for an installed digest requires the same placement and installed release digest. Ordinary Apply needs the whole
+        affected tree for replacement or removal. Matching bytes in a user-added file do not make it a previously shipped member.
       '''
       link ../../internal/assurance/observe/managed_path.go 'Current path and verified tree evidence'
       link ../../internal/workflow/readiness/managed_path.go 'Choose observation scope from lock and State'
@@ -158,17 +158,21 @@ model {
       link ../../internal/effect/journal/document/physical_placement.go 'Aliases, before/after groups, and transfer'
       link ../../internal/effect/journal/document/physical_placement_test.go 'One group per phase and admitted transfer'
     }
-    journalRecord = domainObject 'Effect journal record' 'One operation’s exact claim, State, and recovery evidence.' {
+    journalRecord = domainObject 'Effect journal record' 'Durable evidence for one operation.' {
       description '''
         Ordinary Apply records before/expected-after State and selected entries, claim transitions, provisional
         acquires, and any declared removal intent. Native Apply can also retain qualified physical document groups,
         selected images and member evidence, and exact claim and binding fragments. A NativeRelease record instead
         describes metadata and control-file retirement for `unmanage agent-config`; it does not reapply host content.
+        Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
+        placements. They fingerprint the before and expected-after State and identify the images for those effects.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
       link ../../internal/effect/journal/record/native_release.go 'Metadata-only release record'
+      link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
+      link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }
     claimTransition = domainObject 'Prepared ownership transition' 'Before, prepared, and expected-after output claims.' {
       description '''
@@ -244,7 +248,7 @@ model {
   daem.owners.realization.documentCandidate .domainRelation daem.owners.effect.physicalPlacement 'Composition requires one qualified group'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.physicalPlacement 'Native records retain selected physical groups'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.claimTransition 'Preserves claim changes and unpromoted intents'
-  daem.owners.effect.journalRecord .domainRelation daem.owners.assurance.installedState 'Captures exact before and after State'
+  daem.owners.effect.journalRecord .domainRelation daem.owners.assurance.installedState 'Stores before and expected-after State or its fingerprints, depending on the format'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.fileSetRecord 'NativeRelease recovery settles its matching local transaction'
   daem.owners.effect.claimTransition .domainRelation daem.owners.outputIdentity.claim 'Compares and settles the recorded phases'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.effect.journalRecord 'Classifies the selected record against fresh evidence'
