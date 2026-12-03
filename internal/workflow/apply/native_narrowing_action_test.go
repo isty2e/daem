@@ -18,6 +18,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	nativecodec "github.com/isty2e/daem/internal/realization/aggregate/codec/native"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -91,7 +92,15 @@ func nativeActionPreparationInputForScope(t *testing.T, syntax configdocument.Sy
 	if err != nil {
 		t.Fatal(err)
 	}
-	return readiness.NativeNarrowingActionInput{Source: observed, Baseline: state, Current: aggregate.ExistingDocument([]byte(current)), DocumentLimits: narrowingLimits, ValueLimits: narrowingLimits}
+	codecID, _ := aggregate.AgentConfigCodecForSyntax(syntax.String())
+	codecs, err := aggregatecodec.ForOperation(t.Context(), []aggregate.CodecContractID{codecID}, narrowingLimits, narrowingLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return readiness.NativeNarrowingActionInput{
+		Source: observed, Baseline: state, Current: aggregate.ExistingDocument([]byte(current)),
+		DocumentLimits: narrowingLimits, Codecs: codecs,
+	}
 }
 
 func TestNativeNarrowingActionUsesActualSourceAndRetainsItsBaseline(t *testing.T) {

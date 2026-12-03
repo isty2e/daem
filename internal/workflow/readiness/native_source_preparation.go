@@ -12,7 +12,6 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
-	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
@@ -28,8 +27,7 @@ type NativeSourcePreparationInput struct {
 	Selection              targetselection.Selection
 	SourceEpoch            lockobserve.SourceEpoch
 	Documents              journalpublication.NativeDocumentObservationBatch
-	DocumentLimits         configdocument.Limits
-	ValueLimits            configdocument.Limits
+	Codecs                 aggregate.CodecCatalog
 	ManageUnmanagedMatches bool
 }
 
@@ -82,10 +80,8 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	if err := input.Environment.Validate(); err != nil {
 		return NativeSourcePreparation{}, err
 	}
-	if err := input.DocumentLimits.Validate(); err != nil {
-		return NativeSourcePreparation{}, err
-	}
-	if err := input.ValueLimits.Validate(); err != nil {
+	documentLimits := input.Documents.Evidence().DocumentLimits()
+	if err := documentLimits.Validate(); err != nil {
 		return NativeSourcePreparation{}, err
 	}
 
@@ -143,7 +139,7 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		}
 		action, err := BuildNativeNarrowingAction(ctx, NativeNarrowingActionInput{
 			Source: source, Baseline: baseline, Current: current,
-			DocumentLimits: input.DocumentLimits, ValueLimits: input.ValueLimits,
+			DocumentLimits: documentLimits, Codecs: input.Codecs,
 		})
 		if err != nil {
 			return NativeSourcePreparation{}, err

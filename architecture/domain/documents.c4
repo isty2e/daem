@@ -73,7 +73,7 @@ model {
         the transition from whole-file ownership to keys. It cannot prove identity of an absent or inaccessible file.
       '''
       link ../../internal/realization/aggregate/document_observation.go 'Observe and hash the same existing document'
-      link ../../internal/reconcile/build/documenttransition/narrowing.go 'Narrowing qualification uses both comparisons'
+      link ../../internal/reconcile/build/documenttransition/plan.go 'Narrowing qualification uses both comparisons'
     }
     documentCandidate = domainObject 'Composed document candidate' 'One candidate file and verified participant snapshots.' {
       description '''

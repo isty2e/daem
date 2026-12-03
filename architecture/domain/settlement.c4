@@ -92,8 +92,9 @@ model {
         the old baseline and new key subjects rather than running separate path and aggregate decisions for them.
       '''
       link ../../internal/reconcile/native_narrowing.go 'Validated action inputs and optional key plan'
-      link ../../internal/reconcile/build/documenttransition/narrowing_test.go 'Readback, drift, and release-only narrowing'
-      link ../../internal/reconcile/build/documenttransition/narrowing_no_custody_test.go 'Rewrite retained keys without deleting released content'
+      link ../../internal/workflow/readiness/document_narrowing.go 'Bounded preparation and render check before publishing the action'
+      link ../../internal/workflow/readiness/narrowing_test.go 'Readback, drift, and release-only narrowing'
+      link ../../internal/workflow/readiness/narrowing_no_custody_test.go 'Rewrite retained keys without deleting released content'
     }
     nativeWholeAdoption = domainObject 'Key-to-whole adoption' 'An exact whole-file record plus prior key retirements.' {
       description '''

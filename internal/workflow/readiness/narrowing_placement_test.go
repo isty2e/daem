@@ -1,4 +1,4 @@
-package documenttransition
+package readiness
 
 import (
 	"testing"
@@ -36,8 +36,8 @@ func TestNativeDocumentNarrowingRefusesSameOwnerWrongPlacement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-			if err == nil || result.Validate() == nil {
+			result, err := input.prepare(t.Context())
+			if err == nil || result.expected.Exists() || result.plan != nil {
 				t.Fatal("same owner and hash bypassed full placement identity")
 			}
 		})

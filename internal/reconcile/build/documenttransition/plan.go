@@ -31,11 +31,9 @@ func BuildNativeNarrowingPlan(observation aggregate.DocumentObservation, desired
 		return aggregate.Plan{}, err
 	}
 	document := selection.DocumentAddress()
-	targets := baseline.ConsumerTargets()
 	owner, entityBacked := topologyprojection.EntityID(baseline.Subject())
 	if !entityBacked || baseline.ContentKind() != realization.PathProjectionFile || baseline.FileMode()&0o111 != 0 ||
-		len(targets) != 1 || targets[0] != document.Target() || baseline.Scope() != document.Scope() ||
-		baseline.Destination() != document.AggregateRoot() {
+		!MatchesNativeDocumentPlacement(baseline, document) {
 		return aggregate.Plan{}, fmt.Errorf("native narrowing baseline differs from observed document")
 	}
 	expectedSubject, err := aggregate.AgentConfigDocumentSubject(owner, document.Target(), document.Scope())

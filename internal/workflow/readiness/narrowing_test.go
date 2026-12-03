@@ -1,4 +1,4 @@
-package documenttransition
+package readiness
 
 import (
 	"bytes"
@@ -14,12 +14,35 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	nativecodec "github.com/isty2e/daem/internal/realization/aggregate/codec/native"
+	"github.com/isty2e/daem/internal/reconcile/build/documenttransition"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-var narrowingLimits = configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
+type nativeNarrowingFixture struct {
+	Baseline       durable.ManagedPathState
+	Current        aggregate.Document
+	Desired        []aggregate.ContributionSet
+	CodecID        aggregate.CodecContractID
+	DocumentLimits configdocument.Limits
+	ValueLimits    configdocument.Limits
+}
+
+func (fixture nativeNarrowingFixture) prepare(ctx context.Context) (nativeDocumentNarrowing, error) {
+	codec, err := nativecodec.New(ctx, fixture.CodecID, fixture.DocumentLimits, fixture.ValueLimits)
+	if err != nil {
+		return nativeDocumentNarrowing{}, err
+	}
+	return prepareNativeDocumentNarrowing(ctx, fixture.inputWith(codec))
+}
+
+func (fixture nativeNarrowingFixture) inputWith(codec aggregate.Codec) nativeDocumentNarrowingInput {
+	return nativeDocumentNarrowingInput{
+		baseline: fixture.Baseline, current: fixture.Current, desired: fixture.Desired,
+		codec: codec, documentLimits: fixture.DocumentLimits,
+	}
+}
 
 func TestNativeDocumentNarrowingPreservesReleasedDriftAndComments(t *testing.T) {
 	for _, syntax := range []configdocument.Syntax{configdocument.JSON, configdocument.JSONC, configdocument.JSONLineComments, configdocument.TOML} {
@@ -36,12 +59,12 @@ func TestNativeDocumentNarrowingPreservesReleasedDriftAndComments(t *testing.T) 
 				desired = "model='fast'\n"
 			}
 			input := narrowingInput(t, syntax, baseline, current, desired)
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-			if err != nil || result.Validate() != nil || !result.WholeFileChanged() {
+			result, err := input.prepare(t.Context())
+			if err != nil || !result.expected.Exists() || result.plan == nil {
 				t.Fatalf("released drift blocked narrowing: %v", err)
 			}
 			before := narrowingParse(t, syntax, input.Current.Content())
-			after := narrowingParse(t, syntax, result.ExpectedDocument().Content())
+			after := narrowingParse(t, syntax, result.expected.Content())
 			want := narrowingParse(t, syntax, []byte(desired))
 			for _, segments := range [][]string{{"temperature"}, {"custom", "keep"}, {"local"}} {
 				if !narrowingLookup(t, before, segments...).Equal(narrowingLookup(t, after, segments...)) {
@@ -57,8 +80,8 @@ func TestNativeDocumentNarrowingPreservesReleasedDriftAndComments(t *testing.T) 
 			if !slices.Equal(beforeComments, afterComments) {
 				t.Fatal("narrowing lost current comments or repeated comment occurrences")
 			}
-			plan, present := result.KeyPlan()
-			if !present || len(plan.Intents()) != 1 {
+			plan := result.plan
+			if plan == nil || len(plan.Intents()) != 1 {
 				t.Fatal("narrowing created released-key removal work")
 			}
 			if _, desired := plan.Intents()[0].Desired(); !desired {
@@ -84,12 +107,12 @@ func TestNativeDocumentNarrowingUsesWholeHashOrDesiredValues(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := narrowingInput(t, configdocument.JSON, `{"model":"balanced","released":1}`, test.current, `{"model":"fast"}`)
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
+			result, err := input.prepare(t.Context())
 			if test.refuse {
-				if !errors.Is(err, ErrNativeNarrowingNeedsCapture) || result.Validate() == nil {
+				if !errors.Is(err, documenttransition.ErrNativeNarrowingNeedsCapture) || result.expected.Exists() || result.plan != nil {
 					t.Fatalf("retained drift yielded usable narrowing: %v", err)
 				}
-			} else if err != nil || result.Validate() != nil {
+			} else if err != nil || !result.expected.Exists() || result.plan == nil {
 				t.Fatalf("valid retained state refused narrowing: %v", err)
 			}
 		})
@@ -98,25 +121,18 @@ func TestNativeDocumentNarrowingUsesWholeHashOrDesiredValues(t *testing.T) {
 
 func TestNativeDocumentNarrowingEmptyScopeKeepsTheFile(t *testing.T) {
 	input := narrowingInput(t, configdocument.JSONC, `{"model":"balanced"}`, "// local\n{ \"model\":\"custom\", \"released\":9 }", `{}`)
-	result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-	if err != nil || !result.ExpectedDocument().Exists() || !bytes.Equal(result.ExpectedDocument().Content(), input.Current.Content()) {
+	result, err := input.prepare(t.Context())
+	if err != nil || !result.expected.Exists() || !bytes.Equal(result.expected.Content(), input.Current.Content()) {
 		t.Fatalf("empty-scope release changed the current file: %v", err)
 	}
-	if _, present := result.KeyPlan(); present {
+	if result.plan != nil {
 		t.Fatal("release-only narrowing manufactured an empty key plan")
-	}
-	var zero NativeDocumentNarrowing
-	if zero.Validate() == nil {
-		t.Fatal("zero narrowing is valid")
-	}
-	if _, present := zero.KeyPlan(); present {
-		t.Fatal("zero narrowing exposed a plan")
 	}
 }
 
 func TestNativeDocumentNarrowingDoesNotTurnLaterKeyRemovalIntoFileRemoval(t *testing.T) {
 	input := narrowingInput(t, configdocument.JSON, `{"model":"balanced"}`, `{"model":"balanced"}`, `{"model":"fast"}`)
-	result, err := BuildNativeDocumentNarrowing(t.Context(), input)
+	result, err := input.prepare(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,12 +140,15 @@ func TestNativeDocumentNarrowingDoesNotTurnLaterKeyRemovalIntoFileRemoval(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, _ := result.KeyPlan()
+	plan := result.plan
+	if plan == nil {
+		t.Fatal("narrowing did not prepare its retained key")
+	}
 	selection, err := plan.Before().Selection()
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, failure := codec.Read(result.ExpectedDocument(), selection)
+	current, failure := codec.Read(result.expected, selection)
 	if failure != nil {
 		t.Fatal(failure)
 	}
@@ -141,7 +160,7 @@ func TestNativeDocumentNarrowingDoesNotTurnLaterKeyRemovalIntoFileRemoval(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, failure := codec.Render(result.ExpectedDocument(), retirement)
+	after, failure := codec.Render(result.expected, retirement)
 	if failure != nil || !after.Document().Exists() {
 		t.Fatalf("last managed-key retirement removed the file: %v", failure)
 	}
@@ -154,20 +173,20 @@ func TestNativeDocumentNarrowingDoesNotTurnLaterKeyRemovalIntoFileRemoval(t *tes
 func TestNativeDocumentNarrowingRefusesInvalidOwnershipOrCurrent(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		edit func(*NativeDocumentNarrowingInput)
+		edit func(*nativeNarrowingFixture)
 	}{
-		{name: "zero record", edit: func(i *NativeDocumentNarrowingInput) { i.Baseline = durable.ManagedPathState{} }},
-		{name: "missing current", edit: func(i *NativeDocumentNarrowingInput) { i.Current = aggregate.AbsentDocument() }},
-		{name: "malformed current", edit: func(i *NativeDocumentNarrowingInput) { i.Current = aggregate.ExistingDocument([]byte("{")) }},
-		{name: "array current", edit: func(i *NativeDocumentNarrowingInput) { i.Current = aggregate.ExistingDocument([]byte("[]")) }},
-		{name: "document limit", edit: func(i *NativeDocumentNarrowingInput) { i.DocumentLimits.MaximumBytes = 1 }},
-		{name: "value limit", edit: func(i *NativeDocumentNarrowingInput) { i.ValueLimits.MaximumBytes = 1 }},
+		{name: "zero record", edit: func(i *nativeNarrowingFixture) { i.Baseline = durable.ManagedPathState{} }},
+		{name: "missing current", edit: func(i *nativeNarrowingFixture) { i.Current = aggregate.AbsentDocument() }},
+		{name: "malformed current", edit: func(i *nativeNarrowingFixture) { i.Current = aggregate.ExistingDocument([]byte("{")) }},
+		{name: "array current", edit: func(i *nativeNarrowingFixture) { i.Current = aggregate.ExistingDocument([]byte("[]")) }},
+		{name: "document limit", edit: func(i *nativeNarrowingFixture) { i.DocumentLimits.MaximumBytes = 1 }},
+		{name: "value limit", edit: func(i *nativeNarrowingFixture) { i.ValueLimits.MaximumBytes = 1 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := narrowingInput(t, configdocument.JSON, `{"model":"balanced"}`, `{"model":"fast","external":1}`, `{"model":"fast"}`)
 			test.edit(&input)
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-			if err == nil || result.Validate() == nil {
+			result, err := input.prepare(t.Context())
+			if err == nil || result.expected.Exists() || result.plan != nil {
 				t.Fatal("invalid evidence exposed a usable narrowing result")
 			}
 		})
@@ -175,11 +194,25 @@ func TestNativeDocumentNarrowingRefusesInvalidOwnershipOrCurrent(t *testing.T) {
 	input := narrowingInput(t, configdocument.JSON, `{"model":"balanced"}`, `{"model":"fast"}`, `{"model":"fast"}`)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := BuildNativeDocumentNarrowing(ctx, input); !errors.Is(err, context.Canceled) {
+	if _, err := input.prepare(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost its error classification: %v", err)
 	}
-	if result, err := BuildNativeDocumentNarrowing(nil, input); err == nil || result.Validate() == nil {
+	if result, err := input.prepare(nil); err == nil || result.expected.Exists() || result.plan != nil {
 		t.Fatal("missing operation context was inferred")
+	}
+}
+
+func TestNarrowingRefusesInvalidBaselineBeforeParsingCurrent(t *testing.T) {
+	input := narrowingInput(t, configdocument.JSON, `{"model":"balanced"}`, "{", `{"model":"fast"}`)
+	codec, err := nativecodec.New(t.Context(), input.CodecID, input.DocumentLimits, input.ValueLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input.Baseline = durable.ManagedPathState{}
+	result, err := prepareNativeDocumentNarrowing(t.Context(), input.inputWith(codec))
+	if !errors.Is(err, documenttransition.ErrNativeDocumentBaseline) || result.plan != nil || result.expected.Exists() {
+		t.Fatalf("invalid baseline should take precedence over malformed bytes without preparing a plan: %v", err)
 	}
 }
 
@@ -194,11 +227,11 @@ func TestNativeDocumentNarrowingHandlesGeneralAndAtomicKeys(t *testing.T) {
 			desired = "''='new'\n'a/b'=[2]\n'~'={}\n[settings]\nmodel='fast'"
 		}
 		input := narrowingInput(t, syntax, baseline, current, desired)
-		result, err := BuildNativeDocumentNarrowing(t.Context(), input)
+		result, err := input.prepare(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		after := narrowingParse(t, syntax, result.ExpectedDocument().Content())
+		after := narrowingParse(t, syntax, result.expected.Content())
 		want := narrowingParse(t, syntax, []byte(desired))
 		for _, segments := range [][]string{{""}, {"a/b"}, {"~"}, {"settings", "model"}} {
 			if !narrowingLookup(t, after, segments...).Equal(narrowingLookup(t, want, segments...)) {
@@ -207,12 +240,12 @@ func TestNativeDocumentNarrowingHandlesGeneralAndAtomicKeys(t *testing.T) {
 		}
 	}
 	input := narrowingInput(t, configdocument.JSON, `{"settings":{"model":"balanced"}}`, `{"settings":"local"}`, `{"settings":{"model":"fast"}}`)
-	if result, err := BuildNativeDocumentNarrowing(t.Context(), input); err == nil || result.Validate() == nil {
+	if result, err := input.prepare(t.Context()); err == nil || result.expected.Exists() || result.plan != nil {
 		t.Fatalf("scalar ancestor was silently displaced: %v", err)
 	}
 }
 
-func narrowingInput(t *testing.T, syntax configdocument.Syntax, baseline, current, desired string) NativeDocumentNarrowingInput {
+func narrowingInput(t *testing.T, syntax configdocument.Syntax, baseline, current, desired string) nativeNarrowingFixture {
 	t.Helper()
 	id, err := entity.New(entity.KindAgentConfig, "settings")
 	if err != nil {
@@ -275,7 +308,7 @@ func narrowingInput(t *testing.T, syntax configdocument.Syntax, baseline, curren
 		}
 		sets = append(sets, set)
 	}
-	return NativeDocumentNarrowingInput{
+	return nativeNarrowingFixture{
 		Baseline: state, Current: aggregate.ExistingDocument([]byte(current)),
 		Desired: sets, CodecID: codecID, DocumentLimits: narrowingLimits, ValueLimits: narrowingLimits,
 	}
@@ -306,8 +339,8 @@ func narrowingLookup(t *testing.T, document configdocument.Document, segments ..
 func TestNativeDocumentNarrowingAlreadyDesiredIsRecordOnly(t *testing.T) {
 	input := narrowingInput(t, configdocument.JSON, `{"model":"balanced","released":1}`,
 		"{ \"model\": \"\\u0066ast\", \"released\": 9 }", `{"model":"fast"}`)
-	result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-	if err != nil || !bytes.Equal(result.ExpectedDocument().Content(), input.Current.Content()) {
+	result, err := input.prepare(t.Context())
+	if err != nil || !bytes.Equal(result.expected.Content(), input.Current.Content()) {
 		t.Fatalf("already-desired narrowing scheduled a formatting write: %v", err)
 	}
 }
@@ -352,7 +385,7 @@ func TestNativeDocumentNarrowingRefusesForeignDeclarationAndPlacement(t *testing
 			t.Fatal(err)
 		}
 		input.Desired = []aggregate.ContributionSet{set}
-		if result, err := BuildNativeDocumentNarrowing(t.Context(), input); err == nil || result.Validate() == nil {
+		if result, err := input.prepare(t.Context()); err == nil || result.expected.Exists() || result.plan != nil {
 			t.Fatal("narrowing transferred another declaration or destination")
 		}
 	}

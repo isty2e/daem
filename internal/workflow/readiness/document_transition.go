@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/documenttransition"
 )
 
 type NativeNarrowingActionInput struct {
@@ -18,7 +17,7 @@ type NativeNarrowingActionInput struct {
 	Baseline       durable.ManagedPathState
 	Current        aggregate.Document
 	DocumentLimits configdocument.Limits
-	ValueLimits    configdocument.Limits
+	Codecs         aggregate.CodecCatalog
 }
 
 // BuildNativeNarrowingAction derives retained intent from an observed key source,
@@ -52,19 +51,19 @@ func BuildNativeNarrowingAction(ctx context.Context, input NativeNarrowingAction
 	if err != nil {
 		return reconcile.NativeNarrowingAction{}, err
 	}
-	narrowing, err := documenttransition.BuildNativeDocumentNarrowing(ctx, documenttransition.NativeDocumentNarrowingInput{
-		Baseline: input.Baseline, Current: input.Current, Desired: sets, CodecID: codecID,
-		DocumentLimits: input.DocumentLimits, ValueLimits: input.ValueLimits,
+	codec, present := input.Codecs.Lookup(codecID)
+	if !present {
+		return reconcile.NativeNarrowingAction{}, fmt.Errorf("native narrowing codec %q is not admitted", codecID)
+	}
+	narrowing, err := prepareNativeDocumentNarrowing(ctx, nativeDocumentNarrowingInput{
+		baseline: input.Baseline, current: input.Current, desired: sets,
+		codec: codec, documentLimits: input.DocumentLimits,
 	})
 	if err != nil {
 		return reconcile.NativeNarrowingAction{}, err
 	}
-	var plan *aggregate.Plan
-	if selected, present := narrowing.KeyPlan(); present {
-		plan = &selected
-	}
 	action, err := reconcile.NewNativeNarrowingAction(reconcile.NativeNarrowingActionInput{
-		Source: source, Projections: projections, Baseline: input.Baseline, Current: input.Current, Plan: plan,
+		Source: source, Projections: projections, Baseline: input.Baseline, Current: input.Current, Plan: narrowing.plan,
 	})
 	if err != nil {
 		return reconcile.NativeNarrowingAction{}, err

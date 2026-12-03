@@ -170,6 +170,16 @@ var importRules = []importRule{
 		},
 	},
 	{
+		rule: "document transition imports preparation mechanism",
+		subject: func(packagePath string) bool {
+			return isPackageOrChild(packagePath, "internal/reconcile/build/documenttransition")
+		},
+		forbiddenImports: []forbiddenImport{
+			{name: "document parser", paths: []string{"internal/encoding/configdocument"}},
+			{name: "aggregate codec", paths: []string{"internal/realization/aggregate/codec"}},
+		},
+	},
+	{
 		rule:    "observe package imports forbidden phase",
 		subject: isObserveRootPackage,
 		forbiddenImports: []forbiddenImport{

@@ -26,6 +26,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -95,8 +96,13 @@ func nativeTransportAction(t *testing.T, name, fragment string) reconcile.Native
 	if err != nil {
 		t.Fatal(err)
 	}
+	codecID, _ := aggregate.AgentConfigCodecForSyntax(string(placement.Grammar()))
+	codecs, err := aggregatecodec.ForOperation(t.Context(), []aggregate.CodecContractID{codecID}, limits, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
 	action, err := readiness.BuildNativeNarrowingAction(t.Context(), readiness.NativeNarrowingActionInput{
-		Source: observed, Baseline: baseline, Current: aggregate.ExistingDocument(current), DocumentLimits: limits, ValueLimits: limits,
+		Source: observed, Baseline: baseline, Current: aggregate.ExistingDocument(current), DocumentLimits: limits, Codecs: codecs,
 	})
 	if err != nil {
 		t.Fatal(err)
