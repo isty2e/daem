@@ -20,6 +20,17 @@ var (
 	ErrAmbiguousStateOwner     = errors.New("the selected state file is missing and daem cannot match the recorded owner to its current location")
 )
 
+// MissingStateReason identifies the primary obstruction after observing that State is absent.
+type MissingStateReason uint8
+
+const (
+	MissingStateRegistryUnverified MissingStateReason = iota
+	MissingStateProtectionPending
+	MissingStateOutputsReserved
+	MissingStateOwnerAmbiguous
+	MissingStateOutputsRemain
+)
+
 type MissingStateRefusal struct {
 	manifest string
 	cause    error
@@ -28,16 +39,44 @@ type MissingStateRefusal struct {
 func (refusal *MissingStateRefusal) ManifestPath() string { return refusal.manifest }
 func (refusal *MissingStateRefusal) Unwrap() error        { return refusal.cause }
 
-func (refusal *MissingStateRefusal) Error() string {
-	var protection *outputownership.ProtectionPendingError
+// Reason chooses the primary obstruction without discarding other causes.
+func (refusal *MissingStateRefusal) Reason() MissingStateReason {
+	_, pending := refusal.ProtectionOwner()
 	switch {
-	case errors.As(refusal.cause, &protection):
-		return "the selected state file is missing and permission recovery is pending for its output ownership"
-	case errors.Is(refusal.cause, outputownership.ErrOwnerOutputsReserved):
-		return "the selected state file is missing and output claims from an interrupted operation remain reserved"
+	case pending:
+		return MissingStateProtectionPending
+	case refusal.HasReservedClaims():
+		return MissingStateOutputsReserved
 	case errors.Is(refusal.cause, ErrAmbiguousStateOwner):
-		return ErrAmbiguousStateOwner.Error()
+		return MissingStateOwnerAmbiguous
 	case errors.Is(refusal.cause, ErrMissingStateWithOutputs):
+		return MissingStateOutputsRemain
+	default:
+		return MissingStateRegistryUnverified
+	}
+}
+
+func (refusal *MissingStateRefusal) ProtectionOwner() (stateauthority.Authority, bool) {
+	var protection *outputownership.ProtectionPendingError
+	if !errors.As(refusal.cause, &protection) {
+		return stateauthority.Authority{}, false
+	}
+	return protection.Protection.Owner(), true
+}
+
+func (refusal *MissingStateRefusal) HasReservedClaims() bool {
+	return errors.Is(refusal.cause, outputownership.ErrOwnerOutputsReserved)
+}
+
+func (refusal *MissingStateRefusal) Error() string {
+	switch refusal.Reason() {
+	case MissingStateProtectionPending:
+		return "the selected state file is missing and permission recovery is pending for its output ownership"
+	case MissingStateOutputsReserved:
+		return "the selected state file is missing and output claims from an interrupted operation remain reserved"
+	case MissingStateOwnerAmbiguous:
+		return ErrAmbiguousStateOwner.Error()
+	case MissingStateOutputsRemain:
 		return ErrMissingStateWithOutputs.Error()
 	default:
 		return "the selected state file is missing and daem could not verify the output ownership registry"

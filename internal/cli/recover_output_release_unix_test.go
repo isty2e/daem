@@ -18,6 +18,7 @@ import (
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	clipresent "github.com/isty2e/daem/internal/cli/present"
 	"github.com/isty2e/daem/internal/contractversion"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -186,6 +187,11 @@ source = { marketplace = "documents@openai-primary-runtime" }
 		refresh.Result.ReasonCode != "mutation_authority" || refresh.Result.Attempted || refresh.Result.AttemptHistory.Persisted {
 		t.Fatalf("incorrect refresh refusal: %s (%v)", &stdout, err)
 	}
+	if !slices.ContainsFunc(refresh.Result.Remediation, func(step string) bool {
+		return strings.Contains(step, "state backup") && strings.Contains(step, "recover --release-output-ownership --dry-run")
+	}) {
+		t.Fatalf("refresh lost the backup or release alternatives: %v", refresh.Result.Remediation)
+	}
 	assertCLIPathMissing(t, paths.StatefilePath)
 	assertApplyConfirmationFileContent(t, paths.OwnershipRegistryPath, registry)
 }
@@ -334,6 +340,50 @@ func TestOutputReleaseLeavesPermissionRecoveryToItsOwner(t *testing.T) {
 	}
 }
 
+func TestOutputReleaseKeepsReservationGuidanceWithPermissionRecovery(t *testing.T) {
+	fixture := ownershiptest.PermissionRecovery(t, ".codex/config.toml")
+	reservedPath, err := mutation.ObservePersistedDirectoryEntryAuthority(filepath.Join(fixture.Paths.ManifestRoot, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := ownership.NewManagedAddressFromLegacy(reservedPath.Exact(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := ownership.NewReservedClaim(address, fixture.Owner, "interrupted-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := readReleaseRegistry(t, fixture.Paths)
+	withReservation, err := ownership.NewRegistryWithProtections([]ownership.Claim{claim}, registry.DocumentBindings(), registry.PendingProtections())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := ownershipstore.Marshal(withReservation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fixture.Paths.OwnershipRegistryPath, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(fixture.Paths.StatefilePath); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := runStateLossCommand(t, fixture.Paths.ManifestPath, 1, "recover", "--release-output-ownership", "--yes", "--json")
+	failure := readStateLossFailure(t, payload)
+	command := []string{"daem", "recover", "--manifest", fixture.Paths.ManifestPath, "--dry-run"}
+	if !slices.ContainsFunc(failure.Guidance, func(hint stateLossGuidance) bool {
+		return hint.Kind == "command" && slices.Equal(hint.Argv, command)
+	}) || !slices.ContainsFunc(failure.Guidance, func(hint stateLossGuidance) bool {
+		return hint.Kind == "instruction" && strings.Contains(hint.Message, "reserved") && strings.Contains(hint.Message, "matching journal")
+	}) {
+		t.Fatalf("refusal lost the permission preview or reserved-claim guidance: %s", payload)
+	}
+	assertApplyConfirmationFileContent(t, fixture.Paths.OwnershipRegistryPath, string(before))
+	assertCLIPathMissing(t, fixture.Paths.StatefilePath)
+}
+
 func TestOutputReleaseReportsUnconfirmedCommitEvenWhenRegistryChanged(t *testing.T) {
 	paths, _, host := prepareAgentConfigUnmanageCLI(t)
 	runStateLossCommand(t, paths.ManifestPath, 0, "lock")
@@ -420,8 +470,9 @@ func readOutputRelease(t *testing.T, payload []byte) outputReleaseReport {
 }
 
 type stateLossGuidance struct {
-	Kind string   `json:"kind"`
-	Argv []string `json:"argv"`
+	Kind    string   `json:"kind"`
+	Message string   `json:"message"`
+	Argv    []string `json:"argv"`
 }
 
 type stateLossCLIFailure struct {

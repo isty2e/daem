@@ -20,7 +20,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-	"github.com/isty2e/daem/internal/output/ownership"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -584,16 +583,21 @@ func missingStateRefusedPlan(result CommandResult, err error) (plan, error) {
 	if recoverygate.IsCancellation(err) {
 		return journalAndFileSetRefusal(result, err)
 	}
-	var protection *ownership.ProtectionPendingError
+	var refusal *ownershipobserve.MissingStateRefusal
+	reason := ownershipobserve.MissingStateRegistryUnverified
+	if errors.As(err, &refusal) {
+		reason = refusal.Reason()
+	}
+
 	var remediation string
-	switch {
-	case errors.As(err, &protection):
+	switch reason {
+	case ownershipobserve.MissingStateProtectionPending:
 		remediation = "preserve the records and preview permission recovery with daem recover --dry-run for the manifest that owns the pending protection"
-	case errors.Is(err, ownership.ErrOwnerOutputsReserved):
+	case ownershipobserve.MissingStateOutputsReserved:
 		remediation = "preserve the reserved claims; resume journal recovery only with the matching recovery records"
-	case errors.Is(err, ownershipobserve.ErrAmbiguousStateOwner):
+	case ownershipobserve.MissingStateOwnerAmbiguous:
 		remediation = "check the original manifest and HOME/XDG selection; restore a matching state backup if available"
-	case errors.Is(err, ownershipobserve.ErrMissingStateWithOutputs):
+	case ownershipobserve.MissingStateOutputsRemain:
 		remediation = "restore a matching state backup, or preview daem recover --release-output-ownership --dry-run with the same manifest selection"
 	default:
 		remediation = "preserve the records and restore access to the output ownership registry before retrying"
