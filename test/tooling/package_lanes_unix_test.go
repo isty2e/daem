@@ -3,18 +3,22 @@
 package tooling
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestCIPackagePartitionsPreserveCompleteTestLanes(t *testing.T) {
+func TestPackageLaneMembership(t *testing.T) {
 	root := findRepoRoot(t)
-	packages := func(lane string) []string {
+	packages := func(t *testing.T, lane string) []string {
 		t.Helper()
-		command := exec.CommandContext(t.Context(), filepath.Join(root, "tools", "test.sh"), "packages", lane)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		command := exec.CommandContext(ctx, filepath.Join(root, "tools", "test.sh"), "packages", lane)
 		command.Dir = root
 		output, err := command.CombinedOutput()
 		if err != nil {
@@ -23,14 +27,25 @@ func TestCIPackagePartitionsPreserveCompleteTestLanes(t *testing.T) {
 		return strings.Fields(string(output))
 	}
 
-	barrier := packages("state-barrier")
+	const installer = "github.com/isty2e/daem/test/install"
+	t.Run("core", func(t *testing.T) {
+		if slices.Contains(packages(t, "core"), installer) {
+			t.Fatal("the core lane includes installer journeys")
+		}
+	})
+
+	barrier := packages(t, "state-barrier")
 	if len(barrier) == 0 {
 		t.Fatal("the named State Barrier job lost its test cohort")
 	}
 	for _, lane := range []string{"full", "race"} {
 		t.Run(lane, func(t *testing.T) {
-			whole := packages(lane)
-			remainder := packages(lane + "-without-state-barrier")
+			whole := packages(t, lane)
+			if !slices.Contains(whole, installer) {
+				t.Errorf("the %s lane omits installer journeys", lane)
+			}
+
+			remainder := packages(t, lane+"-without-state-barrier")
 			for _, subject := range barrier {
 				if slices.Contains(remainder, subject) {
 					t.Errorf("%s still duplicates the named test of %s", lane, subject)
