@@ -90,9 +90,13 @@ and changed test-harness files. Select test lanes by the change and claim:
 | `go mod verify` | Module-cache integrity. |
 | `git diff --check` | Whitespace errors. |
 
-Documentation-only changes do not require Go tests. Review the rendered
-document, links, and diff directly; do not add tests that assert prose contains
-or omits particular wording.
+CI runs the documentation hygiene hooks without Go checks when a pull
+request changes only regular guide, spec, or architecture files. The full
+matrix still runs if the diff cannot be classified or includes an executable
+input such as an example, schema, or installer input. Pushes to `main` still
+run all checks. Review rendered documents, links, and diffs directly; use the
+specification and architecture tools below when changing those files.
+Do not add tests that assert prose contains or omits particular wording.
 
 ### Verify Specifications And Architecture
 

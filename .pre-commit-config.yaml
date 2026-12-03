@@ -53,4 +53,4 @@ repos:
         entry: tools/test.sh tooling
         language: system
         pass_filenames: false
-        files: '^(tools/test(-[^/]+)?\.sh|test/tooling/.*|\.pre-commit-config\.yaml)$'
+        files: '^(tools/(test(-[^/]+)?|ci-docs-only)\.sh|test/tooling/.*|\.pre-commit-config\.yaml)$'
