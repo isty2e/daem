@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
@@ -55,6 +56,49 @@ targets = ["codex"]
 	}
 	if len(sourceEvents) != 0 || len(lockEvents) != 0 {
 		t.Fatalf("canceled Build emitted events: source=%#v lock=%#v", sourceEvents, lockEvents)
+	}
+}
+
+func TestBuildNativeDocumentsRequiresLimitsBeforeSourceEvents(t *testing.T) {
+	root := t.TempDir()
+	paths, err := daempaths.Resolve(filepath.Join(root, "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment, err := declarationmanifest.Decode([]byte(`version = 1
+targets = ["codex"]
+
+[[agent_config]]
+id = "preferences"
+scope = "project"
+path = "config.toml"
+source = "./preferences.toml"
+ownership = "keys"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGenerateTestFile(t, root, "preferences.toml", "model = 'current'\n")
+
+	var events []acquisition.Event
+	input := Input{
+		Paths:       paths,
+		Environment: environment,
+		SourceEvents: func(event acquisition.Event) {
+			events = append(events, event)
+		},
+	}
+	if _, err := Build(t.Context(), input); err == nil || len(events) != 0 {
+		t.Fatalf("Build without document limits: error = %v, source events = %v; want refusal before source events", err, events)
+	}
+
+	input.NativeDocumentLimits = configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 16}
+	generated, err := Build(t.Context(), input)
+	if err != nil {
+		t.Fatalf("Build with document limits: %v", err)
+	}
+	if !generated.Snapshot().ContainsAgentConfig() {
+		t.Fatal("lock snapshot omitted the native configuration")
 	}
 }
 
