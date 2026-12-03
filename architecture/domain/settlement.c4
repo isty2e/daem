@@ -93,6 +93,7 @@ model {
       '''
       link ../../internal/reconcile/native_narrowing.go 'Validated action inputs and optional key plan'
       link ../../internal/workflow/readiness/document_narrowing.go 'Bounded preparation and render check before publishing the action'
+      link ../../internal/reconcile/build/documenttransition/plan.go 'Decide from recorded whole-file ownership and observed keys'
       link ../../internal/workflow/readiness/narrowing_test.go 'Readback, drift, and release-only narrowing'
       link ../../internal/workflow/readiness/narrowing_no_custody_test.go 'Rewrite retained keys without deleting released content'
     }

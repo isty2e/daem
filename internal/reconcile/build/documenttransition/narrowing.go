@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -15,20 +16,25 @@ var ErrNativeDocumentBaseline = errors.New("valid native whole-document ownershi
 // ValidateNativeDocumentBaseline checks recorded whole ownership independently of
 // the current document. Preparation performs this check before parsing.
 func ValidateNativeDocumentBaseline(baseline durable.ManagedPathState) error {
+	_, err := nativeDocumentBaselineOwner(baseline)
+	return err
+}
+
+func nativeDocumentBaselineOwner(baseline durable.ManagedPathState) (entity.ID, error) {
 	owner, entityBacked := topologyprojection.EntityID(baseline.Subject())
 	targets := baseline.ConsumerTargets()
 	if !entityBacked || baseline.ContentKind() != realization.PathProjectionFile ||
 		len(targets) != 1 || baseline.FileMode()&0o111 != 0 {
-		return ErrNativeDocumentBaseline
+		return entity.ID{}, ErrNativeDocumentBaseline
 	}
 	expectedSubject, err := aggregate.AgentConfigDocumentSubject(owner, targets[0], baseline.Scope())
 	if err != nil || expectedSubject != baseline.Subject() {
-		return ErrNativeDocumentBaseline
+		return entity.ID{}, ErrNativeDocumentBaseline
 	}
 	if err := baseline.ContentHash().Validate(); err != nil {
-		return fmt.Errorf("%w: %v", ErrNativeDocumentBaseline, err)
+		return entity.ID{}, fmt.Errorf("%w: %v", ErrNativeDocumentBaseline, err)
 	}
-	return nil
+	return owner, nil
 }
 
 // MatchesNativeDocumentPlacement reports whether a selected document is at

@@ -191,13 +191,19 @@ func TestNativeDocumentNarrowingRefusesInvalidOwnershipOrCurrent(t *testing.T) {
 			}
 		})
 	}
-	input := narrowingInput(t, configdocument.JSON, `{"model":"balanced"}`, `{"model":"fast"}`, `{"model":"fast"}`)
+	fixture := narrowingInput(t, configdocument.JSON, `{"model":"balanced"}`, `{"model":"fast"}`, `{"model":"fast"}`)
+	codec, err := nativecodec.New(t.Context(), fixture.CodecID, fixture.DocumentLimits, fixture.ValueLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := fixture.inputWith(codec)
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := input.prepare(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancellation lost its error classification: %v", err)
+	if result, err := prepareNativeDocumentNarrowing(ctx, input); !errors.Is(err, context.Canceled) || result.expected.Exists() || result.plan != nil {
+		t.Fatalf("canceled preparation must refuse without a result: %v", err)
 	}
-	if result, err := input.prepare(nil); err == nil || result.expected.Exists() || result.plan != nil {
+	if result, err := prepareNativeDocumentNarrowing(nil, input); err == nil || result.expected.Exists() || result.plan != nil {
 		t.Fatal("missing operation context was inferred")
 	}
 }

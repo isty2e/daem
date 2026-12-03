@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -27,18 +26,12 @@ func BuildNativeNarrowingPlan(observation aggregate.DocumentObservation, desired
 		len(selection.Contracts()) != len(desired) {
 		return aggregate.Plan{}, fmt.Errorf("native narrowing requires an existing document and exact correlated selection")
 	}
-	if err := baseline.ContentHash().Validate(); err != nil {
+	owner, err := nativeDocumentBaselineOwner(baseline)
+	if err != nil {
 		return aggregate.Plan{}, err
 	}
-	document := selection.DocumentAddress()
-	owner, entityBacked := topologyprojection.EntityID(baseline.Subject())
-	if !entityBacked || baseline.ContentKind() != realization.PathProjectionFile || baseline.FileMode()&0o111 != 0 ||
-		!MatchesNativeDocumentPlacement(baseline, document) {
+	if !MatchesNativeDocumentPlacement(baseline, selection.DocumentAddress()) {
 		return aggregate.Plan{}, fmt.Errorf("native narrowing baseline differs from observed document")
-	}
-	expectedSubject, err := aggregate.AgentConfigDocumentSubject(owner, document.Target(), document.Scope())
-	if err != nil || expectedSubject != baseline.Subject() {
-		return aggregate.Plan{}, fmt.Errorf("native narrowing baseline has a different placement identity")
 	}
 	sets := make(map[aggregate.ProjectionAddress]aggregate.ContributionSet, len(desired))
 	for _, set := range desired {
