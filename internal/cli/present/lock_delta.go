@@ -4,15 +4,11 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
-	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -188,7 +184,7 @@ func printDeltaEntries(
 		}
 		switch {
 		case entry.Status == lock.DeltaStatusChanged:
-			fmt.Fprintf(output, " changed=%s\n", strings.Join(changedFacetNames(entry.Before, entry.After), ","))
+			fmt.Fprintf(output, " changed=%s\n", formatLockChangeReasons(entry.Before.ChangeReasons(entry.After)))
 		case options.Verbose && entry.Status == lock.DeltaStatusAdded:
 			printSubjectFields(output, entry.After, projection, lockIdentityAfter)
 		case options.Verbose && entry.Status == lock.DeltaStatusRemoved:
@@ -299,143 +295,53 @@ func lockSubjectString(subject jsonSubjectID) string {
 	return subject.Kind + "/" + url.PathEscape(subject.Namespace) + "/" + url.PathEscape(subject.Name)
 }
 
-func changedFacetNames(before lock.LockedSubjectContract, after lock.LockedSubjectContract) []string {
-	changed := make([]string, 0, 11)
-	if before.EntityID() != after.EntityID() {
-		changed = append(changed, "entity_id")
+func formatLockChangeReasons(reasons []lock.SubjectChange) string {
+	names := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		names = append(names, lockChangeReasonName(reason))
 	}
-	changed = append(changed, exactSupplyChangeNames(optionalExactSupply(before), optionalExactSupply(after))...)
-	if !reflect.DeepEqual(optionalExactFileUse(before), optionalExactFileUse(after)) {
-		changed = append(changed, "exact_file_use")
-	}
-	if !reflect.DeepEqual(optionalRealization(before), optionalRealization(after)) {
-		changed = append(changed, "realization")
-	}
-	if !reflect.DeepEqual(optionalDerivation(before), optionalDerivation(after)) {
-		changed = append(changed, "derivation")
-	}
-	if !reflect.DeepEqual(optionalRepairRecipe(before), optionalRepairRecipe(after)) {
-		changed = append(changed, "repair_recipe")
-	}
-	if !reflect.DeepEqual(optionalDelegatePlan(before), optionalDelegatePlan(after)) {
-		changed = append(changed, "delegate_plan")
-	}
-	if !slices.Equal(before.MCPEnvironmentSources(), after.MCPEnvironmentSources()) {
-		changed = append(changed, "mcp_environment_sources")
-	}
-
-	beforeProvider, beforeHasProvider := before.MCPProviderContribution()
-	afterProvider, afterHasProvider := after.MCPProviderContribution()
-	if beforeHasProvider != afterHasProvider || (beforeHasProvider && !beforeProvider.Equal(afterProvider)) {
-		changed = append(changed, "mcp_provider_contribution")
-	}
-
-	if !reflect.DeepEqual(optionalSkillSetCorrelation(before), optionalSkillSetCorrelation(after)) {
-		changed = append(changed, "skill_set_member")
-	}
-	if before.Ownership() != after.Ownership() {
-		changed = append(changed, "ownership")
-	}
-	if before.OnAbsent() != after.OnAbsent() {
-		changed = append(changed, "on_absent")
-	}
-	if !reflect.DeepEqual(before.ReplayCoverage(), after.ReplayCoverage()) {
-		changed = append(changed, "replay")
-	}
-	if !operationContractsEqual(before, after) {
-		changed = append(changed, "operations")
-	}
-	if len(changed) == 0 && !before.Equal(after) {
-		changed = append(changed, "locked_contract")
-	}
-	return changed
+	return strings.Join(names, ",")
 }
 
-func exactSupplyChangeNames(before optional[artifact.ExactIdentity], after optional[artifact.ExactIdentity]) []string {
-	if before.present != after.present {
-		return []string{"exact_supply"}
+func lockChangeReasonName(reason lock.SubjectChange) string {
+	switch reason {
+	case lock.SubjectChangeEntityID:
+		return "entity_id"
+	case lock.SubjectChangeSourceID:
+		return "source_id"
+	case lock.SubjectChangeResolvedRef:
+		return "resolved_ref"
+	case lock.SubjectChangeArtifactKind:
+		return "kind"
+	case lock.SubjectChangeContentHash:
+		return "content_hash"
+	case lock.SubjectChangeExactSupply:
+		return "exact_supply"
+	case lock.SubjectChangeExactFileUse:
+		return "exact_file_use"
+	case lock.SubjectChangeRealization:
+		return "realization"
+	case lock.SubjectChangeDerivation:
+		return "derivation"
+	case lock.SubjectChangeRepairRecipe:
+		return "repair_recipe"
+	case lock.SubjectChangeDelegatePlan:
+		return "delegate_plan"
+	case lock.SubjectChangeMCPEnvironmentSources:
+		return "mcp_environment_sources"
+	case lock.SubjectChangeMCPProviderContribution:
+		return "mcp_provider_contribution"
+	case lock.SubjectChangeSkillSetMember:
+		return "skill_set_member"
+	case lock.SubjectChangeOwnership:
+		return "ownership"
+	case lock.SubjectChangeOnAbsent:
+		return "on_absent"
+	case lock.SubjectChangeReplay:
+		return "replay"
+	case lock.SubjectChangeOperations:
+		return "operations"
+	default:
+		return "locked_contract"
 	}
-	if !before.present {
-		return nil
-	}
-	return exactIdentityChangeNames(before.value.Changes(after.value))
-}
-
-func exactIdentityChangeNames(changes artifact.ExactIdentityChanges) []string {
-	var names []string
-	if changes.SourceID {
-		names = append(names, "source_id")
-	}
-	if changes.ResolvedRef {
-		names = append(names, "resolved_ref")
-	}
-	if changes.Kind {
-		names = append(names, "kind")
-	}
-	if changes.ContentHash {
-		names = append(names, "content_hash")
-	}
-	if changes.Unclassified {
-		names = append(names, "exact_supply")
-	}
-	return names
-}
-
-type optional[T any] struct {
-	value   T
-	present bool
-}
-
-func optionalExactSupply(contract lock.LockedSubjectContract) optional[artifact.ExactIdentity] {
-	value, ok := contract.ExactSupply()
-	return optional[artifact.ExactIdentity]{value: value, present: ok}
-}
-
-func optionalExactFileUse(contract lock.LockedSubjectContract) optional[lock.ExactFileUse] {
-	value, ok := contract.ExactFileUse()
-	return optional[lock.ExactFileUse]{value: value, present: ok}
-}
-
-func optionalRealization(contract lock.LockedSubjectContract) optional[realization.RealizationSpec] {
-	value, ok := contract.Realization()
-	return optional[realization.RealizationSpec]{value: value, present: ok}
-}
-
-func optionalDerivation(contract lock.LockedSubjectContract) optional[lock.DerivationContract] {
-	value, ok := contract.Derivation()
-	return optional[lock.DerivationContract]{value: value, present: ok}
-}
-
-func optionalRepairRecipe(contract lock.LockedSubjectContract) optional[skillrepair.Recipe] {
-	value, ok := contract.RepairRecipe()
-	return optional[skillrepair.Recipe]{value: value, present: ok}
-}
-
-func optionalDelegatePlan(contract lock.LockedSubjectContract) optional[string] {
-	value, ok := contract.DelegatePlan()
-	if !ok {
-		return optional[string]{}
-	}
-	return optional[string]{value: value.IdentityKey(), present: true}
-}
-
-func optionalSkillSetCorrelation(contract lock.LockedSubjectContract) optional[lock.SkillSetMemberCorrelation] {
-	value, ok := contract.SkillSetMemberCorrelation()
-	return optional[lock.SkillSetMemberCorrelation]{value: value, present: ok}
-}
-
-func operationContractsEqual(before lock.LockedSubjectContract, after lock.LockedSubjectContract) bool {
-	beforeKinds := before.OperationKinds()
-	afterKinds := after.OperationKinds()
-	if !reflect.DeepEqual(beforeKinds, afterKinds) {
-		return false
-	}
-	for _, kind := range beforeKinds {
-		beforeContract, _ := before.OperationContract(kind)
-		afterContract, _ := after.OperationContract(kind)
-		if !reflect.DeepEqual(beforeContract, afterContract) {
-			return false
-		}
-	}
-	return true
 }

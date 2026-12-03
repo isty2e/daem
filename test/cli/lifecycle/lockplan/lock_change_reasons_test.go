@@ -177,6 +177,38 @@ source = "instructions/AGENTS.md"
 	testkit.AssertFileContent(t, destination, content)
 }
 
+func TestLockChangeReasonsKeepFallbackForNativePlacementOnly(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	testkit.WriteFile(t, root, "settings.toml", "model = 'current'\n")
+	writeManifest := func(destination string) {
+		t.Helper()
+		testkit.WriteFile(t, root, "daem.toml", fmt.Sprintf(`
+version = 1
+targets = ["codex"]
+
+[[agent_config]]
+id = "preferences"
+targets = ["codex"]
+scope = "project"
+path = %q
+source = "settings.toml"
+ownership = "document"
+`, destination))
+	}
+
+	writeManifest("prefs.toml")
+	runLockReasonCLI(t, "lock", "--manifest", manifest)
+
+	writeManifest("other.toml")
+	for _, args := range [][]string{{"lock", "--dry-run", "--verbose"}, {"outdated"}} {
+		output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
+		if !bytes.Contains(output, []byte(" changed=locked_contract\n")) {
+			t.Fatalf("%v output = %s, want locked_contract as the only reason", args, output)
+		}
+	}
+}
+
 func runLockReasonCLI(t *testing.T, args ...string) []byte {
 	t.Helper()
 	var stdout bytes.Buffer
