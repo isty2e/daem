@@ -1,4 +1,4 @@
-package documenttransition
+package readiness
 
 import (
 	"bytes"
@@ -28,20 +28,20 @@ func TestNativeDocumentNarrowingWithoutHistoricalContent(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := narrowingInput(t, configdocument.JSON, test.baseline, test.current, test.desired)
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
+			result, err := input.prepare(t.Context())
 			if test.refuse {
-				if err == nil || result.Validate() == nil {
+				if err == nil || result.expected.Exists() || result.plan != nil {
 					t.Fatal("unproved value change yielded usable narrowing")
 				}
 				return
 			}
-			if err != nil || result.Validate() != nil || !result.ExpectedDocument().Exists() {
+			if err != nil || !result.expected.Exists() {
 				t.Fatalf("valid narrowing required stored historical content: %v", err)
 			}
-			if test.recordOnly && !bytes.Equal(result.ExpectedDocument().Content(), input.Current.Content()) {
+			if test.recordOnly && !bytes.Equal(result.expected.Content(), input.Current.Content()) {
 				t.Fatal("scope-only narrowing rewrote current bytes")
 			}
-			if !test.recordOnly && !narrowingLookup(t, narrowingParse(t, configdocument.JSON, result.ExpectedDocument().Content()), "model").Equal(
+			if !test.recordOnly && !narrowingLookup(t, narrowingParse(t, configdocument.JSON, result.expected.Content()), "model").Equal(
 				narrowingLookup(t, narrowingParse(t, configdocument.JSON, []byte(test.desired)), "model"),
 			) {
 				t.Fatal("retained value did not update")
@@ -52,11 +52,11 @@ func TestNativeDocumentNarrowingWithoutHistoricalContent(t *testing.T) {
 
 func TestNativeDocumentNarrowingEmptyTOMLIsAVerifiedCurrentBaseline(t *testing.T) {
 	input := narrowingInput(t, configdocument.TOML, "", "", "model='fast'\n")
-	result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-	if err != nil || result.Validate() != nil || result.WholeFileChanged() {
+	result, err := input.prepare(t.Context())
+	if err != nil || !result.expected.Exists() || result.plan == nil {
 		t.Fatalf("empty existing TOML confused with unavailable historical bytes: %v", err)
 	}
-	after := narrowingParse(t, configdocument.TOML, result.ExpectedDocument().Content())
+	after := narrowingParse(t, configdocument.TOML, result.expected.Content())
 	want := narrowingParse(t, configdocument.TOML, []byte("model='fast'\n"))
 	if !narrowingLookup(t, after, "model").Equal(narrowingLookup(t, want, "model")) {
 		t.Fatal("new retained value was not created in unchanged empty TOML")
@@ -74,12 +74,12 @@ func TestNativeDocumentNarrowingUnchangedFileUpdatesAllGrammars(t *testing.T) {
 				current, desired = "# retained comment\nmodel='balanced'\nreleased=9\n", "model='fast'\n"
 			}
 			input := narrowingInput(t, syntax, current, current, desired)
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-			if err != nil || result.Validate() != nil || result.WholeFileChanged() {
+			result, err := input.prepare(t.Context())
+			if err != nil || !result.expected.Exists() || result.plan == nil {
 				t.Fatalf("hash-equal current file was not a usable baseline: %v", err)
 			}
 			before := narrowingParse(t, syntax, []byte(current))
-			after := narrowingParse(t, syntax, result.ExpectedDocument().Content())
+			after := narrowingParse(t, syntax, result.expected.Content())
 			want := narrowingParse(t, syntax, []byte(desired))
 			if !narrowingLookup(t, after, "model").Equal(narrowingLookup(t, want, "model")) ||
 				!narrowingLookup(t, after, "released").Equal(narrowingLookup(t, before, "released")) {
@@ -98,21 +98,21 @@ func TestNativeDocumentNarrowingUnchangedFileUpdatesAllGrammars(t *testing.T) {
 func TestNativeDocumentNarrowingEmptyScopeStillRequiresSafeInputs(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		edit func(*NativeDocumentNarrowingInput)
+		edit func(*nativeNarrowingFixture)
 	}{
-		{name: "invalid ownership", edit: func(i *NativeDocumentNarrowingInput) { i.Baseline = durable.ManagedPathState{} }},
-		{name: "missing file", edit: func(i *NativeDocumentNarrowingInput) { i.Current = aggregate.AbsentDocument() }},
-		{name: "malformed file", edit: func(i *NativeDocumentNarrowingInput) { i.Current = aggregate.ExistingDocument([]byte("{")) }},
-		{name: "non object file", edit: func(i *NativeDocumentNarrowingInput) { i.Current = aggregate.ExistingDocument([]byte("[]")) }},
-		{name: "invalid grammar", edit: func(i *NativeDocumentNarrowingInput) { i.CodecID = "unknown" }},
-		{name: "document bounds", edit: func(i *NativeDocumentNarrowingInput) { i.DocumentLimits.MaximumBytes = 1 }},
-		{name: "missing value policy", edit: func(i *NativeDocumentNarrowingInput) { i.ValueLimits.MaximumBytes = 0 }},
+		{name: "invalid ownership", edit: func(i *nativeNarrowingFixture) { i.Baseline = durable.ManagedPathState{} }},
+		{name: "missing file", edit: func(i *nativeNarrowingFixture) { i.Current = aggregate.AbsentDocument() }},
+		{name: "malformed file", edit: func(i *nativeNarrowingFixture) { i.Current = aggregate.ExistingDocument([]byte("{")) }},
+		{name: "non object file", edit: func(i *nativeNarrowingFixture) { i.Current = aggregate.ExistingDocument([]byte("[]")) }},
+		{name: "invalid grammar", edit: func(i *nativeNarrowingFixture) { i.CodecID = "unknown" }},
+		{name: "document bounds", edit: func(i *nativeNarrowingFixture) { i.DocumentLimits.MaximumBytes = 1 }},
+		{name: "missing value policy", edit: func(i *nativeNarrowingFixture) { i.ValueLimits.MaximumBytes = 0 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := narrowingInput(t, configdocument.JSON, `{"old":1}`, `{"local":9}`, `{}`)
 			test.edit(&input)
-			result, err := BuildNativeDocumentNarrowing(t.Context(), input)
-			if err == nil || result.Validate() == nil {
+			result, err := input.prepare(t.Context())
+			if err == nil || result.expected.Exists() || result.plan != nil {
 				t.Fatal("empty scope bypassed current-file or ownership validation")
 			}
 		})

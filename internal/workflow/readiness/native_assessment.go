@@ -163,8 +163,11 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		}
 	}
 	if input.Native != nil && input.Native.Documents != nil {
-		limits := input.Native.Documents.Evidence().DocumentLimits()
-		prepared, err := PrepareNativeSources(ctx, NativeSourcePreparationInput{Environment: input.Environment, Selection: input.Selection, SourceEpoch: epoch, Documents: *input.Native.Documents, DocumentLimits: limits, ValueLimits: limits, ManageUnmanagedMatches: input.ManageUnmanagedMatches})
+		prepared, err := PrepareNativeSources(ctx, NativeSourcePreparationInput{
+			Environment: input.Environment, Selection: input.Selection, SourceEpoch: epoch,
+			Documents: *input.Native.Documents,
+			Codecs:    input.Codecs, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
+		})
 		if err != nil {
 			return nativeAssessmentSources{}, err
 		}

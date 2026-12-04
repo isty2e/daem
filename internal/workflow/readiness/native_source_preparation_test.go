@@ -131,11 +131,11 @@ func newNativePreparationFixtureAt(t *testing.T, scope target.Scope, fragment, n
 		t.Fatal(err)
 	}
 	codecID, _ := aggregate.AgentConfigCodecForSyntax("json")
-	contributions, err := aggregatecodec.ForContributions(t.Context(), []aggregate.CodecContractID{codecID}, narrowingLimits)
+	codecs, err := aggregatecodec.ForOperation(t.Context(), []aggregate.CodecContractID{codecID}, narrowingLimits, narrowingLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	codec, err := statefile.NewNativeCodec(contributions)
+	codec, err := statefile.NewNativeCodec(codecs.Contributions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func newNativePreparationFixtureAt(t *testing.T, scope target.Scope, fragment, n
 		t.Fatal(err)
 	}
 	fixture := nativePreparationFixture{
-		input:       NativeSourcePreparationInput{Environment: environment, Selection: selection, Documents: documents, DocumentLimits: narrowingLimits, ValueLimits: narrowingLimits},
+		input:       NativeSourcePreparationInput{Environment: environment, Selection: selection, Documents: documents, Codecs: codecs},
 		observation: observation, config: config, paths: paths, sourcePath: sourcePath,
 		hostPath: hostPath, registryPath: registryPath, original: original, codec: codec,
 	}
