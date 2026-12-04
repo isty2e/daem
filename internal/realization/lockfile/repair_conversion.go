@@ -5,14 +5,14 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 )
 
-func repairRecipeFromDTO(dto *repairRecipeDTO) (*skillrepair.Recipe, error) {
+func repairRecipeFromDTO(dto *repairRecipeDTO) (*skillrecipe.Recipe, error) {
 	if dto == nil {
 		return nil, nil
 	}
-	if dto.Version != int64(skillrepair.RecipeVersion) {
+	if dto.Version != int64(skillrecipe.RecipeVersion) {
 		return nil, fmt.Errorf("repair recipe version %d is unsupported", dto.Version)
 	}
 	input, err := exactIdentityFromDTO(dto.Input)
@@ -27,7 +27,7 @@ func repairRecipeFromDTO(dto *repairRecipeDTO) (*skillrepair.Recipe, error) {
 	if err != nil {
 		return nil, err
 	}
-	recipe, err := skillrepair.NewRecipe(input, output, operations)
+	recipe, err := skillrecipe.NewRecipe(input, output, operations)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func repairRecipeFromDTO(dto *repairRecipeDTO) (*skillrepair.Recipe, error) {
 	return &recipe, nil
 }
 
-func repairRecipeToDTO(recipe skillrepair.Recipe, present bool) *repairRecipeDTO {
+func repairRecipeToDTO(recipe skillrecipe.Recipe, present bool) *repairRecipeDTO {
 	if !present {
 		return nil
 	}
@@ -50,8 +50,8 @@ func repairRecipeToDTO(recipe skillrepair.Recipe, present bool) *repairRecipeDTO
 	}
 }
 
-func repairOperationsFromDTO(operations []repairOperationDTO) ([]skillrepair.Operation, error) {
-	converted := make([]skillrepair.Operation, 0, len(operations))
+func repairOperationsFromDTO(operations []repairOperationDTO) ([]skillrecipe.Operation, error) {
+	converted := make([]skillrecipe.Operation, 0, len(operations))
 	for index, operation := range operations {
 		decoded, err := repairOperationFromDTO(operation)
 		if err != nil {
@@ -62,79 +62,79 @@ func repairOperationsFromDTO(operations []repairOperationDTO) ([]skillrepair.Ope
 	return converted, nil
 }
 
-func repairOperationFromDTO(operation repairOperationDTO) (skillrepair.Operation, error) {
-	switch skillrepair.OperationKind(operation.Kind) {
-	case skillrepair.OperationRename:
+func repairOperationFromDTO(operation repairOperationDTO) (skillrecipe.Operation, error) {
+	switch skillrecipe.OperationKind(operation.Kind) {
+	case skillrecipe.OperationRename:
 		if err := requireRepairOperationShape(operation, repairOperationShape{rename: true}); err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
 		if operation.Mode == nil || *operation.Mode < 0 || uint64(*operation.Mode) > uint64(^uint32(0)) {
-			return skillrepair.Operation{}, fmt.Errorf("rename mode must be within uint32 range")
+			return skillrecipe.Operation{}, fmt.Errorf("rename mode must be within uint32 range")
 		}
-		return skillrepair.NewRenameOperation(operation.From, operation.To, artifact.ContentHash(operation.FileHash), uint32(*operation.Mode))
-	case skillrepair.OperationReplaceBytes:
+		return skillrecipe.NewRenameOperation(operation.From, operation.To, artifact.ContentHash(operation.FileHash), uint32(*operation.Mode))
+	case skillrecipe.OperationReplaceBytes:
 		if err := requireRepairOperationShape(operation, repairOperationShape{replacement: true}); err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
 		if operation.Offset == nil {
-			return skillrepair.Operation{}, fmt.Errorf("replace_bytes offset is required")
+			return skillrecipe.Operation{}, fmt.Errorf("replace_bytes offset is required")
 		}
 		oldBytes, err := decodeRepairBytes(operation.OldBytesBase64, "old_bytes_base64")
 		if err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
 		newBytes, err := decodeRepairBytes(operation.NewBytesBase64, "new_bytes_base64")
 		if err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
-		return skillrepair.NewReplaceBytesOperation(
+		return skillrecipe.NewReplaceBytesOperation(
 			operation.Path, *operation.Offset, oldBytes, newBytes,
 			artifact.ContentHash(operation.InputHash), artifact.ContentHash(operation.OutputHash),
 		)
-	case skillrepair.OperationSetFrontmatterString:
+	case skillrecipe.OperationSetFrontmatterString:
 		if err := requireRepairOperationShape(operation, repairOperationShape{frontmatter: true}); err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
 		if operation.Offset == nil {
-			return skillrepair.Operation{}, fmt.Errorf("set_frontmatter_string offset is required")
+			return skillrecipe.Operation{}, fmt.Errorf("set_frontmatter_string offset is required")
 		}
 		oldBytes, err := decodeRepairBytes(operation.OldBytesBase64, "old_bytes_base64")
 		if err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
 		newBytes, err := decodeRepairBytes(operation.NewBytesBase64, "new_bytes_base64")
 		if err != nil {
-			return skillrepair.Operation{}, err
+			return skillrecipe.Operation{}, err
 		}
 		var oldValue *string
 		if operation.OldValuePresent == nil {
-			return skillrepair.Operation{}, fmt.Errorf("set_frontmatter_string old_value_present is required")
+			return skillrecipe.Operation{}, fmt.Errorf("set_frontmatter_string old_value_present is required")
 		}
 		if *operation.OldValuePresent {
 			value := operation.OldValue
 			oldValue = &value
 		}
-		return skillrepair.NewSetFrontmatterStringOperation(
+		return skillrecipe.NewSetFrontmatterStringOperation(
 			operation.Path, operation.Field, oldValue, operation.NewValue, *operation.Offset,
 			oldBytes, newBytes, artifact.ContentHash(operation.InputHash), artifact.ContentHash(operation.OutputHash),
 		)
 	default:
-		return skillrepair.Operation{}, fmt.Errorf("unknown repair operation kind %q", operation.Kind)
+		return skillrecipe.Operation{}, fmt.Errorf("unknown repair operation kind %q", operation.Kind)
 	}
 }
 
-func repairOperationsToDTO(operations []skillrepair.Operation) []repairOperationDTO {
+func repairOperationsToDTO(operations []skillrecipe.Operation) []repairOperationDTO {
 	converted := make([]repairOperationDTO, 0, len(operations))
 	for _, operation := range operations {
 		switch operation.Kind() {
-		case skillrepair.OperationRename:
+		case skillrecipe.OperationRename:
 			body, _ := operation.Rename()
 			mode := int(body.Mode())
 			converted = append(converted, repairOperationDTO{
 				Kind: string(operation.Kind()), From: body.From(), To: body.To(),
 				FileHash: string(body.FileHash()), Mode: &mode,
 			})
-		case skillrepair.OperationReplaceBytes:
+		case skillrecipe.OperationReplaceBytes:
 			body, _ := operation.ReplaceBytes()
 			offset := body.Offset()
 			converted = append(converted, repairOperationDTO{
@@ -143,7 +143,7 @@ func repairOperationsToDTO(operations []skillrepair.Operation) []repairOperation
 				NewBytesBase64: base64.StdEncoding.EncodeToString(body.New()),
 				InputHash:      string(body.InputHash()), OutputHash: string(body.OutputHash()),
 			})
-		case skillrepair.OperationSetFrontmatterString:
+		case skillrecipe.OperationSetFrontmatterString:
 			body, _ := operation.SetFrontmatterString()
 			offset := body.Offset()
 			oldValue, oldValuePresent := body.OldValue()

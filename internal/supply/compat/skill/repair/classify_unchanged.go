@@ -7,6 +7,8 @@ import (
 	"io"
 	"io/fs"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
@@ -55,7 +57,7 @@ func (*classificationDocumentSink) BeginDirectory(string, fs.FileMode) error { r
 func (*classificationDocumentSink) EndDirectory(string, fs.FileMode) error   { return nil }
 
 func (sink *classificationDocumentSink) OpenFile(relativePath string, _ fs.FileMode, size int64) (io.WriteCloser, error) {
-	if relativePath != "SKILL.md" || size > skillcompat.MaximumSkillDocumentBytes {
+	if relativePath != "SKILL.md" || size > documentlimit.MaximumBytes {
 		return classificationDocumentWriter{}, nil
 	}
 	sink.document = make([]byte, 0, int(size))
@@ -70,7 +72,7 @@ func (writer classificationDocumentWriter) Write(content []byte) (int, error) {
 	if writer.document == nil {
 		return len(content), nil
 	}
-	if err := skillcompat.CheckSkillDocumentSize(int64(len(*writer.document)) + int64(len(content))); err != nil {
+	if err := documentlimit.CheckSize(int64(len(*writer.document)) + int64(len(content))); err != nil {
 		return 0, err
 	}
 	if len(content) > cap(*writer.document)-len(*writer.document) {

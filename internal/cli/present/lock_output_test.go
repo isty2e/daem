@@ -19,7 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
@@ -498,7 +498,7 @@ func testRepairedSkillContract(t *testing.T) lock.LockedSubjectContract {
 	output := testExactIdentity(t, sourceID, artifact.HashFileContent([]byte("repaired tree")))
 	oldBytes := []byte("description: Demo\n")
 	newBytes := []byte("name: oracle\ndescription: Demo\n")
-	operation, err := skillrepair.NewReplaceBytesOperation(
+	operation, err := skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md",
 		0,
 		oldBytes,
@@ -509,16 +509,16 @@ func testRepairedSkillContract(t *testing.T) lock.LockedSubjectContract {
 	if err != nil {
 		t.Fatalf("NewReplaceBytesOperation returned error: %v", err)
 	}
-	recipe, err := skillrepair.NewRecipe(input, output, []skillrepair.Operation{operation})
+	recipe, err := skillrecipe.NewRecipe(input, output, []skillrecipe.Operation{operation})
 	if err != nil {
 		t.Fatalf("NewRecipe returned error: %v", err)
 	}
 	derivation, err := lock.NewDeterministicTransformDerivation(lock.DeterministicTransform{
 		InputIdentity:          input,
 		RecipeHash:             recipe.Hash(),
-		AlgorithmID:            skillrepair.DerivationAlgorithmID,
+		AlgorithmID:            skillrecipe.DerivationAlgorithmID,
 		AlgorithmVersion:       fmt.Sprintf("v%d", recipe.Version()),
-		ExecutionDomain:        skillrepair.DerivationExecutionDomain,
+		ExecutionDomain:        skillrecipe.DerivationExecutionDomain,
 		ExpectedOutputIdentity: output,
 	})
 	if err != nil {

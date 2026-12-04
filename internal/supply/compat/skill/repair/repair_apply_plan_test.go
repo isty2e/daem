@@ -6,26 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 )
-
-func TestOperationConstructorRejectsPathTraversal(t *testing.T) {
-	_, err := NewReplaceBytesOperation(
-		"../SKILL.md",
-		0,
-		[]byte("old"),
-		[]byte("new"),
-		artifact.HashFileContent([]byte("old")),
-		artifact.HashFileContent([]byte("new")),
-	)
-	if err == nil {
-		t.Fatal("NewReplaceBytesOperation returned nil error")
-	}
-	if !strings.Contains(err.Error(), "canonical relative file path") {
-		t.Fatalf("error = %q, want path traversal rejection", err)
-	}
-}
 
 func TestReplayFailsWhenSourceChangedAfterIdentityWasComputed(t *testing.T) {
 	originalRoot := filepath.Join(t.TempDir(), "original")

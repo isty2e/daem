@@ -20,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/target"
@@ -160,9 +161,9 @@ func lockedSkillResourceFromRecipe(
 	derivation, err := lock.NewDeterministicTransformDerivation(lock.DeterministicTransform{
 		InputIdentity:          recipe.Input(),
 		RecipeHash:             recipe.Hash(),
-		AlgorithmID:            skillrepair.DerivationAlgorithmID,
+		AlgorithmID:            skillrecipe.DerivationAlgorithmID,
 		AlgorithmVersion:       fmt.Sprintf("v%d", recipe.Version()),
-		ExecutionDomain:        skillrepair.DerivationExecutionDomain,
+		ExecutionDomain:        skillrecipe.DerivationExecutionDomain,
 		ExpectedOutputIdentity: recipe.Output(),
 	})
 	if err != nil {

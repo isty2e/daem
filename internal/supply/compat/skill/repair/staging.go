@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 )
@@ -237,7 +239,7 @@ func (sink repairTreeSink) path(relativePath string) (string, error) {
 	if relativePath == "." {
 		return sink.root, nil
 	}
-	if err := validateRecipePath(relativePath); err != nil {
+	if err := skillrecipe.ValidateRelativePath(relativePath); err != nil {
 		return "", err
 	}
 	return filepath.Join(sink.root, filepath.FromSlash(relativePath)), nil

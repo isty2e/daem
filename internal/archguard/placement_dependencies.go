@@ -42,6 +42,15 @@ func analyzeArchitectureDependencyDirections(records []PackageRecord) []Guardrai
 			if !importedPlaced {
 				continue
 			}
+			if packagePath == "internal/supply/compat/skill/recipe" && importedPackage == "internal/supply/compat/skill" {
+				findings = append(findings, GuardrailFinding{
+					Rule:        ruleSupplyImportDirection,
+					PackagePath: packagePath,
+					ImportPath:  importedPackage,
+					Detail:      "skill recipes share the document byte budget without importing the artifact reader",
+				})
+				continue
+			}
 			if importedPlacement.role == roleCodec &&
 				importedPlacement.affinity == affinityRealization &&
 				importedPlacement.specialization.kind != specializationFormat &&
@@ -247,8 +256,6 @@ func allowsExactKernelCapabilityDependency(
 		return importedPackage == "internal/effect/mutation/rootedpath"
 	case "internal/effect/payload":
 		return importedPackage == "internal/supply/artifact/access"
-	case "internal/realization/lock":
-		return importedPackage == "internal/supply/compat/skill/repair"
 	case "internal/supply/compat/skill",
 		"internal/supply/source/acquisition",
 		"internal/supply/source/directfile":

@@ -11,9 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
-	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -147,7 +148,7 @@ func TestClassifyDocumentLimitAndRepairFallback(t *testing.T) {
 
 func TestClassificationDocumentSinkBoundsRetainedBytes(t *testing.T) {
 	sink := classificationDocumentSink{}
-	writer, err := sink.OpenFile("SKILL.md", 0o600, skillcompat.MaximumSkillDocumentBytes)
+	writer, err := sink.OpenFile("SKILL.md", 0o600, documentlimit.MaximumBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestClassificationDocumentSinkBoundsRetainedBytes(t *testing.T) {
 	if n, err := writer.Write(content); err != nil || n != len(content) {
 		t.Fatalf("exact boundary write = %d, %v", n, err)
 	}
-	if n, err := writer.Write([]byte("x")); n != 0 || !errors.Is(err, skillcompat.ErrSkillDocumentTooLarge) {
+	if n, err := writer.Write([]byte("x")); n != 0 || !errors.Is(err, documentlimit.ErrTooLarge) {
 		t.Fatalf("over boundary write = %d, %v", n, err)
 	}
 	if err := writer.Close(); err != nil {
@@ -166,7 +167,7 @@ func TestClassificationDocumentSinkBoundsRetainedBytes(t *testing.T) {
 	}
 	for _, relativePath := range []string{"reference.txt", "nested/SKILL.md", "skill.md", "SKILL.md"} {
 		other := classificationDocumentSink{}
-		writer, err := other.OpenFile(relativePath, 0o600, skillcompat.MaximumSkillDocumentBytes+1)
+		writer, err := other.OpenFile(relativePath, 0o600, documentlimit.MaximumBytes+1)
 		if err != nil {
 			t.Fatal(err)
 		}

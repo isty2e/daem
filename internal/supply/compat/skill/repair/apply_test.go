@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/supply/artifact"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 )
 
 func TestApplyRenameRequiresExactDestinationEntry(t *testing.T) {
@@ -22,12 +23,15 @@ func TestApplyRenameRequiresExactDestinationEntry(t *testing.T) {
 		t.Fatalf("skillDocumentState() error: %v", err)
 	}
 
-	err = applyRename(context.Background(), root, RenameOperation{
-		from:     "skill.md",
-		to:       "SKILL.md",
-		fileHash: state.Hash,
-		mode:     state.Mode,
-	})
+	operation, err := skillrecipe.NewRenameOperation("skill.md", "SKILL.md", state.Hash, state.Mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ok := operation.Rename()
+	if !ok {
+		t.Fatal("operation is not a rename")
+	}
+	err = applyRename(context.Background(), root, body)
 	if err != nil {
 		t.Fatalf("applyRename() error: %v", err)
 	}
@@ -60,12 +64,15 @@ func TestApplyRenameRejectsCaseOnlyHardlinkNoop(t *testing.T) {
 		t.Fatalf("skillDocumentState() error: %v", err)
 	}
 
-	err = applyRename(context.Background(), root, RenameOperation{
-		from:     "skill.md",
-		to:       "SKILL.md",
-		fileHash: state.Hash,
-		mode:     state.Mode,
-	})
+	operation, err := skillrecipe.NewRenameOperation("skill.md", "SKILL.md", state.Hash, state.Mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ok := operation.Rename()
+	if !ok {
+		t.Fatal("operation is not a rename")
+	}
+	err = applyRename(context.Background(), root, body)
 	if err == nil {
 		t.Fatal("applyRename() accepted a same-inode rename that left the source entry")
 	}
@@ -80,19 +87,19 @@ func TestApplySetFrontmatterStringRejectsMismatchedOldScalarBeforeWrite(t *testi
 	repaired := []byte("---\nname: after\ndescription: Demo\n---\n")
 	writeTestFile(t, root, "SKILL.md", string(original))
 	wrongOldValue := "other"
-	operation := SetFrontmatterStringOperation{
-		path:       "SKILL.md",
-		field:      "name",
-		oldValue:   &wrongOldValue,
-		newValue:   "after",
-		offset:     strings.Index(string(original), "before"),
-		old:        []byte("before"),
-		new:        []byte("after"),
-		inputHash:  artifact.HashFileContent(original),
-		outputHash: artifact.HashFileContent(repaired),
+	operation, err := skillrecipe.NewSetFrontmatterStringOperation(
+		"SKILL.md", "name", &wrongOldValue, "after", strings.Index(string(original), "before"),
+		[]byte("before"), []byte("after"), artifact.HashFileContent(original), artifact.HashFileContent(repaired),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ok := operation.SetFrontmatterString()
+	if !ok {
+		t.Fatal("operation is not a frontmatter edit")
 	}
 
-	err := applySetFrontmatterString(context.Background(), root, operation)
+	err = applySetFrontmatterString(context.Background(), root, body)
 	if err == nil || !strings.Contains(err.Error(), `value "before" does not match expected "other"`) {
 		t.Fatalf("applySetFrontmatterString error = %v, want old-value mismatch", err)
 	}
@@ -107,19 +114,19 @@ func TestApplySetFrontmatterStringRejectsMismatchedGenericNewScalarBeforeWrite(t
 	tampered := []byte("---\nname: demo\ndescription: Demo\nlicense: GPL\n---\n")
 	writeTestFile(t, root, "SKILL.md", string(original))
 	oldValue := "MIT"
-	operation := SetFrontmatterStringOperation{
-		path:       "SKILL.md",
-		field:      "license",
-		oldValue:   &oldValue,
-		newValue:   "Apache-2.0",
-		offset:     strings.Index(string(original), "MIT"),
-		old:        []byte("MIT"),
-		new:        []byte("GPL"),
-		inputHash:  artifact.HashFileContent(original),
-		outputHash: artifact.HashFileContent(tampered),
+	operation, err := skillrecipe.NewSetFrontmatterStringOperation(
+		"SKILL.md", "license", &oldValue, "Apache-2.0", strings.Index(string(original), "MIT"),
+		[]byte("MIT"), []byte("GPL"), artifact.HashFileContent(original), artifact.HashFileContent(tampered),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ok := operation.SetFrontmatterString()
+	if !ok {
+		t.Fatal("operation is not a frontmatter edit")
 	}
 
-	err := applySetFrontmatterString(context.Background(), root, operation)
+	err = applySetFrontmatterString(context.Background(), root, body)
 	if err == nil || !strings.Contains(err.Error(), `value "GPL" does not match expected "Apache-2.0" after repair`) {
 		t.Fatalf("applySetFrontmatterString error = %v, want new-value mismatch", err)
 	}
@@ -133,19 +140,19 @@ func TestApplySetFrontmatterStringDoesNotTreatNullFieldAsAbsent(t *testing.T) {
 	original := []byte("---\nname: null\ndescription: Demo\n---\n")
 	repaired := []byte("---\nname: review\ndescription: Demo\n---\n")
 	writeTestFile(t, root, "SKILL.md", string(original))
-	operation := SetFrontmatterStringOperation{
-		path:       "SKILL.md",
-		field:      "name",
-		oldValue:   nil,
-		newValue:   "review",
-		offset:     strings.Index(string(original), "name: null"),
-		old:        []byte("name: null"),
-		new:        []byte("name: review"),
-		inputHash:  artifact.HashFileContent(original),
-		outputHash: artifact.HashFileContent(repaired),
+	operation, err := skillrecipe.NewSetFrontmatterStringOperation(
+		"SKILL.md", "name", nil, "review", strings.Index(string(original), "name: null"),
+		[]byte("name: null"), []byte("name: review"), artifact.HashFileContent(original), artifact.HashFileContent(repaired),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ok := operation.SetFrontmatterString()
+	if !ok {
+		t.Fatal("operation is not a frontmatter edit")
 	}
 
-	err := applySetFrontmatterString(context.Background(), root, operation)
+	err = applySetFrontmatterString(context.Background(), root, body)
 	if err == nil || !strings.Contains(err.Error(), "is present but repair expects it absent") {
 		t.Fatalf("applySetFrontmatterString error = %v, want present-null rejection", err)
 	}
@@ -158,7 +165,7 @@ func TestApplyReplaceBytesPreservesExactPermissionBits(t *testing.T) {
 	if err := os.Chmod(targetPath, 0o751); err != nil {
 		t.Fatalf("Chmod() error: %v", err)
 	}
-	operation, err := NewReplaceBytesOperation(
+	operation, err := skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md",
 		0,
 		[]byte("before"),

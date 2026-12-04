@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 )
 
@@ -17,16 +19,16 @@ func TestRecipeReplayRoundTripsRenameOnly(t *testing.T) {
 	writeTestFile(t, expectedRoot, "SKILL.md", "content")
 	chmodTestPath(t, filepath.Join(originalRoot, "skill.md"), 0o751)
 	chmodTestPath(t, filepath.Join(expectedRoot, "SKILL.md"), 0o751)
-	operation, err := NewRenameOperation(
+	operation, err := skillrecipe.NewRenameOperation(
 		"skill.md",
 		"SKILL.md",
 		artifact.HashFileContent([]byte("content")),
 		0o751,
 	)
 	if err != nil {
-		t.Fatalf("NewRenameOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewRenameOperation() error: %v", err)
 	}
-	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []Operation{operation})
+	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []skillrecipe.Operation{operation})
 }
 
 func TestRecipeReplayRoundTripsReplaceBytesOnly(t *testing.T) {
@@ -38,7 +40,7 @@ func TestRecipeReplayRoundTripsReplaceBytesOnly(t *testing.T) {
 	writeTestFile(t, expectedRoot, "SKILL.md", string(expected))
 	chmodTestPath(t, filepath.Join(originalRoot, "SKILL.md"), 0o640)
 	chmodTestPath(t, filepath.Join(expectedRoot, "SKILL.md"), 0o640)
-	operation, err := NewReplaceBytesOperation(
+	operation, err := skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md",
 		len("prefix-"),
 		[]byte("before"),
@@ -47,9 +49,9 @@ func TestRecipeReplayRoundTripsReplaceBytesOnly(t *testing.T) {
 		artifact.HashFileContent(expected),
 	)
 	if err != nil {
-		t.Fatalf("NewReplaceBytesOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewReplaceBytesOperation() error: %v", err)
 	}
-	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []Operation{operation})
+	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []skillrecipe.Operation{operation})
 }
 
 func TestRecipeReplayRoundTripsFrontmatterReplacement(t *testing.T) {
@@ -61,7 +63,7 @@ func TestRecipeReplayRoundTripsFrontmatterReplacement(t *testing.T) {
 	writeTestFile(t, expectedRoot, "SKILL.md", string(expected))
 	oldValue := "before"
 	offset := strings.Index(string(original), oldValue)
-	operation, err := NewSetFrontmatterStringOperation(
+	operation, err := skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md",
 		"name",
 		&oldValue,
@@ -73,9 +75,9 @@ func TestRecipeReplayRoundTripsFrontmatterReplacement(t *testing.T) {
 		artifact.HashFileContent(expected),
 	)
 	if err != nil {
-		t.Fatalf("NewSetFrontmatterStringOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewSetFrontmatterStringOperation() error: %v", err)
 	}
-	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []Operation{operation})
+	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []skillrecipe.Operation{operation})
 }
 
 func TestRecipeReplayRoundTripsFrontmatterInsertion(t *testing.T) {
@@ -86,7 +88,7 @@ func TestRecipeReplayRoundTripsFrontmatterInsertion(t *testing.T) {
 	expected := append(append([]byte(nil), original[:4]...), append(insertion, original[4:]...)...)
 	writeTestFile(t, originalRoot, "SKILL.md", string(original))
 	writeTestFile(t, expectedRoot, "SKILL.md", string(expected))
-	operation, err := NewSetFrontmatterStringOperation(
+	operation, err := skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md",
 		"name",
 		nil,
@@ -98,9 +100,9 @@ func TestRecipeReplayRoundTripsFrontmatterInsertion(t *testing.T) {
 		artifact.HashFileContent(expected),
 	)
 	if err != nil {
-		t.Fatalf("NewSetFrontmatterStringOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewSetFrontmatterStringOperation() error: %v", err)
 	}
-	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []Operation{operation})
+	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []skillrecipe.Operation{operation})
 }
 
 func TestRecipeReplayRoundTripsMixedOrderedOperations(t *testing.T) {
@@ -114,11 +116,11 @@ func TestRecipeReplayRoundTripsMixedOrderedOperations(t *testing.T) {
 	writeTestFile(t, expectedRoot, "SKILL.md", string(expected))
 	chmodTestPath(t, filepath.Join(originalRoot, "skill.md"), 0o754)
 	chmodTestPath(t, filepath.Join(expectedRoot, "SKILL.md"), 0o754)
-	rename, err := NewRenameOperation("skill.md", "SKILL.md", artifact.HashFileContent(original), 0o754)
+	rename, err := skillrecipe.NewRenameOperation("skill.md", "SKILL.md", artifact.HashFileContent(original), 0o754)
 	if err != nil {
-		t.Fatalf("NewRenameOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewRenameOperation() error: %v", err)
 	}
-	replace, err := NewReplaceBytesOperation(
+	replace, err := skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md",
 		0,
 		[]byte(" ---   "),
@@ -127,9 +129,9 @@ func TestRecipeReplayRoundTripsMixedOrderedOperations(t *testing.T) {
 		artifact.HashFileContent(normalized),
 	)
 	if err != nil {
-		t.Fatalf("NewReplaceBytesOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewReplaceBytesOperation() error: %v", err)
 	}
-	set, err := NewSetFrontmatterStringOperation(
+	set, err := skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md",
 		"name",
 		nil,
@@ -141,16 +143,16 @@ func TestRecipeReplayRoundTripsMixedOrderedOperations(t *testing.T) {
 		artifact.HashFileContent(expected),
 	)
 	if err != nil {
-		t.Fatalf("NewSetFrontmatterStringOperation() error: %v", err)
+		t.Fatalf("skillrecipe.NewSetFrontmatterStringOperation() error: %v", err)
 	}
-	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []Operation{rename, replace, set})
+	assertRecipeRoundTrips(t, originalRoot, expectedRoot, []skillrecipe.Operation{rename, replace, set})
 }
 
 func assertRecipeRoundTrips(
 	t *testing.T,
 	originalRoot string,
 	expectedRoot string,
-	operations []Operation,
+	operations []skillrecipe.Operation,
 ) {
 	t.Helper()
 	input, originalView := testArtifact(t, originalRoot)
@@ -168,9 +170,9 @@ func assertRecipeRoundTrips(
 	if err != nil {
 		t.Fatalf("NewExactIdentity(output) error: %v", err)
 	}
-	recipe, err := NewRecipe(input, output, operations)
+	recipe, err := skillrecipe.NewRecipe(input, output, operations)
 	if err != nil {
-		t.Fatalf("NewRecipe() error: %v", err)
+		t.Fatalf("skillrecipe.NewRecipe() error: %v", err)
 	}
 
 	forward, err := Replay(context.Background(), recipe, originalView)

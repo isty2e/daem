@@ -11,7 +11,7 @@ import (
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
@@ -98,7 +98,7 @@ type LockedSubjectContractInput struct {
 	AgentConfigPlacement      *configuration.Placement
 	Realization               *realization.RealizationSpec
 	Derivation                *DerivationContract
-	RepairRecipe              *skillrepair.Recipe
+	RepairRecipe              *skillrecipe.Recipe
 	DelegatePlan              *realizationdelegate.DelegatePlan
 	MCPEnvironmentSources     []string
 	MCPProviderContribution   *extensiontopology.ContributionReference
@@ -120,7 +120,7 @@ type LockedSubjectContract struct {
 	agentConfigPlacement      *configuration.Placement
 	realization               *realization.RealizationSpec
 	derivation                *DerivationContract
-	repairRecipe              *skillrepair.Recipe
+	repairRecipe              *skillrecipe.Recipe
 	delegatePlan              *realizationdelegate.DelegatePlan
 	mcpEnvironmentSources     []string
 	mcpProviderContribution   *extensiontopology.ContributionReference
@@ -293,9 +293,9 @@ func (contract LockedSubjectContract) Derivation() (DerivationContract, bool) {
 }
 
 // RepairRecipe returns the canonical mechanical repair recipe when present.
-func (contract LockedSubjectContract) RepairRecipe() (skillrepair.Recipe, bool) {
+func (contract LockedSubjectContract) RepairRecipe() (skillrecipe.Recipe, bool) {
 	if contract.repairRecipe == nil {
-		return skillrepair.Recipe{}, false
+		return skillrecipe.Recipe{}, false
 	}
 	return *contract.repairRecipe, true
 }
@@ -426,15 +426,15 @@ func optionalDerivationEqual(left *DerivationContract, right *DerivationContract
 	}
 }
 
-func optionalSkillRepairRecipeEqual(left *skillrepair.Recipe, right *skillrepair.Recipe) bool {
+func optionalSkillRepairRecipeEqual(left *skillrecipe.Recipe, right *skillrecipe.Recipe) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
 	}
 	return left.Equal(*right)
 }
 
-func cloneSkillRepairRecipe(recipe skillrepair.Recipe) (skillrepair.Recipe, error) {
-	return skillrepair.NewRecipe(recipe.Input(), recipe.Output(), recipe.Operations())
+func cloneSkillRepairRecipe(recipe skillrecipe.Recipe) (skillrecipe.Recipe, error) {
+	return skillrecipe.NewRecipe(recipe.Input(), recipe.Output(), recipe.Operations())
 }
 
 func deterministicTransformsEqual(left DeterministicTransform, right DeterministicTransform) bool {

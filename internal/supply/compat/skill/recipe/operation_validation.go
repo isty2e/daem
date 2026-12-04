@@ -1,4 +1,4 @@
-package repair
+package recipe
 
 import (
 	"bytes"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
 )
 
 // Validate rejects unknown, multi-body, malformed, and no-op variants.
@@ -47,10 +47,10 @@ func (operation Operation) Validate() error {
 }
 
 func (operation RenameOperation) validate() error {
-	if err := validateRecipePath(operation.from); err != nil {
+	if err := ValidateRelativePath(operation.from); err != nil {
 		return fmt.Errorf("rename from: %w", err)
 	}
-	if err := validateRecipePath(operation.to); err != nil {
+	if err := ValidateRelativePath(operation.to); err != nil {
 		return fmt.Errorf("rename to: %w", err)
 	}
 	if !isSkillDocumentCasingPair(operation.from, operation.to) {
@@ -66,7 +66,7 @@ func (operation RenameOperation) validate() error {
 }
 
 func (operation ReplaceBytesOperation) validate() error {
-	if err := validateRecipePath(operation.path); err != nil {
+	if err := ValidateRelativePath(operation.path); err != nil {
 		return fmt.Errorf("replace_bytes path: %w", err)
 	}
 	if operation.path != "SKILL.md" {
@@ -94,10 +94,10 @@ func (operation ReplaceBytesOperation) validate() error {
 }
 
 func validateReplacementOperandSizes(oldBytes []byte, newBytes []byte) error {
-	if err := skillcompat.CheckSkillDocumentSize(int64(len(oldBytes))); err != nil {
+	if err := documentlimit.CheckSize(int64(len(oldBytes))); err != nil {
 		return fmt.Errorf("repair old bytes: %w", err)
 	}
-	if err := skillcompat.CheckSkillDocumentSize(int64(len(newBytes))); err != nil {
+	if err := documentlimit.CheckSize(int64(len(newBytes))); err != nil {
 		return fmt.Errorf("repair new bytes: %w", err)
 	}
 	return nil
@@ -125,7 +125,9 @@ func (operation SetFrontmatterStringOperation) validate() error {
 	}.validate()
 }
 
-func validateRecipePath(value string) error {
+// ValidateRelativePath checks the non-root member path used by a recipe or its
+// staging tree.
+func ValidateRelativePath(value string) error {
 	if value == "." || !fs.ValidPath(value) || strings.ContainsRune(value, '\\') {
 		return fmt.Errorf("repair path %q is not a canonical relative file path", value)
 	}

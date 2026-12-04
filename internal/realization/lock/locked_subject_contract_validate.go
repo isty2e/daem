@@ -9,7 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
@@ -286,9 +286,9 @@ func (contract LockedSubjectContract) validateRepairRecipe() error {
 		contract.repairRecipe.Hash() != transform.RecipeHash {
 		return fmt.Errorf("repair recipe does not match deterministic derivation")
 	}
-	if transform.AlgorithmID != skillrepair.DerivationAlgorithmID ||
+	if transform.AlgorithmID != skillrecipe.DerivationAlgorithmID ||
 		transform.AlgorithmVersion != fmt.Sprintf("v%d", contract.repairRecipe.Version()) ||
-		transform.ExecutionDomain != skillrepair.DerivationExecutionDomain {
+		transform.ExecutionDomain != skillrecipe.DerivationExecutionDomain {
 		return fmt.Errorf("repair recipe does not match skill repair execution contract")
 	}
 	if contract.replay.Derivation() != ReplayExact {

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
@@ -59,7 +61,7 @@ func (err ManualError) Actions() []string { return append([]string(nil), err.act
 func (err ManualError) Reasons() []string { return append([]string(nil), err.reasons...) }
 
 type repairDraft struct {
-	operations []Operation
+	operations []skillrecipe.Operation
 	manual     []string
 }
 

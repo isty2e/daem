@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -15,7 +16,7 @@ import (
 type Result struct {
 	identity        artifact.ExactIdentity
 	originalView    access.View
-	recipe          *Recipe
+	recipe          *skillrecipe.Recipe
 	materialization *access.Materialization
 }
 
@@ -34,11 +35,11 @@ func (result Result) View() (access.View, error) {
 }
 
 // Recipe returns the canonical recipe when bytes were repaired.
-func (result Result) Recipe() (Recipe, bool) {
+func (result Result) Recipe() (skillrecipe.Recipe, bool) {
 	if result.recipe == nil {
-		return Recipe{}, false
+		return skillrecipe.Recipe{}, false
 	}
-	return result.recipe.clone(), true
+	return *result.recipe, true
 }
 
 // Release cleans repaired staging. It is idempotent and reports cleanup errors.
@@ -105,7 +106,7 @@ func Repair(
 		return Result{}, releaseWithError(&staging, err)
 	}
 
-	recipe, err := NewRecipe(input, output, draft.operations)
+	recipe, err := skillrecipe.NewRecipe(input, output, draft.operations)
 	if err != nil {
 		return Result{}, releaseWithError(&staging, err)
 	}
@@ -120,18 +121,19 @@ func Repair(
 }
 
 // Replay applies a validated recipe to exact original bytes without inference.
-func Replay(ctx context.Context, recipe Recipe, view access.View) (Result, error) {
+func Replay(ctx context.Context, recipe skillrecipe.Recipe, view access.View) (Result, error) {
 	if ctx == nil {
 		return Result{}, fmt.Errorf("skill repair replay context is required")
 	}
 	if err := recipe.Validate(); err != nil {
 		return Result{}, err
 	}
-	staging, err := newVerifiedRepairStaging(ctx, recipe.input, view)
+	input := recipe.Input()
+	staging, err := newVerifiedRepairStaging(ctx, input, view)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := applyOperations(ctx, staging.artifactRoot, recipe.operations); err != nil {
+	if err := applyOperations(ctx, staging.artifactRoot, recipe.Operations()); err != nil {
 		return Result{}, releaseWithError(&staging, err)
 	}
 	if err := staging.finalizeDirectoryModes(); err != nil {
@@ -146,15 +148,15 @@ func Replay(ctx context.Context, recipe Recipe, view access.View) (Result, error
 		return Result{}, releaseWithError(&staging, fmt.Errorf("hash replayed skill source: %w", err))
 	}
 	actual, err := artifact.NewExactIdentity(
-		recipe.input.SourceID(),
-		recipe.input.ResolvedRef(),
-		recipe.input.Kind(),
+		input.SourceID(),
+		input.ResolvedRef(),
+		input.Kind(),
 		repairedHash,
 	)
 	if err != nil {
 		return Result{}, releaseWithError(&staging, err)
 	}
-	if !actual.Equal(recipe.output) {
+	if !actual.Equal(recipe.Output()) {
 		return Result{}, releaseWithError(
 			&staging,
 			fmt.Errorf("replayed artifact identity does not match recipe output"),
@@ -255,7 +257,7 @@ func unchangedResult(identity artifact.ExactIdentity, view access.View) (Result,
 
 func repairedResult(
 	identity artifact.ExactIdentity,
-	recipe Recipe,
+	recipe skillrecipe.Recipe,
 	materialization *access.Materialization,
 ) (Result, error) {
 	if materialization == nil {
@@ -277,14 +279,13 @@ func repairedResult(
 			materialization.Release(),
 		)
 	}
-	cloned := recipe.clone()
-	return Result{identity: identity, recipe: &cloned, materialization: materialization}, nil
+	return Result{identity: identity, recipe: &recipe, materialization: materialization}, nil
 }
 
 func applyOperations(
 	ctx context.Context,
 	root string,
-	operations []Operation,
+	operations []skillrecipe.Operation,
 ) error {
 	for index, operation := range operations {
 		if err := ctx.Err(); err != nil {

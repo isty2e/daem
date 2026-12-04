@@ -85,7 +85,11 @@ var packagePlacementRows = []packagePlacementRow{
 	{
 		id:        "supply.family.skill",
 		placement: specializedPlacement(affinitySupply, roleSemanticKernel, specializationFamily, "Skill"),
-		packages:  []string{"internal/supply/compat/skill"},
+		packages: []string{
+			"internal/supply/compat/skill",
+			"internal/supply/compat/skill/documentlimit",
+			"internal/supply/compat/skill/recipe",
+		},
 	},
 	{
 		id:        "realization.kernel",

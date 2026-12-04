@@ -7,8 +7,28 @@ import (
 	"strings"
 	"testing"
 
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/target"
 )
+
+func TestRepairSucceedsWithReadOnlySourceDirectories(t *testing.T) {
+	originalRoot := filepath.Join(t.TempDir(), "original")
+	writeTestFile(t, originalRoot, "skill.md", "---\ndescription: Demo skill\n---\n")
+	t.Cleanup(func() { _ = chmodTestDirectoryTree(originalRoot, 0o700) })
+	if err := chmodTestDirectoryTree(originalRoot, 0o555); err != nil {
+		t.Fatalf("chmod source directory: %v", err)
+	}
+	input, view := testArtifact(t, originalRoot)
+
+	result, err := Repair(context.Background(), input, view, "review", []target.Target{target.TargetCodex})
+	if err != nil {
+		t.Fatalf("Repair returned error for read-only source: %v", err)
+	}
+	t.Cleanup(func() { releaseResult(t, result) })
+	if !strings.Contains(readTestViewFile(t, resultView(t, result), "SKILL.md"), "name: review") {
+		t.Fatal("repaired output does not contain inserted name")
+	}
+}
 
 func TestRepairBuildsRecipeAndReplaysBothDirections(t *testing.T) {
 	originalRoot := filepath.Join(t.TempDir(), "original")
@@ -103,7 +123,7 @@ func TestRepairAlignsStrictNameWithoutTouchingReferences(t *testing.T) {
 		t.Fatal("Recipe() reports unchanged result")
 	}
 	operations := recipe.Operations()
-	if len(operations) != 1 || operations[0].Kind() != OperationSetFrontmatterString {
+	if len(operations) != 1 || operations[0].Kind() != skillrecipe.OperationSetFrontmatterString {
 		t.Fatalf("operations = %#v, want one set_frontmatter_string", operations)
 	}
 	repairedView := resultView(t, result)

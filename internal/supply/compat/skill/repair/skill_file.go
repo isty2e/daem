@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 )
 
 func planAndApplySkillFileCasing(
@@ -40,13 +41,13 @@ func planAndApplySkillFileCasing(
 
 	state, err := skillDocumentState(ctx, root, "skill.md")
 	if err != nil {
-		if errors.Is(err, skillcompat.ErrSkillDocumentTooLarge) {
+		if errors.Is(err, documentlimit.ErrTooLarge) {
 			return err
 		}
 		draft.addManual(fmt.Sprintf("rename skill.md to SKILL.md manually: %v", err))
 		return newManualError(*draft)
 	}
-	operation, err := NewRenameOperation("skill.md", "SKILL.md", state.Hash, state.Mode)
+	operation, err := skillrecipe.NewRenameOperation("skill.md", "SKILL.md", state.Hash, state.Mode)
 	if err != nil {
 		return fmt.Errorf("construct skill filename repair: %w", err)
 	}

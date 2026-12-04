@@ -312,7 +312,7 @@ func analyzeModuleImports(module goListModule, packagePath string, imports []str
 				Rule:        ruleSkillRepairLockImport,
 				PackagePath: packagePath,
 				ImportPath:  importInternalPath,
-				Detail:      "skill repair owns canonical recipes and replay; lock schema adaptation stays in lock-owned adapters",
+				Detail:      "skill repair applies and replays Supply recipes; lock schema adaptation stays in lock-owned adapters",
 			})
 		}
 

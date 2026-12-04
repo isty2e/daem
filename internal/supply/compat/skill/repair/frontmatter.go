@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
@@ -24,7 +27,7 @@ func planAndApplyFrontmatterDelimiter(
 ) error {
 	state, err := skillDocumentState(ctx, root, "SKILL.md")
 	if err != nil {
-		if errors.Is(err, skillcompat.ErrSkillDocumentTooLarge) {
+		if errors.Is(err, documentlimit.ErrTooLarge) {
 			return err
 		}
 		draft.addManual(fmt.Sprintf("read SKILL.md: %v", err))
@@ -75,7 +78,7 @@ func planAndApplyFrontmatterString(
 ) error {
 	state, err := skillDocumentState(ctx, root, "SKILL.md")
 	if err != nil {
-		if errors.Is(err, skillcompat.ErrSkillDocumentTooLarge) {
+		if errors.Is(err, documentlimit.ErrTooLarge) {
 			return err
 		}
 		draft.addManual(fmt.Sprintf("read SKILL.md: %v", err))
@@ -153,18 +156,18 @@ func newReplaceBytesOperation(
 	oldBytes []byte,
 	newBytes []byte,
 	input []byte,
-) (Operation, error) {
+) (skillrecipe.Operation, error) {
 	if offset < 0 || offset > len(input) || len(oldBytes) > len(input)-offset {
-		return Operation{}, fmt.Errorf("repair byte range is outside SKILL.md")
+		return skillrecipe.Operation{}, fmt.Errorf("repair byte range is outside SKILL.md")
 	}
 	if err := checkSkillDocumentReplacementSize(len(input), len(oldBytes), len(newBytes)); err != nil {
-		return Operation{}, err
+		return skillrecipe.Operation{}, err
 	}
 	output := replaceAt(input, offset, oldBytes, newBytes)
-	if err := skillcompat.CheckSkillDocumentSize(int64(len(output))); err != nil {
-		return Operation{}, err
+	if err := documentlimit.CheckSize(int64(len(output))); err != nil {
+		return skillrecipe.Operation{}, err
 	}
-	return NewReplaceBytesOperation(
+	return skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md",
 		offset,
 		oldBytes,
@@ -182,18 +185,18 @@ func newSetFrontmatterStringOperation(
 	oldBytes []byte,
 	newBytes []byte,
 	input []byte,
-) (Operation, error) {
+) (skillrecipe.Operation, error) {
 	if offset < 0 || offset > len(input) || len(oldBytes) > len(input)-offset {
-		return Operation{}, fmt.Errorf("repair byte range is outside SKILL.md")
+		return skillrecipe.Operation{}, fmt.Errorf("repair byte range is outside SKILL.md")
 	}
 	if err := checkSkillDocumentReplacementSize(len(input), len(oldBytes), len(newBytes)); err != nil {
-		return Operation{}, err
+		return skillrecipe.Operation{}, err
 	}
 	output := replaceAt(input, offset, oldBytes, newBytes)
-	if err := skillcompat.CheckSkillDocumentSize(int64(len(output))); err != nil {
-		return Operation{}, err
+	if err := documentlimit.CheckSize(int64(len(output))); err != nil {
+		return skillrecipe.Operation{}, err
 	}
-	return NewSetFrontmatterStringOperation(
+	return skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md",
 		field,
 		oldValue,

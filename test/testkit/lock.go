@@ -14,7 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -25,7 +25,7 @@ type LockedExactSupplyView struct {
 	SourceID    string
 	ResolvedRef string
 	ContentHash string
-	Repair      *skillrepair.Recipe
+	Repair      *skillrecipe.Recipe
 }
 
 type LockDeltaFixtureHashes struct {
