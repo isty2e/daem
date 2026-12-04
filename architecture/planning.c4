@@ -79,19 +79,19 @@ views {
       identity belongs to the capture plan. An interrupted capture can instead disclose a new, separately approved
       recovery plan for its recorded file-set; that approval does not capture new values.
     '''
-    link ../internal/workflow/adopt/agent_config_disclosure.go 'Capture approval identity'
-    link ../internal/workflow/adopt/agent_config_execute.go 'Capture publication'
-    link ../internal/workflow/adopt/agent_config_recovery.go 'File-set recovery approval and execution'
+    link ../internal/workflow/configcapture/disclosure.go 'Capture approval identity'
+    link ../internal/workflow/configcapture/execute.go 'Capture publication'
+    link ../internal/workflow/configcapture/recovery.go 'File-set recovery approval and execution'
 
-    daem.cli.run -> daem.commands.adopt 'Select native capture and qualify its source destination'
-    daem.commands.adopt -> daem.services.native 'Read selected native values and ownership context'
-    daem.commands.adopt -> daem.cli.run 'Return plan and capture-specific approval identity'
+    daem.cli.run -> daem.commands.capture 'Select native capture and qualify its source destination'
+    daem.commands.capture -> daem.services.native 'Read selected native values and ownership context'
+    daem.commands.capture -> daem.cli.run 'Return plan and capture-specific approval identity'
     operator -> daem.cli.run 'Authorize that disclosed plan'
-    daem.cli.run -> daem.commands.adopt 'Execute the exact approved capture'
-    daem.commands.adopt -> daem.io.leases 'Acquire the capture, source and native document domains'
-    daem.commands.adopt -> daem.barrier 'Revalidate selected authority, including the file-set boundary'
-    daem.commands.adopt -> daem.services.native 'Reobserve the value and compare the approved plan under leases'
-    daem.commands.adopt -> daem.io.fileset 'Publish selected declaration and source targets; leave the host document unchanged'
+    daem.cli.run -> daem.commands.capture 'Execute the exact approved capture'
+    daem.commands.capture -> daem.io.leases 'Acquire the capture, source and native document domains'
+    daem.commands.capture -> daem.barrier 'Revalidate selected authority, including the file-set boundary'
+    daem.commands.capture -> daem.services.native 'Reobserve the value and compare the approved plan under leases'
+    daem.commands.capture -> daem.io.fileset 'Publish selected declaration and source targets; leave the host document unchanged'
   }
 
   dynamic view nativeReplacement {

@@ -76,7 +76,7 @@ func resolveImportPaths(manifestPath string, sourceDir string, merge bool) (stri
 
 	resolvedSourceDir := sourceDir
 	if strings.TrimSpace(resolvedSourceDir) == "" {
-		resolvedSourceDir = DefaultSourceDir(filepath.Base(output))
+		resolvedSourceDir = daempaths.DefaultManifestSourceDir(filepath.Base(output))
 	}
 	if filepath.IsAbs(resolvedSourceDir) {
 		resolvedSourceDir = filepath.Clean(resolvedSourceDir)
@@ -85,13 +85,4 @@ func resolveImportPaths(manifestPath string, sourceDir string, merge bool) (stri
 	}
 
 	return output, resolvedSourceDir, nil
-}
-
-// DefaultSourceDir returns the default local source directory for an output manifest basename.
-func DefaultSourceDir(outputBase string) string {
-	stem := strings.TrimSuffix(outputBase, filepath.Ext(outputBase))
-	if stem == "" {
-		stem = outputBase
-	}
-	return stem + ".d"
 }

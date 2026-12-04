@@ -15,7 +15,7 @@ const (
 
 func commandRoles(command string) workflowRoles {
 	switch command {
-	case "adopt":
+	case "configcapture":
 		return nativeInputs
 	case "apply":
 		return workspaceAssessment | forwardInvocation | workspaceCleanup

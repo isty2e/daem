@@ -68,7 +68,9 @@ model {
   daem.commands.apply .coordination daem.safety 'Compiles plan identities and effect schedule'
   daem.commands.refresh .coordination daem.safety 'Compiles refresh identity and frontier'
   daem.commands.recover .coordination daem.safety 'Compiles distinct active and cleanup identities'
-  daem.commands.adopt .coordination daem.safety 'Compiles capture and import authority steps'
+  daem.commands.adopt .coordination daem.safety 'Compiles resource import authority'
+  daem.commands.capture .coordination daem.safety 'Compiles capture mutation domains; approval stays with the capture plan'
+
   daem.commands.author .coordination daem.safety 'Compiles authority for prospective publication or release'
   daem.commands.init .coordination daem.safety 'Compiles authority for the selected manifest write'
   daem.commands.lock .coordination daem.safety 'Compiles authority for the lock write'
@@ -85,6 +87,7 @@ model {
   daem.commands.list .coordination daem.barrier 'Checks the barrier for output inventory'
   daem.commands.probe .coordination daem.barrier 'Qualifies the selected launch barrier'
   daem.commands.adopt .coordination daem.barrier 'Qualifies selected adoption and file-set authority'
+  daem.commands.capture .coordination daem.barrier 'Qualifies capture and interrupted file-set authority'
   daem.commands.author .coordination daem.barrier 'Checks authority before declaration or release effects'
   daem.commands.init .coordination daem.barrier 'Qualifies manifest publication authority'
   daem.commands.lock .coordination daem.barrier 'Checks legacy user state, shared metadata, and any applicable file-set fence'
@@ -112,7 +115,8 @@ model {
   daem.io.journal .coordination files.recovery 'Manages exact journal and retirement evidence'
   daem.commands.init .coordination daem.io.storage 'Publishes the selected starter manifest'
   daem.commands.lock .coordination daem.io.storage 'Publishes the selected lockfile'
-  daem.commands.adopt .coordination daem.io.fileset 'Publishes declared intent or captured values'
+  daem.commands.adopt .coordination daem.io.storage 'Publishes imported sources and declarations'
+  daem.commands.capture .coordination daem.io.fileset 'Publishes or recovers captured values'
   daem.commands.author .coordination daem.io.fileset 'Publishes the prospective declaration and locked intent'
   daem.commands.recover .coordination daem.io.fileset 'Settles an explicitly selected declaration pair'
   daem.commands.migrate .coordination daem.io.fileset 'Relocates default user-state authority'
@@ -132,7 +136,7 @@ model {
   daem.services.permissionRecovery .coordination files.registries 'Settles selected retained protection'
   daem.commands.recover .coordination files.registries 'Releases exact output rows in the explicit missing-state route'
 
-  daem.commands.adopt .goImport daem.services.native 'Selected native evidence'
+  daem.commands.capture .goImport daem.services.native 'Selected native evidence'
   daem.commands.apply .goImport daem.services.native 'Selected native evidence'
   daem.commands.apply .goImport daem.services.readiness 'Workspace assessment'
   daem.commands.apply .goImport daem.services.invocation 'Native invocation'
@@ -211,7 +215,7 @@ views {
   view controlFiles {
     title 'Declaration and lock publication'
     description 'Init and Lock publish single files. Authoring can publish the manifest and lock together, while capture uses its own selected target set. Prospective lock generation is shared; publication authority stays with the caller.'
-    include daem.commands.init, daem.commands.lock, daem.commands.author, daem.commands.adopt, daem.services.generate,
+    include daem.commands.init, daem.commands.lock, daem.commands.author, daem.commands.adopt, daem.commands.capture, daem.services.generate,
       daem.barrier, daem.io.storage, daem.io.fileset, files.intent
     exclude * -> * where kind is domainRelation
   }

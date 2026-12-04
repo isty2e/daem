@@ -8,16 +8,16 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/contractversion"
-	workflowadopt "github.com/isty2e/daem/internal/workflow/adopt"
+	"github.com/isty2e/daem/internal/workflow/configcapture"
 )
 
 type captureDisclosure struct {
-	plan                *workflowadopt.AgentConfigCapturePlan
-	values              []workflowadopt.AgentConfigCaptureValue
+	plan                *configcapture.AgentConfigCapturePlan
+	values              []configcapture.AgentConfigCaptureValue
 	warnings, nextSteps []string
 }
 
-func AgentConfigCaptureDisclosure(ctx context.Context, plan *workflowadopt.AgentConfigCapturePlan) (captureDisclosure, error) {
+func AgentConfigCaptureDisclosure(ctx context.Context, plan *configcapture.AgentConfigCapturePlan) (captureDisclosure, error) {
 	values, err := plan.SelectedValues(ctx)
 	if err != nil {
 		return captureDisclosure{}, err
@@ -78,7 +78,7 @@ type captureReferenceJSON struct {
 	Path     string `json:"path"`
 }
 
-func captureJSONReferences(readers []workflowadopt.AgentConfigSourceReference) ([]captureReferenceJSON, error) {
+func captureJSONReferences(readers []configcapture.AgentConfigSourceReference) ([]captureReferenceJSON, error) {
 	refs := make([]captureReferenceJSON, 0, len(readers))
 	for i, reader := range readers {
 		if err := checkExactDisclosureIdentifier(fmt.Sprintf("known_references[%d].resource", i), reader.Resource); err != nil {
@@ -149,7 +149,7 @@ func checkCaptureSource(source, referent string) error {
 	return checkExactDisclosureIdentifier("referent", referent)
 }
 
-func printCaptureReaders(out io.Writer, readers []workflowadopt.AgentConfigSourceReference) error {
+func printCaptureReaders(out io.Writer, readers []configcapture.AgentConfigSourceReference) error {
 	for _, reader := range readers {
 		if _, err := fmt.Fprintf(out, "  known reader: %s (%s)\n", humanErrorDetail(reader.Resource), humanErrorDetail(reader.Path)); err != nil {
 			return err

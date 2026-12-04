@@ -470,6 +470,7 @@ var packagePlacementRows = []packagePlacementRow{
 			"internal/workflow/adopt",
 			"internal/workflow/apply",
 			"internal/workflow/authoring",
+			"internal/workflow/configcapture",
 			"internal/workflow/diagnose",
 			"internal/workflow/help",
 			"internal/workflow/init",

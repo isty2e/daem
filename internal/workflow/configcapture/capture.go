@@ -1,10 +1,12 @@
-package adopt
+// Package configcapture captures selected native settings and recovers interrupted captures.
+package configcapture
 
 import (
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -252,10 +254,10 @@ func buildAgentConfigCapturePlan(ctx context.Context, input AgentConfigUpdateInp
 		if err != nil {
 			return plan, err
 		}
-		if exists, err := pathExists(plan.source.Path()); err != nil {
-			return plan, err
-		} else if exists {
+		if _, err := os.Lstat(plan.source.Path()); err == nil {
 			return plan, fmt.Errorf("capture export destination already exists")
+		} else if !os.IsNotExist(err) {
+			return plan, err
 		}
 		plan.sourceBefore = nil
 	}

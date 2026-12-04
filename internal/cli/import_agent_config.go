@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	clipresent "github.com/isty2e/daem/internal/cli/present"
-	workflowadopt "github.com/isty2e/daem/internal/workflow/adopt"
+	"github.com/isty2e/daem/internal/workflow/configcapture"
 )
 
 func prepareImportAgentConfigInvocation(args []string, stdout, stderr io.Writer, options commandOptions) *preparedInvocation {
@@ -70,17 +70,17 @@ func prepareImportAgentConfigInvocation(args []string, stdout, stderr io.Writer,
 		} else if seen["source"] {
 			return fail(usageFailure, fmt.Errorf("--source requires --update-source; initial capture uses --source-dir"))
 		}
-		var command workflowadopt.AgentConfigCaptureCommand
+		var command configcapture.AgentConfigCaptureCommand
 		if *update {
-			command, err = workflowadopt.PlanAgentConfigUpdateCapture(options.context, workflowadopt.AgentConfigUpdateCommandInput{ManifestPath: *manifest, Name: name, SourcePath: *export, Keys: keys})
+			command, err = configcapture.PlanAgentConfigUpdateCapture(options.context, configcapture.AgentConfigUpdateCommandInput{ManifestPath: *manifest, Name: name, SourcePath: *export, Keys: keys})
 		} else {
 			if len(targets) != 1 || len(scopes) != 1 {
 				return fail(usageFailure, fmt.Errorf("initial capture requires exactly one --target and one --scope"))
 			}
-			command, err = workflowadopt.PlanAgentConfigInitialCapture(options.context, workflowadopt.AgentConfigInitialCommandInput{ManifestPath: *manifest, Name: name, Target: string(targets[0]), Scope: string(scopes[0]), ConfigPath: *configPath, Ownership: *ownership, Syntax: *syntax, SourceDir: *sourceDir, Keys: keys, Merge: *merge})
+			command, err = configcapture.PlanAgentConfigInitialCapture(options.context, configcapture.AgentConfigInitialCommandInput{ManifestPath: *manifest, Name: name, Target: string(targets[0]), Scope: string(scopes[0]), ConfigPath: *configPath, Ownership: *ownership, Syntax: *syntax, SourceDir: *sourceDir, Keys: keys, Merge: *merge})
 		}
 		if err != nil {
-			if workflowadopt.IsAgentConfigCaptureInputError(err) {
+			if configcapture.IsAgentConfigCaptureInputError(err) {
 				return fail(usageFailure, err)
 			}
 			return fail(operationFailure, err)
@@ -121,7 +121,7 @@ func prepareImportAgentConfigInvocation(args []string, stdout, stderr io.Writer,
 					return fail(operationFailure, fmt.Errorf("capture canceled"))
 				}
 			}
-			result, err := workflowadopt.ExecuteAgentConfigCapture(options.context, plan, plan.ApprovalPath())
+			result, err := configcapture.ExecuteAgentConfigCapture(options.context, plan, plan.ApprovalPath())
 			if err != nil {
 				if result.Committed {
 					err = fmt.Errorf("capture committed source/declaration changes but cleanup failed: %w", err)

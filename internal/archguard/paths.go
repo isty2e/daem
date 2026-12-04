@@ -128,6 +128,7 @@ func isAllowedPresentWorkflowResultImport(packagePath string, importPath string)
 		"internal/workflow/apply",
 		"internal/workflow/attach",
 		"internal/workflow/authoring",
+		"internal/workflow/configcapture",
 		"internal/workflow/init",
 		"internal/workflow/list",
 		"internal/workflow/migrate",

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 const (
@@ -171,6 +172,16 @@ func (paths Paths) WorkspaceControlPaths() []string {
 		paths.StatefilePath, paths.OwnershipRegistryPath, paths.CarrierClaimRegistryPath,
 		paths.CacheDir, paths.SourceCacheDir, paths.GlobalMetadataDir(), paths.LegacyUserStateDir,
 	}
+}
+
+// DefaultManifestSourceDir returns the default source directory name for a manifest basename.
+func DefaultManifestSourceDir(manifestBase string) string {
+	stem := strings.TrimSuffix(manifestBase, filepath.Ext(manifestBase))
+	if stem == "" {
+		stem = manifestBase
+	}
+
+	return stem + ".d"
 }
 
 func implicitPaths(home homeSelection) (Paths, error) {
