@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"gopkg.in/yaml.v3"
@@ -48,7 +50,7 @@ func (frontmatter SkillFrontmatter) StringField(field string) (string, bool) {
 
 // ParseSkillFrontmatter parses canonical frontmatter from exact SKILL.md bytes.
 func ParseSkillFrontmatter(content []byte) (SkillFrontmatter, error) {
-	if err := CheckSkillDocumentSize(int64(len(content))); err != nil {
+	if err := documentlimit.CheckSize(int64(len(content))); err != nil {
 		return SkillFrontmatter{}, err
 	}
 	normalized := normalizeFrontmatterBytes(content)

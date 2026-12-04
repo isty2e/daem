@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
 	"github.com/isty2e/daem/internal/target"
 )
 
-const testMaximumSkillDocumentBytes = int(skillcompat.MaximumSkillDocumentBytes)
+const testMaximumSkillDocumentBytes = int(documentlimit.MaximumBytes)
 
 func TestRepairDocumentReadsBoundUpperAndLowercase(t *testing.T) {
 	exactRoot := t.TempDir()
@@ -137,7 +140,7 @@ func TestApplyRejectsOversizedSkillDocumentReplacementBeforeWrite(t *testing.T) 
 	input := bytes.Repeat([]byte("a"), testMaximumSkillDocumentBytes)
 	writeTestFile(t, root, "SKILL.md", string(input))
 	output := append(append([]byte(nil), input[:len(input)-1]...), []byte("bb")...)
-	operation, err := NewReplaceBytesOperation(
+	operation, err := skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md",
 		len(input)-1,
 		[]byte("a"),
@@ -154,19 +157,6 @@ func TestApplyRejectsOversizedSkillDocumentReplacementBeforeWrite(t *testing.T) 
 	if got := readTestFile(t, root, "SKILL.md"); got != string(input) {
 		t.Fatal("over-limit replay primitive wrote SKILL.md before rejection")
 	}
-}
-
-func TestOperationRejectsOversizedReplacementOperand(t *testing.T) {
-	oversized := bytes.Repeat([]byte("x"), testMaximumSkillDocumentBytes+1)
-	_, err := NewReplaceBytesOperation(
-		"SKILL.md",
-		0,
-		nil,
-		oversized,
-		artifact.HashFileContent(nil),
-		artifact.HashFileContent(oversized),
-	)
-	requireRepairDocumentLimit(t, err)
 }
 
 func TestSkillDocumentReplacementSizeBoundary(t *testing.T) {
@@ -187,7 +177,7 @@ func TestSkillDocumentReplacementSizeBoundary(t *testing.T) {
 func TestApplyRejectsOversizedRenameCandidateBeforeDestinationMutation(t *testing.T) {
 	root := t.TempDir()
 	writeSparseTestFile(t, root, "skill.md", int64(testMaximumSkillDocumentBytes+1))
-	operation, err := NewRenameOperation(
+	operation, err := skillrecipe.NewRenameOperation(
 		"skill.md",
 		"SKILL.md",
 		artifact.HashFileContent(nil),
@@ -224,7 +214,7 @@ func TestRepairAcceptsLargeUnrelatedAttachmentAndExactLowercaseRename(t *testing
 	}
 	t.Cleanup(func() { releaseResult(t, result) })
 	recipe, ok := result.Recipe()
-	if !ok || len(recipe.Operations()) != 1 || recipe.Operations()[0].Kind() != OperationRename {
+	if !ok || len(recipe.Operations()) != 1 || recipe.Operations()[0].Kind() != skillrecipe.OperationRename {
 		t.Fatalf("recipe = %#v, want one casing rename", recipe)
 	}
 }
@@ -308,9 +298,9 @@ func mustSkillDocumentStateError(t *testing.T, root string, relativePath string)
 
 func requireRepairDocumentLimit(t *testing.T, err error) {
 	t.Helper()
-	var limitErr *skillcompat.SkillDocumentLimitError
+	var limitErr *documentlimit.LimitError
 	if !errors.As(err, &limitErr) {
-		t.Fatalf("error = %v, want SkillDocumentLimitError", err)
+		t.Fatalf("error = %v, want documentlimit.LimitError", err)
 	}
 	if limitErr.Limit() != int64(testMaximumSkillDocumentBytes) ||
 		limitErr.Observed() != int64(testMaximumSkillDocumentBytes+1) {

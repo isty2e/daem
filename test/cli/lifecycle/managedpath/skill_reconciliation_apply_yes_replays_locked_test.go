@@ -10,7 +10,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/testkit"
 )
@@ -261,7 +261,7 @@ compat_repair = true
 		t.Fatalf("first repair operation kind = %q, want rename", operations[0].Kind())
 	}
 	wrongFileHash := artifact.HashFileContent([]byte("wrong"))
-	operations[0], err = skillrepair.NewRenameOperation(
+	operations[0], err = skillrecipe.NewRenameOperation(
 		rename.From(),
 		rename.To(),
 		wrongFileHash,
@@ -279,7 +279,7 @@ compat_repair = true
 	if hasOldValue {
 		oldValuePointer = &oldValue
 	}
-	operations[1], err = skillrepair.NewSetFrontmatterStringOperation(
+	operations[1], err = skillrecipe.NewSetFrontmatterStringOperation(
 		frontmatter.Path(),
 		frontmatter.Field(),
 		oldValuePointer,
@@ -293,7 +293,7 @@ compat_repair = true
 	if err != nil {
 		t.Fatalf("NewSetFrontmatterStringOperation returned error: %v", err)
 	}
-	tamperedRecipe, err := skillrepair.NewRecipe(recipe.Input(), recipe.Output(), operations)
+	tamperedRecipe, err := skillrecipe.NewRecipe(recipe.Input(), recipe.Output(), operations)
 	if err != nil {
 		t.Fatalf("NewRecipe returned error: %v", err)
 	}
@@ -359,7 +359,7 @@ compat_repair = true
 	if err != nil {
 		t.Fatalf("NewExactIdentity returned error: %v", err)
 	}
-	tamperedRecipe, err := skillrepair.NewRecipe(recipe.Input(), wrongOutput, recipe.Operations())
+	tamperedRecipe, err := skillrecipe.NewRecipe(recipe.Input(), wrongOutput, recipe.Operations())
 	if err != nil {
 		t.Fatalf("NewRecipe returned error: %v", err)
 	}
@@ -382,7 +382,7 @@ func replaceLockedRepairContract(
 	file lock.File,
 	original lock.LockedSubjectContract,
 	output artifact.ExactIdentity,
-	recipe skillrepair.Recipe,
+	recipe skillrecipe.Recipe,
 ) lock.File {
 	t.Helper()
 	originalDerivation, ok := original.Derivation()

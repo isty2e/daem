@@ -8,7 +8,7 @@ import (
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
@@ -237,9 +237,9 @@ func TestLockedSubjectContractRejectsRepairRecipeCorrelationDrift(t *testing.T) 
 	staleHashDerivation, err := NewDeterministicTransformDerivation(DeterministicTransform{
 		InputIdentity:          recipe.Input(),
 		RecipeHash:             "sha256:stale",
-		AlgorithmID:            skillrepair.DerivationAlgorithmID,
+		AlgorithmID:            skillrecipe.DerivationAlgorithmID,
 		AlgorithmVersion:       "v1",
-		ExecutionDomain:        skillrepair.DerivationExecutionDomain,
+		ExecutionDomain:        skillrecipe.DerivationExecutionDomain,
 		ExpectedOutputIdentity: recipe.Output(),
 	})
 	if err != nil {
@@ -249,22 +249,22 @@ func TestLockedSubjectContractRejectsRepairRecipeCorrelationDrift(t *testing.T) 
 	wrongInputDerivation, err := NewDeterministicTransformDerivation(DeterministicTransform{
 		InputIdentity:          otherInput,
 		RecipeHash:             recipe.Hash(),
-		AlgorithmID:            skillrepair.DerivationAlgorithmID,
+		AlgorithmID:            skillrecipe.DerivationAlgorithmID,
 		AlgorithmVersion:       "v1",
-		ExecutionDomain:        skillrepair.DerivationExecutionDomain,
+		ExecutionDomain:        skillrecipe.DerivationExecutionDomain,
 		ExpectedOutputIdentity: recipe.Output(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wrongAlgorithm := mustContractRepairDerivationWithExecutor(
-		t, recipe, "other.algorithm", "v1", skillrepair.DerivationExecutionDomain,
+		t, recipe, "other.algorithm", "v1", skillrecipe.DerivationExecutionDomain,
 	)
 	wrongVersion := mustContractRepairDerivationWithExecutor(
-		t, recipe, skillrepair.DerivationAlgorithmID, "v2", skillrepair.DerivationExecutionDomain,
+		t, recipe, skillrecipe.DerivationAlgorithmID, "v2", skillrecipe.DerivationExecutionDomain,
 	)
 	wrongDomain := mustContractRepairDerivationWithExecutor(
-		t, recipe, skillrepair.DerivationAlgorithmID, "v1", "other:domain",
+		t, recipe, skillrecipe.DerivationAlgorithmID, "v1", "other:domain",
 	)
 
 	base := LockedSubjectContractInput{

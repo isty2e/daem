@@ -8,13 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 )
 
 func TestSkillDocumentLimitAcceptsExactRawBoundaryWithBOMAndCRLF(t *testing.T) {
 	prefix := []byte("\xef\xbb\xbf---\r\nname: oracle\r\ndescription: Review.\r\n---\r\n")
-	content := append(prefix, bytes.Repeat([]byte("x"), int(MaximumSkillDocumentBytes)-len(prefix))...)
+	content := append(prefix, bytes.Repeat([]byte("x"), int(documentlimit.MaximumBytes)-len(prefix))...)
 	root := writeSkillFrontmatter(t, "oracle", string(content))
 
 	frontmatter, err := loadSkillFrontmatterPath(t, root)
@@ -36,7 +38,7 @@ func TestSkillDocumentLimitRejectsSparseFileOneByteOverBeforeParsing(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Truncate(MaximumSkillDocumentBytes + 1); err != nil {
+	if err := file.Truncate(documentlimit.MaximumBytes + 1); err != nil {
 		file.Close()
 		t.Fatal(err)
 	}
@@ -45,13 +47,13 @@ func TestSkillDocumentLimitRejectsSparseFileOneByteOverBeforeParsing(t *testing.
 	}
 
 	_, err = loadSkillFrontmatterPath(t, root)
-	requireSkillDocumentLimit(t, err, MaximumSkillDocumentBytes+1)
+	requireSkillDocumentLimit(t, err, documentlimit.MaximumBytes+1)
 }
 
 func TestParseSkillFrontmatterRejectsOversizedScalarBeforeYAMLDecode(t *testing.T) {
 	content := append(
 		[]byte("---\ndescription: |-\n  "),
-		bytes.Repeat([]byte("x"), int(MaximumSkillDocumentBytes))...,
+		bytes.Repeat([]byte("x"), int(documentlimit.MaximumBytes))...,
 	)
 	_, err := ParseSkillFrontmatter(content)
 	requireSkillDocumentLimit(t, err, int64(len(content)))
@@ -63,7 +65,7 @@ func TestDiagnosticsClassifiesOversizedSkillDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "SKILL.md")
-	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), int(MaximumSkillDocumentBytes+1)), 0o600); err != nil {
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), int(documentlimit.MaximumBytes+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	view := openSkillView(t, root)
@@ -106,19 +108,19 @@ func TestReadSkillDocumentRejectsUnrelatedArtifactPath(t *testing.T) {
 
 func requireSkillDocumentLimit(t *testing.T, err error, observed int64) {
 	t.Helper()
-	var limitErr *SkillDocumentLimitError
+	var limitErr *documentlimit.LimitError
 	if !errors.As(err, &limitErr) {
-		t.Fatalf("error = %v, want SkillDocumentLimitError", err)
+		t.Fatalf("error = %v, want documentlimit.LimitError", err)
 	}
-	if !errors.Is(err, ErrSkillDocumentTooLarge) {
-		t.Fatalf("error = %v, want ErrSkillDocumentTooLarge", err)
+	if !errors.Is(err, documentlimit.ErrTooLarge) {
+		t.Fatalf("error = %v, want documentlimit.ErrTooLarge", err)
 	}
-	if limitErr.Limit() != MaximumSkillDocumentBytes || limitErr.Observed() != observed {
+	if limitErr.Limit() != documentlimit.MaximumBytes || limitErr.Observed() != observed {
 		t.Fatalf(
 			"limit error = limit %d observed %d, want limit %d observed %d",
 			limitErr.Limit(),
 			limitErr.Observed(),
-			MaximumSkillDocumentBytes,
+			documentlimit.MaximumBytes,
 			observed,
 		)
 	}

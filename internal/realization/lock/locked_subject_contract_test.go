@@ -9,7 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
@@ -323,20 +323,20 @@ func TestLockedSubjectContractCarriesCanonicalRepairRecipe(t *testing.T) {
 	}
 }
 
-func mustContractRepairDerivation(t *testing.T, recipe skillrepair.Recipe) DerivationContract {
+func mustContractRepairDerivation(t *testing.T, recipe skillrecipe.Recipe) DerivationContract {
 	t.Helper()
 	return mustContractRepairDerivationWithExecutor(
 		t,
 		recipe,
-		skillrepair.DerivationAlgorithmID,
+		skillrecipe.DerivationAlgorithmID,
 		"v1",
-		skillrepair.DerivationExecutionDomain,
+		skillrecipe.DerivationExecutionDomain,
 	)
 }
 
 func mustContractRepairDerivationWithExecutor(
 	t *testing.T,
-	recipe skillrepair.Recipe,
+	recipe skillrecipe.Recipe,
 	algorithmID string,
 	algorithmVersion string,
 	executionDomain string,

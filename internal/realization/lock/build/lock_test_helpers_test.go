@@ -19,7 +19,7 @@ import (
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	"github.com/isty2e/daem/internal/target"
@@ -297,7 +297,7 @@ func contentHashForPath(t *testing.T, path string) artifact.ContentHash {
 	return hash
 }
 
-func assertRepairOperationKinds(t *testing.T, operations []skillrepair.Operation, expected []string) {
+func assertRepairOperationKinds(t *testing.T, operations []skillrecipe.Operation, expected []string) {
 	t.Helper()
 
 	if len(operations) != len(expected) {

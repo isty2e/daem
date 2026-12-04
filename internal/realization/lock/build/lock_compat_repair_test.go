@@ -11,7 +11,7 @@ import (
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
@@ -361,7 +361,7 @@ func onlyRepairedSkillContract(
 	t *testing.T,
 	locked lock.File,
 	name string,
-) (lock.LockedSubjectContract, artifact.ExactIdentity, skillrepair.Recipe) {
+) (lock.LockedSubjectContract, artifact.ExactIdentity, skillrecipe.Recipe) {
 	t.Helper()
 	subjects := lockedExactSupplySubjectsOfKind(locked, entity.KindSkill)
 	if len(subjects) != 1 {

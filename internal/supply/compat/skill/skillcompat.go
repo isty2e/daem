@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
@@ -42,7 +44,7 @@ func Diagnostics(
 
 	frontmatter, err := LoadSkillFrontmatter(ctx, view, sourceID)
 	if err != nil {
-		var limitErr *SkillDocumentLimitError
+		var limitErr *documentlimit.LimitError
 		if errors.As(err, &limitErr) {
 			return []Diagnostic{errorDiagnostic(
 				AxisArtifact,

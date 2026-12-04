@@ -7,40 +7,40 @@ import (
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/desired/testfixture"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
 
-func testSkillRepairRecipe(t *testing.T) skillrepair.Recipe {
+func testSkillRepairRecipe(t *testing.T) skillrecipe.Recipe {
 	t.Helper()
 	fileHash := artifact.HashFileContent([]byte("old"))
 	replacedHash := artifact.HashFileContent([]byte("new"))
 	frontmatterHash := artifact.HashFileContent([]byte("after"))
-	rename, err := skillrepair.NewRenameOperation("skill.md", "SKILL.md", fileHash, 0o644)
+	rename, err := skillrecipe.NewRenameOperation("skill.md", "SKILL.md", fileHash, 0o644)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replace, err := skillrepair.NewReplaceBytesOperation(
+	replace, err := skillrecipe.NewReplaceBytesOperation(
 		"SKILL.md", 0, []byte("old"), []byte("new"), fileHash, replacedHash,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	oldValue := "before"
-	set, err := skillrepair.NewSetFrontmatterStringOperation(
+	set, err := skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md", "name", &oldValue, "after", 0,
 		[]byte("name: before"), []byte("name: after"), replacedHash, frontmatterHash,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err := skillrepair.NewRecipe(
+	recipe, err := skillrecipe.NewRecipe(
 		mustSkillIdentity(t, "input"),
 		mustSkillIdentity(t, "output"),
-		[]skillrepair.Operation{rename, replace, set},
+		[]skillrecipe.Operation{rename, replace, set},
 	)
 	if err != nil {
 		t.Fatal(err)

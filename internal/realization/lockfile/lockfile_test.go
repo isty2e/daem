@@ -11,7 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
 
@@ -150,34 +150,31 @@ func TestLoadAcceptsUTF8BOMAndReencodesWithoutIt(t *testing.T) {
 func TestMarshalAndLoadRepairedSkillLockfile(t *testing.T) {
 	contract := repairedSkillSubjectContract(t)
 	file := lockfileWithSubjects(t, contract)
+	fixture := filepath.Join("testdata", "v7-repaired-skill.lock.toml")
+	want, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	content, err := Marshal(file)
 	if err != nil {
 		t.Fatalf("Marshal returned error: %v", err)
 	}
-	rendered := string(content)
-	assertInOrder(t, rendered, []string{
-		"[[locked.subject]]",
-		`entity_id = "skill:oracle"`,
-		"[locked.subject.exact_supply]",
-		"[locked.subject.derivation]",
-		"[locked.subject.derivation.deterministic_transform]",
-		`algorithm_id = "compat.skill.repair"`,
-		"[locked.subject.repair_recipe]",
-		"[[locked.subject.repair_recipe.operation]]",
-		`kind = "rename"`,
-		"[[locked.subject.repair_recipe.operation]]",
-		`kind = "set_frontmatter_string"`,
-	})
+	if !bytes.Equal(content, want) {
+		t.Fatalf("repaired skill lock encoding changed:\nwant:\n%s\ngot:\n%s", want, content)
+	}
 
-	loaded, err := Load(t.Context(), writeLockfileText(t, rendered))
+	loaded, err := Load(t.Context(), fixture)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
 	assertLockedSubjectsEqual(t, loaded.Locked.Subjects(), file.Locked.Subjects())
-	loadedRecipe, ok := loaded.Locked.Subjects()[0].RepairRecipe()
-	if !ok || len(loadedRecipe.Operations()) != 2 {
-		t.Fatalf("loaded repair recipe = %#v, present=%t", loadedRecipe, ok)
+	reencoded, err := Marshal(loaded)
+	if err != nil {
+		t.Fatalf("Marshal after Load returned error: %v", err)
+	}
+	if !bytes.Equal(reencoded, want) {
+		t.Fatalf("repaired skill lock did not round trip:\nwant:\n%s\ngot:\n%s", want, reencoded)
 	}
 }
 
@@ -226,26 +223,26 @@ func repairedSkillSubjectContract(t *testing.T) lock.LockedSubjectContract {
 	output := exactIdentity(t, sourceID, resolvedRef, artifact.HashFileContent([]byte("repaired tree")))
 	originalFileHash := artifact.HashFileContent([]byte("---\ndescription: Demo\n---\n"))
 	repairedFileHash := artifact.HashFileContent([]byte("---\nname: oracle\ndescription: Demo\n---\n"))
-	rename, err := skillrepair.NewRenameOperation("skill.md", "SKILL.md", originalFileHash, 0o600)
+	rename, err := skillrecipe.NewRenameOperation("skill.md", "SKILL.md", originalFileHash, 0o600)
 	if err != nil {
 		t.Fatalf("NewRenameOperation returned error: %v", err)
 	}
-	setName, err := skillrepair.NewSetFrontmatterStringOperation(
+	setName, err := skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md", "name", nil, "oracle", 4, nil, []byte("name: oracle\n"), originalFileHash, repairedFileHash,
 	)
 	if err != nil {
 		t.Fatalf("NewSetFrontmatterStringOperation returned error: %v", err)
 	}
-	recipe, err := skillrepair.NewRecipe(input, output, []skillrepair.Operation{rename, setName})
+	recipe, err := skillrecipe.NewRecipe(input, output, []skillrecipe.Operation{rename, setName})
 	if err != nil {
 		t.Fatalf("NewRecipe returned error: %v", err)
 	}
 	derivation, err := lock.NewDeterministicTransformDerivation(lock.DeterministicTransform{
 		InputIdentity:          input,
 		RecipeHash:             recipe.Hash(),
-		AlgorithmID:            skillrepair.DerivationAlgorithmID,
+		AlgorithmID:            skillrecipe.DerivationAlgorithmID,
 		AlgorithmVersion:       fmt.Sprintf("v%d", recipe.Version()),
-		ExecutionDomain:        skillrepair.DerivationExecutionDomain,
+		ExecutionDomain:        skillrecipe.DerivationExecutionDomain,
 		ExpectedOutputIdentity: output,
 	})
 	if err != nil {

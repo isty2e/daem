@@ -183,13 +183,30 @@ func TestPiDependencyGuardRejectsUnadmittedKernelCapabilityImport(t *testing.T) 
 	}
 }
 
-func TestPiDependencyGuardAcceptsExactKernelCapabilityImport(t *testing.T) {
-	records := []PackageRecord{{
-		ImportPath: "example.com/project/internal/realization/lock",
-		Imports:    []string{"example.com/project/internal/supply/compat/skill/repair"},
+func TestPiDependencyGuardAdmitsPureSkillRecipeInsteadOfRepairAdapter(t *testing.T) {
+	const prefix = "example.com/project/"
+	const model = "internal/realization/lock"
+
+	allowed := []PackageRecord{{
+		ImportPath: prefix + model,
+		Imports:    []string{prefix + "internal/supply/compat/skill/recipe"},
+	}, {
+		ImportPath: prefix + "internal/supply/compat/skill/recipe",
+		Imports:    []string{prefix + "internal/supply/compat/skill/documentlimit"},
 	}}
-	findings := analyzeArchitectureDependencyDirections(records)
-	if countViolationRule(findings, ruleRealizationImportDirection) != 0 {
-		t.Fatalf("exact capability findings:\n%s", FormatReport(findings))
+	if findings := analyzeArchitectureDependencyDirections(allowed); len(findings) != 0 {
+		t.Fatalf("pure recipe or budget import refused:\n%s", FormatReport(findings))
+	}
+
+	for _, edge := range []struct{ from, to, rule string }{
+		{model, "internal/supply/compat/skill/repair", ruleRealizationImportDirection},
+		{"internal/supply/compat/skill/recipe", "internal/supply/compat/skill/repair", ruleSupplyImportDirection},
+		{"internal/supply/compat/skill/recipe", "internal/supply/artifact/access", ruleSupplyImportDirection},
+		{"internal/supply/compat/skill/recipe", "internal/supply/compat/skill", ruleSupplyImportDirection},
+	} {
+		records := []PackageRecord{{ImportPath: prefix + edge.from, Imports: []string{prefix + edge.to}}}
+		if findings := analyzeArchitectureDependencyDirections(records); countViolationRule(findings, edge.rule) != 1 {
+			t.Fatalf("expected refusal for %s -> %s:\n%s", edge.from, edge.to, FormatReport(findings))
+		}
 	}
 }

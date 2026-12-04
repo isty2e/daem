@@ -1,4 +1,5 @@
-package repair
+// Package recipe owns the canonical, invertible skill repair recipe.
+package recipe
 
 import (
 	"crypto/sha256"
@@ -52,15 +53,6 @@ func (recipe Recipe) Output() artifact.ExactIdentity { return recipe.output }
 
 // Operations returns an independent ordered operation copy.
 func (recipe Recipe) Operations() []Operation { return cloneOperations(recipe.operations) }
-
-func (recipe Recipe) clone() Recipe {
-	return Recipe{
-		version:    recipe.version,
-		input:      recipe.input,
-		output:     recipe.output,
-		operations: cloneOperations(recipe.operations),
-	}
-}
 
 // Actions returns stable human-readable operation summaries.
 func (recipe Recipe) Actions() []string {

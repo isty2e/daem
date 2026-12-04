@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/realization/lock"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
@@ -59,16 +60,16 @@ func lockRepairedSkill(
 
 	var (
 		derivation   lock.DerivationContract
-		repairRecipe *skillrepair.Recipe
+		repairRecipe *skillrecipe.Recipe
 	)
 	recipe, repaired := result.Recipe()
 	if repaired {
 		derivation, err = lock.NewDeterministicTransformDerivation(lock.DeterministicTransform{
 			InputIdentity:          inputIdentity,
 			RecipeHash:             recipe.Hash(),
-			AlgorithmID:            skillrepair.DerivationAlgorithmID,
+			AlgorithmID:            skillrecipe.DerivationAlgorithmID,
 			AlgorithmVersion:       fmt.Sprintf("v%d", recipe.Version()),
-			ExecutionDomain:        skillrepair.DerivationExecutionDomain,
+			ExecutionDomain:        skillrecipe.DerivationExecutionDomain,
 			ExpectedOutputIdentity: repairedIdentity,
 		})
 		if err != nil {

@@ -10,6 +10,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
+
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
@@ -46,13 +49,13 @@ func checkSkillDocumentReplacementSize(inputSize int, oldSize int, newSize int) 
 	if inputSize < 0 || oldSize < 0 || oldSize > inputSize || newSize < 0 {
 		return fmt.Errorf("skill document replacement sizes are invalid")
 	}
-	return skillcompat.CheckSkillDocumentSize(
+	return documentlimit.CheckSize(
 		int64(inputSize-oldSize) + int64(newSize),
 	)
 }
 
 func artifactPath(root string, relativePath string) (string, error) {
-	if err := validateRecipePath(relativePath); err != nil {
+	if err := skillrecipe.ValidateRelativePath(relativePath); err != nil {
 		return "", err
 	}
 	return filepath.Join(root, filepath.FromSlash(relativePath)), nil

@@ -1,14 +1,48 @@
-package repair
+package recipe
 
 import (
-	"context"
-	"path/filepath"
+	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/supply/artifact"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/supply/compat/skill/documentlimit"
 )
+
+func TestOperationConstructorRejectsPathTraversal(t *testing.T) {
+	_, err := NewReplaceBytesOperation(
+		"../SKILL.md",
+		0,
+		[]byte("old"),
+		[]byte("new"),
+		artifact.HashFileContent([]byte("old")),
+		artifact.HashFileContent([]byte("new")),
+	)
+	if err == nil {
+		t.Fatal("NewReplaceBytesOperation admitted a noncanonical member path")
+	}
+	if !strings.Contains(err.Error(), "canonical relative file path") {
+		t.Fatalf("error = %q, want path traversal rejection", err)
+	}
+}
+
+func TestOperationRejectsOversizedReplacementOperand(t *testing.T) {
+	oversized := bytes.Repeat([]byte("x"), int(documentlimit.MaximumBytes)+1)
+	_, err := NewReplaceBytesOperation(
+		"SKILL.md",
+		0,
+		nil,
+		oversized,
+		artifact.HashFileContent(nil),
+		artifact.HashFileContent(oversized),
+	)
+	var limitErr *documentlimit.LimitError
+	if !errors.As(err, &limitErr) || limitErr.Limit() != documentlimit.MaximumBytes ||
+		limitErr.Observed() != int64(len(oversized)) {
+		t.Fatalf("oversized operand error = %v, want exact document budget and observed size", err)
+	}
+}
 
 func TestOperationRejectsMalformedVariants(t *testing.T) {
 	tests := map[string]Operation{
@@ -136,7 +170,10 @@ func TestRecipeHashIncludesOrderAndPreconditionBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := replacementRecipe.clone()
+	changed, err := NewRecipe(input, output, replacementRecipe.Operations())
+	if err != nil {
+		t.Fatal(err)
+	}
 	changed.operations[0].replaceBytes.old = []byte("x")
 	if replacementRecipe.Hash() == changed.Hash() {
 		t.Fatal("recipe hash does not include precondition bytes")
@@ -197,25 +234,6 @@ func TestFrontmatterInsertionInverseLowersToExactReplacement(t *testing.T) {
 	body, ok := inverse.ReplaceBytes()
 	if !ok || len(body.New()) != 0 || string(body.Old()) != string(inserted) {
 		t.Fatalf("inverse replacement = %#v, want exact insertion removal", body)
-	}
-}
-
-func TestRepairSucceedsWithReadOnlySourceDirectories(t *testing.T) {
-	originalRoot := filepath.Join(t.TempDir(), "original")
-	writeTestFile(t, originalRoot, "skill.md", "---\ndescription: Demo skill\n---\n")
-	t.Cleanup(func() { _ = chmodTestDirectoryTree(originalRoot, 0o700) })
-	if err := chmodTestDirectoryTree(originalRoot, 0o555); err != nil {
-		t.Fatalf("chmod source directory: %v", err)
-	}
-	input, view := testArtifact(t, originalRoot)
-
-	result, err := Repair(context.Background(), input, view, "review", []target.Target{target.TargetCodex})
-	if err != nil {
-		t.Fatalf("Repair returned error for read-only source: %v", err)
-	}
-	t.Cleanup(func() { releaseResult(t, result) })
-	if !strings.Contains(readTestViewFile(t, resultView(t, result), "SKILL.md"), "name: review") {
-		t.Fatal("repaired output does not contain inserted name")
 	}
 }
 

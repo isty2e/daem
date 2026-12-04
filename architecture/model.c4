@@ -243,7 +243,9 @@ model {
           A repaired skill keeps original input and locked output distinct. Replay verifies the recorded recipe and exact output instead of re-inferring a repair.
         '''
         link ../internal/supply/artifact 'Artifact identity'
-        link ../internal/supply/compat/skill/repair 'Stored repair and replay'
+        link ../internal/supply/compat/skill/recipe 'Immutable repair recipe and inverse'
+        link ../internal/supply/compat/skill/repair 'Staging and verified replay'
+        link ../internal/supply/compat/skill/documentlimit 'Shared skill-document byte budget'
         link ../internal/realization/lockfile/repair_conversion.go 'Locked repair encoding'
         link ../openspec/specs/skill-compatibility/spec.md 'Generation, identity and replay contract'
       }

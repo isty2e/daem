@@ -1,0 +1,92 @@
+version = 7
+
+[locked]
+
+  [[locked.subject]]
+    entity_id = "skill:oracle"
+    subject_id = "resource/skill/oracle"
+    ownership = "manifest"
+    on_absent = "apply"
+    [locked.subject.exact_supply]
+      source_id = "git:locator=https%3A%2F%2Fexample.com%2Frepo.git&path=skills%2Foracle&ref=name%3Amain"
+      resolved_ref = "abc123"
+      kind = "directory"
+      content_hash = "sha256:a4b0ff5f7b04141d47833e76aa7fd08f115e873d4d59db763f6af59d06685339"
+    [locked.subject.derivation]
+      [locked.subject.derivation.deterministic_transform]
+        recipe_hash = "sha256:edc84b0f9cb35d33e5b1835a0271d2c3b339046d247c0b33714f5802100c5d85"
+        algorithm_id = "compat.skill.repair"
+        algorithm_version = "v1"
+        execution_domain = "daem:compat/skill/repair"
+        [locked.subject.derivation.deterministic_transform.input_identity]
+          source_id = "git:locator=https%3A%2F%2Fexample.com%2Frepo.git&path=skills%2Foracle&ref=name%3Amain"
+          resolved_ref = "abc123"
+          kind = "directory"
+          content_hash = "sha256:7b8b418d952d1d2cf05602f8c42ac903945e7a8c9ad89fed6e03e349acd3857a"
+        [locked.subject.derivation.deterministic_transform.expected_output_identity]
+          source_id = "git:locator=https%3A%2F%2Fexample.com%2Frepo.git&path=skills%2Foracle&ref=name%3Amain"
+          resolved_ref = "abc123"
+          kind = "directory"
+          content_hash = "sha256:a4b0ff5f7b04141d47833e76aa7fd08f115e873d4d59db763f6af59d06685339"
+    [locked.subject.repair_recipe]
+      version = 1
+      recipe_hash = "sha256:edc84b0f9cb35d33e5b1835a0271d2c3b339046d247c0b33714f5802100c5d85"
+      [locked.subject.repair_recipe.input]
+        source_id = "git:locator=https%3A%2F%2Fexample.com%2Frepo.git&path=skills%2Foracle&ref=name%3Amain"
+        resolved_ref = "abc123"
+        kind = "directory"
+        content_hash = "sha256:7b8b418d952d1d2cf05602f8c42ac903945e7a8c9ad89fed6e03e349acd3857a"
+      [locked.subject.repair_recipe.output]
+        source_id = "git:locator=https%3A%2F%2Fexample.com%2Frepo.git&path=skills%2Foracle&ref=name%3Amain"
+        resolved_ref = "abc123"
+        kind = "directory"
+        content_hash = "sha256:a4b0ff5f7b04141d47833e76aa7fd08f115e873d4d59db763f6af59d06685339"
+
+      [[locked.subject.repair_recipe.operation]]
+        kind = "rename"
+        from = "skill.md"
+        to = "SKILL.md"
+        file_hash = "sha256:51d10d66800be81fc9e6c9e1854429088c81c4c9ae12260055391fd4bb1401d6"
+        mode = 384
+
+      [[locked.subject.repair_recipe.operation]]
+        kind = "set_frontmatter_string"
+        path = "SKILL.md"
+        field = "name"
+        old_value_present = false
+        new_value = "oracle"
+        offset = 4
+        new_bytes_base64 = "bmFtZTogb3JhY2xlCg=="
+        input_hash = "sha256:51d10d66800be81fc9e6c9e1854429088c81c4c9ae12260055391fd4bb1401d6"
+        output_hash = "sha256:d4962deb3cab4659cb549af09df077946bb168d6753da17da97e4c3de658b52a"
+    [locked.subject.replay]
+      invocation = "unavailable"
+      outcome = "exact"
+      derivation = "exact"
+
+      [[locked.subject.replay.exclusion]]
+        component = "source resolver invocation"
+        reason = "RUNTIME_DEPENDENCY"
+
+    [[locked.subject.operation]]
+      operation = "observe"
+      actuation = "no_mutation"
+      authority = "observe"
+      effect_envelope = "not_applicable"
+      idempotency = "not_applicable"
+      verification = "exact_artifact"
+      trust_activation = "not_required"
+      recovery = "not_applicable"
+
+    [[locked.subject.operation]]
+      operation = "write_projection"
+      actuation = "direct_projection"
+      authority = "manage"
+      route_id = "exact-supply.write"
+      route_adapter_contract_version = "exact-supply.v1"
+      preconditions = ["content_hash_locked", "source_identity_locked"]
+      effect_envelope = "complete"
+      idempotency = "idempotent"
+      verification = "exact_artifact"
+      trust_activation = "not_required"
+      recovery = "atomic"

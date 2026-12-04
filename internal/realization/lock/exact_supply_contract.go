@@ -6,7 +6,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	skillrepair "github.com/isty2e/daem/internal/supply/compat/skill/repair"
+	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -58,7 +58,7 @@ type ExactSupplySubjectInput struct {
 	ExactFileUse              *ExactFileUse
 	AgentConfigPlacement      *configuration.Placement
 	Derivation                DerivationContract
-	RepairRecipe              *skillrepair.Recipe
+	RepairRecipe              *skillrecipe.Recipe
 	SkillSetMemberCorrelation *SkillSetMemberCorrelation
 }
 
