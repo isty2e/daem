@@ -41,6 +41,57 @@ func TestLockedSubjectChangeReasonsCombineSupplyAndDerivation(t *testing.T) {
 	}
 }
 
+func TestLockedSubjectChangeReasonsExplainOperationAndReplayChanges(t *testing.T) {
+	t.Parallel()
+
+	supply := mustContractExactIdentity(t, "review")
+	derivation, err := NewDirectResolutionDerivation(supply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := mustContractReplay(t, ReplayUnavailable, ReplayExact, ReplayNotApplicable)
+	operations := contractSupplyOperations(t, "snapshot.resource.v1")
+	input := LockedSubjectContractInput{
+		EntityID:           mustContractEntityID(t, entity.KindSkill, "review"),
+		SubjectID:          mustTopologySubjectID(t, topology.SubjectResource, "skill", "review"),
+		ExactSupply:        &supply,
+		Derivation:         &derivation,
+		Ownership:          OwnershipManifest,
+		OnAbsent:           OnAbsentApply,
+		Replay:             replay,
+		OperationContracts: operations,
+	}
+	before := mustLockedSubjectContract(t, input)
+	reversed := slices.Clone(operations)
+	slices.Reverse(reversed)
+
+	for _, test := range []struct {
+		name       string
+		operations []OperationContract
+		replay     ReplayCoverage
+		want       []SubjectChange
+	}{
+		{"operation order only", reversed, replay, nil},
+		{"operation route version", contractSupplyOperations(t, "snapshot.resource.v2"), replay, []SubjectChange{SubjectChangeOperations}},
+		{"operation removed", []OperationContract{contractObserveOperation(t, VerificationExactArtifact)}, replay, []SubjectChange{SubjectChangeOperations}},
+		{"replay coverage", operations, mustContractReplay(t, ReplayPartial, ReplayExact, ReplayNotApplicable), []SubjectChange{SubjectChangeReplay}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := input
+			candidate.OperationContracts = test.operations
+			candidate.Replay = test.replay
+			after := mustLockedSubjectContract(t, candidate)
+
+			if got := before.Equal(after); got != (len(test.want) == 0) {
+				t.Fatalf("equal = %t, want %t", got, len(test.want) == 0)
+			}
+			if got := before.ChangeReasons(after); !slices.Equal(got, test.want) {
+				t.Fatalf("change reasons = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestExactSupplyChangesDistinguishFacetPresenceFromComponents(t *testing.T) {
 	t.Parallel()
 
