@@ -154,6 +154,12 @@ func TestAnalyzeImportsEmitsStableResidualRuleNames(t *testing.T) {
 			wantRule:    rulePresentWorkflowImport,
 		},
 		{
+			name:        "adoption progress import outside progress presentation",
+			packagePath: "internal/cli/present",
+			importPath:  "example.com/project/internal/workflow/adopt",
+			wantRule:    rulePresentWorkflowImport,
+		},
+		{
 			name:        "canonical lock refinement reverse import",
 			packagePath: "internal/realization/lock",
 			importPath:  "example.com/project/internal/realization/lock/refine",
