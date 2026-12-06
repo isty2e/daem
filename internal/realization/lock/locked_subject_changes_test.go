@@ -5,8 +5,12 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
 
 func TestLockedSubjectChangeReasonsCombineSupplyAndDerivation(t *testing.T) {
@@ -41,54 +45,58 @@ func TestLockedSubjectChangeReasonsCombineSupplyAndDerivation(t *testing.T) {
 	}
 }
 
-func TestLockedSubjectChangeReasonsExplainOperationAndReplayChanges(t *testing.T) {
+func TestLockedSubjectChangeReasonsForAdmittedPiMCPContracts(t *testing.T) {
 	t.Parallel()
 
-	supply := mustContractExactIdentity(t, "review")
-	derivation, err := NewDirectResolutionDerivation(supply)
+	const server = "review"
+	const launcher = "node"
+	id := mustContractEntityID(t, entity.KindMCPServer, server)
+	projection, err := topologymcp.ProjectionSubject(target.TargetPi, target.ScopeProject, server)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay := mustContractReplay(t, ReplayUnavailable, ReplayExact, ReplayNotApplicable)
-	operations := contractSupplyOperations(t, "snapshot.resource.v1")
-	input := LockedSubjectContractInput{
-		EntityID:           mustContractEntityID(t, entity.KindSkill, "review"),
-		SubjectID:          mustTopologySubjectID(t, topology.SubjectResource, "skill", "review"),
-		ExactSupply:        &supply,
-		Derivation:         &derivation,
-		Ownership:          OwnershipManifest,
-		OnAbsent:           OnAbsentApply,
-		Replay:             replay,
-		OperationContracts: operations,
+	executable, err := topologymcp.ExecutableSubject(launcher)
+	if err != nil {
+		t.Fatal(err)
 	}
-	before := mustLockedSubjectContract(t, input)
-	reversed := slices.Clone(operations)
-	slices.Reverse(reversed)
+	graph := mustTopologyGraph(t, []topology.SubjectID{projection, executable}, []topology.Edge{
+		topology.NewEdge(topology.EdgeLaunchesVia, projection, executable),
+	})
 
-	for _, test := range []struct {
-		name       string
-		operations []OperationContract
-		replay     ReplayCoverage
-		want       []SubjectChange
-	}{
-		{"operation order only", reversed, replay, nil},
-		{"operation route version", contractSupplyOperations(t, "snapshot.resource.v2"), replay, []SubjectChange{SubjectChangeOperations}},
-		{"operation removed", []OperationContract{contractObserveOperation(t, VerificationExactArtifact)}, replay, []SubjectChange{SubjectChangeOperations}},
-		{"replay coverage", operations, mustContractReplay(t, ReplayPartial, ReplayExact, ReplayNotApplicable), []SubjectChange{SubjectChangeReplay}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			candidate := input
-			candidate.OperationContracts = test.operations
-			candidate.Replay = test.replay
-			after := mustLockedSubjectContract(t, candidate)
+	snapshot := func(codec aggregate.CodecContractID, contribution string) File {
+		t.Helper()
 
-			if got := before.Equal(after); got != (len(test.want) == 0) {
-				t.Fatalf("equal = %t, want %t", got, len(test.want) == 0)
-			}
-			if got := before.ChangeReasons(after); !slices.Equal(got, test.want) {
-				t.Fatalf("change reasons = %v, want %v", got, test.want)
-			}
+		subject, err := NewMCPProjectionSubjectContract(MCPProjectionSubjectInput{
+			Graph:               graph,
+			EntityID:            id,
+			PlacementID:         aggregate.MCPPlacementPiProject,
+			CodecContractID:     codec,
+			ServerID:            server,
+			RequestedOnAbsent:   desiredmcp.OnAbsentRemoveBinding,
+			LauncherCommand:     launcher,
+			CanonicalProjection: contribution,
 		})
+		if err != nil {
+			t.Fatalf("construct %s subject: %v", codec, err)
+		}
+		section, err := NewLockedSection([]LockedSubjectContract{subject}, nil)
+		if err != nil {
+			t.Fatalf("admit %s lock: %v", codec, err)
+		}
+
+		return File{Version: CurrentVersion, Locked: section}
+	}
+
+	before := snapshot(aggregate.MCPCodecPiSharedStdio, `{"command":"node","args":[],"env":{}}`)
+	after := snapshot(aggregate.MCPCodecPiNativeStdio, `{"command":"node","args":[],"env":{},"enabled":true,"exposure":"codemode"}`)
+	entries := BuildDelta(before, after).Entries()
+	if len(entries) != 1 || entries[0].Status != DeltaStatusChanged {
+		t.Fatalf("delta = %+v, want one changed subject", entries)
+	}
+
+	want := []SubjectChange{SubjectChangeRealization, SubjectChangeReplay, SubjectChangeOperations}
+	if got := entries[0].Before.ChangeReasons(entries[0].After); !slices.Equal(got, want) {
+		t.Fatalf("change reasons = %v, want %v", got, want)
 	}
 }
 
