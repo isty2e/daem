@@ -1,4 +1,4 @@
-package adopt
+package configcapture
 
 import (
 	"context"
@@ -121,7 +121,7 @@ func normalizeInitialCapture(request AgentConfigInitialCommandInput) (AgentConfi
 	}
 	directory := request.SourceDir
 	if directory == "" {
-		directory = DefaultSourceDir(filepath.Base(paths.ManifestPath))
+		directory = daempaths.DefaultManifestSourceDir(filepath.Base(paths.ManifestPath))
 	}
 	if !filepath.IsAbs(directory) {
 		directory = filepath.Join(paths.ManifestRoot, directory)

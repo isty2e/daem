@@ -133,9 +133,13 @@ model {
         description 'Qualifies selected records at the original home supplied by the operator and commits only the confirmed registry changes.'
         link ../internal/workflow/attach 'Selection, observation and commit'
       }
-      adopt = component 'Import and capture' {
-        description 'Collects qualified host evidence and prepares declaration or native value capture. The Adopt and native capture plans own their input identities and source evidence; Operation-Safety supplies domain and hashing primitives without defining those identities.'
-        link ../internal/workflow/adopt 'Adopt workflow and capture recovery'
+      adopt = component 'Import existing resources' {
+        description 'Qualifies existing resources for import and owns the plan identity and source evidence.'
+        link ../internal/workflow/adopt 'Resource adoption workflow'
+      }
+      capture = component 'Capture native settings' {
+        description 'Owns the capture and recovery approval identities. Recovers a previous file-set transaction without reading new host values.'
+        link ../internal/workflow/configcapture 'Native settings capture and recovery'
       }
       init = component 'Init' {
         description 'Publishes one starter manifest under file-set-only admission.'

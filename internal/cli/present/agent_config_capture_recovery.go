@@ -6,10 +6,10 @@ import (
 	"io"
 
 	"github.com/isty2e/daem/internal/contractversion"
-	workflowadopt "github.com/isty2e/daem/internal/workflow/adopt"
+	"github.com/isty2e/daem/internal/workflow/configcapture"
 )
 
-func captureRecoveryWarnings(plan *workflowadopt.AgentConfigCaptureRecovery) []string {
+func captureRecoveryWarnings(plan *configcapture.AgentConfigCaptureRecovery) []string {
 	warnings := []string{
 		"This invocation only recovers the named source/declaration transaction; it does not read new host values or retry capture.",
 		"Approval covers these named files. Other manifests or programs may read them; exclusive source ownership is not established.",
@@ -27,7 +27,7 @@ func captureRecoveryWarnings(plan *workflowadopt.AgentConfigCaptureRecovery) []s
 	return warnings
 }
 
-func AgentConfigCaptureRecoveryJSON(plan *workflowadopt.AgentConfigCaptureRecovery, mode string) ([]byte, error) {
+func AgentConfigCaptureRecoveryJSON(plan *configcapture.AgentConfigCaptureRecovery, mode string) ([]byte, error) {
 	if err := checkExactDisclosureIdentifier("manifest", plan.ManifestPath()); err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func AgentConfigCaptureRecoveryJSON(plan *workflowadopt.AgentConfigCaptureRecove
 	}, "", "  ")
 }
 
-func PrintAgentConfigCaptureRecovery(out io.Writer, plan *workflowadopt.AgentConfigCaptureRecovery) error {
+func PrintAgentConfigCaptureRecovery(out io.Writer, plan *configcapture.AgentConfigCaptureRecovery) error {
 	if _, err := fmt.Fprintf(out, "Capture recovery: %s\n  manifest: %s\n  source: %s\n  referent: %s\n", plan.Disposition(), humanErrorDetail(plan.ManifestPath()), humanErrorDetail(plan.SourcePath()), humanErrorDetail(plan.SourceReferent())); err != nil {
 		return err
 	}

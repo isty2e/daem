@@ -15,7 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/fileset"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	daempaths "github.com/isty2e/daem/internal/paths"
-	workflowadopt "github.com/isty2e/daem/internal/workflow/adopt"
+	"github.com/isty2e/daem/internal/workflow/configcapture"
 )
 
 // The persisted generation-4 shape is the recovery input under test.
@@ -245,7 +245,7 @@ func TestImportAgentConfigRecoveryRejectsWrongDeclarationAndChangedApproval(t *t
 }
 
 func TestUninitializedCaptureRecoveryCannotExecute(t *testing.T) {
-	if _, err := workflowadopt.ExecuteAgentConfigCaptureRecovery(t.Context(), nil, ""); err == nil {
+	if _, err := configcapture.ExecuteAgentConfigCaptureRecovery(t.Context(), nil, ""); err == nil {
 		t.Fatal("nil recovery executed")
 	}
 }
@@ -356,7 +356,7 @@ func TestImportAgentConfigRecoversSourceSwitchAndRetirement(t *testing.T) {
 				if !retirement {
 					export = filepath.Join(filepath.Dir(manifest), "isolated.json")
 				}
-				plan, err := workflowadopt.BuildAgentConfigUpdatePlan(t.Context(), workflowadopt.AgentConfigUpdateInput{Paths: paths, Name: "chosen", SourcePath: export})
+				plan, err := configcapture.BuildAgentConfigUpdatePlan(t.Context(), configcapture.AgentConfigUpdateInput{Paths: paths, Name: "chosen", SourcePath: export})
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -5,10 +5,10 @@ import (
 	"io"
 
 	clipresent "github.com/isty2e/daem/internal/cli/present"
-	workflowadopt "github.com/isty2e/daem/internal/workflow/adopt"
+	"github.com/isty2e/daem/internal/workflow/configcapture"
 )
 
-func executeCaptureRecoveryInvocation(plan *workflowadopt.AgentConfigCaptureRecovery, dryRun, yes bool, expected string, output requestedOutput, stdout io.Writer, options commandOptions, response *commandResponse) int {
+func executeCaptureRecoveryInvocation(plan *configcapture.AgentConfigCaptureRecovery, dryRun, yes bool, expected string, output requestedOutput, stdout io.Writer, options commandOptions, response *commandResponse) int {
 	fail := func(err error) int { return response.failure(operationFailure, humanFailureDiagnostic(err)) }
 	mode := "recovered"
 	if dryRun {
@@ -38,7 +38,7 @@ func executeCaptureRecoveryInvocation(plan *workflowadopt.AgentConfigCaptureReco
 				return fail(fmt.Errorf("capture recovery canceled"))
 			}
 		}
-		result, err := workflowadopt.ExecuteAgentConfigCaptureRecovery(options.context, plan, plan.Fingerprint())
+		result, err := configcapture.ExecuteAgentConfigCaptureRecovery(options.context, plan, plan.Fingerprint())
 		if err != nil {
 			if result != "" {
 				err = fmt.Errorf("capture recovery completed (%s) but cleanup failed; capture was not executed: %w", result, err)
