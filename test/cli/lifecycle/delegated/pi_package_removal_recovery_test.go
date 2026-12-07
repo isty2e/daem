@@ -24,7 +24,7 @@ func TestPiPackageAlreadyAbsentRetiresClaimWithoutHostInvocation(t *testing.T) {
 			fixture.removeDeclaration(t)
 			fixture.makeSelectedSourceAbsent(t)
 
-			exitCode, stdout, stderr := fixture.runApplyWithRunner(
+			exitCode, stdout, stderr := fixture.runApplyWithRunnerAndFlags(
 				t,
 				func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
 					t.Fatal("already-absent relation invoked Pi")
@@ -42,9 +42,81 @@ func TestPiPackageAlreadyAbsentRetiresClaimWithoutHostInvocation(t *testing.T) {
 			if len(fixture.requests) != 1 {
 				t.Fatalf("requests = %#v, want install only", fixture.requests)
 			}
+			_, rows, found := strings.Cut(stdout, "Apply results:\n")
+			if !found || !strings.Contains(rows, "Retired daem record") ||
+				!strings.Contains(rows, "extension/tools-managed  pi ("+string(scope)+")") {
+				t.Fatalf("apply did not disclose the completed retirement: %s", stdout)
+			}
 			fixture.assertClaimCount(t, 0)
 			fixture.assertRetainedBoundaries(t)
 		})
+	}
+}
+
+func TestPiApplyReportsCommittedRecordRetirementDespiteLaterInstallFailure(t *testing.T) {
+	fixture := newPiRemovalLifecycleFixture(t, target.ScopeProject, "git", func(string) string {
+		return "git:github.com/acme/pi-tools@v1"
+	})
+	fixture.install(t)
+	fixture.removeDeclaration(t)
+	fixture.makeSelectedSourceAbsent(t)
+	runExtensionAuthoringCLI(t, "add", "extension", "later", "npm:later-fixture@1.0.0",
+		"--manifest", fixture.manifestPath, "--target", "pi", "--scope", "project")
+
+	code, stdout, stderr := fixture.runApplyWithRunnerAndFlags(
+		t,
+		func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
+			if len(request.Args) == 0 || request.Args[0] != "install" {
+				t.Fatalf("unexpected host work: %#v", request)
+			}
+			return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 1}
+		},
+	)
+	if code != 1 || !strings.Contains(stderr, "apply failed:") ||
+		!strings.Contains(stderr, "Retired daem record") || !strings.Contains(stderr, "extension/tools-managed") ||
+		strings.Contains(stdout, "Apply results:") {
+		t.Fatalf("partial apply exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	fixture.assertClaimCount(t, 0)
+}
+
+func TestPiApplyReportsCommittedRecordRetirementDespiteLaterRemovalFailure(t *testing.T) {
+	fixture := newPiRemovalLifecycleFixture(t, target.ScopeGlobal, "git", func(string) string {
+		return "git:github.com/acme/pi-tools@v1"
+	})
+	fixture.install(t)
+	const otherSource = "npm:second-fixture@1.0.0"
+	runExtensionAuthoringCLI(t, "add", "extension", "second", otherSource,
+		"--manifest", fixture.manifestPath, "--target", "pi", "--scope", "global")
+
+	code, stdout, stderr := fixture.runApplyWithRunner(t, func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
+		if len(request.Args) != 2 || request.Args[0] != "install" || request.Args[1] != otherSource {
+			t.Fatalf("unexpected fixture install %v", request.Args)
+		}
+		writePiPackageSettings(t, fixture.selectedSettings, []string{fixture.selectedStoredRef, otherSource, "npm:unrelated@9"})
+		return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 0}
+	})
+	if code != 0 || stderr != "" {
+		t.Fatalf("seed second claim: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	fixture.assertClaimCount(t, 2)
+	fixture.removeDeclaration(t)
+	runExtensionAuthoringCLI(t, "remove", "extension", "second", "--manifest", fixture.manifestPath)
+	fixture.makeSelectedSourceAbsent(t)
+	writePiPackageSettings(t, fixture.selectedSettings, []string{otherSource, "npm:unrelated@9"})
+
+	code, stdout, stderr = fixture.runApplyWithRunnerAndFlags(t, func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
+		if len(request.Args) != 2 || request.Args[0] != "remove" || request.Args[1] != otherSource {
+			t.Fatalf("unexpected retirement command %v", request.Args)
+		}
+		return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 1}
+	})
+	fixture.assertClaimCount(t, 1)
+	_, retired, found := strings.Cut(stderr, "Retired daem record")
+	if code != 1 || !strings.Contains(stderr, "apply failed:") || !found ||
+		!strings.HasPrefix(strings.TrimSpace(retired), "extension/tools-managed  pi (global)") ||
+		strings.Count(stderr, "Retired daem record") != 1 || strings.Contains(stdout, "Apply results:") {
+		t.Fatalf("partial retirement exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
@@ -88,7 +160,7 @@ func TestPiPackagePartialRemovalSettlesWithoutHostReinvocation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			exitCode, stdout, stderr = fixture.runApplyWithRunner(
+			exitCode, stdout, stderr = fixture.runApplyWithRunnerAndFlags(
 				t,
 				func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
 					t.Fatal("pending settlement reinvoked Pi")
@@ -102,6 +174,10 @@ func TestPiPackagePartialRemovalSettlesWithoutHostReinvocation(t *testing.T) {
 					stdout,
 					stderr,
 				)
+			}
+			_, rows, found := strings.Cut(stdout, "Apply results:\n")
+			if !found || !strings.Contains(rows, "Retired daem record") || !strings.Contains(rows, "extension/tools-managed") {
+				t.Fatalf("pending removal settled without a confirmed retirement result: %s", stdout)
 			}
 			if len(fixture.requests) != 2 {
 				t.Fatalf("requests = %#v, want install and one remove", fixture.requests)

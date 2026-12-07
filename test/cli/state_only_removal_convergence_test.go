@@ -173,7 +173,7 @@ func TestAuthoringRemovalOfLastInstructionConvergesThroughStatusInventoryAndAppl
 		"add", "instruction", "project", "./instructions/project.md",
 		"--target", "codex",
 	}, "added: instruction/project", "lockfile: wrote")
-	runCUXJourney(t, []string{"apply", "--yes"}, "applied: 1 action")
+	runCUXJourney(t, []string{"apply", "--yes"}, "+ Added managed", "instruction/project")
 	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "project instructions\n")
 
 	runCUXJourney(t, []string{"remove", "instruction", "project"}, "removed: instruction/project", "lockfile: wrote")
@@ -204,8 +204,8 @@ func TestAuthoringRemovalOfLastInstructionConvergesThroughStatusInventoryAndAppl
 		t.Fatalf("managed_count=%d, want removed instruction still inventoried", inventory.ManagedCount)
 	}
 
-	runCUXJourney(t, []string{"apply", "--target", "codex", "--dry-run"}, "remove managed output")
-	runCUXJourney(t, []string{"apply", "--target", "codex", "--yes"}, "applied: 1 action")
+	runCUXJourney(t, []string{"apply", "--target", "codex", "--dry-run"}, "- Remove managed", "instruction/project")
+	runCUXJourney(t, []string{"apply", "--target", "codex", "--yes"}, "- Removed managed", "instruction/project")
 	if _, err := os.Stat(filepath.Join(root, "AGENTS.md")); !os.IsNotExist(err) {
 		t.Fatalf("AGENTS.md exists or stat failed after removal: %v", err)
 	}

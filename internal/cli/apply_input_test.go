@@ -183,7 +183,7 @@ func TestRunApplyInputDiagnostics(t *testing.T) {
 						t.Fatalf("real empty-plan control failed: ready=%t err=%v", plan.ReconciliationReady, err)
 					}
 					var expectedPlan bytes.Buffer
-					clipresent.PrintDryRunPlanWithOptions(&expectedPlan, clipresent.HumanPlanInput{Reconciliation: plan.Reconciliation}, clipresent.HumanOptions{})
+					clipresent.PrintApplyChangesWithOptions(&expectedPlan, clipresent.HumanPlanInput{Reconciliation: plan.Reconciliation}, clipresent.HumanOptions{})
 					if !strings.Contains(stdout.String(), expectedPlan.String()) {
 						t.Errorf("real empty plan was suppressed: stdout=%q expected=%q", &stdout, &expectedPlan)
 					}

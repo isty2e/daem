@@ -62,24 +62,42 @@ type resourcePlanFacts struct {
 }
 
 func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanInput, options HumanOptions) {
+	printActionPlan(output, label, input, options, false)
+}
+
+func printActionPlan(output io.Writer, label string, input HumanPlanInput, options HumanOptions, compact bool) {
 	if input.Comparisons != nil {
 		input.comparisonBudget = &dryRunDiffCellBudget{remaining: maximumDryRunDiffReportCells}
 	}
 	decisions := sortedHumanRows(input.Reconciliation.Decisions(), humanDecisionOrder)
-	current, pending, blocked := 0, 0, 0
-	for _, decision := range decisions {
-		switch {
-		case decision.IsNoOp():
-			current++
-		case projectionDecisionBlocked(decision):
-			blocked++
-		default:
-			pending++
+	if compact {
+		printCompactManagedChanges(output, decisions, false)
+		hasOutputWork := false
+		for _, decision := range decisions {
+			if !decision.IsNoOp() {
+				hasOutputWork = true
+				break
+			}
 		}
+		if !hasOutputWork && len(input.Reconciliation.NativeNarrowings()) == 0 {
+			fmt.Fprintln(output, "  No managed output changes.")
+		}
+	} else {
+		current, pending, blocked := 0, 0, 0
+		for _, decision := range decisions {
+			switch {
+			case decision.IsNoOp():
+				current++
+			case projectionDecisionBlocked(decision):
+				blocked++
+			default:
+				pending++
+			}
+		}
+		fmt.Fprintf(output, "%s: %s (current=%d pending=%d blocked=%d)\n", label,
+			CountLabel(input.Reconciliation.ProjectionDecisionCount(), "output entry", "output entries"),
+			current, pending, blocked)
 	}
-	fmt.Fprintf(output, "%s: %s (current=%d pending=%d blocked=%d)\n", label,
-		CountLabel(input.Reconciliation.ProjectionDecisionCount(), "output entry", "output entries"),
-		current, pending, blocked)
 
 	facts := resourcePlanFactsFrom(input)
 	matched := make(map[resourcePlanKey]bool)
@@ -90,6 +108,9 @@ func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanI
 		}
 		decision := group.decisions[0]
 		if managed, ok := decision.ManagedPath(); ok {
+			if compact && compactManagedVerb(managed, false) != "" {
+				continue
+			}
 			if !managed.IsNoOp() || options.Verbose {
 				printManagedResourcePlan(output, managed, options)
 				input.printComparison(output, managed.Subject())

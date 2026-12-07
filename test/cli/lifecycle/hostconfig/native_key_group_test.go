@@ -61,7 +61,7 @@ func TestNativeKeyGroupAppliedResult(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("native Apply failed: %d %s %s", code, stdout, stderr)
 	}
-	_, result, present := strings.Cut(stdout, "output results: 3 output entries")
+	_, result, present := strings.Cut(stdout, "Apply results:\n")
 	if !present || strings.Count(result, `resource="agent-config/preferences"`) != 1 || strings.Count(result, `destination=".codex/config.toml"`) != 1 {
 		t.Fatalf("confirmed result did not group atomic output entries: %s", stdout)
 	}
@@ -142,8 +142,8 @@ func TestNativeKeyGroupRemovalResult(t *testing.T) {
 	for _, args := range [][]string{{"apply", "--dry-run"}, {"apply", "--yes"}} {
 		args = append(args, "--manifest", fixture.Manifest)
 		code, stdout, stderr := testkit.RunCapturedCLI(args...)
-		if code != 0 || strings.Count(stdout, `resource="agent-config/preferences"`) != 1 || !strings.Contains(stdout, "2 output entries") {
-			t.Fatalf("removal lost declaration grouping or counts: %d %s %s", code, stdout, stderr)
+		if code != 0 || strings.Count(stdout, `resource="agent-config/preferences"`) != 1 {
+			t.Fatalf("removal lost declaration grouping: %d %s %s", code, stdout, stderr)
 		}
 		for _, key := range []string{"a", "b"} {
 			if !strings.Contains(stdout, "key: "+key+": remove managed output") {

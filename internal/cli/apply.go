@@ -237,19 +237,12 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			return response.failure(operationFailure, humanFailureDiagnostic(err))
 		}
 
-		relationActionsDisclosed := false
-		relationOrdersDisclosed := false
-		carrierAbsencesDisclosed := false
 		humanOptions := clipresent.HumanOptions{Verbose: *verbose}
 		if interactiveConfirmation {
 			clipresent.PrintRecoveryCleanup(stdout, readinessPlanning.RecoveryCleanup)
 			clipresent.PrintPermissionProtection(stdout, readinessPlanning.PermissionProtection)
 			clipresent.PrintLockOnlyResourceSummary(stdout, clipresent.LockOnlyResourcesFrom(readinessPlanning.LockOnly))
-			clipresent.PrintCarrierReconciliationWithOptions(stdout, readinessPlanning.Reconciliation, humanOptions)
-			relationActionsDisclosed = true
-			relationOrdersDisclosed = true
-			carrierAbsencesDisclosed = true
-			clipresent.PrintActionPlanWithOptions(stdout, "apply", clipresent.HumanPlanInput{
+			clipresent.PrintApplyChangesWithOptions(stdout, clipresent.HumanPlanInput{
 				ClaudeHookSettings: readinessPlanning.ClaudeHookSettings,
 				Reconciliation:     readinessPlanning.Reconciliation,
 				MCPStatuses:        mcpStatuses,
@@ -270,10 +263,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		}
 		if !interactiveConfirmation && arguments.output != requestedJSON {
 			clipresent.PrintDiagnosticsWithOptions(stdout, readinessPlanning.Diagnostics, humanOptions)
-			clipresent.PrintCarrierReconciliationWithOptions(stdout, readinessPlanning.Reconciliation, humanOptions)
-			relationActionsDisclosed = true
-			relationOrdersDisclosed = true
-			carrierAbsencesDisclosed = true
+			clipresent.PrintApplyCarrierPlanWithOptions(stdout, readinessPlanning.Reconciliation, humanOptions)
 			clipresent.PrintDelegateActionsWithOptions(stdout, readinessPlanning.Reconciliation.Delegates(), humanOptions)
 		}
 
@@ -321,7 +311,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			}
 			clipresent.PrintRecoveryCleanup(stderr, result.RecoveryCleanup)
 			clipresent.PrintDelegateAttemptsWithOptions(stderr, delegateAttemptInputs, humanOptions)
-			clipresent.PrintCarrierHandoffProgress(stderr, result.Reconciliation, result.CarrierHandoffProgress)
+			clipresent.PrintCarrierHandoffProgressWithOptions(stderr, result.Reconciliation, result.CarrierHandoffProgress, humanOptions)
 			clipresent.PrintCarrierReconciliationAdoptionResultsWithOptions(
 				stderr,
 				result.Reconciliation,
@@ -331,7 +321,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				humanOptions,
 			)
 			clipresent.PrintRelationOrderResultsWithOptions(stderr, result.RelationOrderResults, humanOptions)
-			if presentErr := clipresent.PrintHostRouteAttemptsWithOptions(stderr, result.HostRouteAttempts, humanOptions); presentErr != nil {
+			if !*verbose {
+				clipresent.PrintApplyCarrierRecordRetirements(stderr, result.CarrierRecordRetirements)
+			}
+			if presentErr := clipresent.PrintApplyHostAttemptsWithOptions(stderr, result.HostRouteAttempts, readinessPlanning.Reconciliation, result.Reconciliation, humanOptions); presentErr != nil {
 				printApplyFailure(stderr, presentErr, applyFailureDiagnostics, result, *verbose)
 			}
 			diagnostic := applyFailureDiagnostic(*manifestPath, err, applyFailureExecution, result, *verbose)
@@ -366,8 +359,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		}
 
 		clipresent.PrintRecoveryCleanup(stdout, result.RecoveryCleanup)
-		fmt.Fprintf(stdout, "applied: %s\n", clipresent.CountLabel(result.ActionCount, "action", "actions"))
-		clipresent.PrintCarrierHandoffProgress(stdout, result.Reconciliation, result.CarrierHandoffProgress)
+		if *verbose {
+			fmt.Fprintf(stdout, "applied: %s\n", clipresent.CountLabel(result.ActionCount, "action", "actions"))
+		}
+		clipresent.PrintCarrierHandoffProgressWithOptions(stdout, result.Reconciliation, result.CarrierHandoffProgress, humanOptions)
 		if !interactiveConfirmation {
 			clipresent.PrintPermissionProtection(stdout, result.PermissionProtection)
 		}
@@ -379,19 +374,16 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			result.ExecutionAttempted,
 			humanOptions,
 		)
-		clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
-		clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions)
-		if !relationActionsDisclosed {
-			clipresent.PrintRelationActionsWithOptions(stdout, result.Reconciliation.Relations(), humanOptions)
+		var presentErr error
+		if *verbose {
+			clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
+			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions)
+			presentErr = clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions)
+		} else {
+			presentErr = clipresent.PrintApplyChangeResults(stdout, result, readinessPlanning.Reconciliation)
 		}
-		if !relationOrdersDisclosed {
-			clipresent.PrintRelationOrderActionsWithOptions(stdout, result.Reconciliation.RelationOrders(), humanOptions)
-		}
-		if !carrierAbsencesDisclosed {
-			clipresent.PrintCarrierAbsenceActionsWithOptions(stdout, result.Reconciliation.CarrierAbsences(), humanOptions)
-		}
-		if err := clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions); err != nil {
-			printApplyFailure(stderr, err, applyFailureDiagnostics, result, *verbose)
+		if presentErr != nil {
+			printApplyFailure(stderr, presentErr, applyFailureDiagnostics, result, *verbose)
 			return 1
 		}
 		clipresent.PrintDelegateAttemptsWithOptions(stdout, delegateAttemptInputs, humanOptions)

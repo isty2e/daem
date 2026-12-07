@@ -128,8 +128,8 @@ scope = %q
 			}
 
 			preview := run(checkExit, "apply", "--dry-run")
-			if !strings.HasPrefix(preview, "dry-run: "+wantCounts+"\n") {
-				t.Fatalf("preview lacks scoped configuration counts: %s", preview)
+			if !test.conflict && !strings.Contains(preview, "Changes to apply:") {
+				t.Fatalf("preview lacks its change list: %s", preview)
 			}
 			for _, name := range []string{"context7", "filesystem"} {
 				scope := "project"

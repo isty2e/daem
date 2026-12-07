@@ -130,6 +130,12 @@ command = "make test"
 						args = append(args, "--verbose")
 					}
 					output := runCountUnitCLI(t, manifest, args...)
+					if invocation.prefix == "dry-run" && !verbose {
+						if !bytes.HasPrefix(output, []byte("Changes to apply:\n")) {
+							t.Fatalf("default dry-run did not show changes: %s", output)
+						}
+						continue
+					}
 					want := invocation.prefix + ": " + test.countLabel
 					found := false
 					for line := range strings.Lines(string(output)) {
@@ -183,7 +189,7 @@ func TestHumanAppliedCountRetainsActionUnit(t *testing.T) {
 			testkit.WriteFile(t, root, "daem.toml", manifestContent)
 			manifest := filepath.Join(root, "daem.toml")
 			runCountUnitCLI(t, manifest, "lock")
-			output := runCountUnitCLI(t, manifest, "apply", "--yes")
+			output := runCountUnitCLI(t, manifest, "apply", "--yes", "--verbose")
 			found := false
 			for line := range strings.Lines(string(output)) {
 				if strings.TrimSuffix(line, "\n") == test.want {

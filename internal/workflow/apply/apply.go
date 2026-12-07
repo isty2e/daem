@@ -41,15 +41,16 @@ var errProspectiveCarrierHandoff = errors.New("prospective carrier handoff decis
 var errUnsettledCarrierHandoff = errors.New("carrier source replacement requires its reserved retirement and replan phase")
 
 type runResult struct {
-	ActionCount           int
-	StatePath             string
-	State                 durable.Snapshot
-	GlobalCarrierClaims   durablecarrier.GlobalCarrierClaims
-	HostRouteAttempts     []durableattempt.HostRouteAttempt
-	DelegateAttempts      []DelegateAttemptResult
-	RelationOrderResults  []RelationOrderExecutionResult
-	Reconciliation        reconcile.Result
-	ReconciliationUpdated bool
+	ActionCount              int
+	StatePath                string
+	State                    durable.Snapshot
+	GlobalCarrierClaims      durablecarrier.GlobalCarrierClaims
+	HostRouteAttempts        []durableattempt.HostRouteAttempt
+	CarrierRecordRetirements []durablecarrier.ManagedCarrierClaim
+	DelegateAttempts         []DelegateAttemptResult
+	RelationOrderResults     []RelationOrderExecutionResult
+	Reconciliation           reconcile.Result
+	ReconciliationUpdated    bool
 }
 
 type runOptions struct {

@@ -52,18 +52,18 @@ scope = "project"
 		`resource="skill/zeta" targets=antigravity-cli,codex scope=project`,
 		`resource="skill/zeta" target=claude-code scope=project`,
 	}
-	for _, command := range [][]string{{"status"}, {"apply", "--dry-run"}} {
-		assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, command...)), want)
-	}
+	assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, "status")), want)
+	compact := []string{"skill/alpha  antigravity-cli, codex, claude-code (project)", "skill/zeta  antigravity-cli, codex, claude-code (project)"}
+	assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, "apply", "--dry-run")), compact)
 	if !bytes.Equal(jsonBefore, runCountUnitCLI(t, manifest, "status", "--json")) {
 		t.Fatal("human status or dry-run changed canonical JSON or host state")
 	}
 	applied := string(runCountUnitCLI(t, manifest, "apply", "--yes"))
-	_, results, found := strings.Cut(applied, "output results: 4 output entries\n")
-	if !found || !strings.Contains(applied, "applied: 4 actions\n") {
-		t.Fatalf("missing result boundary/counts:\n%s", applied)
+	_, results, found := strings.Cut(applied, "Apply results:\n")
+	if !found {
+		t.Fatalf("missing result boundary:\n%s", applied)
 	}
-	assertHumanReferenceOrder(t, results, want)
+	assertHumanReferenceOrder(t, results, compact)
 	for _, name := range []string{"alpha", "zeta"} {
 		for _, directory := range []string{".agents/skills", ".claude/skills"} {
 			testkit.AssertFileContent(t, filepath.Join(root, directory, name, "SKILL.md"), fmt.Sprintf("---\nname: %s\ndescription: fixture\n---\n%s\n", name, name))

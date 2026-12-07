@@ -347,7 +347,7 @@ func TestApplyRecoveryCleanupHumanReportsPartialFailureAndRetry(t *testing.T) {
 	stderr.Reset()
 	code = RunWithOptions(args, RunOptions{Stdout: &stdout, Stderr: &stderr})
 	pair = strings.Index(stdout.String(), "completed manifest and lockfile update: recovery cleared")
-	applied := strings.Index(stdout.String(), "applied:")
+	applied := strings.Index(stdout.String(), "Apply results:")
 	if code != 0 || pair < 0 || applied <= pair || stderr.Len() != 0 {
 		t.Fatalf("cleanup retry exit=%d, stdout=%s, stderr=%s", code, &stdout, &stderr)
 	}

@@ -1779,6 +1779,12 @@ plan and asks once. Non-interactive apply requires `--yes`. Every selected
 supported config action and delegated route is ordinary apply work; there is no
 separate route-attempt mode.
 
+In the default preview, rows name what daem will do and where. An extension
+install names the host that will run it. An ownership-record update explicitly
+leaves the managed files alone. A conditional extension-order check is a
+separate row because it concerns the sequence as a whole, not one extension.
+Review the warnings and any blockers before confirming.
+
 If you delete a managed file or an entry in a shared configuration and then
 remove its declaration, apply can clear its management record without
 recreating or deleting host content. It checks that the output is still
@@ -1895,22 +1901,22 @@ Apply also rejects any host mutation path that equals, contains, or is contained
 by a local source consumed by the same manifest. Such an operation would mutate
 its own locked input and could not remain reproducible on the next run.
 
-Nonempty ordinary output results have their own `output results: N output entries`
-heading in both default and verbose output. It counts the same output-entry units
-as the plan: a shared managed path counts once, while each aggregate subject
-counts separately even within one configuration file. The overall `applied`
-action count also includes other work, such as extension ordering and carrier
-claim changes. Default extension-order results summarize exact, unchanged
-sequences; changed sequences and non-exact outcomes remain visible. Carrier
-adoption results continue to show recorded claim transitions and provenance.
+Results distinguish completed file changes, updates to daem's records, and
+observations after host commands. If an extension is already absent, apply
+reports retiring its management record separately from removing it on the
+host. It shows confirmed record retirements even if a later removal or
+replacement fails. An extension found after an install command is an
+observation of presence, not a check of runtime readiness. Identical managed
+changes for different targets can share one row. Distinct placements for the same target
+and individual configuration keys retain their own rows. Blocked work,
+uncertainty, and partial results remain visible.
 
-Successful default apply output contains counts and a concise row for every
-performed output-entry action. Unchanged output entries do not get result rows.
-Attempted-but-unverified results, retained residue classes, and failures remain
-visible, with a next action only when needed. `--verbose` adds bounded paths,
-reason codes, selected source/ref, and evidence. Raw subprocess output and
-secret values are never printed. Redaction checks both captured and
-display-normalized spellings.
+`--verbose` includes the `output results: N output entries` count, evidence,
+and bounded paths. A shared managed path counts once; individual contributions
+in one configuration document count separately. Use `--json` to consume typed
+actions, order outcomes, and host attempts. Raw subprocess output and secret
+values are never printed. Redaction checks both captured and display-normalized
+spellings.
 
 Status and apply-dry-run JSON use the
 [reconciliation-plan family](#json-schema-contract). The document contains

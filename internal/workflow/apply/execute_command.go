@@ -895,6 +895,7 @@ func executeWithDependencies(
 	runResult.ActionCount += handoffPhase.retired.ActionCount
 	prerequisiteAttempts := append(handoffPhase.retired.HostRouteAttempts, providerPhase.attempts...)
 	runResult.HostRouteAttempts = append(prerequisiteAttempts, runResult.HostRouteAttempts...)
+	current.result.CarrierRecordRetirements = runResult.CarrierRecordRetirements
 	if err != nil && handoffFailed && handoffPhase.retired.StatePath != "" {
 		// The native callback may fail after committing newer state/registry.
 		// Preserve that actual successor rather than the native prefix baseline.

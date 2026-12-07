@@ -64,8 +64,9 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 	}
 	adoption, stderr := run(0, "apply", "--manage-existing", "--yes")
 	if stderr != "" || !strings.Contains(adoption, "carrier adoption results: 2 entries") ||
-		strings.Count(adoption, "recorded external carrier claim") != 2 || !strings.Contains(adoption, "provenance=explicitly_adopted_observed") {
-		t.Fatalf("state-only transitions were hidden: stdout=%s stderr=%s", adoption, stderr)
+		strings.Count(adoption, "recorded external carrier claim") != 2 || !strings.Contains(adoption, "provenance=explicitly_adopted_observed") ||
+		strings.Contains(adoption, "Apply results:") {
+		t.Fatalf("adoption did not report its transitions cleanly: stdout=%s stderr=%s", adoption, stderr)
 	}
 	testkit.AssertFileContent(t, settings, initial)
 
@@ -89,6 +90,12 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 		stdout, stderr := run(0, args...)
 		if stderr != "" {
 			t.Fatal(stderr)
+		}
+		if args[0] == "apply" {
+			if !strings.Contains(stdout, "No managed output changes.") || strings.Contains(stdout, "entries (") {
+				t.Fatalf("compact preview repeated unchanged populations: %s", stdout)
+			}
+			continue
 		}
 		for _, header := range []string{
 			"relation actions: 2 entries (2 unchanged)",
@@ -116,7 +123,7 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 		}
 	}
 	retry, stderr := run(0, "apply", "--yes")
-	if stderr != "" || !strings.Contains(retry, "extension order results: 1 sequence (1 unchanged)\n") || strings.Contains(retry, "  - exact") {
+	if stderr != "" || !strings.Contains(retry, "No changes applied.") || strings.Contains(retry, "Updated order") {
 		t.Fatalf("unchanged execution result was not summarized: stdout=%s stderr=%s", retry, stderr)
 	}
 	testkit.WriteFile(t, root, "skills/output/SKILL.md", "---\nname: output\ndescription: fixture\n---\n")
@@ -126,21 +133,18 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 	}
 	testkit.WriteFile(t, root, ".pi/settings.json", `{"packages":["npm:@acme/beta@1.0.0","npm:@acme/alpha@1.0.0"]}`)
 	preview, stderr := run(0, "apply", "--dry-run")
-	if stderr != "" || !strings.Contains(preview, "1 output entry (current=0 pending=1 blocked=0)") {
+	if stderr != "" || !strings.Contains(preview, "Update order") || !strings.Contains(preview, "skill/output") {
 		t.Fatalf("preview unit changed: stdout=%s stderr=%s", preview, stderr)
 	}
 	changed, stderr := run(0, "apply", "--yes")
-	if stderr != "" || !strings.Contains(changed, "applied: 2 actions\n") ||
-		!strings.Contains(changed, "output results: 1 output entry\n") ||
-		!strings.Contains(changed, "  - converged ") || !strings.Contains(changed, "changed=true") {
-		t.Fatalf("mixed results lost their independent units: stdout=%s stderr=%s", changed, stderr)
+	if stderr != "" {
+		t.Fatal(stderr)
 	}
-	orderHeading := strings.Index(changed, "extension order results:")
-	outputHeading := strings.Index(changed, "output results:")
-	outputRow := strings.Index(changed, ` resource="skill/output"`)
-	if orderHeading < 0 || outputHeading <= orderHeading || outputRow <= outputHeading {
-		t.Fatalf("output rows look nested under extension order: %s", changed)
+	_, results, found := strings.Cut(changed, "Apply results:\n")
+	if !found {
+		t.Fatalf("apply results missing: %s", changed)
 	}
+	assertOrderedText(t, results, "~ Updated order", "+ Added managed", "skill/output")
 	assertOrderedText(t, string(testkit.ReadFile(t, settings)), "npm:@acme/alpha@1.0.0", "npm:@acme/beta@1.0.0")
 
 	_, stderr = run(0, "add", "extension", "gamma", "npm:@acme/gamma@1.0.0", "--target", "pi", "--scope", "project")

@@ -48,8 +48,12 @@ func TestNativeApplyRetiresAlreadyAbsentCarrierClaim(t *testing.T) {
 				t.Fatalf("carrier absences = %#v, want the exact already-absent claim", absences)
 			}
 
-			if _, err := ExecuteWithOptions(t.Context(), prepared, ExecuteOptions{PlanWasDisclosed: true}); err != nil {
+			result, err := ExecuteWithOptions(t.Context(), prepared, ExecuteOptions{PlanWasDisclosed: true})
+			if err != nil {
 				t.Fatal(err)
+			}
+			if len(result.CarrierRecordRetirements) != 1 || !result.CarrierRecordRetirements[0].ExactEqual(claim) {
+				t.Fatalf("retirement results = %#v, want the exact retired record", result.CarrierRecordRetirements)
 			}
 
 			retry, err := PlanWrite(t.Context(), input)

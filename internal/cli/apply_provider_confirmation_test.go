@@ -189,7 +189,7 @@ func TestRunApplyInteractiveAcceptsRenewedProviderOrderRisk(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if !strings.Contains(stdout.String(), "applied:") ||
+	if !strings.Contains(stdout.String(), "Apply results:") || !strings.Contains(stdout.String(), "Updated order") ||
 		!strings.Contains(stderr.String(), "Proceed with updated apply plan? [y/N]:") {
 		t.Fatalf(
 			"renewed success output incomplete: stdout=%q stderr=%q",
@@ -357,7 +357,7 @@ func TestRunApplyRejectsDeclarationChangeDuringRenewedConsent(t *testing.T) {
 		stderr.String(),
 		"the authorized apply plan changed before apply completed",
 	) || strings.Contains(stderr.String(), "stale_plan") ||
-		strings.Contains(stdout.String(), "applied:") {
+		strings.Contains(stdout.String(), "Apply results:") {
 		t.Fatalf(
 			"stale renewed consent output mismatch: stdout=%q stderr=%q",
 			stdout.String(),

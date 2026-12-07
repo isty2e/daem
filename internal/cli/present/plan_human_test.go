@@ -258,6 +258,22 @@ func TestPrintPlanHumanOutputDistinguishesRecordReasons(t *testing.T) {
 	if got := strings.Count(resultOutput.String(), ` resource="skill/`); got != 3 {
 		t.Fatalf("result rows = %d, want 3; output=%q", got, resultOutput.String())
 	}
+
+	planOutput.Reset()
+	PrintApplyChangesWithOptions(&planOutput, HumanPlanInput{Reconciliation: planResult}, HumanOptions{})
+	if !strings.Contains(planOutput.String(), "Update daem record") ||
+		!strings.Contains(planOutput.String(), "Managed files unchanged.") ||
+		!strings.Contains(planOutput.String(), "manage existing matching output") ||
+		strings.Contains(planOutput.String(), "Add managed") {
+		t.Fatalf("compact plan conflates record and file actions: %s", planOutput.String())
+	}
+
+	resultOutput.Reset()
+	printPlanResult(&resultOutput, planResult, HumanOptions{}, true)
+	if !strings.Contains(resultOutput.String(), "Updated daem record") ||
+		!strings.Contains(resultOutput.String(), "Managed files unchanged.") {
+		t.Fatalf("record-only result lost its distinct effect: %s", resultOutput.String())
+	}
 }
 
 func TestPrintPlanUsesPublicMCPResourceAndKeepsVerboseSubject(t *testing.T) {

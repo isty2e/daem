@@ -32,8 +32,8 @@ func TestCUXFirstProjectJourneyMatchesGettingStarted(t *testing.T) {
 	}, "added: instruction/project", "lockfile: wrote")
 
 	runCUXJourney(t, []string{"status"}, "add managed output")
-	runCUXJourney(t, []string{"apply", "--dry-run"}, "add managed output")
-	runCUXJourney(t, []string{"apply", "--yes"}, "applied: 1 action")
+	runCUXJourney(t, []string{"apply", "--dry-run"}, "+ Add managed", "instruction/project")
+	runCUXJourney(t, []string{"apply", "--yes"}, "+ Added managed", "instruction/project")
 
 	content, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	if err != nil {

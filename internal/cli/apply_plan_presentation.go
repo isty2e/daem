@@ -10,11 +10,17 @@ import (
 func printApplyPreviewPlan(output io.Writer, planning applyworkflow.CommandResult, mcpStatuses []clipresent.MCPStatus, options clipresent.HumanOptions) {
 	clipresent.PrintRecoveryCleanup(output, planning.RecoveryCleanup)
 	clipresent.PrintPermissionProtection(output, planning.PermissionProtection)
-	clipresent.PrintDryRunPlanWithOptions(output, clipresent.HumanPlanInput{
+	input := clipresent.HumanPlanInput{
 		ClaudeHookSettings: planning.ClaudeHookSettings,
 		Reconciliation:     planning.Reconciliation,
 		MCPStatuses:        mcpStatuses,
-	}, options)
+	}
+	if !options.Verbose && !planning.Reconciliation.HasErrors() {
+		clipresent.PrintLockOnlyResourceSummary(output, clipresent.LockOnlyResourcesFrom(planning.LockOnly))
+		clipresent.PrintApplyChangesWithOptions(output, input, options)
+		return
+	}
+	clipresent.PrintDryRunPlanWithOptions(output, input, options)
 	clipresent.PrintLockOnlyResourceSummary(output, clipresent.LockOnlyResourcesFrom(planning.LockOnly))
 	clipresent.PrintCarrierReconciliationWithOptions(output, planning.Reconciliation, options)
 }
