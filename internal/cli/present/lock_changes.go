@@ -203,6 +203,8 @@ func compactLockReasons(reasons []lock.SubjectChange) string {
 			labels = append(labels, "source content or executable status")
 		case lock.SubjectChangeExactSupply:
 			labels = append(labels, "locked source")
+		case lock.SubjectChangeAgentConfigDestination:
+			labels = append(labels, "destination path")
 		case lock.SubjectChangeRealization:
 			labels = append(labels, "setup")
 		default:

@@ -319,6 +319,8 @@ func lockChangeReasonName(reason lock.SubjectChange) string {
 		return "exact_supply"
 	case lock.SubjectChangeExactFileUse:
 		return "exact_file_use"
+	case lock.SubjectChangeAgentConfigDestination:
+		return "agent_config_destination"
 	case lock.SubjectChangeRealization:
 		return "realization"
 	case lock.SubjectChangeDerivation:

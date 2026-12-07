@@ -1388,11 +1388,19 @@ source content hash includes executable status and can change even when the
 normalized instruction output is already current. After writing a lockfile,
 follow the preview hint to see what `apply` would do.
 
+The `destination path` reason appears only on an `agent_config` resource
+row. It reports a change to the recorded target path without printing
+either path, and appears alongside any source changes. Syntax or ownership
+changes at the same path do not get this reason.
+
 `--verbose` lists lock entries by change status, including unchanged entries,
 and includes complete consumer sets, placement IDs, safe subject references,
 bounded resolution details and before/after order members. Its `changed=`
 field distinguishes source identity, resolved revision, file or directory
-kind, content hash, and other changes to the locked contract.
+kind, content hash, and other changes to the locked contract. A changed
+agent configuration destination is `agent_config_destination` in this list.
+If no named reason applies to a changed entry, the reason is `locked_contract`
+(`locked contract` in the default view).
 
 ## `outdated`
 

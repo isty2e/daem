@@ -19,6 +19,7 @@ const (
 	SubjectChangeContentHash
 	SubjectChangeExactSupply
 	SubjectChangeExactFileUse
+	SubjectChangeAgentConfigDestination
 	SubjectChangeRealization
 	SubjectChangeDerivation
 	SubjectChangeRepairRecipe
@@ -42,6 +43,10 @@ func (contract LockedSubjectContract) ChangeReasons(other LockedSubjectContract)
 
 	if !optionalExactFileUseEqual(contract.exactFileUse, other.exactFileUse) {
 		reasons = append(reasons, SubjectChangeExactFileUse)
+	}
+	beforePlacement, afterPlacement := contract.agentConfigPlacement, other.agentConfigPlacement
+	if beforePlacement != nil && afterPlacement != nil && beforePlacement.Destination() != afterPlacement.Destination() {
+		reasons = append(reasons, SubjectChangeAgentConfigDestination)
 	}
 	if !optionalRealizationEqual(contract.realization, other.realization) {
 		reasons = append(reasons, SubjectChangeRealization)

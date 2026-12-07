@@ -189,13 +189,44 @@ source = "instructions/AGENTS.md"
 	testkit.AssertFileContent(t, destination, content)
 }
 
-func TestLockChangeReasonsKeepFallbackForNativePlacementOnly(t *testing.T) {
-	root := t.TempDir()
-	manifest := filepath.Join(root, "daem.toml")
-	testkit.WriteFile(t, root, "settings.toml", "model = 'current'\n")
-	writeManifest := func(destination string) {
-		t.Helper()
-		testkit.WriteFile(t, root, "daem.toml", fmt.Sprintf(`
+func TestLockChangeReasonsForAgentConfigDestination(t *testing.T) {
+	const (
+		originalPath    = "prefs-original.toml"
+		revisedPath     = "prefs-revised.toml"
+		originalContent = "model = 'original'\neffort = 'normal'\n"
+		revisedContent  = "model = 'revised'\neffort = 'normal'\n"
+	)
+	for _, test := range []struct {
+		name, ownership, destination, content, syntax string
+		compact, detailed                             string
+	}{
+		{
+			name: "destination only", ownership: "document", destination: revisedPath, content: originalContent,
+			compact: "destination path", detailed: "agent_config_destination",
+		},
+		{
+			name: "content only", ownership: "document", destination: originalPath, content: revisedContent,
+			compact: "source content or executable status, derivation", detailed: "content_hash,derivation",
+		},
+		{
+			name: "document destination and content", ownership: "document", destination: revisedPath, content: revisedContent,
+			compact: "source content or executable status, destination path, derivation", detailed: "content_hash,agent_config_destination,derivation",
+		},
+		{
+			name: "key destinations and content", ownership: "keys", destination: revisedPath, content: revisedContent,
+			compact: "source content or executable status, destination path, derivation", detailed: "content_hash,agent_config_destination,derivation",
+		},
+		{
+			name: "explicit syntax at the same destination", ownership: "document", destination: originalPath, content: originalContent, syntax: "toml",
+			compact: "locked contract", detailed: "locked_contract",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			manifest := filepath.Join(root, "daem.toml")
+			writeManifest := func(destination, syntax string) {
+				t.Helper()
+				declaration := fmt.Sprintf(`
 version = 1
 targets = ["codex"]
 
@@ -205,19 +236,55 @@ targets = ["codex"]
 scope = "project"
 path = %q
 source = "settings.toml"
-ownership = "document"
-`, destination))
-	}
+ownership = %q
+`, destination, test.ownership)
+				if syntax != "" {
+					declaration += fmt.Sprintf("syntax = %q\n", syntax)
+				}
+				testkit.WriteFile(t, root, "daem.toml", declaration)
+			}
 
-	writeManifest("prefs.toml")
-	runLockReasonCLI(t, "lock", "--manifest", manifest)
+			writeManifest(originalPath, "")
+			testkit.WriteFile(t, root, "settings.toml", originalContent)
+			runLockReasonCLI(t, "lock", "--manifest", manifest)
+			writeManifest(test.destination, test.syntax)
+			testkit.WriteFile(t, root, "settings.toml", test.content)
 
-	writeManifest("other.toml")
-	for _, args := range [][]string{{"lock", "--dry-run", "--verbose"}, {"outdated"}} {
-		output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
-		if !bytes.Contains(output, []byte(" changed=locked_contract\n")) {
-			t.Fatalf("%v output = %s, want locked_contract as the only reason", args, output)
-		}
+			wantPathReasons := 0
+			if test.destination != originalPath {
+				wantPathReasons = 1
+			}
+			for _, view := range []struct {
+				args    []string
+				compact bool
+			}{
+				{args: []string{"lock", "--dry-run"}, compact: true},
+				{args: []string{"lock", "--dry-run", "--verbose"}},
+				{args: []string{"outdated"}},
+				{args: []string{"outdated", "--verbose"}},
+			} {
+				output := string(runLockReasonCLI(t, append(view.args, "--manifest", manifest)...))
+				resource, reason := `resource="agent-config/preferences"`, " scope=project changed="+test.detailed
+				pathLabel := "agent_config_destination"
+				if view.compact {
+					resource, reason = "agent-config/preferences", "  project; "+test.compact
+					pathLabel = "destination path"
+				}
+
+				matchingRows := 0
+				for line := range strings.SplitSeq(output, "\n") {
+					if strings.Contains(line, resource) && strings.HasSuffix(line, reason) {
+						matchingRows++
+					}
+				}
+				if matchingRows != 1 || strings.Count(output, pathLabel) != wantPathReasons {
+					t.Fatalf("%v: want resource row with %q and %d path reasons, got:\n%s", view.args, reason, wantPathReasons, output)
+				}
+				if strings.Contains(output, originalPath) || strings.Contains(output, revisedPath) {
+					t.Fatalf("%v disclosed a destination:\n%s", view.args, output)
+				}
+			}
+		})
 	}
 }
 
