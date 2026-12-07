@@ -1373,48 +1373,26 @@ valid TOML with unrecognized lock contents are preserved. `apply`, `status`,
 `outdated`, and commands that edit the manifest and lock together do not rebuild
 a damaged lock.
 
-For damaged locks and supported older schemas, output reports the newly
-resolved counts without a comparison. When the old lock can be compared or
-was absent, default output reports subject counts plus every added, changed, or removed
-lock entry under `added lock entries:`, `changed lock entries:`, or
-`removed lock entries:`. Entries use public references such as
-`resource="instruction/project"`, `resource="skill/review"`, and
-`resource="mcp-server/context7"`. Each realized entry also includes its complete
-`target` or `targets`, `scope`, and `placement`. Exact-source entries do not
-invent a target; file-use entries include their scope. These fields depend on
-the entry's kind, not which other entries happen to be listed, so separate
-placements remain distinguishable even when their public reference matches.
-Declaration IDs remain public even when a local or private source requires
-redacting the structural subject or source details. Entries without an
-established declaration identity retain a safely disclosed `subject=`.
+Default output says that no changes were applied to agents before it lists
+lockfile changes. It distinguishes a removed resource from a removed target
+of a resource that remains locked. For a whole-resource removal, the list
+preserves the scope of its file source, if any, and names the targets and
+scopes of its former placements. A source-only fact has no target. When rows
+would otherwise look the same, the output identifies their distinct placements.
+Changes to the desired extension order are separate from resource changes.
+For a damaged or older lock, the output reports the newly resolved counts
+and explains why it cannot compare against the old lock.
 
-Changed entries include `changed=` reasons in both default and verbose output.
-When exact source identity exists before and after, the reasons distinguish
-`source_id`, `resolved_ref`, `kind`, and `content_hash`, in that order; `kind`
-means file or directory, not resource kind. Whole-facet additions/removals and
-unclassified identity changes use `exact_supply`. Other changed facets, such
-as `derivation`, remain listed. For example, a revision-only change can report
-`changed=resolved_ref,derivation`, while a changed source hash can also include
-`content_hash`. These are field names, not disclosed source values.
+The reasons describe locked inputs, not predicted writes. For example, a
+source content hash includes executable status and can change even when the
+normalized instruction output is already current. After writing a lockfile,
+follow the preview hint to see what `apply` would do.
 
-MCP dependency changes use `mcp_environment_sources` and
-`mcp_provider_contribution`. If a locked contract differs but no named reason
-is available, `locked_contract` replaces an empty reason list.
-
-Each change list uses the same resource-first display order as status and apply
-below. When extension order constraints exist, lock also reports class-relative
-order counts and changed class ids without reordering their members. It omits
-unchanged entries, source ids, hashes, resolved refs, full repair recipes, and
-member details. `--verbose` adds unchanged entries, safely disclosed canonical
-`subject` identities for lockfile correlation, bounded resolution evidence, and
-before/after ordered members.
-
-Change reasons describe locked input facts, not predicted output work. A
-`content_hash` includes executable class, so it can change while normalized
-instruction output remains current. Regenerating the lockfile removes entries
-no longer represented by the manifest. It does not inspect or delete host
-outputs; status and apply decide output currentness and work under
-managed-state authority.
+`--verbose` lists lock entries by change status, including unchanged entries,
+and includes complete consumer sets, placement IDs, safe subject references,
+bounded resolution details and before/after order members. Its `changed=`
+field distinguishes source identity, resolved revision, file or directory
+kind, content hash, and other changes to the locked contract.
 
 ## `outdated`
 
@@ -1434,7 +1412,7 @@ every added, changed, or removed identity and the lock next step. `--verbose`
 adds checked current identities and bounded refs. `--check` exits `1` when any
 lock identity would change. Operation errors also exit `1`; with `--json`,
 check for `cli_error` before treating that status as a comparison with changes.
-Changed entries use the same `changed=` reasons as lock.
+Changed entries use the same `changed=` reasons as `lock --verbose`.
 
 Lock and outdated JSON schema version is `6`. It includes command and mode,
 manifest and derived lockfile paths, and `entry_counts` for the newly resolved

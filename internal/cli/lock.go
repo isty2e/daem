@@ -84,6 +84,8 @@ func prepareLockInvocation(args []string, stdout io.Writer, stderr io.Writer, op
 		summary := lockSummary(result, *dryRun)
 		if *dryRun {
 			summary.NextCommand = lockCommandHint(result.ManifestPath, *manifestPath)
+		} else if !*verbose {
+			summary.NextCommand, _ = clipresent.ManifestCommand([]string{"apply"}, result.ManifestPath, manifestHintOptions(*manifestPath, false), "--dry-run")
 		}
 		clipresent.PrintLockSummary(stdout, summary, clipresent.HumanOptions{Verbose: *verbose})
 		return 0

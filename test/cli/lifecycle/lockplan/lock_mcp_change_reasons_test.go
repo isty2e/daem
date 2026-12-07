@@ -37,9 +37,9 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			beforeBytes := testkit.ReadFile(t, lockPath)
 
 			writePiMCPDependencyManifest(t, root, test.afterVersion, test.afterEnv)
+			compact := [][]byte{runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest)}
 			var outputs [][]byte
 			for _, args := range [][]string{
-				{"lock", "--dry-run"},
 				{"lock", "--dry-run", "--verbose"},
 				{"outdated"},
 				{"outdated", "--verbose"},
@@ -49,7 +49,7 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			if !bytes.Equal(beforeBytes, testkit.ReadFile(t, lockPath)) {
 				t.Fatal("lock preview or outdated rewrote the lockfile")
 			}
-			outputs = append(outputs, runLockReasonCLI(t, "lock", "--manifest", manifest))
+			compact = append(compact, runLockReasonCLI(t, "lock", "--manifest", manifest))
 			after := lockedPiMCPDependency(t, lockPath)
 			if before.Equal(after) {
 				t.Fatal("MCP dependency change did not change the locked contract")
@@ -72,6 +72,22 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			} else if !slices.Equal(before.MCPEnvironmentSources(), []string{"DAEM_TEST_CTX_OLD"}) ||
 				!slices.Equal(after.MCPEnvironmentSources(), []string{test.afterEnv}) {
 				t.Fatalf("MCP environment sources = %q -> %q", before.MCPEnvironmentSources(), after.MCPEnvironmentSources())
+			}
+
+			wantCompact := strings.ReplaceAll(test.wantReason, "_", " ")
+			for _, output := range compact {
+				var row string
+				for line := range strings.SplitSeq(string(output), "\n") {
+					if strings.Contains(line, "mcp-server/ctx ") {
+						row = line
+						break
+					}
+				}
+				if !strings.Contains(row, wantCompact) ||
+					strings.Contains(row, "DAEM_TEST_CTX_OLD") || strings.Contains(row, "DAEM_TEST_CTX_NEW") ||
+					(providerOnly && !strings.HasSuffix(row, "pi (project); "+wantCompact)) {
+					t.Fatalf("compact MCP reason missing or discloses more than its category: %s", output)
+				}
 			}
 
 			for _, output := range outputs {
