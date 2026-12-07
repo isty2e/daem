@@ -91,6 +91,12 @@ func TestClaudeGlobalExtensionCarrierPublicCLIPreservesIdentityInDiagnostics(t *
 }
 
 func TestClaudeGlobalExtensionCarrierPublicCLIApplyYesHumanReportsHostRouteAttempt(t *testing.T) {
+	t.Run("default", func(t *testing.T) { checkHumanHostRouteAttempt(t, false) })
+	t.Run("verbose", func(t *testing.T) { checkHumanHostRouteAttempt(t, true) })
+}
+
+func checkHumanHostRouteAttempt(t *testing.T, verbose bool) {
+	t.Helper()
 	fixture := writeCLIClaudeGlobalExtensionCarrierLockFixture(t)
 	missingInventory := mustCLIClaudePluginInventory(t, observeclaudeplugin.InventorySpec{
 		Availability: observerelation.InventorySupported,
@@ -117,8 +123,12 @@ func TestClaudeGlobalExtensionCarrierPublicCLIApplyYesHumanReportsHostRouteAttem
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	exitCode := testkit.RunVerboseCLIWithOptions(
-		[]string{"apply", "--manifest", fixture.manifestPath, "--yes"},
+	args := []string{"apply", "--manifest", fixture.manifestPath, "--yes"}
+	if verbose {
+		args = append(args, "--verbose")
+	}
+	exitCode := testkit.RunCLIWithOptions(
+		args,
 		clipkg.RunOptions{
 			Stdout: &stdout,
 			Stderr: &stderr,
@@ -135,6 +145,21 @@ func TestClaudeGlobalExtensionCarrierPublicCLIApplyYesHumanReportsHostRouteAttem
 	assertCLIClaudeGlobalHostRouteRequest(t, fixture.root, requests)
 
 	output := stdout.String()
+	if !verbose {
+		planned, completed, found := strings.Cut(output, "Apply results:\n")
+		if !found || !strings.Contains(planned, "+ Install") || !strings.Contains(planned, "may retain packages") ||
+			strings.Contains(planned, "acquisition remains a separate host action") {
+			t.Fatalf("default apply lost install disclosure or repeated the observation:\n%s", output)
+		}
+		if !strings.Contains(completed, "Ran install") || !strings.Contains(completed, "extension/context7-global") ||
+			!strings.Contains(completed, "claude-code (global); extension found afterward") ||
+			strings.Contains(completed, "No changes applied.") || strings.Contains(completed, "history-only") {
+			t.Fatalf("default apply lost its current command and observation:\n%s", output)
+		}
+		assertNoHostUserScopeLeak(t, output)
+		assertNoCarrierInstallConvergenceClaims(t, output)
+		return
+	}
 	if count := strings.Count(output, "relation actions: 1 entry"); count != 1 {
 		t.Fatalf("apply --yes output printed relation actions %d times, want once:\n%s", count, output)
 	}

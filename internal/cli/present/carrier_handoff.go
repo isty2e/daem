@@ -3,6 +3,7 @@ package clipresent
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -179,12 +180,29 @@ func PrintCarrierReconciliationWithOptions(output io.Writer, result reconcile.Re
 	PrintCarrierHandoffsWithOptions(output, result, options)
 }
 
-func PrintCarrierHandoffProgress(output io.Writer, result reconcile.Result, progress *applyworkflow.CarrierHandoffProgress) {
+func PrintCarrierHandoffProgressWithOptions(
+	output io.Writer,
+	result reconcile.Result,
+	progress *applyworkflow.CarrierHandoffProgress,
+	options HumanOptions,
+) {
 	expectation, present := result.CarrierHandoff()
 	if !present || progress == nil {
 		return
 	}
-	fmt.Fprintf(output, "handoff progress: %d/%d retirements settled; fresh replan=%t; apply complete=%t\n", len(progress.RetiredClaims), len(expectation.Handoffs().Retirements()), progress.Requalified, progress.Complete)
+	retirements := expectation.Handoffs().Retirements()
+	fmt.Fprintf(output, "handoff progress: %d/%d retirements settled; fresh replan=%t; apply complete=%t\n", len(progress.RetiredClaims), len(retirements), progress.Requalified, progress.Complete)
+	if options.Verbose || len(progress.RetiredClaims) == 0 {
+		return
+	}
+	var records []durablecarrier.ManagedCarrierClaim
+	for _, action := range retirements {
+		claim := action.Claim()
+		if action.RetiresRecordOnly() && slices.ContainsFunc(progress.RetiredClaims, claim.ExactEqual) {
+			records = append(records, claim)
+		}
+	}
+	PrintApplyCarrierRecordRetirements(output, records)
 }
 
 func PrintCarrierReconciliationAdoptionResultsWithOptions(

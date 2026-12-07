@@ -486,25 +486,26 @@ type CommandInput struct {
 }
 
 type CommandResult struct {
-	ClaudeHookSettings      durable.ClaudeHookSettings
-	CarrierHandoffProgress  *CarrierHandoffProgress
-	RecoveryCleanup         []workspacecleanup.Step
-	PermissionProtection    ownershipobserve.ProtectionObservation
-	ManifestPath            string
-	LockfilePath            string
-	LockfileExplicit        bool
-	StatefilePath           string
-	Reconciliation          reconcile.Result
-	ReconciliationReady     bool
-	AgentConfigDeclarations []entity.ID // nil until a complete assessment is available
-	DelegateAttempts        []DelegateAttemptResult
-	RelationOrderResults    []RelationOrderExecutionResult
-	HostRouteAttempts       []durableattempt.HostRouteAttempt
-	CarrierAdoptionResults  []durablecarrier.ManagedCarrierClaim
-	Diagnostics             []findings.Diagnostic
-	LockOnly                []readiness.UnsupportedProjection
-	MCPProjections          []mcpobserve.LockedProjectionObservation
-	ActionCount             int
+	ClaudeHookSettings       durable.ClaudeHookSettings
+	CarrierHandoffProgress   *CarrierHandoffProgress
+	RecoveryCleanup          []workspacecleanup.Step
+	PermissionProtection     ownershipobserve.ProtectionObservation
+	ManifestPath             string
+	LockfilePath             string
+	LockfileExplicit         bool
+	StatefilePath            string
+	Reconciliation           reconcile.Result
+	ReconciliationReady      bool
+	AgentConfigDeclarations  []entity.ID // nil until a complete assessment is available
+	DelegateAttempts         []DelegateAttemptResult
+	RelationOrderResults     []RelationOrderExecutionResult
+	HostRouteAttempts        []durableattempt.HostRouteAttempt
+	CarrierAdoptionResults   []durablecarrier.ManagedCarrierClaim
+	CarrierRecordRetirements []durablecarrier.ManagedCarrierClaim
+	Diagnostics              []findings.Diagnostic
+	LockOnly                 []readiness.UnsupportedProjection
+	MCPProjections           []mcpobserve.LockedProjectionObservation
+	ActionCount              int
 	// ExecutionAttempted reports whether normal apply crossed a durable mutation
 	// or delegated command-runner boundary. Independent format maintenance is
 	// not an attempt to execute the disclosed operation.

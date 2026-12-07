@@ -73,9 +73,11 @@ scope = "global"
 	run("lock")
 	preview := run("apply", "--dry-run")
 	result := run("apply", "--yes")
-	if !strings.HasPrefix(preview, "dry-run: 2 output entries (current=0 pending=2 blocked=0)\n") ||
-		!strings.Contains(result, "output results: 2 output entries\n") {
-		t.Fatalf("MCP subjects collapsed into one file count: preview=%s result=%s", preview, result)
+	for _, name := range []string{"one", "two"} {
+		reference := `resource="mcp-server/` + name + `"`
+		if strings.Count(preview, reference) != 1 || strings.Count(result, reference) != 1 {
+			t.Fatalf("MCP subject %s is not distinct in the plan and result: preview=%s result=%s", name, preview, result)
+		}
 	}
 	var document struct {
 		Servers map[string]json.RawMessage `json:"mcpServers"`

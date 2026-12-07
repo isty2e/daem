@@ -21,11 +21,18 @@ func PrintLockSummary(output io.Writer, input LockSummaryInput, options HumanOpt
 	subjects := input.Lockfile.Locked.Subjects()
 
 	fmt.Fprintf(output, "%s: %s\n", input.Heading, Escape(input.LockfilePath))
+	if !options.Verbose {
+		fmt.Fprintln(output, "No changes applied to your agents.")
+	}
 	if input.DryRun || input.Delta == nil {
 		fmt.Fprintf(output, "lock entries: %d\n", len(subjects))
 	}
 	if input.Delta != nil {
-		PrintDeltaSummaryWithOptions(output, *input.Delta, options)
+		if options.Verbose {
+			PrintDeltaSummaryWithOptions(output, *input.Delta, options)
+		} else {
+			printCompactLockChanges(output, *input.Delta)
+		}
 	} else {
 		if orderCount := input.Lockfile.Locked.OrderLen(); orderCount != 0 {
 			fmt.Fprintf(output, "lock order constraints: %d\n", orderCount)
@@ -33,6 +40,9 @@ func PrintLockSummary(output io.Writer, input LockSummaryInput, options HumanOpt
 		fmt.Fprintln(output, input.Unavailable)
 	}
 	if !input.DryRun {
+		if !options.Verbose && input.NextCommand != "" {
+			fmt.Fprintf(output, "Preview changes with: %s\n", input.NextCommand)
+		}
 		return
 	}
 	if options.Verbose {

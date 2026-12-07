@@ -38,12 +38,12 @@ scope = "project"
 	}
 	locked := string(runCountUnitCLI(t, manifest, "lock"))
 	assertHumanReferenceOrder(t, locked, []string{
-		`resource="skill/alpha"` + "\n",
-		`resource="skill/alpha" targets=antigravity-cli,codex scope=project`,
-		`resource="skill/alpha" target=claude-code scope=project`,
-		`resource="skill/zeta"` + "\n",
-		`resource="skill/zeta" targets=antigravity-cli,codex scope=project`,
-		`resource="skill/zeta" target=claude-code scope=project`,
+		"skill/alpha\n",
+		"skill/alpha  antigravity-cli, codex (project)",
+		"skill/alpha  claude-code (project)",
+		"skill/zeta\n",
+		"skill/zeta  antigravity-cli, codex (project)",
+		"skill/zeta  claude-code (project)",
 	})
 	jsonBefore := runCountUnitCLI(t, manifest, "status", "--json")
 	want := []string{
@@ -52,18 +52,18 @@ scope = "project"
 		`resource="skill/zeta" targets=antigravity-cli,codex scope=project`,
 		`resource="skill/zeta" target=claude-code scope=project`,
 	}
-	for _, command := range [][]string{{"status"}, {"apply", "--dry-run"}} {
-		assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, command...)), want)
-	}
+	assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, "status")), want)
+	compact := []string{"skill/alpha  antigravity-cli, codex, claude-code (project)", "skill/zeta  antigravity-cli, codex, claude-code (project)"}
+	assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, "apply", "--dry-run")), compact)
 	if !bytes.Equal(jsonBefore, runCountUnitCLI(t, manifest, "status", "--json")) {
 		t.Fatal("human status or dry-run changed canonical JSON or host state")
 	}
 	applied := string(runCountUnitCLI(t, manifest, "apply", "--yes"))
-	_, results, found := strings.Cut(applied, "output results: 4 output entries\n")
-	if !found || !strings.Contains(applied, "applied: 4 actions\n") {
-		t.Fatalf("missing result boundary/counts:\n%s", applied)
+	_, results, found := strings.Cut(applied, "Apply results:\n")
+	if !found {
+		t.Fatalf("missing result boundary:\n%s", applied)
 	}
-	assertHumanReferenceOrder(t, results, want)
+	assertHumanReferenceOrder(t, results, compact)
 	for _, name := range []string{"alpha", "zeta"} {
 		for _, directory := range []string{".agents/skills", ".claude/skills"} {
 			testkit.AssertFileContent(t, filepath.Join(root, directory, name, "SKILL.md"), fmt.Sprintf("---\nname: %s\ndescription: fixture\n---\n%s\n", name, name))
@@ -96,10 +96,10 @@ scope = "project"
 	manifest := filepath.Join(root, "daem.toml")
 	output := string(runCountUnitCLI(t, manifest, "lock", "--dry-run"))
 	assertHumanReferenceOrder(t, output, []string{
-		`resource="mcp-server/ctx" target=codex scope=project placement=`,
-		`resource="mcp-server/ctx" target=claude-code scope=project placement=`,
+		"mcp-server/ctx  codex (project)",
+		"mcp-server/ctx  claude-code (project)",
 	})
-	if strings.Count(output, `resource="mcp-server/ctx"`) != 2 {
+	if strings.Count(output, "mcp-server/ctx") != 2 {
 		t.Fatalf("same-name placements were merged or lost:\n%s", output)
 	}
 }
@@ -143,8 +143,11 @@ source = { host_source = "./pkgs/some-dir" }
 			args = append(args, "--verbose")
 		}
 		output := string(runCountUnitCLI(t, manifest, args...))
-		if !strings.Contains(output, `resource="extension/my-ext-id"`) ||
-			!strings.Contains(output, "target=pi scope=project") {
+		identity, location := "extension/my-ext-id", "pi (project)"
+		if verbose {
+			identity, location = `resource="extension/my-ext-id"`, "target=pi scope=project"
+		}
+		if !strings.Contains(output, identity) || !strings.Contains(output, location) {
 			t.Fatalf("verbose=%t lost declaration identity: %s", verbose, output)
 		}
 		if !verbose && strings.Contains(output, "./pkgs/some-dir") {

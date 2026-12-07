@@ -26,6 +26,25 @@ Identify named resource and placement without inventing a primary target for sha
 - **WHEN** `outdated --check` compares a valid old snapshot against the same exact facts
 - **THEN** the old readable wire version alone is not an outdated source; with no exact identity change, the check exits 0 without writing the lock
 
+### Requirement: Distinguish recorded lock changes from agent changes
+
+Default human lock output SHALL identify its result as a lockfile change before listing it. It distinguishes resources removed from the lock from removals limited to individual locked placements. Changed facts, distinct placements, all affected consumers, and the scope of each realized or scoped file-use entry remain identifiable without implying that any agent was changed.
+
+#### Scenario: One skill is removed and another loses one consumer
+
+- **WHEN** a successful lock compares a removed skill with another skill that retains locked coverage for a different agent
+- **THEN** the removed resource and the dropped placement appear as different changes, and the output says before the list that no changes were applied to agents
+
+#### Scenario: A removed resource has a scoped file source
+
+- **WHEN** a successful lock removes all locked entries for a resource with a scoped file source
+- **THEN** the output identifies whole-resource removal and preserves the file source's scope and all previously locked placements
+
+#### Scenario: The old lock cannot be compared
+
+- **WHEN** the old lock is replaceable but lacks comparable facts
+- **THEN** the output reports why no comparison exists without inventing added or removed entries
+
 ### Requirement: Count declarations separately from outputs and paths
 
 `list resources` SHALL use the selected normalized manifest without resolving sources or requiring a lock. It reports declaration keys, installed names, scope, targets and known explicit skill-group membership, not discovered selector matches. The group position is not a persistent ID. Agent-config declarations and their keys are not resource rows. Hook assets are listed once, using the full declared reference-target union; a target filter selects by overlap without shortening the union, and unreferenced assets remain visible with an empty target value. No resource row itself grants an add/remove command or executable route.

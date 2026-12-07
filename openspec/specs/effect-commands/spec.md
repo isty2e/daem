@@ -21,6 +21,31 @@ The [current renderer](../../../internal/cli/present/diff.go) budgets text compa
 - **WHEN** a preview shows a retired record that can be cleared and no normal host action
 - **THEN** a confirmed cleanup still needs the admitted effect authorization and its outcome is reported separately from ordinary apply
 
+### Requirement: Present apply work and results by their actual effects
+
+Default human apply SHALL distinguish host commands, file or configuration changes, record-only updates, and conditional order checks. Rows identify their affected targets and scopes. Grouping must retain each distinct effect, confirmation risk, or outcome. An executed command and its observed result are distinct; neither a projected operation nor historical evidence proves completion.
+
+#### Scenario: An installation and a record-only update are both selected
+
+- **WHEN** apply previews a host install, conditional order check, managed file removal and an ownership-record update
+- **THEN** the summary shows the distinct effects, discloses residual host side effects, and makes clear that the ownership update leaves the skill files unchanged
+
+#### Scenario: Apply settles an extension management record without a new host removal
+
+- **WHEN** apply retires a daem management record for an already-absent extension or verifies a pending removal and retires its record
+- **THEN** the output identifies the completed record retirement, target, and scope, without implying a new host removal command
+- **AND** confirmed retirements remain visible if a later removal or other apply work fails, including during a source handoff; an unconfirmed publication is not reported as completed
+
+#### Scenario: One order check follows several installs
+
+- **WHEN** several selected changes share a physical extension sequence
+- **THEN** the sequence is reported independently, without implying a separate order change for each install
+
+#### Scenario: The host was queried after its command ran
+
+- **WHEN** a host install command runs and later evidence observes the extension present
+- **THEN** apply reports both the command and the observation rather than claiming runtime readiness or presenting the observation as an older attempt
+
 ### Requirement: Preserve apply outcome and diagnostic distinctions
 
 The [plan and apply result families](../../../internal/cli/present) SHALL retain distinct projection, delegate, relation, adoption, absence, order and attempt facts. An already absent native key still reports `delete`/`removed_from_manifest`; retiring an absent dedicated file reports `record` with that reason and no file mode. Moving an absent file within one agent is `update` with `previous_state`; across agents the old record is a separate `record`/`state_stale`. Narrowing a native document is a separate `native_narrowing_actions` row with desired key count (zero can release) and `values_omitted`, not another projection action. A row for shipped-directory replacement has `removes_additional_entries: true`; an unchanged copied skill's hash is for its verified shipped content. Claude global hook `resolved_path` is separate from its portable destination.

@@ -14,27 +14,35 @@ import (
 
 // PrintPlanResultWithOptions renders every applied reconciliation decision.
 func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, options HumanOptions) {
+	printPlanResult(output, planResult, options, false)
+}
+
+func printPlanResult(output io.Writer, planResult reconcile.Result, options HumanOptions, compact bool) {
 	printNativeNarrowingActions(output, planResult.NativeNarrowings())
 	decisions := sortedHumanRows(planResult.MutatingDecisions(), humanDecisionOrder)
 	if len(decisions) == 0 {
 		return
 	}
-	fmt.Fprintf(output, "output results: %s\n", CountLabel(len(decisions), "output entry", "output entries"))
-	if options.Verbose {
-		printVerboseDecisionRows(output, decisions)
-		return
-	}
-	counts := make(map[string]int)
-	for _, decision := range decisions {
-		counts[decisionLabel(decision)]++
-	}
-	for _, label := range []string{
-		"add managed output", "update managed output", "remove managed output",
-		"manage existing matching output", "update managed ownership", "record managed output",
-		absentRetirementLabel, absentRelocationLabel, "blocked",
-	} {
-		if counts[label] != 0 {
-			fmt.Fprintf(output, "  %s: %d\n", label, counts[label])
+	if compact {
+		printCompactManagedChanges(output, decisions, true)
+	} else {
+		fmt.Fprintf(output, "output results: %s\n", CountLabel(len(decisions), "output entry", "output entries"))
+		if options.Verbose {
+			printVerboseDecisionRows(output, decisions)
+			return
+		}
+		counts := make(map[string]int)
+		for _, decision := range decisions {
+			counts[decisionLabel(decision)]++
+		}
+		for _, label := range []string{
+			"add managed output", "update managed output", "remove managed output",
+			"manage existing matching output", "update managed ownership", "record managed output",
+			absentRetirementLabel, absentRelocationLabel, "blocked",
+		} {
+			if counts[label] != 0 {
+				fmt.Fprintf(output, "  %s: %d\n", label, counts[label])
+			}
 		}
 	}
 	for _, group := range groupHumanDecisions(decisions, options) {
@@ -49,6 +57,9 @@ func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, o
 		}
 		decision := group.decisions[0]
 		if managedPath, ok := decision.ManagedPath(); ok {
+			if compact && compactManagedVerb(managedPath, true) != "" {
+				continue
+			}
 			printManagedPathRows(output, []reconcile.ManagedPathDecision{managedPath}, options)
 			continue
 		}

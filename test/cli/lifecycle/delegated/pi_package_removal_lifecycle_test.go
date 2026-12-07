@@ -291,6 +291,15 @@ func (fixture *piRemovalLifecycleFixture) runApplyWithRunner(
 	runner subprocess.CommandRunner,
 ) (int, string, string) {
 	t.Helper()
+	return fixture.runApplyWithRunnerAndFlags(t, runner, "--json")
+}
+
+func (fixture *piRemovalLifecycleFixture) runApplyWithRunnerAndFlags(
+	t *testing.T,
+	runner subprocess.CommandRunner,
+	flags ...string,
+) (int, string, string) {
+	t.Helper()
 	executor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
 		Runner: func(ctx context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
 			fixture.requests = append(fixture.requests, request)
@@ -299,8 +308,9 @@ func (fixture *piRemovalLifecycleFixture) runApplyWithRunner(
 	})
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	exitCode := testkit.RunVerboseCLIWithOptions(
-		[]string{"apply", "--manifest", fixture.manifestPath, "--yes", "--json"},
+	args := append([]string{"apply", "--manifest", fixture.manifestPath, "--yes"}, flags...)
+	exitCode := testkit.RunCLIWithOptions(
+		args,
 		clipkg.RunOptions{
 			Stdout: &stdout,
 			Stderr: &stderr,

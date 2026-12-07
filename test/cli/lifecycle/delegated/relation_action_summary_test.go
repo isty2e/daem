@@ -86,10 +86,14 @@ source = { host_source = "git:github.com/acme/pi-tools@v1" }
 				t.Fatalf("default preview exited %d: %s %s", code, &stdout, &stderr)
 			}
 			text := stdout.String()
-			if !strings.Contains(text, "relation actions: 1 entry (1 unchanged)\n") || strings.Contains(text, "no change planned for extension relation") {
+			want := "No managed output changes."
+			if args[0] == "status" {
+				want = "relation actions: 1 entry (1 unchanged)\n"
+			}
+			if !strings.Contains(text, want) || strings.Contains(text, "no change planned for extension relation") {
 				t.Errorf("default preview did not summarize its no-op: %q", text)
 			}
-			if strings.Contains(text, "remove managed extension binding") || strings.Contains(text, "install extension through host") {
+			if strings.Contains(text, "remove managed extension binding") || strings.Contains(text, "install extension through host") || strings.Contains(text, "+ Install") {
 				t.Errorf("default preview invents a host effect: %q", text)
 			}
 

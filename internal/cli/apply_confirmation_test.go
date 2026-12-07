@@ -39,8 +39,10 @@ func TestRunApplyPromptsAndAppliesWhenInteractiveConfirmationAccepted(t *testing
 		t.Fatalf("stderr = %q, want prompt", stderr.String())
 	}
 	for _, want := range []string{
-		"apply: 1 output",
-		"applied: 1 action",
+		"Changes to apply:",
+		"+ Add managed",
+		"Apply results:",
+		"+ Added managed",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("stdout = %q, want %q", stdout.String(), want)
@@ -64,7 +66,7 @@ func TestRunApplyPromptCancellationDoesNotMutate(t *testing.T) {
 	if exitCode != 1 {
 		t.Fatalf("exitCode = %d, want 1", exitCode)
 	}
-	if !strings.Contains(stdout.String(), "apply: 1 output") || strings.Contains(stdout.String(), "Proceed with apply?") {
+	if !strings.Contains(stdout.String(), "+ Add managed") || strings.Contains(stdout.String(), "Apply results:") || strings.Contains(stdout.String(), "Proceed with apply?") {
 		t.Fatalf("stdout = %q, want stable plan without prompt", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "Proceed with apply? [y/N]:") || !strings.Contains(stderr.String(), "apply canceled") {
@@ -308,11 +310,11 @@ func TestRunApplyInteractiveNoopPlanDoesNotPrompt(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
-	if strings.Contains(stdout.String(), "Proceed with apply?") {
-		t.Fatalf("stdout = %q, did not want prompt for noop plan", stdout.String())
+	if strings.Contains(stderr.String(), "Proceed with apply?") {
+		t.Fatalf("stderr = %q, did not want prompt for noop plan", stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "apply: 1 output") || !strings.Contains(stdout.String(), "applied: 0 actions") {
-		t.Fatalf("stdout = %q, want preview and zero applied actions", stdout.String())
+	if !strings.Contains(stdout.String(), "No managed output changes.") || !strings.Contains(stdout.String(), "No changes applied.") {
+		t.Fatalf("stdout = %q, want a no-op preview and result", stdout.String())
 	}
 }
 
@@ -350,12 +352,8 @@ func TestRunApplyOrdinaryDelegationPromptsForNoopProjectionWithDelegateSubject(t
 	if exitCode != 1 {
 		t.Fatalf("exitCode = %d, want cancellation exit 1", exitCode)
 	}
-	for _, want := range []string{
-		"apply: 1 output",
-	} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Fatalf("stdout = %q, want %q", stdout.String(), want)
-		}
+	if !strings.Contains(stdout.String(), "command plan: scheduled") || !strings.Contains(stdout.String(), "No managed output changes.") {
+		t.Fatalf("delegate plan was lost behind unchanged files: %s", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "Proceed with apply? [y/N]:") || !strings.Contains(stderr.String(), "apply canceled") {
 		t.Fatalf("stderr = %q, want cancellation diagnostic", stderr.String())

@@ -173,6 +173,23 @@ func summaryOrderDecision(t *testing.T, pendingInstall bool) reconcile.RelationO
 	return decision
 }
 
+func TestCompactApplyDisclosesConditionalOrderSeparately(t *testing.T) {
+	result, err := reconcile.NewResult(reconcile.ResultInput{
+		Context:        reconcile.ContextApply,
+		RelationOrders: []reconcile.RelationOrderDecision{summaryOrderDecision(t, true)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	PrintApplyChangesWithOptions(&output, HumanPlanInput{Reconciliation: result}, HumanOptions{})
+	if strings.Count(output.String(), "Recheck order") != 1 ||
+		!strings.Contains(output.String(), "pi (project); after install; update if needed") ||
+		strings.Contains(output.String(), "Update order") {
+		t.Fatalf("plan confused a sequence prerequisite with a definite effect: %s", output.String())
+	}
+}
+
 func TestOutputResultsHeadingUsesProjectionEntries(t *testing.T) {
 	plan := mcpProjectionPlan(t)
 	empty, err := reconcile.NewResult(reconcile.ResultInput{Context: reconcile.ContextApply})

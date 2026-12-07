@@ -61,14 +61,20 @@ func TestSuccessfulApplyRetainsEveryOutputResult(t *testing.T) {
 						args = append(args, "--verbose")
 					}
 					output := string(runCountUnitCLI(t, manifest, args...))
-					heading := "output results: 5 output entries\n"
+					heading := "Apply results:\n"
+					if verbose {
+						heading = "output results: 5 output entries\n"
+					}
 					start := strings.Index(output, heading)
-					if start < 0 || !strings.Contains(output[:start], "applied: 5 actions\n") {
-						t.Fatalf("%s missing complete result/action counts: %s", phase.name, output)
+					if start < 0 || (verbose && !strings.Contains(output[:start], "applied: 5 actions\n")) {
+						t.Fatalf("%s missing result boundary: %s", phase.name, output)
 					}
 					results := output[start:]
 					for index := range 5 {
-						identity := fmt.Sprintf("resource=\"%s/entry-%d\"", kind, index)
+						identity := fmt.Sprintf("%s/entry-%d", kind, index)
+						if verbose || kind == "hook" {
+							identity = fmt.Sprintf("resource=%q", identity)
+						}
 						if count := strings.Count(results, identity); count != 1 {
 							t.Fatalf("%s result %s occurs %d times, want once: %s", phase.name, identity, count, results)
 						}
@@ -119,7 +125,13 @@ func TestSuccessfulApplyRetainsEveryOutputResult(t *testing.T) {
 
 					if phase.name == "update" {
 						unchanged := string(runCountUnitCLI(t, manifest, args...))
-						if !strings.Contains(unchanged, "applied: 0 actions\n") || strings.Contains(unchanged, "output results:") {
+						boundary := "Apply results:\n"
+						if verbose {
+							boundary = "applied: 0 actions\n"
+						}
+						_, result, found := strings.Cut(unchanged, boundary)
+						if !found || (!verbose && !strings.Contains(result, "No changes applied.")) ||
+							strings.Contains(result, "entry-") || strings.Contains(result, "output results:") {
 							t.Fatalf("unchanged apply emitted individual result rows: %s", unchanged)
 						}
 					}

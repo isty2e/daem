@@ -310,6 +310,11 @@ func (action Action) VerifiesPendingRemoval() bool {
 	return action.decision == DecisionVerifyPendingRemoval
 }
 
+// RetiresRecordOnly reports whether settlement retires the claim without a new change to the extension on the host.
+func (action Action) RetiresRecordOnly() bool {
+	return action.StateOnly() || action.VerifiesPendingRemoval()
+}
+
 // NonClaims returns the canonical operation and occupancy limits that must
 // survive into immutable disclosure and confirmation.
 func (action Action) NonClaims() []string {

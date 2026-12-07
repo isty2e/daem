@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -454,6 +455,7 @@ func runAfterCarrierClaimRetirements(
 		carrierOwner, retired.GlobalCarrierClaims, retired.ActionCount, reconciliation, options,
 	)
 	next.HostRouteAttempts = append(retired.HostRouteAttempts, next.HostRouteAttempts...)
+	next.CarrierRecordRetirements = retired.CarrierRecordRetirements
 	if err != nil {
 		return next, err
 	}
@@ -481,7 +483,23 @@ func runCarrierClaimRetirements(
 	actions []carrierabsence.Action,
 	relationObservations observerelation.Batch,
 	options runOptions,
-) (runResult, error) {
+) (result runResult, resultErr error) {
+	result = runResult{
+		ActionCount:         stateResult.ActionCount,
+		StatePath:           stateResult.StatePath,
+		State:               stateResult.State,
+		GlobalCarrierClaims: globalClaims,
+	}
+	defer func() {
+		var recordOnly []carrierabsence.Action
+		for _, action := range actions {
+			if action.RetiresRecordOnly() {
+				recordOnly = append(recordOnly, action)
+			}
+		}
+		result.CarrierRecordRetirements = result.confirmedCarrierRetirements(recordOnly, resultErr)
+	}()
+
 	retirementPlan := globalCarrierSettlementPlan{}
 	if len(globalRetirements) != 0 {
 		var err error
@@ -503,13 +521,10 @@ func runCarrierClaimRetirements(
 		retirementPlan,
 		options,
 	)
+	result.GlobalCarrierClaims = nextGlobalClaims
+	result.ActionCount += globalRetirementCount
 	if err != nil {
-		return runResult{
-			ActionCount:         stateResult.ActionCount + globalRetirementCount,
-			StatePath:           stateResult.StatePath,
-			State:               stateResult.State,
-			GlobalCarrierClaims: nextGlobalClaims,
-		}, err
+		return result, err
 	}
 	removalInput := carrierRemovalInput{
 		Paths:                  paths,
@@ -557,20 +572,44 @@ func runCarrierClaimRetirements(
 	} else {
 		removalResult, err = runCarrierRemovals(ctx, removalInput)
 	}
-	if err != nil {
-		return runResult{
-			ActionCount:         stateResult.ActionCount + globalRetirementCount + removalResult.ActionCount,
-			StatePath:           stateResult.StatePath,
-			State:               removalResult.State,
-			GlobalCarrierClaims: removalResult.GlobalClaims,
-			HostRouteAttempts:   removalResult.Attempts,
-		}, err
+	result.State = removalResult.State
+	result.GlobalCarrierClaims = removalResult.GlobalClaims
+	result.HostRouteAttempts = removalResult.Attempts
+	result.ActionCount += removalResult.ActionCount
+	return result, err
+}
+
+func (result runResult) confirmedCarrierRetirements(
+	actions []carrierabsence.Action,
+	commitErr error,
+) []durablecarrier.ManagedCarrierClaim {
+	if result.StatePath == "" || len(actions) == 0 {
+		return nil
 	}
-	return runResult{
-		State: removalResult.State, GlobalCarrierClaims: removalResult.GlobalClaims,
-		StatePath: stateResult.StatePath, HostRouteAttempts: removalResult.Attempts,
-		ActionCount: stateResult.ActionCount + globalRetirementCount + removalResult.ActionCount,
-	}, nil
+
+	active := result.State.ManagedCarrierClaims()
+	global := result.GlobalCarrierClaims.Claims()
+	pending := result.State.PendingCarrierRemovals()
+	remaining := make(map[durablecarrier.CarrierFactKey][]durablecarrier.ManagedCarrierClaim, len(active)+len(global)+len(pending))
+	for _, claim := range append(active, global...) {
+		key := claim.FactKey()
+		remaining[key] = append(remaining[key], claim)
+	}
+	for _, removal := range pending {
+		claim := removal.Claim()
+		key := claim.FactKey()
+		remaining[key] = append(remaining[key], claim)
+	}
+
+	var retired []durablecarrier.ManagedCarrierClaim
+	for _, action := range actions {
+		claim := action.Claim()
+		if !slices.ContainsFunc(remaining[claim.FactKey()], claim.ExactEqual) &&
+			!globalCarrierMembershipUnconfirmed(commitErr, claim) {
+			retired = append(retired, claim)
+		}
+	}
+	return retired
 }
 
 func commitGlobalCarrierRetirements(

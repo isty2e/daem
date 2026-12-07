@@ -146,10 +146,14 @@ func TestSourceHandoffCLISeparatesConditionalPlanFromActualProgress(t *testing.T
 
 func TestHandoffPreviewDisclosesConditionalStateOnlyAcquisition(t *testing.T) {
 	for _, test := range []struct {
-		name                     string
-		laterFailure, jsonOutput bool
+		name                                string
+		laterFailure, jsonOutput, oldAbsent bool
 	}{
-		{"success-json", false, true}, {"partial-json", true, true}, {"partial-human", true, false},
+		{name: "success-json", jsonOutput: true},
+		{name: "partial-json", laterFailure: true, jsonOutput: true},
+		{name: "partial-human", laterFailure: true},
+		{name: "already-absent-success", oldAbsent: true},
+		{name: "already-absent-then-failure", oldAbsent: true, laterFailure: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			manifest := writeClaudeCLIRefreshFixture(t)
@@ -192,6 +196,9 @@ func TestHandoffPreviewDisclosesConditionalStateOnlyAcquisition(t *testing.T) {
 			if code := RunWithOptions([]string{"apply", "--manifest", manifest, "--yes", "--manage-existing"}, options); code != 0 || calls != 0 {
 				t.Fatalf("seed claims: code=%d stderr=%s", code, stderr.String())
 			}
+			if test.oldAbsent {
+				writeInventory(false)
+			}
 			content = []byte(strings.Replace(string(content), "context7@market", "retained@stable", 1))
 			if test.laterFailure {
 				content = append(content, []byte("\n[[extension]]\nid='later'\ncarrier='claude-code-plugin'\nscope='project'\nsource={marketplace='later@market'}\n")...)
@@ -229,9 +236,13 @@ func TestHandoffPreviewDisclosesConditionalStateOnlyAcquisition(t *testing.T) {
 			if test.jsonOutput {
 				args = append(args, "--json")
 			}
-			wantCode, wantCalls := 0, 1
+			wantCode, wantCalls := 0, 0
+			if !test.oldAbsent {
+				wantCalls++
+			}
 			if test.laterFailure {
-				wantCode, wantCalls = 1, 2
+				wantCode = 1
+				wantCalls++
 			}
 			if code := RunWithOptions(args, options); code != wantCode || calls != wantCalls {
 				t.Fatalf("state-only acquisition: code=%d calls=%d stderr=%s stdout=%s", code, calls, stderr.String(), stdout.String())
@@ -252,8 +263,23 @@ func TestHandoffPreviewDisclosesConditionalStateOnlyAcquisition(t *testing.T) {
 				if receipt.Handoffs.Complete == test.laterFailure || len(receipt.Handoffs.Adoptions) != 1 || receipt.Handoffs.Adoptions[0].Transition != "recorded" || receipt.Handoffs.Adoptions[0].Provenance != "explicitly_adopted_observed" {
 					t.Fatalf("actual adoption receipt was lost: %s", stdout.String())
 				}
-			} else if !strings.Contains(stderr.String(), "recorded external carrier claim") {
-				t.Fatalf("partial result omitted completed adoption: %s", stderr.String())
+			} else {
+				output := stdout.String()
+				if test.laterFailure {
+					output = stderr.String()
+				}
+				if !strings.Contains(output, "recorded external carrier claim") {
+					t.Fatalf("handoff result omitted completed adoption: %s", output)
+				}
+				if test.oldAbsent {
+					_, results, found := strings.Cut(output, "handoff progress:")
+					if !found || strings.Count(results, "Retired daem record") != 1 ||
+						!strings.Contains(results, "extension/context7  claude-code (project)") {
+						t.Fatalf("handoff result omitted the completed record-only retirement: %s", output)
+					}
+				} else if strings.Contains(output, "Retired daem record") {
+					t.Fatalf("host removal was reported as record-only: %s", output)
+				}
 			}
 			state, err := statefile.Load(t.Context(), filepath.Join(filepath.Dir(manifest), ".daem", "state.json"))
 			if err != nil {

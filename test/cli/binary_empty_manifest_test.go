@@ -41,7 +41,7 @@ func TestBuiltCLIEmptyManifestStatusAndApplyDryRun(t *testing.T) {
 		{
 			name:        "apply dry-run human",
 			args:        []string{"apply", "--manifest", "daem.toml", "--dry-run"},
-			humanMarker: "dry-run: 0 output entries (current=0 pending=0 blocked=0)",
+			humanMarker: "No managed output changes.",
 		},
 		{
 			name:        "apply dry-run JSON",

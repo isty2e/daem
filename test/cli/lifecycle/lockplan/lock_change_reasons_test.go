@@ -55,6 +55,10 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				wantContent = "updated instructions\n"
 			}
 
+			wantCompact := "source revision, derivation"
+			if changeContent {
+				wantCompact = "source revision, source content or executable status, derivation"
+			}
 			for _, args := range [][]string{
 				{"lock", "--dry-run"},
 				{"lock", "--dry-run", "--verbose"},
@@ -62,8 +66,12 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				{"outdated", "--verbose"},
 			} {
 				output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
-				if !bytes.Contains(output, []byte(" changed="+wantReasons)) {
-					t.Fatalf("%v output = %s, want change reasons %q", args, output, wantReasons)
+				want := " changed=" + wantReasons
+				if args[0] == "lock" && !strings.Contains(strings.Join(args, " "), "--verbose") {
+					want = wantCompact
+				}
+				if !bytes.Contains(output, []byte(want)) {
+					t.Fatalf("%v output = %s, want change reasons %q", args, output, want)
 				}
 				for _, private := range []string{repo, firstRevision, secondRevision, "sha256:"} {
 					if !strings.Contains(strings.Join(args, " "), "--verbose") && bytes.Contains(output, []byte(private)) {
@@ -105,8 +113,8 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 			}
 
 			written := runLockReasonCLI(t, "lock", "--manifest", manifest)
-			if !bytes.Contains(written, []byte(" changed="+wantReasons)) {
-				t.Fatalf("lock output = %s, want change reasons %q", written, wantReasons)
+			if !bytes.Contains(written, []byte(wantCompact)) {
+				t.Fatalf("lock output = %s, want change reasons %q", written, wantCompact)
 			}
 			plan := clijson.DecodePlan(t, runLockReasonCLI(t, "status", "--json", "--manifest", manifest))
 			if plan.HasErrors || len(plan.Actions) != 1 || plan.Actions[0].Kind != wantAction {
@@ -154,8 +162,12 @@ source = "instructions/AGENTS.md"
 	}
 	for _, args := range [][]string{{"lock", "--dry-run"}, {"lock", "--dry-run", "--verbose"}} {
 		output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
-		if !bytes.Contains(output, []byte(" changed=content_hash,derivation")) {
-			t.Fatalf("mode-only lock output = %s, want content_hash and derivation changes", output)
+		want := "source content or executable status, derivation"
+		if strings.Contains(strings.Join(args, " "), "--verbose") {
+			want = " changed=content_hash,derivation"
+		}
+		if !bytes.Contains(output, []byte(want)) {
+			t.Fatalf("mode-only lock output = %s, want %q", output, want)
 		}
 	}
 	runLockReasonCLI(t, "lock", "--manifest", manifest)

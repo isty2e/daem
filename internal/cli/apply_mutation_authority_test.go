@@ -34,7 +34,7 @@ func TestRunApplyDisclosedSourceDriftReturnsStalePlanWithoutEffects(t *testing.T
 	if exitCode != 1 {
 		t.Fatalf("exitCode = %d, want 1; stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "apply: 1 output") || strings.Contains(stdout.String(), "Proceed with apply?") {
+	if !strings.Contains(stdout.String(), "+ Add managed") || strings.Contains(stdout.String(), "Proceed with apply?") {
 		t.Fatalf("stdout = %q, want disclosed stable plan", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "Proceed with apply? [y/N]:") ||
@@ -43,7 +43,7 @@ func TestRunApplyDisclosedSourceDriftReturnsStalePlanWithoutEffects(t *testing.T
 		strings.Contains(stderr.String(), sourcePath) {
 		t.Fatalf("stderr = %q, want path-neutral stale-plan detail", stderr.String())
 	}
-	if strings.Contains(stdout.String(), "applied:") || strings.Contains(stderr.String(), "progress:") {
+	if strings.Contains(stdout.String(), "Apply results:") || strings.Contains(stderr.String(), "progress:") {
 		t.Fatalf("stdout=%q stderr=%q, want no applied result or leaked progress", stdout.String(), stderr.String())
 	}
 	assertCLIPathMissing(t, filepath.Join(tempDir, "AGENTS.md"))
@@ -178,7 +178,7 @@ func TestRunApplyDefaultFailureHidesRootedAuthorityPath(t *testing.T) {
 			t.Fatalf("stderr discloses rooted authority evidence %q: %q", private, stderr.String())
 		}
 	}
-	if strings.Contains(stdout.String(), "applied:") {
+	if strings.Contains(stdout.String(), "Apply results:") {
 		t.Fatalf("stdout = %q, want no applied result", stdout.String())
 	}
 }
