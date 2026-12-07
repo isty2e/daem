@@ -84,16 +84,15 @@ func TestMainConfirmationPTYRejectsRedirectedOrPipedRoles(t *testing.T) {
 
 func TestMainConfirmationPTYDeclineEOFAcceptance(t *testing.T) {
 	tests := []struct {
-		name       string
-		answer     []byte
-		wantExit   int
-		wantOutput string
-		wantApply  bool
+		name            string
+		answer          []byte
+		wantExit        int
+		appliedResource string
 	}{
-		{name: "decline", answer: []byte("no\n"), wantExit: 1, wantOutput: "apply canceled"},
-		{name: "eof", answer: []byte{4}, wantExit: 1, wantOutput: "apply canceled"},
-		{name: "affirmative then eof", answer: []byte{'y', 'e', 's', 4}, wantExit: 1, wantOutput: "apply canceled"},
-		{name: "success", answer: []byte("yes\n"), wantExit: 0, wantOutput: "applied: 1 action", wantApply: true},
+		{name: "decline", answer: []byte("no\n"), wantExit: 1},
+		{name: "eof", answer: []byte{4}, wantExit: 1},
+		{name: "affirmative then eof", answer: []byte{'y', 'e', 's', 4}, wantExit: 1},
+		{name: "success", answer: []byte("yes\n"), wantExit: 0, appliedResource: "instruction/project"},
 	}
 
 	for _, test := range tests {
@@ -107,12 +106,18 @@ func TestMainConfirmationPTYDeclineEOFAcceptance(t *testing.T) {
 			if exitCode := process.Wait(t); exitCode != test.wantExit {
 				t.Fatalf("exit code = %d, want %d; terminal = %q", exitCode, test.wantExit, process.terminal.String())
 			}
-			if !strings.Contains(process.terminal.String(), test.wantOutput) {
-				t.Fatalf("terminal = %q, want %q", process.terminal.String(), test.wantOutput)
-			}
-			if test.wantApply {
+
+			terminal := process.terminal.String()
+			if test.appliedResource != "" {
+				_, results, found := strings.Cut(terminal, "Apply results:")
+				if !found || !strings.Contains(results, test.appliedResource) {
+					t.Fatalf("terminal = %q, want apply result for %q", terminal, test.appliedResource)
+				}
 				assertPTYApplyContent(t, manifestPath, "shared instructions\n")
 			} else {
+				if !strings.Contains(terminal, "apply canceled") {
+					t.Fatalf("terminal = %q, want cancellation diagnostic", terminal)
+				}
 				assertPTYApplyNotMutated(t, manifestPath)
 			}
 		})
