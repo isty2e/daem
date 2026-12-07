@@ -5,8 +5,12 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
 
 func TestLockedSubjectChangeReasonsCombineSupplyAndDerivation(t *testing.T) {
@@ -38,6 +42,61 @@ func TestLockedSubjectChangeReasonsCombineSupplyAndDerivation(t *testing.T) {
 	}
 	if got := after.ChangeReasons(value("new")); len(got) != 0 {
 		t.Fatalf("equal contracts have change reasons %v", got)
+	}
+}
+
+func TestLockedSubjectChangeReasonsForAdmittedPiMCPContracts(t *testing.T) {
+	t.Parallel()
+
+	const server = "review"
+	const launcher = "node"
+	id := mustContractEntityID(t, entity.KindMCPServer, server)
+	projection, err := topologymcp.ProjectionSubject(target.TargetPi, target.ScopeProject, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err := topologymcp.ExecutableSubject(launcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := mustTopologyGraph(t, []topology.SubjectID{projection, executable}, []topology.Edge{
+		topology.NewEdge(topology.EdgeLaunchesVia, projection, executable),
+	})
+
+	snapshot := func(codec aggregate.CodecContractID, contribution string) File {
+		t.Helper()
+
+		subject, err := NewMCPProjectionSubjectContract(MCPProjectionSubjectInput{
+			Graph:               graph,
+			EntityID:            id,
+			PlacementID:         aggregate.MCPPlacementPiProject,
+			CodecContractID:     codec,
+			ServerID:            server,
+			RequestedOnAbsent:   desiredmcp.OnAbsentRemoveBinding,
+			LauncherCommand:     launcher,
+			CanonicalProjection: contribution,
+		})
+		if err != nil {
+			t.Fatalf("construct %s subject: %v", codec, err)
+		}
+		section, err := NewLockedSection([]LockedSubjectContract{subject}, nil)
+		if err != nil {
+			t.Fatalf("admit %s lock: %v", codec, err)
+		}
+
+		return File{Version: CurrentVersion, Locked: section}
+	}
+
+	before := snapshot(aggregate.MCPCodecPiSharedStdio, `{"command":"node","args":[],"env":{}}`)
+	after := snapshot(aggregate.MCPCodecPiNativeStdio, `{"command":"node","args":[],"env":{},"enabled":true,"exposure":"codemode"}`)
+	entries := BuildDelta(before, after).Entries()
+	if len(entries) != 1 || entries[0].Status != DeltaStatusChanged {
+		t.Fatalf("delta = %+v, want one changed subject", entries)
+	}
+
+	want := []SubjectChange{SubjectChangeRealization, SubjectChangeReplay, SubjectChangeOperations}
+	if got := entries[0].Before.ChangeReasons(entries[0].After); !slices.Equal(got, want) {
+		t.Fatalf("change reasons = %v, want %v", got, want)
 	}
 }
 

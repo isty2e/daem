@@ -1,8 +1,6 @@
 package lock
 
 import (
-	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/isty2e/daem/internal/realization/delegate"
@@ -45,13 +43,13 @@ func (contract LockedSubjectContract) ChangeReasons(other LockedSubjectContract)
 	if !optionalExactFileUseEqual(contract.exactFileUse, other.exactFileUse) {
 		reasons = append(reasons, SubjectChangeExactFileUse)
 	}
-	if !reflect.DeepEqual(contract.realization, other.realization) {
+	if !optionalRealizationEqual(contract.realization, other.realization) {
 		reasons = append(reasons, SubjectChangeRealization)
 	}
-	if !reflect.DeepEqual(contract.derivation, other.derivation) {
+	if !optionalDerivationEqual(contract.derivation, other.derivation) {
 		reasons = append(reasons, SubjectChangeDerivation)
 	}
-	if !reflect.DeepEqual(contract.repairRecipe, other.repairRecipe) {
+	if !optionalSkillRepairRecipeEqual(contract.repairRecipe, other.repairRecipe) {
 		reasons = append(reasons, SubjectChangeRepairRecipe)
 	}
 	if !delegateIdentityEqual(contract.delegatePlan, other.delegatePlan) {
@@ -64,7 +62,7 @@ func (contract LockedSubjectContract) ChangeReasons(other LockedSubjectContract)
 	if !optionalMCPProviderContributionEqual(contract.mcpProviderContribution, other.mcpProviderContribution) {
 		reasons = append(reasons, SubjectChangeMCPProviderContribution)
 	}
-	if !reflect.DeepEqual(contract.skillSetMemberCorrelation, other.skillSetMemberCorrelation) {
+	if !optionalSkillSetCorrelationEqual(contract.skillSetMemberCorrelation, other.skillSetMemberCorrelation) {
 		reasons = append(reasons, SubjectChangeSkillSetMember)
 	}
 
@@ -74,12 +72,10 @@ func (contract LockedSubjectContract) ChangeReasons(other LockedSubjectContract)
 	if contract.onAbsent != other.onAbsent {
 		reasons = append(reasons, SubjectChangeOnAbsent)
 	}
-	if !reflect.DeepEqual(contract.replay, other.replay) {
+	if !replayCoverageEqual(contract.replay, other.replay) {
 		reasons = append(reasons, SubjectChangeReplay)
 	}
-	if !maps.EqualFunc(contract.operationContracts, other.operationContracts, func(before, after OperationContract) bool {
-		return reflect.DeepEqual(before, after)
-	}) {
+	if !operationContractMapsEqual(contract.operationContracts, other.operationContracts) {
 		reasons = append(reasons, SubjectChangeOperations)
 	}
 	if len(reasons) == 0 && !contract.Equal(other) {
