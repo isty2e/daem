@@ -1388,6 +1388,10 @@ source content hash includes executable status and can change even when the
 normalized instruction output is already current. After writing a lockfile,
 follow the preview hint to see what `apply` would do.
 
+When both locks record a direct resolution of their source, the default
+summary lists the source change without a separate `derivation` reason.
+It keeps the derivation reason for changes involving a recorded transform.
+
 The `destination path` reason appears only on an `agent_config` resource
 row. It reports a change to the recorded target path without printing
 either path, and appears alongside any source changes. Syntax or ownership
