@@ -163,6 +163,37 @@ func TestNativeKeyGroupRemovalResult(t *testing.T) {
 	}
 }
 
+func TestNativeKeyGroupDiffRetainsObservedSibling(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "a=true\nb=true\n", "")
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", fixture.Manifest)
+	for _, example := range []struct {
+		label, host string
+		want        []string
+	}{
+		{"matches", "a=true\n", []string{"matches actual and desired"}},
+		{"differs", "a=false\n", []string{"matches desired only", "actual: false", "desired: true"}},
+	} {
+		t.Run(example.label, func(t *testing.T) {
+			testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), example.host)
+			code, stdout, stderr := testkit.RunCapturedCLI("status", "--check", "--diff", "--manifest", fixture.Manifest)
+			if code != 1 || stderr != "" {
+				t.Fatalf("expected a reported blocker: %d\n%s%s", code, stdout, stderr)
+			}
+			_, retained, found := strings.Cut(stdout, "    key: a:")
+			if !found {
+				t.Fatalf("observed key is missing from the report:\n%s", stdout)
+			}
+			retained, _, _ = strings.Cut(retained, "\n    key:")
+			for _, line := range example.want {
+				if !strings.Contains(retained, line) {
+					t.Errorf("wanted %q on the retained key:\n%s", line, stdout)
+				}
+			}
+			testkit.AssertFileContent(t, fixture.Destination, example.host)
+		})
+	}
+}
+
 func TestNativeKeyGroupMissingKeyDoesNotImplyMissingSiblings(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=true\nb=true\n", "")
 	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", fixture.Manifest)

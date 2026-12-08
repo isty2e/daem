@@ -128,7 +128,7 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 
 func compareSingleContribution(ctx context.Context, row reconcile.AggregateSubjectDecision, projection reconcile.AggregateProjectionDecision, baseline aggregate.ManagedContribution, nativeSyntax string, native bool, remaining int) Comparison {
 	c := Comparison{Relation: "unavailable", Key: projection.Contract().Address().KeyPath()}
-	if row.IsBlocked() && row.Reason() != reconcile.ReasonDriftedOutput && row.Reason() != reconcile.ReasonMissingOutput {
+	if !allowsAggregateComparison(row) {
 		return c
 	}
 	before := projection.Before()
@@ -174,4 +174,16 @@ func compareSingleContribution(ctx context.Context, row reconcile.AggregateSubje
 	}
 	c.Detail, c.Changed, c.Actual, c.Desired = "", true, currentValue, desiredValue
 	return c
+}
+
+func allowsAggregateComparison(row reconcile.AggregateSubjectDecision) bool {
+	if !row.IsBlocked() {
+		return true
+	}
+	switch row.Reason() {
+	case reconcile.ReasonDriftedOutput, reconcile.ReasonMissingOutput, reconcile.ReasonAggregateSiblingBlocked:
+		return true
+	default:
+		return false
+	}
 }
