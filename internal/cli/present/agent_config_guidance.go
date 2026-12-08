@@ -104,12 +104,14 @@ func agentConfigKeyConflictGroups(result reconcile.Result) []agentConfigKeyConfl
 }
 
 func agentConfigKeyReplacementGuidance(group agentConfigKeyConflicts, manifestPath string) []Guidance {
-	var options []string
+	options := make([]string, 0, 2*len(group.replace))
+	for _, key := range group.replace {
+		options = append(options, "--key", key.String())
+	}
+
 	detail := fmt.Sprintf("%s remain unchanged", CountLabel(len(group.replace), "blocked key", "blocked keys"))
 	if len(group.replace) == 1 {
-		key := group.replace[0]
-		options = append(options, "--key", key.String())
-		detail = fmt.Sprintf("key=%s remains unchanged", nativeKeyDisplay(key))
+		detail = fmt.Sprintf("key=%s remains unchanged", nativeKeyDisplay(group.replace[0]))
 	}
 	return []Guidance{
 		agentConfigFileNote(group.identity.declaration, group.identity.document.AggregateRoot(), detail),

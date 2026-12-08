@@ -8,7 +8,7 @@ import (
 
 func compareHook(row reconcile.AggregateSubjectDecision, projection reconcile.AggregateProjectionDecision, recorded aggregate.ManagedContribution, remaining *int) Comparison {
 	c := Comparison{Relation: "unavailable", Detail: "selected handler cannot be independently identified; its contents are omitted"}
-	if row.IsBlocked() && row.Reason() != reconcile.ReasonDriftedOutput && row.Reason() != reconcile.ReasonMissingOutput {
+	if !allowsAggregateComparison(row) {
 		return c
 	}
 	before := projection.Before()

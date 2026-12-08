@@ -126,6 +126,12 @@ Owner `permission_protection` is independent of `--target`. An omitted field can
 - **WHEN** one shared document has two distinct managed config subjects and one blocked subject
 - **THEN** the report retains each subject's own status rather than counting the file as one action or labeling every key changed
 
+#### Scenario: A managed key is removed from a shared document
+
+- **WHEN** a recorded managed key is absent from a readable shared document and that absence blocks ordinary apply
+- **THEN** report the missing key without labeling other keys missing just because the document is blocked
+- **AND** a suggested `replace agent-config` preview selects only keys diagnosed as needing replacement, even when more than one key is missing
+
 #### Scenario: The same pending output is inspected and previewed
 
 - **WHEN** `status` and an apply preview describe the same pending managed output
@@ -167,6 +173,11 @@ Human `status --diff` SHALL explain differences within the ordinary status selec
 ### Requirement: Compare only the managed subject
 
 Status SHALL compare a shared document at the contribution level and a copied skill at the level of shipped members. Keep existing typed relation, order or delegated observations where bytes or values are not the product's contract. Distinguish missing, changed, unobservable and omitted detail. Insufficient evidence for one comparison does not suppress independent rows in an otherwise valid status assessment.
+
+#### Scenario: Another key blocks the shared document
+
+- **WHEN** missing managed keys are the only blockers in a shared document, and another key in it has a qualified observation, an installed baseline and verified locked input
+- **THEN** `status --diff` still compares the other key within the existing disclosure limits and keeps the comparison on that key
 
 #### Scenario: Equal display masks hide different values
 

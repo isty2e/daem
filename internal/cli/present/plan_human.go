@@ -358,5 +358,8 @@ func managedPathLabel(decision reconcile.ManagedPathDecision) string {
 }
 
 func actionReasonLabel(reason reconcile.ActionReason) string {
+	if reason == reconcile.ReasonAggregateSiblingBlocked {
+		return "shared file blocked"
+	}
 	return strings.ReplaceAll(string(reason), "_", " ")
 }

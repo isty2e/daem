@@ -30,6 +30,7 @@ const (
 	ReasonStaleLock                   ActionReason = "stale_lock"
 	ReasonUnexpectedLockSubject       ActionReason = "unexpected_lock_subject"
 	ReasonAggregateLockBlocked        ActionReason = "aggregate_lock_blocked"
+	ReasonAggregateSiblingBlocked     ActionReason = "aggregate_sibling_blocked"
 	ReasonMissingLiveObservation      ActionReason = "missing_live_observation"
 	ReasonEffectiveStateConflict      ActionReason = "effective_state_conflict"
 	ReasonEffectiveStateUnobserved    ActionReason = "effective_state_unobserved"
@@ -62,6 +63,7 @@ func validateActionReason(reason ActionReason) error {
 		ReasonStaleLock,
 		ReasonUnexpectedLockSubject,
 		ReasonAggregateLockBlocked,
+		ReasonAggregateSiblingBlocked,
 		ReasonMissingLiveObservation,
 		ReasonEffectiveStateConflict,
 		ReasonEffectiveStateUnobserved,

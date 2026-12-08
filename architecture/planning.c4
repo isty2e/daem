@@ -4,14 +4,16 @@ views {
     description '''
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Output inventory uses a different Readiness entry point; it does not call Status.
-      With `status --diff`, Status retains bounded observations during assessment, then compares current host content
-      and locked content against the installed baseline. It can report differences even when Apply is blocked.
+      Reconciliation distinguishes a missing managed key from other entries blocked by the shared document.
+      With `status --diff`, Status compares independently qualified entries against the lock and installed baseline,
+      even when Apply is blocked.
       This assessment cannot authorize host writes. Only legacy Native Pi qualification can make an isolated version observation;
       shared Pi settings do not use reader qualification. An explicit legacy-to-shared transition plans a record-only
       aggregate action after verifying both contracts against one document observation.
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
     link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
+    link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
     link ../internal/workflow/apply/command.go 'Apply preview'
     link ../internal/workflow/nativeconfig/assessment.go 'Shared assessment composition'
 
@@ -97,12 +99,14 @@ views {
   dynamic view nativeReplacement {
     title 'Plan-bound replacement of agent settings'
     description '''
-      `replace agent-config` selects declared keys by default. With `--whole-document`, Readiness instead requires a
-      dedicated file still owned exclusively by the named declaration. Neither mode changes the ownership mode.
+      The presenter uses per-key blockers from Reconciliation to offer a preview with explicit selectors. A key-mode
+      `replace agent-config` without `--key` still selects the declared set. With `--whole-document`, Readiness
+      requires a dedicated file still owned exclusively by the named declaration. Neither mode changes ownership mode.
       Both use Apply to plan, acquire leases, replan and journal the approved change. Human confirmation binds the
       disclosed plan; non-interactive writes require `--yes --expect-plan`. The fingerprint binds more than the masked preview.
     '''
     link ../internal/cli/replace.go 'Preview and exact approval token'
+    link ../internal/cli/present/agent_config_guidance.go 'Selects keys for the suggested preview'
     link ../internal/workflow/apply/native_replacement.go 'Replacement planning and execution'
     link ../internal/workflow/readiness/native_file_replacement.go 'Exclusive ownership and whole-file assessment'
     link ../test/cli/lifecycle/hostconfig/native_key_replace_recovery_test.go 'Recovery after a key or whole-document replacement'
