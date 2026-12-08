@@ -1380,17 +1380,19 @@ resources and `~` for resources that remain locked but changed:
 ```text
 Lockfile changes:
   ~ skill/notes
-      targets (project): codex, claude-code -> codex
+      targets (project): claude-code, codex -> codex
   - instruction/project
       file source: project
       targets: codex (project)
 ```
 
-If another placement still covers a target, removing a placement does not
-show that target as lost. The list identifies distinct placements when their
-targets and scopes overlap. Source-only facts have no target. Changes to the
-desired extension order are listed separately. When the old lock cannot be
-compared, daem explains why instead of listing additions or removals.
+The arrow also shows target changes within a shared placement when the placement
+itself is unchanged. If another placement still covers a target, removing a
+placement does not show that target as lost. The list identifies distinct
+placements when their targets and scopes overlap. Source-only facts have no
+target. Changes to the desired extension order are listed separately. When
+the old lock cannot be compared, daem explains why instead of listing additions
+or removals.
 
 The fields describe locked inputs, not predicted writes. For example,
 `source fingerprint: changed` refers to the content hash, which includes

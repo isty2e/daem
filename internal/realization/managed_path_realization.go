@@ -118,6 +118,11 @@ func NewManagedPathProjection(input ManagedPathProjectionInput) (RealizationSpec
 }
 
 func managedPathProjectionsEqual(left ManagedPathProjection, right ManagedPathProjection) bool {
+	return left.EqualExceptConsumers(right) && slices.Equal(left.consumerTargets, right.consumerTargets)
+}
+
+// EqualExceptConsumers compares all placement facts except the selected target set.
+func (left ManagedPathProjection) EqualExceptConsumers(right ManagedPathProjection) bool {
 	return left.placementID == right.placementID &&
 		left.scope == right.scope &&
 		left.destination == right.destination &&
@@ -125,8 +130,7 @@ func managedPathProjectionsEqual(left ManagedPathProjection, right ManagedPathPr
 		left.placementMode == right.placementMode &&
 		left.permissionPolicy == right.permissionPolicy &&
 		left.exactPermissionMode.Equal(right.exactPermissionMode) &&
-		left.adapterContractVersion == right.adapterContractVersion &&
-		slices.Equal(left.consumerTargets, right.consumerTargets)
+		left.adapterContractVersion == right.adapterContractVersion
 }
 
 func cloneManagedPathProjection(value ManagedPathProjection) ManagedPathProjection {

@@ -162,27 +162,38 @@ func (group lockChangeGroup) print(output io.Writer, projection lockIdentityProj
 
 func (group lockChangeGroup) printEntry(output io.Writer, entry lock.DeltaEntry, reference humanResourceReference, sign string) {
 	contract, _ := lockDeltaContract(entry)
+	placement, realized := contract.Realization()
+
+	var summarizedTargets bool
+	if realized && sign == "~" {
+		if change, summarized := group.placementTargetTransition(entry, placement); summarized {
+			printLockField(output, "targets ("+string(placement.Scope())+")", change)
+			summarizedTargets = true
+		}
+	}
+
 	if entry.Status == lock.DeltaStatusChanged {
 		reasons := compactLockEntryReasons(entry)
-		if placement, ok := contract.Realization(); ok {
-			printLockField(output, "placement", group.placementLocation(placement, reference))
+		if realized {
+			if !summarizedTargets {
+				printLockField(output, "placement", group.placementLocation(placement, reference))
+			}
 		} else if use, ok := contract.ExactFileUse(); ok && !slices.Contains(reasons, lock.SubjectChangeExactFileUse) {
 			printLockField(output, "file source", string(use.Scope()))
 		}
 		for _, reason := range reasons {
+			if summarizedTargets && reason == lock.SubjectChangeRealization {
+				continue
+			}
 			label, value := compactLockReason(entry, reason)
 			printLockField(output, label, value)
 		}
 		return
 	}
 
-	if placement, ok := contract.Realization(); ok {
-		scope := placement.Scope()
-		if sign == "~" {
-			if change, ok := group.targetTransition(scope); ok {
-				printLockField(output, "targets ("+string(scope)+")", change)
-				return
-			}
+	if realized {
+		if summarizedTargets {
+			return
 		}
 		location := group.placementLocation(placement, reference)
 		if sign == "~" {
@@ -215,6 +226,18 @@ func (group lockChangeGroup) printEntry(output io.Writer, entry lock.DeltaEntry,
 		}
 		printLockField(output, field, value)
 	}
+}
+
+func (group lockChangeGroup) placementTargetTransition(entry lock.DeltaEntry, placement realization.RealizationSpec) (string, bool) {
+	if entry.Status == lock.DeltaStatusChanged {
+		before, _ := entry.Before.Realization()
+		beforePath, hadPath := before.ManagedPathProjection()
+		afterPath, hasPath := placement.ManagedPathProjection()
+		if !hadPath || !hasPath || !beforePath.EqualExceptConsumers(afterPath) {
+			return "", false
+		}
+	}
+	return group.targetTransition(placement.Scope())
 }
 
 func (group lockChangeGroup) targetTransition(scope target.Scope) (string, bool) {
