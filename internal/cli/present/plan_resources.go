@@ -120,7 +120,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 				continue
 			}
 			if !managed.IsNoOp() || options.Verbose {
-				printManagedResourcePlan(output, managed, options, phase, ambiguous[managed.Subject()])
+				printManagedResourceDecision(output, managed, options, phase, ambiguous[managed.Subject()])
 				input.printComparison(output, managed.Subject())
 			}
 			continue
@@ -230,7 +230,7 @@ const (
 	projectionCompletion
 )
 
-func printManagedResourcePlan(output io.Writer, decision reconcile.ManagedPathDecision, options HumanOptions, phase projectionRowPhase, disambiguate bool) {
+func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPathDecision, options HumanOptions, phase projectionRowPhase, disambiguate bool) {
 	if options.Verbose {
 		identityLabel, identityValue := projectionIdentityLabel(decision.Subject())
 		targetLabel, targetValue := managedPathTargetLabel(decision)
@@ -244,16 +244,51 @@ func printManagedResourcePlan(output io.Writer, decision reconcile.ManagedPathDe
 	reference := projectionHumanReference(decision.Subject())
 	printResourceLocation(output, reference.displayName(), managedPathConsumers(decision), decision.Scope())
 	printProjectionPlacement(output, reference, disambiguate)
-	label := managedPathLabel(decision)
-	if phase == projectionObservation {
-		label = observedProjectionLabel(label, decision.Reason(), decision.IsNoOp(), decision.IsBlocked())
+	if phase == projectionCompletion {
+		printCompletedManagedPathEffect(output, decision)
+	} else {
+		label := managedPathLabel(decision)
+		if phase == projectionObservation {
+			label = observedProjectionLabel(label, decision.Reason(), decision.IsNoOp(), decision.IsBlocked())
+		}
+		fmt.Fprintln(output, "    output: "+label)
 	}
-	fmt.Fprintln(output, "    output: "+label)
 	if decision.IsBlocked() {
 		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
 	}
 	if decision.RemovesAdditionalEntries() {
 		fmt.Fprintln(output, "    "+skillTreeRemovalNotice)
+	}
+}
+
+func printCompletedManagedPathEffect(output io.Writer, decision reconcile.ManagedPathDecision) {
+	switch decision.Kind() {
+	case reconcile.ManagedPathCreate:
+		fmt.Fprintln(output, "    output: created")
+	case reconcile.ManagedPathReplace:
+		if !decision.RetiresAbsentPrevious() {
+			fmt.Fprintln(output, "    output: updated")
+			return
+		}
+		fmt.Fprintln(output, "    output: created at new location")
+		fmt.Fprintln(output, "    previous record: retired (output already absent)")
+		if previous, present := decision.PreviousState(); present && previous.Scope() != decision.Scope() {
+			location := changeLocation(previous.ConsumerTargets(), previous.Scope())
+			fmt.Fprintf(output, "    previous location: %s\n", Escape(location))
+		}
+	case reconcile.ManagedPathRemove:
+		fmt.Fprintln(output, "    output: removed")
+	case reconcile.ManagedPathRetireAbsent:
+		fmt.Fprintln(output, "    record: retired (output already absent)")
+	case reconcile.ManagedPathRecord:
+		label := "recorded managed output"
+		switch decision.Reason() {
+		case reconcile.ReasonManagedExisting:
+			label = "adopted existing output"
+		case reconcile.ReasonStateStale:
+			label = "updated managed ownership"
+		}
+		fmt.Fprintf(output, "    record: %s (files unchanged)\n", label)
 	}
 }
 

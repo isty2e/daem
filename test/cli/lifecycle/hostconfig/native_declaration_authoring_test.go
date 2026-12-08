@@ -324,9 +324,12 @@ ownership = "document"
 		t.Fatal("preview changed the absent output or recovery evidence")
 	}
 	applied := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")
-	if !strings.Contains(preview, "retire management of missing output") || strings.Contains(preview, "@@") ||
-		!strings.Contains(applied, "retire management of missing output") {
-		t.Fatalf("the file retirement was not disclosed as record-only: %s\n%s", preview, applied)
+	if !strings.Contains(preview, "retire management of missing output") || strings.Contains(preview, "@@") {
+		t.Fatalf("the preview did not distinguish record-only retirement:\n%s", preview)
+	}
+	const retirement = "agent-config/dedicated  codex (project)\n    record: retired (output already absent)"
+	if strings.Count(applied, retirement) != 1 {
+		t.Fatalf("expected one completed record retirement:\n%s", applied)
 	}
 
 	testkit.AssertPathMissing(t, dir)

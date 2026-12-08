@@ -231,14 +231,13 @@ targets = ["codex"]
 		t.Fatal(err)
 	}
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := testkit.RunVerboseCLI([]string{"apply", "--manifest", manifestPath, "--manage-existing", "--yes"}, &stdout, &stderr)
-	if exitCode != 0 {
-		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
+	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifestPath, "--manage-existing", "--yes")
+	if code != 0 || stderr != "" {
+		t.Fatalf("apply: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout.String(), "applied: 1 action") {
-		t.Fatalf("stdout = %q, want record action", stdout.String())
+	const adoption = "skill/oracle  codex (project)\n    record: adopted existing output (files unchanged)"
+	if strings.Count(stdout, adoption) != 1 {
+		t.Fatalf("expected one completed adoption:\n%s", stdout)
 	}
 
 	state, err := statefile.Load(t.Context(), statefilePath)

@@ -790,7 +790,16 @@ func TestNativeMissingWholeMovesToSelectedPlacement(t *testing.T) {
 			if !reflect.DeepEqual(before, nativefixture.SnapshotRecoveryPaths(t, protected...)) {
 				t.Fatal("preview changed files or management records")
 			}
-			nativefixture.RunLifecycleCommand(t, "apply", "--manifest", f.Manifest, "--yes")
+			applied := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", f.Manifest, "--yes")
+			if move.selected == target.TargetCodex {
+				want := fmt.Sprintf("agent-config/prefs  codex (%s)\n    output: created at new location\n    previous record: retired (output already absent)", move.scope)
+				if !strings.Contains(applied, want) {
+					t.Fatalf("completed move hid creation or previous record retirement:\n%s", applied)
+				}
+				if move.scope == target.ScopeGlobal && !strings.Contains(applied, "previous location: codex (project)") {
+					t.Fatalf("completed move hid the scope of the retired record:\n%s", applied)
+				}
+			}
 			testkit.AssertPathMissing(t, f.Destination)
 			if move.scope == target.ScopeGlobal {
 				testkit.AssertPathMissing(t, oldDirectory)

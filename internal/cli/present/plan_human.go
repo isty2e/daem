@@ -61,10 +61,13 @@ func printPlanResult(output io.Writer, planResult reconcile.Result, options Huma
 		}
 		decision := group.decisions[0]
 		if managedPath, ok := decision.ManagedPath(); ok {
-			if compact && compactManagedVerb(managedPath, true) != "" {
-				continue
+			if compact {
+				if compactManagedVerb(managedPath, true) == "" {
+					printManagedResourceDecision(output, managedPath, options, projectionCompletion, ambiguous[managedPath.Subject()])
+				}
+			} else {
+				printManagedPathRows(output, []reconcile.ManagedPathDecision{managedPath}, options)
 			}
-			printManagedPathRows(output, []reconcile.ManagedPathDecision{managedPath}, options)
 			continue
 		}
 		aggregate, _ := decision.Aggregate()
