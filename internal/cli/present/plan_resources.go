@@ -189,7 +189,7 @@ func resourcePlanFactsFrom(input HumanPlanInput) resourcePlanFacts {
 		block := configurationBlock{subjectCount: len(document.Subjects()), reason: document.Reason()}
 		for _, projection := range document.Projections() {
 			for _, decision := range projection.SubjectDecisions() {
-				if decision.IsBlocked() {
+				if decision.IsBlocked() && decision.Reason() != reconcile.ReasonAggregateSiblingBlocked {
 					block.causes = append(block.causes, decision.Subject())
 				}
 			}

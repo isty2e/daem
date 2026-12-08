@@ -162,3 +162,64 @@ func TestNativeKeyGroupRemovalResult(t *testing.T) {
 		t.Fatalf("removal changed unrelated host content: %s", actual)
 	}
 }
+
+func TestNativeKeyGroupMissingKeyDoesNotImplyMissingSiblings(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "a=true\nb=true\n", "")
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", fixture.Manifest)
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=true\n")
+	before := testkit.ReadFile(t, fixture.Destination)
+
+	for _, args := range [][]string{{"status", "--check"}, {"apply", "--dry-run"}, {"apply", "--yes"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			code, stdout, stderr := testkit.RunCapturedCLI(append(args, "--manifest", fixture.Manifest)...)
+			if code != 1 || !bytes.Equal(before, testkit.ReadFile(t, fixture.Destination)) {
+				t.Fatalf("expected refusal without changing the file: exit=%d\n%s%s", code, stdout, stderr)
+			}
+			for _, row := range []string{
+				"key: a: blocked (shared file blocked)",
+				"key: b: blocked (missing output)",
+				"document: blocked by key b;",
+			} {
+				if !strings.Contains(stdout+stderr, row) {
+					t.Errorf("wanted %q:\n%s%s", row, stdout, stderr)
+				}
+			}
+		})
+	}
+
+	t.Run("status JSON", func(t *testing.T) {
+		code, stdout, stderr := testkit.RunCapturedCLI("status", "--check", "--json", "--manifest", fixture.Manifest)
+		if code != 1 {
+			t.Fatalf("expected nonzero blocked status: exit=%d\n%s%s", code, stdout, stderr)
+		}
+		plan := clijson.DecodePlan(t, []byte(stdout))
+		if !plan.HasErrors || *plan.CheckClean {
+			t.Fatalf("expected a blocked status:\n%s", stdout)
+		}
+		want := map[string]string{"a": "aggregate_sibling_blocked", "b": "missing_output"}
+		for _, row := range plan.Actions {
+			if row.Kind != "error" || len(row.KeyPath) != 1 || want[row.KeyPath[0]] != row.Reason {
+				t.Fatalf("unexpected key diagnosis: key=%v kind=%s reason=%s", row.KeyPath, row.Kind, row.Reason)
+			}
+			delete(want, row.KeyPath[0])
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing key diagnoses: %v\n%s", want, stdout)
+		}
+	})
+
+	t.Run("apply repair guidance", func(t *testing.T) {
+		code, stdout, stderr := testkit.RunCapturedCLI("apply", "--dry-run", "--json", "--manifest", fixture.Manifest)
+		if code != 1 {
+			t.Fatalf("expected a refused apply preview: exit=%d\n%s%s", code, stdout, stderr)
+		}
+		result := clijson.DecodeFailure(t, stdout, "apply", "operation")
+		for _, guidance := range result.Guidance {
+			if guidance.Kind == "command" && strings.Join(guidance.Argv, " ") ==
+				"daem replace agent-config preferences --key /b --dry-run --manifest "+fixture.Manifest {
+				return
+			}
+		}
+		t.Fatalf("expected replacement guidance for just the missing key:\n%s", stdout)
+	})
+}

@@ -28,11 +28,8 @@ func blockedAggregateDocument(
 			continue
 		}
 		if hasLockBlocker {
-			projections = append(projections, blockAggregateProjection(
-				projection,
-				reconcile.ReasonAggregateLockBlocked,
-				"aggregate projection is blocked by another contribution's lock readiness",
-			))
+			siblingReason, siblingDetail := aggregateSiblingBlock(true)
+			projections = append(projections, blockAggregateProjection(projection, siblingReason, siblingDetail))
 			continue
 		}
 		projections = append(projections, blockAggregateProjection(projection, reason, detail))
@@ -59,12 +56,7 @@ func finalizeBlockedAggregateDocument(
 		if projections[index].kind != "" {
 			continue
 		}
-		siblingReason := reason
-		siblingDetail := "aggregate document is blocked by another projection: " + detail
-		if hasLockBlocker {
-			siblingReason = reconcile.ReasonAggregateLockBlocked
-			siblingDetail = "aggregate projection is blocked by another contribution's lock readiness"
-		}
+		siblingReason, siblingDetail := aggregateSiblingBlock(hasLockBlocker)
 		projections[index] = blockAggregateProjection(
 			projections[index],
 			siblingReason,
@@ -85,11 +77,18 @@ func firstAggregateProjectionFailure(
 	projections []aggregateProjectionDecision,
 ) (reconcile.ActionReason, string) {
 	for _, projection := range projections {
-		if projection.kind == reconcile.AggregateBlocked {
+		if projection.kind == reconcile.AggregateBlocked && projection.reason != reconcile.ReasonAggregateSiblingBlocked {
 			return projection.reason, projection.detail
 		}
 	}
 	return reconcile.ReasonInvalidDesiredState, "aggregate document is blocked"
+}
+
+func aggregateSiblingBlock(lockReadiness bool) (reconcile.ActionReason, string) {
+	if lockReadiness {
+		return reconcile.ReasonAggregateLockBlocked, "aggregate projection is blocked by another contribution's lock readiness"
+	}
+	return reconcile.ReasonAggregateSiblingBlocked, "another entry in the same document is blocked"
 }
 
 func firstAggregateProjectionLockFailure(
