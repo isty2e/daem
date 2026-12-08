@@ -55,9 +55,9 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				wantContent = "updated instructions\n"
 			}
 
-			wantCompact := "source revision, derivation"
+			wantCompact := "source revision"
 			if changeContent {
-				wantCompact = "source revision, source content or executable status, derivation"
+				wantCompact = "source revision, source content or executable status"
 			}
 			for _, args := range [][]string{
 				{"lock", "--dry-run"},
@@ -66,9 +66,9 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				{"outdated", "--verbose"},
 			} {
 				output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
-				want := " changed=" + wantReasons
+				want := " changed=" + wantReasons + "\n"
 				if args[0] == "lock" && !strings.Contains(strings.Join(args, " "), "--verbose") {
-					want = wantCompact
+					want = "; " + wantCompact + "\n"
 				}
 				if !bytes.Contains(output, []byte(want)) {
 					t.Fatalf("%v output = %s, want change reasons %q", args, output, want)
@@ -206,15 +206,15 @@ func TestLockChangeReasonsForAgentConfigDestination(t *testing.T) {
 		},
 		{
 			name: "content only", ownership: "document", destination: originalPath, content: revisedContent,
-			compact: "source content or executable status, derivation", detailed: "content_hash,derivation",
+			compact: "source content or executable status", detailed: "content_hash,derivation",
 		},
 		{
 			name: "document destination and content", ownership: "document", destination: revisedPath, content: revisedContent,
-			compact: "source content or executable status, destination path, derivation", detailed: "content_hash,agent_config_destination,derivation",
+			compact: "source content or executable status, destination path", detailed: "content_hash,agent_config_destination,derivation",
 		},
 		{
 			name: "key destinations and content", ownership: "keys", destination: revisedPath, content: revisedContent,
-			compact: "source content or executable status, destination path, derivation", detailed: "content_hash,agent_config_destination,derivation",
+			compact: "source content or executable status, destination path", detailed: "content_hash,agent_config_destination,derivation",
 		},
 		{
 			name: "explicit syntax at the same destination", ownership: "document", destination: originalPath, content: originalContent, syntax: "toml",

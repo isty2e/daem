@@ -177,7 +177,7 @@ func (facts compactLockChanges) printEntry(output io.Writer, entry lock.DeltaEnt
 		location = string(use.Scope())
 	}
 	if entry.Status == lock.DeltaStatusChanged {
-		reasons := entry.Before.ChangeReasons(entry.After)
+		reasons := compactLockEntryReasons(entry)
 		if len(reasons) == 1 && reasons[0] == lock.SubjectChangeRealization {
 			verb = "~ Updated setup"
 		} else {
@@ -189,6 +189,38 @@ func (facts compactLockChanges) printEntry(output io.Writer, entry lock.DeltaEnt
 		}
 	}
 	printChangeRow(output, verb, name, location)
+}
+
+func compactLockEntryReasons(entry lock.DeltaEntry) []lock.SubjectChange {
+	reasons := entry.Before.ChangeReasons(entry.After)
+	derivationIndex := slices.Index(reasons, lock.SubjectChangeDerivation)
+	if derivationIndex >= 0 && slices.ContainsFunc(reasons, isExactSupplyChangeReason) &&
+		directResolutionRepeatsSupply(entry.Before) && directResolutionRepeatsSupply(entry.After) {
+		return slices.Delete(reasons, derivationIndex, derivationIndex+1)
+	}
+
+	return reasons
+}
+
+func isExactSupplyChangeReason(reason lock.SubjectChange) bool {
+	switch reason {
+	case lock.SubjectChangeSourceID, lock.SubjectChangeResolvedRef, lock.SubjectChangeArtifactKind,
+		lock.SubjectChangeContentHash, lock.SubjectChangeExactSupply:
+		return true
+	default:
+		return false
+	}
+}
+
+func directResolutionRepeatsSupply(contract lock.LockedSubjectContract) bool {
+	supply, hasSupply := contract.ExactSupply()
+	derivation, hasDerivation := contract.Derivation()
+	if !hasSupply || !hasDerivation {
+		return false
+	}
+
+	resolved, direct := derivation.DirectResolution()
+	return direct && resolved.Equal(supply)
 }
 
 func compactLockReasons(reasons []lock.SubjectChange) string {

@@ -21,6 +21,8 @@ Define which facts a query returns and what its result means. A declared item, a
 
 Identify named resource and placement without inventing a primary target for shared consumers or a target for exact source-only facts. Reasons distinguish exact source ID, resolved ref, content kind and hash in order, use broader exact Supply change when a facet cannot be decomposed, and retain separate derivation, environment, provider and other named contract changes.
 
+In the default compact `lock` summary, a changed entry SHALL report a change to its exact Supply without a duplicate derivation reason when the recorded derivation on each side is a direct resolution of that side's exact Supply. Omit the duplicate only when the entry displays the corresponding Supply change. Retain the separate derivation reason for other derivation changes. The detailed reason lists in `lock --verbose` and both human modes of `outdated` are unchanged.
+
 For a matched agent configuration resource entry with a recorded destination in both snapshots, human output SHALL name a change to that destination path alongside any other named changes. This applies to whole-document and key ownership without disclosing the old or new path in the reason. A changed entry with no named reason still receives a general locked-contract reason.
 
 Report changed order classes without sorting their members by declaration name. Default human output omits unchanged details; verbose adds bounded safely disclosed evidence. Grammar-proven public carrier identities can remain literal; local or opaque ones are deterministically redacted with their marker. An exact mode of zero is not omission. No comparison result promises a host write or predicts one solely from a changed source hash.
@@ -40,6 +42,17 @@ Report changed order classes without sorting their members by declaration name. 
 
 - **WHEN** a comparable lock has an agent configuration entry whose syntax declaration changes without changing its destination path
 - **THEN** the comparison does not report a destination path change, and if there is no named reason for the entry's change, the general locked-contract reason remains
+
+#### Scenario: Direct resolution repeats a source revision change
+
+- **WHEN** `lock` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
+- **THEN** the default summary names the revision change once instead of adding a separate derivation reason
+- **AND** the detailed reason list still reports both changes
+
+#### Scenario: An instruction source gains an executable bit
+
+- **WHEN** the original source gains an executable bit and the instruction still requires a non-executable output
+- **THEN** the default summary keeps the derivation reason for the new file-mode transform alongside the source change, without implying a host-file update
 
 ### Requirement: Distinguish recorded lock changes from agent changes
 
