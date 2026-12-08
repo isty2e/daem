@@ -19,12 +19,27 @@ Define which facts a query returns and what its result means. A declared item, a
 
 `lock` and `outdated` SHALL report comparable identity changes using their shared [lock-comparison family](../../../internal/cli/present/lock_json.go). Distinguish `comparable` from `missing` (an empty comparison baseline), `legacy` and `damaged` (new counts without comparison; comparison members are `null`). `outdated` uses only comparable or missing evidence and compares valid schema 6 without rewriting it. It follows the [local file-set admission rule](../interrupted-operations/spec.md#requirement-keep-declaration-transactions-and-journal-authority-separate). `--check` fails if the new exact identities would change. An old or damaged file's replacement is admitted only by the [lockfile rules](../lockfile/spec.md).
 
-Identify named resource and placement without inventing a primary target for shared consumers or a target for exact source-only facts. Reasons distinguish exact source ID, resolved ref, content kind and hash in order, use broader exact Supply change when a facet cannot be decomposed, and retain separate derivation, environment, provider and other contract changes. Report changed order classes without sorting their members by declaration name. Default human output omits unchanged details; verbose adds bounded safely disclosed evidence. Grammar-proven public carrier identities can remain literal; local or opaque ones are deterministically redacted with their marker. An exact mode of zero is not omission. No comparison result promises a host write or predicts one solely from a changed source hash.
+Identify named resource and placement without inventing a primary target for shared consumers or a target for exact source-only facts. Reasons distinguish exact source ID, resolved ref, content kind and hash in order, use broader exact Supply change when a facet cannot be decomposed, and retain separate derivation, environment, provider and other named contract changes.
+
+For a matched agent configuration resource entry with a recorded destination in both snapshots, human output SHALL name a change to that destination path alongside any other named changes. This applies to whole-document and key ownership without disclosing the old or new path in the reason. A changed entry with no named reason still receives a general locked-contract reason.
+
+Report changed order classes without sorting their members by declaration name. Default human output omits unchanged details; verbose adds bounded safely disclosed evidence. Grammar-proven public carrier identities can remain literal; local or opaque ones are deterministically redacted with their marker. An exact mode of zero is not omission. No comparison result promises a host write or predicts one solely from a changed source hash.
 
 #### Scenario: A readable schema 6 lock has no source change
 
 - **WHEN** `outdated --check` compares a valid old snapshot against the same exact facts
 - **THEN** the old readable wire version alone is not an outdated source; with no exact identity change, the check exits 0 without writing the lock
+
+#### Scenario: An agent configuration destination changes independently of its source
+
+- **WHEN** two comparable snapshots contain the resource entry for the same agent configuration declaration but record different destination paths
+- **THEN** the default and verbose human summaries of `lock` and `outdated` name the path change on that entry, whether or not the source also changed
+- **AND** any named source changes remain visible, without implying that any host file has moved or been written
+
+#### Scenario: An agent configuration setting changes at the same destination
+
+- **WHEN** a comparable lock has an agent configuration entry whose syntax declaration changes without changing its destination path
+- **THEN** the comparison does not report a destination path change, and if there is no named reason for the entry's change, the general locked-contract reason remains
 
 ### Requirement: Distinguish recorded lock changes from agent changes
 
