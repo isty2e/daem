@@ -189,6 +189,67 @@ source = "instructions/AGENTS.md"
 	testkit.AssertFileContent(t, destination, content)
 }
 
+func TestCompactLockFoldsDerivationOnlyBetweenDirectResolutions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("executable-class changes require Unix file permissions")
+	}
+
+	const directMode = 0o644
+	sourceModes := []struct {
+		name string
+		mode os.FileMode
+	}{
+		{name: "direct", mode: directMode},
+		{name: "transform", mode: 0o755},
+	}
+	for _, before := range sourceModes {
+		for _, after := range sourceModes {
+			t.Run(before.name+"_to_"+after.name, func(t *testing.T) {
+				root := t.TempDir()
+				manifest := filepath.Join(root, "daem.toml")
+				const sourcePath = "instructions/AGENTS.md"
+				source := filepath.Join(root, sourcePath)
+				testkit.WriteFile(t, root, "daem.toml", `
+version = 1
+targets = ["codex"]
+
+[instructions.project]
+source = "instructions/AGENTS.md"
+`)
+				testkit.WriteFile(t, root, sourcePath, "original instructions\n")
+				if err := os.Chmod(source, before.mode); err != nil {
+					t.Fatal(err)
+				}
+				runLockReasonCLI(t, "lock", "--manifest", manifest)
+
+				if before.mode == after.mode {
+					testkit.WriteFile(t, root, sourcePath, "updated instructions\n")
+				}
+				if err := os.Chmod(source, after.mode); err != nil {
+					t.Fatal(err)
+				}
+
+				want := "source content or executable status"
+				if before.mode != directMode || after.mode != directMode {
+					want += ", derivation"
+				}
+				if before.mode != after.mode {
+					want += ", replay"
+				}
+
+				output := string(runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest))
+				for row := range strings.SplitSeq(output, "\n") {
+					location, reasons, ok := strings.Cut(row, "; ")
+					if ok && strings.Contains(location, "instruction/project ") && reasons == want {
+						return
+					}
+				}
+				t.Fatalf("want instruction change reasons %q, got:\n%s", want, output)
+			})
+		}
+	}
+}
+
 func TestLockChangeReasonsForAgentConfigDestination(t *testing.T) {
 	const (
 		originalPath    = "prefs-original.toml"
