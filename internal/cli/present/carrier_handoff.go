@@ -95,14 +95,26 @@ func PrintCarrierHandoffsWithOptions(output io.Writer, result reconcile.Result, 
 	for _, retirement := range expectation.Handoffs().Retirements() {
 		identity := retirement.Claim().Identity()
 		source := carrierIdentityDisclosureFor(identity).sourceNamespace
-		fmt.Fprintf(output, "  retire extension=%q target=%s scope=%s source=%q\n", identity.RelationSubject().Key(), identity.Target(), identity.Scope(), source.Value())
+		if options.Verbose {
+			fmt.Fprintf(output, "  retire extension=%q target=%s scope=%s source=%q\n", identity.RelationSubject().Key(), identity.Target(), identity.Scope(), source.Value())
+		} else {
+			reference := carrierHumanReference(identity)
+			printTargetLocation(output, reference.displayName(), identity.Target(), identity.Scope())
+			fmt.Fprintf(output, "    handoff: retire; source: %s\n", Quote(source.Value()))
+		}
 	}
 	PrintCarrierAbsenceActionsWithOptions(output, expectation.Handoffs().Retirements(), options)
 	fmt.Fprintln(output, "conditional after retirement (not current host observations or order consent):")
 	relations, orders, adoptions := carrierHandoffAfterViews(expectation)
 	for _, relation := range relations {
 		source := carrierIdentityDisclosureFor(relation.CarrierIdentity()).sourceNamespace
-		fmt.Fprintf(output, "  acquire extension=%q target=%s scope=%s source=%q\n", relation.Subject().Key(), relation.Target(), relation.Scope(), source.Value())
+		if options.Verbose {
+			fmt.Fprintf(output, "  acquire extension=%q target=%s scope=%s source=%q\n", relation.Subject().Key(), relation.Target(), relation.Scope(), source.Value())
+		} else {
+			reference := carrierHumanReference(relation.CarrierIdentity())
+			printTargetLocation(output, reference.displayName(), relation.Target(), relation.Scope())
+			fmt.Fprintf(output, "    handoff: conditional acquisition; source: %s\n", Quote(source.Value()))
+		}
 	}
 	PrintRelationActionsWithOptions(output, relations, options)
 	PrintRelationOrderActionsWithOptions(output, orders, options)

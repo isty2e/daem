@@ -62,10 +62,9 @@ source = "new.toml"
 			}
 			applied := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", fixture.Manifest, "--yes")
 
-			for _, result := range []string{preview, applied} {
-				if !strings.Contains(result, "key: model: retire management of missing output") {
-					t.Fatalf("the absent key was not reported as record-only: %s", result)
-				}
+			if !strings.Contains(preview, "key: model: retire management of missing output") ||
+				!strings.Contains(applied, "key: model: management record retired (output missing)") {
+				t.Fatalf("the absent key was not reported as record-only:\npreview:\n%s\nresult:\n%s", preview, applied)
 			}
 			if tc.withNewKey {
 				actual := testkit.ReadFile(t, fixture.Destination)

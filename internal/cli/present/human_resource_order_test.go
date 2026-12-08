@@ -105,6 +105,9 @@ func TestHumanPlanAndResultsShareResourceOrderWithoutMutatingCanonicalPlan(t *te
 				}
 			}
 			want := []string{`resource="mcp-server/context7"`, `resource="skill/alpha" targets=antigravity-cli,codex`, `resource="skill/alpha" target=claude-code`, `resource="skill/zeta"`}
+			if label == "plan" && !verbose {
+				want = []string{"mcp-server/context7  claude-code (project)", "skill/alpha  antigravity-cli, codex (project)", "skill/alpha  claude-code (project)", "skill/zeta"}
+			}
 			previous := -1
 			for _, row := range want {
 				position := strings.Index(rows.String(), row)

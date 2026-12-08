@@ -153,66 +153,23 @@ func PrintCarrierAbsenceActionsWithOptions(
 }
 
 func printCarrierAbsenceSummary(output io.Writer, action carrierabsence.Action) {
-	reference := carrierHumanReference(action.Claim().Identity()).fields(false)
+	reference := carrierHumanReference(action.Claim().Identity())
+	printTargetLocation(output, reference.displayName(), action.Target(), action.Scope())
 	switch {
 	case action.BlocksOrdinaryApply():
-		fmt.Fprintf(
-			output,
-			"  - blocked carrier removal %s target=%s scope=%s: %s\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-			strings.ReplaceAll(string(action.Decision()), "_", " "),
-		)
+		fmt.Fprintf(output, "    removal: blocked (%s)\n", Escape(strings.ReplaceAll(string(action.Decision()), "_", " ")))
 	case action.StateOnly():
-		fmt.Fprintf(
-			output,
-			"  - retire already-absent carrier claim %s target=%s scope=%s\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-		)
+		fmt.Fprintln(output, "    record retirement: pending (carrier already absent)")
 	case action.VerifiesPendingRemoval():
-		fmt.Fprintf(
-			output,
-			"  - verify pending carrier removal %s target=%s scope=%s\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-		)
+		fmt.Fprintln(output, "    removal: verify pending removal")
 	case action.InvokesHostRoute():
-		fmt.Fprintf(
-			output,
-			"  - remove managed carrier relation through host %s target=%s scope=%s\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-		)
+		fmt.Fprintln(output, "    removal: pending (host command)")
 	case action.MutatesDirectProjection():
-		fmt.Fprintf(
-			output,
-			"  - remove managed carrier relation from host config %s target=%s scope=%s\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-		)
+		fmt.Fprintln(output, "    removal: pending (host config)")
 	case action.Decision() == carrierabsence.DecisionRetain:
-		fmt.Fprintf(
-			output,
-			"  - retain managed carrier relation %s target=%s scope=%s\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-		)
+		fmt.Fprintln(output, "    removal: none (retain managed relation)")
 	default:
-		fmt.Fprintf(
-			output,
-			"  - carrier removal decision %s target=%s scope=%s decision=%q\n",
-			reference,
-			action.Target(),
-			action.Scope(),
-			action.Decision(),
-		)
+		fmt.Fprintf(output, "    removal: %s\n", Escape(string(action.Decision())))
 	}
 }
 

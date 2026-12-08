@@ -183,16 +183,22 @@ func PrintMCPStatusesWithOptions(output io.Writer, statuses []MCPStatus, options
 	}
 	fmt.Fprintf(output, "mcp status: %s\n", CountLabel(len(statuses), "entry", "entries"))
 	for _, status := range statuses {
-		fmt.Fprintf(
-			output, "  - subject=%q target=%s scope=%s",
-			mcpSubjectString(status.Subject),
-			status.Target,
-			status.Scope,
-		)
 		if options.Verbose {
+			fmt.Fprintf(
+				output, "  - subject=%q target=%s scope=%s",
+				mcpSubjectString(status.Subject),
+				status.Target,
+				status.Scope,
+			)
 			printMCPStatusMetadata(output, status)
+			fmt.Fprintln(output)
+		} else {
+			reference := humanResourceReference{subject: identityDisclosureFor(mcpSubjectString(status.Subject)).Value()}
+			if subject, err := topology.NewSubjectID(topology.SubjectKind(status.Subject.Kind), status.Subject.Namespace, status.Subject.Name); err == nil {
+				reference = projectionHumanReference(subject)
+			}
+			printTargetLocation(output, reference.displayName(), target.Target(status.Target), target.Scope(status.Scope))
 		}
-		fmt.Fprintln(output)
 		printMCPStatusDimensions(output, status, options)
 	}
 }

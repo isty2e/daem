@@ -54,21 +54,15 @@ source = "instructions.md"
 	if strings.Count(stdout, "instruction/project") != 1 {
 		t.Fatalf("lock split removal of a resource with a scoped file source: %s", stdout)
 	}
-	for _, line := range strings.Split(stdout, "\n") {
-		switch {
-		case strings.Contains(line, "skill/retired"):
-			for _, want := range []string{"Removed resource", "codex", "claude-code", "(global)"} {
-				if !strings.Contains(line, want) {
-					t.Fatalf("full removal omits %q: %s", want, line)
-				}
-			}
-		case strings.Contains(line, "instruction/project"):
-			if !strings.Contains(line, "Removed resource") || !strings.Contains(line, "file source (project)") || !strings.Contains(line, "codex") {
-				t.Fatalf("full file-resource removal lost its source scope or placements: %s", line)
-			}
-		case strings.Contains(line, "skill/moved"):
-			if !strings.Contains(line, "Removed target") || !strings.Contains(line, "opencode (project)") {
-				t.Fatalf("target removal lost its placement: %s", line)
+	for heading, fields := range map[string][]string{
+		"- skill/retired":       {"codex (global)", "claude-code (global)"},
+		"- instruction/project": {"file source: project", "targets: codex, opencode (project)", "targets: claude-code (project)"},
+		"~ skill/moved":         {"targets (project): codex, opencode -> codex"},
+	} {
+		block := compactLockBlock(stdout, heading)
+		for _, field := range fields {
+			if !strings.Contains(block, field) {
+				t.Fatalf("%s omits %q:\n%s", heading, field, stdout)
 			}
 		}
 	}
@@ -77,4 +71,19 @@ source = "instructions.md"
 	if !strings.Contains(stdout, "Preview changes with: "+preview) {
 		t.Fatalf("preview hint changed manifest selection: %s", stdout)
 	}
+}
+
+func compactLockBlock(output, heading string) string {
+	_, rest, found := strings.Cut(output, "  "+heading+"\n")
+	if !found {
+		return ""
+	}
+	var fields []string
+	for line := range strings.SplitSeq(rest, "\n") {
+		if !strings.HasPrefix(line, "      ") {
+			break
+		}
+		fields = append(fields, line)
+	}
+	return strings.Join(fields, "\n")
 }

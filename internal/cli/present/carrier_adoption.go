@@ -208,49 +208,20 @@ func PrintCarrierAdoptionResultsWithOptions(
 			phase,
 			results,
 		)[0]
+		reference := carrierHumanReference(action.CarrierIdentity())
+		printTargetLocation(output, reference.displayName(), action.Target(), action.Scope())
+		fmt.Fprintf(output, "    source: %s\n", Quote(row.SourceNamespace))
 		switch actionPhase {
 		case carrierAdoptionCommitted:
-			fmt.Fprintf(
-				output,
-				"  - recorded external carrier claim %s target=%s scope=%s source=%q provenance=%s\n",
-				carrierHumanReference(action.CarrierIdentity()).fields(false),
-				row.Target,
-				row.Scope,
-				row.SourceNamespace,
-				row.FinalClaimProvenance,
-			)
-			continue
+			fmt.Fprintf(output, "    claim: recorded (%s)\n", Escape(row.FinalClaimProvenance))
 		case carrierAdoptionInstallRecovered:
-			fmt.Fprintf(
-				output,
-				"  - completed pending carrier install recovery %s target=%s scope=%s source=%q provenance=%s\n",
-				carrierHumanReference(action.CarrierIdentity()).fields(false),
-				row.Target,
-				row.Scope,
-				row.SourceNamespace,
-				row.FinalClaimProvenance,
-			)
-			continue
+			fmt.Fprintf(output, "    pending install recovery: completed (%s)\n", Escape(row.FinalClaimProvenance))
 		case carrierAdoptionNotRecorded:
-			fmt.Fprintf(
-				output,
-				"  - external carrier claim not recorded before apply effects %s target=%s scope=%s source=%q\n",
-				carrierHumanReference(action.CarrierIdentity()).fields(false),
-				row.Target,
-				row.Scope,
-				row.SourceNamespace,
-			)
-			continue
+			fmt.Fprintln(output, "    claim: not recorded before apply effects")
+		default:
+			fmt.Fprintln(output, "    claim: unconfirmed after apply error")
+			fmt.Fprintln(output, "    next: daem status")
 		}
-		fmt.Fprintf(
-			output,
-			"  - external carrier claim outcome unconfirmed after apply error %s target=%s scope=%s source=%q\n",
-			carrierHumanReference(action.CarrierIdentity()).fields(false),
-			row.Target,
-			row.Scope,
-			row.SourceNamespace,
-		)
-		fmt.Fprintln(output, "    next: daem status")
 	}
 }
 
@@ -259,17 +230,11 @@ func printCarrierAdoptionSummary(output io.Writer, action carrieradoption.Action
 		[]carrieradoption.Action{action},
 		carrierAdoptionPlanned,
 	)[0]
-	reference := carrierHumanReference(action.CarrierIdentity()).fields(false)
+	reference := carrierHumanReference(action.CarrierIdentity())
+	printTargetLocation(output, reference.displayName(), action.Target(), action.Scope())
 	switch action.Result() {
 	case carrieradoption.ResultEligibleExactRelation:
-		fmt.Fprintf(
-			output,
-			"  - would record external carrier claim %s target=%s scope=%s source=%q\n",
-			reference,
-			row.Target,
-			row.Scope,
-			row.SourceNamespace,
-		)
+		fmt.Fprintf(output, "    adoption: record existing carrier; source: %s\n", Quote(row.SourceNamespace))
 		fmt.Fprintf(
 			output,
 			"    owner=selected manifest provenance=%s; adoption invokes no host command\n",
@@ -283,69 +248,20 @@ func printCarrierAdoptionSummary(output io.Writer, action carrieradoption.Action
 			row.NonClaims,
 		)
 	case carrieradoption.ResultAlreadyClaimedCurrent:
-		fmt.Fprintf(
-			output,
-			"  - external carrier already claimed %s target=%s scope=%s source=%q provenance=%s\n",
-			reference,
-			row.Target,
-			row.Scope,
-			row.SourceNamespace,
-			row.CurrentClaimProvenance,
-		)
+		fmt.Fprintf(output, "    adoption: already claimed (%s); source: %s\n", Escape(row.CurrentClaimProvenance), Quote(row.SourceNamespace))
 	case carrieradoption.ResultPresentUnclaimed:
-		fmt.Fprintf(
-			output,
-			"  - carrier adoption available %s target=%s scope=%s source=%q\n",
-			reference,
-			row.Target,
-			row.Scope,
-			row.SourceNamespace,
-		)
+		fmt.Fprintf(output, "    adoption: available; source: %s\n", Quote(row.SourceNamespace))
 		fmt.Fprintln(output, "    next: daem apply --manage-existing --dry-run")
 	case carrieradoption.ResultPresentUnclaimedIneligible:
-		fmt.Fprintf(
-			output,
-			"  - carrier adoption unavailable %s target=%s scope=%s source=%q: %s\n",
-			reference,
-			row.Target,
-			row.Scope,
-			row.SourceNamespace,
-			strings.ReplaceAll(row.LifecycleBlocker, "_", " "),
-		)
+		fmt.Fprintf(output, "    adoption: unavailable (%s); source: %s\n", Escape(strings.ReplaceAll(row.LifecycleBlocker, "_", " ")), Quote(row.SourceNamespace))
 	case carrieradoption.ResultClaimConflict:
-		fmt.Fprintf(
-			output,
-			"  - blocked carrier adoption %s target=%s scope=%s: %s\n",
-			reference,
-			row.Target,
-			row.Scope,
-			CountLabel(row.ConflictingClaimCount, "conflicting claim", "conflicting claims"),
-		)
+		fmt.Fprintf(output, "    adoption: blocked (%s)\n", CountLabel(row.ConflictingClaimCount, "conflicting claim", "conflicting claims"))
 	case carrieradoption.ResultMissingRelation:
-		fmt.Fprintf(
-			output,
-			"  - external carrier relation missing %s target=%s scope=%s; acquisition remains a separate host action\n",
-			reference,
-			row.Target,
-			row.Scope,
-		)
+		fmt.Fprintln(output, "    carrier: missing; acquisition remains a separate host action")
 	case carrieradoption.ResultInexactRelation:
-		fmt.Fprintf(
-			output,
-			"  - carrier adoption refused %s target=%s scope=%s: relation is not source-exact\n",
-			reference,
-			row.Target,
-			row.Scope,
-		)
+		fmt.Fprintln(output, "    adoption: refused (relation is not source-exact)")
 	case carrieradoption.ResultObservationBlocked:
-		fmt.Fprintf(
-			output,
-			"  - carrier adoption refused %s target=%s scope=%s: observation %s\n",
-			reference,
-			row.Target,
-			row.Scope,
-			strings.ReplaceAll(row.CorrelationReason, "_", " "),
-		)
+		fmt.Fprintf(output, "    adoption: refused (observation %s)\n", Escape(strings.ReplaceAll(row.CorrelationReason, "_", " ")))
 	}
 }
 

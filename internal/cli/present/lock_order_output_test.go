@@ -24,6 +24,13 @@ func TestLockOutputReportsOrderOnlyChanges(t *testing.T) {
 	after := presentOrderFile(t, []desiredextension.Extension{second, first})
 	delta := lock.BuildDelta(before, after)
 
+	var compact bytes.Buffer
+	clipresent.PrintDeltaSummaryWithOptions(&compact, delta, clipresent.HumanOptions{})
+	if !strings.Contains(compact.String(), "~ desired extension order") ||
+		strings.Contains(compact.String(), "extension/first") || strings.Contains(compact.String(), "extension/second") {
+		t.Fatalf("default comparison did not isolate the order change: %s", compact.String())
+	}
+
 	var human bytes.Buffer
 	clipresent.PrintDeltaSummaryWithOptions(
 		&human,

@@ -208,46 +208,30 @@ func relationAcquisitionHomes(action reconciliation.RelationAction) *carrierCode
 }
 
 func printRelationActionSummary(output io.Writer, action reconciliation.RelationAction) {
-	reference := carrierHumanReference(action.CarrierIdentity()).fields(false)
+	reference := carrierHumanReference(action.CarrierIdentity())
+	printTargetLocation(output, reference.displayName(), action.Target(), action.Scope())
 
-	switch action.Kind() {
-	case reconciliation.ActionRetain:
-		fmt.Fprintf(output, "  - retain existing extension management without a host change %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
-		return
-	case reconciliation.ActionNoOp:
-		fmt.Fprintf(output, "  - no change planned for extension relation %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
-		return
-	case reconciliation.ActionObserveOnly:
-		fmt.Fprintf(output, "  - observe extension relation only %s target=%s scope=%s: %s\n", reference, action.Target(), action.Scope(), strings.ReplaceAll(string(action.Reason()), "_", " "))
-		return
-	case reconciliation.ActionChangePin:
-		fmt.Fprintf(output, "  - change managed Pi pin %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
-		return
-	case reconciliation.ActionCreate, reconciliation.ActionAttempt, reconciliation.ActionAssistCandidate, reconciliation.ActionBlock:
-		if action.InvokesHostRoute() {
-			fmt.Fprintf(output, "  - install extension through host %s target=%s scope=%s\n", reference, action.Target(), action.Scope())
-			fmt.Fprintln(output, "    host may retain packages, caches, credentials, trust data, or logs")
-			return
-		}
-		if action.Reason() == reconciliation.ReasonPresentUnclaimed {
-			fmt.Fprintf(
-				output,
-				"  - external carrier present but unclaimed %s target=%s scope=%s\n",
-				reference,
-				action.Target(),
-				action.Scope(),
-			)
-			return
-		}
-		if action.Basis() == reconciliation.ActionBasisUnlockedDeclaration {
-			fmt.Fprintf(output, "  - blocked %s: run daem lock to lock the current extension declaration\n", reference)
-			return
-		}
-		if action.BlocksOrdinaryApply() {
-			fmt.Fprintf(output, "  - blocked %s target=%s scope=%s: %s\n", reference, action.Target(), action.Scope(), strings.ReplaceAll(string(action.Reason()), "_", " "))
-			return
-		}
+	reason := strings.ReplaceAll(string(action.Reason()), "_", " ")
+	switch {
+	case action.Kind() == reconciliation.ActionRetain:
+		fmt.Fprintln(output, "    management: retain (no host change)")
+	case action.Kind() == reconciliation.ActionNoOp:
+		fmt.Fprintln(output, "    relation: no change")
+	case action.Kind() == reconciliation.ActionObserveOnly:
+		fmt.Fprintf(output, "    relation: observe only (%s)\n", Escape(reason))
+	case action.Kind() == reconciliation.ActionChangePin:
+		fmt.Fprintln(output, "    pin: update")
+	case action.InvokesHostRoute():
+		fmt.Fprintln(output, "    install: pending (host command)")
+		fmt.Fprintln(output, "    host may retain packages, caches, credentials, trust data, or logs")
+	case action.Reason() == reconciliation.ReasonPresentUnclaimed:
+		fmt.Fprintln(output, "    carrier: present, unclaimed")
+	case action.Basis() == reconciliation.ActionBasisUnlockedDeclaration:
+		fmt.Fprintln(output, "    blocked: declaration not locked")
+		fmt.Fprintln(output, "    next: run daem lock to lock the current extension declaration")
+	case action.BlocksOrdinaryApply():
+		fmt.Fprintf(output, "    blocked: %s\n", Escape(reason))
+	default:
+		fmt.Fprintf(output, "    relation action: %s\n", Quote(string(action.Kind())))
 	}
-
-	fmt.Fprintf(output, "  - relation action kind=%q %s target=%s scope=%s\n", action.Kind(), reference, action.Target(), action.Scope())
 }

@@ -55,9 +55,9 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				wantContent = "updated instructions\n"
 			}
 
-			wantCompact := "source revision"
+			wantCompact := "source revision: changed"
 			if changeContent {
-				wantCompact = "source revision, source content or executable status"
+				wantCompact += "\n      source fingerprint: changed"
 			}
 			for _, args := range [][]string{
 				{"lock", "--dry-run"},
@@ -67,8 +67,11 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 			} {
 				output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
 				want := " changed=" + wantReasons + "\n"
-				if args[0] == "lock" && !strings.Contains(strings.Join(args, " "), "--verbose") {
-					want = "; " + wantCompact + "\n"
+				if !strings.Contains(strings.Join(args, " "), "--verbose") {
+					want = "      " + wantCompact + "\n"
+					if strings.Contains(compactLockBlock(string(output), "~ instruction/project"), "derivation:") {
+						t.Fatalf("default %v repeats a direct derivation:\n%s", args, output)
+					}
 				}
 				if !bytes.Contains(output, []byte(want)) {
 					t.Fatalf("%v output = %s, want change reasons %q", args, output, want)
@@ -162,7 +165,7 @@ source = "instructions/AGENTS.md"
 	}
 	for _, args := range [][]string{{"lock", "--dry-run"}, {"lock", "--dry-run", "--verbose"}} {
 		output := runLockReasonCLI(t, append(args, "--manifest", manifest)...)
-		want := "source content or executable status, derivation"
+		want := "source fingerprint: changed\n      derivation: direct -> deterministic transform"
 		if strings.Contains(strings.Join(args, " "), "--verbose") {
 			want = " changed=content_hash,derivation"
 		}
@@ -229,22 +232,23 @@ source = "instructions/AGENTS.md"
 					t.Fatal(err)
 				}
 
-				want := "source content or executable status"
-				if before.mode != directMode || after.mode != directMode {
-					want += ", derivation"
-				}
-				if before.mode != after.mode {
-					want += ", replay"
-				}
-
 				output := string(runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest))
-				for row := range strings.SplitSeq(output, "\n") {
-					location, reasons, ok := strings.Cut(row, "; ")
-					if ok && strings.Contains(location, "instruction/project ") && reasons == want {
-						return
-					}
+				block := compactLockBlock(output, "~ instruction/project")
+				var derivation string
+				switch {
+				case before.mode == after.mode && before.mode != directMode:
+					derivation = "derivation: changed"
+				case before.mode == directMode && after.mode != directMode:
+					derivation = "derivation: direct -> deterministic transform"
+				case before.mode != directMode && after.mode == directMode:
+					derivation = "derivation: deterministic transform -> direct"
 				}
-				t.Fatalf("want instruction change reasons %q, got:\n%s", want, output)
+				if !strings.Contains(block, "source fingerprint: changed") ||
+					(derivation == "" && strings.Contains(block, "derivation:")) ||
+					(derivation != "" && !strings.Contains(block, derivation)) ||
+					strings.Contains(block, "replay:") != (before.mode != after.mode) {
+					t.Fatalf("wrong instruction change fields (derivation=%q):\n%s", derivation, output)
+				}
 			})
 		}
 	}
@@ -263,23 +267,23 @@ func TestLockChangeReasonsForAgentConfigDestination(t *testing.T) {
 	}{
 		{
 			name: "destination only", ownership: "document", destination: revisedPath, content: originalContent,
-			compact: "destination path", detailed: "agent_config_destination",
+			compact: "destination path: changed", detailed: "agent_config_destination",
 		},
 		{
 			name: "content only", ownership: "document", destination: originalPath, content: revisedContent,
-			compact: "source content or executable status", detailed: "content_hash,derivation",
+			compact: "source fingerprint: changed", detailed: "content_hash,derivation",
 		},
 		{
 			name: "document destination and content", ownership: "document", destination: revisedPath, content: revisedContent,
-			compact: "source content or executable status, destination path", detailed: "content_hash,agent_config_destination,derivation",
+			compact: "source fingerprint: changed\n      destination path: changed", detailed: "content_hash,agent_config_destination,derivation",
 		},
 		{
 			name: "key destinations and content", ownership: "keys", destination: revisedPath, content: revisedContent,
-			compact: "source content or executable status, destination path", detailed: "content_hash,agent_config_destination,derivation",
+			compact: "source fingerprint: changed\n      destination path: changed", detailed: "content_hash,agent_config_destination,derivation",
 		},
 		{
 			name: "explicit syntax at the same destination", ownership: "document", destination: originalPath, content: originalContent, syntax: "toml",
-			compact: "locked contract", detailed: "locked_contract",
+			compact: "locked contract: changed", detailed: "locked_contract",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -321,25 +325,27 @@ ownership = %q
 			}{
 				{args: []string{"lock", "--dry-run"}, compact: true},
 				{args: []string{"lock", "--dry-run", "--verbose"}},
-				{args: []string{"outdated"}},
+				{args: []string{"outdated"}, compact: true},
 				{args: []string{"outdated", "--verbose"}},
 			} {
 				output := string(runLockReasonCLI(t, append(view.args, "--manifest", manifest)...))
-				resource, reason := `resource="agent-config/preferences"`, " scope=project changed="+test.detailed
-				pathLabel := "agent_config_destination"
 				if view.compact {
-					resource, reason = "agent-config/preferences", "  project; "+test.compact
-					pathLabel = "destination path"
-				}
-
-				matchingRows := 0
-				for line := range strings.SplitSeq(output, "\n") {
-					if strings.Contains(line, resource) && strings.HasSuffix(line, reason) {
-						matchingRows++
+					block := compactLockBlock(output, "~ agent-config/preferences")
+					if !strings.Contains(block, "file source: project\n      "+test.compact) ||
+						strings.Count(output, "destination path: changed") != wantPathReasons {
+						t.Fatalf("%v: wrong compact resource fields:\n%s", view.args, output)
 					}
-				}
-				if matchingRows != 1 || strings.Count(output, pathLabel) != wantPathReasons {
-					t.Fatalf("%v: want resource row with %q and %d path reasons, got:\n%s", view.args, reason, wantPathReasons, output)
+				} else {
+					resource, reason := `resource="agent-config/preferences"`, " scope=project changed="+test.detailed
+					matchingRows := 0
+					for line := range strings.SplitSeq(output, "\n") {
+						if strings.Contains(line, resource) && strings.HasSuffix(line, reason) {
+							matchingRows++
+						}
+					}
+					if matchingRows != 1 || strings.Count(output, "agent_config_destination") != wantPathReasons {
+						t.Fatalf("%v: wrong verbose resource fields:\n%s", view.args, output)
+					}
 				}
 				if strings.Contains(output, originalPath) || strings.Contains(output, revisedPath) {
 					t.Fatalf("%v disclosed a destination:\n%s", view.args, output)

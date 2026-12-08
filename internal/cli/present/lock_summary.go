@@ -28,11 +28,7 @@ func PrintLockSummary(output io.Writer, input LockSummaryInput, options HumanOpt
 		fmt.Fprintf(output, "lock entries: %d\n", len(subjects))
 	}
 	if input.Delta != nil {
-		if options.Verbose {
-			PrintDeltaSummaryWithOptions(output, *input.Delta, options)
-		} else {
-			printCompactLockChanges(output, *input.Delta)
-		}
+		PrintDeltaSummaryWithOptions(output, *input.Delta, options)
 	} else {
 		if orderCount := input.Lockfile.Locked.OrderLen(); orderCount != 0 {
 			fmt.Fprintf(output, "lock order constraints: %d\n", orderCount)

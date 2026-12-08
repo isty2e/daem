@@ -12,6 +12,7 @@ import (
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/subprocess"
+	"github.com/isty2e/daem/internal/target"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
@@ -119,8 +120,12 @@ func printDelegateActionRows(output io.Writer, actions []reconcile.DelegateActio
 	}
 	fmt.Fprintf(output, "delegate actions: %s\n", CountLabel(len(actions), "plan", "plans"))
 	for _, action := range actions {
-		identityLabel, identity := projectionIdentityLabel(action.Subject())
-		fmt.Fprintf(output, "  %s=%s target=%s scope=%s\n", identityLabel, Quote(identity), action.Target(), action.Scope())
+		if options.Verbose {
+			identityLabel, identity := projectionIdentityLabel(action.Subject())
+			fmt.Fprintf(output, "  %s=%s target=%s scope=%s\n", identityLabel, Quote(identity), action.Target(), action.Scope())
+		} else {
+			printTargetLocation(output, projectionHumanReference(action.Subject()).displayName(), action.Target(), action.Scope())
+		}
 		printDelegateActionBody(output, action, options)
 	}
 }
@@ -191,7 +196,8 @@ func PrintDelegateAttemptsWithOptions(output io.Writer, results []DelegateAttemp
 	for _, result := range results {
 		attempt := result.Attempt
 		if !options.Verbose {
-			fmt.Fprintf(output, "  - subject=%q target=%s scope=%s: %s; %s\n", displaySubjectID(attempt.Subject()), attempt.Target(), attempt.Scope(), result.Observation, result.Postcondition)
+			printTargetLocation(output, projectionHumanReference(attempt.Subject()).displayName(), target.Target(attempt.Target()), target.Scope(attempt.Scope()))
+			fmt.Fprintf(output, "    observation: %s; %s\n", result.Observation, result.Postcondition)
 			continue
 		}
 		fmt.Fprintf(

@@ -14,6 +14,11 @@ import (
 )
 
 func PrintDeltaSummaryWithOptions(output io.Writer, delta lock.Delta, options HumanOptions) {
+	if !options.Verbose {
+		printCompactLockChanges(output, delta)
+		return
+	}
+
 	projection := newLockIdentityProjection(lock.File{}, delta)
 	counts := delta.Counts()
 	fmt.Fprintf(

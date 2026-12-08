@@ -139,7 +139,9 @@ source = "instructions/AGENTS.md"
 	const edited = "---\napi_key: |\n  private-first\n  private-second\n---\nhost edit\n"
 	testkit.WriteFile(t, tempDir, "AGENTS.md", edited)
 	code, report, stderr := testkit.RunCapturedCLI("status", "--manifest", manifestPath, "--check", "--diff")
-	if code != 1 || !strings.Contains(report, "matches neither actual nor desired") || !strings.Contains(report, "text content differs") || strings.Contains(report, "private-") || strings.Contains(report, "new instructions") {
+	_, comparison, found := strings.Cut(report, "  instruction/project  codex (project)\n")
+	if code != 1 || !found || !strings.Contains(comparison, "installed baseline:") ||
+		!strings.Contains(comparison, "matches neither actual nor desired") || !strings.Contains(report, "text content differs") || strings.Contains(report, "private-") || strings.Contains(report, "new instructions") {
 		t.Fatalf("file comparison: %d %s %s", code, report, stderr)
 	}
 	testkit.AssertFileContent(t, filepath.Join(tempDir, "AGENTS.md"), edited)

@@ -116,12 +116,12 @@ func TestPiPinChangePublicCLIDisclosesRetainsAndResumes(t *testing.T) {
 					if code != 0 || diagnostic.Len() != 0 {
 						t.Fatalf("default pin preview %v=%d: %s %s", args, code, &summary, &diagnostic)
 					}
-					for _, required := range []string{"change managed Pi pin", before, after, "no automatic rollback"} {
+					for _, required := range []string{"pin: update", before, after, "no automatic rollback"} {
 						if !strings.Contains(summary.String(), required) {
 							t.Errorf("default pin preview = %q, want %q", summary.String(), required)
 						}
 					}
-					if strings.Contains(summary.String(), "install extension through host") {
+					if strings.Contains(summary.String(), "install: pending (host command)") {
 						t.Errorf("default pin preview relabelled pin change as installation: %q", summary.String())
 					}
 					if calls != 0 {

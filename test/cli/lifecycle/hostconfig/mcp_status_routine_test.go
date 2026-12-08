@@ -88,7 +88,7 @@ func TestMCPPublicCLIConvergedStatusKeepsEvidenceWithoutRoutineRows(t *testing.T
 				if basic != "status: 1 output entry (current=1 pending=0 blocked=0)\n" {
 					t.Fatalf("routine status remains noisy: %s", basic)
 				}
-			} else if !strings.Contains(basic, "delegate_last_attempt: "+history) || !strings.Contains(basic, `resource="mcp-server/context7"`) {
+			} else if !strings.Contains(basic, "delegate_last_attempt: "+history) || !strings.Contains(basic, "mcp-server/context7  claude-code (project)") {
 				t.Fatalf("non-routine history was hidden: %s", basic)
 			}
 			if strings.Contains(basic, "effective_shadowing") {
@@ -118,7 +118,7 @@ func TestMCPPublicCLIConvergedStatusKeepsEvidenceWithoutRoutineRows(t *testing.T
 			}
 
 			preview := run("apply", "--dry-run")
-			if !strings.Contains(preview, `resource="mcp-server/context7"`) || !strings.Contains(preview, "config: up to date") || !strings.Contains(preview, "command plan: skipped (dry-run)") {
+			if !strings.Contains(preview, "mcp-server/context7  claude-code (project)") || !strings.Contains(preview, "config: up to date") || !strings.Contains(preview, "command plan: skipped (dry-run)") {
 				t.Fatalf("quiet status hid a selected command plan: %s", preview)
 			}
 			plan := clijson.DecodePlan(t, []byte(run("apply", "--dry-run", "--json")))

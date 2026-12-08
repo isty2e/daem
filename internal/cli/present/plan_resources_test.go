@@ -45,10 +45,10 @@ func TestResourcePlanRetainsRepeatedAndUnassociatedMCPObservations(t *testing.T)
 	PrintStatusPlanWithOptions(&output, HumanPlanInput{Reconciliation: plan, MCPStatuses: []MCPStatus{matched, second, other}}, HumanOptions{})
 	text := output.String()
 	for _, fact := range []string{
-		`resource="mcp-server/context7" target=claude-code scope=project`,
+		"mcp-server/context7  claude-code (project)",
 		"effective_shadowing: unobserved reason=EFFECTIVE_STATE_UNOBSERVED",
 		"delegate_last_attempt: not_observed",
-		`subject="projection/claude-code.global.mcp-server/other" target=claude-code scope=global`,
+		"mcp-server/other  claude-code (global)",
 		"global_projection: missing",
 	} {
 		if strings.Count(text, fact) != 1 {

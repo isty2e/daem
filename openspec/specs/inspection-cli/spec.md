@@ -21,7 +21,9 @@ Define which facts a query returns and what its result means. A declared item, a
 
 Identify named resource and placement without inventing a primary target for shared consumers or a target for exact source-only facts. Reasons distinguish exact source ID, resolved ref, content kind and hash in order, use broader exact Supply change when a facet cannot be decomposed, and retain separate derivation, environment, provider and other named contract changes.
 
-In the default compact `lock` summary, a changed entry SHALL report a change to its exact Supply without a duplicate derivation reason when the recorded derivation on each side is a direct resolution of that side's exact Supply. Omit the duplicate only when the entry displays the corresponding Supply change. Retain the separate derivation reason for other derivation changes. The detailed reason lists in `lock --verbose` and both human modes of `outdated` are unchanged.
+Default human `lock`, `lock --dry-run` and `outdated` SHALL use the same change list for the same comparable delta. The list uses labeled changes and before/after values where both values can be safely shown; otherwise it identifies the changed fact without exposing those values. `--verbose` keeps the detailed reason list. `--check` does not select a different human list.
+
+In this default list, a changed entry SHALL report a change to its exact Supply without a duplicate derivation reason when the recorded derivation on each side is a direct resolution of that side's exact Supply. Omit the duplicate only when the entry displays the corresponding Supply change. Retain the separate derivation reason for other derivation changes.
 
 For a matched agent configuration resource entry with a recorded destination in both snapshots, human output SHALL name a change to that destination path alongside any other named changes. This applies to whole-document and key ownership without disclosing the old or new path in the reason. A changed entry with no named reason still receives a general locked-contract reason.
 
@@ -45,7 +47,7 @@ Report changed order classes without sorting their members by declaration name. 
 
 #### Scenario: Direct resolution repeats a source revision change
 
-- **WHEN** `lock` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
+- **WHEN** `lock` or `outdated` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
 - **THEN** the default summary names the revision change once instead of adding a separate derivation reason
 - **AND** the detailed reason list still reports both changes
 
@@ -56,7 +58,7 @@ Report changed order classes without sorting their members by declaration name. 
 
 ### Requirement: Distinguish recorded lock changes from agent changes
 
-Default human lock output SHALL identify its result as a lockfile change before listing it. It distinguishes resources removed from the lock from removals limited to individual locked placements. Changed facts, distinct placements, all affected consumers, and the scope of each realized or scoped file-use entry remain identifiable without implying that any agent was changed.
+Default human lock output SHALL identify its result as a lockfile change before listing it. The default comparison list distinguishes whole-resource additions and removals from changes to the placements of a resource that remains locked. Changed facts, distinct placements, all affected consumers, and the scope of each realized or scoped file-use entry remain identifiable without implying that any agent was changed. A target set change describes coverage before and after; a removed placement alone does not imply that a target lost coverage.
 
 #### Scenario: One skill is removed and another loses one consumer
 
@@ -72,6 +74,11 @@ Default human lock output SHALL identify its result as a lockfile change before 
 
 - **WHEN** the old lock is replaceable but lacks comparable facts
 - **THEN** the output reports why no comparison exists without inventing added or removed entries
+
+#### Scenario: A removed placement still has a covered target
+
+- **WHEN** a resource loses one placement while another locked placement of that resource continues to cover the same target and scope
+- **THEN** the default comparison identifies the removed placement without reporting that the resource or its coverage of that target and scope was removed
 
 ### Requirement: Count declarations separately from outputs and paths
 
@@ -110,12 +117,25 @@ When selected Codex work shares a configuration document that cannot be read or 
 
 Status and apply presentations SHALL count managed paths once, including shared outputs, and count aggregate subjects independently even in one file. Output actions, routes, order, adoption, removal, and permission facts remain distinct. Human output groups by public resource/target/scope with stable tie ordering; arrays whose ordering expresses execution or precedence retain it. Routine current/no-op rows can be compacted, while blockers, uncertain attempts, changing terms and required work remain visible. Compact output does not omit detailed admitted facts from verbose or JSON.
 
+Default `status` and `apply` SHALL use the same resource, target, and scope notation for subject references, including in blocked plans and apply results. Names remain safely disclosed, and otherwise indistinguishable subjects keep enough information to tell them apart. Status describes observation and pending work; apply distinguishes prospective effects, blocked work, confirmed results, and attempt history. A `status --diff` comparison stays attached to the subject it describes.
+
 Owner `permission_protection` is independent of `--target`. An omitted field can mean clear or unchecked. Observed pending records, failed observation and unavailable platform support are different from no records. A pending owner record makes `--check` nonclean without proving that an unrelated change would be blocked. Its `next_step` points to a recovery preview with the same manifest; it [does not authorize recovery](../cli-protocol/spec.md#requirement-preserve-argument-identity-without-disclosing-unsafe-input). Same-name retained skill discovery warnings do not claim which copy the host loads or authorize its removal.
 
 #### Scenario: Several settings share a physical document
 
 - **WHEN** one shared document has two distinct managed config subjects and one blocked subject
 - **THEN** the report retains each subject's own status rather than counting the file as one action or labeling every key changed
+
+#### Scenario: The same pending output is inspected and previewed
+
+- **WHEN** `status` and an apply preview describe the same pending managed output
+- **THEN** they identify its resource, target, and scope using the same notation, while status reports the pending output and the preview identifies the proposed effect
+- **AND** requesting a comparison in status keeps it with that subject
+
+#### Scenario: Apply is blocked before approval
+
+- **WHEN** an apply preview refuses a plan with blocked work
+- **THEN** the blocked work uses the same resource and location notation as other default apply rows, and the report retains the refusal rather than presenting the blocked work as approved or completed
 
 ### Requirement: Run passive diagnostics without invoking the host
 

@@ -207,14 +207,8 @@ func PrintRelationOrderRiskDeltasWithOptions(
 				delta.RuntimeMeaning(),
 			)
 		} else {
-			fmt.Fprintf(
-				output,
-				"  - new %s risks target=%s scope=%s sequence=%s\n",
-				relationOrderMeaning(delta.RuntimeMeaning()),
-				delta.Target(),
-				delta.Scope(),
-				Quote(string(delta.SequenceID())),
-			)
+			printTargetLocation(output, relationOrderMeaning(delta.RuntimeMeaning()), delta.Target(), delta.Scope())
+			fmt.Fprintf(output, "    sequence: %s (new precedence risks)\n", Quote(string(delta.SequenceID())))
 		}
 		printRelationOrderRiskChanges(
 			output,
@@ -241,6 +235,19 @@ func PrintRelationOrderResultsWithOptions(
 	})
 	printSectionSummary(output, "extension order results", CountLabel(len(results), "sequence", "sequences"), unchanged)
 	for _, result := range visible {
+		if !options.Verbose {
+			printTargetLocation(output, "extension order", result.Target(), result.Scope())
+			fmt.Fprintf(output, "    sequence: %s\n", Quote(string(result.SequenceID())))
+			outcome := strings.ReplaceAll(string(result.Outcome()), "_", " ")
+			if result.Changed() {
+				outcome += " (changed)"
+			}
+			fmt.Fprintf(output, "    outcome: %s\n", Escape(outcome))
+			if detail := result.PublicDetail(); detail != "" {
+				fmt.Fprintf(output, "    detail: %s\n", Escape(detail))
+			}
+			continue
+		}
 		fmt.Fprintf(
 			output,
 			"  - %s target=%s scope=%s sequence=%s",
@@ -252,11 +259,7 @@ func PrintRelationOrderResultsWithOptions(
 		if result.Changed() {
 			fmt.Fprint(output, " changed=true")
 		}
-		detail := result.PublicDetail()
-		if options.Verbose {
-			detail = result.Detail()
-		}
-		if detail != "" {
+		if detail := result.Detail(); detail != "" {
 			fmt.Fprintf(output, ": %s", Escape(detail))
 		}
 		fmt.Fprintln(output)
@@ -267,54 +270,22 @@ func unchangedOrderResult(outcome applyworkflow.RelationOrderOutcome, changed bo
 	return outcome == applyworkflow.RelationOrderExact && !changed
 }
 
-func printRelationOrderSummary(
-	output io.Writer,
-	decision reconcile.RelationOrderDecision,
-) {
-	meaning := relationOrderMeaning(decision.RuntimeMeaning())
+func printRelationOrderSummary(output io.Writer, decision reconcile.RelationOrderDecision) {
+	printTargetLocation(output, relationOrderMeaning(decision.RuntimeMeaning()), decision.Target(), decision.Scope())
+	fmt.Fprintf(output, "    sequence: %s\n", Quote(string(decision.SequenceID())))
 	switch decision.Kind() {
 	case reconcile.OrderExact:
-		fmt.Fprintf(
-			output,
-			"  - %s is exact target=%s scope=%s sequence=%s\n",
-			meaning,
-			decision.Target(),
-			decision.Scope(),
-			Quote(string(decision.SequenceID())),
-		)
+		fmt.Fprintln(output, "    order: exact")
 	case reconcile.OrderNormalize:
-		fmt.Fprintf(
-			output,
-			"  - normalize %s target=%s scope=%s sequence=%s\n",
-			meaning,
-			decision.Target(),
-			decision.Scope(),
-			Quote(string(decision.SequenceID())),
-		)
+		fmt.Fprintln(output, "    order: normalize")
 	case reconcile.OrderConditionalAfterCarrierChange:
-		fmt.Fprintf(
-			output,
-			"  - recheck %s after %s target=%s scope=%s sequence=%s\n",
-			meaning,
-			strings.ReplaceAll(string(decision.Reason()), "_", " "),
-			decision.Target(),
-			decision.Scope(),
-			Quote(string(decision.SequenceID())),
-		)
+		fmt.Fprintf(output, "    order: recheck after %s\n", Escape(strings.ReplaceAll(string(decision.Reason()), "_", " ")))
 	case reconcile.OrderBlocked:
 		detail := decision.PublicDetail()
 		if detail == "" {
 			detail = strings.ReplaceAll(string(decision.Reason()), "_", " ")
 		}
-		fmt.Fprintf(
-			output,
-			"  - blocked %s target=%s scope=%s sequence=%s: %s\n",
-			meaning,
-			decision.Target(),
-			decision.Scope(),
-			Quote(string(decision.SequenceID())),
-			Escape(detail),
-		)
+		fmt.Fprintf(output, "    order: blocked (%s)\n", Escape(detail))
 	}
 	printRelationOrderRiskDetails(output, decision)
 }

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 )
 
 type nativeNarrowingActionJSON struct {
@@ -28,13 +30,19 @@ func nativeNarrowingJSONActions(actions []reconcile.NativeNarrowingAction) []nat
 	return rows
 }
 
-func printNativeNarrowingActions(output io.Writer, actions []reconcile.NativeNarrowingAction) {
+func printNativeNarrowingActions(output io.Writer, actions []reconcile.NativeNarrowingAction, options HumanOptions) {
 	if len(actions) == 0 {
 		return
 	}
 	fmt.Fprintf(output, "configuration ownership transitions: %s\n", CountLabel(len(actions), "transition", "transitions"))
 	for _, row := range nativeNarrowingJSONActions(actions) {
-		fmt.Fprintf(output, "  agent-config=%s target=%s scope=%s\n", Quote(row.Name), Escape(row.Target), Escape(row.Scope))
-		fmt.Fprintf(output, "    %s: document -> keys (managed keys=%d; values omitted)\n", Quote(row.Destination), row.DesiredKeyCount)
+		if options.Verbose {
+			fmt.Fprintf(output, "  agent-config=%s target=%s scope=%s\n", Quote(row.Name), Escape(row.Target), Escape(row.Scope))
+			fmt.Fprintf(output, "    %s: document -> keys (managed keys=%d; values omitted)\n", Quote(row.Destination), row.DesiredKeyCount)
+			continue
+		}
+		printTargetLocation(output, ResourceReference(entity.KindAgentConfig, row.Name), target.Target(row.Target), target.Scope(row.Scope))
+		fmt.Fprintf(output, "    ownership: document -> keys (managed keys=%d; values omitted)\n", row.DesiredKeyCount)
+		fmt.Fprintf(output, "    destination: %s\n", Quote(row.Destination))
 	}
 }

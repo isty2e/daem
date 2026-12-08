@@ -65,7 +65,8 @@ func PrintHostRouteAttemptsWithOptions(output io.Writer, attempts []durableattem
 	fmt.Fprintf(output, "host route attempts: %s\n", CountLabel(len(attempts), "history-only diagnostic", "history-only diagnostics"))
 	for _, attempt := range attempts {
 		if !options.Verbose {
-			fmt.Fprintf(output, "  - last host %s attempt subject=%q target=%s scope=%s: %s; %s", attempt.Operation(), displaySubjectID(attempt.Subject()), attempt.Target(), attempt.Scope(), attempt.ObservationSummary(), attempt.PostconditionSummary())
+			printTargetLocation(output, projectionHumanReference(attempt.Subject()).displayName(), attempt.Target(), attempt.Scope())
+			fmt.Fprintf(output, "    last host %s attempt: %s; %s", attempt.Operation(), attempt.ObservationSummary(), attempt.PostconditionSummary())
 			printEffectPostconditionSummaries(output, attempt.EffectPostconditions())
 			fmt.Fprintln(output)
 			fmt.Fprintln(output, "    host may retain packages, caches, credentials, trust data, or logs")

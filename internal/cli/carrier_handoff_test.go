@@ -268,7 +268,7 @@ func TestHandoffPreviewDisclosesConditionalStateOnlyAcquisition(t *testing.T) {
 				if test.laterFailure {
 					output = stderr.String()
 				}
-				if !strings.Contains(output, "recorded external carrier claim") {
+				if !strings.Contains(output, "claim: recorded (explicitly_adopted_observed)") {
 					t.Fatalf("handoff result omitted completed adoption: %s", output)
 				}
 				if test.oldAbsent {

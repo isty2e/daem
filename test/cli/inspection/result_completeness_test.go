@@ -72,7 +72,7 @@ func TestSuccessfulApplyRetainsEveryOutputResult(t *testing.T) {
 					results := output[start:]
 					for index := range 5 {
 						identity := fmt.Sprintf("%s/entry-%d", kind, index)
-						if verbose || kind == "hook" {
+						if verbose {
 							identity = fmt.Sprintf("resource=%q", identity)
 						}
 						if count := strings.Count(results, identity); count != 1 {

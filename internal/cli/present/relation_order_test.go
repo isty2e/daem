@@ -602,7 +602,7 @@ func TestPrintRelationOrderActionsDoesNotInventZeroRiskDetails(t *testing.T) {
 		[]reconcile.RelationOrderDecision{decision},
 		HumanOptions{},
 	)
-	if text := output.String(); !strings.Contains(text, "normalize runtime extension precedence") ||
+	if text := output.String(); !strings.Contains(text, "order: normalize") ||
 		strings.Contains(text, "managed_position=") ||
 		strings.Contains(text, "precedence changes") {
 		t.Fatalf("zero-risk output = %q", text)
@@ -638,7 +638,7 @@ func TestPrintRelationOrderActionsDisclosesTypedObservationBlock(t *testing.T) {
 		[]reconcile.RelationOrderDecision{decision},
 		HumanOptions{},
 	)
-	if text := output.String(); !strings.Contains(text, "blocked runtime extension precedence") ||
+	if text := output.String(); !strings.Contains(text, "order: blocked") ||
 		!strings.Contains(text, "extension order could not be observed") ||
 		strings.Contains(text, "settings file is malformed") ||
 		strings.Contains(text, "\x1b") || strings.Contains(text, "\u202e") {

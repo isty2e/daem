@@ -90,8 +90,8 @@ func TestCarrierAbsenceHumanOutputDistinguishesBlockFromRemoval(t *testing.T) {
 		[]carrierabsence.Action{action},
 		HumanOptions{},
 	)
-	if !strings.Contains(summary.String(), "blocked carrier removal") ||
-		strings.Contains(summary.String(), "remove managed carrier relation through host") {
+	if !strings.Contains(summary.String(), "removal: blocked") ||
+		strings.Contains(summary.String(), "removal: pending") {
 		t.Fatalf("summary = %q, want blocked removal without execution wording", summary.String())
 	}
 
@@ -204,9 +204,9 @@ func TestCarrierAbsencePresentationDistinguishesPendingSettlement(t *testing.T) 
 		[]carrierabsence.Action{action},
 		HumanOptions{},
 	)
-	if !strings.Contains(summary.String(), "verify pending carrier removal") ||
-		strings.Contains(summary.String(), "retire already-absent") ||
-		strings.Contains(summary.String(), "through host") {
+	if !strings.Contains(summary.String(), "removal: verify pending removal") ||
+		strings.Contains(summary.String(), "record retirement:") ||
+		strings.Contains(summary.String(), "host command") {
 		t.Fatalf("summary = %q, want pending verification without invocation", summary.String())
 	}
 }
@@ -228,8 +228,8 @@ func TestCarrierAbsencePresentationDisclosesDirectConfigRemoval(t *testing.T) {
 		[]carrierabsence.Action{action},
 		HumanOptions{},
 	)
-	if !strings.Contains(summary.String(), "from host config") ||
-		strings.Contains(summary.String(), "through host") {
+	if !strings.Contains(summary.String(), "removal: pending (host config)") ||
+		strings.Contains(summary.String(), "host command") {
 		t.Fatalf("summary = %q, want direct config removal wording", summary.String())
 	}
 
