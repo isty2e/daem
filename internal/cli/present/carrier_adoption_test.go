@@ -249,7 +249,7 @@ func TestCarrierAdoptionHumanHintRequiresLifecycleEligibility(t *testing.T) {
 		[]carrieradoption.Action{eligible},
 		HumanOptions{},
 	)
-	if !strings.Contains(eligibleOutput.String(), "carrier adoption available") ||
+	if !strings.Contains(eligibleOutput.String(), "adoption: available") ||
 		!strings.Contains(eligibleOutput.String(), "daem apply --manage-existing --dry-run") {
 		t.Fatalf("eligible output = %q", eligibleOutput.String())
 	}
@@ -299,10 +299,10 @@ func TestPresentUnclaimedRelationSummaryReportsFactInsteadOfGenericBlock(t *test
 		[]reconcile.RelationAction{action},
 		HumanOptions{},
 	)
-	if !strings.Contains(output.String(), "external carrier present but unclaimed") {
+	if !strings.Contains(output.String(), "carrier: present, unclaimed") {
 		t.Fatalf("relation output = %q", output.String())
 	}
-	if strings.Contains(output.String(), "  - blocked ") {
+	if strings.Contains(output.String(), "    blocked:") {
 		t.Fatalf("relation output contradicted the adoption plan: %q", output.String())
 	}
 }
@@ -372,13 +372,13 @@ func TestCarrierAdoptionHumanOutputDistinguishesEveryNonEligibleOutcome(t *testi
 		{
 			name:       "claim conflict",
 			action:     fixture.action(t, true, fixture.lifecycle, []durablecarrier.ManagedCarrierClaim{conflictingClaim}),
-			want:       "blocked carrier adoption",
+			want:       "adoption: blocked",
 			forbidHint: true,
 		},
 		{
 			name:       "missing",
 			action:     fixture.actionWithObservation(t, missing, true, fixture.lifecycle, nil),
-			want:       "relation missing",
+			want:       "carrier: missing",
 			forbidHint: true,
 		},
 		{
@@ -542,11 +542,11 @@ func TestApplyResultDistinguishesPendingInstallRecoveryFromExplicitAdoption(t *t
 		true,
 		HumanOptions{},
 	)
-	if !strings.Contains(humanOutput.String(), "completed pending carrier install recovery") ||
-		!strings.Contains(humanOutput.String(), "provenance=installed_observed_transition") {
+	if !strings.Contains(humanOutput.String(), "pending install recovery: completed") ||
+		!strings.Contains(humanOutput.String(), "installed_observed_transition") {
 		t.Fatalf("human output = %q", humanOutput.String())
 	}
-	if strings.Contains(humanOutput.String(), "recorded external carrier claim") {
+	if strings.Contains(humanOutput.String(), "claim: recorded") {
 		t.Fatalf("human output mislabeled install recovery: %q", humanOutput.String())
 	}
 }
@@ -594,8 +594,8 @@ func TestCarrierAdoptionResultHumanOutputDoesNotCallFailedClaimManaged(t *testin
 		false,
 		HumanOptions{},
 	)
-	if !strings.Contains(output.String(), "claim not recorded before apply effects") ||
-		strings.Contains(output.String(), "claim outcome unconfirmed") {
+	if !strings.Contains(output.String(), "claim: not recorded before apply effects") ||
+		strings.Contains(output.String(), "claim: unconfirmed") {
 		t.Fatalf("pre-effect failure output = %q", output.String())
 	}
 
@@ -608,12 +608,12 @@ func TestCarrierAdoptionResultHumanOutputDoesNotCallFailedClaimManaged(t *testin
 		true,
 		HumanOptions{},
 	)
-	if !strings.Contains(output.String(), "claim outcome unconfirmed after apply error") ||
+	if !strings.Contains(output.String(), "claim: unconfirmed after apply error") ||
 		!strings.Contains(output.String(), "next: daem status") {
 		t.Fatalf("failed result output = %q", output.String())
 	}
 	if strings.Contains(output.String(), "already claimed") ||
-		strings.Contains(output.String(), "recorded external carrier claim") {
+		strings.Contains(output.String(), "claim: recorded") {
 		t.Fatalf("failed result overclaimed authority: %q", output.String())
 	}
 
@@ -630,8 +630,8 @@ func TestCarrierAdoptionResultHumanOutputDoesNotCallFailedClaimManaged(t *testin
 		true,
 		HumanOptions{},
 	)
-	if !strings.Contains(output.String(), "recorded external carrier claim") ||
-		strings.Contains(output.String(), "claim outcome unconfirmed") {
+	if !strings.Contains(output.String(), "claim: recorded") ||
+		strings.Contains(output.String(), "claim: unconfirmed") {
 		t.Fatalf("committed partial result output = %q", output.String())
 	}
 }

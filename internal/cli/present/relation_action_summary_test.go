@@ -41,84 +41,76 @@ func TestPrintRelationActionSummaryPreservesPlannedEffects(t *testing.T) {
 		action    reconcile.RelationAction
 		kind      reconcile.RelationActionKind
 		execution reconcile.RelationExecutionClass
-		label     string
-		reason    string
+		field     string
 	}{
 		{
 			name:      "no-op",
 			action:    claudePluginCarrierActionForSubject(t, record, relation, exact),
 			kind:      reconcile.ActionNoOp,
 			execution: reconcile.ExecutionNoMutation,
-			label:     "no change planned for extension relation",
 		},
 		{
 			name:      "observe unsupported inventory",
 			action:    claudePluginCarrierAction(t, unsupported),
 			kind:      reconcile.ActionObserveOnly,
 			execution: reconcile.ExecutionObserveOnly,
-			label:     "observe extension relation only",
-			reason:    "unsupported passive inventory",
+			field:     "relation: observe only (unsupported passive inventory)",
 		},
 		{
 			name:      "observe unavailable inventory",
 			action:    claudePluginCarrierAction(t, unavailable),
 			kind:      reconcile.ActionObserveOnly,
 			execution: reconcile.ExecutionObserveOnly,
-			label:     "observe extension relation only",
-			reason:    "relation evidence unavailable",
+			field:     "relation: observe only (relation evidence unavailable)",
 		},
 		{
 			name:      "observe missing relation",
 			action:    claudePluginCarrierActionWithSelectedOutcome(t, missing, reconcile.AdmissionOutcomeObserveOnly),
 			kind:      reconcile.ActionObserveOnly,
 			execution: reconcile.ExecutionObserveOnly,
-			label:     "observe extension relation only",
-			reason:    "unsupported passive inventory",
+			field:     "relation: observe only (unsupported passive inventory)",
 		},
 		{
 			name:      "create through host",
 			action:    claudePluginCarrierActionWithSelectedOutcome(t, missing, reconcile.AdmissionOutcomeHostDelegated),
 			kind:      reconcile.ActionCreate,
 			execution: reconcile.ExecutionHostRoute,
-			label:     "install extension through host",
+			field:     "install: pending (host command)",
 		},
 		{
 			name:      "create blocked",
 			action:    claudePluginCarrierAction(t, missing),
 			kind:      reconcile.ActionCreate,
 			execution: reconcile.ExecutionBlocked,
-			label:     "blocked",
-			reason:    "route not admitted",
+			field:     "blocked: route not admitted",
 		},
 		{
 			name:      "assistance required",
 			action:    claudePluginCarrierActionWithSelectedOutcome(t, missing, reconcile.AdmissionOutcomeAssisted),
 			kind:      reconcile.ActionAssistCandidate,
 			execution: reconcile.ExecutionAssisted,
-			label:     "blocked",
-			reason:    "route requires assistance",
+			field:     "blocked: route requires assistance",
 		},
 		{
 			name:      "present unclaimed",
 			action:    claudePluginCarrierActionForSubjectWithClaimPresence(t, record, relation, exact, reconcile.AdmissionOutcomeHostDelegated, false),
 			kind:      reconcile.ActionBlock,
 			execution: reconcile.ExecutionBlocked,
-			label:     "external carrier present but unclaimed",
+			field:     "carrier: present, unclaimed",
 		},
 		{
 			name:      "stale evidence blocked",
 			action:    claudePluginCarrierAction(t, stale),
 			kind:      reconcile.ActionBlock,
 			execution: reconcile.ExecutionBlocked,
-			label:     "blocked",
-			reason:    "stale evidence",
+			field:     "blocked: stale evidence",
 		},
 		{
 			name:      "attempt through host",
 			action:    codexNoObserverAttemptAction(t),
 			kind:      reconcile.ActionAttempt,
 			execution: reconcile.ExecutionHostRoute,
-			label:     "install extension through host",
+			field:     "install: pending (host command)",
 		},
 	}
 
@@ -144,15 +136,12 @@ func TestPrintRelationActionSummaryPreservesPlannedEffects(t *testing.T) {
 				}
 				return
 			}
-			identity := fmt.Sprintf("resource=%q target=%s scope=%s", "extension/"+test.action.Subject().Key(), test.action.Target(), test.action.Scope())
-			row := "  - " + test.label + " " + identity
-			if test.reason != "" {
-				row += ": " + test.reason
-			}
+			identity := fmt.Sprintf("  extension/%s  %s (%s)", test.action.Subject().Key(), test.action.Target(), test.action.Scope())
+			row := identity + "\n    " + test.field
 			if !strings.Contains(text, row+"\n") {
 				t.Errorf("summary = %q, want row %q", text, row)
 			}
-			if !strings.HasPrefix(text, "relation actions: 1 entry\n") || strings.Count(text, "  - ") != 1 {
+			if !strings.HasPrefix(text, "relation actions: 1 entry\n") || strings.Count(text, "\n  extension/") != 1 {
 				t.Errorf("summary lost subject count: %q", text)
 			}
 			warning := "host may retain packages, caches, credentials, trust data, or logs"
@@ -169,7 +158,7 @@ func TestPrintRelationActionSummaryPreservesPlannedEffects(t *testing.T) {
 
 	var output bytes.Buffer
 	PrintRelationActionsWithOptions(&output, actions, HumanOptions{})
-	if !strings.HasPrefix(output.String(), fmt.Sprintf("relation actions: %d entries (1 unchanged)\n", len(actions))) || strings.Count(output.String(), "  - ") != len(actions)-1 {
+	if !strings.HasPrefix(output.String(), fmt.Sprintf("relation actions: %d entries (1 unchanged)\n", len(actions))) || strings.Count(output.String(), "\n  extension/") != len(actions)-1 {
 		t.Fatalf("summary row/header count differs from input actions: %q", output.String())
 	}
 }
@@ -178,7 +167,7 @@ func TestPrintRelationActionSummaryDoesNotInventUnhandledEffects(t *testing.T) {
 	var output bytes.Buffer
 	PrintRelationActionsWithOptions(&output, []reconcile.RelationAction{{}}, HumanOptions{})
 	text := output.String()
-	if !strings.Contains(text, `relation action kind="" subject="" target= scope=`) {
+	if !strings.Contains(text, `relation action: ""`) {
 		t.Errorf("summary lost unhandled kind: %q", text)
 	}
 	for _, forbidden := range []string{"remove", "install", "change planned", "blocked"} {

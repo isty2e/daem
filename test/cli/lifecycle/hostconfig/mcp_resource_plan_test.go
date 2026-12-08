@@ -216,11 +216,17 @@ func seedResourcePlanMCPState(t *testing.T, project mcpCLIProject, includeFilesy
 
 func mcpResourcePlanBlock(t *testing.T, output string, name string, scope string) string {
 	t.Helper()
-	header := fmt.Sprintf("  resource=\"mcp-server/%s\" target=claude-code scope=%s\n", name, scope)
+	header := fmt.Sprintf("  mcp-server/%s  claude-code (%s)\n", name, scope)
 	if strings.Count(output, header) != 1 {
 		t.Fatalf("expected exactly one placement block for %q: %s", name, output)
 	}
 	_, body, _ := strings.Cut(output, header)
-	block, _, _ := strings.Cut(body, "\n  resource=")
-	return block
+	var block []string
+	for line := range strings.SplitSeq(body, "\n") {
+		if !strings.HasPrefix(line, "    ") {
+			break
+		}
+		block = append(block, line)
+	}
+	return strings.Join(block, "\n")
 }

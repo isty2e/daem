@@ -37,11 +37,13 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			beforeBytes := testkit.ReadFile(t, lockPath)
 
 			writePiMCPDependencyManifest(t, root, test.afterVersion, test.afterEnv)
-			compact := [][]byte{runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest)}
+			compact := [][]byte{
+				runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest),
+				runLockReasonCLI(t, "outdated", "--manifest", manifest),
+			}
 			var outputs [][]byte
 			for _, args := range [][]string{
 				{"lock", "--dry-run", "--verbose"},
-				{"outdated"},
 				{"outdated", "--verbose"},
 			} {
 				outputs = append(outputs, runLockReasonCLI(t, append(args, "--manifest", manifest)...))
@@ -74,18 +76,12 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 				t.Fatalf("MCP environment sources = %q -> %q", before.MCPEnvironmentSources(), after.MCPEnvironmentSources())
 			}
 
-			wantCompact := strings.ReplaceAll(test.wantReason, "_", " ")
+			wantCompact := strings.ReplaceAll(test.wantReason, "_", " ") + ": changed"
 			for _, output := range compact {
-				var row string
-				for line := range strings.SplitSeq(string(output), "\n") {
-					if strings.Contains(line, "mcp-server/ctx ") {
-						row = line
-						break
-					}
-				}
-				if !strings.Contains(row, wantCompact) ||
-					strings.Contains(row, "DAEM_TEST_CTX_OLD") || strings.Contains(row, "DAEM_TEST_CTX_NEW") ||
-					(providerOnly && !strings.HasSuffix(row, "pi (project); "+wantCompact)) {
+				block := compactLockBlock(string(output), "~ mcp-server/ctx")
+				if !strings.Contains(block, wantCompact) ||
+					strings.Contains(block, "DAEM_TEST_CTX_OLD") || strings.Contains(block, "DAEM_TEST_CTX_NEW") ||
+					(providerOnly && !strings.Contains(block, "placement: pi (project)\n      "+wantCompact)) {
 					t.Fatalf("compact MCP reason missing or discloses more than its category: %s", output)
 				}
 			}

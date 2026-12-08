@@ -1374,19 +1374,31 @@ valid TOML with unrecognized lock contents are preserved. `apply`, `status`,
 a damaged lock.
 
 Default output says that no changes were applied to agents before it lists
-lockfile changes. It distinguishes a removed resource from a removed target
-of a resource that remains locked. For a whole-resource removal, the list
-preserves the scope of its file source, if any, and names the targets and
-scopes of its former placements. A source-only fact has no target. When rows
-would otherwise look the same, the output identifies their distinct placements.
-Changes to the desired extension order are separate from resource changes.
-For a damaged or older lock, the output reports the newly resolved counts
-and explains why it cannot compare against the old lock.
+lockfile changes. The list uses `+` for added resources, `-` for removed
+resources and `~` for resources that remain locked but changed:
 
-The reasons describe locked inputs, not predicted writes. For example, a
-source content hash includes executable status and can change even when the
-normalized instruction output is already current. After writing a lockfile,
-follow the preview hint to see what `apply` would do.
+```text
+Lockfile changes:
+  ~ skill/notes
+      targets (project): claude-code, codex -> codex
+  - instruction/project
+      file source: project
+      targets: codex (project)
+```
+
+The arrow also shows target changes within a shared placement when the placement
+itself is unchanged. If another placement still covers a target, removing a
+placement does not show that target as lost. The list identifies distinct
+placements when their targets and scopes overlap. Source-only facts have no
+target. Changes to the desired extension order are listed separately. When
+the old lock cannot be compared, daem explains why instead of listing additions
+or removals.
+
+The fields describe locked inputs, not predicted writes. For example,
+`source fingerprint: changed` refers to the content hash, which includes
+executable status. It can change even when the normalized instruction output
+is already current. After writing a lockfile, follow the preview hint to see
+what `apply` would do.
 
 When both locks record a direct resolution of their source, the default
 summary lists the source change without a separate `derivation` reason.
@@ -1419,12 +1431,12 @@ requires a clear local file set before reading the manifest, even when a
 [Manifest Metadata Update Was Interrupted](troubleshooting.md#manifest-metadata-update-was-interrupted).
 A valid schema 6 lockfile works as a baseline for `outdated`;
 `lock --dry-run` previews its replacement without a comparison.
-Default current output is count-only; stale output lists
-every added, changed, or removed identity and the lock next step. `--verbose`
-adds checked current identities and bounded refs. `--check` exits `1` when any
+Default current output is count-only. When the lock is stale, `outdated` uses
+the same change list as `lock --dry-run` and tells you how to refresh it.
+`--verbose` keeps the detailed `changed=` reasons, checked current identities
+and bounded refs. `--check` keeps the same human output and exits `1` when any
 lock identity would change. Operation errors also exit `1`; with `--json`,
 check for `cli_error` before treating that status as a comparison with changes.
-Changed entries use the same `changed=` reasons as `lock --verbose`.
 
 Lock and outdated JSON schema version is `6`. It includes command and mode,
 manifest and derived lockfile paths, and `entry_counts` for the newly resolved
@@ -1586,6 +1598,12 @@ daem status [--manifest <path>] [--target <target> ...] [--check]
 Status is read-only. It reports convergence across desired resources, exact
 lock identity, managed-state ownership, current host observations, modeled
 relation observations, and retained historical attempt diagnostics.
+
+Default status rows name the resource, target and scope, then show the observed
+state or pending work. For example, `instruction/project  codex (project)` may
+show `output: pending (missing output)`. `apply` uses the same resource and
+location notation to show what it would do or what completed. `--check` changes
+the exit status, not the report. Use `--verbose` for per-subject evidence.
 
 Use `daem status --diff` to compare the host with the current lock, even when
 drift blocks apply. The installed baseline tells you whether the host changed,
@@ -1913,14 +1931,15 @@ Apply also rejects any host mutation path that equals, contains, or is contained
 by a local source consumed by the same manifest. Such an operation would mutate
 its own locked input and could not remain reproducible on the next run.
 
-Results distinguish completed file changes, updates to daem's records, and
-observations after host commands. If an extension is already absent, apply
-reports retiring its management record separately from removing it on the
-host. It shows confirmed record retirements even if a later removal or
-replacement fails. An extension found after an install command is an
+Default previews, refusals and results use the same resource, target and scope
+notation as `status`. Results distinguish completed file or configuration
+changes, updates to daem's records, and observations after host commands. If
+an extension is already absent, apply reports retiring its management record
+separately from removing it on the host. It shows confirmed record retirements
+even if a later removal or replacement fails. An extension found after an install command is an
 observation of presence, not a check of runtime readiness. Identical managed
-changes for different targets can share one row. Distinct placements for the same target
-and individual configuration keys retain their own rows. Blocked work,
+changes for different targets can share one row. Distinct placements for the
+same target and individual configuration keys retain their own rows. Blocked work,
 uncertainty, and partial results remain visible.
 
 `--verbose` includes the `output results: N output entries` count, evidence,

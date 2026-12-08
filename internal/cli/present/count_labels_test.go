@@ -149,7 +149,13 @@ func TestHumanCountLabelsCountOnlyVisibleMCPEntries(t *testing.T) {
 					unit = "entry"
 				}
 				want := fmt.Sprintf("mcp status: %d %s\n", visible, unit)
-				if !strings.HasPrefix(output.String(), want) || strings.Count(output.String(), "  - subject=") != visible {
+				rows := 0
+				for line := range strings.SplitSeq(output.String(), "\n") {
+					if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "    ") {
+						rows++
+					}
+				}
+				if !strings.HasPrefix(output.String(), want) || rows != visible {
 					t.Fatalf("MCP output = %q, want %d visible rows and header %q", output.String(), visible, want)
 				}
 			})

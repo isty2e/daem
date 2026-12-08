@@ -18,7 +18,7 @@ func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, o
 }
 
 func printPlanResult(output io.Writer, planResult reconcile.Result, options HumanOptions, compact bool) {
-	printNativeNarrowingActions(output, planResult.NativeNarrowings())
+	printNativeNarrowingActions(output, planResult.NativeNarrowings(), options)
 	decisions := sortedHumanRows(planResult.MutatingDecisions(), humanDecisionOrder)
 	if len(decisions) == 0 {
 		return
@@ -45,26 +45,37 @@ func printPlanResult(output io.Writer, planResult reconcile.Result, options Huma
 			}
 		}
 	}
+	var ambiguous map[topology.SubjectID]bool
+	if compact {
+		ambiguous = ambiguousProjectionLocations(decisions)
+	}
 	for _, group := range groupHumanDecisions(decisions, options) {
 		if group.native {
 			first, _ := group.decisions[0].Aggregate()
 			printNativeGroupHeader(output, first)
 			for _, decision := range group.decisions {
 				row, _ := decision.Aggregate()
-				printNativeGroupKey(output, row)
+				printNativeGroupKey(output, row, completedAggregateLabel(row))
 			}
 			continue
 		}
 		decision := group.decisions[0]
 		if managedPath, ok := decision.ManagedPath(); ok {
-			if compact && compactManagedVerb(managedPath, true) != "" {
-				continue
+			if compact {
+				if compactManagedVerb(managedPath, true) == "" {
+					printManagedResourceDecision(output, managedPath, options, projectionCompletion, ambiguous[managedPath.Subject()])
+				}
+			} else {
+				printManagedPathRows(output, []reconcile.ManagedPathDecision{managedPath}, options)
 			}
-			printManagedPathRows(output, []reconcile.ManagedPathDecision{managedPath}, options)
 			continue
 		}
 		aggregate, _ := decision.Aggregate()
-		printAggregateRows(output, []reconcile.AggregateSubjectDecision{aggregate}, options)
+		if compact {
+			printAggregateResourcePlan(output, aggregate, options, projectionCompletion, ambiguous[aggregate.Subject()])
+		} else {
+			printAggregateRows(output, []reconcile.AggregateSubjectDecision{aggregate}, options)
+		}
 	}
 }
 

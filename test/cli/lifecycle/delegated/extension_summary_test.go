@@ -64,7 +64,7 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 	}
 	adoption, stderr := run(0, "apply", "--manage-existing", "--yes")
 	if stderr != "" || !strings.Contains(adoption, "carrier adoption results: 2 entries") ||
-		strings.Count(adoption, "recorded external carrier claim") != 2 || !strings.Contains(adoption, "provenance=explicitly_adopted_observed") ||
+		strings.Count(adoption, "claim: recorded (explicitly_adopted_observed)") != 2 ||
 		strings.Contains(adoption, "Apply results:") {
 		t.Fatalf("adoption did not report its transitions cleanly: stdout=%s stderr=%s", adoption, stderr)
 	}
@@ -107,7 +107,7 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 				t.Fatalf("missing normal-section summary %q: %s", header, stdout)
 			}
 		}
-		for _, passive := range []string{"no change planned for extension relation", "external carrier already claimed", "retain managed carrier relation", "runtime extension precedence is exact"} {
+		for _, passive := range []string{"relation: no change", "adoption: already claimed", "removal: none (retain managed relation)", "order: exact"} {
 			if strings.Contains(stdout, passive) {
 				t.Fatalf("normal plan repeated %q: %s", passive, stdout)
 			}
@@ -160,7 +160,7 @@ func TestExtensionSummaryPreservesPlansTransitionsAndRefusal(t *testing.T) {
 	}
 	stdout, refusal := run(1, "apply", "--yes")
 	if stdout != "" || !strings.Contains(refusal, "relation actions: 3 entries (2 unchanged)") ||
-		!strings.Contains(refusal, "external carrier present but unclaimed") || !strings.Contains(refusal, "/gamma") {
+		!strings.Contains(refusal, "carrier: present, unclaimed") || !strings.Contains(refusal, "/gamma") {
 		t.Fatalf("preflight refusal lost its blocker: stdout=%s stderr=%s", stdout, refusal)
 	}
 	for _, name := range paths {

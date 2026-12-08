@@ -119,7 +119,7 @@ func TestCUXDefaultStatusOmitsInternalActionEvidence(t *testing.T) {
 	manifestPath, _, _ := testkit.WriteInstructionApplyFixture(t, root)
 
 	defaultOutput := runCUXHuman(t, []string{"status", "--manifest", manifestPath})
-	if !strings.Contains(defaultOutput, "add managed output") {
+	if !strings.Contains(defaultOutput, "instruction/project  codex (project)\n    output: pending (missing output)") {
 		t.Fatalf("default output = %q, want pending mutation", defaultOutput)
 	}
 	for _, forbidden := range []string{"mode=", "reason=", "content_path=", "statefile:"} {

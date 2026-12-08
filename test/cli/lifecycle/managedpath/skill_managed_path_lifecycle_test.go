@@ -12,7 +12,9 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/statefile"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/workflow/migrate"
 	"github.com/isty2e/daem/test/testkit"
 )
@@ -272,6 +274,65 @@ func TestManagedSkillDistinctPlacementsRemoveOnlySelectedProjection(t *testing.T
 	}
 	testkit.AssertSkillPathState(t, state, "oracle", "codex", "project", ".agents/skills/oracle", testkit.InstalledHash(t, codexPath))
 	testkit.AssertSkillPathStateMissing(t, state, "oracle", "project", ".claude/skills/oracle")
+}
+
+func TestManagedSkillApplyDistinguishesPlacementsWithAnOverlappingTarget(t *testing.T) {
+	root, manifest, statefilePath, hash := prepareManagedSkillProject(t, []string{"opencode"})
+	old := filepath.Join(root, ".opencode/skills/oracle")
+	if err := os.RemoveAll(old); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, root, "daem.toml", `
+version = 1
+targets = ["codex", "opencode"]
+
+[[skill]]
+name = "oracle"
+source = { path = "skills/oracle", mode = "vendor" }
+targets = ["codex", "opencode"]
+scope = "project"
+
+[skill.target.opencode]
+install_to = ".agents/skills"
+`)
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+
+	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes")
+	if code != 0 || stderr != "" {
+		t.Fatalf("apply exited %d: stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	_, results, found := strings.Cut(stdout, "Apply results:\n")
+	if !found {
+		t.Fatalf("missing apply results:\n%s", stdout)
+	}
+	added := false
+	for line := range strings.Lines(results) {
+		if strings.HasPrefix(strings.TrimSpace(line), "+ Added managed") &&
+			strings.Contains(line, "skill/oracle  codex, opencode (project)") {
+			added = true
+			break
+		}
+	}
+	const retired = "skill/oracle  opencode (project)\n" +
+		"    placement: projection/skill.project.opencode/skill:oracle\n" +
+		"    record: retired (output already absent)"
+	if !added || !strings.Contains(results, retired) || strings.Count(results, "skill/oracle  ") != 2 {
+		t.Fatalf("creation and record retirement must identify their distinct placements:\n%s", stdout)
+	}
+	current := filepath.Join(root, ".agents/skills/oracle")
+	testkit.AssertPathMissing(t, old)
+	if got := testkit.HashDirectory(t, current); got != hash {
+		t.Fatalf("new placement contains hash %q, want %q", got, hash)
+	}
+	state, err := statefile.Load(t.Context(), statefilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.AssertSkillPathStateMissing(t, state, "oracle", "project", ".opencode/skills/oracle")
+	testkit.AssertManagedPathState(
+		t, state, entity.KindSkill, "oracle", []string{"codex", "opencode"}, "project",
+		".agents/skills/oracle", testkit.InstalledHash(t, current), string(realization.PathProjectionDirectory),
+	)
 }
 
 func TestManagedSkillScopeRelocationAcquiresAndReleasesGlobalOwnership(t *testing.T) {

@@ -203,10 +203,10 @@ func configurationBlockPresentationPlan(t *testing.T, names []string, blocked []
 
 func resourcePlanOutputBlock(t *testing.T, text, name string) string {
 	t.Helper()
-	_, block, present := strings.Cut(text, `  resource="mcp-server/`+name+`" target=claude-code scope=project`)
+	_, block, present := strings.Cut(text, "  mcp-server/"+name+"  claude-code (project)\n")
 	if !present {
 		t.Fatalf("resource %q is absent: %s", name, text)
 	}
-	block, _, _ = strings.Cut(block, "\n  resource=")
+	block, _, _ = strings.Cut(block, "\n  mcp-server/")
 	return block
 }

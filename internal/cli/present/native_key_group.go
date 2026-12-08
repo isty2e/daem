@@ -53,13 +53,14 @@ func groupHumanDecisions(decisions []reconcile.Decision, options HumanOptions) [
 }
 
 func printNativeGroupHeader(output io.Writer, decision reconcile.AggregateSubjectDecision) {
-	label, reference := projectionIdentityLabel(decision.Subject())
-	fmt.Fprintf(output, "  %s=%s target=%s scope=%s destination=%s\n", label, Quote(reference), Escape(string(decision.Target())), Escape(string(decision.Scope())), Quote(decision.Destination().String()))
+	reference := projectionHumanReference(decision.Subject())
+	printTargetLocation(output, reference.displayName(), decision.Target(), decision.Scope())
+	fmt.Fprintf(output, "    destination: %s\n", Quote(decision.Destination().String()))
 }
 
-func printNativeGroupKey(output io.Writer, decision reconcile.AggregateSubjectDecision) {
+func printNativeGroupKey(output io.Writer, decision reconcile.AggregateSubjectDecision, label string) {
 	_, key, _ := topologyprojection.AgentConfigKeyIdentity(decision.Subject())
-	fmt.Fprintf(output, "    key: %s: %s", nativeKeyDisplay(key), aggregateLabel(decision))
+	fmt.Fprintf(output, "    key: %s: %s", nativeKeyDisplay(key), label)
 	if decision.IsBlocked() {
 		fmt.Fprintf(output, " (%s)", actionReasonLabel(decision.Reason()))
 	}
@@ -69,7 +70,7 @@ func printNativeGroupKey(output io.Writer, decision reconcile.AggregateSubjectDe
 	}
 }
 
-func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts resourcePlanFacts, matched map[resourcePlanKey]bool, options HumanOptions, input HumanPlanInput) {
+func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts resourcePlanFacts, matched map[resourcePlanKey]bool, options HumanOptions, input HumanPlanInput, phase projectionRowPhase) {
 	var visible []reconcile.AggregateSubjectDecision
 	var block configurationBlock
 	documentBlocked := false
@@ -91,7 +92,11 @@ func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts reso
 	}
 	printNativeGroupHeader(output, visible[0])
 	for _, row := range visible {
-		printNativeGroupKey(output, row)
+		label := aggregateLabel(row)
+		if phase == projectionObservation {
+			label = observedProjectionLabel(label, row.Reason(), row.IsNoOp(), row.IsBlocked())
+		}
+		printNativeGroupKey(output, row, label)
 		input.printComparison(output, row.Subject())
 		key := resourcePlanKeyFrom(row.Subject(), row.Target(), row.Scope())
 		printResourcePlanExtras(output, facts.statuses[key], facts.plans[key], options)

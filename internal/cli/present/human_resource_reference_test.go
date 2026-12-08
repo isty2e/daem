@@ -54,9 +54,14 @@ func TestCarrierHumanRowsUseDeclarationIdentityAndKeepVerboseSubject(t *testing.
 			for _, verbose := range []bool{false, true} {
 				var output bytes.Buffer
 				test.print(&output, HumanOptions{Verbose: verbose})
-				if !strings.Contains(output.String(), `resource="extension/my-tools"`) ||
-					!strings.Contains(output.String(), "target=claude-code scope=project") ||
-					strings.Contains(output.String(), `resource="extension/different-package"`) {
+				identity, wrong := "extension/my-tools  claude-code (project)", "extension/different-package  claude-code (project)"
+				if verbose {
+					identity, wrong = `resource="extension/my-tools"`, `resource="extension/different-package"`
+					if !strings.Contains(output.String(), "target=claude-code scope=project") {
+						t.Fatalf("verbose lost location: %s", output.String())
+					}
+				}
+				if !strings.Contains(output.String(), identity) || strings.Contains(output.String(), wrong) {
 					t.Fatalf("verbose=%t wrong logical identity:\n%s", verbose, output.String())
 				}
 				canonical := `subject="host_relation/claude-code.plugin-carrier/my-tools"`
@@ -113,7 +118,7 @@ func TestPrivateCarrierHumanRowsRetainPublicDeclarationReference(t *testing.T) {
 			for _, verbose := range []bool{false, true} {
 				var output bytes.Buffer
 				test.print(&output, HumanOptions{Verbose: verbose})
-				if !strings.Contains(output.String(), `resource="extension/my-ext-id" target=pi scope=project`) && !verbose {
+				if !strings.Contains(output.String(), "extension/my-ext-id  pi (project)") && !verbose {
 					t.Fatalf("private-source declaration lost its public identity:\n%s", output.String())
 				}
 				if verbose && (!strings.Contains(output.String(), `resource="extension/my-ext-id" subject="host_relation/pi.package-carrier/redacted:sha256:`) || !strings.Contains(output.String(), "target=pi scope=project")) {

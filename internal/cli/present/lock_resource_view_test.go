@@ -11,6 +11,7 @@ import (
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
+	"github.com/isty2e/daem/internal/target"
 )
 
 func TestLockResourceViewKeepsFixedDistinguishingFieldsAndCanonicalJSON(t *testing.T) {
@@ -25,7 +26,7 @@ func TestLockResourceViewKeepsFixedDistinguishingFieldsAndCanonicalJSON(t *testi
 		PlacementID: aggregate.MCPPlacementCodexProject, ServerID: "context7",
 		LauncherCommand: "npx", CanonicalProjection: string(canonical),
 	})
-	contracts := append(testInstructionsContracts(t, "global", "AGENTS.md", "instructions"), claude, codex)
+	contracts := append(testInstructionsContracts(t, "global", "AGENTS.md", "instructions", target.ScopeProject), claude, codex)
 	file := snapshottest.File(t, contracts...)
 	delta := lock.BuildDelta(lock.File{Version: lock.CurrentVersion}, file)
 	encode := func() []byte {
@@ -41,6 +42,17 @@ func TestLockResourceViewKeepsFixedDistinguishingFieldsAndCanonicalJSON(t *testi
 		options := clipresent.HumanOptions{Verbose: verbose}
 		var output bytes.Buffer
 		clipresent.PrintDeltaSummaryWithOptions(&output, delta, options)
+		if !verbose {
+			for _, want := range []string{
+				"+ instruction/global\n      file source: project\n      targets: codex (project)",
+				"+ mcp-server/context7\n      targets: codex (project)\n      targets: claude-code (project)",
+			} {
+				if !strings.Contains(output.String(), want) {
+					t.Fatalf("default lock list lost a scope or placement (%q):\n%s", want, output.String())
+				}
+			}
+			continue
+		}
 		var rows []string
 		for line := range strings.SplitSeq(output.String(), "\n") {
 			if strings.HasPrefix(line, "  - ") {
@@ -117,13 +129,17 @@ func TestPrivateLockResourcesKeepTheSameDefaultAndVerboseOrder(t *testing.T) {
 				var output bytes.Buffer
 				clipresent.PrintDeltaSummaryWithOptions(&output, test.delta, clipresent.HumanOptions{Verbose: verbose})
 				if test.bucket == "unchanged" && !verbose {
-					if strings.Contains(output.String(), "resource=") {
+					if strings.Contains(output.String(), "extension/") {
 						t.Fatalf("default unchanged visibility changed:\n%s", output.String())
 					}
 					continue
 				}
-				local := strings.Index(output.String(), `resource="extension/alpha-local"`)
-				public := strings.Index(output.String(), `resource="extension/zeta-public"`)
+				localName, publicName := "extension/alpha-local", "extension/zeta-public"
+				if verbose {
+					localName, publicName = `resource="extension/alpha-local"`, `resource="extension/zeta-public"`
+				}
+				local := strings.Index(output.String(), localName)
+				public := strings.Index(output.String(), publicName)
 				if local < 0 || public <= local {
 					t.Fatalf("%s verbose=%t lost a declaration or changed resource order:\n%s", test.bucket, verbose, output.String())
 				}

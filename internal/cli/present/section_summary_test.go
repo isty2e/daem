@@ -46,7 +46,7 @@ func TestExtensionSectionsFoldOnlyUnchangedRows(t *testing.T) {
 		print   func(*bytes.Buffer, bool, HumanOptions)
 	}{
 		{
-			name: "relations", heading: "relation actions", quiet: "no change planned", active: "install extension through host",
+			name: "relations", heading: "relation actions", quiet: "relation: no change", active: "install: pending (host command)",
 			print: func(out *bytes.Buffer, mixed bool, options HumanOptions) {
 				actions := []reconcile.RelationAction{noOp}
 				if mixed {
@@ -56,7 +56,7 @@ func TestExtensionSectionsFoldOnlyUnchangedRows(t *testing.T) {
 			},
 		},
 		{
-			name: "adoption", heading: "carrier adoption actions", quiet: "external carrier already claimed", active: "would record external carrier claim",
+			name: "adoption", heading: "carrier adoption actions", quiet: "adoption: already claimed", active: "adoption: record existing carrier",
 			print: func(out *bytes.Buffer, mixed bool, options HumanOptions) {
 				actions := []carrieradoption.Action{claimed}
 				if mixed {
@@ -66,7 +66,7 @@ func TestExtensionSectionsFoldOnlyUnchangedRows(t *testing.T) {
 			},
 		},
 		{
-			name: "absence", heading: "carrier absence actions", quiet: "retain managed carrier relation", active: "verify pending carrier removal",
+			name: "absence", heading: "carrier absence actions", quiet: "removal: none (retain managed relation)", active: "removal: verify pending removal",
 			print: func(out *bytes.Buffer, mixed bool, options HumanOptions) {
 				actions := []carrierabsence.Action{retained}
 				if mixed {
@@ -76,7 +76,7 @@ func TestExtensionSectionsFoldOnlyUnchangedRows(t *testing.T) {
 			},
 		},
 		{
-			name: "order", heading: "extension order", quiet: "runtime extension precedence is exact", active: "normalize extension config order",
+			name: "order", heading: "extension order", quiet: "order: exact", active: "order: normalize",
 			print: func(out *bytes.Buffer, mixed bool, options HumanOptions) {
 				actions := []reconcile.RelationOrderDecision{exact}
 				if mixed {

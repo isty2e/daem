@@ -33,7 +33,7 @@ source = "instructions.md"
 	for _, name := range []string{"retired", "moved"} {
 		testkit.WriteFile(t, root, "skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: fixture\n---\n")
 	}
-	testkit.WriteFile(t, root, filepath.Base(manifest), header+retired+moved+"targets = [\"codex\", \"opencode\"]\n"+instructions)
+	testkit.WriteFile(t, root, filepath.Base(manifest), header+retired+moved+"targets = [\"codex\", \"claude-code\"]\n"+instructions)
 	if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 {
 		t.Fatalf("initial lock exited %d: stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -54,21 +54,15 @@ source = "instructions.md"
 	if strings.Count(stdout, "instruction/project") != 1 {
 		t.Fatalf("lock split removal of a resource with a scoped file source: %s", stdout)
 	}
-	for _, line := range strings.Split(stdout, "\n") {
-		switch {
-		case strings.Contains(line, "skill/retired"):
-			for _, want := range []string{"Removed resource", "codex", "claude-code", "(global)"} {
-				if !strings.Contains(line, want) {
-					t.Fatalf("full removal omits %q: %s", want, line)
-				}
-			}
-		case strings.Contains(line, "instruction/project"):
-			if !strings.Contains(line, "Removed resource") || !strings.Contains(line, "file source (project)") || !strings.Contains(line, "codex") {
-				t.Fatalf("full file-resource removal lost its source scope or placements: %s", line)
-			}
-		case strings.Contains(line, "skill/moved"):
-			if !strings.Contains(line, "Removed target") || !strings.Contains(line, "opencode (project)") {
-				t.Fatalf("target removal lost its placement: %s", line)
+	for heading, fields := range map[string][]string{
+		"- skill/retired":       {"codex (global)", "claude-code (global)"},
+		"- instruction/project": {"file source: project", "targets: codex, opencode (project)", "targets: claude-code (project)"},
+		"~ skill/moved":         {"targets (project): claude-code, codex -> codex"},
+	} {
+		block := compactLockBlock(stdout, heading)
+		for _, field := range fields {
+			if !strings.Contains(block, field) {
+				t.Fatalf("%s omits %q:\n%s", heading, field, stdout)
 			}
 		}
 	}
@@ -77,4 +71,69 @@ source = "instructions.md"
 	if !strings.Contains(stdout, "Preview changes with: "+preview) {
 		t.Fatalf("preview hint changed manifest selection: %s", stdout)
 	}
+}
+
+func TestLockAndOutdatedDistinguishSharedCoverageFromPlacementChanges(t *testing.T) {
+	root := t.TempDir()
+	const declaration = "\n[instructions.project]\nsource = \"instructions.md\"\n"
+	const manifestPath = "daem.toml"
+	manifest := filepath.Join(root, manifestPath)
+	testkit.WriteFile(t, root, "instructions.md", "fixture instructions\n")
+	testkit.WriteFile(t, root, manifestPath, "version = 1\ntargets = [\"codex\", \"opencode\"]\n"+declaration)
+	if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 || stderr != "" {
+		t.Fatalf("initial lock exited %d: stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	lockfile := filepath.Join(root, "daem.lock.toml")
+	contents := string(testkit.ReadFile(t, lockfile))
+
+	for _, tc := range []struct {
+		name      string
+		rendering string
+	}{
+		{name: "only target coverage changes"},
+		{name: "placement mode also changes", rendering: "\n[instructions.project.target.codex]\nmode = \"symlink\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testkit.WriteFile(t, root, manifestPath, "version = 1\ntargets = [\"codex\"]\n"+declaration+tc.rendering)
+
+			code, preview, stderr := testkit.RunCapturedCLI("lock", "--dry-run", "--manifest", manifest)
+			if code != 0 || stderr != "" {
+				t.Fatalf("preview exited %d: stdout=%q stderr=%q", code, preview, stderr)
+			}
+			code, checked, stderr := testkit.RunCapturedCLI("outdated", "--check", "--manifest", manifest)
+			if code != 1 || stderr != "" {
+				t.Fatalf("outdated check exited %d: stdout=%q stderr=%q", code, checked, stderr)
+			}
+
+			fields := compactLockBlock(preview, "~ instruction/project")
+			if fields != compactLockBlock(checked, "~ instruction/project") {
+				t.Fatalf("default comparison differs:\n%s\n%s", preview, checked)
+			}
+			const transition = "      targets (project): codex, opencode -> codex"
+			if tc.rendering == "" {
+				if fields != transition {
+					t.Fatalf("consumer-only change is not one coverage transition:\n%s", preview)
+				}
+			} else if strings.Contains(fields, transition) || !strings.Contains(fields, "placement contract:") {
+				t.Fatalf("the consumer transition hid another placement change:\n%s", preview)
+			}
+			testkit.AssertFileContent(t, lockfile, contents)
+			testkit.AssertPathMissing(t, filepath.Join(root, "AGENTS.md"))
+		})
+	}
+}
+
+func compactLockBlock(output, heading string) string {
+	_, rest, found := strings.Cut(output, "  "+heading+"\n")
+	if !found {
+		return ""
+	}
+	var fields []string
+	for line := range strings.SplitSeq(rest, "\n") {
+		if !strings.HasPrefix(line, "      ") {
+			break
+		}
+		fields = append(fields, line)
+	}
+	return strings.Join(fields, "\n")
 }

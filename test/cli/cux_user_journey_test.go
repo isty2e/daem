@@ -31,7 +31,7 @@ func TestCUXFirstProjectJourneyMatchesGettingStarted(t *testing.T) {
 		"--target", "codex",
 	}, "added: instruction/project", "lockfile: wrote")
 
-	runCUXJourney(t, []string{"status"}, "add managed output")
+	runCUXJourney(t, []string{"status"}, "output: pending (missing output)")
 	runCUXJourney(t, []string{"apply", "--dry-run"}, "+ Add managed", "instruction/project")
 	runCUXJourney(t, []string{"apply", "--yes"}, "+ Added managed", "instruction/project")
 

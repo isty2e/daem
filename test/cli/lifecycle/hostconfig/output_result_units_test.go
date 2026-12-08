@@ -73,10 +73,24 @@ scope = "global"
 	run("lock")
 	preview := run("apply", "--dry-run")
 	result := run("apply", "--yes")
-	for _, name := range []string{"one", "two"} {
-		reference := `resource="mcp-server/` + name + `"`
-		if strings.Count(preview, reference) != 1 || strings.Count(result, reference) != 1 {
-			t.Fatalf("MCP subject %s is not distinct in the plan and result: preview=%s result=%s", name, preview, result)
+	for _, phase := range []struct{ heading, output string }{
+		{"Changes to apply:", preview},
+		{"Apply results:", result},
+	} {
+		_, section, found := strings.Cut(phase.output, phase.heading+"\n")
+		if !found {
+			t.Fatalf("missing %q section:\n%s", phase.heading, phase.output)
+		}
+
+		rows := make(map[string]int)
+		for line := range strings.Lines(section) {
+			row := strings.TrimSpace(line)
+			if strings.HasPrefix(row, "mcp-server/") {
+				rows[strings.Join(strings.Fields(row), " ")]++
+			}
+		}
+		if len(rows) != 2 || rows["mcp-server/one claude-code (global)"] != 1 || rows["mcp-server/two claude-code (global)"] != 1 {
+			t.Fatalf("%s want one global Claude Code row per MCP server:\n%s", phase.heading, section)
 		}
 	}
 	var document struct {

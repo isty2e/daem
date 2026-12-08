@@ -21,7 +21,7 @@ func TestNativeKeyGroupBlockedPlan(t *testing.T) {
 		if code != 1 || !bytes.Equal(before, testkit.ReadFile(t, fixture.Destination)) {
 			t.Fatalf("blocked group changed effects: %d %s", code, text)
 		}
-		if strings.Count(text, `resource="agent-config/preferences"`) != 1 || strings.Count(text, `destination=".codex/config.toml"`) != 1 {
+		if strings.Count(text, "agent-config/preferences  codex (project)") != 1 || strings.Count(text, `destination: ".codex/config.toml"`) != 1 {
 			t.Fatalf("native declaration context was not grouped: %s", text)
 		}
 		if !strings.Contains(text, "3 output entries (current=0 pending=0 blocked=3)") || strings.Count(text, "document: blocked") != 1 {
@@ -45,10 +45,10 @@ func TestNativeKeyGroupRetainsCurrentSiblings(t *testing.T) {
 	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=false\nb=true\nc=true\n")
 	code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "none", "status", "--check")
 	text := stdout + stderr
-	if code != 1 || !strings.Contains(text, "current=2 pending=0 blocked=1") || strings.Count(text, `resource="agent-config/preferences"`) != 1 {
+	if code != 1 || !strings.Contains(text, "current=2 pending=0 blocked=1") || strings.Count(text, "agent-config/preferences  codex (project)") != 1 {
 		t.Fatalf("grouping changed status counts or context: %d %s", code, text)
 	}
-	for _, row := range []string{"key: a: blocked (drifted output)", "key: b: up to date", "key: c: up to date", "document: blocked by key a"} {
+	for _, row := range []string{"key: a: blocked (drifted output)", "key: b: current", "key: c: current", "document: blocked by key a"} {
 		if !strings.Contains(text, row) {
 			t.Fatalf("key or document distinction %q was lost: %s", row, text)
 		}
@@ -62,16 +62,16 @@ func TestNativeKeyGroupAppliedResult(t *testing.T) {
 		t.Fatalf("native Apply failed: %d %s %s", code, stdout, stderr)
 	}
 	_, result, present := strings.Cut(stdout, "Apply results:\n")
-	if !present || strings.Count(result, `resource="agent-config/preferences"`) != 1 || strings.Count(result, `destination=".codex/config.toml"`) != 1 {
+	if !present || strings.Count(result, "agent-config/preferences  codex (project)") != 1 || strings.Count(result, `destination: ".codex/config.toml"`) != 1 {
 		t.Fatalf("confirmed result did not group atomic output entries: %s", stdout)
 	}
 	for _, key := range []string{"a", "b", "c"} {
-		if !strings.Contains(result, "key: "+key+": add managed output") {
+		if !strings.Contains(result, "key: "+key+": added managed output") {
 			t.Fatalf("applied key %s was omitted: %s", key, result)
 		}
 	}
 	code, stdout, stderr = testkit.RunCapturedCLI("status", "--manifest", fixture.Manifest, "--check")
-	if code != 0 || strings.Contains(stdout, `resource="agent-config/preferences"`) || !strings.Contains(stdout, "current=3 pending=0 blocked=0") {
+	if code != 0 || strings.Contains(stdout, "agent-config/preferences  codex (project)") || !strings.Contains(stdout, "current=3 pending=0 blocked=0") {
 		t.Fatalf("healthy current groups must retain normal omission: %d %s %s", code, stdout, stderr)
 	}
 }
@@ -79,7 +79,7 @@ func TestNativeKeyGroupAppliedResult(t *testing.T) {
 func TestNativeKeyGroupRetainsLiteralKeysAndJSONCounts(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "\"a.b\"=true\n\"\"=true\n[ext]\n\"a/b\"=true\n", "")
 	code, text, stderr := testkit.RunCapturedCLI("apply", "--manifest", fixture.Manifest, "--dry-run")
-	if code != 0 || strings.Count(text, `resource="agent-config/preferences"`) != 1 {
+	if code != 0 || strings.Count(text, "agent-config/preferences  codex (project)") != 1 {
 		t.Fatalf("literal native keys were not grouped: %d %s %s", code, text, stderr)
 	}
 	for _, key := range []string{`"a.b"`, `""`, `ext."a/b"`} {
@@ -121,12 +121,15 @@ command = "node"
 	if code != 1 || !bytes.Equal(before, testkit.ReadFile(t, fixture.Destination)) {
 		t.Fatalf("shared-owner preview changed effects: %d %s", code, text)
 	}
-	for _, reference := range []string{`resource="agent-config/preferences"`, `resource="agent-config/other"`, `resource="mcp-server/search"`} {
+	for _, reference := range []string{"agent-config/preferences  codex (project)", "agent-config/other  codex (project)", "mcp-server/search  codex (project)"} {
 		if strings.Count(text, reference) != 1 {
 			t.Fatalf("owner context %s was lost or duplicated: %s", reference, text)
 		}
 	}
-	for _, cause := range []string{`"agent-config/other" key c`, `"mcp-server/search"`, `"agent-config/preferences" key a`, `"agent-config/preferences" key b`} {
+	if !strings.Contains(text, "mcp-server/search  codex (project)\n    config: blocked\n    blocked: unmanaged output exists") {
+		t.Fatalf("MCP subject lost its own blocker: %s", text)
+	}
+	for _, cause := range []string{`"agent-config/other" key c`, `"agent-config/preferences" key a`, `"agent-config/preferences" key b`} {
 		if !strings.Contains(text, cause) {
 			t.Fatalf("cross-owner blocker %s was hidden: %s", cause, text)
 		}
@@ -142,11 +145,15 @@ func TestNativeKeyGroupRemovalResult(t *testing.T) {
 	for _, args := range [][]string{{"apply", "--dry-run"}, {"apply", "--yes"}} {
 		args = append(args, "--manifest", fixture.Manifest)
 		code, stdout, stderr := testkit.RunCapturedCLI(args...)
-		if code != 0 || strings.Count(stdout, `resource="agent-config/preferences"`) != 1 {
+		if code != 0 || strings.Count(stdout, "agent-config/preferences  codex (project)") != 1 {
 			t.Fatalf("removal lost declaration grouping: %d %s %s", code, stdout, stderr)
 		}
+		effect := "remove managed output"
+		if args[1] == "--yes" {
+			effect = "removed managed output"
+		}
 		for _, key := range []string{"a", "b"} {
-			if !strings.Contains(stdout, "key: "+key+": remove managed output") {
+			if !strings.Contains(stdout, "key: "+key+": "+effect) {
 				t.Fatalf("removed key %s was lost: %s", key, stdout)
 			}
 		}

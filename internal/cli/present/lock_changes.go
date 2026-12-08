@@ -7,188 +7,290 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 )
 
-type compactLockPlacement struct {
+type lockChangeGroupKey struct {
 	resource entity.ID
+	subject  topology.SubjectID
+}
+
+func lockChangeGroupFor(contract lock.LockedSubjectContract) lockChangeGroupKey {
+	if id := contract.EntityID(); id.Kind() != "" {
+		return lockChangeGroupKey{resource: id}
+	}
+	return lockChangeGroupKey{subject: contract.SubjectID()}
+}
+
+type lockChangeLocation struct {
 	scope    target.Scope
 	consumer target.Target
 }
 
-type compactLockChanges struct {
-	remaining  map[entity.ID]bool
-	removed    map[entity.ID][]lock.DeltaEntry
-	placements map[compactLockPlacement]int
+type lockChangeSnapshot struct {
+	count     int
+	locations map[lockChangeLocation]int
+}
+
+func (snapshot *lockChangeSnapshot) record(contract lock.LockedSubjectContract) {
+	snapshot.count++
+	if snapshot.locations == nil {
+		snapshot.locations = make(map[lockChangeLocation]int)
+	}
+	if spec, ok := contract.Realization(); ok {
+		for _, consumer := range spec.ConsumerTargets() {
+			snapshot.locations[lockChangeLocation{spec.Scope(), consumer}]++
+		}
+		return
+	}
+	use, _ := contract.ExactFileUse()
+	snapshot.locations[lockChangeLocation{scope: use.Scope()}]++
+}
+
+func (snapshot lockChangeSnapshot) uniqueTargets(scope target.Scope) ([]target.Target, bool) {
+	var consumers []target.Target
+	for location, count := range snapshot.locations {
+		if location.scope == scope && location.consumer != "" {
+			if count != 1 {
+				return nil, false
+			}
+			consumers = append(consumers, location.consumer)
+		}
+	}
+	slices.Sort(consumers)
+	return consumers, true
+}
+
+type lockChangeGroup struct {
+	entries          []lock.DeltaEntry
+	before           lockChangeSnapshot
+	after            lockChangeSnapshot
+	placementChanges int
 }
 
 func printCompactLockChanges(output io.Writer, delta lock.Delta) {
-	var changes []lock.DeltaEntry
-	facts := compactLockChanges{
-		remaining:  make(map[entity.ID]bool),
-		removed:    make(map[entity.ID][]lock.DeltaEntry),
-		placements: make(map[compactLockPlacement]int),
-	}
-	for _, entry := range delta.Entries() {
-		contract, _ := lockDeltaContract(entry)
-		id := contract.EntityID()
-		if entry.Status == lock.DeltaStatusRemoved {
-			facts.removed[id] = append(facts.removed[id], entry)
-		} else {
-			facts.remaining[id] = true
-		}
-		if spec, ok := contract.Realization(); ok {
-			for _, consumer := range spec.ConsumerTargets() {
-				facts.placements[compactLockPlacement{id, spec.Scope(), consumer}]++
-			}
-		}
-		if entry.Status != lock.DeltaStatusUnchanged {
-			changes = append(changes, entry)
-		}
-	}
-	var orders []lock.OrderDeltaEntry
-	for _, order := range delta.OrderEntries() {
-		if order.Status != lock.DeltaStatusUnchanged {
-			orders = append(orders, order)
-		}
-	}
-	if len(changes) == 0 && len(orders) == 0 {
+	if !delta.HasChanges() {
 		fmt.Fprintln(output, "No lockfile changes.")
 		return
 	}
 
+	entries := delta.Entries()
+	groups := make(map[lockChangeGroupKey]*lockChangeGroup)
+	var changed []lock.DeltaEntry
+	for _, entry := range entries {
+		if entry.Status != lock.DeltaStatusUnchanged {
+			changed = append(changed, entry)
+		}
+	}
+	var ordered []*lockChangeGroup
+	for _, entry := range sortedHumanRows(changed, compactLockOrder) {
+		contract, _ := lockDeltaContract(entry)
+		key := lockChangeGroupFor(contract)
+		group := groups[key]
+		if group == nil {
+			group = &lockChangeGroup{}
+			groups[key] = group
+			ordered = append(ordered, group)
+		}
+		group.entries = append(group.entries, entry)
+		_, before := entry.Before.Realization()
+		_, after := entry.After.Realization()
+		if before || after {
+			group.placementChanges++
+		}
+	}
+	for _, entry := range entries {
+		if group := groups[lockChangeGroupFor(entry.Before)]; group != nil && entry.Status != lock.DeltaStatusAdded {
+			group.before.record(entry.Before)
+		}
+		if group := groups[lockChangeGroupFor(entry.After)]; group != nil && entry.Status != lock.DeltaStatusRemoved {
+			group.after.record(entry.After)
+		}
+	}
+
 	fmt.Fprintln(output, "Lockfile changes:")
 	projection := newLockIdentityProjection(lock.File{}, delta)
-	shownRemovals := make(map[entity.ID]bool)
-	for _, entry := range sortedHumanRows(changes, compactLockOrder) {
-		contract, _ := lockDeltaContract(entry)
-		id := contract.EntityID()
-		reference := lockHumanReference(entry, projection, false)
-		if entry.Status == lock.DeltaStatusRemoved && id.Kind() != "" && !facts.remaining[id] {
-			if shownRemovals[id] {
-				continue
-			}
-			removed := facts.removed[id]
-			location, compact := completeLockRemoval(removed)
-			printChangeRow(output, "- Removed resource", reference.resource, location)
-			if !compact {
-				for _, detail := range sortedHumanRows(removed, compactLockOrder) {
-					facts.printEntry(output, detail, lockHumanReference(detail, projection, false))
-				}
-			}
-			shownRemovals[id] = true
-			continue
-		}
-		facts.printEntry(output, entry, reference)
+	for _, group := range ordered {
+		group.print(output, projection)
 	}
-	for _, order := range orders {
-		printCompactLockedOrder(output, order)
+	for _, order := range delta.OrderEntries() {
+		if order.Status != lock.DeltaStatusUnchanged {
+			printCompactLockedOrder(output, order)
+		}
 	}
 }
 
 func compactLockOrder(entry lock.DeltaEntry) humanResourceOrder {
 	contract, _ := lockDeltaContract(entry)
-	var reference string
+	var name string
 	if id := contract.EntityID(); id.Kind() != "" {
-		reference = ResourceReference(id.Kind(), id.Name())
+		name = ResourceReference(id.Kind(), id.Name())
 	}
 	if spec, ok := contract.Realization(); ok {
-		return humanResourceOrderFor(reference, spec.ConsumerTargets(), spec.Scope())
+		return humanResourceOrderFor(name, spec.ConsumerTargets(), spec.Scope())
 	}
-	if use, ok := contract.ExactFileUse(); ok {
-		return humanResourceOrderFor(reference, nil, use.Scope())
-	}
-	return humanResourceOrderFor(reference, nil, "")
+	use, _ := contract.ExactFileUse()
+	return humanResourceOrderFor(name, nil, use.Scope())
 }
 
-func completeLockRemoval(entries []lock.DeltaEntry) (string, bool) {
-	byScope := make(map[target.Scope][]target.Target)
-	hasSource := false
-	var fileSourceScope target.Scope
-	for _, entry := range entries {
-		spec, realized := entry.Before.Realization()
-		if !realized {
-			if _, source := entry.Before.ExactSupply(); !source || hasSource {
-				return "", false
-			}
-			hasSource = true
-			if use, scoped := entry.Before.ExactFileUse(); scoped {
-				fileSourceScope = use.Scope()
-			}
-			continue
-		}
-		scope := spec.Scope()
-		for _, consumer := range spec.ConsumerTargets() {
-			if slices.Contains(byScope[scope], consumer) {
-				return "", false
-			}
-			byScope[scope] = append(byScope[scope], consumer)
-		}
+func (group lockChangeGroup) print(output io.Writer, projection lockIdentityProjection) {
+	sign := "~"
+	switch {
+	case group.before.count == 0:
+		sign = "+"
+	case group.after.count == 0:
+		sign = "-"
 	}
-
-	locations := make([]string, 0, len(byScope)+1)
-	if fileSourceScope != "" {
-		locations = append(locations, "file source ("+string(fileSourceScope)+")")
+	first := group.entries[0]
+	if sign == "+" && slices.ContainsFunc(group.entries, func(entry lock.DeltaEntry) bool {
+		return entry.Status == lock.DeltaStatusChanged
+	}) {
+		sign = "~"
 	}
-	for _, scope := range []target.Scope{target.ScopeGlobal, target.ScopeProject} {
-		if consumers := byScope[scope]; len(consumers) != 0 {
-			locations = append(locations, changeLocation(consumers, scope))
-		}
+	reference := lockHumanReference(first, projection, false)
+	fmt.Fprintf(output, "  %s %s\n", sign, Escape(reference.displayName()))
+	for _, entry := range group.entries {
+		reference := lockHumanReference(entry, projection, false)
+		group.printEntry(output, entry, reference, sign)
 	}
-	return strings.Join(locations, "; "), true
 }
 
-func (facts compactLockChanges) printEntry(output io.Writer, entry lock.DeltaEntry, reference humanResourceReference) {
+func (group lockChangeGroup) printEntry(output io.Writer, entry lock.DeltaEntry, reference humanResourceReference, sign string) {
 	contract, _ := lockDeltaContract(entry)
-	name := reference.displayName()
-	var location string
-	verb := "+ Added"
-	if entry.Status == lock.DeltaStatusRemoved {
-		verb = "- Removed entry"
+	placement, realized := contract.Realization()
+
+	var summarizedTargets bool
+	if realized && sign == "~" {
+		if change, summarized := group.placementTargetTransition(entry, placement); summarized {
+			printLockField(output, "targets ("+string(placement.Scope())+")", change)
+			summarizedTargets = true
+		}
 	}
-	if spec, ok := contract.Realization(); ok {
-		consumers, scope := spec.ConsumerTargets(), spec.Scope()
-		location = changeLocation(consumers, scope)
-		if entry.Status == lock.DeltaStatusChanged {
-			if before, ok := entry.Before.Realization(); ok {
-				oldConsumers := before.ConsumerTargets()
-				if before.Scope() != scope || !slices.Equal(oldConsumers, consumers) {
-					location = changeLocation(oldConsumers, before.Scope()) + " -> " + location
-				}
-				if before.PlacementID() != spec.PlacementID() {
-					location += "; " + before.PlacementID() + " -> " + spec.PlacementID()
-				}
-			}
-		}
-		for _, consumer := range consumers {
-			key := compactLockPlacement{contract.EntityID(), scope, consumer}
-			if facts.placements[key] > 1 && reference.resource != "" {
-				location += "; placement " + spec.PlacementID() + "; " + reference.subject
-				break
-			}
-		}
-		if entry.Status == lock.DeltaStatusRemoved {
-			verb = "- Removed target"
-		}
-	} else if use, ok := contract.ExactFileUse(); ok {
-		location = string(use.Scope())
-	}
+
 	if entry.Status == lock.DeltaStatusChanged {
 		reasons := compactLockEntryReasons(entry)
-		if len(reasons) == 1 && reasons[0] == lock.SubjectChangeRealization {
-			verb = "~ Updated setup"
-		} else {
-			verb = "~ Updated"
-			if location != "" {
-				location += "; "
+		if realized {
+			if !summarizedTargets {
+				printLockField(output, "placement", group.placementLocation(placement, reference))
 			}
-			location += compactLockReasons(reasons)
+		} else if use, ok := contract.ExactFileUse(); ok && !slices.Contains(reasons, lock.SubjectChangeExactFileUse) {
+			printLockField(output, "file source", string(use.Scope()))
+		}
+		for _, reason := range reasons {
+			if summarizedTargets && reason == lock.SubjectChangeRealization {
+				continue
+			}
+			label, value := compactLockReason(entry, reason)
+			printLockField(output, label, value)
+		}
+		return
+	}
+
+	if realized {
+		if summarizedTargets {
+			return
+		}
+		location := group.placementLocation(placement, reference)
+		if sign == "~" {
+			printLockField(output, lockDeltaSign(entry.Status)+" placement", location)
+		} else {
+			printLockField(output, "targets", location)
+		}
+		return
+	}
+
+	use, scoped := contract.ExactFileUse()
+	value := string(use.Scope())
+	if group.before.locations[lockChangeLocation{scope: use.Scope()}] > 1 ||
+		group.after.locations[lockChangeLocation{scope: use.Scope()}] > 1 {
+		value = strings.TrimSpace(value + " subject=" + reference.subject)
+	}
+	if scoped {
+		field := "file source"
+		if sign == "~" {
+			field = lockDeltaSign(entry.Status) + " " + field
+		}
+		printLockField(output, field, value)
+	} else if sign == "~" || value != "" {
+		field := "source"
+		if sign == "~" {
+			field = lockDeltaSign(entry.Status) + " " + field
+		}
+		if value == "" {
+			value = "locked"
+		}
+		printLockField(output, field, value)
+	}
+}
+
+func (group lockChangeGroup) placementTargetTransition(entry lock.DeltaEntry, placement realization.RealizationSpec) (string, bool) {
+	if entry.Status == lock.DeltaStatusChanged {
+		before, _ := entry.Before.Realization()
+		beforePath, hadPath := before.ManagedPathProjection()
+		afterPath, hasPath := placement.ManagedPathProjection()
+		if !hadPath || !hasPath || !beforePath.EqualExceptConsumers(afterPath) {
+			return "", false
 		}
 	}
-	printChangeRow(output, verb, name, location)
+	return group.targetTransition(placement.Scope())
+}
+
+func (group lockChangeGroup) targetTransition(scope target.Scope) (string, bool) {
+	if group.placementChanges != 1 {
+		return "", false
+	}
+	before, beforeUnique := group.before.uniqueTargets(scope)
+	after, afterUnique := group.after.uniqueTargets(scope)
+	if !beforeUnique || !afterUnique || slices.Equal(before, after) {
+		return "", false
+	}
+	return lockTransition(lockTargets(before), lockTargets(after)), true
+}
+
+func (group lockChangeGroup) placementLocation(spec realization.RealizationSpec, reference humanResourceReference) string {
+	consumers := spec.ConsumerTargets()
+	location := changeLocation(consumers, spec.Scope())
+	for _, consumer := range consumers {
+		key := lockChangeLocation{spec.Scope(), consumer}
+		if group.before.locations[key] > 1 || group.after.locations[key] > 1 {
+			return location + "; placement " + spec.PlacementID() + "; subject=" + reference.subject
+		}
+	}
+	return location
+}
+
+func lockDeltaSign(status lock.DeltaStatus) string {
+	switch status {
+	case lock.DeltaStatusAdded:
+		return "+"
+	case lock.DeltaStatusRemoved:
+		return "-"
+	default:
+		return "~"
+	}
+}
+
+func printLockField(output io.Writer, label, value string) {
+	fmt.Fprintf(output, "      %s: %s\n", label, Escape(value))
+}
+
+func lockTargets(consumers []target.Target) string {
+	if len(consumers) == 0 {
+		return "(none)"
+	}
+	return strings.Join(targetStrings(consumers), ", ")
+}
+
+func lockTransition(before string, after string) string {
+	if before == after {
+		return "changed"
+	}
+	return before + " -> " + after
 }
 
 func compactLockEntryReasons(entry lock.DeltaEntry) []lock.SubjectChange {
@@ -223,38 +325,68 @@ func directResolutionRepeatsSupply(contract lock.LockedSubjectContract) bool {
 	return direct && resolved.Equal(supply)
 }
 
-func compactLockReasons(reasons []lock.SubjectChange) string {
-	labels := make([]string, 0, len(reasons))
-	for _, reason := range reasons {
-		switch reason {
-		case lock.SubjectChangeArtifactKind:
-			labels = append(labels, "source changed between file and directory")
-		case lock.SubjectChangeResolvedRef:
-			labels = append(labels, "source revision")
-		case lock.SubjectChangeContentHash:
-			labels = append(labels, "source content or executable status")
-		case lock.SubjectChangeExactSupply:
-			labels = append(labels, "locked source")
-		case lock.SubjectChangeAgentConfigDestination:
-			labels = append(labels, "destination path")
-		case lock.SubjectChangeRealization:
-			labels = append(labels, "setup")
-		default:
-			labels = append(labels, strings.ReplaceAll(lockChangeReasonName(reason), "_", " "))
-		}
+func compactLockReason(entry lock.DeltaEntry, reason lock.SubjectChange) (string, string) {
+	switch reason {
+	case lock.SubjectChangeSourceID:
+		return "source identity", "changed"
+	case lock.SubjectChangeResolvedRef:
+		return "source revision", "changed"
+	case lock.SubjectChangeArtifactKind:
+		before, _ := entry.Before.ExactSupply()
+		after, _ := entry.After.ExactSupply()
+		return "source kind", lockTransition(string(before.Kind()), string(after.Kind()))
+	case lock.SubjectChangeContentHash:
+		return "source fingerprint", "changed"
+	case lock.SubjectChangeExactSupply:
+		return "locked source", "changed"
+	case lock.SubjectChangeExactFileUse:
+		return "file source", lockTransition(compactFileUse(entry.Before), compactFileUse(entry.After))
+	case lock.SubjectChangeAgentConfigDestination:
+		return "destination path", "changed"
+	case lock.SubjectChangeRealization:
+		before := compactLockPlacementDescription(entry.Before)
+		after := compactLockPlacementDescription(entry.After)
+		return "placement contract", lockTransition(before, after)
+	case lock.SubjectChangeDerivation:
+		return "derivation", lockTransition(compactDerivationKind(entry.Before), compactDerivationKind(entry.After))
+	default:
+		return strings.ReplaceAll(lockChangeReasonName(reason), "_", " "), "changed"
 	}
-	return strings.Join(labels, ", ")
+}
+
+func compactFileUse(contract lock.LockedSubjectContract) string {
+	use, ok := contract.ExactFileUse()
+	if !ok {
+		return "(none)"
+	}
+	if use.Executable() {
+		return string(use.Scope()) + " (executable)"
+	}
+	return string(use.Scope()) + " (non-executable)"
+}
+
+func compactLockPlacementDescription(contract lock.LockedSubjectContract) string {
+	placement, ok := contract.Realization()
+	if !ok {
+		return "(none)"
+	}
+	return changeLocation(placement.ConsumerTargets(), placement.Scope()) + "; " + placement.PlacementID()
+}
+
+func compactDerivationKind(contract lock.LockedSubjectContract) string {
+	derivation, ok := contract.Derivation()
+	if !ok {
+		return "(none)"
+	}
+	if derivation.Kind() == lock.DerivationDirectResolution {
+		return "direct"
+	}
+	return "deterministic transform"
 }
 
 func printCompactLockedOrder(output io.Writer, entry lock.OrderDeltaEntry) {
-	verb := "~ Updated order"
-	switch entry.Status {
-	case lock.DeltaStatusAdded:
-		verb = "+ Added order"
-	case lock.DeltaStatusRemoved:
-		verb = "- Removed order"
-	}
-	printChangeRow(output, verb, "desired extension order", lockedOrderLocation(entry.Key))
+	sign := lockDeltaSign(entry.Status)
+	fmt.Fprintf(output, "  %s desired extension order  %s\n", sign, Escape(lockedOrderLocation(entry.Key)))
 }
 
 func lockedOrderLocation(class hostrelation.OrderClassID) string {

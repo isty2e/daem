@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,6 +26,22 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
+
+func TestCompactLockReportsBothScopesWhenAFileSourceMoves(t *testing.T) {
+	sourcePath := filepath.ToSlash(filepath.Join(t.TempDir(), "AGENTS.md"))
+	fixture := func(scope target.Scope) lock.File {
+		t.Helper()
+		return snapshottest.File(t, testInstructionsContracts(t, "notes", sourcePath, "notes", scope)...)
+	}
+
+	var stdout bytes.Buffer
+	clipresent.PrintDeltaSummaryWithOptions(&stdout, lock.BuildDelta(fixture(target.ScopeGlobal), fixture(target.ScopeProject)), clipresent.HumanOptions{})
+	if got := stdout.String(); !strings.Contains(got, "file source: global (non-executable) -> project (non-executable)\n") ||
+		!strings.Contains(got, "- placement: codex (global)") ||
+		!strings.Contains(got, "+ placement: codex (project)") {
+		t.Fatalf("source scope transition was lost or shown as a host change:\n%s", got)
+	}
+}
 
 func TestPrintDeltaSummaryExplainsExactSupplyChangesInBothHumanModes(t *testing.T) {
 	sourceID := artifact.SourceID("git:locator=https%3A%2F%2Fexample.test%2Frepo.git&path=skills%2Foracle&ref=name%3Amain")
@@ -49,14 +66,25 @@ func TestPrintDeltaSummaryExplainsExactSupplyChangesInBothHumanModes(t *testing.
 				var stdout bytes.Buffer
 				clipresent.PrintDeltaSummaryWithOptions(&stdout, lock.BuildDelta(before, after), clipresent.HumanOptions{Verbose: verbose})
 
-				row := `resource="skill/oracle"`
 				if verbose {
-					row += ` subject="resource/skill/oracle"`
-				}
-				row += " changed=" + test.want + "\n"
-				for _, want := range []string{"lock entry changes: added=0 changed=1 removed=0 unchanged=0", row} {
-					if !strings.Contains(stdout.String(), want) {
-						t.Fatalf("verbose=%t stdout = %q, want %q", verbose, stdout.String(), want)
+					row := `resource="skill/oracle" subject="resource/skill/oracle"` + " changed=" + test.want + "\n"
+					for _, want := range []string{"lock entry changes: added=0 changed=1 removed=0 unchanged=0", row} {
+						if !strings.Contains(stdout.String(), want) {
+							t.Fatalf("verbose stdout = %q, want %q", stdout.String(), want)
+						}
+					}
+				} else {
+					wants := []string{"~ skill/oracle"}
+					for _, field := range []struct{ reason, label string }{
+						{"source_id", "source identity"}, {"resolved_ref", "source revision"}, {"content_hash", "source fingerprint"},
+					} {
+						if strings.Contains(test.want, field.reason) {
+							wants = append(wants, "      "+field.label+": changed")
+						}
+					}
+					want := strings.Join(wants, "\n") + "\n"
+					if !strings.HasSuffix(stdout.String(), want) {
+						t.Fatalf("compact stdout = %q, want %q", stdout.String(), want)
 					}
 				}
 				if !verbose {
@@ -92,7 +120,7 @@ func TestPrintDeltaSummaryEscapesCompleteLockSubjectIdentity(t *testing.T) {
 		clipresent.HumanOptions{},
 	)
 	if strings.Contains(output.String(), "\u2028") ||
-		!strings.Contains(output.String(), `resource="skill/review\u2028forged"`) {
+		!strings.Contains(output.String(), `+ skill/review\u2028forged`) {
 		t.Fatalf("lock delta output = %q", output.String())
 	}
 }
@@ -106,7 +134,7 @@ func TestPrintJSONWritesStableLockProjection(t *testing.T) {
 		testExactSupplyContract(t, entity.KindSkill, "oracle", "local:skills/oracle?mode=vendor", "", "new"),
 		testExactSupplyContract(t, entity.KindSkill, "review", "local:skills/review?mode=vendor", "", "review"),
 	}
-	afterSubjects = append(afterSubjects, testInstructionsContracts(t, "project", "AGENTS.md", "project")...)
+	afterSubjects = append(afterSubjects, testInstructionsContracts(t, "project", "AGENTS.md", "project", target.ScopeProject)...)
 	after := snapshottest.File(t, afterSubjects...)
 	delta := lock.BuildDelta(before, after)
 
@@ -464,9 +492,10 @@ func testInstructionsContracts(
 	name string,
 	sourcePath string,
 	content string,
+	scope target.Scope,
 ) []lock.LockedSubjectContract {
 	t.Helper()
-	fileUse, err := lock.NewExactFileUse(target.ScopeProject, false)
+	fileUse, err := lock.NewExactFileUse(scope, false)
 	if err != nil {
 		t.Fatalf("lock.NewExactFileUse returned error: %v", err)
 	}
@@ -482,7 +511,7 @@ func testInstructionsContracts(
 		Name:    name,
 		Source:  sourcetest.Local(t, sourcePath, source.LocalSourceModeVendor),
 		Targets: []target.Target{target.TargetCodex},
-		Scope:   target.ScopeProject,
+		Scope:   scope,
 	})
 	projections, err := refine.InstructionsPathProjections(value)
 	if err != nil {

@@ -38,21 +38,21 @@ scope = "project"
 	}
 	locked := string(runCountUnitCLI(t, manifest, "lock"))
 	assertHumanReferenceOrder(t, locked, []string{
-		"skill/alpha\n",
-		"skill/alpha  antigravity-cli, codex (project)",
-		"skill/alpha  claude-code (project)",
-		"skill/zeta\n",
-		"skill/zeta  antigravity-cli, codex (project)",
-		"skill/zeta  claude-code (project)",
+		"+ skill/alpha\n      targets: antigravity-cli, codex (project)\n      targets: claude-code (project)",
+		"+ skill/zeta\n      targets: antigravity-cli, codex (project)\n      targets: claude-code (project)",
 	})
 	jsonBefore := runCountUnitCLI(t, manifest, "status", "--json")
 	want := []string{
-		`resource="skill/alpha" targets=antigravity-cli,codex scope=project`,
-		`resource="skill/alpha" target=claude-code scope=project`,
-		`resource="skill/zeta" targets=antigravity-cli,codex scope=project`,
-		`resource="skill/zeta" target=claude-code scope=project`,
+		"skill/alpha  antigravity-cli, codex (project)\n    output: pending (missing output)",
+		"skill/alpha  claude-code (project)\n    output: pending (missing output)",
+		"skill/zeta  antigravity-cli, codex (project)\n    output: pending (missing output)",
+		"skill/zeta  claude-code (project)\n    output: pending (missing output)",
 	}
-	assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, "status")), want)
+	status := string(runCountUnitCLI(t, manifest, "status"))
+	assertHumanReferenceOrder(t, status, want)
+	if code, checked, stderr := testkit.RunCapturedCLI("status", "--manifest", manifest, "--check"); code != 1 || checked != status || stderr != "" {
+		t.Fatalf("check changed the report instead of just the status code: code=%d stdout=%q stderr=%q", code, checked, stderr)
+	}
 	compact := []string{"skill/alpha  antigravity-cli, codex, claude-code (project)", "skill/zeta  antigravity-cli, codex, claude-code (project)"}
 	assertHumanReferenceOrder(t, string(runCountUnitCLI(t, manifest, "apply", "--dry-run")), compact)
 	if !bytes.Equal(jsonBefore, runCountUnitCLI(t, manifest, "status", "--json")) {
@@ -95,11 +95,7 @@ scope = "project"
 `)
 	manifest := filepath.Join(root, "daem.toml")
 	output := string(runCountUnitCLI(t, manifest, "lock", "--dry-run"))
-	assertHumanReferenceOrder(t, output, []string{
-		"mcp-server/ctx  codex (project)",
-		"mcp-server/ctx  claude-code (project)",
-	})
-	if strings.Count(output, "mcp-server/ctx") != 2 {
+	if !strings.Contains(output, "+ mcp-server/ctx\n      targets: codex (project)\n      targets: claude-code (project)") {
 		t.Fatalf("same-name placements were merged or lost:\n%s", output)
 	}
 }

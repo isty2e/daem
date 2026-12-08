@@ -42,7 +42,7 @@ ownership = "keys"
 				{"apply", "--manifest", manifest, "--yes"},
 			} {
 				output := nativefixture.RunLifecycleCommand(t, args...)
-				for _, expected := range []string{`resource="agent-config/preferences"`, `.codex/config.toml`, "key: " + test.display} {
+				for _, expected := range []string{"agent-config/preferences  codex (project)", `.codex/config.toml`, "key: " + test.display} {
 					if !strings.Contains(output, expected) {
 						t.Fatalf("%q omitted native declaration/location %q: %s", args, expected, output)
 					}

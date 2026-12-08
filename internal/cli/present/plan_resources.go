@@ -100,10 +100,18 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 	}
 
 	facts := resourcePlanFactsFrom(input)
+	var ambiguous map[topology.SubjectID]bool
+	if !options.Verbose {
+		ambiguous = ambiguousProjectionLocations(decisions)
+	}
+	phase := projectionPreview
+	if label == "status" {
+		phase = projectionObservation
+	}
 	matched := make(map[resourcePlanKey]bool)
 	for _, group := range groupHumanDecisions(decisions, options) {
 		if group.native {
-			printNativeGroupPlan(output, group, facts, matched, options, input)
+			printNativeGroupPlan(output, group, facts, matched, options, input, phase)
 			continue
 		}
 		decision := group.decisions[0]
@@ -112,7 +120,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 				continue
 			}
 			if !managed.IsNoOp() || options.Verbose {
-				printManagedResourcePlan(output, managed, options)
+				printManagedResourceDecision(output, managed, options, phase, ambiguous[managed.Subject()])
 				input.printComparison(output, managed.Subject())
 			}
 			continue
@@ -126,7 +134,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 			continue
 		}
 
-		printAggregateResourcePlan(output, aggregate, options)
+		printAggregateResourcePlan(output, aggregate, options, phase, ambiguous[aggregate.Subject()])
 		input.printComparison(output, aggregate.Subject())
 		if path := input.ClaudeHookSettings.PathFor(aggregate.Contract().CodecContractID()); options.Verbose && path != "" {
 			fmt.Fprintf(output, "    resolved_path=%s\n", Quote(path))
@@ -157,7 +165,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 		fmt.Fprintf(output, "MCP command plans: %s\n", CountLabel(len(input.Reconciliation.Delegates()), "plan", "plans"))
 		printDelegatePlanLimitations(output, input.Reconciliation.Delegates())
 	}
-	printNativeNarrowingActions(output, input.Reconciliation.NativeNarrowings())
+	printNativeNarrowingActions(output, input.Reconciliation.NativeNarrowings(), options)
 }
 
 func resourcePlanFactsFrom(input HumanPlanInput) resourcePlanFacts {
@@ -214,38 +222,182 @@ func projectionDecisionBlocked(decision reconcile.Decision) bool {
 	return aggregate.IsBlocked()
 }
 
-func printManagedResourcePlan(output io.Writer, decision reconcile.ManagedPathDecision, options HumanOptions) {
-	identityLabel, identityValue := projectionIdentityLabel(decision.Subject())
-	targetLabel, targetValue := managedPathTargetLabel(decision)
-	fmt.Fprintf(output, "  %s=%s %s=%s scope=%s\n", identityLabel, Quote(identityValue),
-		targetLabel, Escape(targetValue), Escape(string(decision.Scope())))
-	fmt.Fprint(output, "    output: ")
+type projectionRowPhase uint8
+
+const (
+	projectionPreview projectionRowPhase = iota
+	projectionObservation
+	projectionCompletion
+)
+
+func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPathDecision, options HumanOptions, phase projectionRowPhase, disambiguate bool) {
 	if options.Verbose {
+		identityLabel, identityValue := projectionIdentityLabel(decision.Subject())
+		targetLabel, targetValue := managedPathTargetLabel(decision)
+		fmt.Fprintf(output, "  %s=%s %s=%s scope=%s\n", identityLabel, Quote(identityValue),
+			targetLabel, Escape(targetValue), Escape(string(decision.Scope())))
+		fmt.Fprint(output, "    output: ")
 		printVerboseManagedPathRows(output, []reconcile.ManagedPathDecision{decision})
+		return
+	}
+
+	reference := projectionHumanReference(decision.Subject())
+	printResourceLocation(output, reference.displayName(), managedPathConsumers(decision), decision.Scope())
+	printProjectionPlacement(output, reference, disambiguate)
+	if phase == projectionCompletion {
+		printCompletedManagedPathEffect(output, decision)
 	} else {
-		fmt.Fprintln(output, managedPathDescription(decision))
-		if decision.IsBlocked() {
-			fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+		label := managedPathLabel(decision)
+		if phase == projectionObservation {
+			label = observedProjectionLabel(label, decision.Reason(), decision.IsNoOp(), decision.IsBlocked())
 		}
+		fmt.Fprintln(output, "    output: "+label)
+	}
+	if decision.IsBlocked() {
+		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+	}
+	if decision.RemovesAdditionalEntries() {
+		fmt.Fprintln(output, "    "+skillTreeRemovalNotice)
 	}
 }
 
-func printAggregateResourcePlan(output io.Writer, decision reconcile.AggregateSubjectDecision, options HumanOptions) {
-	identityLabel, identityValue := projectionIdentityLabel(decision.Subject())
-	fmt.Fprintf(output, "  %s=%s target=%s scope=%s\n", identityLabel, Quote(identityValue),
-		Escape(string(decision.Target())), Escape(string(decision.Scope())))
-	fmt.Fprint(output, "    config: ")
+func printCompletedManagedPathEffect(output io.Writer, decision reconcile.ManagedPathDecision) {
+	switch decision.Kind() {
+	case reconcile.ManagedPathCreate:
+		fmt.Fprintln(output, "    output: created")
+	case reconcile.ManagedPathReplace:
+		if !decision.RetiresAbsentPrevious() {
+			fmt.Fprintln(output, "    output: updated")
+			return
+		}
+		fmt.Fprintln(output, "    output: created at new location")
+		fmt.Fprintln(output, "    previous record: retired (output already absent)")
+		if previous, present := decision.PreviousState(); present && previous.Scope() != decision.Scope() {
+			location := changeLocation(previous.ConsumerTargets(), previous.Scope())
+			fmt.Fprintf(output, "    previous location: %s\n", Escape(location))
+		}
+	case reconcile.ManagedPathRemove:
+		fmt.Fprintln(output, "    output: removed")
+	case reconcile.ManagedPathRetireAbsent:
+		fmt.Fprintln(output, "    record: retired (output already absent)")
+	case reconcile.ManagedPathRecord:
+		label := "recorded managed output"
+		switch decision.Reason() {
+		case reconcile.ReasonManagedExisting:
+			label = "adopted existing output"
+		case reconcile.ReasonStateStale:
+			label = "updated managed ownership"
+		}
+		fmt.Fprintf(output, "    record: %s (files unchanged)\n", label)
+	}
+}
+
+func printAggregateResourcePlan(output io.Writer, decision reconcile.AggregateSubjectDecision, options HumanOptions, phase projectionRowPhase, disambiguate bool) {
 	if options.Verbose {
+		identityLabel, identityValue := projectionIdentityLabel(decision.Subject())
+		fmt.Fprintf(output, "  %s=%s target=%s scope=%s\n", identityLabel, Quote(identityValue),
+			Escape(string(decision.Target())), Escape(string(decision.Scope())))
+		fmt.Fprint(output, "    config: ")
 		printVerboseAggregateRows(output, []reconcile.AggregateSubjectDecision{decision})
 		return
 	}
-	fmt.Fprintln(output, aggregateLabel(decision))
+
+	reference := projectionHumanReference(decision.Subject())
+	printTargetLocation(output, reference.displayName(), decision.Target(), decision.Scope())
+	printProjectionPlacement(output, reference, disambiguate)
+	label := aggregateLabel(decision)
+	switch phase {
+	case projectionObservation:
+		label = observedProjectionLabel(label, decision.Reason(), decision.IsNoOp(), decision.IsBlocked())
+	case projectionCompletion:
+		label = completedAggregateLabel(decision)
+	}
+	fmt.Fprintln(output, "    config: "+label)
 	printNativeKeyLocation(output, decision)
 	if decision.IsBlocked() {
 		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
 	} else if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentOutput() && decision.Detail() != "" {
 		fmt.Fprintln(output, "    detail: removal may change the effective host definition; runtime absence is not claimed")
 	}
+}
+
+func completedAggregateLabel(decision reconcile.AggregateSubjectDecision) string {
+	if decision.RetiresAbsentOutput() {
+		return "management record retired (output missing)"
+	}
+	switch decision.Kind() {
+	case reconcile.AggregateCreate:
+		return "added managed output"
+	case reconcile.AggregateReplace:
+		return "updated managed output"
+	case reconcile.AggregateRemove:
+		return "removed managed output"
+	case reconcile.AggregateRecord:
+		switch decision.Reason() {
+		case reconcile.ReasonManagedExisting:
+			return "recorded existing matching output"
+		case reconcile.ReasonStateStale:
+			return "updated managed ownership"
+		default:
+			return "recorded managed output"
+		}
+	default:
+		return aggregateLabel(decision)
+	}
+}
+
+func observedProjectionLabel(action string, reason reconcile.ActionReason, current, blocked bool) string {
+	switch {
+	case current:
+		return "current"
+	case blocked:
+		return "blocked"
+	case reason == reconcile.ReasonMissingOutput:
+		return "pending (missing output)"
+	default:
+		return "pending (" + action + ")"
+	}
+}
+
+func printProjectionPlacement(output io.Writer, reference humanResourceReference, disambiguate bool) {
+	if disambiguate && reference.resource != "" {
+		fmt.Fprintf(output, "    placement: %s\n", Escape(reference.subject))
+	}
+}
+
+func ambiguousProjectionLocations(decisions []reconcile.Decision) map[topology.SubjectID]bool {
+	type location struct {
+		name     string
+		consumer target.Target
+		scope    target.Scope
+	}
+	seen := make(map[location]topology.SubjectID)
+	ambiguous := make(map[topology.SubjectID]bool)
+	for _, decision := range decisions {
+		var subject topology.SubjectID
+		var consumers []target.Target
+		var scope target.Scope
+		if managed, ok := decision.ManagedPath(); ok {
+			subject, consumers, scope = managed.Subject(), managedPathConsumers(managed), managed.Scope()
+		} else if aggregate, ok := decision.Aggregate(); ok {
+			subject, consumers, scope = aggregate.Subject(), []target.Target{aggregate.Target()}, aggregate.Scope()
+		} else {
+			continue
+		}
+		label, name := projectionIdentityLabel(subject)
+		if label != "resource" {
+			continue
+		}
+		for _, consumer := range consumers {
+			key := location{name, consumer, scope}
+			if previous, ok := seen[key]; ok && previous != subject {
+				ambiguous[subject], ambiguous[previous] = true, true
+			} else {
+				seen[key] = subject
+			}
+		}
+	}
+	return ambiguous
 }
 
 func printConfigurationBlock(output io.Writer, block configurationBlock, current topology.SubjectID) {

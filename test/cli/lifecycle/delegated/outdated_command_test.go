@@ -265,3 +265,47 @@ func TestRunOutdatedWithChangedClaudeExtensionSourceReportsLockDeltaOnly(t *test
 	assertNoClaudePluginUpdateClaims(t, stdout.String())
 	execcheck.AssertClean(t, canary, "outdated check changed Claude extension source")
 }
+
+func TestOutdatedAndLockShareDefaultLockChanges(t *testing.T) {
+	root := t.TempDir()
+	manifest, lockfile, _ := testkit.WriteLockDeltaFixture(t, root)
+	before, err := os.ReadFile(lockfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockCode, lockPreview, lockErr := testkit.RunCapturedCLI("lock", "--manifest", manifest, "--dry-run")
+	outdatedCode, outdated, outdatedErr := testkit.RunCapturedCLI("outdated", "--manifest", manifest)
+	checkCode, check, checkErr := testkit.RunCapturedCLI("outdated", "--manifest", manifest, "--check")
+	if lockCode != 0 || outdatedCode != 0 || checkCode != 1 || lockErr+outdatedErr+checkErr != "" {
+		t.Fatalf("lock=%d outdated=%d check=%d; stderr: %s%s%s", lockCode, outdatedCode, checkCode, lockErr, outdatedErr, checkErr)
+	}
+
+	list := func(output string) string {
+		t.Helper()
+		_, changes, found := strings.Cut(output, "Lockfile changes:\n")
+		if !found {
+			t.Fatalf("missing default lock comparison:\n%s", output)
+		}
+		changes, _, _ = strings.Cut(changes, "\nnext: run ")
+		changes, _, _ = strings.Cut(changes, "\nPreview changes with: ")
+		return strings.TrimSpace(changes)
+	}
+	if list(lockPreview) != list(outdated) || check != outdated {
+		t.Fatalf("comparison differs between commands:\nlock:\n%s\noutdated:\n%s\ncheck:\n%s", lockPreview, outdated, check)
+	}
+	if !strings.Contains(outdated, "next: run "+testkit.ExpectedShellCommand(t, "daem", "lock", "--manifest", manifest)) {
+		t.Fatalf("outdated lost the selected manifest hint:\n%s", outdated)
+	}
+	after, err := os.ReadFile(lockfile)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("inspection changed the lockfile: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".daem")); !os.IsNotExist(err) {
+		t.Fatalf("inspection created managed state or stat failed unexpectedly: %v", err)
+	}
+
+	writeCode, written, writeErr := testkit.RunCapturedCLI("lock", "--manifest", manifest)
+	if writeCode != 0 || writeErr != "" || list(written) != list(lockPreview) {
+		t.Fatalf("written comparison differs: code=%d stdout=%s stderr=%s", writeCode, written, writeErr)
+	}
+}
