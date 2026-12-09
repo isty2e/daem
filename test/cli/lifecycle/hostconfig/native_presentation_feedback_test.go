@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,60 +61,76 @@ func TestNativeReplacementHumanOutcome(t *testing.T) {
 }
 
 func TestNativeReplacementGuidanceSelectsOnlyBlockedKeys(t *testing.T) {
-	fixture := nativefixture.NewPresentation(t, "kept=true\nremoved=true\n[tui]\nnotifications=true\n", "")
-	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", fixture.Manifest)
-	const edited = "kept=false\n"
-	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), edited)
+	for _, test := range []struct {
+		name       string
+		host       string
+		keptAction string
+	}{
+		{name: "unchanged sibling", host: "kept=true\n", keptAction: "current"},
+		{name: "changed sibling", host: "kept=false\n", keptAction: "replace"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := nativefixture.NewPresentation(t, "kept=true\nremoved=true\n[tui]\nnotifications=true\n", "")
+			nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", fixture.Manifest)
+			testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), test.host)
 
-	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--dry-run", "--json", "--manifest", fixture.Manifest)
-	if code != 1 || stderr != "" {
-		t.Fatalf("expected a structured refusal: %d\n%s%s", code, stdout, stderr)
-	}
-	refused := clijson.DecodeFailure(t, stdout, "apply", "operation")
-	var preview []string
-	for _, advice := range refused.Guidance {
-		if len(advice.Argv) < 3 || advice.Argv[1] != "replace" || advice.Argv[2] != "agent-config" {
-			continue
-		}
-		if preview != nil || !slices.Contains(advice.Argv, "--dry-run") || slices.Contains(advice.Argv, "--yes") {
-			t.Fatalf("expected one read-only replacement preview, got %v", advice.Argv)
-		}
-		preview = advice.Argv[1:]
-	}
-	if preview == nil {
-		t.Fatal("no replacement preview in the structured refusal")
-	}
-
-	actions := func(args []string) map[string]string {
-		t.Helper()
-		code, out, errOut := testkit.RunCapturedCLI(append(slices.Clone(args), "--json")...)
-		var plan struct {
-			Keys []struct {
-				KeyPath []string `json:"key_path"`
-				Action  string
+			code, stdout, stderr := testkit.RunCapturedCLI("apply", "--dry-run", "--json", "--manifest", fixture.Manifest)
+			if code != 1 || stderr != "" {
+				t.Fatalf("expected a structured refusal: %d\n%s%s", code, stdout, stderr)
 			}
-		}
-		if err := json.Unmarshal([]byte(out), &plan); code != 0 || err != nil || errOut != "" {
-			t.Fatalf("replace preview: exit=%d decode=%v\n%s%s", code, err, out, errOut)
-		}
-		byPath := make(map[string]string, len(plan.Keys))
-		for _, key := range plan.Keys {
-			name := strings.Join(key.KeyPath, "/")
-			if _, duplicate := byPath[name]; duplicate {
-				t.Fatalf("preview repeated key %q: %s", name, out)
+			refused := clijson.DecodeFailure(t, stdout, "apply", "operation")
+			var preview []string
+			for _, advice := range refused.Guidance {
+				if len(advice.Argv) < 3 || advice.Argv[1] != "replace" || advice.Argv[2] != "agent-config" {
+					continue
+				}
+				if preview != nil || !slices.Contains(advice.Argv, "--dry-run") || slices.Contains(advice.Argv, "--yes") {
+					t.Fatalf("expected one read-only replacement preview, got %v", advice.Argv)
+				}
+				preview = advice.Argv[1:]
 			}
-			byPath[name] = key.Action
-		}
-		testkit.AssertFileContent(t, fixture.Destination, edited)
-		return byPath
-	}
+			if preview == nil {
+				t.Fatal("no replacement preview in the structured refusal")
+			}
 
-	if got := actions(preview); len(got) != 2 || got["removed"] != "recreate" || got["tui/notifications"] != "recreate" {
-		t.Fatalf("suggested preview must restore only the two missing keys: %v", got)
-	}
-	all := actions([]string{"replace", "agent-config", "preferences", "--dry-run", "--manifest", fixture.Manifest})
-	if len(all) != 3 || all["kept"] != "replace" {
-		t.Fatalf("explicit unfiltered replacement lost the full declaration: %v", all)
+			actions := func(args []string) map[string]string {
+				t.Helper()
+				code, out, errOut := testkit.RunCapturedCLI(append(slices.Clone(args), "--json")...)
+				var plan struct {
+					Keys []struct {
+						KeyPath []string `json:"key_path"`
+						Action  string   `json:"action"`
+					}
+				}
+				if err := json.Unmarshal([]byte(out), &plan); code != 0 || err != nil || errOut != "" {
+					t.Fatalf("replace preview: exit=%d decode=%v\n%s%s", code, err, out, errOut)
+				}
+				byPath := make(map[string]string, len(plan.Keys))
+				for _, key := range plan.Keys {
+					name := strings.Join(key.KeyPath, "/")
+					if _, duplicate := byPath[name]; duplicate {
+						t.Fatalf("preview repeated key %q: %s", name, out)
+					}
+					byPath[name] = key.Action
+				}
+				testkit.AssertFileContent(t, fixture.Destination, test.host)
+				return byPath
+			}
+
+			want := map[string]string{"removed": "recreate", "tui/notifications": "recreate"}
+			if test.keptAction == "replace" {
+				want["kept"] = "replace"
+			}
+			if got := actions(preview); !maps.Equal(got, want) {
+				t.Fatalf("suggested preview actions = %v, want %v", got, want)
+			}
+
+			want["kept"] = test.keptAction
+			all := actions([]string{"replace", "agent-config", "preferences", "--dry-run", "--manifest", fixture.Manifest})
+			if !maps.Equal(all, want) {
+				t.Fatalf("whole declaration preview actions = %v, want %v", all, want)
+			}
+		})
 	}
 }
 
