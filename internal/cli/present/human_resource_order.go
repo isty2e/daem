@@ -69,7 +69,7 @@ func humanDecisionOrder(decision reconcile.Decision) humanResourceOrder {
 		if label != "resource" {
 			reference = ""
 		}
-		return humanResourceOrderFor(reference, managedPathConsumers(managed), managed.Scope())
+		return humanResourceOrderFor(reference, managed.PlacementConsumers(), managed.Scope())
 	}
 	aggregate, _ := decision.Aggregate()
 	label, reference := projectionIdentityLabel(aggregate.Subject())
@@ -77,14 +77,4 @@ func humanDecisionOrder(decision reconcile.Decision) humanResourceOrder {
 		reference = ""
 	}
 	return humanResourceOrderFor(reference, []target.Target{aggregate.Target()}, aggregate.Scope())
-}
-
-func managedPathConsumers(decision reconcile.ManagedPathDecision) []target.Target {
-	consumers := decision.ConsumerTargets()
-	if len(consumers) == 0 {
-		if previous, present := decision.PreviousState(); present {
-			consumers = previous.ConsumerTargets()
-		}
-	}
-	return consumers
 }

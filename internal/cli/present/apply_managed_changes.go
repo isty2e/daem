@@ -46,7 +46,7 @@ func printCompactManagedChanges(output io.Writer, decisions []reconcile.Decision
 		}
 		id, _ := topologyprojection.EntityID(managed.Subject())
 		key := managedChangeKey{resource: id, scope: managed.Scope(), kind: managed.Kind(), verb: verb, warning: compactManagedNotice(managed)}
-		consumers := managedPathConsumers(managed)
+		consumers := managed.PlacementConsumers()
 		subject := identityDisclosureFor(displaySubjectID(managed.Subject())).Value()
 		selected = append(selected, managedChangeRow{key: key, targets: consumers, disambiguator: subject})
 		for _, consumer := range consumers {

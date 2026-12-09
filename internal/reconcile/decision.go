@@ -33,6 +33,17 @@ func (decision Decision) ManagedPath() (ManagedPathDecision, bool) {
 	return *decision.managedPath, true
 }
 
+// Subject identifies the output classified by the decision.
+func (decision Decision) Subject() topology.SubjectID {
+	if decision.managedPath != nil {
+		return decision.managedPath.Subject()
+	}
+	if decision.aggregate != nil {
+		return decision.aggregate.Subject()
+	}
+	return topology.SubjectID{}
+}
+
 // Aggregate returns the subject-level aggregate view when present.
 func (decision Decision) Aggregate() (AggregateSubjectDecision, bool) {
 	if decision.aggregate == nil {

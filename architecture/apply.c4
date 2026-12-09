@@ -4,10 +4,16 @@ views {
     description '''
       Ordinary direct work with a current plan and no cleanup, metadata conversion or provider prerequisite.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
+      A qualified named preview can issue an approval fingerprint for the selected effects and write authority.
+      A blocked named preview reports the conflict without issuing approval.
+      An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
+      Rechecking may narrow the unstarted work; the retained writes and authority still match.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
     '''
     link ../internal/cli/apply.go 'Write planning, disclosure and authorization'
+    link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
+    link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'
@@ -62,11 +68,16 @@ views {
     title 'Pi provider prerequisite and fresh continuation'
     description '''
       Ordinary Apply installs a prerequisite Pi provider before core effects. An incompatible present or unobservable
-      provider is not treated as absent. Both final-schedule comparisons bind the remaining work to the original reservation;
-      a mismatch stops the continuation without undoing the completed attempt. When a protected native prefix precedes
-      the provider, the continuation keeps its leases and requalifies the state, claims and reserved remainder under them.
+      provider is not treated as absent. After settlement, a newly conflicting output can be deferred by policy or
+      renewed consent. The revised direct program fits the original reservation, and the provider is not invoked again.
+      Requalification retains the approved hook-to-asset dependencies: deferring a hook can withhold an earlier
+      retirement even if the fresh plan omits it or proposes a record update instead.
+      When a protected native prefix precedes the provider, the continuation keeps its leases and compares its retained
+      state, claims and native suffix.
     '''
-    link ../internal/workflow/apply/provider_phase.go 'Provider attempt, replan and under-lease comparison'
+    link ../internal/workflow/apply/provider_phase.go 'Provider attempt and settlement'
+    link ../internal/workflow/apply/provider_requalification.go 'Conflict policy and under-lease requalification'
+    link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Protected native provider continuation'
     link ../internal/workflow/apply/provider_order_authorization_test.go 'Provider replan behavior'
 
@@ -76,11 +87,12 @@ views {
     daem.io.subprocess -> host 'Install the qualified Pi provider'
     daem.commands.apply -> daem.io.leases 'Release pre-provider leases for the ordinary replan'
     daem.commands.apply -> daem.services.native 'Replan without leases with fresh provider and barrier evidence'
-    daem.commands.apply -> daem.safety 'Match stable facts and the reserved schedule; reject expanded authority'
+    daem.commands.apply -> daem.safety 'Match stable facts and reserved work; qualify any deferrable conflict'
+    daem.commands.apply -> daem.cli.run 'Ask again if a new conflict needs a decision'
     daem.commands.apply -> daem.io.leases 'Acquire qualified remaining domains'
     daem.commands.apply -> daem.barrier 'Recheck the barrier and retained root before capturing revisions'
     daem.commands.apply -> daem.services.native 'Rebuild the remaining plan under the leases'
-    daem.commands.apply -> daem.safety 'Match the replanned authority and final schedule again'
+    daem.commands.apply -> daem.safety 'Match authority and bind the qualified remaining schedule'
     daem.commands.apply -> daem.owners.effect 'Continue with the matched remaining work only'
   }
 
@@ -89,6 +101,7 @@ views {
     description '''
       One final manifest changes the source of a managed carrier. A selected native settings prefix commits before this
       phase. Settle the whole affected old set, including a swap between declarations, before qualifying the remainder.
+      Independent output conflicts can be deferred at this boundary, without changing the planned acquisition.
       Acquisition runs later, in the provider or final-route phase. This is not an atomic replacement: completed removals
       remain on failure. A qualifying managed Pi Git pin change instead uses its recorded in-place transition.
     '''
@@ -108,13 +121,16 @@ views {
       A split native plan with an already installed Pi package sequence sharing a settings layer with managed keys,
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
       A handoff or provider prerequisite, when selected, runs after the native prefix and before this continuation.
-      The delegate's ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
+      The delegate\'s ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
       coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
       risk leaves the coupled change unwritten and does not undo the already invoked delegate.
+      An independent conflict in the unstarted suffix may be deferred. The remaining actors and program must fit the
+      reserved suffix; already settled host work and the held protection stay in place.
     '''
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'
     link ../internal/effect/execute/nativeoperation/apply_shape.go 'Split native effect shape'
+    link ../internal/workflow/apply/continuation_conflicts.go 'Invocation-wide conflict decisions at phase checkpoints'
     link ../test/cli/lifecycle/nativeextension/settlement/native_order_delegate_test.go 'Delegate sees the pre-order settings'
 
     daem.commands.apply -> daem.owners.effect 'Settle selected native settings prefix'

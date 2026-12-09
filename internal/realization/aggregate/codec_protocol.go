@@ -209,7 +209,7 @@ func NewSnapshot(documentExisted bool, selection Selection, states []ProjectionS
 		canonical = append(canonical, cloneProjectionState(state))
 	}
 	snapshot := Snapshot{documentExisted: documentExisted, states: canonical}
-	if err := snapshot.validateBlockingAncestors(); err != nil {
+	if err := snapshot.validateBlockingAncestors(false); err != nil {
 		return Snapshot{}, err
 	}
 	return snapshot, nil

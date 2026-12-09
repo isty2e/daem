@@ -182,6 +182,7 @@ func cloneCommandResult(result CommandResult) CommandResult {
 	cloned.CarrierHandoffProgress = cloneCarrierHandoffProgress(result.CarrierHandoffProgress)
 	cloned.RecoveryCleanup = slices.Clone(result.RecoveryCleanup)
 	cloned.Reconciliation = result.Reconciliation.Clone()
+	cloned.DeferredOutputs = slices.Clone(result.DeferredOutputs)
 	cloned.AgentConfigDeclarations = slices.Clone(result.AgentConfigDeclarations)
 	cloned.DelegateAttempts = append([]DelegateAttemptResult(nil), result.DelegateAttempts...)
 	cloned.RelationOrderResults = append(

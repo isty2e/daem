@@ -6,6 +6,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -147,13 +148,23 @@ func reconcileAggregateDocumentSemantics(
 		currentByAddress[state.Contract().Address()] = state
 	}
 
+	var retiringKeys map[output.KeyPath]struct{}
+	if nativeOperation != nil {
+		retiringKeys = make(map[output.KeyPath]struct{})
+		for _, group := range groups {
+			if len(group.desired) == 0 && len(group.previous) != 0 && len(group.blocked) == 0 {
+				retiringKeys[group.contract.Address().KeyPath()] = struct{}{}
+			}
+		}
+	}
+
 	projections := make([]aggregateProjectionDecision, 0, len(groups))
 	intents := make([]aggregate.ProjectionIntent, 0, len(groups))
 	preBlocked := false
 	sharedTransition := false
 	for _, group := range groups {
 		current := currentByAddress[group.contract.Address()]
-		projection, intent, err := prepareAggregateProjection(codec, group, current, replacement, evidence.Document(), codecs)
+		projection, intent, err := prepareAggregateProjection(codec, group, current, retiringKeys, replacement, evidence.Document(), codecs)
 		if err != nil {
 			return aggregateDecision{}, err
 		}
@@ -165,20 +176,30 @@ func reconcileAggregateDocumentSemantics(
 		sharedTransition = sharedTransition || hasPiMCPSharedTransition(projection)
 		intents = append(intents, intent)
 	}
-	if preBlocked {
-		return finalizeBlockedAggregateDocument(
-			documentAddress,
-			decisionSelection.CodecContractID(),
-			projections,
-			evidence,
-		), nil
+	blockedDocument := func() aggregateDecision {
+		return finalizeBlockedAggregateDocument(documentAddress, decisionSelection.CodecContractID(), projections, evidence)
 	}
-	codecPlan, err := aggregate.NewPlan(evidence.Snapshot(), intents)
+	before := evidence.Snapshot()
+	if preBlocked {
+		if _, _, lockBlocked := firstAggregateProjectionLockFailure(projections); lockBlocked || len(intents) == 0 {
+			return blockedDocument(), nil
+		}
+		// Classify the other intents against the same live document. This
+		// candidate supplies diagnoses; it cannot become a write program.
+		before, err = aggregateIntentSnapshot(before.DocumentExisted(), intents)
+		if err != nil {
+			return blockedDocument(), nil
+		}
+	}
+	codecPlan, err := aggregate.NewPlan(before, intents)
 	if err != nil {
 		return aggregateDecision{}, err
 	}
 	rendered, failure := codec.Render(evidence.Document(), codecPlan)
 	if failure != nil {
+		if preBlocked {
+			return blockedDocument(), nil
+		}
 		for index := range projections {
 			projections[index] = blockAggregateProjection(
 				projections[index],
@@ -186,14 +207,9 @@ func reconcileAggregateDocumentSemantics(
 				failure.Error(),
 			)
 		}
-		return finalizeBlockedAggregateDocument(
-			documentAddress,
-			decisionSelection.CodecContractID(),
-			projections,
-			evidence,
-		), nil
+		return blockedDocument(), nil
 	}
-	if sharedTransition && !rendered.Document().Equal(evidence.Document()) {
+	if !preBlocked && sharedTransition && !rendered.Document().Equal(evidence.Document()) {
 		return blockedAggregateDocument(groups, documentAddress, decisionSelection.CodecContractID(), reconcile.ReasonInvalidDesiredState,
 			"transition existing Pi MCP entries without changing this file; apply additions and other entry changes separately"), nil
 	}
@@ -204,6 +220,9 @@ func reconcileAggregateDocumentSemantics(
 	blocked := false
 	for index := range projections {
 		projection := projections[index]
+		if projection.kind == reconcile.AggregateBlocked {
+			continue
+		}
 		projection.expected = expectedByAddress[projection.contract.Address()]
 		projection, err = classifyAggregateProjection(
 			codec,
@@ -214,10 +233,14 @@ func reconcileAggregateDocumentSemantics(
 		if err != nil {
 			return aggregateDecision{}, err
 		}
-		if projection.kind == reconcile.AggregateBlocked {
-			blocked = true
+		conflict := projection.kind == reconcile.AggregateBlocked
+		blocked = blocked || conflict
+		if conflict || !preBlocked {
+			projections[index] = projection
 		}
-		projections[index] = projection
+	}
+	if preBlocked {
+		return blockedDocument(), nil
 	}
 	decision := aggregateDecision{
 		documentAddress: documentAddress,
@@ -264,6 +287,21 @@ func reconcileAggregateDocumentSemantics(
 	return decision, nil
 }
 
+func aggregateIntentSnapshot(exists bool, intents []aggregate.ProjectionIntent) (aggregate.Snapshot, error) {
+	states := make([]aggregate.ProjectionState, 0, len(intents))
+	contracts := make([]aggregate.ProjectionContract, 0, len(intents))
+	for _, intent := range intents {
+		state := intent.Before()
+		states = append(states, state)
+		contracts = append(contracts, state.Contract())
+	}
+	selection, err := aggregate.NewSelection(contracts)
+	if err != nil {
+		return aggregate.Snapshot{}, err
+	}
+	return aggregate.NewSnapshot(exists, selection, states)
+}
+
 func aggregateGroupsHaveAnyBlockedSubjects(groups []aggregateGroupInput) bool {
 	for _, group := range groups {
 		if len(group.blocked) != 0 {
@@ -297,6 +335,7 @@ func prepareAggregateProjection(
 	codec aggregate.Codec,
 	group aggregateGroupInput,
 	current aggregate.ProjectionState,
+	retiringKeys map[output.KeyPath]struct{},
 	replacement *topologyprojection.AgentConfigKeySelection,
 	document aggregate.Document,
 	codecs aggregate.CodecCatalog,
@@ -313,6 +352,16 @@ func prepareAggregateProjection(
 	}
 	if len(group.blocked) != 0 {
 		return blockAggregateProjectionFromFacts(projection, group), aggregate.ProjectionIntent{}, nil
+	}
+	if ancestor, obstructed := current.BlockedBy(); obstructed {
+		if _, retiring := retiringKeys[ancestor]; !retiring {
+			reason := reconcile.ReasonUnmanagedOutputExists
+			if len(group.previous) != 0 {
+				reason = reconcile.ReasonDriftedOutput
+			}
+			detail := fmt.Sprintf("native key is obstructed by occupied ancestor %q", ancestor)
+			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
+		}
 	}
 	if hasPiMCPSharedTransition(projection) {
 		reason, detail, err := checkPiMCPSharedTransition(projection, document, codecs)

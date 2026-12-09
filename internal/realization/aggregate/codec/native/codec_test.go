@@ -138,10 +138,17 @@ func TestNativeCodecOccupancyAndObstructions(t *testing.T) {
 	if actual, _ := occupancy.State(child.Contributions()[0].SubjectID()); actual != aggregate.ContributionAmbiguous {
 		t.Fatal("blocked traversal established physical contribution absence")
 	}
-	for _, source := range []string{`{"a":"old"}`, `{"a":[]}`, `{"a":null}`, `[]`, `null`, `"root"`} {
+	for _, source := range []string{`{"a":"old"}`, `{"a":[]}`, `{"a":null}`} {
+		snapshot := read(t, codec, aggregate.ExistingDocument([]byte(source)), selectSets(t, child))
+		state, _ := snapshot.State(child.Contract())
+		if ancestor, found := state.BlockedBy(); !found || ancestor != parent.Address().KeyPath() {
+			t.Fatal("unselected ancestor was not observed as a key obstruction")
+		}
+	}
+	for _, source := range []string{`[]`, `null`, `"root"`} {
 		snapshot, failure := codec.Read(aggregate.ExistingDocument([]byte(source)), selectSets(t, child))
 		if failure == nil || failure.Reason() != aggregate.CodecFailureSelectedShapeUnsupported || len(snapshot.States()) != 0 {
-			t.Fatal("unselected/root obstruction acquired complete native evidence")
+			t.Fatal("a non-object root did not obstruct the entire document")
 		}
 	}
 }

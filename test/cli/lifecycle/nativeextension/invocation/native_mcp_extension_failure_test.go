@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -55,6 +56,27 @@ func TestNativePiInvocationFailureStopsMCPChanges(t *testing.T) {
 			testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
 		})
 	}
+}
+
+func TestNativePiIgnoreDefersIndependentMCPDocumentConflict(t *testing.T) {
+	fixture, config := nativePiMCPInvocationFixture(t, "ordinary")
+	fixture.AddInstructions(t, "independent instructions\n")
+	t.Setenv("DAEM_TEST_INSTRUCTIONS_TARGET", config)
+
+	code, stdout, stderr := fixture.Run("apply", "--ignore", "--yes", "--json")
+	if code != 0 {
+		t.Fatalf("apply failed after a separate MCP config changed: %s %s", stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if result.HasErrors || len(result.HostRouteAttempts) != 1 || len(result.DeferredOutputs) != 1 ||
+		!result.DeferredOutputs[0].Late || result.DeferredOutputs[0].Destination != "opencode.json" {
+		t.Fatalf("failed to distinguish the late MCP conflict from completed work: %s", stdout)
+	}
+	testkit.AssertFileContent(t, config, "host-produced\n")
+	testkit.AssertFileContent(t, filepath.Join(fixture.Workspace, "AGENTS.md"), "independent instructions\n")
+	fixture.LaunchProtection(t)
+	testkit.AssertFileContent(t, fixture.Calls, "install\ninstall\n")
+	testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
 }
 
 func TestNativePiMCPSuffixProcessLossRecoversWithoutCommandReplay(t *testing.T) {

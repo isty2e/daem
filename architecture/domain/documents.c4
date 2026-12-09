@@ -63,8 +63,13 @@ model {
         occupancy of a selected key or member, and a semantic value match are distinct. A snapshot can represent
         absence; a codec observation failure is separate evidence. This is live or rendered document evidence,
         not the installed `durable.Snapshot` or a claim.
+
+        A blocked native key records its occupied ancestor even when that ancestor is outside the selection.
+        Other keys in the same document can still be observed. A restoration baseline also needs the
+        observed value of that ancestor within the selection.
       '''
       link ../../internal/realization/aggregate/codec_protocol.go 'Codec selection and snapshot'
+      link ../../internal/realization/aggregate/native_projection_state.go 'Key obstructions and restoration coverage'
     }
     documentObservation = domainObject 'Existing-document comparison' 'Selected snapshot bound to an exact content hash.' {
       description '''

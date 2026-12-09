@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -64,18 +65,36 @@ func TestNativePiRetirementWithRemainingKeys(t *testing.T) {
 }
 
 func TestNativePiChangedRetiringKeyStopsSuffixWithoutRepair(t *testing.T) {
-	fixture := nativePiLastKeyRetirementFixture(t, target.ScopeProject, true, "")
-	t.Setenv("DAEM_TEST_MUTATION", "key")
-	if code, stdout, stderr := fixture.Run("apply", "--yes"); code == 0 {
-		t.Fatalf("host-modified retiring key was accepted: %s %s", stdout, stderr)
+	for _, policy := range []struct {
+		name  string
+		flags []string
+	}{
+		{"strict", nil},
+		{"ignore cannot skip a failed settings check", []string{"--ignore"}},
+	} {
+		t.Run(policy.name, func(t *testing.T) {
+			fixture := nativePiLastKeyRetirementFixture(t, target.ScopeProject, true, "")
+			fixture.AddInstructions(t, "instructions shouldn't apply after a failed command check\n")
+			t.Setenv("DAEM_TEST_MUTATION", "key")
+			args := append([]string{"apply", "--yes", "--json"}, policy.flags...)
+			code, stdout, stderr := fixture.Run(args...)
+			if code == 0 {
+				t.Fatalf("host-modified retiring key was accepted: %s %s", stdout, stderr)
+			}
+			report := clijson.DecodeApplyResult(t, []byte(stdout))
+			if !report.HasErrors || len(report.HostRouteAttempts) != 1 || len(report.DeferredOutputs) != 0 {
+				t.Fatalf("the failed settings check was mistaken for a deferral: %s", stdout)
+			}
+			fixture.LaunchProtection(t)
+			nativefixture.RequireSharedValues(t, configdocument.JSON, testkit.ReadFile(t, fixture.Settings), `{"theme":"changed"}`, true)
+			state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, filepath.Join(fixture.Workspace, ".daem", "state.json")))
+			if err != nil || !state.ContainsAgentConfig() {
+				t.Fatal("failed retirement discarded its managed baseline", err)
+			}
+			testkit.AssertPathMissing(t, filepath.Join(fixture.Workspace, "AGENTS.md"))
+			testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
+		})
 	}
-	fixture.LaunchProtection(t)
-	nativefixture.RequireSharedValues(t, configdocument.JSON, testkit.ReadFile(t, fixture.Settings), `{"theme":"changed"}`, true)
-	state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, filepath.Join(fixture.Workspace, ".daem", "state.json")))
-	if err != nil || !state.ContainsAgentConfig() {
-		t.Fatal("failed retirement discarded its managed baseline", err)
-	}
-	testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
 }
 
 func TestNativePiLastKeyRetirementProcessLossDoesNotReplayInstall(t *testing.T) {

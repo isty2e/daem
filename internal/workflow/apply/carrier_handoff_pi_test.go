@@ -22,14 +22,17 @@ import (
 
 func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T) {
 	for _, test := range []struct {
-		name, before, after                         string
-		native, provider, failProvider, failRemoval bool
+		name, before, after                                       string
+		native, provider, failProvider, failRemoval, lateConflict bool
 	}{
-		{"moving-git-global", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", false, false, false, false},
-		{"native-moving-git-global", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, false},
-		{"provider-selector", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false},
-		{"provider-install-failure", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, true, false},
-		{"native-removal-failure", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, true},
+		{"moving-git-global", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", false, false, false, false, false},
+		{"native-moving-git-global", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, false, false},
+		{"ordinary-removal-late-conflict", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", false, false, false, false, true},
+		{"native-removal-late-conflict", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, false, true},
+		{"provider-selector", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false, false},
+		{"provider-after-removal-late-conflict", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false, true},
+		{"provider-install-failure", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, true, false, false},
+		{"native-removal-failure", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if test.native && runtime.GOOS == "windows" {
@@ -48,6 +51,16 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 				writeApplyFile(t, filepath.Join(root, "preferences.json"), `{"theme":"handoff-native"}`)
 				writeApplyFile(t, manifest, string(contents)+fmt.Sprintf("\n[[agent_config]]\nid='preferences'\nscope='global'\npath='settings.json'\nsource=%q\nownership='keys'\n", filepath.Join(root, "preferences.json")))
 			}
+			policy := StrictConflicts
+			if test.lateConflict {
+				contents, err := os.ReadFile(manifest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeApplyFile(t, filepath.Join(root, "instructions.md"), "planned instructions\n")
+				writeApplyFile(t, manifest, string(contents)+"\n[instructions.project]\nsource='./instructions.md'\n")
+				policy = IgnoreConflicts
+			}
 			if test.provider {
 				contents, err := os.ReadFile(manifest)
 				if err != nil {
@@ -65,7 +78,7 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 			if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
 				t.Fatal(err)
 			}
-			prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest})
+			prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest, ConflictPolicy: policy})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,6 +108,9 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 					t.Fatal(err)
 				}
 				if calls == 1 {
+					if test.lateConflict && !test.provider {
+						writeApplyFile(t, filepath.Join(root, "AGENTS.md"), "host instructions\n")
+					}
 					document["packages"] = json.RawMessage(`[]`)
 					if test.provider {
 						if err := os.RemoveAll(filepath.Join(agent, "npm", "node_modules", "pi-mcp-adapter")); err != nil {
@@ -116,6 +132,9 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 					document["packages"] = encoded
 					if test.provider {
 						writeApplyFile(t, filepath.Join(agent, "npm", "node_modules", "pi-mcp-adapter", "package.json"), `{"name":"pi-mcp-adapter","version":"2.16.0"}`)
+						if test.lateConflict {
+							writeApplyFile(t, filepath.Join(root, "AGENTS.md"), "host instructions\n")
+						}
 					}
 				}
 				content, err = json.Marshal(document)
@@ -138,6 +157,9 @@ install) printf '%%s\n' '{"theme":"handoff-native","packages":[%q],"unmanaged":t
 *) exit 92 ;;
 esac
 `, settings, filepath.Join(root, "host-calls"), settings, test.after, settings)
+				if test.lateConflict {
+					script = strings.Replace(script, "esac\n", "esac\nif [ \"$1\" = remove ]; then printf 'host instructions\\n' > AGENTS.md; fi\n", 1)
+				}
 				writeApplyFile(t, binary, script)
 				if test.failRemoval {
 					writeApplyFile(t, binary, strings.Replace(script, "case \"$1\" in", "case \"$1\" in\nremove) exit 23 ;;", 1))
@@ -207,7 +229,16 @@ esac
 			if !slices.Equal(document.Packages, []string{test.after}) || !document.Unmanaged || test.native && document.Theme != "handoff-native" {
 				t.Fatalf("settings not preserved: %s", content)
 			}
-			retry, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest})
+			if test.lateConflict {
+				if len(result.DeferredOutputs) != 1 || !result.DeferredOutputs[0].Late {
+					t.Fatalf("handoff did not carry the new deferral: %v", result.DeferredOutputs)
+				}
+				file, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+				if err != nil || string(file) != "host instructions\n" {
+					t.Fatalf("handoff overwrote host instructions: %q: %v", file, err)
+				}
+			}
+			retry, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest, ConflictPolicy: policy})
 			if err != nil {
 				t.Fatal(err)
 			}

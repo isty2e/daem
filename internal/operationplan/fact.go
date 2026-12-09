@@ -155,3 +155,25 @@ func FactsCover(available []Fact, required []Fact) bool {
 	}
 	return true
 }
+
+// FactsCoverProjectedRegistryView keeps non-registry coverage exact, and
+// permits registry writes to narrow to reads. The caller proves the new view
+// of the retained documents matches the old view restricted to those documents.
+func FactsCoverProjectedRegistryView(available, required []Fact, before, after string) bool {
+	if before == "" || after == "" {
+		return false
+	}
+	projected := make([]Fact, 0, len(available))
+	for _, fact := range available {
+		if fact.kind == FactOwnershipRegistry && fact.identity == before {
+			fact.identity = after
+			if fact.access == mutation.AccessExclusive {
+				read := fact
+				read.access = mutation.AccessShared
+				projected = append(projected, read)
+			}
+		}
+		projected = append(projected, fact)
+	}
+	return FactsCover(projected, required)
+}

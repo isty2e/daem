@@ -305,7 +305,7 @@ flags.
 | `add mcp-server` | `--arg`, `--diff`, `--dry-run`, `--env-from`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `add skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--name`, `--path`, `--ref`, `--scope`, `--target`, `--verbose` |
 | `add skill-group` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--member`, `--path`, `--ref`, `--scope`, `--target`, `--verbose` |
-| `apply` | `--diff`, `--dry-run`, `--json`, `--manage-existing`, `--manifest`, `--target`, `--verbose`, `--yes` |
+| `apply` | `--diff`, `--dry-run`, `--expect-plan`, `--ignore`, `--json`, `--key`, `--manage-existing`, `--manifest`, `--only`, `--target`, `--verbose`, `--yes` |
 | `doctor` | `--all-targets`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `import` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--merge`, `--scope`, `--source-dir`, `--target`, `--verbose` |
 | `import agent-config` | `--config-path`, `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--merge`, `--ownership`, `--scope`, `--source`, `--source-dir`, `--syntax`, `--target`, `--update-source`, `--verbose`, `--yes` |
@@ -1792,7 +1792,9 @@ an undo backup. See [interruption troubleshooting](troubleshooting.md#apply-was-
 
 ```bash
 daem apply [--manifest <path>] [--target <target> ...]
-  [--manage-existing] [--dry-run|--yes] [--diff] [--json|--verbose]
+  [--ignore | --only <kind/name> ... [--key <pointer> ...] [--expect-plan <fingerprint>]]
+  [--manage-existing] [--dry-run|--yes]
+  [--diff] [--json|--verbose]
 ```
 
 `apply --dry-run` reports every selected mutation, blocker, delegated/host
@@ -1801,13 +1803,57 @@ those mutations or routes. Native Pi MCP qualification may run the same
 bounded observation queries described under [status](#status). Both the plan
 and the write result can include the owner's [permission protection observation](#reading-permission-protection).
 An unqualified Native binding refuses the whole selected plan before publication;
-apply does not silently skip it and publish the other targets. Select independent
-work explicitly with `--target` instead. This preflight rule does not promise
+apply does not silently skip it and publish the other work. Narrow by target with
+`--target`, or select independent direct work by name. This preflight rule does not promise
 rollback for a later delegated failure after effects begin.
-Bare apply under the three-stream terminal contract discloses the same effect
-plan and asks once. Non-interactive apply requires `--yes`. Every selected
-supported config action and delegated route is ordinary apply work; there is no
-separate route-attempt mode.
+In a terminal, `apply` can offer to leave conflicting outputs alone and apply
+the independent work. For example, if you changed the Pi theme in the host,
+you can leave it alone and update project instructions. The preview lists both
+the changes and the conflicts. If daem finds a new conflict while rechecking
+before the first host effect, or between a completed host command and the
+writes that follow it, it asks again if the remaining work can proceed
+independently. Choosing to ignore later conflicts skips that question for the
+rest of the invocation. Stopping at a later prompt leaves completed work in
+place.
+
+Use `daem apply --ignore --yes` to make that choice without prompts, or
+`daem apply --ignore --dry-run --json` to see what would be applied and
+deferred. Deferred values and their management records stay in place.
+If a host command fails a settings check, apply reports the failure and
+keeps the attempt in the result. `--ignore` only defers conflicts in work
+daem has not started.
+`--yes` on its own keeps strict apply behavior. A successful run can have
+zero changes and deferred outputs; use `status --check` to check whether
+everything is current.
+
+Use `--only` to apply a declared `instruction`, `skill`, or `agent-config`
+output. Repeat it to select more than one resource. Use `--target` to resolve a
+resource with multiple placements. When selecting one key-owned `agent-config`,
+repeat `--key` to name exact atomic keys as RFC 6901 pointers. For example:
+
+```bash
+daem apply --target pi --only instruction/project --dry-run
+daem apply --only agent-config/preferences --key /tui/notifications --yes
+```
+
+An explicit selection leaves other outputs and their management records in
+place, even for independently editable keys in the same settings file. If you
+select an entire key-owned configuration, the preview also lists removals
+for keys you took out of its source at that target and scope. To move a
+configuration to a different target or scope, or to change its ownership mode,
+preview a full apply. Named selection does not select carrier or delegate work
+or release management while keeping a key. Use
+`status --check` to check convergence for the workspace or requested targets;
+success for named apply work leaves any unselected drift visible there.
+
+To bind unattended execution to a specific reviewed selection, preview it with
+`--only ... --dry-run --json`, then pass the returned `fingerprint` with the same
+selection, `--yes`, and `--expect-plan`. A change to the selected effects or
+their authority requires a fresh preview. Editing an independent, unselected
+key does not by itself invalidate approval. A preview that is blocked or needs
+recovery cleanup does not issue a fingerprint. A blocked preview reports why
+the selected work cannot proceed. Named previews and write results identify the
+subset with `selection: "named"`; use `status` for diagnostics about other work.
 
 In the default preview, rows name what daem will do and where. An extension
 install names the host that will run it. An ownership-record update explicitly
@@ -2032,6 +2078,11 @@ gives target, scope, class, physical sequence, `exact` / `converged` / `failed`
 document success may survive later failure: no cross-document rollback is
 promised. Retry reobserves every selected sequence and continues idempotently.
 For errors while preparing JSON, see [Common CLI Failures](#common-cli-failures).
+
+When apply leaves conflicts unresolved, plan and result JSON use
+`selection: "ready"` and report them in `deferred_outputs`, separate from
+`actions` and execution errors. Each row identifies the output and reason.
+`late: true` marks a conflict deferred after the initial plan.
 
 Apply no longer returns the `mcp_environment_unavailable` preflight error used
 in v0.7.2. Config-only work can proceed without the source. If a source is

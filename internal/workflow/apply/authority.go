@@ -514,3 +514,21 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		authorityFingerprint:  fingerprint,
 	}, nil
 }
+
+func (approved applyAuthorityEvidence) coversRemainder(current applyAuthorityEvidence) (bool, error) {
+	if operationplan.FactsCover(approved.facts, current.facts) {
+		return true, nil
+	}
+	if !approved.documentView.CoversProjection(current.documentView) {
+		return false, nil
+	}
+	before, err := approved.documentView.Fingerprint()
+	if err != nil {
+		return false, err
+	}
+	after, err := current.documentView.Fingerprint()
+	if err != nil {
+		return false, err
+	}
+	return operationplan.FactsCoverProjectedRegistryView(approved.facts, current.facts, before, after), nil
+}

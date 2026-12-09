@@ -40,3 +40,40 @@ The [hook asset profile](../../../internal/realization/profile/hook_asset_placem
 
 - **WHEN** an asset remains declared but none of the selected supported hook commands reference it
 - **THEN** its lock entry does not authorize a new host file
+
+### Requirement: Preserve hook and asset dependencies during deferral
+
+A deferred asset SHALL defer hook writes that need it. An asset used only by a proposed replacement can still change independently.
+
+Apply SHALL retain a managed asset as long as a recorded hook uses its installed path. Target filtering and deferring a hook leave its reference intact. Removing one hook does not require removing the others.
+
+#### Scenario: A hook cannot switch to its replacement asset
+
+- **WHEN** its new asset conflicts and apply defers that conflict
+- **THEN** the installed hook and its previous asset both remain in place
+
+#### Scenario: A later apply selects only the other target
+
+- **WHEN** a previous apply deferred removal of a Claude Code hook that shares an asset with Codex, and a later `apply --target codex` removes the Codex hook
+- **THEN** that apply can remove the Codex hook and complete its other independent work
+- **AND** the Claude Code hook, the shared file, and its management remain in place
+
+#### Scenario: The last installed hook stops using the asset
+
+- **WHEN** the last recorded hook switches to a different path or is removed, including in the current apply
+- **THEN** apply can retire the previous asset under the ordinary managed-output rules
+
+### Requirement: Replace a shared asset only when its installed hooks can release the old path
+
+Apply SHALL NOT replace a shared asset's installed path unless every managed hook that uses the old path can switch away from it or be removed in the same apply. Otherwise it reports an output conflict and identifies the remaining targets in human output. With `--ignore`, apply defers the replacement and hook writes that need it and continues independent work.
+
+#### Scenario: One selected hook needs a new path for the shared asset
+
+- **WHEN** a shared asset changes and the apply selects only Codex while an installed Claude Code hook still uses the previous path
+- **THEN** apply reports that the asset is still in use
+- **AND** with `--ignore` it leaves the asset and dependent hook unchanged and applies independent work
+
+#### Scenario: A command names a different file inside quotes
+
+- **WHEN** a recorded hook uses a quoted filename such as `asset backup`, next to a managed entry named `asset`
+- **THEN** it does not keep the `asset` entry in use merely because the names share a prefix

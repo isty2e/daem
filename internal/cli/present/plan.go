@@ -39,6 +39,9 @@ type PlanJSONInput struct {
 	RecoveryCleanup      []applyworkflow.RecoveryCleanupStep
 	Command              string
 	Mode                 string
+	NamedWorkOnly        bool
+	DeferredOutputs      []applyworkflow.DeferredOutput
+	Fingerprint          string
 	LockfilePath         string
 	LockfileMissing      bool
 	CheckClean           *bool
@@ -53,6 +56,9 @@ type planJSONOutput struct {
 	SchemaVersion        int                         `json:"schema_version"`
 	Command              string                      `json:"command"`
 	Mode                 string                      `json:"mode"`
+	Selection            string                      `json:"selection,omitempty"`
+	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
+	Fingerprint          string                      `json:"fingerprint,omitempty"`
 	Lockfile             planJSONLockfile            `json:"lockfile"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
 	ActionCount          int                         `json:"action_count"`
@@ -172,7 +178,11 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	reconciliation := input.Reconciliation
-	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings)
+	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings, input.DeferredOutputs)
+	if err != nil {
+		return err
+	}
+	deferred, err := projectDeferredOutputs(input.DeferredOutputs, input.ClaudeHookSettings)
 	if err != nil {
 		return err
 	}
@@ -182,12 +192,15 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		SchemaVersion:        contractversion.ReconciliationPlanJSON,
 		Command:              input.Command,
 		Mode:                 input.Mode,
+		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
+		DeferredOutputs:      deferred,
+		Fingerprint:          input.Fingerprint,
 		Lockfile: planJSONLockfile{
 			Path:    input.LockfilePath,
 			Missing: input.LockfileMissing,
 		},
 		LockOnly:    input.LockOnly,
-		ActionCount: reconciliation.ProjectionDecisionCount(),
+		ActionCount: len(actions),
 		HasErrors: input.LockfileMissing ||
 			reconciliation.HasErrors() ||
 			hasErrorDiagnostics(input.Diagnostics),
@@ -210,22 +223,39 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 	return encoder.Encode(payload)
 }
 
-func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings) ([]planJSONAction, error) {
+func applyScopeJSON(named bool, deferred []deferredOutputJSON) string {
+	if len(deferred) != 0 {
+		return "ready"
+	}
+	if named {
+		return "named"
+	}
+	return ""
+}
+
+func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput) ([]planJSONAction, error) {
 	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount())
-	for _, decision := range planResult.Decisions() {
-		if managedPath, ok := decision.ManagedPath(); ok {
-			result = append(result, planJSONManagedPathAction(managedPath))
-			continue
-		}
-		aggregate, _ := decision.Aggregate()
-		action, err := planJSONAggregateAction(aggregate)
+	for _, decision := range retainedApplyDecisions(planResult.Decisions(), deferred) {
+		action, err := planJSONActionForDecision(decision, settings)
 		if err != nil {
 			return nil, err
 		}
-		action.ResolvedPath = settings.PathFor(aggregate.Contract().CodecContractID())
 		result = append(result, action)
 	}
 	return result, nil
+}
+
+func planJSONActionForDecision(decision reconcile.Decision, settings durable.ClaudeHookSettings) (planJSONAction, error) {
+	if managedPath, ok := decision.ManagedPath(); ok {
+		return planJSONManagedPathAction(managedPath), nil
+	}
+	aggregate, _ := decision.Aggregate()
+	action, err := planJSONAggregateAction(aggregate)
+	if err != nil {
+		return planJSONAction{}, err
+	}
+	action.ResolvedPath = settings.PathFor(aggregate.Contract().CodecContractID())
+	return action, nil
 }
 
 func hasErrorDiagnostics(diagnostics []findings.Diagnostic) bool {

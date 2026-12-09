@@ -146,18 +146,45 @@ func (registry Registry) Documents(scope DocumentScope) (DocumentRegistryView, e
 	if !registry.initialized || !scope.initialized {
 		return DocumentRegistryView{}, fmt.Errorf("Registry projection requires a qualified document scope")
 	}
+	return selectDocumentRegistryFacts(scope, registry.claims, registry.bindings, registry.protections), nil
+}
+
+// CoversProjection requires the same facts for a subset of the frozen namespaces.
+func (view DocumentRegistryView) CoversProjection(other DocumentRegistryView) bool {
+	if !view.scope.initialized || !other.scope.initialized ||
+		!canonicalScopeIncludes(view.scope.exact, other.scope.exact, pathauthority.Exact.Compare) ||
+		!canonicalScopeIncludes(view.scope.missing, other.scope.missing, compareMissingScope) {
+		return false
+	}
+	return selectDocumentRegistryFacts(other.scope, view.claims, view.bindings, view.protections).Equal(other)
+}
+
+func canonicalScopeIncludes[T comparable](available, required []T, compare func(T, T) int) bool {
+	for _, want := range required {
+		for len(available) != 0 && compare(available[0], want) < 0 {
+			available = available[1:]
+		}
+		if len(available) == 0 || available[0] != want {
+			return false
+		}
+		available = available[1:]
+	}
+	return true
+}
+
+func selectDocumentRegistryFacts(scope DocumentScope, claims []Claim, bindings []DocumentBinding, protections []PendingProtection) DocumentRegistryView {
 	view := DocumentRegistryView{scope: scope}
-	for _, claim := range registry.claims {
+	for _, claim := range claims {
 		if scope.contains(claim.Address().PathAuthority()) {
 			view.claims = append(view.claims, claim)
 		}
 	}
-	for _, binding := range registry.bindings {
+	for _, binding := range bindings {
 		if scope.contains(binding.PathAuthority()) {
 			view.bindings = append(view.bindings, binding)
 		}
 	}
-	for _, protection := range registry.protections {
+	for _, protection := range protections {
 		for _, document := range protection.documents {
 			if scope.contains(document.PathAuthority()) {
 				view.protections = append(view.protections, protection)
@@ -165,7 +192,7 @@ func (registry Registry) Documents(scope DocumentScope) (DocumentRegistryView, e
 			}
 		}
 	}
-	return view, nil
+	return view
 }
 
 func (view DocumentRegistryView) Equal(other DocumentRegistryView) bool {

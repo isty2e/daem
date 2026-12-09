@@ -10,16 +10,17 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
 // PrintPlanResultWithOptions renders every applied reconciliation decision.
-func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, options HumanOptions) {
-	printPlanResult(output, planResult, options, false)
+func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, options HumanOptions, deferred []applyworkflow.DeferredOutput) {
+	printPlanResult(output, planResult, options, false, deferred)
 }
 
-func printPlanResult(output io.Writer, planResult reconcile.Result, options HumanOptions, compact bool) {
+func printPlanResult(output io.Writer, planResult reconcile.Result, options HumanOptions, compact bool, deferred []applyworkflow.DeferredOutput) {
 	printNativeNarrowingActions(output, planResult.NativeNarrowings(), options)
-	decisions := sortedHumanRows(planResult.MutatingDecisions(), humanDecisionOrder)
+	decisions := sortedHumanRows(retainedApplyDecisions(planResult.MutatingDecisions(), deferred), humanDecisionOrder)
 	if len(decisions) == 0 {
 		return
 	}
@@ -241,7 +242,7 @@ func printManagedPathRows(output io.Writer, decisions []reconcile.ManagedPathDec
 			Escape(string(decision.Scope())),
 		)
 		if decision.IsBlocked() {
-			fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+			fmt.Fprintf(output, "    blocked: %s\n", managedPathBlockReason(decision))
 		}
 	}
 }
@@ -307,7 +308,7 @@ func managedPathPublicKind(decision reconcile.ManagedPathDecision) string {
 }
 
 func managedPathTargetLabel(decision reconcile.ManagedPathDecision) (string, string) {
-	consumers := managedPathConsumers(decision)
+	consumers := decision.PlacementConsumers()
 	values := targetStrings(consumers)
 	if len(values) == 1 {
 		return "target", values[0]
@@ -355,6 +356,13 @@ func managedPathLabel(decision reconcile.ManagedPathDecision) string {
 	default:
 		return string(decision.Kind())
 	}
+}
+
+func managedPathBlockReason(decision reconcile.ManagedPathDecision) string {
+	if decision.Reason() == reconcile.ReasonHookAssetInUse {
+		return Escape(decision.Detail())
+	}
+	return actionReasonLabel(decision.Reason())
 }
 
 func actionReasonLabel(reason reconcile.ActionReason) string {

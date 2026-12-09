@@ -21,6 +21,7 @@ const (
 	ReasonMissingOutput               ActionReason = "missing_output"
 	ReasonContentChanged              ActionReason = "content_changed"
 	ReasonDriftedOutput               ActionReason = "drifted_output"
+	ReasonHookAssetInUse              ActionReason = "hook_asset_in_use"
 	ReasonWrongOutputKind             ActionReason = "wrong_output_kind"
 	ReasonRemovedFromManifest         ActionReason = "removed_from_manifest"
 	ReasonAlreadyCurrent              ActionReason = "already_current"
@@ -54,6 +55,7 @@ func validateActionReason(reason ActionReason) error {
 	case ReasonMissingOutput,
 		ReasonContentChanged,
 		ReasonDriftedOutput,
+		ReasonHookAssetInUse,
 		ReasonWrongOutputKind,
 		ReasonRemovedFromManifest,
 		ReasonAlreadyCurrent,

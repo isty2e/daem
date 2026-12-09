@@ -188,38 +188,11 @@ func nativeReplacementApprovalPayload(planned commandPlan) ([]byte, error) {
 		if !slices.Contains(evidence.Aliases, selected) {
 			continue
 		}
-		var namespaces []ownershipObservationFingerprintFacts
-		for _, alias := range evidence.Aliases {
-			fact := ownershipObservationFingerprintFacts{Destination: alias.AggregateRoot().String(), FootprintKind: output.WholePathFootprint().Kind().String()}
-			if exact, present := evidence.Authority.Exact(); present {
-				fact.AuthorityKind = "exact"
-				fact.PathAuthority = pathAuthorityFingerprintFactsFor(exact)
-			} else {
-				missing, _ := evidence.Authority.Provisional()
-				fact.AuthorityKind = "provisional"
-				fact.ProvisionalCandidateKey = missing.CandidateKey()
-				fact.ProvisionalWitness = missing.CandidateWitness()
-				fact.ProvisionalNamespaceKey = missing.Namespace().Key()
-				fact.ProvisionalNamespaceWitness = missing.Namespace().Witness()
-			}
-			namespaces = append(namespaces, fact)
-		}
-		namespace, err := json.Marshal(namespaces)
+		documentProtection, err := nativeDocumentApprovalProtection(evidence)
 		if err != nil {
 			return nil, err
 		}
-		protection := operationplan.ReplacementProtection{Namespace: namespace, Protection: evidence.Protection}
-		for _, role := range evidence.Roles {
-			child, _ := role.Coordinate().DirectoryChild()
-			root := role.RootReference()
-			protection.Roles = append(protection.Roles, operationplan.ReplacementRole{
-				Root:   operationplan.ReplacementRoot{Identity: root.Identity(), Policy: root.LocatorPolicy()},
-				Target: string(role.Target()), Scope: string(role.Scope()), Path: role.Destination().String(), Child: child, Policy: role.PolicyID(),
-			})
-		}
-		for _, root := range evidence.GlobalLocations {
-			protection.Global = append(protection.Global, operationplan.ReplacementRoot{Identity: root.Identity(), Policy: root.LocatorPolicy()})
-		}
+		protection := operationplan.ReplacementProtection{DocumentApprovalProtection: documentProtection}
 		for _, row := range planned.assessment.CurrentState.ManagedAggregates() {
 			contribution := row.Contribution()
 			address := contribution.Address()

@@ -168,7 +168,7 @@ func TestPrintPlanResultIncludesCompleteCountsAndRows(t *testing.T) {
 	planResult := mustReconciliationPlan(t, managedPaths, nil)
 
 	var defaultOutput bytes.Buffer
-	PrintPlanResultWithOptions(&defaultOutput, planResult, HumanOptions{})
+	PrintPlanResultWithOptions(&defaultOutput, planResult, HumanOptions{}, nil)
 	if got := strings.Count(defaultOutput.String(), "add managed output resource="); got != 5 {
 		t.Fatalf("default rows = %d, want 5; output=%q", got, defaultOutput.String())
 	}
@@ -177,7 +177,7 @@ func TestPrintPlanResultIncludesCompleteCountsAndRows(t *testing.T) {
 	}
 
 	var verboseOutput bytes.Buffer
-	PrintPlanResultWithOptions(&verboseOutput, planResult, HumanOptions{Verbose: true})
+	PrintPlanResultWithOptions(&verboseOutput, planResult, HumanOptions{Verbose: true}, nil)
 	if got := strings.Count(verboseOutput.String(), "create resource="); got != 5 {
 		t.Fatalf("verbose rows = %d, want 5; output=%q", got, verboseOutput.String())
 	}
@@ -246,7 +246,7 @@ func TestPrintPlanHumanOutputDistinguishesRecordReasons(t *testing.T) {
 	}
 
 	var resultOutput bytes.Buffer
-	PrintPlanResultWithOptions(&resultOutput, planResult, HumanOptions{})
+	PrintPlanResultWithOptions(&resultOutput, planResult, HumanOptions{}, nil)
 	for _, want := range []string{
 		"manage existing matching output: 1",
 		"update managed ownership: 2",
@@ -269,7 +269,7 @@ func TestPrintPlanHumanOutputDistinguishesRecordReasons(t *testing.T) {
 	}
 
 	resultOutput.Reset()
-	printPlanResult(&resultOutput, planResult, HumanOptions{}, true)
+	printPlanResult(&resultOutput, planResult, HumanOptions{}, true, nil)
 	if !strings.Contains(resultOutput.String(), "Updated daem record") ||
 		!strings.Contains(resultOutput.String(), "Managed files unchanged.") {
 		t.Fatalf("record-only result lost its distinct effect: %s", resultOutput.String())

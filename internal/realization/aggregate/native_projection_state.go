@@ -6,9 +6,8 @@ import (
 	"github.com/isty2e/daem/internal/output"
 )
 
-// NewBlockedProjectionState records a native traversal obstruction. A Snapshot
-// must also contain the present selected ancestor; neither fact grants ownership.
-// Parent presence describes the native document root, not intermediate traversal.
+// NewBlockedProjectionState records a native traversal obstruction, even if
+// the blocking key is outside the selection. It grants no write to that key.
 func NewBlockedProjectionState(contract ProjectionContract, ancestor output.KeyPath) (ProjectionState, error) {
 	state := ProjectionState{contract: cloneProjectionContract(contract), parentPresent: true, blockingAncestor: ancestor}
 	if ancestor.IsRoot() {
@@ -49,7 +48,13 @@ func (state ProjectionState) SelectedValueEqual(other ProjectionState) bool {
 		state.canonicalProjection == other.canonicalProjection && state.blockingAncestor == other.blockingAncestor
 }
 
-func (snapshot Snapshot) validateBlockingAncestors() error {
+// ValidateRestorationCoverage requires the observed value of each blocking
+// ancestor. Knowing why a key is obstructed is not enough to restore it.
+func (snapshot Snapshot) ValidateRestorationCoverage() error {
+	return snapshot.validateBlockingAncestors(true)
+}
+
+func (snapshot Snapshot) validateBlockingAncestors(requireSelected bool) error {
 	blocked := false
 	for _, state := range snapshot.states {
 		if !state.blockingAncestor.IsRoot() {
@@ -70,8 +75,11 @@ func (snapshot Snapshot) validateBlockingAncestors() error {
 			continue
 		}
 		ancestor, selected := byKey[state.blockingAncestor]
-		if !selected || !ancestor.present {
-			return fmt.Errorf("blocked native projection lacks its present selected ancestor")
+		if selected && !ancestor.present {
+			return fmt.Errorf("native projection is blocked by an absent selected ancestor")
+		}
+		if requireSelected && !selected {
+			return fmt.Errorf("restoring a blocked projection requires its observed ancestor")
 		}
 	}
 	return nil

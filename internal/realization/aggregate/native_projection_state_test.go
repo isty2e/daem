@@ -8,7 +8,7 @@ import (
 	"github.com/isty2e/daem/test/outputtest"
 )
 
-func TestBlockedNativeStateRequiresCorrelatedPresentAncestor(t *testing.T) {
+func TestBlockedNativeStateDoesNotRequireSelectionOfItsAncestor(t *testing.T) {
 	parent := blockedReadContract(t, "a")
 	child := blockedReadContract(t, "a", "b")
 	ancestor := parent.Address().KeyPath()
@@ -61,8 +61,13 @@ func TestBlockedNativeStateRequiresCorrelatedPresentAncestor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewSnapshot(true, childOnly, []ProjectionState{blocked}); err == nil {
-		t.Fatal("unselected blocker acquired correlated snapshot evidence")
+	partial, err := NewSnapshot(true, childOnly, []ProjectionState{blocked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed, covered = partial.State(child)
+	if !covered || !observed.Equal(blocked) {
+		t.Fatal("observation lost an obstruction outside the selection")
 	}
 	absentParent, err := NewProjectionState(parent, true, false, "")
 	if err != nil {

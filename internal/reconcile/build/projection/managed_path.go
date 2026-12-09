@@ -3,6 +3,7 @@ package projection
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
@@ -20,9 +21,11 @@ import (
 // ManagedPathInput contains locked desired facts, fresh evidence, and durable
 // managed authority. It performs no observation or mutation.
 type ManagedPathInput struct {
+	Context                reconcile.OperationContext
 	Locked                 lock.LockedSection
 	Expectations           []ManagedPathExpectation
 	SelectedTargets        reconcile.SelectedTargets
+	SelectedProjections    reconcile.SelectedProjections
 	SupplyObservations     []observe.ExactSupplyObservation
 	States                 []durable.ManagedPathState
 	Evidence               []observe.ManagedPathEvidence
@@ -32,6 +35,8 @@ type ManagedPathInput struct {
 	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
 	// whose declarations were removed or moved to another selected agent.
 	AbsentAgentConfigRetirements map[topology.SubjectID]reconcile.ActionReason
+	InstalledHookUses            reconcile.HookAssetUses
+	RetainedHookUses             reconcile.HookAssetUses
 }
 
 // ManagedPathInventoryInput contains only the static lock, durable state, live
@@ -144,6 +149,9 @@ func buildManagedPathDecisions(
 			continue
 		}
 		facts := expectation.decisionInput()
+		if !input.SelectedProjections.Includes(facts.Subject) {
+			continue
+		}
 		canonicalConsumers := append([]target.Target(nil), facts.ConsumerTargets...)
 		selectedConsumers := selectedManagedPathConsumers(facts.ConsumerTargets, selection)
 		if len(selectedConsumers) == 0 {
@@ -162,10 +170,19 @@ func buildManagedPathDecisions(
 		state, hasState := states[facts.Subject]
 		if !hasState {
 			state, hasState = relocationStates[facts.Subject]
+			if hasState && !input.SelectedProjections.Includes(state.Subject()) {
+				decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonOwnershipStateConflict,
+					"moving this output also requires its recorded placement"))
+				continue
+			}
 		}
 		consumers := selectedConsumers
-		if hasState {
+		retained, hookAsset := input.RetainedHookUses.Consumers(state.Subject())
+		moving := hasState && (state.Scope() != facts.Scope || state.Destination() != facts.Destination)
+		if hasState && !hookAsset {
 			consumers = mergeManagedPathConsumers(consumers, unselectedManagedPathConsumers(state.ConsumerTargets(), selection))
+		} else if hookAsset && !moving {
+			consumers = mergeManagedPathConsumers(consumers, retained)
 		}
 		if purpose == managedPathInventoryPurpose {
 			consumers = canonicalConsumers
@@ -260,6 +277,14 @@ func buildManagedPathDecisions(
 			evidence,
 			input.ManageUnmanagedMatches,
 		)
+		if decision.Kind() == reconcile.ManagedPathReplace && moving && len(retained) != 0 {
+			targets := make([]string, 0, len(retained))
+			for _, consumer := range retained {
+				targets = append(targets, string(consumer))
+			}
+			decision = newManagedPathBlocked(facts, reconcile.ReasonHookAssetInUse,
+				"installed hooks on "+strings.Join(targets, ", ")+" still use the previous file")
+		}
 		if replace != nil {
 			switch {
 			case !hasState || state.Subject() != facts.Subject || state.Scope() != facts.Scope || state.Destination() != facts.Destination:
@@ -281,6 +306,9 @@ func buildManagedPathDecisions(
 	}
 
 	for _, contract := range input.Locked.Subjects() {
+		if !input.SelectedProjections.Includes(contract.SubjectID()) {
+			continue
+		}
 		if replace != nil && contract.EntityID() != replace.Declaration() {
 			continue
 		}
@@ -314,6 +342,9 @@ func buildManagedPathDecisions(
 	}
 
 	for subject, state := range states {
+		if !input.SelectedProjections.Includes(subject) {
+			continue
+		}
 		if replace != nil {
 			id, ok := topologyprojection.EntityID(subject)
 			if !ok || id != replace.Declaration() {
@@ -326,14 +357,28 @@ func buildManagedPathDecisions(
 		if _, desired := desiredSubjects[subject]; desired {
 			continue
 		}
-		selectedConsumers := selectedManagedPathConsumers(state.ConsumerTargets(), selection)
+		selectedConsumers := selectedManagedPathConsumers(input.InstalledHookUses.ObservationTargets(state), selection)
 		if len(selectedConsumers) == 0 {
 			continue
 		}
 		if replace != nil {
 			return nil, fmt.Errorf("selected replacement cannot retire or move the recorded placement %q", state.Destination())
 		}
-		remaining := unselectedManagedPathConsumers(state.ConsumerTargets(), selection)
+		remaining, hookAsset := input.RetainedHookUses.Consumers(subject)
+		if !hookAsset {
+			remaining = unselectedManagedPathConsumers(state.ConsumerTargets(), selection)
+		}
+
+		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
+		sameConsumers := sameManagedPathConsumers(remaining, state.ConsumerTargets())
+		if hookAsset && len(remaining) != 0 && (sameConsumers || !current.MatchesBaseline(state.ContentHash())) {
+			installed, _ := input.InstalledHookUses.Consumers(subject)
+			inspectSelectedUse := input.Context == reconcile.ContextInspect &&
+				len(selectedManagedPathConsumers(installed, selection)) != 0
+			if !inspectSelectedUse {
+				continue
+			}
+		}
 		consumers := remaining
 		if purpose == managedPathInventoryPurpose {
 			consumers = state.ConsumerTargets()
@@ -358,7 +403,6 @@ func buildManagedPathDecisions(
 			))
 			continue
 		}
-		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
 		if !observed {
 			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required for managed removal"))
 			continue
@@ -395,6 +439,8 @@ func buildManagedPathDecisions(
 			decision = newManagedPathBlocked(facts, reconcile.ReasonMissingOutput, "managed output is missing")
 		case !current.MatchesBaseline(state.ContentHash()):
 			decision = newManagedPathBlocked(facts, reconcile.ReasonDriftedOutput, baselineMismatch(state))
+		case len(remaining) != 0 && hookAsset && sameConsumers:
+			decision = newManagedPathNoOp(facts, reconcile.ReasonAlreadyCurrent)
 		case len(remaining) != 0:
 			decision = newManagedPathRecord(facts, reconcile.ReasonStateStale, "selected consumer removed from shared ownership")
 		default:

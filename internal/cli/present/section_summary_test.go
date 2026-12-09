@@ -198,12 +198,12 @@ func TestOutputResultsHeadingUsesProjectionEntries(t *testing.T) {
 	}
 	for _, options := range []HumanOptions{{}, {Verbose: true}} {
 		var output bytes.Buffer
-		PrintPlanResultWithOptions(&output, plan, options)
+		PrintPlanResultWithOptions(&output, plan, options, nil)
 		if !strings.HasPrefix(output.String(), "output results: 1 output entry\n") {
 			t.Fatalf("result lacks its counted sibling heading: %s", output.String())
 		}
 		output.Reset()
-		PrintPlanResultWithOptions(&output, empty, options)
+		PrintPlanResultWithOptions(&output, empty, options, nil)
 		if output.Len() != 0 {
 			t.Fatalf("empty output results became noisy: %s", output.String())
 		}

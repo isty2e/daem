@@ -53,8 +53,18 @@ model {
         observations and relevant ownership facts. Native narrowing consumes a whole-file baseline and produces
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
+
+        The hook codec reads complete literal path operands, including quoted filenames. Readiness matches only
+        recorded managed paths at the same root or an alias of that root. Reconciliation carries the uses of
+        untouched hooks through admitted changes. Status inspects paths still used by selected installed hooks;
+        apply need not change those paths. Apply retains an installed
+        path until its last use is gone. Deferring a hook transition also defers the dependent release of
+        its asset record. A hook that still uses an unchanged file does not depend on that record update.
       '''
       link ../../internal/reconcile/result.go 'Canonical typed decisions and operation context'
+      link ../../internal/realization/aggregate/codec/hook/command_literals.go 'Read complete literal paths from hook commands'
+      link ../../internal/workflow/readiness/hook_asset_uses.go 'Match literal paths to installed entries'
+      link ../../internal/reconcile/hook_asset_uses.go 'Keep installed references through admitted hook changes'
       link ../../internal/reconcile/native_narrowing_result.go 'Separate native narrowing and no double ownership'
       link ../../internal/workflow/readiness 'Observation and reconciliation assembly'
     }
@@ -230,6 +240,7 @@ model {
   daem.owners.assurance.pathEvidence .domainRelation daem.owners.assurance.pathBaseline 'Live digest verifies recorded release members, not a new inventory'
   daem.owners.realization.lockSnapshot .domainRelation daem.owners.reconcile.decisions 'Provides the locked desired side of comparison'
   daem.owners.assurance.installedState .domainRelation daem.owners.reconcile.decisions 'Provides prior baselines and carrier facts'
+  daem.owners.assurance.aggregateBaseline .domainRelation daem.owners.reconcile.decisions 'Installed hook references matter even outside the selected targets'
   daem.owners.outputIdentity.registry .domainRelation daem.owners.reconcile.decisions 'Provides relevant ownership and protection facts'
   daem.owners.reconcile.decisions .domainRelation daem.owners.reconcile.pathDecision 'Can include path occupancy decisions'
   daem.owners.reconcile.decisions .domainRelation daem.owners.reconcile.aggregateDecision 'Can include native document decisions'

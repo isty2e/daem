@@ -21,6 +21,74 @@ The [current renderer](../../../internal/cli/present/diff.go) budgets text compa
 - **WHEN** a preview shows a retired record that can be cleared and no normal host action
 - **THEN** a confirmed cleanup still needs the admitted effect authorization and its outcome is reported separately from ordinary apply
 
+### Requirement: Defer ordinary output conflicts for an apply invocation
+
+Interactive apply SHALL disclose the proposed ready work and the outputs it would leave unchanged. `--ignore` selects deferral of ordinary output conflicts for the invocation. Bare `--yes` SHALL NOT narrow a blocked plan. Deferred outputs retain their values and management, and JSON reports them in `deferred_outputs` with `selection: "ready"`.
+
+#### Scenario: A new conflict is observed before the first host effect
+
+- **WHEN** an unstarted output now conflicts and the remaining approved effects and authority still qualify
+- **THEN** apply asks whether to defer the new conflict unless the invocation already opted into ignoring new conflicts
+- **AND** a continued apply never brings back an earlier deferral, even if its value is now current
+
+#### Scenario: A late hook conflict changes an approved asset retirement
+
+- **WHEN** an approved apply would retire an asset but a newly deferred hook still uses its installed file
+- **THEN** apply defers the approved retirement without substituting a different asset change
+- **AND** independent effects continue if they still match the approved work and authority
+
+#### Scenario: Every conflicting output is deferred
+
+- **WHEN** the user deferred the conflicts and no change remains
+- **THEN** apply succeeds with zero changes and reports the deferrals; `status --check` still inspects all requested outputs
+
+#### Scenario: A Pi MCP provider settles before a conflict in independent direct work
+
+- **WHEN** the ordinary provider prerequisite has settled and daem observes a new output conflict before executing the remaining direct work
+- **THEN** an invocation that opted into deferral continues without prompting, or interactive apply asks before continuing with the qualified remainder
+- **AND** the continuation cannot expand its authority or replay the prerequisite
+- **AND** stopping reports the settled attempt and leaves the remaining work unstarted
+
+#### Scenario: A settled host command exposes a conflict in the protected native suffix
+
+- **WHEN** the host command has settled and an independent, unstarted output conflicts in the remaining native phase
+- **THEN** apply uses the existing deferral policy or asks the operator, and continues only with the retained work admitted by that phase's reservation
+- **AND** it keeps the completed work and reports a deferred output separately from selected actions
+- **AND** a changed already-settled output or failed host attempt is not an unstarted deferral
+
+### Requirement: Qualify named apply work
+
+`--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` selects only a current locked key of one selected configuration. Apply SHALL preserve unselected contributions and their management. Named selection does not include carrier or delegate effects or changes of document ownership mode.
+
+#### Scenario: The source removes a key from a named configuration
+
+- **WHEN** a named request selects the entire key-owned configuration at its existing target and scope
+- **THEN** its previously managed keys are selected, including keys the source removed
+
+#### Scenario: A named configuration has a different target or scope
+
+- **WHEN** the declaration moved to a different target or scope and its previous placement still has managed outputs
+- **THEN** named apply refuses rather than installing the new placement while retaining the old one
+
+#### Scenario: An unselected skill needs repair
+
+- **WHEN** a named request selects independent work and a diagnostic applies only to an unselected skill
+- **THEN** the diagnostic does not classify the selected plan or result or invalidate its approval
+
+### Requirement: Keep preview-bound approval at a fixed selection
+
+A named plan and its write result identify their scope with `selection: "named"`. A qualified named JSON preview that needs no recovery cleanup supplies a `fingerprint`. A write with `--yes --only … --expect-plan` SHALL match the approved selection, effects and relevant authority before performing the approved host writes. Approval grants no new overwrite, adoption or recovery authority.
+
+#### Scenario: A named plan is blocked
+
+- **WHEN** reconciliation finds a blocker in a named request
+- **THEN** the preview reports the blocker and does not issue an approval fingerprint
+
+#### Scenario: A sibling changes independently after approval
+
+- **WHEN** an unrelated edit to a separately writable sibling does not change the selected effects or authority
+- **THEN** it does not by itself invalidate approval, and the selected write preserves that edit
+
 ### Requirement: Present apply work and results by their actual effects
 
 Default human apply SHALL distinguish host commands, file or configuration changes, record-only updates, and conditional order checks. Rows identify their affected targets and scopes. Grouping must retain each distinct effect, confirmation risk, or outcome. An executed command and its observed result are distinct; neither a projected operation nor historical evidence proves completion.

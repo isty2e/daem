@@ -274,24 +274,39 @@ func TestRelationOrderRiskAuthorizerDoesNotPromptAfterDisclosureFailure(t *testi
 	}
 }
 
-func TestRunApplyInteractivePlanErrorDoesNotPrompt(t *testing.T) {
+func TestRunApplyInteractiveAllDeferredReportsNoChanges(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath, _, _ := writeApplyConfirmationFixture(t, tempDir)
-	writeApplyConfirmationFile(t, tempDir, "AGENTS.md", "manual content\n")
+	const manual = "manual content\n"
+	writeApplyConfirmationFile(t, tempDir, "AGENTS.md", manual)
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := RunWithOptions([]string{"apply", "--manifest", manifestPath}, interactiveRunOptions(strings.NewReader("yes\n"), &stdout, &stderr))
-	if exitCode != 1 {
-		t.Fatalf("exitCode = %d, want 1", exitCode)
+	var stdout, stderr bytes.Buffer
+	input := &countingReader{reader: strings.NewReader("yes\n")}
+	exitCode := RunWithOptions([]string{"apply", "--manifest", manifestPath}, interactiveRunOptions(input, &stdout, &stderr))
+	if exitCode != 0 || input.reads == 0 ||
+		!strings.Contains(stdout.String(), "Conflicts left unchanged") || !strings.Contains(stdout.String(), "No changes applied.") {
+		t.Fatalf("exit=%d reads=%d stdout=%q stderr=%q", exitCode, input.reads, stdout.String(), stderr.String())
 	}
-	if strings.Contains(stdout.String(), "Proceed with apply?") {
-		t.Fatalf("stdout = %q, did not want prompt", stdout.String())
+	assertApplyConfirmationFileContent(t, filepath.Join(tempDir, "AGENTS.md"), manual)
+}
+
+func TestRunApplyInteractivePlanErrorDoesNotPrompt(t *testing.T) {
+	tempDir := t.TempDir()
+	manifestPath, lockfilePath, _ := writeApplyConfirmationFixture(t, tempDir)
+	const manual = "manual content\n"
+	writeApplyConfirmationFile(t, tempDir, "AGENTS.md", manual)
+	if err := os.Remove(lockfilePath); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(stderr.String(), "blocked: unmanaged output exists") {
-		t.Fatalf("stderr = %q, want closed plan blocker", stderr.String())
+
+	var stdout, stderr bytes.Buffer
+	input := &countingReader{reader: strings.NewReader("yes\n")}
+	exitCode := RunWithOptions([]string{"apply", "--manifest", manifestPath}, interactiveRunOptions(input, &stdout, &stderr))
+	if exitCode == 0 || input.reads != 0 || stderr.Len() == 0 {
+		t.Fatalf("missing lock must refuse without asking: exit=%d reads=%d stdout=%q stderr=%q",
+			exitCode, input.reads, stdout.String(), stderr.String())
 	}
-	assertApplyConfirmationFileContent(t, filepath.Join(tempDir, "AGENTS.md"), "manual content\n")
+	assertApplyConfirmationFileContent(t, filepath.Join(tempDir, "AGENTS.md"), manual)
 }
 
 func TestRunApplyInteractiveNoopPlanDoesNotPrompt(t *testing.T) {

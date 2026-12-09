@@ -389,3 +389,157 @@ func runHookAssetCLI(t *testing.T, args []string, wantExit int) (string, string)
 	}
 	return stdout.String(), stderr.String()
 }
+
+func TestApplyIgnoreDefersHooksThatNeedABlockedAsset(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	const script = "#!/bin/sh\ntrue\n"
+	path := hookAssetDestination(root, "guard", hookAssetHash(script, true))
+	testkit.WriteFile(t, root, "hooks/guard.sh", script)
+	testkit.WriteFile(t, root, "daem.toml", hookAssetManifest("{hook_file:guard} --check")+
+		"\n[instructions.project]\nsource = \"guide.md\"\n")
+	testkit.WriteFile(t, root, "guide.md", "# Independent\n")
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runHookAssetCLI(t, []string{"apply", "--ignore", "--yes", "--manifest", manifest}, 0)
+
+	for _, filename := range []string{".codex/hooks.json", ".claude/settings.json"} {
+		testkit.AssertPathMissing(t, filepath.Join(root, filename))
+	}
+	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "# Independent\n")
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatalf("apply changed the blocked destination: %v", err)
+	}
+}
+
+func TestApplyIgnoreKeepsPreviousAssetForDeferredHook(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	const oldScript = "#!/bin/sh\ntrue\n"
+	const nextScript = "#!/bin/sh\n: next\n"
+	oldPath := hookAssetDestination(root, "guard", hookAssetHash(oldScript, true))
+	newPath := hookAssetDestination(root, "guard", hookAssetHash(nextScript, true))
+	testkit.WriteFile(t, root, "hooks/guard.sh", oldScript)
+	testkit.WriteFile(t, root, "daem.toml", hookAssetManifest("{hook_file:guard} --check"))
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	runHookAssetCLI(t, []string{"apply", "--yes", "--manifest", manifest}, 0)
+
+	claude := filepath.Join(root, ".claude", "settings.json")
+	codex := filepath.Join(root, ".codex", "hooks.json")
+	// The host's edit still points at the old asset.
+	host := strings.Replace(string(testkit.ReadFile(t, claude)), " --check", " --local", 1)
+	testkit.WriteFile(t, filepath.Dir(claude), filepath.Base(claude), host)
+	testkit.WriteFile(t, root, "hooks/guard.sh", nextScript)
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	runHookAssetCLI(t, []string{"apply", "--ignore", "--yes", "--manifest", manifest}, 0)
+
+	testkit.AssertFileContent(t, oldPath, oldScript)
+	testkit.AssertPathMissing(t, newPath)
+	testkit.AssertFileContent(t, claude, host)
+	if !strings.Contains(string(testkit.ReadFile(t, codex)), oldPath) {
+		t.Fatal("the other hook switched to an asset that was not published")
+	}
+}
+
+func TestApplyIgnoreRetainsInstalledHookAssetAcrossRename(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	const script = "#!/bin/sh\ntrue\n"
+	hash := hookAssetHash(script, true)
+	previousPath := hookAssetDestination(root, "guard", hash)
+	desiredPath := hookAssetDestination(root, "renamed", hash)
+	testkit.WriteFile(t, root, "hooks/guard.sh", script)
+	testkit.WriteFile(t, root, "daem.toml", hookAssetManifest("{hook_file:guard} --check"))
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	runHookAssetCLI(t, []string{"apply", "--yes", "--manifest", manifest}, 0)
+
+	renamed := strings.Replace(hookAssetManifest("{hook_file:renamed} --check"), "[hook_asset.guard]", "[hook_asset.renamed]", 1)
+	testkit.WriteFile(t, root, "daem.toml", renamed)
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	if err := os.MkdirAll(desiredPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runHookAssetCLI(t, []string{"apply", "--ignore", "--yes", "--manifest", manifest}, 0)
+
+	testkit.AssertFileContent(t, previousPath, script)
+	for _, destination := range []string{".codex/hooks.json", ".claude/settings.json"} {
+		body := string(testkit.ReadFile(t, filepath.Join(root, destination)))
+		if !strings.Contains(body, previousPath) || strings.Contains(body, desiredPath) {
+			t.Fatalf("deferred %s does not retain its installed reference", destination)
+		}
+	}
+
+	if err := os.Remove(desiredPath); err != nil {
+		t.Fatal(err)
+	}
+	runHookAssetCLI(t, []string{"apply", "--yes", "--manifest", manifest}, 0)
+	testkit.AssertFileContent(t, desiredPath, script)
+	testkit.AssertPathMissing(t, previousPath)
+}
+
+func TestApplyIgnoreDoesNotDeferAssetUnusedByRetainedHook(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	const guard = "#!/bin/sh\n: guard\n"
+	const lint = "#!/bin/sh\n: lint\n"
+	const updated = "#!/bin/sh\n: updated lint\n"
+	oldGuard := hookAssetDestination(root, "guard", hookAssetHash(guard, true))
+	newLint := hookAssetDestination(root, "lint", hookAssetHash(updated, true))
+	const lintHook = `
+[hook_asset.lint]
+source = 'hooks/lint.sh'
+kind = 'file'
+executable = true
+
+[[hook]]
+name = 'lint'
+event = 'PreToolUse'
+command = '{hook_file:lint}'
+targets = ['codex']
+timeout = 5
+`
+	testkit.WriteFile(t, root, "hooks/guard.sh", guard)
+	testkit.WriteFile(t, root, "hooks/lint.sh", lint)
+	initial := hookAssetManifest("{hook_file:guard} --check") + lintHook
+	testkit.WriteFile(t, root, "daem.toml", initial)
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	runHookAssetCLI(t, []string{"apply", "--yes", "--manifest", manifest}, 0)
+
+	claude := filepath.Join(root, ".claude", "settings.json")
+	host := strings.Replace(string(testkit.ReadFile(t, claude)), " --check", " --host", 1)
+	testkit.WriteFile(t, filepath.Dir(claude), filepath.Base(claude), host)
+	// A deferred hook still counts as an installed consumer of guard.
+	onlyCodex := strings.Replace(initial, "targets = [\"codex\", \"claude-code\"]\ntimeout = 5", "targets = [\"codex\"]\ntimeout = 5", 1)
+	testkit.WriteFile(t, root, "daem.toml", onlyCodex)
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	runHookAssetCLI(t, []string{"apply", "--ignore", "--yes", "--manifest", manifest}, 0)
+	testkit.AssertManagedPathState(t, loadHookAssetState(t, root), entity.KindHookAsset, "guard",
+		[]string{"claude-code", "codex"}, "project", hookAssetStatePath("guard", hookAssetHash(guard, true)),
+		string(artifact.InstalledFileHash([]byte(guard))), "file")
+	testkit.AssertFileContent(t, claude, host)
+
+	const retargeted = `
+version = 1
+targets = ['codex', 'claude-code']
+
+[[hook]]
+name = 'protect'
+event = 'Stop'
+command = '{hook_file:lint} --check'
+targets = ['codex', 'claude-code']
+timeout = 5
+`
+	testkit.WriteFile(t, root, "daem.toml", retargeted+lintHook)
+	testkit.WriteFile(t, root, "hooks/lint.sh", updated)
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	runHookAssetCLI(t, []string{"apply", "--ignore", "--yes", "--manifest", manifest}, 0)
+
+	testkit.AssertFileContent(t, claude, host)
+	testkit.AssertFileContent(t, oldGuard, guard)
+	testkit.AssertFileContent(t, newLint, updated)
+	if !strings.Contains(string(testkit.ReadFile(t, filepath.Join(root, ".codex", "hooks.json"))), newLint) {
+		t.Fatal("independent codex hooks did not switch to the new lint asset")
+	}
+}

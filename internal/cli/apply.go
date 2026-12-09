@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,8 +44,27 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 	flags.Bool("json", false, "emit structured JSON output")
 	verbose := flags.Bool("verbose", false, "emit additional human-readable evidence")
 	yes := flags.Bool("yes", false, "bypass confirmation when applying mutations")
+	ignore := flags.Bool("ignore", false, "leave conflicting outputs unchanged and apply independent work")
 	manageExisting := flags.Bool("manage-existing", false, "record exact-match unmanaged outputs as managed without writing those outputs")
 	flags.Var(&targetValues, "target", "target to reconcile; may be repeated")
+	var resources, keys []string
+	flags.Func("only", "apply the named managed output (kind/name); repeatable", func(value string) error {
+		resources = append(resources, value)
+		return nil
+	})
+	flags.Func("key", "select an exact RFC 6901 key in one agent-config output; repeatable", func(value string) error {
+		keys = append(keys, value)
+		return nil
+	})
+	var expectedFingerprint string
+	flags.Func("expect-plan", "require the fingerprint from the named apply preview", func(value string) error {
+		decoded, err := hex.DecodeString(value)
+		if expectedFingerprint != "" || err != nil || len(decoded) != 32 || hex.EncodeToString(decoded) != value {
+			return fmt.Errorf("provide one complete apply preview fingerprint")
+		}
+		expectedFingerprint = value
+		return nil
+	})
 	arguments := prepareGoArguments(flags, args)
 	response := newCommandResponse("apply", arguments.output, stdout, stderr)
 
@@ -74,7 +94,26 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			return response.failure(usageFailure, clipresent.NewFailureDiagnostic("apply failed: --json requires --dry-run or --yes"))
 		}
 
+		namedSelection, err := applyworkflow.ParseNamedSelection(resources, keys)
+		if err != nil {
+			return response.failure(usageFailure, humanFailureDiagnostic(err))
+		}
+
+		if expectedFingerprint != "" && (!*yes || len(resources) == 0) {
+			return response.failure(usageFailure, clipresent.NewFailureDiagnostic("apply failed: --expect-plan requires --yes and --only"))
+		}
+
+		if *ignore && len(resources) != 0 {
+			return response.failure(usageFailure, clipresent.NewFailureDiagnostic("apply failed: --ignore cannot be combined with --only"))
+		}
 		interactiveConfirmation := !*dryRun && !*yes
+		conflictPolicy := applyworkflow.StrictConflicts
+		switch {
+		case *ignore:
+			conflictPolicy = applyworkflow.IgnoreConflicts
+		case interactiveConfirmation && len(resources) == 0:
+			conflictPolicy = applyworkflow.OfferConflicts
+		}
 		if interactiveConfirmation && !options.confirmation.allowsInteractiveAuthorization() {
 			printInteractiveConfirmationRequired(stderr, "apply", "apply")
 			fmt.Fprintln(stderr, "next: run daem apply --dry-run first, then rerun with --yes when the plan is acceptable")
@@ -86,6 +125,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				ManifestPath:           *manifestPath,
 				LockfilePath:           "",
 				TargetValues:           targetValues.strings(),
+				NamedSelection:         namedSelection,
+				ConflictPolicy:         conflictPolicy,
 				RelationObservations:   options.applyExecuteOptions.RelationObservations,
 				ManageUnmanagedMatches: *manageExisting,
 			})
@@ -111,6 +152,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					RecoveryCleanup:      planning.RecoveryCleanup,
 					Command:              "apply",
 					Mode:                 "dry-run",
+					NamedWorkOnly:        planning.NamedWorkOnly,
+					DeferredOutputs:      planning.DeferredOutputs,
+					Fingerprint:          planning.PreviewFingerprint,
 					LockfilePath:         planning.LockfilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(planning.LockOnly),
 					Reconciliation:       planning.Reconciliation,
@@ -164,6 +208,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			ManifestPath:           *manifestPath,
 			LockfilePath:           "",
 			TargetValues:           targetValues.strings(),
+			NamedSelection:         namedSelection,
+			ConflictPolicy:         conflictPolicy,
+			ExpectedFingerprint:    expectedFingerprint,
 			RelationObservations:   options.applyExecuteOptions.RelationObservations,
 			ManageUnmanagedMatches: *manageExisting,
 		})
@@ -176,6 +223,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				failure := applyworkflow.ClassifyFailure(err, readinessPlanning.CommandResult)
 				jsonInput := clipresent.ApplyResultJSONInput{
 					ActionCount:          0,
+					NamedWorkOnly:        readinessPlanning.NamedWorkOnly,
+					DeferredOutputs:      readinessPlanning.DeferredOutputs,
 					ClaudeHookSettings:   readinessPlanning.ClaudeHookSettings,
 					PermissionProtection: readinessPlanning.PermissionProtection,
 					StatefilePath:        readinessPlanning.StatefilePath,
@@ -200,6 +249,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			diagnostic := applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, readinessPlanning.CommandResult, *verbose)
 			fmt.Fprintln(stderr, diagnostic.WithPrefix("apply failed: ").HumanText())
 			if readinessPlanning.ReconciliationReady {
+				clipresent.PrintApplyDeferrals(stderr, "Conflicts left unchanged", readinessPlanning.DeferredOutputs)
 				clipresent.PrintActionPlanWithOptions(
 					stderr,
 					"apply",
@@ -228,6 +278,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				PermissionProtection: readinessPlanning.PermissionProtection,
 				RecoveryCleanup:      readinessPlanning.RecoveryCleanup,
 				Reconciliation:       readinessPlanning.Reconciliation,
+				DeferredOutputs:      readinessPlanning.DeferredOutputs,
 			}); err != nil {
 				return failApplyProjection(response, err, false)
 			}
@@ -238,6 +289,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		}
 
 		humanOptions := clipresent.HumanOptions{Verbose: *verbose}
+		if arguments.output != requestedJSON && readinessPlanning.NamedWorkOnly {
+			fmt.Fprintln(stdout, "Apply scope: named outputs only")
+		}
+		ignoreNewConflicts := *ignore
 		if interactiveConfirmation {
 			clipresent.PrintRecoveryCleanup(stdout, readinessPlanning.RecoveryCleanup)
 			clipresent.PrintPermissionProtection(stdout, readinessPlanning.PermissionProtection)
@@ -248,8 +303,17 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				MCPStatuses:        mcpStatuses,
 			}, humanOptions)
 			clipresent.PrintDiagnosticsWithOptions(stdout, readinessPlanning.Diagnostics, humanOptions)
-			if applyConfirmationRequired(readinessPlanning.CommandResult) {
-				confirmed, err := options.confirmation.prompt("apply")
+			clipresent.PrintApplyDeferrals(stdout, "Conflicts to leave unchanged", readinessPlanning.DeferredOutputs)
+			if applyConfirmationRequired(readinessPlanning.CommandResult) || len(readinessPlanning.DeferredOutputs) != 0 {
+				var confirmed bool
+				var err error
+				if conflictPolicy == applyworkflow.OfferConflicts && len(readinessPlanning.DeferredOutputs) != 0 {
+					choice, promptErr := options.confirmation.chooseConflictDeferral("Apply ready work and leave these conflicts unchanged")
+					confirmed, err = choice != applyworkflow.StopForConflicts, promptErr
+					ignoreNewConflicts = choice == applyworkflow.IgnoreNewConflicts
+				} else {
+					confirmed, err = options.confirmation.prompt("apply")
+				}
 				if err != nil {
 					markOutputFailureReported(stdout)
 					printApplyFailure(stderr, err, applyFailureConfirmation, applyworkflow.CommandResult{}, *verbose)
@@ -270,7 +334,18 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		progress := newApplyProgressRenderer(arguments.output == requestedJSON, stderr, options)
 		executeOptions := options.applyExecuteOptions
 		executeOptions.ExecuteEvents = progress.Sink()
-		executeOptions.PlanWasDisclosed = interactiveConfirmation
+		executeOptions.PlanWasDisclosed = interactiveConfirmation || expectedFingerprint != ""
+		executeOptions.ResolveNewConflicts = nil
+		if interactiveConfirmation && conflictPolicy == applyworkflow.OfferConflicts {
+			executeOptions.ResolveNewConflicts = func(_ context.Context, newlyDeferred []applyworkflow.DeferredOutput) (applyworkflow.ConflictChoice, error) {
+				if ignoreNewConflicts {
+					return applyworkflow.IgnoreNewConflicts, nil
+				}
+				progress.Close()
+				clipresent.PrintApplyDeferrals(stdout, "New conflicts since approval", newlyDeferred)
+				return options.confirmation.chooseConflictDeferral("Leave these new conflicts unchanged and continue")
+			}
+		}
 		executeOptions.RelationOrderRiskAuthorizer = nil
 		if interactiveConfirmation {
 			executeOptions.RelationOrderRiskAuthorizer = newRelationOrderRiskAuthorizer(
@@ -290,6 +365,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					CarrierHandoffProgress: result.CarrierHandoffProgress,
 					RecoveryCleanup:        result.RecoveryCleanup,
 					ActionCount:            result.ActionCount,
+					NamedWorkOnly:          result.NamedWorkOnly,
+					DeferredOutputs:        result.DeferredOutputs,
 					PermissionProtection:   result.PermissionProtection,
 					StatefilePath:          result.StatefilePath,
 					LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
@@ -309,6 +386,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				}
 				return 1
 			}
+			clipresent.PrintApplyDeferrals(stderr, "Conflicts left unchanged", result.DeferredOutputs)
 			clipresent.PrintRecoveryCleanup(stderr, result.RecoveryCleanup)
 			clipresent.PrintDelegateAttemptsWithOptions(stderr, delegateAttemptInputs, humanOptions)
 			clipresent.PrintCarrierHandoffProgressWithOptions(stderr, result.Reconciliation, result.CarrierHandoffProgress, humanOptions)
@@ -340,6 +418,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				CarrierHandoffProgress: result.CarrierHandoffProgress,
 				RecoveryCleanup:        result.RecoveryCleanup,
 				ActionCount:            result.ActionCount,
+				NamedWorkOnly:          result.NamedWorkOnly,
+				DeferredOutputs:        result.DeferredOutputs,
 				PermissionProtection:   result.PermissionProtection,
 				StatefilePath:          result.StatefilePath,
 				LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
@@ -358,6 +438,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			return 0
 		}
 
+		clipresent.PrintApplyDeferrals(stdout, "Conflicts left unchanged", result.DeferredOutputs)
 		clipresent.PrintRecoveryCleanup(stdout, result.RecoveryCleanup)
 		if *verbose {
 			fmt.Fprintf(stdout, "applied: %s\n", clipresent.CountLabel(result.ActionCount, "action", "actions"))
@@ -377,7 +458,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		var presentErr error
 		if *verbose {
 			clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
-			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions)
+			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions, result.DeferredOutputs)
 			presentErr = clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions)
 		} else {
 			presentErr = clipresent.PrintApplyChangeResults(stdout, result, readinessPlanning.Reconciliation)
@@ -517,6 +598,9 @@ func applyFailurePrimary(stage applyFailureStage, err error, result applyworkflo
 				return clipresent.FailureDiagnosticFromError(cause), failure.Reason()
 			}
 			if failure.Phase() == applyworkflow.FailurePhasePreflight && failure.Reason() == applyworkflow.FailureReasonApplyRefused {
+				if detail, selected := applyworkflow.NamedSelectionRefusalDetail(err); selected {
+					return clipresent.NewFailureDiagnostic(detail), failure.Reason()
+				}
 				if diagnostic, mismatch := claudeHookProfileDiagnostic(err); mismatch {
 					return diagnostic, failure.Reason()
 				}

@@ -25,6 +25,7 @@ import (
 type NativeSourcePreparationInput struct {
 	Environment            desired.Environment
 	Selection              targetselection.Selection
+	SelectedProjections    reconcile.SelectedProjections
 	SourceEpoch            lockobserve.SourceEpoch
 	Documents              journalpublication.NativeDocumentObservationBatch
 	Codecs                 aggregate.CodecCatalog
@@ -160,11 +161,12 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	retiredKeys := make(map[topology.SubjectID]struct{})
 	var adoptions []projection.NativeWholeAdoptionPlan
 	for _, source := range sources {
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		if placement.Ownership() != agentconfig.OwnershipDocument || !slices.ContainsFunc(beforeKeys, func(state durable.ManagedAggregateState) bool {
-			owner, _, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
-			return native && owner == source.SourceContract().EntityID()
-		}) {
+		whole, present := source.WholeProjection()
+		if !present || input.SelectedProjections.Excludes(whole.SubjectID()) ||
+			!slices.ContainsFunc(beforeKeys, func(state durable.ManagedAggregateState) bool {
+				owner, _, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
+				return native && owner == source.SourceContract().EntityID()
+			}) {
 			continue
 		}
 		if nativeSourceDocumentUnavailable(&input.Documents, source.SourceContract()) {

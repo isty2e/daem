@@ -242,7 +242,7 @@ func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPa
 	}
 
 	reference := projectionHumanReference(decision.Subject())
-	printResourceLocation(output, reference.displayName(), managedPathConsumers(decision), decision.Scope())
+	printResourceLocation(output, reference.displayName(), decision.PlacementConsumers(), decision.Scope())
 	printProjectionPlacement(output, reference, disambiguate)
 	if phase == projectionCompletion {
 		printCompletedManagedPathEffect(output, decision)
@@ -254,7 +254,7 @@ func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPa
 		fmt.Fprintln(output, "    output: "+label)
 	}
 	if decision.IsBlocked() {
-		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+		fmt.Fprintf(output, "    blocked: %s\n", managedPathBlockReason(decision))
 	}
 	if decision.RemovesAdditionalEntries() {
 		fmt.Fprintln(output, "    "+skillTreeRemovalNotice)
@@ -378,7 +378,7 @@ func ambiguousProjectionLocations(decisions []reconcile.Decision) map[topology.S
 		var consumers []target.Target
 		var scope target.Scope
 		if managed, ok := decision.ManagedPath(); ok {
-			subject, consumers, scope = managed.Subject(), managedPathConsumers(managed), managed.Scope()
+			subject, consumers, scope = managed.Subject(), managed.PlacementConsumers(), managed.Scope()
 		} else if aggregate, ok := decision.Aggregate(); ok {
 			subject, consumers, scope = aggregate.Subject(), []target.Target{aggregate.Target()}, aggregate.Scope()
 		} else {

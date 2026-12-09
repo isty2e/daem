@@ -102,6 +102,15 @@ func CanonicalHookContribution(input commandhook.ContributionInput) (string, err
 	return string(content), nil
 }
 
+// RecordedHookPaths reads literal path operands from the canonical Hook command.
+func (hookJSONCodec) RecordedHookPaths(content string) ([]string, error) {
+	contribution, err := parseCanonicalHookContribution(content)
+	if err != nil {
+		return nil, err
+	}
+	return literalHookPaths(contribution.Group.Hooks[0].Command), nil
+}
+
 // ValidateCanonicalHookContribution rejects non-canonical or malformed locked Hook bytes.
 func ValidateCanonicalHookContribution(content string) error {
 	_, err := decodeCanonicalHookContribution(content)

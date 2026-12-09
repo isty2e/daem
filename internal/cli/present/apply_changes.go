@@ -235,7 +235,7 @@ func PrintApplyChangeResults(output io.Writer, result applyworkflow.CommandResul
 		return err
 	}
 	printCompactApplyOrderResults(rows, result.RelationOrderResults, planned.RelationOrders())
-	printPlanResult(rows, result.Reconciliation, HumanOptions{}, true)
+	printPlanResult(rows, result.Reconciliation, HumanOptions{}, true, result.DeferredOutputs)
 	PrintApplyCarrierRecordRetirements(rows, result.CarrierRecordRetirements)
 	if !rows.started && result.ActionCount == 0 && len(result.DelegateAttempts) == 0 && len(result.CarrierAdoptionResults) == 0 {
 		if len(result.RecoveryCleanup) == 0 {

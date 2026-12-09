@@ -29,6 +29,7 @@ type assessmentPlanInput struct {
 	carrierIntents         reconcilehostroute.CarrierIntents
 	selection              targetselection.Selection
 	selectedTargets        reconcile.SelectedTargets
+	selectedProjections    reconcile.SelectedProjections
 	supplyObservations     []observe.ExactSupplyObservation
 	currentState           durable.Snapshot
 	globalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -38,6 +39,8 @@ type assessmentPlanInput struct {
 	operationContext       reconcile.OperationContext
 	managedInputs          managedPathPlanningInputs
 	aggregateInputs        managedAggregatePlanningInputs
+	installedHookUses      reconcile.HookAssetUses
+	desiredHookUses        reconcile.HookAssetUses
 	managedEvidence        []observe.ManagedPathEvidence
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
@@ -79,12 +82,16 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 	aggregateConstraints := append(effectiveConstraints, providerConstraints...)
 
 	managedPaths, aggregates, err := buildProjectionDecisions(projectionPlanningInput{
+		operationContext:        input.operationContext,
 		environment:             input.environment,
 		locked:                  input.locked.Locked,
 		selectedTargets:         input.selectedTargets,
+		selectedProjections:     input.selectedProjections,
 		supplyObservations:      input.supplyObservations,
 		managedPathStates:       input.managedInputs.states,
 		managedPathEvidence:     input.managedEvidence,
+		installedHookUses:       input.installedHookUses,
+		desiredHookUses:         input.desiredHookUses,
 		aggregateExpected:       input.aggregateInputs.expected,
 		aggregateDesired:        input.aggregateInputs.desired,
 		aggregateConstraints:    aggregateConstraints,
@@ -103,9 +110,16 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 	if err != nil {
 		return assessmentDecisionPlan{}, err
 	}
+	if input.selectedProjections.Restricted() {
+		result, err := reconcile.NewResult(reconcile.ResultInput{
+			Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
+		})
+		return assessmentDecisionPlan{result: result}, err
+	}
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
 		Locked:              input.locked,
 		SelectedTargets:     input.selectedTargets,
+		SelectedProjections: input.selectedProjections,
 		Context:             input.operationContext,
 		BlockedDependencies: blockedProjectionDependencies(managedPaths, aggregates),
 	})

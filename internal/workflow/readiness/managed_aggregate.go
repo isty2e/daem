@@ -21,6 +21,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile"
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
@@ -31,6 +32,7 @@ type managedAggregatePlanningInputs struct {
 	expected []lock.LockedSubjectContract
 	desired  []aggregate.SubjectContribution
 	states   []durable.ManagedAggregateState
+	hooks    topologyhook.Model
 	aggregateDocumentObservations
 }
 
@@ -70,6 +72,7 @@ func buildManagedAggregatePlanningInputs(
 	mcpEncoder lockrefine.MCPContributionEncoder,
 	codecs aggregate.CodecCatalog,
 	physicalBudget *physicalwork.Budget,
+	projections reconcile.SelectedProjections,
 	native ...nativeAssessmentSources,
 ) (managedAggregatePlanningInputs, error) {
 	lowered, err := topologyhook.Lower(environment.HookAssets(), environment.Hooks())
@@ -155,11 +158,26 @@ func buildManagedAggregatePlanningInputs(
 	if physicalBudget != nil {
 		pathBudget = physicalBudget
 	}
+	observedDesired, observedStates := desiredContributions, states
+	if projections.LimitsEffects() {
+		observedDesired = nil
+		for _, item := range desiredContributions {
+			if projections.Includes(item.SubjectID()) {
+				observedDesired = append(observedDesired, item)
+			}
+		}
+		observedStates = nil
+		for _, state := range states {
+			if projections.Includes(state.Subject()) {
+				observedStates = append(observedStates, state)
+			}
+		}
+	}
 	observations, err := observeAggregateDocuments(
 		ctx,
 		resolver,
-		desiredContributions,
-		states,
+		observedDesired,
+		observedStates,
 		selection,
 		codecs,
 		pathBudget,
@@ -169,7 +187,7 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, err
 	}
 	return managedAggregatePlanningInputs{
-		expected: expected, desired: desiredContributions, states: states,
+		expected: expected, desired: desiredContributions, states: states, hooks: lowered,
 		aggregateDocumentObservations: observations,
 	}, nil
 }

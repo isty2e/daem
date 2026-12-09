@@ -165,8 +165,9 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	if input.Native != nil && input.Native.Documents != nil {
 		prepared, err := PrepareNativeSources(ctx, NativeSourcePreparationInput{
 			Environment: input.Environment, Selection: input.Selection, SourceEpoch: epoch,
-			Documents: *input.Native.Documents,
-			Codecs:    input.Codecs, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
+			SelectedProjections: input.SelectedProjections,
+			Documents:           *input.Native.Documents,
+			Codecs:              input.Codecs, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
 		})
 		if err != nil {
 			return nativeAssessmentSources{}, err
@@ -174,6 +175,33 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		facts.preparation = &prepared
 	}
 	return facts, nil
+}
+
+// ErrSelectedOwnershipTransition rejects an ownership change outside the authority of a named apply request.
+var ErrSelectedOwnershipTransition = errors.New("--only cannot change document ownership mode; preview a full apply")
+
+func rejectSelectedOwnershipTransitions(projections reconcile.SelectedProjections, prepared NativeSourcePreparation) error {
+	for _, transition := range prepared.Narrowings() {
+		if projections.Includes(transition.Baseline().Subject()) {
+			return ErrSelectedOwnershipTransition
+		}
+		for _, item := range transition.DesiredContributions() {
+			if projections.Includes(item.SubjectID()) {
+				return ErrSelectedOwnershipTransition
+			}
+		}
+	}
+	for _, transition := range prepared.WholeAdoptions() {
+		if projections.Includes(transition.Decision().Subject()) {
+			return ErrSelectedOwnershipTransition
+		}
+		for _, subject := range transition.RetiredSubjects() {
+			if projections.Includes(subject) {
+				return ErrSelectedOwnershipTransition
+			}
+		}
+	}
+	return nil
 }
 
 func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, native *NativeAssessmentInput) (ownershipobserve.Result, error) {

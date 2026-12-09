@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
@@ -28,6 +30,8 @@ type providerPhaseExecution struct {
 	authorityEvidence             applyAuthorityEvidence
 	firstEffectRevisions          mutation.RevisionSet
 	currentContinuation           applyContinuationPlan
+	narrowedSchedule              *applyForwardEffectSchedule
+	approvedReport                *CommandResult
 	rebound                       bool
 	uncompensatedEffectsAttempted bool
 }
@@ -94,13 +98,13 @@ func requireCurrentMCPProviders(
 // provider prerequisite is not authorized to change. Carrier relation,
 // provider-version, attempt-history, adoption, and global-claim facts are
 // intentionally excluded because the prerequisite phase owns those changes.
-func providerStableFingerprint(
+func providerStableIdentity(
 	planned commandPlan,
 	operationContext reconcile.OperationContext,
-) (mutation.OperationFingerprint, error) {
+) (operationplan.ProviderStableIdentityInput, error) {
 	projectRoot, err := projectRootFingerprint(planned)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	targets := planned.context.Selection.Targets()
 	targetValues := make([]string, 0, len(targets))
@@ -111,31 +115,31 @@ func providerStableFingerprint(
 		managedPathFingerprintRows(planned.assessment.Reconciliation.ManagedPaths()),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	aggregates, err := marshalProviderStableFingerprintProjection(
 		aggregateFingerprintRows(planned.assessment.Reconciliation.Aggregates()),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	relationActions, err := marshalProviderStableFingerprintProjection(
 		relationFingerprintRows(nonProviderRelationActions(planned)),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	carrierAbsences, err := marshalProviderStableFingerprintProjection(
 		carrierAbsenceFingerprintRows(nonProviderCarrierAbsences(planned)),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	delegateActions, err := marshalProviderStableFingerprintProjection(
 		delegateFingerprintRows(planned.result.Reconciliation.Delegates()),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	owner, err := marshalProviderStableFingerprintProjection(ownershipOwnerFingerprintFacts{
 		StatefileAuthority: pathAuthorityFingerprintFactsFor(
@@ -144,25 +148,25 @@ func providerStableFingerprint(
 		ManifestPath: planned.assessment.Owner.ManifestPath(),
 	})
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	ownership, err := marshalProviderStableFingerprintProjection(
 		ownershipFingerprintFacts(planned.assessment.Ownership),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	diagnostics, err := marshalProviderStableFingerprintProjection(
 		diagnosticFingerprintRows(planned.result.Diagnostics),
 	)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
 	projectRootJSON, err := marshalProviderStableFingerprintProjection(projectRoot)
 	if err != nil {
-		return mutation.OperationFingerprint{}, err
+		return operationplan.ProviderStableIdentityInput{}, err
 	}
-	return operationplan.ProviderStableOperationFingerprint(operationplan.ProviderStableIdentityInput{
+	return operationplan.ProviderStableIdentityInput{
 		ManifestPath:     planned.result.ManifestPath,
 		LockfilePath:     planned.result.LockfilePath,
 		LockfileExplicit: planned.result.LockfileExplicit,
@@ -179,7 +183,15 @@ func providerStableFingerprint(
 		Ownership:        ownership,
 		Diagnostics:      diagnostics,
 		ProjectRoot:      projectRootJSON,
-	})
+	}, nil
+}
+
+func providerStableFingerprint(planned commandPlan, purpose reconcile.OperationContext) (mutation.OperationFingerprint, error) {
+	identity, err := providerStableIdentity(planned, purpose)
+	if err != nil {
+		return mutation.OperationFingerprint{}, err
+	}
+	return operationplan.ProviderStableOperationFingerprint(identity)
 }
 
 func marshalProviderStableFingerprintProjection[T any](value T) (json.RawMessage, error) {
@@ -273,6 +285,7 @@ func providerCarrierSubjects(planned commandPlan) map[string]struct{} {
 	for _, prerequisite := range planned.assessment.MCPProviders {
 		result[prerequisite.Observation().Carrier().CarrierSubject().String()] = struct{}{}
 	}
+	maps.Copy(result, planned.settledProviderCarriers)
 	return result
 }
 
@@ -302,6 +315,9 @@ func requireSettledMCPProviderRelations(planned commandPlan) error {
 			)
 		}
 	}
+	if len(unsettled) != 0 {
+		return fmt.Errorf("MCP provider relations %q are absent after prerequisite execution", slices.Sorted(maps.Keys(unsettled)))
+	}
 	return nil
 }
 
@@ -328,7 +344,7 @@ func runMCPProviderPrerequisitePhase(
 	ctx context.Context,
 	current *commandPlan,
 	providerActions []reconcile.RelationAction,
-	reservedFinalSchedule applyFinalScheduleBinding,
+	reserved applyStateDirEffectPlan,
 	currentInput CommandInput,
 	execution preparedExecution,
 	visibleAuthority applyAuthorityEvidence,
@@ -338,6 +354,7 @@ func runMCPProviderPrerequisitePhase(
 	firstEffectRevisions mutation.RevisionSet,
 	executionGuard applyExecutionGuard,
 	options runOptions,
+	resolveConflicts ConflictAuthorizer,
 	planWasDisclosed bool,
 ) (providerPhaseExecution, error) {
 	result := providerPhaseExecution{
@@ -402,208 +419,22 @@ func runMCPProviderPrerequisitePhase(
 	}
 	result.rebound = true
 
-	// Explicit test observations are intentionally discarded here. The
-	// post-effect plan must come from the host rather than replaying
-	// caller-supplied pre-effect evidence.
-	currentInput.RelationObservations = nil
-	if err := executionGuard.requireDeclarationsCurrent(
-		ctx,
-		"post-provider replan",
-	); err != nil {
-		return result, err
-	}
-	refreshed, err := planReadinessAtPathsWithBarrierValidation(
-		ctx,
-		currentInput,
-		execution.operationContext,
-		current.context.Paths,
-		&current.barrier,
-		options.validateRecoveryBarrier,
-	)
+	remainder, err := requalifySettledProviderRemainder(ctx, providerRemainderBasis{
+		approved: *current, authority: visibleAuthority, reserved: reserved, actions: providerActions,
+		state: providerState, claims: providerClaims, stable: stableBefore, purpose: execution.operationContext,
+	}, currentInput, store, executionGuard, options.validateRecoveryBarrier, resolveConflicts, planWasDisclosed)
 	if err != nil {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"replan after MCP provider prerequisite",
-			err,
-		)
-	}
-	refreshed.projectRoot = current.projectRoot
-	refreshed.handoffReservation = current.handoffReservation
-	if err := validatePostProviderPlan(refreshed); err != nil {
+		result.approvedReport = remainder.approvedReport
 		return result, err
 	}
-	if err := requireCurrentMCPProviders(refreshed.assessment.MCPProviders); err != nil {
-		return result, err
+	*current = remainder.plan
+	result.currentContinuation = remainder.schedule.continuation
+	result.leases = remainder.leases
+	result.authorityEvidence = remainder.authority
+	result.firstEffectRevisions = remainder.revisions
+	if len(current.result.DeferredOutputs) > len(currentInput.deferredOutputs) {
+		result.narrowedSchedule = &remainder.schedule
 	}
-	stableAfter, err := providerStableFingerprint(refreshed, execution.operationContext)
-	if err != nil || !stableBefore.Equal(stableAfter) {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"disclosed non-provider plan changed after MCP provider prerequisite",
-			err,
-		)
-	}
-	refreshedAuthority, err := buildApplyAuthorityEvidence(ctx, refreshed)
-	if err != nil {
-		return result, fmt.Errorf("derive post-provider apply authority: %w", err)
-	}
-	if !operationplan.FactsCover(visibleAuthority.facts, refreshedAuthority.facts) {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"MCP provider prerequisite expanded apply authority",
-			nil,
-		)
-	}
-	if _, err := equivalentProviderFinalSchedule(
-		reservedFinalSchedule,
-		refreshed,
-		providerActions,
-	); err != nil {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"MCP provider prerequisite changed the reserved apply effect schedule",
-			err,
-		)
-	}
-	reboundLeases, err := store.Acquire(ctx, refreshedAuthority.domains...)
-	if err != nil {
-		return result, err
-	}
-	releaseRebound := true
-	defer func() {
-		if releaseRebound {
-			_ = reboundLeases.Release()
-		}
-	}()
-	if err := options.validateRecoveryBarrier(ctx); err != nil {
-		return result, err
-	}
-	if _, err := projectRootFingerprint(refreshed); err != nil {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"project root changed after MCP provider prerequisite",
-			err,
-		)
-	}
-	reboundFirstEffectRevisions, err := mutation.CaptureRevisionSet(
-		ctx,
-		refreshedAuthority.firstEffectRevisions...,
-	)
-	if err != nil {
-		return result, err
-	}
-	if err := executionGuard.requireDeclarationsCurrent(
-		ctx,
-		"post-provider leased replan",
-	); err != nil {
-		return result, err
-	}
-
-	underLease, err := planReadinessAtPathsWithBarrierValidation(
-		ctx,
-		currentInput,
-		execution.operationContext,
-		refreshed.context.Paths,
-		&refreshed.barrier,
-		options.validateRecoveryBarrier,
-	)
-	if err != nil {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"replan under post-provider leases",
-			err,
-		)
-	}
-	underLease.projectRoot = current.projectRoot
-	if err := validatePostProviderPlan(underLease); err != nil {
-		return result, err
-	}
-	if err := requireCurrentMCPProviders(underLease.assessment.MCPProviders); err != nil {
-		return result, err
-	}
-	underLeaseOperation, err := applyOperationFingerprint(
-		underLease,
-		execution.operationContext,
-	)
-	if err != nil {
-		return result, err
-	}
-	refreshedOperation, err := applyOperationFingerprint(
-		refreshed,
-		execution.operationContext,
-	)
-	if err != nil || !refreshedOperation.Equal(underLeaseOperation) {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"post-provider plan changed while acquiring leases",
-			err,
-		)
-	}
-	underLeaseAuthority, err := buildApplyAuthorityEvidence(ctx, underLease)
-	if err != nil {
-		return result, fmt.Errorf("derive leased post-provider apply authority: %w", err)
-	}
-	if !refreshedAuthority.authorityFingerprint.Equal(
-		underLeaseAuthority.authorityFingerprint,
-	) {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"post-provider authority changed while acquiring leases",
-			nil,
-		)
-	}
-	if matches, err := reboundFirstEffectRevisions.MatchesCurrent(ctx); err != nil {
-		return result, err
-	} else if !matches {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"post-provider revisions changed before execution",
-			nil,
-		)
-	}
-	if matches, err := reboundLeases.DomainsMatchCurrent(ctx); err != nil {
-		return result, err
-	} else if !matches {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"post-provider mutation domains changed before execution",
-			nil,
-		)
-	}
-	if covered, err := reboundLeases.CoversPhysicalAuthority(underLeaseAuthority.documentWrites); err != nil || !covered {
-		return result, providerPhaseStale(planWasDisclosed, "document view changed under post-provider leases", err)
-	}
-	if _, err := projectRootFingerprint(underLease); err != nil {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"project root changed under post-provider leases",
-			err,
-		)
-	}
-	if err := executionGuard.requireDeclarationsCurrent(
-		ctx,
-		"final MCP provider replan",
-	); err != nil {
-		return result, err
-	}
-	currentSchedule, err := equivalentProviderFinalSchedule(
-		reservedFinalSchedule,
-		underLease,
-		providerActions,
-	)
-	if err != nil {
-		return result, providerPhaseStale(
-			planWasDisclosed,
-			"MCP provider prerequisite changed the leased apply effect schedule",
-			err,
-		)
-	}
-	*current = underLease
-	result.currentContinuation = currentSchedule.continuation
-	result.leases = reboundLeases
-	result.authorityEvidence = underLeaseAuthority
-	result.firstEffectRevisions = reboundFirstEffectRevisions
-	releaseRebound = false
 	return result, nil
 }
 

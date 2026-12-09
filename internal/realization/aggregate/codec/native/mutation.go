@@ -101,6 +101,9 @@ func (codec documentCodec) Restore(document aggregate.Document, input aggregate.
 	if err != nil {
 		return aggregate.RenderedDocument{}, nativeFailure(aggregate.CodecFailureCanonicalInvalid, output.KeyPath{})
 	}
+	if err := baseline.ValidateRestorationCoverage(); err != nil {
+		return aggregate.RenderedDocument{}, nativeFailure(aggregate.CodecFailureSelectedShapeUnsupported, output.KeyPath{})
+	}
 	parsed, failure := codec.parse(document)
 	if failure != nil {
 		return aggregate.RenderedDocument{}, failure

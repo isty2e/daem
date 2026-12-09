@@ -74,6 +74,8 @@ type ApplyResultJSONInput struct {
 	LockOnly               LockOnlyResources
 	Reconciliation         reconcile.Result
 	ExecutionAttempted     bool
+	NamedWorkOnly          bool
+	DeferredOutputs        []applyworkflow.DeferredOutput
 	DelegateAttempts       []DelegateAttemptInput
 	HostRouteAttempts      []durableattempt.HostRouteAttempt
 	CarrierAdoptionResults []durablecarrier.ManagedCarrierClaim
@@ -87,6 +89,8 @@ type applyResultJSONOutput struct {
 	SchemaVersion        int                         `json:"schema_version"`
 	Command              string                      `json:"command"`
 	Mode                 string                      `json:"mode"`
+	Selection            string                      `json:"selection,omitempty"`
+	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
 	ActionCount          int                         `json:"action_count"`
 	StatefilePath        string                      `json:"statefile_path"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
@@ -127,7 +131,11 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 	}
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	relations := input.Reconciliation.Relations()
-	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings)
+	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings, input.DeferredOutputs)
+	if err != nil {
+		return err
+	}
+	deferred, err := projectDeferredOutputs(input.DeferredOutputs, input.ClaudeHookSettings)
 	if err != nil {
 		return err
 	}
@@ -137,6 +145,8 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 		SchemaVersion:        contractversion.ApplyResultJSON,
 		Command:              "apply",
 		Mode:                 "write",
+		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
+		DeferredOutputs:      deferred,
 		ActionCount:          input.ActionCount,
 		StatefilePath:        input.StatefilePath,
 		LockOnly:             input.LockOnly,

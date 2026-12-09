@@ -28,6 +28,7 @@ type AggregateInput struct {
 	ObservationFailures    []observe.AggregateObservationFailure
 	PreconditionEvidence   []observe.AggregatePreconditionEvidence
 	SelectedTargets        reconcile.SelectedTargets
+	SelectedProjections    reconcile.SelectedProjections
 	ManageUnmanagedMatches bool
 	Owner                  stateauthority.Authority
 	Ownership              []observe.OwnershipObservation
@@ -130,16 +131,17 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 		input.Locked,
 		input.Expected,
 		selection,
+		input.SelectedProjections,
 		input.Codecs,
 	)
 	if err != nil {
 		return nil, err
 	}
-	desired, err := desiredAggregateSubjects(input.Desired, expected, selection)
+	desired, err := desiredAggregateSubjects(input.Desired, expected, selection, input.SelectedProjections)
 	if err != nil {
 		return nil, err
 	}
-	states, err := selectedAggregateStates(input.States, selection)
+	states, err := selectedAggregateStates(input.States, selection, input.SelectedProjections)
 	if err != nil {
 		return nil, err
 	}
