@@ -877,7 +877,10 @@ func planReadinessAtPathsWithAssessor(
 
 	deferred := input.deferredOutputs
 	if input.conflictDiscovery != fixedDeferrals && planning.Reconciliation.HasErrors() {
-		discovered := outputConflicts(planning, input.conflictDiscovery)
+		discovered, err := outputConflicts(planning, assessmentInput.Resolver, input.conflictDiscovery)
+		if err != nil {
+			return planned, err
+		}
 		if len(discovered) != 0 {
 			deferred = slices.Concat(deferred, discovered)
 			selected, err := deferOutputProjections(deferred)

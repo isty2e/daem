@@ -102,6 +102,23 @@ func CanonicalHookContribution(input commandhook.ContributionInput) (string, err
 	return string(content), nil
 }
 
+// RecordedAssetPaths finds previously rendered managed paths in a canonical
+// Hook contribution. It does not infer assets or interpret the command.
+func RecordedAssetPaths(content string, candidates []string) ([]string, error) {
+	contribution, err := parseCanonicalHookContribution(content)
+	if err != nil {
+		return nil, err
+	}
+	command := contribution.Group.Hooks[0].Command
+	var matched []string
+	for _, path := range candidates {
+		if strings.Contains(command, path) {
+			matched = append(matched, path)
+		}
+	}
+	return matched, nil
+}
+
 // ValidateCanonicalHookContribution rejects non-canonical or malformed locked Hook bytes.
 func ValidateCanonicalHookContribution(content string) error {
 	_, err := decodeCanonicalHookContribution(content)

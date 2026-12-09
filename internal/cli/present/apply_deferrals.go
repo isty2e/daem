@@ -36,6 +36,9 @@ func projectDeferredOutputs(values []applyworkflow.DeferredOutput, settings dura
 		if value.Dependent {
 			reason = "depends_on_conflict"
 		}
+		if path, managed := value.Decision.ManagedPath(); managed {
+			output.Targets = targetStrings(path.PlacementConsumers())
+		}
 		rows = append(rows, deferredOutputJSON{
 			Subject: output.Subject, Resource: output.Resource, ResourceID: output.ResourceID,
 			Target: output.Target, Targets: output.Targets, Scope: output.Scope,

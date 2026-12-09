@@ -117,7 +117,7 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 					return applyForwardEffectSchedule{}, err
 				}
 				if _, err := qualification.conflicts.bind(forward.schedule.managedSuffix, native, *fresh); err != nil {
-					return applyForwardEffectSchedule{}, err
+					return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, err)
 				}
 				schedule, bindErr = bindNativeReservedContinuation(*fresh, providers, forward)
 			default:

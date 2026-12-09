@@ -6,6 +6,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -147,13 +148,23 @@ func reconcileAggregateDocumentSemantics(
 		currentByAddress[state.Contract().Address()] = state
 	}
 
+	var retiringKeys map[output.KeyPath]struct{}
+	if nativeOperation != nil {
+		retiringKeys = make(map[output.KeyPath]struct{})
+		for _, group := range groups {
+			if len(group.desired) == 0 && len(group.previous) != 0 && len(group.blocked) == 0 {
+				retiringKeys[group.contract.Address().KeyPath()] = struct{}{}
+			}
+		}
+	}
+
 	projections := make([]aggregateProjectionDecision, 0, len(groups))
 	intents := make([]aggregate.ProjectionIntent, 0, len(groups))
 	preBlocked := false
 	sharedTransition := false
 	for _, group := range groups {
 		current := currentByAddress[group.contract.Address()]
-		projection, intent, err := prepareAggregateProjection(codec, group, current, replacement, evidence.Document(), codecs)
+		projection, intent, err := prepareAggregateProjection(codec, group, current, retiringKeys, replacement, evidence.Document(), codecs)
 		if err != nil {
 			return aggregateDecision{}, err
 		}
@@ -324,6 +335,7 @@ func prepareAggregateProjection(
 	codec aggregate.Codec,
 	group aggregateGroupInput,
 	current aggregate.ProjectionState,
+	retiringKeys map[output.KeyPath]struct{},
 	replacement *topologyprojection.AgentConfigKeySelection,
 	document aggregate.Document,
 	codecs aggregate.CodecCatalog,
@@ -340,6 +352,16 @@ func prepareAggregateProjection(
 	}
 	if len(group.blocked) != 0 {
 		return blockAggregateProjectionFromFacts(projection, group), aggregate.ProjectionIntent{}, nil
+	}
+	if ancestor, obstructed := current.BlockedBy(); obstructed {
+		if _, retiring := retiringKeys[ancestor]; !retiring {
+			reason := reconcile.ReasonUnmanagedOutputExists
+			if len(group.previous) != 0 {
+				reason = reconcile.ReasonDriftedOutput
+			}
+			detail := fmt.Sprintf("native key is obstructed by occupied ancestor %q", ancestor)
+			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
+		}
 	}
 	if hasPiMCPSharedTransition(projection) {
 		reason, detail, err := checkPiMCPSharedTransition(projection, document, codecs)

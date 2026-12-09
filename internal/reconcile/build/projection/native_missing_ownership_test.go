@@ -40,12 +40,12 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 		t.Fatal(err)
 	}
 	group := aggregateGroupInput{contract: set.Contract(), desired: set.Contributions(), previous: []durable.ManagedAggregateState{row}}
-	blocked, _, err := prepareAggregateProjection(codec, group, current, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
+	blocked, _, err := prepareAggregateProjection(codec, group, current, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
 	if err != nil || blocked.Kind() != reconcile.AggregateBlocked || blocked.Reason() != reconcile.ReasonMissingOutput {
 		t.Fatal("ordinary native planning recreated a missing desired owned key", err)
 	}
 	group.desired = nil
-	retiring, intent, err := prepareAggregateProjection(codec, group, current, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
+	retiring, intent, err := prepareAggregateProjection(codec, group, current, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
 	if err != nil || retiring.Kind() == reconcile.AggregateBlocked || intent.Before().Present() {
 		t.Fatal("native absent retirement manufactured present before evidence", err)
 	}
@@ -86,7 +86,7 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 		contract: ordinary.contract, previous: []durable.ManagedAggregateState{ordinaryRow},
 		relocating: map[topology.SubjectID]struct{}{ordinaryRow.Subject(): {}},
 	}
-	refused, _, err := prepareAggregateProjection(ordinaryCodec, prior, ordinaryCurrent, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
+	refused, _, err := prepareAggregateProjection(ordinaryCodec, prior, ordinaryCurrent, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
 	if err != nil || refused.Kind() != reconcile.AggregateBlocked || refused.Reason() != reconcile.ReasonMissingOutput {
 		t.Fatal("absent retirement accepted an ordinary relocation with no prior live baseline", err)
 	}

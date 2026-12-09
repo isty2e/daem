@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
+	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -59,13 +61,16 @@ const (
 	newConflicts
 )
 
-func outputConflicts(assessment readiness.Assessment, boundary conflictDiscovery) []DeferredOutput {
-	conflicts := assessment.OutputConflicts()
+func outputConflicts(assessment readiness.Assessment, resolve liveobserve.DestinationResolver, boundary conflictDiscovery) ([]DeferredOutput, error) {
+	conflicts, err := assessment.OutputConflicts(resolve, hookcodec.RecordedAssetPaths)
+	if err != nil {
+		return nil, err
+	}
 	var deferred []DeferredOutput
 	for _, conflict := range conflicts {
 		deferred = append(deferred, DeferredOutput{OutputConflict: conflict, Late: boundary == newConflicts})
 	}
-	return deferred
+	return deferred, nil
 }
 
 func deferOutputProjections(deferred []DeferredOutput) (reconcile.SelectedProjections, error) {

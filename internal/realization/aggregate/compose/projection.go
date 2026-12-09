@@ -64,6 +64,9 @@ func NewProjectionBaseline(codec aggregate.Codec, baseline aggregate.Snapshot, s
 	if err != nil {
 		return ProjectionBaseline{}, err
 	}
+	if err := canonical.ValidateRestorationCoverage(); err != nil {
+		return ProjectionBaseline{}, err
+	}
 	return ProjectionBaseline{projection, canonical}, nil
 }
 

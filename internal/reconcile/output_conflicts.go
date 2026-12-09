@@ -19,7 +19,11 @@ type OutputConflict struct {
 
 // OutputConflicts returns the decisions that cannot be separated from an
 // ordinary output conflict, in the result's display order.
-func (result Result) OutputConflicts(failures []observe.AggregateObservationFailure, hooks topologyhook.Model) []OutputConflict {
+func (result Result) OutputConflicts(
+	failures []observe.AggregateObservationFailure,
+	desiredHooks topologyhook.Model,
+	installedAssetUses map[topology.SubjectID][]topology.SubjectID,
+) []OutputConflict {
 	decisions := result.Decisions()
 	unavailable := unavailableConflictDocuments(failures)
 	held := make(map[topology.SubjectID]struct{})
@@ -35,7 +39,7 @@ func (result Result) OutputConflicts(failures []observe.AggregateObservationFail
 		return nil
 	}
 
-	dependencies := result.conflictDependencies(decisions, hooks)
+	dependencies := result.conflictDependencies(decisions, desiredHooks, installedAssetUses)
 	for index := 0; index < len(pending); index++ {
 		for _, dependent := range dependencies[pending[index]] {
 			if _, present := held[dependent]; !present {
@@ -53,7 +57,11 @@ func (result Result) OutputConflicts(failures []observe.AggregateObservationFail
 	return conflicts
 }
 
-func (result Result) conflictDependencies(decisions []Decision, hooks topologyhook.Model) map[topology.SubjectID][]topology.SubjectID {
+func (result Result) conflictDependencies(
+	decisions []Decision,
+	desiredHooks topologyhook.Model,
+	installedAssetUses map[topology.SubjectID][]topology.SubjectID,
+) map[topology.SubjectID][]topology.SubjectID {
 	dependencies := make(map[topology.SubjectID][]topology.SubjectID)
 	link := func(prerequisite, dependent topology.SubjectID) {
 		dependencies[prerequisite] = append(dependencies[prerequisite], dependent)
@@ -65,10 +73,28 @@ func (result Result) conflictDependencies(decisions []Decision, hooks topologyho
 		}
 	}
 
-	// A codec projection is indivisible, unlike independent keys in its file.
 	for _, document := range result.aggregates {
+		_, native := aggregate.AgentConfigSyntaxForCodec(document.CodecContractID())
+		var byKey map[output.KeyPath]topology.SubjectID
+		if native {
+			byKey = make(map[output.KeyPath]topology.SubjectID, len(document.projections))
+		}
 		for _, projection := range document.projections {
-			couple(projection.Subjects())
+			subjects := projection.Subjects()
+			couple(subjects)
+			if native {
+				byKey[projection.contract.Address().KeyPath()] = subjects[0]
+			}
+		}
+		// An overlapping key transition is one change. Siblings that merely
+		// share a document, or an unselected parent, are still independent.
+		for key, subject := range byKey {
+			for parent, present := key.Parent(); present; parent, present = parent.Parent() {
+				if ancestor, selected := byKey[parent]; selected {
+					couple([]topology.SubjectID{subject, ancestor})
+					break
+				}
+			}
 		}
 	}
 
@@ -97,26 +123,20 @@ func (result Result) conflictDependencies(decisions []Decision, hooks topologyho
 		}
 	}
 
-	retiringPaths := make(map[topology.SubjectID]bool)
-	for _, path := range result.managedPaths {
-		if path.RetiresLivePath() {
-			retiringPaths[path.Subject()] = true
-		}
-	}
+	// Writing a hook requires its desired assets. Retiring an old asset
+	// requires its installed consumers to change or go away.
 	for _, decision := range decisions {
 		hook, present := decision.Aggregate()
 		if !present || hook.IsNoOp() || hook.Kind() == AggregateRemove {
 			continue
 		}
-		if _, isHook := aggregate.HookPlacementForCodec(hook.delta.contract.CodecContractID()); !isHook {
-			continue
-		}
-		for _, asset := range hooks.AssetSubjectsOf(hook.Subject()) {
+		for _, asset := range desiredHooks.AssetSubjectsOf(hook.Subject()) {
 			link(asset, hook.Subject())
-			// A still-managed hook can still refer to the old asset path.
-			if hook.delta.hasPrevious && retiringPaths[asset] {
-				link(hook.Subject(), asset)
-			}
+		}
+	}
+	for hook, assets := range installedAssetUses {
+		for _, asset := range assets {
+			link(hook, asset)
 		}
 	}
 	return dependencies

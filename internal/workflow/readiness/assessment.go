@@ -65,10 +65,16 @@ type Assessment struct {
 	hooks                  topologyhook.Model
 }
 
-// OutputConflicts relates live observation failures and declared prerequisites
-// to the already reconciled projection decisions.
-func (assessment Assessment) OutputConflicts() []reconcile.OutputConflict {
-	return assessment.Reconciliation.OutputConflicts(assessment.AggregateFailures, assessment.hooks)
+// OutputConflicts also supplies installed hook uses, which cannot be derived
+// from the current manifest.
+func (assessment Assessment) OutputConflicts(
+	resolve liveobserve.DestinationResolver, matchRecordedAssets func(string, []string) ([]string, error),
+) ([]reconcile.OutputConflict, error) {
+	installed, err := installedHookAssetUses(assessment.Reconciliation, resolve, matchRecordedAssets)
+	if err != nil {
+		return nil, err
+	}
+	return assessment.Reconciliation.OutputConflicts(assessment.AggregateFailures, assessment.hooks, installed), nil
 }
 
 // NativeObservedDocuments exposes only comparison facts from the already

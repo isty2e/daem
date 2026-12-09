@@ -17,6 +17,11 @@ When removing managed keys, retain the containing file and structural parents, i
 - **WHEN** the only selected change is removal of a managed child of `features`
 - **THEN** daem can leave the empty table and preserve unrelated settings rather than restoring an inferred prior document
 
+#### Scenario: A host replaces a managed key's ancestor with a scalar
+
+- **WHEN** a managed nested key is blocked by a host value at its ancestor and apply defers that conflict
+- **THEN** apply leaves the ancestor and the blocked key's management unchanged while applying independent keys in the same document
+
 ### Requirement: Retire or move dedicated documents without writing a drifted old path
 
 Daem SHALL delete a removed dedicated document only when its live content matches the recorded baseline. A removed native key or dedicated file that is already absent follows the [managed output retirement rule](../managed-output/spec.md#requirement-retire-management-after-confirming-absence). Dropping a selection does not authorize deletion of a changed value. Host-preserving `unmanage` releases a declaration as a whole; it is not a per-key removal command.

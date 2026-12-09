@@ -264,6 +264,12 @@ func TestApplyIgnoreKeepsAbsentOldPlacementWhenNewTargetConflicts(t *testing.T) 
 	if applied.ActionCount != 0 || len(applied.DeferredOutputs) != 2 || applied.HasErrors {
 		t.Fatalf("the old placement was not deferred with the new one: %s", out)
 	}
+	previous := slices.IndexFunc(applied.DeferredOutputs, func(row clijson.DeferredOutput) bool {
+		return row.Destination == ".codex/dedicated.toml"
+	})
+	if previous < 0 || !slices.Equal(applied.DeferredOutputs[previous].Targets, []string{"codex"}) {
+		t.Fatalf("the deferral omits the previous placement or its target: %s", out)
+	}
 	testkit.AssertFileContent(t, newPath, "a=2\n")
 	testkit.AssertPathMissing(t, old)
 	if !bytes.Equal(before, testkit.ReadFile(t, statefile)) {
@@ -298,4 +304,38 @@ func TestApplyIgnoreReportsDeferralsWhenIndependentWorkIsRefused(t *testing.T) {
 	}
 	testkit.AssertFileContent(t, filepath.Join(workspace, "AGENTS.md"), "# Locked\n")
 	testkit.AssertFileContent(t, fixture.Destination, "a=2\n")
+}
+
+func TestApplyIgnoreIsolatesObstructedNativeKey(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "b=1\n[a]\nx=1\n", "")
+	manifest := fixture.Manifest
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=9\nb=1\n")
+	testkit.WriteFile(t, filepath.Dir(manifest), "preferences.toml", "b=2\n[a]\nx=1\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+
+	out := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	applied := clijson.DecodeApplyResult(t, []byte(out))
+	if applied.ActionCount != 1 || len(applied.DeferredOutputs) != 1 ||
+		!slices.Equal(applied.DeferredOutputs[0].KeyPath, []string{"a", "x"}) ||
+		applied.DeferredOutputs[0].Reason != "drifted_output" {
+		t.Fatalf("apply did not distinguish the obstructed key and its independent sibling: %s", out)
+	}
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=2\n", true)
+}
+
+func TestApplyIgnoreKeepsOverlappingNativeChangesTogether(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "a=1\nb=1\n", "")
+	manifest := fixture.Manifest
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=9\nb=1\n")
+	testkit.WriteFile(t, filepath.Dir(manifest), "preferences.toml", "b=2\n[a]\nx=1\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+
+	out := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	applied := clijson.DecodeApplyResult(t, []byte(out))
+	if applied.ActionCount != 1 || len(applied.DeferredOutputs) != 2 {
+		t.Fatalf("apply did not defer both sides of the blocked tree transition: %s", out)
+	}
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=2\n", true)
 }

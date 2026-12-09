@@ -40,3 +40,12 @@ The [hook asset profile](../../../internal/realization/profile/hook_asset_placem
 
 - **WHEN** an asset remains declared but none of the selected supported hook commands reference it
 - **THEN** its lock entry does not authorize a new host file
+
+### Requirement: Preserve hook and asset dependencies during deferral
+
+A deferred asset SHALL defer hook writes that need it. A deferred hook change or removal SHALL retain managed assets still referenced by its installed baseline. An asset used only by its proposed replacement can still change.
+
+#### Scenario: A hook cannot switch to its replacement asset
+
+- **WHEN** its new asset conflicts and apply defers that conflict
+- **THEN** the installed hook and its previous asset both remain in place
