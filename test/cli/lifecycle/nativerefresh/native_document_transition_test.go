@@ -1190,3 +1190,26 @@ func TestNativeDocumentKeyToWholeRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyIgnoreDefersWholeAdoptionAndRetainsKeyManagement(t *testing.T) {
+	f := prepareNativeKeyToWholeFixture(t, target.TargetCodex, target.ScopeProject)
+	before, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, f.Paths.StatefilePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := string(testkit.ReadFile(t, f.Manifest))
+	testkit.WriteFile(t, f.workspace, "daem.toml", manifest+"\n[instructions.project]\nsource = \"guide.md\"\n")
+	testkit.WriteFile(t, f.workspace, "guide.md", "# Independent\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", f.Manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--manifest", f.Manifest)
+
+	testkit.AssertFileContent(t, filepath.Join(f.workspace, "AGENTS.md"), "# Independent\n")
+	testkit.AssertFileContent(t, f.Destination, f.original)
+	after, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, f.Paths.StatefilePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before.ManagedAggregates(), after.ManagedAggregates()) {
+		t.Fatal("deferring whole adoption changed the managed keys")
+	}
+}

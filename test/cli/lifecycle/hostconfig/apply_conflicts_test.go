@@ -200,3 +200,102 @@ func TestApplyInteractiveNewConflictUsesInvocationChoice(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyIgnoreKeepsAllConflictingKeysAndAppliesReadySibling(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "a=1\nb=1\nc=1\n", "")
+	manifest := fixture.Manifest
+	workspace := filepath.Dir(manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
+
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "b=2\nc=1\n")
+	testkit.WriteFile(t, workspace, "preferences.toml", "a=1\nb=1\nc=3\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	preview := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--dry-run", "--json", "--manifest", manifest)
+	plan := clijson.DecodePlan(t, []byte(preview))
+	if plan.HasErrors || len(plan.DeferredOutputs) != 2 || len(plan.Actions) != 1 ||
+		!slices.Equal(plan.Actions[0].KeyPath, []string{"c"}) {
+		t.Fatalf("preview did not separate both conflicts from the ready sibling: %s", preview)
+	}
+	want := map[string]string{"a": "missing_output", "b": "drifted_output"}
+	for _, row := range plan.DeferredOutputs {
+		if len(row.KeyPath) != 1 || want[row.KeyPath[0]] != row.Reason {
+			t.Fatalf("unexpected deferred key or reason: %s", preview)
+		}
+		delete(want, row.KeyPath[0])
+	}
+
+	out := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	applied := clijson.DecodeApplyResult(t, []byte(out))
+	if applied.HasErrors || len(applied.DeferredOutputs) != 2 || applied.ActionCount != 1 {
+		t.Fatalf("apply did not settle just the ready sibling: %s", out)
+	}
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "b=2\nc=3\n", true)
+
+	// Returning both values to their original baselines requires no repair or new adoption.
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=1\nb=1\nc=3\n")
+	nativefixture.RunLifecycleCommand(t, "status", "--check", "--manifest", manifest)
+}
+
+func TestApplyIgnoreKeepsAbsentOldPlacementWhenNewTargetConflicts(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "a=1\n", "")
+	manifest := fixture.Manifest
+	workspace := filepath.Dir(manifest)
+	body := strings.Replace(string(testkit.ReadFile(t, manifest)), "targets = [\"codex\"]", "targets = [\"codex\", \"pi\"]", 1)
+	body = strings.Replace(body, "id = \"preferences\"", "id = \"preferences\"\ntargets = [\"codex\"]", 1)
+	body = strings.Replace(body, "path = \"config.toml\"", "path = \"dedicated.toml\"", 1)
+	body = strings.Replace(body, "ownership = \"keys\"", "ownership = \"document\"", 1)
+	testkit.WriteFile(t, workspace, "daem.toml", body)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	initial := nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--json", "--manifest", manifest)
+	statefile := clijson.DecodeApplyResult(t, []byte(initial)).StatefilePath
+	before := testkit.ReadFile(t, statefile)
+
+	old := filepath.Join(workspace, ".codex", "dedicated.toml")
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	newPath := filepath.Join(workspace, ".pi", "dedicated.toml")
+	testkit.WriteFile(t, filepath.Dir(newPath), filepath.Base(newPath), "a=2\n")
+	body = strings.Replace(body, "targets = [\"codex\"]", "targets = [\"pi\"]", 1)
+	testkit.WriteFile(t, workspace, "daem.toml", body)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	out := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	applied := clijson.DecodeApplyResult(t, []byte(out))
+	if applied.ActionCount != 0 || len(applied.DeferredOutputs) != 2 || applied.HasErrors {
+		t.Fatalf("the old placement was not deferred with the new one: %s", out)
+	}
+	testkit.AssertFileContent(t, newPath, "a=2\n")
+	testkit.AssertPathMissing(t, old)
+	if !bytes.Equal(before, testkit.ReadFile(t, statefile)) {
+		t.Fatal("apply retired the old placement's management")
+	}
+}
+
+func TestApplyIgnoreReportsDeferralsWhenIndependentWorkIsRefused(t *testing.T) {
+	fixture := nativefixture.NewPresentation(t, "a=1\n", "")
+	manifest := fixture.Manifest
+	workspace := filepath.Dir(manifest)
+	body := string(testkit.ReadFile(t, manifest)) + "\n[instructions.project]\nsource = \"guide.md\"\n"
+	testkit.WriteFile(t, workspace, "daem.toml", body)
+	testkit.WriteFile(t, workspace, "guide.md", "# Locked\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
+
+	testkit.WriteFile(t, workspace, "guide.md", "# Changes after lock\n")
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=2\n")
+	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	if code != 1 {
+		t.Fatalf("stale instruction did not refuse apply: %d %s %s", code, stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if result.ActionCount != 0 || len(result.DeferredOutputs) != 1 || !slices.Equal(result.DeferredOutputs[0].KeyPath, []string{"a"}) {
+		t.Fatalf("failure result did not separate refusal and deferral: %s", stdout)
+	}
+	code, stdout, stderr = testkit.RunCapturedCLI("apply", "--ignore", "--yes", "--manifest", manifest)
+	if code != 1 || !strings.Contains(stderr, "Conflicts left unchanged: 1") ||
+		!strings.Contains(stderr, "agent-config/preferences") {
+		t.Fatalf("human failure omitted the deferred work: %d %s %s", code, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, filepath.Join(workspace, "AGENTS.md"), "# Locked\n")
+	testkit.AssertFileContent(t, fixture.Destination, "a=2\n")
+}

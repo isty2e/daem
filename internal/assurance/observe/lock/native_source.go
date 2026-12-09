@@ -50,20 +50,28 @@ func (observation NativeSourceObservation) Projections() []lock.LockedSubjectCon
 	return append([]lock.LockedSubjectContract(nil), observation.projections...)
 }
 
+// WholeProjection is the single output of a matched whole-file source.
+func (observation NativeSourceObservation) WholeProjection() (lock.LockedSubjectContract, bool) {
+	placement, present := observation.source.AgentConfigPlacement()
+	if !present || placement.Ownership() != agentconfig.OwnershipDocument {
+		return lock.LockedSubjectContract{}, false
+	}
+	return observation.projections[0], true
+}
+
 // DesiredWholeState projects matched intent, not observed ownership or freshness.
 func (observation NativeSourceObservation) DesiredWholeState() (durable.ManagedPathState, bool, error) {
 	if err := observation.Validate(); err != nil {
 		return durable.ManagedPathState{}, false, err
 	}
-	placement, _ := observation.source.AgentConfigPlacement()
-	if placement.Ownership() != agentconfig.OwnershipDocument {
+	contract, whole := observation.WholeProjection()
+	if !whole {
 		return durable.ManagedPathState{}, false, nil
 	}
 	identity, materialized := observation.source.MaterializedFileIdentity()
-	if !materialized || len(observation.projections) != 1 {
+	if !materialized {
 		return durable.ManagedPathState{}, true, fmt.Errorf("whole source requires its exact materialized projection")
 	}
-	contract := observation.projections[0]
 	spec, _ := contract.Realization()
 	path, present := spec.ManagedPathProjection()
 	mode, exact := path.ExactPermissionMode()

@@ -28,7 +28,9 @@ func TestApplyResultDoesNotReportLateDeferredOutputsAsWritten(t *testing.T) {
 	plan := mustReconciliationPlan(t, append(pending.ManagedPaths(), ready.ManagedPaths()...), nil)
 	result := applyworkflow.CommandResult{
 		Reconciliation: plan, ActionCount: 1,
-		DeferredOutputs: []applyworkflow.DeferredOutput{{Decision: blocked.Decisions()[0], Late: true}},
+		DeferredOutputs: []applyworkflow.DeferredOutput{{
+			OutputConflict: reconcile.OutputConflict{Decision: blocked.Decisions()[0]}, Late: true,
+		}},
 	}
 
 	var compact, verbose bytes.Buffer

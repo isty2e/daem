@@ -35,6 +35,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -61,6 +62,13 @@ type Assessment struct {
 	NativeApproval         []journalobservation.ApprovalEvidence
 	nativeRegistry         ownership.Registry
 	forecastProviders      []MCPProviderPrerequisite
+	hooks                  topologyhook.Model
+}
+
+// OutputConflicts relates live observation failures and declared prerequisites
+// to the already reconciled projection decisions.
+func (assessment Assessment) OutputConflicts() []reconcile.OutputConflict {
+	return assessment.Reconciliation.OutputConflicts(assessment.AggregateFailures, assessment.hooks)
 }
 
 // NativeObservedDocuments exposes only comparison facts from the already

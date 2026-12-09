@@ -265,11 +265,13 @@ model {
       }
       reconcile = component 'Reconciliation' {
         description '''
-          Makes pure decisions from locked contracts, current evidence, durable authority and explicit policy.
+          Makes pure decisions from locked contracts, current evidence and durable authority.
+          Classifies ordinary output conflicts and the work that must stay together. Apply owns whether to defer it.
           New blocked-delegate readiness or persistence modes are deferred. An aggregate blocker is not proof that every blocked
           input is unreachable. Revisit on a supported public execution failure requiring a maintainer decision on authority.
         '''
         link ../internal/reconcile 'Decision types and builders'
+        link ../internal/reconcile/output_conflicts.go 'Output conflicts and dependent work'
         link ../internal/reconcile/delegatepolicy 'Delegate readiness policy'
       }
       effect = component 'Effect' {

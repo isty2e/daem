@@ -32,6 +32,7 @@ type managedAggregatePlanningInputs struct {
 	expected []lock.LockedSubjectContract
 	desired  []aggregate.SubjectContribution
 	states   []durable.ManagedAggregateState
+	hooks    topologyhook.Model
 	aggregateDocumentObservations
 }
 
@@ -186,7 +187,7 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, err
 	}
 	return managedAggregatePlanningInputs{
-		expected: expected, desired: desiredContributions, states: states,
+		expected: expected, desired: desiredContributions, states: states, hooks: lowered,
 		aggregateDocumentObservations: observations,
 	}, nil
 }

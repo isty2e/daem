@@ -107,9 +107,10 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 				}
 			}
 			var schedule applyForwardEffectSchedule
+			var bindErr error
 			switch {
 			case !selected.LimitsEffects():
-				schedule, err = equivalentProviderFinalSchedule(qualification.schedule.finalBinding(), *fresh, providers)
+				schedule, bindErr = equivalentProviderFinalSchedule(qualification.schedule.finalBinding(), *fresh, providers)
 			case forward.schedule.managedSuffix != nil:
 				native, err := nativeBeforeDelegateInput(*fresh)
 				if err != nil {
@@ -118,12 +119,12 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 				if _, err := qualification.conflicts.bind(forward.schedule.managedSuffix, native, *fresh); err != nil {
 					return applyForwardEffectSchedule{}, err
 				}
-				schedule, err = bindNativeReservedContinuation(*fresh, providers, forward)
+				schedule, bindErr = bindNativeReservedContinuation(*fresh, providers, forward)
 			default:
-				schedule, err = bindReducedOrdinarySchedule(*fresh, providers, forward)
+				schedule, bindErr = bindReducedOrdinarySchedule(*fresh, providers, forward)
 			}
-			if err != nil {
-				return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, err)
+			if bindErr != nil {
+				return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, bindErr)
 			}
 			return schedule, nil
 		})

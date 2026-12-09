@@ -308,7 +308,7 @@ func managedPathPublicKind(decision reconcile.ManagedPathDecision) string {
 }
 
 func managedPathTargetLabel(decision reconcile.ManagedPathDecision) (string, string) {
-	consumers := managedPathConsumers(decision)
+	consumers := decision.PlacementConsumers()
 	values := targetStrings(consumers)
 	if len(values) == 1 {
 		return "target", values[0]

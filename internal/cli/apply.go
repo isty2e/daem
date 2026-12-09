@@ -249,6 +249,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			diagnostic := applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, readinessPlanning.CommandResult, *verbose)
 			fmt.Fprintln(stderr, diagnostic.WithPrefix("apply failed: ").HumanText())
 			if readinessPlanning.ReconciliationReady {
+				clipresent.PrintApplyDeferrals(stderr, "Conflicts left unchanged", readinessPlanning.DeferredOutputs)
 				clipresent.PrintActionPlanWithOptions(
 					stderr,
 					"apply",

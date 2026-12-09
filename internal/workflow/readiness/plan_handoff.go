@@ -124,6 +124,7 @@ func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPla
 		Reconciliation: current.result, RelationObservations: input.relationObservations,
 		Owner: input.owner, OwnerReference: input.ownerReference, Ownership: input.ownershipObservations,
 		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources, forecastProviders: forecastProviders,
+		hooks: input.aggregateInputs.hooks,
 	}
 }
 
