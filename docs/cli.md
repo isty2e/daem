@@ -1793,7 +1793,8 @@ an undo backup. See [interruption troubleshooting](troubleshooting.md#apply-was-
 ```bash
 daem apply [--manifest <path>] [--target <target> ...]
   [--only <kind/name> ...] [--key <pointer> ...]
-  [--manage-existing] [--dry-run|--yes] [--diff] [--json|--verbose]
+  [--manage-existing] [--dry-run|--yes] [--expect-plan <fingerprint>]
+  [--diff] [--json|--verbose]
 ```
 
 `apply --dry-run` reports every selected mutation, blocker, delegated/host
@@ -1826,6 +1827,14 @@ does not select carrier or delegate work, unmanage a key, or change document
 ownership mode. A conflict in the selected work still blocks it. Use
 `status --check` to check convergence for the workspace or requested targets;
 success for named apply work leaves any unselected drift visible there.
+
+To bind unattended execution to a specific reviewed selection, preview it with
+`--only ... --dry-run --json`, then pass the returned `fingerprint` with the same
+selection, `--yes`, and `--expect-plan`. A change to the selected effects or
+their authority requires a fresh preview. Editing an independent, unselected
+key does not by itself invalidate approval. A preview that is blocked or needs
+recovery cleanup does not issue a fingerprint. Named previews and write results
+identify the subset with `selection: "named"`.
 
 In the default preview, rows name what daem will do and where. An extension
 install names the host that will run it. An ownership-record update explicitly

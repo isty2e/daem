@@ -122,3 +122,27 @@ func TestRunApplyKeepsDryRunYesRejection(t *testing.T) {
 		t.Fatalf("stdout = %q, want no runtime/readiness wording", stdout.String())
 	}
 }
+
+func TestRunApplyRejectsIncompletePreviewApproval(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	for _, example := range []struct {
+		name string
+		args []string
+	}{
+		{"empty fingerprint", []string{"--yes", "--only", "instruction/project", "--expect-plan="}},
+		{"no selection", []string{"--yes", "--expect-plan", digest}},
+		{"no write", []string{"--dry-run", "--only", "instruction/project", "--expect-plan", digest}},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args := append([]string{"apply", "--json"}, example.args...)
+			if code := runWithoutTerminal(args, &stdout, &stderr); code != 2 {
+				t.Fatalf("incomplete approval exit = %d, want usage error: %s%s", code, stdout.String(), stderr.String())
+			}
+			var payload struct{ Error struct{ Kind string } }
+			if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil || payload.Error.Kind != "usage" || stderr.Len() != 0 {
+				t.Fatalf("incomplete approval did not produce one JSON usage error: %v; %s%s", err, stdout.String(), stderr.String())
+			}
+		})
+	}
+}

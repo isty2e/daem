@@ -14,6 +14,8 @@ type Plan struct {
 	RecoveryCleanup []RecoveryCleanup `json:"recovery_cleanup"`
 	Command         string
 	Mode            string
+	Selection       string `json:"selection"`
+	Fingerprint     string `json:"fingerprint"`
 	Lockfile        struct {
 		Path    string
 		Missing bool

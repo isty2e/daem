@@ -35,8 +35,8 @@ const (
 	ResourceInventoryJSON      = 4
 	OutputInventoryJSON        = 8
 	PathInventoryJSON          = 2
-	ReconciliationPlanJSON     = 22
-	ApplyResultJSON            = 28
+	ReconciliationPlanJSON     = 23
+	ApplyResultJSON            = 29
 	RecoveryJSON               = 12
 	StateMigrationJSON         = 1
 	MetadataMigrationJSON      = 1

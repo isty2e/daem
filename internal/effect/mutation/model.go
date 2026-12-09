@@ -3,6 +3,7 @@ package mutation
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"unicode"
@@ -463,4 +464,12 @@ func NewOperationFingerprint(canonical []byte) OperationFingerprint {
 // Equal reports whether two operation fingerprints identify the same canonical bytes.
 func (fingerprint OperationFingerprint) Equal(other OperationFingerprint) bool {
 	return fingerprint.valid && other.valid && fingerprint.digest == other.digest
+}
+
+// Hex returns the opaque identifier for the canonical plan, or empty if absent.
+func (fingerprint OperationFingerprint) Hex() string {
+	if !fingerprint.valid {
+		return ""
+	}
+	return hex.EncodeToString(fingerprint.digest[:])
 }

@@ -479,6 +479,7 @@ type CommandInput struct {
 	LockfilePath           string
 	TargetValues           []string
 	NamedSelection         NamedSelection
+	ExpectedFingerprint    string
 	selectedProjections    reconcile.SelectedProjections
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
@@ -498,6 +499,8 @@ type CommandResult struct {
 	StatefilePath            string
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
+	NamedWorkOnly            bool
+	PreviewFingerprint       string
 	AgentConfigDeclarations  []entity.ID // nil until a complete assessment is available
 	DelegateAttempts         []DelegateAttemptResult
 	RelationOrderResults     []RelationOrderExecutionResult
@@ -560,6 +563,10 @@ type DryRunPlan struct {
 }
 
 func PlanDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
+	if len(input.NamedSelection.resources) != 0 {
+		return planNamedApplyPreview(ctx, input)
+	}
+
 	paths, err := daempaths.Resolve(input.ManifestPath)
 	if err != nil {
 		return DryRunPlan{}, err
@@ -744,6 +751,16 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 		}
 	}
 
+	// Cleanup has its own authority and may not be part of an approval
+	// based only on the fingerprint of the selected output changes.
+	if planned.result.NamedWorkOnly && pending == nil && !planned.result.Reconciliation.HasErrors() {
+		planned.result.PreviewFingerprint = operationEvidence.Hex()
+	}
+	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != planned.result.PreviewFingerprint {
+		closeErr := closeCommandPlan(&planned)
+		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeErr)
+	}
+
 	input.selectedProjections = planned.context.SelectedProjections
 	return newPreparedWrite(
 		planned,
@@ -843,6 +860,7 @@ func planReadinessAtPathsWithAssessor(
 	}
 
 	result.Reconciliation = planning.Reconciliation
+	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
 	result.Diagnostics = append(

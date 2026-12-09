@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -54,6 +55,15 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		keys = append(keys, value)
 		return nil
 	})
+	var expectedFingerprint string
+	flags.Func("expect-plan", "require the fingerprint from the named apply preview", func(value string) error {
+		decoded, err := hex.DecodeString(value)
+		if expectedFingerprint != "" || err != nil || len(decoded) != 32 || hex.EncodeToString(decoded) != value {
+			return fmt.Errorf("provide one complete apply preview fingerprint")
+		}
+		expectedFingerprint = value
+		return nil
+	})
 	arguments := prepareGoArguments(flags, args)
 	response := newCommandResponse("apply", arguments.output, stdout, stderr)
 
@@ -86,6 +96,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		namedSelection, err := applyworkflow.ParseNamedSelection(resources, keys)
 		if err != nil {
 			return response.failure(usageFailure, humanFailureDiagnostic(err))
+		}
+
+		if expectedFingerprint != "" && (!*yes || len(resources) == 0) {
+			return response.failure(usageFailure, clipresent.NewFailureDiagnostic("apply failed: --expect-plan requires --yes and --only"))
 		}
 
 		interactiveConfirmation := !*dryRun && !*yes
@@ -126,6 +140,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					RecoveryCleanup:      planning.RecoveryCleanup,
 					Command:              "apply",
 					Mode:                 "dry-run",
+					NamedWorkOnly:        planning.NamedWorkOnly,
+					Fingerprint:          planning.PreviewFingerprint,
 					LockfilePath:         planning.LockfilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(planning.LockOnly),
 					Reconciliation:       planning.Reconciliation,
@@ -180,6 +196,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			LockfilePath:           "",
 			TargetValues:           targetValues.strings(),
 			NamedSelection:         namedSelection,
+			ExpectedFingerprint:    expectedFingerprint,
 			RelationObservations:   options.applyExecuteOptions.RelationObservations,
 			ManageUnmanagedMatches: *manageExisting,
 		})
@@ -192,6 +209,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				failure := applyworkflow.ClassifyFailure(err, readinessPlanning.CommandResult)
 				jsonInput := clipresent.ApplyResultJSONInput{
 					ActionCount:          0,
+					NamedWorkOnly:        readinessPlanning.NamedWorkOnly,
 					ClaudeHookSettings:   readinessPlanning.ClaudeHookSettings,
 					PermissionProtection: readinessPlanning.PermissionProtection,
 					StatefilePath:        readinessPlanning.StatefilePath,
@@ -254,6 +272,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		}
 
 		humanOptions := clipresent.HumanOptions{Verbose: *verbose}
+		if arguments.output != requestedJSON && readinessPlanning.NamedWorkOnly {
+			fmt.Fprintln(stdout, "Apply scope: named outputs only")
+		}
 		if interactiveConfirmation {
 			clipresent.PrintRecoveryCleanup(stdout, readinessPlanning.RecoveryCleanup)
 			clipresent.PrintPermissionProtection(stdout, readinessPlanning.PermissionProtection)
@@ -286,7 +307,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		progress := newApplyProgressRenderer(arguments.output == requestedJSON, stderr, options)
 		executeOptions := options.applyExecuteOptions
 		executeOptions.ExecuteEvents = progress.Sink()
-		executeOptions.PlanWasDisclosed = interactiveConfirmation
+		executeOptions.PlanWasDisclosed = interactiveConfirmation || expectedFingerprint != ""
 		executeOptions.RelationOrderRiskAuthorizer = nil
 		if interactiveConfirmation {
 			executeOptions.RelationOrderRiskAuthorizer = newRelationOrderRiskAuthorizer(
@@ -306,6 +327,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					CarrierHandoffProgress: result.CarrierHandoffProgress,
 					RecoveryCleanup:        result.RecoveryCleanup,
 					ActionCount:            result.ActionCount,
+					NamedWorkOnly:          result.NamedWorkOnly,
 					PermissionProtection:   result.PermissionProtection,
 					StatefilePath:          result.StatefilePath,
 					LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
@@ -356,6 +378,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				CarrierHandoffProgress: result.CarrierHandoffProgress,
 				RecoveryCleanup:        result.RecoveryCleanup,
 				ActionCount:            result.ActionCount,
+				NamedWorkOnly:          result.NamedWorkOnly,
 				PermissionProtection:   result.PermissionProtection,
 				StatefilePath:          result.StatefilePath,
 				LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),

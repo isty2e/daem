@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 
 	clipresent "github.com/isty2e/daem/internal/cli/present"
@@ -8,6 +9,9 @@ import (
 )
 
 func printApplyPreviewPlan(output io.Writer, planning applyworkflow.CommandResult, mcpStatuses []clipresent.MCPStatus, options clipresent.HumanOptions) {
+	if planning.NamedWorkOnly {
+		fmt.Fprintln(output, "Apply scope: named outputs only")
+	}
 	clipresent.PrintRecoveryCleanup(output, planning.RecoveryCleanup)
 	clipresent.PrintPermissionProtection(output, planning.PermissionProtection)
 	input := clipresent.HumanPlanInput{

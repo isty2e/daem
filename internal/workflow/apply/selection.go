@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,6 +20,16 @@ import (
 type NamedSelection struct {
 	resources []entity.ID
 	keys      []output.KeyPath
+}
+
+func planNamedApplyPreview(ctx context.Context, input CommandInput) (DryRunPlan, error) {
+	prepared, err := PlanWrite(ctx, input)
+	if err != nil {
+		return DryRunPlan{CommandResult: prepared.CommandResult}, err
+	}
+	planned := prepared.lifecycle.planned
+	planned.projectRoot = nil
+	return newDryRunPlan(planned), prepared.Close()
 }
 
 // ParseNamedSelection admits direct path and native configuration selections.

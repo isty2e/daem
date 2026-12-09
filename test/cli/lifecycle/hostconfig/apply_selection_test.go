@@ -77,14 +77,35 @@ func TestNamedApplySelectsIndependentKeyInSharedDocument(t *testing.T) {
 		t.Fatalf("selected preview failed: %d\n%s%s", code, stdout, stderr)
 	}
 	plan := clijson.DecodePlan(t, []byte(stdout))
-	if plan.HasErrors || len(plan.Actions) != 1 || plan.Actions[0].Kind != "update" || !slices.Equal(plan.Actions[0].KeyPath, []string{"b"}) {
+	if plan.HasErrors || plan.Selection != "named" || plan.Fingerprint == "" || len(plan.Actions) != 1 || plan.Actions[0].Kind != "update" || !slices.Equal(plan.Actions[0].KeyPath, []string{"b"}) {
 		t.Fatalf("preview did not isolate the selected key:\n%s", stdout)
 	}
 	testkit.AssertFileContent(t, fixture.Destination, before)
 
-	nativefixture.RunLifecycleCommand(t, append([]string{"apply", "--yes"}, scope...)...)
+	approved := append([]string{"apply", "--yes", "--json", "--expect-plan", plan.Fingerprint}, scope...)
+	testkit.WriteFile(t, filepath.Dir(manifest), "preferences.toml", "a='declared'\nb='different'\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	code, stdout, stderr = testkit.RunCapturedCLI(approved...)
+	if code != 1 {
+		t.Fatalf("approval accepted a changed selected effect: %d\n%s%s", code, stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if len(result.Errors) != 1 || result.Errors[0].Code != "stale_plan" {
+		t.Fatalf("changed approval did not report a stale plan:\n%s", stdout)
+	}
+	testkit.AssertFileContent(t, fixture.Destination, before)
+
+	fresh := nativefixture.RunLifecycleCommand(t, append([]string{"apply", "--dry-run", "--json"}, scope...)...)
+	plan = clijson.DecodePlan(t, []byte(fresh))
+	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination),
+		"foreign='keep'\na='later-host'\nb='before'\n# keep this comment\n")
+	applied := nativefixture.RunLifecycleCommand(t, append([]string{"apply", "--yes", "--json", "--expect-plan", plan.Fingerprint}, scope...)...)
+	result = clijson.DecodeApplyResult(t, []byte(applied))
+	if result.Selection != "named" || result.ActionCount != 1 || result.HasErrors {
+		t.Fatalf("named apply result did not describe the chosen work:\n%s", applied)
+	}
 	after := testkit.ReadFile(t, fixture.Destination)
-	nativefixture.RequireSharedValues(t, configdocument.TOML, after, "foreign='keep'\na='host'\nb='after'\n", true)
+	nativefixture.RequireSharedValues(t, configdocument.TOML, after, "foreign='keep'\na='later-host'\nb='different'\n", true)
 	if !bytes.Contains(after, []byte("# keep this comment")) {
 		t.Fatalf("selected edit lost the unowned comment: %s", after)
 	}

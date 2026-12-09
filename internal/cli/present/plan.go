@@ -39,6 +39,8 @@ type PlanJSONInput struct {
 	RecoveryCleanup      []applyworkflow.RecoveryCleanupStep
 	Command              string
 	Mode                 string
+	NamedWorkOnly        bool
+	Fingerprint          string
 	LockfilePath         string
 	LockfileMissing      bool
 	CheckClean           *bool
@@ -53,6 +55,8 @@ type planJSONOutput struct {
 	SchemaVersion        int                         `json:"schema_version"`
 	Command              string                      `json:"command"`
 	Mode                 string                      `json:"mode"`
+	Selection            string                      `json:"selection,omitempty"`
+	Fingerprint          string                      `json:"fingerprint,omitempty"`
 	Lockfile             planJSONLockfile            `json:"lockfile"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
 	ActionCount          int                         `json:"action_count"`
@@ -182,6 +186,8 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		SchemaVersion:        contractversion.ReconciliationPlanJSON,
 		Command:              input.Command,
 		Mode:                 input.Mode,
+		Selection:            applyScopeJSON(input.NamedWorkOnly),
+		Fingerprint:          input.Fingerprint,
 		Lockfile: planJSONLockfile{
 			Path:    input.LockfilePath,
 			Missing: input.LockfileMissing,
@@ -208,6 +214,13 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 	encoder := json.NewEncoder(output)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(payload)
+}
+
+func applyScopeJSON(named bool) string {
+	if named {
+		return "named"
+	}
+	return ""
 }
 
 func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings) ([]planJSONAction, error) {

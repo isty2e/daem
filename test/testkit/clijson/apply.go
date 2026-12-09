@@ -14,6 +14,7 @@ type ApplyResult struct {
 	RecoveryCleanup []RecoveryCleanup `json:"recovery_cleanup"`
 	Command         string            `json:"command"`
 	Mode            string            `json:"mode"`
+	Selection       string            `json:"selection"`
 	ActionCount     int               `json:"action_count"`
 	StatefilePath   string            `json:"statefile_path"`
 	LockOnly        struct {
