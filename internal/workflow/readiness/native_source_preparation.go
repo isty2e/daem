@@ -25,6 +25,7 @@ import (
 type NativeSourcePreparationInput struct {
 	Environment            desired.Environment
 	Selection              targetselection.Selection
+	SelectedProjections    reconcile.SelectedProjections
 	SourceEpoch            lockobserve.SourceEpoch
 	Documents              journalpublication.NativeDocumentObservationBatch
 	Codecs                 aggregate.CodecCatalog
@@ -168,6 +169,9 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 			continue
 		}
 		if nativeSourceDocumentUnavailable(&input.Documents, source.SourceContract()) {
+			continue
+		}
+		if input.SelectedProjections.Excludes(source.SourceContract().SubjectID()) {
 			continue
 		}
 		adoption, err := PrepareNativeWholeAdoption(ctx, NativeWholeAdoptionInput{

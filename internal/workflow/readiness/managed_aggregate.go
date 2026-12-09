@@ -158,7 +158,7 @@ func buildManagedAggregatePlanningInputs(
 		pathBudget = physicalBudget
 	}
 	observedDesired, observedStates := desiredContributions, states
-	if projections.Restricted() {
+	if projections.LimitsEffects() {
 		observedDesired = nil
 		for _, item := range desiredContributions {
 			if projections.Includes(item.SubjectID()) {

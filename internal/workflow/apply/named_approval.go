@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
+	"github.com/isty2e/daem/internal/reconcile"
 )
 
 func namedApplyApprovalFingerprint(
@@ -25,8 +26,20 @@ func namedApplyApprovalFingerprint(
 	for _, key := range selection.keys {
 		input.Keys = append(input.Keys, key.String())
 	}
+	input.FileModes = applyFileModes(planned, reconcile.SelectedProjections{})
+	documents, err := nativeWriteProtections(planned, authority.documentWriteRequests)
+	if err != nil {
+		return mutation.OperationFingerprint{}, err
+	}
+	input.Documents = documents
+
+	return operationplan.NamedApplyApprovalFingerprint(operation, authority.authorityFingerprint, input)
+}
+
+func applyFileModes(planned commandPlan, selection reconcile.SelectedProjections) []operationplan.NamedApplyFileMode {
+	var modes []operationplan.NamedApplyFileMode
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
-		if decision.ContentKind() != realization.PathProjectionFile {
+		if !selection.Includes(decision.Subject()) || decision.ContentKind() != realization.PathProjectionFile {
 			continue
 		}
 		mode := operationplan.NamedApplyFileMode{
@@ -36,32 +49,35 @@ func namedApplyApprovalFingerprint(
 		if before, present := decision.PreviousState(); present {
 			mode.Previous = before.FileMode()
 		}
-		input.FileModes = append(input.FileModes, mode)
+		modes = append(modes, mode)
 	}
+	return modes
+}
 
-	writers := make(map[string]struct{}, len(authority.documentWriteRequests))
-	for _, request := range authority.documentWriteRequests {
+func nativeWriteProtections(planned commandPlan, requests []mutation.PhysicalAuthorityRequest) ([]operationplan.DocumentApprovalProtection, error) {
+	var documents []operationplan.DocumentApprovalProtection
+	writers := make(map[string]struct{}, len(requests))
+	for _, request := range requests {
 		writers[request.Path] = struct{}{}
 	}
 	for _, evidence := range planned.assessment.NativeApproval {
 		for _, alias := range evidence.Aliases {
 			request, err := evidence.AuthorityRequest(alias)
 			if err != nil {
-				return mutation.OperationFingerprint{}, err
+				return nil, err
 			}
 			if _, writes := writers[request.Path]; !writes {
 				continue
 			}
 			protection, err := nativeDocumentApprovalProtection(evidence)
 			if err != nil {
-				return mutation.OperationFingerprint{}, err
+				return nil, err
 			}
-			input.Documents = append(input.Documents, protection)
+			documents = append(documents, protection)
 			break
 		}
 	}
-
-	return operationplan.NamedApplyApprovalFingerprint(operation, authority.authorityFingerprint, input)
+	return documents, nil
 }
 
 func nativeDocumentApprovalProtection(evidence journalobservation.ApprovalEvidence) (operationplan.DocumentApprovalProtection, error) {

@@ -21,6 +21,21 @@ The [current renderer](../../../internal/cli/present/diff.go) budgets text compa
 - **WHEN** a preview shows a retired record that can be cleared and no normal host action
 - **THEN** a confirmed cleanup still needs the admitted effect authorization and its outcome is reported separately from ordinary apply
 
+### Requirement: Defer ordinary output conflicts for an apply invocation
+
+Interactive apply SHALL disclose the proposed ready work and the outputs it would leave unchanged. `--ignore` selects deferral of ordinary output conflicts for the invocation. Bare `--yes` SHALL NOT narrow a blocked plan. Deferred outputs retain their values and management, and JSON reports them in `deferred_outputs` with `selection: "ready"`.
+
+#### Scenario: A new conflict is observed before the first host effect
+
+- **WHEN** an unstarted output now conflicts and the remaining approved effects and authority still qualify
+- **THEN** apply asks whether to defer the new conflict unless the invocation already opted into ignoring new conflicts
+- **AND** a continued apply never brings back an earlier deferral, even if its value is now current
+
+#### Scenario: Every conflicting output is deferred
+
+- **WHEN** the user deferred the conflicts and no change remains
+- **THEN** apply succeeds with zero changes and reports the deferrals; `status --check` still inspects all requested outputs
+
 ### Requirement: Qualify named apply work
 
 `--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` selects only a current locked key of one selected configuration. Apply SHALL preserve unselected contributions and their management. Named selection does not include carrier or delegate effects or changes of document ownership mode.

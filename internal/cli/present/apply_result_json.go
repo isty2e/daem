@@ -75,6 +75,7 @@ type ApplyResultJSONInput struct {
 	Reconciliation         reconcile.Result
 	ExecutionAttempted     bool
 	NamedWorkOnly          bool
+	DeferredOutputs        []applyworkflow.DeferredOutput
 	DelegateAttempts       []DelegateAttemptInput
 	HostRouteAttempts      []durableattempt.HostRouteAttempt
 	CarrierAdoptionResults []durablecarrier.ManagedCarrierClaim
@@ -89,6 +90,7 @@ type applyResultJSONOutput struct {
 	Command              string                      `json:"command"`
 	Mode                 string                      `json:"mode"`
 	Selection            string                      `json:"selection,omitempty"`
+	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
 	ActionCount          int                         `json:"action_count"`
 	StatefilePath        string                      `json:"statefile_path"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
@@ -133,13 +135,18 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 	if err != nil {
 		return err
 	}
+	deferred, err := projectDeferredOutputs(input.DeferredOutputs, input.ClaudeHookSettings)
+	if err != nil {
+		return err
+	}
 	payload := applyResultJSONOutput{
 		PermissionProtection: permissionProtectionJSONFor(input.PermissionProtection),
 		RecoveryCleanup:      recoveryCleanupJSONRows(input.RecoveryCleanup, true),
 		SchemaVersion:        contractversion.ApplyResultJSON,
 		Command:              "apply",
 		Mode:                 "write",
-		Selection:            applyScopeJSON(input.NamedWorkOnly),
+		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
+		DeferredOutputs:      deferred,
 		ActionCount:          input.ActionCount,
 		StatefilePath:        input.StatefilePath,
 		LockOnly:             input.LockOnly,

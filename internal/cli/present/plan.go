@@ -40,6 +40,7 @@ type PlanJSONInput struct {
 	Command              string
 	Mode                 string
 	NamedWorkOnly        bool
+	DeferredOutputs      []applyworkflow.DeferredOutput
 	Fingerprint          string
 	LockfilePath         string
 	LockfileMissing      bool
@@ -56,6 +57,7 @@ type planJSONOutput struct {
 	Command              string                      `json:"command"`
 	Mode                 string                      `json:"mode"`
 	Selection            string                      `json:"selection,omitempty"`
+	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
 	Fingerprint          string                      `json:"fingerprint,omitempty"`
 	Lockfile             planJSONLockfile            `json:"lockfile"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
@@ -180,13 +182,18 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 	if err != nil {
 		return err
 	}
+	deferred, err := projectDeferredOutputs(input.DeferredOutputs, input.ClaudeHookSettings)
+	if err != nil {
+		return err
+	}
 	payload := planJSONOutput{
 		PermissionProtection: permissionProtectionJSONFor(input.PermissionProtection),
 		RecoveryCleanup:      recoveryCleanupJSONRows(input.RecoveryCleanup, false),
 		SchemaVersion:        contractversion.ReconciliationPlanJSON,
 		Command:              input.Command,
 		Mode:                 input.Mode,
-		Selection:            applyScopeJSON(input.NamedWorkOnly),
+		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
+		DeferredOutputs:      deferred,
 		Fingerprint:          input.Fingerprint,
 		Lockfile: planJSONLockfile{
 			Path:    input.LockfilePath,
@@ -216,7 +223,10 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 	return encoder.Encode(payload)
 }
 
-func applyScopeJSON(named bool) string {
+func applyScopeJSON(named bool, deferred []deferredOutputJSON) string {
+	if len(deferred) != 0 {
+		return "ready"
+	}
 	if named {
 		return "named"
 	}
@@ -226,19 +236,26 @@ func applyScopeJSON(named bool) string {
 func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings) ([]planJSONAction, error) {
 	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount())
 	for _, decision := range planResult.Decisions() {
-		if managedPath, ok := decision.ManagedPath(); ok {
-			result = append(result, planJSONManagedPathAction(managedPath))
-			continue
-		}
-		aggregate, _ := decision.Aggregate()
-		action, err := planJSONAggregateAction(aggregate)
+		action, err := planJSONActionForDecision(decision, settings)
 		if err != nil {
 			return nil, err
 		}
-		action.ResolvedPath = settings.PathFor(aggregate.Contract().CodecContractID())
 		result = append(result, action)
 	}
 	return result, nil
+}
+
+func planJSONActionForDecision(decision reconcile.Decision, settings durable.ClaudeHookSettings) (planJSONAction, error) {
+	if managedPath, ok := decision.ManagedPath(); ok {
+		return planJSONManagedPathAction(managedPath), nil
+	}
+	aggregate, _ := decision.Aggregate()
+	action, err := planJSONAggregateAction(aggregate)
+	if err != nil {
+		return planJSONAction{}, err
+	}
+	action.ResolvedPath = settings.PathFor(aggregate.Contract().CodecContractID())
+	return action, nil
 }
 
 func hasErrorDiagnostics(diagnostics []findings.Diagnostic) bool {

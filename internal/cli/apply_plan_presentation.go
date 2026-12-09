@@ -12,6 +12,7 @@ func printApplyPreviewPlan(output io.Writer, planning applyworkflow.CommandResul
 	if planning.NamedWorkOnly {
 		fmt.Fprintln(output, "Apply scope: named outputs only")
 	}
+	clipresent.PrintApplyDeferrals(output, "Conflicts to leave unchanged", planning.DeferredOutputs)
 	clipresent.PrintRecoveryCleanup(output, planning.RecoveryCleanup)
 	clipresent.PrintPermissionProtection(output, planning.PermissionProtection)
 	input := clipresent.HumanPlanInput{

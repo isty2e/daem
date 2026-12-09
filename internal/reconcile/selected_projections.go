@@ -12,6 +12,7 @@ import (
 // change. The zero value leaves projection selection to the target scope.
 type SelectedProjections struct {
 	subjects map[topology.SubjectID]struct{}
+	excluded map[topology.SubjectID]struct{}
 }
 
 func NewSelectedProjections(subjects []topology.SubjectID) (SelectedProjections, error) {
@@ -39,9 +40,36 @@ func (selected SelectedProjections) Subjects() []topology.SubjectID {
 // Includes determines whether a projection may enter effect planning. It does
 // not exclude that projection from observation or ownership checks.
 func (selected SelectedProjections) Includes(subject topology.SubjectID) bool {
+	if selected.Excludes(subject) {
+		return false
+	}
 	if !selected.Restricted() {
 		return true
 	}
 	_, included := selected.subjects[subject]
 	return included
+}
+
+// NewExcludedProjections keeps target-wide work except for the deferred subjects.
+func NewExcludedProjections(subjects []topology.SubjectID) (SelectedProjections, error) {
+	if len(subjects) == 0 {
+		return SelectedProjections{}, nil
+	}
+	checked, err := NewSelectedProjections(subjects)
+	if err != nil {
+		return SelectedProjections{}, err
+	}
+	return SelectedProjections{excluded: checked.subjects}, nil
+}
+
+// Excludes reports an invocation-local deferral, not absence from desired state.
+func (selected SelectedProjections) Excludes(subject topology.SubjectID) bool {
+	_, excluded := selected.excluded[subject]
+	return excluded
+}
+
+// LimitsEffects also covers selection by exclusion. Unlike a named request,
+// exclusion leaves other classes of work in scope.
+func (selected SelectedProjections) LimitsEffects() bool {
+	return selected.Restricted() || len(selected.excluded) != 0
 }

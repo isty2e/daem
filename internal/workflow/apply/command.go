@@ -481,6 +481,9 @@ type CommandInput struct {
 	TargetValues           []string
 	NamedSelection         NamedSelection
 	ExpectedFingerprint    string
+	ConflictPolicy         ConflictPolicy
+	deferredOutputs        []DeferredOutput
+	conflictDiscovery      conflictDiscovery
 	selectedProjections    reconcile.SelectedProjections
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
@@ -501,6 +504,7 @@ type CommandResult struct {
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
 	NamedWorkOnly            bool
+	DeferredOutputs          []DeferredOutput
 	PreviewFingerprint       string
 	AgentConfigDeclarations  []entity.ID // nil until a complete assessment is available
 	DelegateAttempts         []DelegateAttemptResult
@@ -565,8 +569,8 @@ type DryRunPlan struct {
 }
 
 func PlanDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
-	if len(input.NamedSelection.resources) != 0 {
-		return planNamedApplyPreview(ctx, input)
+	if len(input.NamedSelection.resources) != 0 || input.ConflictPolicy != StrictConflicts {
+		return planQualifiedApplyPreview(ctx, input)
 	}
 
 	paths, err := daempaths.Resolve(input.ManifestPath)
@@ -630,6 +634,7 @@ func PlanWrite(ctx context.Context, input CommandInput) (*PreparedWrite, error) 
 	}
 
 	input.selectedProjections = planned.context.SelectedProjections
+	input.deferredOutputs = slices.Clone(planned.result.DeferredOutputs)
 	return newPreparedWrite(
 		*planned, cloneCommandInput(input), reconcile.ContextApply,
 		qualified.operation, qualified.authority, qualified.declarations,
@@ -646,6 +651,13 @@ type qualifiedApplyPlan struct {
 // qualifyApplyPlan shares the read-only preparation of a named preview and a
 // write. A blocked preview reports reconciliation without execution evidence.
 func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile.OperationContext) (qualified qualifiedApplyPlan, returnErr error) {
+	if err := input.ConflictPolicy.validate(input); err != nil {
+		return qualified, commandInputError{cause: err}
+	}
+	if input.ConflictPolicy != StrictConflicts {
+		input.conflictDiscovery = initialConflicts
+	}
+
 	paths, err := daempaths.Resolve(input.ManifestPath)
 	if err != nil {
 		return qualified, err
@@ -836,7 +848,7 @@ func planReadinessAtPathsWithAssessor(
 		return planned, err
 	}
 
-	planning, observation, err := assessor(ctx, readiness.Input{
+	assessmentInput := readiness.Input{
 		Context:                 operationContext,
 		Paths:                   loaded.Paths,
 		Resolver:                liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(loaded.physicalBudget).Resolve),
@@ -852,7 +864,8 @@ func planReadinessAtPathsWithAssessor(
 		Codecs:                  aggregatecodec.Catalog(),
 		HookContributionEncoder: hookcodec.CanonicalHookContribution,
 		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
-	})
+	}
+	planning, observation, err := assessor(ctx, assessmentInput)
 	planned.nativeOperation = observation
 	if err != nil {
 		if errors.Is(err, readiness.ErrSelectedOwnershipTransition) {
@@ -861,6 +874,30 @@ func planReadinessAtPathsWithAssessor(
 		return planned, err
 	}
 
+	deferred := input.deferredOutputs
+	if input.conflictDiscovery != fixedDeferrals && planning.Reconciliation.HasErrors() {
+		discovered := outputConflicts(planning, input.conflictDiscovery)
+		if len(discovered) != 0 {
+			deferred = slices.Concat(deferred, discovered)
+			selected, err := deferOutputProjections(deferred)
+			if err != nil {
+				return planned, err
+			}
+			if err := closeCommandPlan(&planned); err != nil {
+				return planned, err
+			}
+			assessmentInput.SelectedProjections = selected
+			planning, observation, err = assessor(ctx, assessmentInput)
+			planned.nativeOperation = observation
+			if err != nil {
+				return planned, err
+			}
+			loaded.SelectedProjections = selected
+			planned.context = loaded
+		}
+	}
+
+	result.DeferredOutputs = deferred
 	result.Reconciliation = planning.Reconciliation
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
@@ -876,7 +913,7 @@ func planReadinessAtPathsWithAssessor(
 
 	planned.result = result
 	planned.assessment = planning
-	if operationContext == reconcile.ContextDryRun && result.NamedWorkOnly && result.Reconciliation.HasErrors() {
+	if result.Reconciliation.HasErrors() && ((operationContext == reconcile.ContextDryRun && result.NamedWorkOnly) || input.ConflictPolicy != StrictConflicts) {
 		return planned, nil
 	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
@@ -1094,6 +1131,13 @@ func loadCommandInputsAtPaths(
 	selectedProjections := input.selectedProjections
 	if !selectedProjections.Restricted() {
 		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+	}
+
+	if len(input.deferredOutputs) != 0 {
+		selectedProjections, err = deferOutputProjections(input.deferredOutputs)
 		if err != nil {
 			return commandContext{}, result, err
 		}

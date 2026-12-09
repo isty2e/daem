@@ -85,7 +85,7 @@ The current families correspond to their [version constants](../../../internal/c
 | `add`, `remove`, ordinary `import`, both `unmanage` leaves | 7 |
 | `lock`, `outdated` | 6 |
 | List resources; outputs; paths | 4; 8; 2 |
-| Reconciliation plan (`status`, apply preview); apply result | 23; 29 |
+| Reconciliation plan (`status`, apply preview); apply result | 24; 30 |
 | `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
 | Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 12 |

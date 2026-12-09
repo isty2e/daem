@@ -6,11 +6,14 @@ views {
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
       A qualified named preview can issue an approval fingerprint for the selected effects and write authority.
       A blocked named preview reports the conflict without issuing approval.
+      An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
+      Rechecking may narrow the unstarted work; the retained writes and authority still match.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
     '''
     link ../internal/cli/apply.go 'Write planning, disclosure and authorization'
     link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
+    link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'

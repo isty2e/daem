@@ -29,7 +29,7 @@ type NamedSelection struct {
 	keys      []output.KeyPath
 }
 
-func planNamedApplyPreview(ctx context.Context, input CommandInput) (DryRunPlan, error) {
+func planQualifiedApplyPreview(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 	qualified, err := qualifyApplyPlan(ctx, input, reconcile.ContextDryRun)
 	closeErr := closeCommandPlan(&qualified.plan)
 	qualified.plan.cleanup = nil

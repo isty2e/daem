@@ -14,8 +14,9 @@ type Plan struct {
 	RecoveryCleanup []RecoveryCleanup `json:"recovery_cleanup"`
 	Command         string
 	Mode            string
-	Selection       string `json:"selection"`
-	Fingerprint     string `json:"fingerprint"`
+	Selection       string           `json:"selection"`
+	DeferredOutputs []DeferredOutput `json:"deferred_outputs"`
+	Fingerprint     string           `json:"fingerprint"`
 	Lockfile        struct {
 		Path    string
 		Missing bool
@@ -122,6 +123,21 @@ type Plan struct {
 		ManualReasons []string `json:"manual_reasons"`
 		NextStep      string   `json:"next_step"`
 	} `json:"diagnostics"`
+}
+
+type DeferredOutput struct {
+	Subject struct {
+		Kind         string
+		Namespace    string
+		Name         string
+		NameRedacted bool `json:"name_redacted"`
+	}
+	Resource                           struct{ Kind, Name string }
+	ResourceID                         string `json:"resource_id"`
+	Target, Scope, Destination, Reason string
+	Targets                            []string
+	KeyPath                            []string `json:"key_path"`
+	Late                               bool
 }
 
 type RecoveryCleanup struct {

@@ -114,6 +114,7 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
 		Locked:              input.locked,
 		SelectedTargets:     input.selectedTargets,
+		SelectedProjections: input.selectedProjections,
 		Context:             input.operationContext,
 		BlockedDependencies: blockedProjectionDependencies(managedPaths, aggregates),
 	})

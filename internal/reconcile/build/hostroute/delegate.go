@@ -28,6 +28,7 @@ type DelegateBlockedDependency struct {
 type DelegateInput struct {
 	Locked              lock.File
 	SelectedTargets     reconciliation.SelectedTargets
+	SelectedProjections reconciliation.SelectedProjections
 	Context             reconciliation.OperationContext
 	Readiness           []DelegateReadinessFact
 	BlockedDependencies []DelegateBlockedDependency
@@ -61,7 +62,7 @@ func BuildDelegateActions(input DelegateInput) ([]reconciliation.DelegateAction,
 		if err != nil {
 			return nil, err
 		}
-		if !input.SelectedTargets.Contains(context.target) {
+		if !input.SelectedTargets.Contains(context.target) || input.SelectedProjections.Excludes(contract.SubjectID()) {
 			continue
 		}
 

@@ -45,6 +45,11 @@ func TestNamedApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
 		t.Fatalf("named preview did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
 	}
 	clijson.DecodeFailure(t, stdout, "apply", "operation")
+	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", "apply", "--ignore", "--yes", "--json")
+	if code != 1 || stderr != "" {
+		t.Fatalf("ignore did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
+	}
+	clijson.DecodeFailure(t, stdout, "apply", "operation")
 
 	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", selected...)
 	if code != 1 {

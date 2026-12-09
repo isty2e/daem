@@ -3,6 +3,7 @@ package readiness
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -245,6 +246,9 @@ func buildAssessment(
 		if err != nil {
 			return Assessment{}, err
 		}
+		selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
+			return projections.Excludes(contract.SubjectID())
+		})
 		mcpContracts, err = observationCoveredMCPProjectionContracts(
 			selectedMCPContracts, aggregateInputs.evidence, aggregateInputs.failures,
 		)

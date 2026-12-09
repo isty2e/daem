@@ -42,6 +42,7 @@ type ExecuteOptions struct {
 	CarrierRemovalBaselineObserver CarrierRemovalBaselineObserver
 	DelegateExecutor               delegate.Executor
 	RelationOrderRiskAuthorizer    RelationOrderRiskAuthorizer
+	ResolveNewConflicts            ConflictAuthorizer
 	PlanWasDisclosed               bool
 }
 
@@ -229,60 +230,15 @@ func executeWithDependencies(
 	if options.RelationObservations != nil {
 		currentInput.RelationObservations = options.RelationObservations
 	}
-	if err := executionGuard.requireDeclarationsCurrent(
-		ctx,
-		"initial apply replan",
-	); err != nil {
+	recheck, err := recheckInitialApply(ctx, execution, currentInput, options, executionGuard)
+	if err != nil {
+		if recheck.plan.result.ReconciliationReady {
+			return disclose(recheck.plan), err
+		}
 		return disclose(planned), err
 	}
-	assessor := readinessAssessor(previewReadiness)
-	if planned.nativePlan != nil {
-		assessor = retainedReadiness
-	}
-	current, err := planReadinessAtPathsWithAssessor(
-		ctx,
-		currentInput,
-		execution.operationContext,
-		planned.context.Paths,
-		&planned.barrier,
-		nil, assessor,
-	)
+	current, currentAuthority, currentInput := recheck.plan, recheck.authority, recheck.request
 	defer func() { current.projectRoot = nil; returnErr = errors.Join(returnErr, closeCommandPlan(&current)) }()
-	if err != nil {
-		return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
-	}
-	if !planned.context.PersistenceEpoch.MissingState().Equal(current.context.PersistenceEpoch.MissingState()) {
-		return disclose(planned), staleApplyError(options.PlanWasDisclosed, nil)
-	}
-	if err := rejectLocalSourceMutationOverlap(current); err != nil {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
-	if err := rejectUnsupportedCommandPlan(current); err != nil {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
-	if err := rejectBlockedCarrierHandoffPlan(current.assessment.Reconciliation); err != nil {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
-	current.projectRoot = planned.projectRoot
-	currentOperation, err := applyOperationFingerprint(current, execution.operationContext)
-	if err != nil {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-	}
-	currentAuthority, err := buildApplyAuthorityEvidence(ctx, current)
-	if err != nil {
-		return disclose(current), fmt.Errorf("derive current apply mutation authority: %w", err)
-	}
-	if !execution.operationEvidence.Equal(currentOperation) ||
-		!execution.authorityEvidence.authorityFingerprint.Equal(currentAuthority.authorityFingerprint) ||
-		!slices.Equal(execution.authorityEvidence.routeReadDomains, currentAuthority.routeReadDomains) {
-		return disclose(current), staleApplyError(options.PlanWasDisclosed, nil)
-	}
-	if approved := planned.result.PreviewFingerprint; approved != "" {
-		binding, err := namedApplyApprovalFingerprint(current, currentOperation, currentAuthority)
-		if err != nil || binding.Hex() != approved {
-			return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
-		}
-	}
 	if matches, err := firstEffectRevisions.MatchesCurrent(ctx); err != nil {
 		return disclose(current), err
 	} else if !matches {

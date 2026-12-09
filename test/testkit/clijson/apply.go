@@ -15,6 +15,7 @@ type ApplyResult struct {
 	Command         string            `json:"command"`
 	Mode            string            `json:"mode"`
 	Selection       string            `json:"selection"`
+	DeferredOutputs []DeferredOutput  `json:"deferred_outputs"`
 	ActionCount     int               `json:"action_count"`
 	StatefilePath   string            `json:"statefile_path"`
 	LockOnly        struct {
