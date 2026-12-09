@@ -189,7 +189,7 @@ func (basis providerRemainderBasis) qualifyNarrowed(
 	deferred []DeferredOutput,
 ) (applyForwardEffectSchedule, error) {
 	approved := basis.approved
-	if fresh.nativePlan != nil || basis.reserved.schedule.handoff.valid() {
+	if fresh.nativePlan != nil {
 		return applyForwardEffectSchedule{}, fmt.Errorf("the completed and pending phases do not have an ordinary direct-work boundary")
 	}
 	if !basis.state.Equal(fresh.assessment.CurrentState) ||
@@ -213,19 +213,54 @@ func (basis providerRemainderBasis) qualifyNarrowed(
 	if !was.Equal(now) {
 		return applyForwardEffectSchedule{}, fmt.Errorf("the other disclosed work changed")
 	}
-	next, err := stateDirEffectPlanFor(fresh, basis.actions)
+	return bindReducedOrdinarySchedule(fresh, basis.actions, basis.reserved)
+}
+
+func requireStableNativeProviderRemainder(
+	approved commandPlan,
+	fresh *commandPlan,
+	purpose reconcile.OperationContext,
+	exact mutation.OperationFingerprint,
+) error {
+	newly := fresh.result.DeferredOutputs[len(approved.result.DeferredOutputs):]
+	if len(newly) != 0 {
+		fresh.settledProviderCarriers = providerCarrierSubjects(approved)
+	}
+	if err := validatePostProviderPlan(*fresh); err != nil {
+		return err
+	}
+	if err := requireCurrentMCPProviders(fresh.assessment.MCPProviders); err != nil {
+		return err
+	}
+	if len(newly) == 0 {
+		observed, err := providerStableFingerprint(*fresh, purpose)
+		if err != nil {
+			return err
+		}
+		if !exact.Equal(observed) {
+			return fmt.Errorf("the native provider's remaining work changed")
+		}
+		return nil
+	}
+	if !maps.Equal(providerCarrierSubjects(approved), providerCarrierSubjects(*fresh)) {
+		return fmt.Errorf("deferring the conflict changes the settled providers")
+	}
+	excluded, err := deferOutputProjections(newly)
 	if err != nil {
-		return applyForwardEffectSchedule{}, err
+		return err
 	}
-	if !slices.EqualFunc(basis.reserved.schedule.continuation.finalRoutePlan.routes, next.schedule.continuation.finalRoutePlan.routes, applyRouteScheduleFactsEqual) {
-		return applyForwardEffectSchedule{}, fmt.Errorf("the remaining host routes changed")
+	before, err := providerRemainderFingerprint(approved, purpose, excluded, nil)
+	if err != nil {
+		return err
 	}
-	// Both envelopes account for the same provider prefix. Narrowing can
-	// change the final program, but cannot charge its work to a new budget.
-	if !basis.reserved.demand.Covers(next.demand) {
-		return applyForwardEffectSchedule{}, fmt.Errorf("the narrowed work exceeds the reserved apply capacity")
+	after, err := providerRemainderFingerprint(*fresh, purpose, reconcile.SelectedProjections{}, nil)
+	if err != nil {
+		return err
 	}
-	return next.schedule, nil
+	if !before.Equal(after) {
+		return fmt.Errorf("deferring the conflict changes other work after the native provider")
+	}
+	return nil
 }
 
 func providerRemainderFingerprint(

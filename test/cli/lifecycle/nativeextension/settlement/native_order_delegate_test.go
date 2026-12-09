@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/internal/encoding/configdocument"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -44,4 +46,31 @@ func TestNativeOrderPublishesAfterDelegateConsumers(t *testing.T) {
 			testkit.AssertNoRecoveryArtifacts(t, workspace)
 		})
 	}
+}
+
+func TestNativeDelegateCannotDeferFailedSettingsCheck(t *testing.T) {
+	fixture := nativePiLastKeyRetirementFixture(t, target.ScopeProject, true, "")
+	bin := filepath.Join(fixture.Workspace, "bin")
+	command := filepath.Join(bin, "change-retiring-key-fixture")
+	testkit.WriteFile(t, bin, filepath.Base(command), "#!/bin/sh\nset -eu\nprintf 'delegate\\n' >> delegate-calls\nprintf '%s\\n' \"$DAEM_TEST_DELEGATE_RESULT\" > \"$DAEM_TEST_DELEGATE_SETTINGS\"\n")
+	if err := os.Chmod(command, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DAEM_TEST_DELEGATE_SETTINGS", fixture.Settings)
+	t.Setenv("DAEM_TEST_DELEGATE_RESULT", `{"theme":"changed","packages":["npm:@acme/keep@1","git:github.com/acme/pi-tools@v1"],"foreign":{"retained":true}}`)
+	fixture.Require(t, "add", "mcp-server", "key-editor", filepath.Base(command), "--target", "claude-code", "--scope", "project")
+	fixture.Require(t, "lock")
+
+	code, stdout, stderr := fixture.Run("apply", "--ignore", "--yes", "--json")
+	if code == 0 {
+		t.Fatalf("apply hid a failed settings check: %s %s", stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if !result.HasErrors || len(result.DelegateAttempts) != 1 || len(result.DeferredOutputs) != 0 {
+		t.Fatalf("the observed delegate and failed settings check were not reported separately: %s", stdout)
+	}
+	testkit.AssertFileContent(t, filepath.Join(fixture.Workspace, "delegate-calls"), "delegate\n")
+	nativefixture.RequireSharedValues(t, configdocument.JSON, testkit.ReadFile(t, fixture.Settings), `{"theme":"changed"}`, true)
+	testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
 }

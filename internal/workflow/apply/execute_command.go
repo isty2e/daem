@@ -91,7 +91,7 @@ func executeWithDependencies(
 	}
 	var handoffProgress *CarrierHandoffProgress
 	var handoffPlan reconcile.Result
-	var nativeConflicts *nativeRequalificationConflicts
+	var continuationConflicts *applyContinuationConflicts
 	if _, present := planned.assessment.Reconciliation.CarrierHandoff(); present {
 		handoffProgress = &CarrierHandoffProgress{}
 		handoffPlan = planned.result.Reconciliation.Clone()
@@ -100,8 +100,8 @@ func executeWithDependencies(
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
-		if nativeConflicts != nil {
-			result.DeferredOutputs = slices.Clone(nativeConflicts.approved)
+		if continuationConflicts != nil && len(continuationConflicts.approved) > len(result.DeferredOutputs) {
+			result.DeferredOutputs = slices.Clone(continuationConflicts.approved)
 		}
 		result.RecoveryCleanup = slices.Clone(cleanupSteps)
 		result.ExecutionAttempted = executionAttempted
@@ -517,6 +517,7 @@ func executeWithDependencies(
 		recoveryProvenancePreflight:   dependencies.recoveryProvenancePreflight,
 	}
 
+	continuationConflicts = newApplyContinuationConflicts(currentInput, options.ResolveNewConflicts)
 	var providerPhase providerPhaseExecution
 	var handoffPhase carrierHandoffPhaseResult
 	handoffFailed, providerFailed := false, false
@@ -533,7 +534,8 @@ func executeWithDependencies(
 			request: currentInput, operationContext: execution.operationContext,
 			current: current, currentAuthority: currentAuthority, originalOwnership: planned.assessment.Ownership,
 			schedule: stateDirPlan.schedule, guard: executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
-		}, providerActions, phaseOptions)
+			conflicts: continuationConflicts,
+		}, providerActions, stateDirPlan, phaseOptions)
 		expectation, _ := current.assessment.Reconciliation.CarrierHandoff()
 		*handoffProgress = carrierHandoffProgressFor(phase, expectation.Handoffs().Retirements(), phaseErr == nil && phase.settled, phaseErr)
 		handoffPhase = phase
@@ -543,7 +545,13 @@ func executeWithDependencies(
 		}
 		current, currentAuthority, firstEffectRevisions = phase.qualified.plan, phase.qualified.authority, phase.qualified.revisions
 		stateDirBoundaryValidated, revisionsValidated = false, false
+		currentInput = continuationConflicts.applyTo(currentInput)
+		currentInput.conflictDiscovery = fixedDeferrals
+		currentInput.selectedProjections = current.context.SelectedProjections
 		executionOptions.currentContinuation = phase.schedule.continuation
+		if current.nativePlan == nil {
+			executionOptions.preparedContinuation = phase.schedule.continuation
+		}
 		executionOptions.applyEffectPlan = &phase.schedule.effectPlan
 		return nil
 	}
@@ -563,7 +571,6 @@ func executeWithDependencies(
 			executionOptions.nativeOrderChecks = current.nativePlan.orders
 		}
 		if current.nativePlan.opaque {
-			nativeConflicts = newNativeRequalificationConflicts(currentInput, options.ResolveNewConflicts)
 			originalOwnership := current.assessment.Ownership
 			requalificationInput := func() applyRequalificationInput {
 				return applyRequalificationInput{
@@ -584,7 +591,9 @@ func executeWithDependencies(
 				if !applied.ExecutionAttempted {
 					return current.assessment, stateDirPlan.schedule.continuation, nil
 				}
-				updated, remainder, err := requalifyApplyPlan(ctx, requalificationInput(), requalificationAfterNativePrefix, func(ctx context.Context, candidate *commandPlan) (requalifiedNativePrefix, error) {
+				qualification := requalificationInput()
+				qualification.conflicts = continuationConflicts
+				updated, remainder, err := requalifyApplyPlan(ctx, qualification, requalificationAfterNativePrefix, func(ctx context.Context, candidate *commandPlan) (requalifiedNativePrefix, error) {
 					refreshed := *candidate
 					fresh, err := nativeBeforeDelegateInput(refreshed)
 					if err != nil {
@@ -594,7 +603,7 @@ func executeWithDependencies(
 					if !present {
 						return requalifiedNativePrefix{}, fmt.Errorf("native prefix has no observed settlement")
 					}
-					nativeConflicts.recordSettlement(native.Preparation)
+					continuationConflicts.recordSettlement(native.Preparation)
 					if matches, err := settled.Matches(refreshed.assessment.CurrentState, fresh.Registry); err != nil || !matches {
 						return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
@@ -603,7 +612,7 @@ func executeWithDependencies(
 						// The selected suffix is conditional on retirement; its live
 						// binding is checked by the handoff requalification below.
 					} else if stateDirPlan.schedule.managedSuffix != nil {
-						if _, err := stateDirPlan.schedule.managedSuffix.Bind(fresh); err != nil {
+						if _, err := continuationConflicts.bind(stateDirPlan.schedule.managedSuffix, fresh, refreshed); err != nil {
 							return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
 					} else {
@@ -612,9 +621,18 @@ func executeWithDependencies(
 							return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
 					}
-					schedule, err := compileApplyForwardEffectSchedule(refreshed, providerActions, fresh.ApplyInput)
+					selected, err := continuationConflicts.selection(refreshed)
 					if err != nil {
 						return requalifiedNativePrefix{}, err
+					}
+					var schedule applyForwardEffectSchedule
+					if selected.LimitsEffects() {
+						schedule, err = bindNativeReservedContinuation(refreshed, providerActions, stateDirPlan)
+					} else {
+						schedule, err = compileApplyForwardEffectSchedule(refreshed, providerActions, fresh.ApplyInput)
+					}
+					if err != nil {
+						return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
 					if requiresCarrierHandoffPhase(refreshed.assessment.Reconciliation) {
 						if !stateDirPlan.schedule.continuation.equal(schedule.continuation) {
@@ -639,7 +657,7 @@ func executeWithDependencies(
 			if stateDirPlan.schedule.managedSuffix != nil {
 				executionOptions.afterHostRoutes = func(ctx context.Context, state durable.Snapshot, claims durablecarrier.GlobalCarrierClaims) (_ nativeSegmentResult, returnErr error) {
 					qualification := requalificationInput()
-					qualification.conflicts = nativeConflicts
+					qualification.conflicts = continuationConflicts
 					updated, remainder, err := requalifyApplyPlan(ctx, qualification, requalificationAfterHostRoutes, func(ctx context.Context, candidate *commandPlan) (requalifiedNativeSuffix, error) {
 						refreshed := *candidate
 						if !refreshed.assessment.CurrentState.Equal(state) || !refreshed.assessment.GlobalCarrierClaims.Equal(claims) {
@@ -652,7 +670,7 @@ func executeWithDependencies(
 						if matches, err := prefixRegistryScope.Matches(prefixRegistry, input.Registry); err != nil || !matches {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
-						plan, err := nativeConflicts.bind(stateDirPlan.schedule.managedSuffix, input, refreshed)
+						plan, err := continuationConflicts.bind(stateDirPlan.schedule.managedSuffix, input, refreshed)
 						if err != nil {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
@@ -680,7 +698,7 @@ func executeWithDependencies(
 							return segment, fmt.Errorf("native prerequisites have no observed settlement")
 						}
 						prerequisiteSettlement = &settled
-						nativeConflicts.recordSettlement(input.Preparation)
+						continuationConflicts.recordSettlement(input.Preparation)
 					}
 					return segment, err
 				}
@@ -692,7 +710,7 @@ func executeWithDependencies(
 				executionOptions.afterDelegates = func(ctx context.Context, state durable.Snapshot, claims durablecarrier.GlobalCarrierClaims) (nativeSegmentResult, error) {
 					qualification := requalificationInput()
 					qualification.request = delegateReplanInput
-					qualification.conflicts = nativeConflicts
+					qualification.conflicts = continuationConflicts
 					updated, remainder, err := requalifyApplyPlan(ctx, qualification, requalificationAfterDelegates, func(ctx context.Context, candidate *commandPlan) (requalifiedNativeSuffix, error) {
 						if !candidate.assessment.CurrentState.Equal(state) || !candidate.assessment.GlobalCarrierClaims.Equal(claims) {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, nil)
@@ -708,7 +726,7 @@ func executeWithDependencies(
 						if err != nil || !matches {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
-						plan, err := nativeConflicts.bind(stateDirPlan.schedule.delegateSuffix, input, *candidate)
+						plan, err := continuationConflicts.bind(stateDirPlan.schedule.delegateSuffix, input, *candidate)
 						return requalifiedNativeSuffix{input: input, plan: plan}, err
 					})
 					if err != nil {
@@ -726,18 +744,13 @@ func executeWithDependencies(
 				}
 			}
 			executionOptions.afterNativeProviders = func(ctx context.Context, state durable.Snapshot, claims durablecarrier.GlobalCarrierClaims, stable mutation.OperationFingerprint) (_ applyContinuationPlan, returnErr error) {
-				updated, continuation, err := requalifyApplyPlan(ctx, requalificationInput(), requalificationAfterProviders, func(ctx context.Context, refreshed *commandPlan) (applyContinuationPlan, error) {
+				qualification := requalificationInput()
+				qualification.conflicts = continuationConflicts
+				updated, continuation, err := requalifyApplyPlan(ctx, qualification, requalificationAfterProviders, func(ctx context.Context, refreshed *commandPlan) (applyContinuationPlan, error) {
 					if !refreshed.assessment.CurrentState.Equal(state) || !refreshed.assessment.GlobalCarrierClaims.Equal(claims) {
 						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, nil)
 					}
-					if err := validatePostProviderPlan(*refreshed); err != nil {
-						return applyContinuationPlan{}, err
-					}
-					if err := requireCurrentMCPProviders(refreshed.assessment.MCPProviders); err != nil {
-						return applyContinuationPlan{}, err
-					}
-					observedStable, err := providerStableFingerprint(*refreshed, execution.operationContext)
-					if err != nil || !observedStable.Equal(stable) {
+					if err := requireStableNativeProviderRemainder(current, refreshed, execution.operationContext, stable); err != nil {
 						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
 					if err := prepareNativeInvocationRemainder(ctx, refreshed); err != nil {
@@ -758,13 +771,22 @@ func executeWithDependencies(
 						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
 					if stateDirPlan.schedule.managedSuffix != nil {
-						if _, err := stateDirPlan.schedule.managedSuffix.Bind(fresh); err != nil {
+						if _, err := continuationConflicts.bind(stateDirPlan.schedule.managedSuffix, fresh, *refreshed); err != nil {
 							return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
 					} else if gates, err := nativeoperation.MaximumNativeForwardEffectValidationCount(fresh); err != nil || gates != 0 {
 						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
-					schedule, err := equivalentProviderFinalSchedule(stateDirPlan.schedule.finalBinding(), *refreshed, providerActions)
+					selected, err := continuationConflicts.selection(*refreshed)
+					if err != nil {
+						return applyContinuationPlan{}, err
+					}
+					var schedule applyForwardEffectSchedule
+					if selected.LimitsEffects() {
+						schedule, err = bindNativeReservedContinuation(*refreshed, providerActions, stateDirPlan)
+					} else {
+						schedule, err = equivalentProviderFinalSchedule(stateDirPlan.schedule.finalBinding(), *refreshed, providerActions)
+					}
 					if err != nil {
 						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
@@ -802,11 +824,15 @@ func executeWithDependencies(
 		}
 	}
 	runProviders := func(ctx context.Context, phaseOptions runOptions) (providerPhaseExecution, error) {
+		reserved := stateDirPlan
+		if handoffPhase.settled {
+			reserved.schedule = handoffPhase.schedule
+		}
 		phase, err := runMCPProviderPrerequisitePhase(
 			ctx,
 			&current,
 			providerActions,
-			stateDirPlan,
+			reserved,
 			currentInput,
 			execution,
 			currentAuthority,

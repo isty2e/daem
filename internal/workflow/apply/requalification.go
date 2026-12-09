@@ -53,7 +53,7 @@ type applyRequalificationInput struct {
 	leases                    *mutation.LeaseSet
 	validateBarrier           func(context.Context) error
 	stateDirBoundaryValidated bool
-	conflicts                 *nativeRequalificationConflicts
+	conflicts                 *applyContinuationConflicts
 }
 
 type requalifiedApplyPlan struct {
@@ -147,6 +147,7 @@ func inspectApplyRemainder[T any](
 	}
 	fresh.projectRoot = input.current.projectRoot
 	fresh.handoffReservation = input.current.handoffReservation
+	fresh.settledProviderCarriers = input.current.settledProviderCarriers
 	if input.schedule.managedSuffix != nil {
 		fresh.assessment.Ownership = input.originalOwnership
 	}
@@ -163,7 +164,8 @@ func inspectApplyRemainder[T any](
 	if err != nil {
 		return requalifiedApplyPlan{}, empty, err
 	}
-	revisions, err := qualifyPostEffectAuthority(ctx, phase, input.currentAuthority, authority, input.leases, input.guard.planWasDisclosed)
+	narrowed := input.conflicts != nil && len(fresh.result.DeferredOutputs) > input.conflicts.initial
+	revisions, err := qualifyPostEffectAuthority(ctx, phase, input.currentAuthority, authority, input.leases, input.guard.planWasDisclosed, narrowed)
 	if err != nil {
 		return requalifiedApplyPlan{}, empty, err
 	}
@@ -179,15 +181,25 @@ type requalificationLeases interface {
 	MatchCurrentPhysicalRequests(context.Context, ...mutation.PhysicalAuthorityRequest) (bool, error)
 }
 
-func qualifyPostEffectAuthority(ctx context.Context, phase applyRequalificationPhase, previous, fresh applyAuthorityEvidence, leases requalificationLeases, disclosed bool) (mutation.RevisionSet, error) {
+func qualifyPostEffectAuthority(ctx context.Context, phase applyRequalificationPhase, previous, fresh applyAuthorityEvidence, leases requalificationLeases, disclosed, narrowed bool) (mutation.RevisionSet, error) {
 	if _, err := phase.label(); err != nil {
 		return mutation.RevisionSet{}, err
 	}
 	// Prefix settlement and host commands replace identity facts. Their complete
 	// observed state/Registry and reserved remainder are checked by the phase.
 	// Provider installation must preserve all remaining stable authority facts.
-	if phase == requalificationAfterProviders && !operationplan.FactsCover(previous.facts, fresh.facts) {
-		return mutation.RevisionSet{}, staleApplyError(disclosed, nil)
+	if phase == requalificationAfterProviders {
+		covered := operationplan.FactsCover(previous.facts, fresh.facts)
+		if !covered && narrowed {
+			var err error
+			covered, err = previous.coversRemainder(fresh)
+			if err != nil {
+				return mutation.RevisionSet{}, err
+			}
+		}
+		if !covered {
+			return mutation.RevisionSet{}, staleApplyError(disclosed, nil)
+		}
 	}
 	if covered, err := leases.CoversPhysicalAuthority(fresh.documentWrites); err != nil || !covered {
 		return mutation.RevisionSet{}, staleApplyError(disclosed, err)

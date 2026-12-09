@@ -98,6 +98,7 @@ views {
     description '''
       One final manifest changes the source of a managed carrier. A selected native settings prefix commits before this
       phase. Settle the whole affected old set, including a swap between declarations, before qualifying the remainder.
+      Independent output conflicts can be deferred at this boundary, without changing the planned acquisition.
       Acquisition runs later, in the provider or final-route phase. This is not an atomic replacement: completed removals
       remain on failure. A qualifying managed Pi Git pin change instead uses its recorded in-place transition.
     '''
@@ -126,7 +127,7 @@ views {
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'
     link ../internal/effect/execute/nativeoperation/apply_shape.go 'Split native effect shape'
-    link ../internal/workflow/apply/native_conflict_requalification.go 'Invocation-wide conflict decisions at native checkpoints'
+    link ../internal/workflow/apply/continuation_conflicts.go 'Invocation-wide conflict decisions at phase checkpoints'
     link ../test/cli/lifecycle/nativeextension/settlement/native_order_delegate_test.go 'Delegate sees the pre-order settings'
 
     daem.commands.apply -> daem.owners.effect 'Settle selected native settings prefix'

@@ -2,6 +2,7 @@ package apply
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
@@ -65,6 +66,47 @@ func equivalentProviderFinalSchedule(
 		)
 	}
 	return currentSchedule, nil
+}
+
+func bindReducedOrdinarySchedule(fresh commandPlan, providers []reconcile.RelationAction, reserved applyStateDirEffectPlan) (applyForwardEffectSchedule, error) {
+	current, err := stateDirEffectPlanFor(fresh, providers)
+	if err != nil {
+		return applyForwardEffectSchedule{}, err
+	}
+	if !slices.EqualFunc(reserved.schedule.continuation.finalRoutePlan.routes, current.schedule.continuation.finalRoutePlan.routes, applyRouteScheduleFactsEqual) {
+		return applyForwardEffectSchedule{}, fmt.Errorf("the remaining host routes changed")
+	}
+	if !reserved.demand.Covers(current.demand) {
+		return applyForwardEffectSchedule{}, fmt.Errorf("the narrowed work exceeds the reserved apply capacity")
+	}
+	return current.schedule, nil
+}
+
+// A narrowed native actor program binds inside its original slots. Recompile
+// the surrounding work with those same slots, so deferral cannot change what
+// carrier, order, or delegate work the containing reservation authorizes.
+func bindNativeReservedContinuation(
+	fresh commandPlan,
+	providers []reconcile.RelationAction,
+	reserved applyStateDirEffectPlan,
+) (applyForwardEffectSchedule, error) {
+	input, err := applyScheduleInputFor(fresh, providers, fresh.assessment.CurrentState, operationplan.EffectSequence(), 0)
+	if err != nil {
+		return applyForwardEffectSchedule{}, err
+	}
+	input.managedSuffix = reserved.schedule.managedSuffix
+	input.delegateSuffix = reserved.schedule.delegateSuffix
+	schedule, err := compileApplySchedule(input, reserved.demand)
+	if err != nil {
+		return applyForwardEffectSchedule{}, err
+	}
+	if !reserved.schedule.final.Equal(schedule.final) || !reserved.schedule.continuation.equal(schedule.continuation) {
+		return applyForwardEffectSchedule{}, fmt.Errorf("deferral changes work outside the reserved native suffix")
+	}
+	schedule.effectPlan = reserved.schedule.effectPlan
+	schedule.managedSuffix = input.managedSuffix
+	schedule.delegateSuffix = input.delegateSuffix
+	return schedule, nil
 }
 
 func compileApplyForwardEffectSchedule(

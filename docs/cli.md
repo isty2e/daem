@@ -1819,6 +1819,9 @@ place.
 Use `daem apply --ignore --yes` to make that choice without prompts, or
 `daem apply --ignore --dry-run --json` to see what would be applied and
 deferred. Deferred values and their management records stay in place.
+If a host command fails a settings check, apply reports the failure and
+keeps the attempt in the result. `--ignore` only defers conflicts in work
+daem has not started.
 `--yes` on its own keeps strict apply behavior. A successful run can have
 zero changes and deferred outputs; use `status --check` to check whether
 everything is current.

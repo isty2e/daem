@@ -12,10 +12,9 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
-// nativeRequalificationConflicts carries one invocation's decisions through
-// protected phases. It records which outputs took part in observed settlements,
-// not which phase merely acquired a lease or planned a write.
-type nativeRequalificationConflicts struct {
+// applyContinuationConflicts retains the invocation's approved deferrals and
+// distinguishes unstarted work from already settled native outputs.
+type applyContinuationConflicts struct {
 	policy    ConflictPolicy
 	approved  []DeferredOutput
 	initial   int
@@ -23,17 +22,17 @@ type nativeRequalificationConflicts struct {
 	settled   map[topology.SubjectID]struct{}
 }
 
-func newNativeRequalificationConflicts(input CommandInput, authorize ConflictAuthorizer) *nativeRequalificationConflicts {
+func newApplyContinuationConflicts(input CommandInput, authorize ConflictAuthorizer) *applyContinuationConflicts {
 	if input.ConflictPolicy == StrictConflicts {
 		return nil
 	}
-	return &nativeRequalificationConflicts{
+	return &applyContinuationConflicts{
 		policy: input.ConflictPolicy, approved: input.deferredOutputs, initial: len(input.deferredOutputs),
 		authorize: authorize, settled: make(map[topology.SubjectID]struct{}),
 	}
 }
 
-func (conflicts *nativeRequalificationConflicts) applyTo(request CommandInput) CommandInput {
+func (conflicts *applyContinuationConflicts) applyTo(request CommandInput) CommandInput {
 	if conflicts != nil {
 		request.ConflictPolicy = conflicts.policy
 		request.deferredOutputs = conflicts.approved
@@ -42,7 +41,7 @@ func (conflicts *nativeRequalificationConflicts) applyTo(request CommandInput) C
 	return request
 }
 
-func (conflicts *nativeRequalificationConflicts) recordSettlement(prepared effectpreparation.NativeApplyStatePreparation) {
+func (conflicts *applyContinuationConflicts) recordSettlement(prepared effectpreparation.NativeApplyStatePreparation) {
 	if conflicts == nil {
 		return
 	}
@@ -72,14 +71,14 @@ func (conflicts *nativeRequalificationConflicts) recordSettlement(prepared effec
 
 // selection projects the existing suffix reservation, so it includes only
 // deferrals made after the reservation was compiled.
-func (conflicts *nativeRequalificationConflicts) selection(fresh commandPlan) (reconcile.SelectedProjections, error) {
+func (conflicts *applyContinuationConflicts) selection(fresh commandPlan) (reconcile.SelectedProjections, error) {
 	if conflicts == nil {
 		return reconcile.SelectedProjections{}, nil
 	}
 	return deferOutputProjections(fresh.result.DeferredOutputs[conflicts.initial:])
 }
 
-func (conflicts *nativeRequalificationConflicts) bind(
+func (conflicts *applyContinuationConflicts) bind(
 	shape *nativeoperation.NativeManagedSuffixShape,
 	input nativeoperation.NativeApplyInput,
 	fresh commandPlan,
@@ -91,7 +90,7 @@ func (conflicts *nativeRequalificationConflicts) bind(
 	return shape.BindSelected(input, selected)
 }
 
-func (conflicts *nativeRequalificationConflicts) accept(ctx context.Context, fresh commandPlan, disclosed bool) (reobserve bool, err error) {
+func (conflicts *applyContinuationConflicts) accept(ctx context.Context, fresh commandPlan, disclosed bool) (reobserve bool, err error) {
 	all := fresh.result.DeferredOutputs
 	newly := all[len(conflicts.approved):]
 	for _, row := range newly {

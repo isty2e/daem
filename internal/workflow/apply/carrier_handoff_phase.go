@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -21,7 +22,7 @@ type carrierHandoffPhaseResult struct {
 	settled   bool
 }
 
-func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequalificationInput, providers []reconcile.RelationAction, options runOptions) (result carrierHandoffPhaseResult, phaseErr error) {
+func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequalificationInput, providers []reconcile.RelationAction, forward applyStateDirEffectPlan, options runOptions) (result carrierHandoffPhaseResult, phaseErr error) {
 	current := qualification.current
 	expectation, present := current.assessment.Reconciliation.CarrierHandoff()
 	if !present {
@@ -74,8 +75,23 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 					return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, nil)
 				}
 			}
-			observed, err := carrierHandoffRemainderFingerprint(fresh.assessment.Reconciliation, actions)
-			if err != nil || !observed.Equal(stable) {
+			expected := stable
+			selected, err := qualification.conflicts.selection(*fresh)
+			if err != nil {
+				return applyForwardEffectSchedule{}, err
+			}
+			var observedSelection *reconcile.SelectedProjections
+			if selected.LimitsEffects() {
+				expected, err = carrierHandoffSelectedRemainderFingerprint(expectation.After(), actions, &selected)
+				if err != nil {
+					return applyForwardEffectSchedule{}, err
+				}
+				// Normalize current aggregates the same way, but compare
+				// everything actually present in the fresh executable plan.
+				observedSelection = &reconcile.SelectedProjections{}
+			}
+			observed, err := carrierHandoffSelectedRemainderFingerprint(fresh.assessment.Reconciliation, actions, observedSelection)
+			if err != nil || !observed.Equal(expected) {
 				return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, err)
 			}
 			fresh.handoffReservation = actions
@@ -90,7 +106,22 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 					return applyForwardEffectSchedule{}, err
 				}
 			}
-			schedule, err := equivalentProviderFinalSchedule(qualification.schedule.finalBinding(), *fresh, providers)
+			var schedule applyForwardEffectSchedule
+			switch {
+			case !selected.LimitsEffects():
+				schedule, err = equivalentProviderFinalSchedule(qualification.schedule.finalBinding(), *fresh, providers)
+			case forward.schedule.managedSuffix != nil:
+				native, err := nativeBeforeDelegateInput(*fresh)
+				if err != nil {
+					return applyForwardEffectSchedule{}, err
+				}
+				if _, err := qualification.conflicts.bind(forward.schedule.managedSuffix, native, *fresh); err != nil {
+					return applyForwardEffectSchedule{}, err
+				}
+				schedule, err = bindNativeReservedContinuation(*fresh, providers, forward)
+			default:
+				schedule, err = bindReducedOrdinarySchedule(*fresh, providers, forward)
+			}
 			if err != nil {
 				return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, err)
 			}
@@ -125,6 +156,10 @@ func requireCarrierHandoffFrontier(state durable.Snapshot, registry durablecarri
 }
 
 func carrierHandoffRemainderFingerprint(result reconcile.Result, retirements []carrierabsence.Action) (mutation.OperationFingerprint, error) {
+	return carrierHandoffSelectedRemainderFingerprint(result, retirements, nil)
+}
+
+func carrierHandoffSelectedRemainderFingerprint(result reconcile.Result, retirements []carrierabsence.Action, selected *reconcile.SelectedProjections) (mutation.OperationFingerprint, error) {
 	// Inventory revisions change when the admitted removals edit their documents.
 	// Admission and identity/request equality remain mandatory; fresh order and
 	// provider qualification own the corresponding conditional observations.
@@ -144,12 +179,30 @@ func carrierHandoffRemainderFingerprint(result reconcile.Result, retirements []c
 
 	var input operationplan.CarrierHandoffRemainderInput
 	var err error
-	if input.Managed, err = json.Marshal(managedPathFingerprintRows(result.ManagedPaths())); err != nil {
+	managed := managedPathFingerprintRows(result.ManagedPaths())
+	if selected != nil {
+		managed = slices.DeleteFunc(managed, func(row managedPathFingerprintFacts) bool { return selected.Excludes(row.Subject) })
+	}
+	if input.Managed, err = json.Marshal(managed); err != nil {
 		return mutation.OperationFingerprint{}, err
 	}
-	if input.Aggregates, err = json.Marshal(aggregateFingerprintRows(result.Aggregates())); err != nil {
-		return mutation.OperationFingerprint{}, err
+	var aggregates json.RawMessage
+	if selected != nil {
+		remaining, err := aggregateRemainderFacts(result.Aggregates(), *selected)
+		if err != nil {
+			return mutation.OperationFingerprint{}, err
+		}
+		aggregates, err = json.Marshal(remaining)
+		if err != nil {
+			return mutation.OperationFingerprint{}, err
+		}
+	} else {
+		aggregates, err = json.Marshal(aggregateFingerprintRows(result.Aggregates()))
+		if err != nil {
+			return mutation.OperationFingerprint{}, err
+		}
 	}
+	input.Aggregates = aggregates
 	if input.Relations, err = json.Marshal(relations); err != nil {
 		return mutation.OperationFingerprint{}, err
 	}

@@ -55,7 +55,7 @@ func TestPostEffectRequalificationChecksEveryPhase(t *testing.T) {
 					probe.cause = errors.New("lease observation unavailable")
 					wantCalls = wantCalls[:1]
 				}
-				revisions, err := qualifyPostEffectAuthority(t.Context(), phase, applyAuthorityEvidence{}, fresh, probe, true)
+				revisions, err := qualifyPostEffectAuthority(t.Context(), phase, applyAuthorityEvidence{}, fresh, probe, true, false)
 				if !reflect.DeepEqual(probe.calls, wantCalls) {
 					t.Fatalf("phase checks=%v want=%v", probe.calls, wantCalls)
 				}
@@ -95,7 +95,7 @@ func TestPostEffectRequalificationUsesExplicitAuthorityBasis(t *testing.T) {
 	}
 	for _, phase := range []applyRequalificationPhase{requalificationAfterNativePrefix, requalificationAfterHostRoutes, requalificationAfterProviders, requalificationAfterDelegates} {
 		probe := &requalificationLeaseProbe{documents: true, metadata: true}
-		_, err := qualifyPostEffectAuthority(t.Context(), phase, applyAuthorityEvidence{}, fresh, probe, false)
+		_, err := qualifyPostEffectAuthority(t.Context(), phase, applyAuthorityEvidence{}, fresh, probe, false, false)
 		if phase == requalificationAfterProviders {
 			var stale mutation.StaleSnapshotError
 			if !errors.As(err, &stale) || len(probe.calls) != 0 {
@@ -106,7 +106,7 @@ func TestPostEffectRequalificationUsesExplicitAuthorityBasis(t *testing.T) {
 		}
 	}
 	probe := &requalificationLeaseProbe{documents: true, metadata: true}
-	if _, err := qualifyPostEffectAuthority(t.Context(), 0, applyAuthorityEvidence{}, fresh, probe, false); err == nil || len(probe.calls) != 0 {
+	if _, err := qualifyPostEffectAuthority(t.Context(), 0, applyAuthorityEvidence{}, fresh, probe, false, false); err == nil || len(probe.calls) != 0 {
 		t.Fatal("unknown phase reached authority checks")
 	}
 }

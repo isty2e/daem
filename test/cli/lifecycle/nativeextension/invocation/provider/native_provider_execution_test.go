@@ -17,6 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -77,6 +78,29 @@ func TestNativePiAdapterProviderWorkflow(t *testing.T) {
 	if _, err := applyworkflow.ExecuteWithOptions(t.Context(), planned, applyworkflow.ExecuteOptions{}); err != nil {
 		t.Fatal("provider workflow", err)
 	}
+}
+
+func TestNativePiAdapterProviderDefersNewOutputConflict(t *testing.T) {
+	fixture := newNativePiAdapterFixture(t, target.ScopeProject, true)
+	fixture.AddInstructions(t, "declared instructions\n")
+	t.Setenv("DAEM_TEST_PROVIDER_FAULT", "instructions")
+
+	code, stdout, stderr := fixture.Run("apply", "--ignore", "--yes", "--json")
+	if code != 0 {
+		t.Fatalf("provider/suffix exit=%d: %s %s", code, stdout, stderr)
+	}
+	report := clijson.DecodeApplyResult(t, []byte(stdout))
+	if report.HasErrors || report.Selection != "ready" || len(report.DeferredOutputs) != 1 ||
+		!report.DeferredOutputs[0].Late || report.DeferredOutputs[0].Destination != "AGENTS.md" || len(report.HostRouteAttempts) != 1 {
+		t.Fatalf("provider settlement and deferral were not reported separately: %s", stdout)
+	}
+	testkit.AssertFileContent(t, filepath.Join(fixture.Workspace, "AGENTS.md"), "host instructions\n")
+	if !bytes.Contains(testkit.ReadFile(t, filepath.Join(filepath.Dir(fixture.Settings), "mcp.json")), []byte("updated-server.js")) {
+		t.Fatal("the independent MCP output did not apply")
+	}
+	fixture.LaunchProtection(t)
+	testkit.AssertFileContent(t, fixture.Calls, "provider\nprovider\n")
+	testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
 }
 
 func TestNativePiAdapterGlobalPendingCompletionWorkflow(t *testing.T) {
@@ -461,6 +485,7 @@ else
     key) printf '%s\n' '{"theme":"host-changed","foreign":{"retained":true},"packages":["npm:pi-mcp-adapter@^2.13.0"]}' > "$DAEM_TEST_SETTINGS" ;;
     outside) printf '%s\n' '{"theme":"fixture-theme","foreign":{"retained":false},"packages":["npm:pi-mcp-adapter@^2.13.0"]}' > "$DAEM_TEST_SETTINGS" ;;
     malformed) printf '[' > "$DAEM_TEST_SETTINGS" ;;
+    instructions) printf 'host instructions\n' > AGENTS.md ;;
     mode) /bin/chmod 666 "$DAEM_TEST_SETTINGS" ;;
     badversion) printf '%s\n' '{"name":"pi-mcp-adapter","version":"99.0.0"}' > "$DAEM_TEST_PROVIDER_BASE/npm/node_modules/pi-mcp-adapter/package.json" ;;
     unversioned) printf '%s\n' '{"name":"pi-mcp-adapter"}' > "$DAEM_TEST_PROVIDER_BASE/npm/node_modules/pi-mcp-adapter/package.json" ;;

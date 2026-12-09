@@ -12,7 +12,22 @@ import (
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
-func TestNamedApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
+func TestApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"named selection", []string{"--only", "agent-config/preferences", "--key", "/model"}},
+		{"deferred conflict", []string{"--ignore"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testApplyRecoveryPreservesUnselectedKey(t, tc.flags)
+		})
+	}
+}
+
+func testApplyRecoveryPreservesUnselectedKey(t *testing.T, flags []string) {
+	t.Helper()
 	fixture := nativefixture.NewRecoveryFixture(t, "existing")
 	workspace := filepath.Dir(fixture.Manifest)
 
@@ -26,7 +41,7 @@ func TestNamedApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
 	nativefixture.RunRecoveryCommand(t, fixture, "none", "lock")
 	before := nativefixture.SnapshotRecoveryPaths(t, fixture.Paths.StatefilePath)
 
-	selected := []string{"apply", "--yes", "--only", "agent-config/preferences", "--key", "/model"}
+	selected := append([]string{"apply", "--yes"}, flags...)
 	code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "host", selected...)
 	if code != nativefixture.RecoveryExit || !strings.Contains(stderr, nativefixture.RecoveryReceipt(fixture.Destination)) {
 		t.Fatalf("selected apply did not reach host publication: %d\n%s%s", code, stdout, stderr)
@@ -39,22 +54,17 @@ func TestNamedApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
 
 	later := "model='after-model'\nappearance='after-interruption'\n"
 	testkit.WriteFile(t, workspace, ".codex/config.toml", later)
-	preview := append([]string{"apply", "--dry-run", "--json"}, selected[2:]...)
+	preview := append([]string{"apply", "--dry-run", "--json"}, flags...)
 	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", preview...)
 	if code != 1 || stderr != "" {
-		t.Fatalf("named preview did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
+		t.Fatalf("preview did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
 	}
 	clijson.DecodeFailure(t, stdout, "apply", "operation")
-	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", "apply", "--ignore", "--yes", "--json")
+	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", append(selected, "--json")...)
 	if code != 1 || stderr != "" {
-		t.Fatalf("ignore did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
+		t.Fatalf("write did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
 	}
 	clijson.DecodeFailure(t, stdout, "apply", "operation")
-
-	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", selected...)
-	if code != 1 {
-		t.Fatalf("named apply did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
-	}
 	testkit.AssertFileContent(t, fixture.Destination, later)
 
 	nativefixture.RequireRecoveryDryRun(t, fixture, "needs_rollback")
