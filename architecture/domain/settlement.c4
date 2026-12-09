@@ -54,9 +54,9 @@ model {
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
 
-        When selecting work to defer, a proposed hook write depends on its declared assets. Retiring an asset
-        instead depends on changing or removing the installed hooks that still reference its path. The installed
-        contribution identifies that earlier use, even if the current declaration points to a different asset.
+        A proposed hook write needs its declared assets. Asset retirement instead depends on the recorded
+        installed hooks that still reference the old path. Earlier deferral and target selection do not release
+        those references. Retirement must account for them even when the current plan cannot change those hooks.
       '''
       link ../../internal/reconcile/result.go 'Canonical typed decisions and operation context'
       link ../../internal/workflow/readiness/hook_retirements.go 'Match recorded hook uses to retiring asset paths'
@@ -235,7 +235,7 @@ model {
   daem.owners.assurance.pathEvidence .domainRelation daem.owners.assurance.pathBaseline 'Live digest verifies recorded release members, not a new inventory'
   daem.owners.realization.lockSnapshot .domainRelation daem.owners.reconcile.decisions 'Provides the locked desired side of comparison'
   daem.owners.assurance.installedState .domainRelation daem.owners.reconcile.decisions 'Provides prior baselines and carrier facts'
-  daem.owners.assurance.aggregateBaseline .domainRelation daem.owners.reconcile.decisions 'Recorded hook references can defer asset retirement'
+  daem.owners.assurance.aggregateBaseline .domainRelation daem.owners.reconcile.decisions 'Installed hook references matter even outside the selected targets'
   daem.owners.outputIdentity.registry .domainRelation daem.owners.reconcile.decisions 'Provides relevant ownership and protection facts'
   daem.owners.reconcile.decisions .domainRelation daem.owners.reconcile.pathDecision 'Can include path occupancy decisions'
   daem.owners.reconcile.decisions .domainRelation daem.owners.reconcile.aggregateDecision 'Can include native document decisions'
