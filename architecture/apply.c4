@@ -68,11 +68,13 @@ views {
     title 'Pi provider prerequisite and fresh continuation'
     description '''
       Ordinary Apply installs a prerequisite Pi provider before core effects. An incompatible present or unobservable
-      provider is not treated as absent. Both final-schedule comparisons bind the remaining work to the original reservation;
-      a mismatch stops the continuation without undoing the completed attempt. When a protected native prefix precedes
-      the provider, the continuation keeps its leases and requalifies the state, claims and reserved remainder under them.
+      provider is not treated as absent. After settlement, a newly conflicting output can be deferred by policy or
+      renewed consent. The revised direct program fits the original reservation, and the provider is not invoked again.
+      When a protected native prefix precedes the provider, the continuation keeps its leases and compares its retained
+      state, claims and native suffix.
     '''
-    link ../internal/workflow/apply/provider_phase.go 'Provider attempt, replan and under-lease comparison'
+    link ../internal/workflow/apply/provider_phase.go 'Provider attempt and settlement'
+    link ../internal/workflow/apply/provider_requalification.go 'Conflict policy and under-lease requalification'
     link ../internal/workflow/apply/execute_command.go 'Protected native provider continuation'
     link ../internal/workflow/apply/provider_order_authorization_test.go 'Provider replan behavior'
 
@@ -82,11 +84,12 @@ views {
     daem.io.subprocess -> host 'Install the qualified Pi provider'
     daem.commands.apply -> daem.io.leases 'Release pre-provider leases for the ordinary replan'
     daem.commands.apply -> daem.services.native 'Replan without leases with fresh provider and barrier evidence'
-    daem.commands.apply -> daem.safety 'Match stable facts and the reserved schedule; reject expanded authority'
+    daem.commands.apply -> daem.safety 'Match stable facts and reserved work; qualify any deferrable conflict'
+    daem.commands.apply -> daem.cli.run 'Ask again if a new conflict needs a decision'
     daem.commands.apply -> daem.io.leases 'Acquire qualified remaining domains'
     daem.commands.apply -> daem.barrier 'Recheck the barrier and retained root before capturing revisions'
     daem.commands.apply -> daem.services.native 'Rebuild the remaining plan under the leases'
-    daem.commands.apply -> daem.safety 'Match the replanned authority and final schedule again'
+    daem.commands.apply -> daem.safety 'Match authority and bind the qualified remaining schedule'
     daem.commands.apply -> daem.owners.effect 'Continue with the matched remaining work only'
   }
 

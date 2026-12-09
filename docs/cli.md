@@ -1809,9 +1809,11 @@ rollback for a later delegated failure after effects begin.
 In a terminal, `apply` can offer to leave conflicting outputs alone and apply
 the independent work. For example, if you changed the Pi theme in the host,
 you can leave it alone and update project instructions. The preview lists both
-the changes and the conflicts. If a new conflict appears while daem rechecks
-the plan before the first host effect, it asks again unless you chose to
-ignore later conflicts in this invocation.
+the changes and the conflicts. If daem finds a new conflict while rechecking
+before the first host effect, or after an ordinary Pi MCP provider install
+before writing the remaining outputs, it asks again unless you chose to ignore
+later conflicts in this invocation. Stopping after an install leaves the
+installed provider in place.
 
 Use `daem apply --ignore --yes` to make that choice without prompts, or
 `daem apply --ignore --dry-run --json` to see what would be applied and

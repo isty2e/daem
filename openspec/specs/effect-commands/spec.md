@@ -36,6 +36,13 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **WHEN** the user deferred the conflicts and no change remains
 - **THEN** apply succeeds with zero changes and reports the deferrals; `status --check` still inspects all requested outputs
 
+#### Scenario: A Pi MCP provider settles before a conflict in independent direct work
+
+- **WHEN** the ordinary provider prerequisite has settled and daem observes a new output conflict before executing the remaining direct work
+- **THEN** an invocation that opted into deferral continues without prompting, or interactive apply asks before continuing with the qualified remainder
+- **AND** the continuation cannot expand its authority or replay the prerequisite
+- **AND** stopping reports the settled attempt and leaves the remaining work unstarted
+
 ### Requirement: Qualify named apply work
 
 `--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` selects only a current locked key of one selected configuration. Apply SHALL preserve unselected contributions and their management. Named selection does not include carrier or delegate effects or changes of document ownership mode.

@@ -139,6 +139,18 @@ func (demand Demand) Empty() bool {
 		demand.descendantFileCommits == 0
 }
 
+// Covers reports whether a plan fits an existing reservation's capacity and descendant.
+// It does not authorize a change of scheduled effects.
+func (demand Demand) Covers(required Demand) bool {
+	return (required.descendantPath == "" || required.descendantPath == demand.descendantPath) &&
+		demand.ensureCalls >= required.ensureCalls &&
+		demand.barrierValidationCalls >= required.barrierValidationCalls &&
+		demand.stateDirValidationCalls >= required.stateDirValidationCalls &&
+		demand.descendantBindings >= required.descendantBindings &&
+		demand.descendantValidations >= required.descendantValidations &&
+		demand.descendantFileCommits >= required.descendantFileCommits
+}
+
 // NewDemand reconstructs semantic demand for direct consumer test fixtures.
 func NewDemand(
 	ensureCalls int,

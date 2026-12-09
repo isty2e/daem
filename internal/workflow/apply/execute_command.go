@@ -796,16 +796,17 @@ func executeWithDependencies(
 			ctx,
 			&current,
 			providerActions,
-			stateDirPlan.schedule.finalBinding(),
+			stateDirPlan,
 			currentInput,
 			execution,
-			execution.authorityEvidence,
+			currentAuthority,
 			effectPaths,
 			store,
 			leases,
 			firstEffectRevisions,
 			executionGuard,
 			phaseOptions,
+			options.ResolveNewConflicts,
 			options.PlanWasDisclosed,
 		)
 		providerFailed = err != nil
@@ -830,6 +831,9 @@ func executeWithDependencies(
 	}
 	uncompensatedEffectsAttempted = uncompensatedEffectsAttempted || providerPhase.uncompensatedEffectsAttempted
 	if err != nil {
+		if providerPhase.approvedReport != nil {
+			current.result = *providerPhase.approvedReport
+		}
 		current.result.HostRouteAttempts = append(handoffPhase.retired.HostRouteAttempts, providerPhase.attempts...)
 		current.result.ActionCount += handoffPhase.retired.ActionCount
 		if handoffProgress != nil {
@@ -843,6 +847,10 @@ func executeWithDependencies(
 		firstEffectRevisions = providerPhase.firstEffectRevisions
 		stateDirBoundaryValidated, revisionsValidated = false, false
 		executionOptions.currentContinuation = providerPhase.currentContinuation
+		if schedule := providerPhase.narrowedSchedule; schedule != nil {
+			executionOptions.applyEffectPlan = &schedule.effectPlan
+			executionOptions.preparedContinuation = schedule.continuation
+		}
 	}
 
 	runResult, err := runWithOptions(

@@ -143,9 +143,13 @@ func requireUnchangedApplyRemainder(
 	before, after applyAuthorityEvidence,
 	newlyDeferred []DeferredOutput,
 ) error {
+	covered, err := before.coversRemainder(after)
+	if err != nil {
+		return err
+	}
 	if !approved.assessment.CurrentState.Equal(current.assessment.CurrentState) ||
 		!slices.EqualFunc(approved.assessment.Reconciliation.NativeNarrowings(), current.assessment.Reconciliation.NativeNarrowings(), reconcile.NativeNarrowingAction.Equal) ||
-		!operationplan.FactsCover(before.facts, after.facts) {
+		!covered {
 		return fmt.Errorf("the remaining apply work has different state or authority")
 	}
 	excluding, err := deferOutputProjections(newlyDeferred)
@@ -176,34 +180,45 @@ func applyRemainderFingerprint(
 		return mutation.OperationFingerprint{}, err
 	}
 
-	managed := slices.DeleteFunc(managedPathFingerprintRows(plan.assessment.Reconciliation.ManagedPaths()), func(row managedPathFingerprintFacts) bool {
-		return selection.Excludes(row.Subject)
-	})
-	identity.ManagedPaths, err = marshalApplyFingerprintProjection(managed)
+	direct, err := directApplyRemainder(plan, selection, writes)
 	if err != nil {
 		return mutation.OperationFingerprint{}, err
 	}
-	aggregates, err := aggregateRemainderFacts(plan.assessment.Reconciliation.Aggregates(), selection)
-	if err != nil {
-		return mutation.OperationFingerprint{}, err
-	}
-	identity.Aggregates, err = marshalApplyFingerprintProjection(aggregates)
-	if err != nil {
-		return mutation.OperationFingerprint{}, err
-	}
-	protection, err := nativeWriteProtections(plan, writes)
-	if err != nil {
-		return mutation.OperationFingerprint{}, err
-	}
+	identity.ManagedPaths, identity.Aggregates = nil, nil
 	payload, err := marshalApplyFingerprintProjection(struct {
-		Plan       operationplan.ApplyIdentityInput
-		Modes      []operationplan.NamedApplyFileMode
-		Protection []operationplan.DocumentApprovalProtection
-	}{identity, applyFileModes(plan, selection), protection})
+		Plan   operationplan.ApplyIdentityInput
+		Direct directApplyRemainderFacts
+	}{identity, direct})
 	if err != nil {
 		return mutation.OperationFingerprint{}, err
 	}
 	return mutation.NewOperationFingerprint(payload), nil
+}
+
+type directApplyRemainderFacts struct {
+	Managed    []managedPathFingerprintFacts
+	Aggregates []aggregateRemainderFact
+	Modes      []operationplan.NamedApplyFileMode
+	Protection []operationplan.DocumentApprovalProtection
+}
+
+func directApplyRemainder(
+	plan commandPlan,
+	selection reconcile.SelectedProjections,
+	writes []mutation.PhysicalAuthorityRequest,
+) (directApplyRemainderFacts, error) {
+	managed := slices.DeleteFunc(managedPathFingerprintRows(plan.assessment.Reconciliation.ManagedPaths()), func(row managedPathFingerprintFacts) bool {
+		return selection.Excludes(row.Subject)
+	})
+	aggregates, err := aggregateRemainderFacts(plan.assessment.Reconciliation.Aggregates(), selection)
+	if err != nil {
+		return directApplyRemainderFacts{}, err
+	}
+	protection, err := nativeWriteProtections(plan, writes)
+	if err != nil {
+		return directApplyRemainderFacts{}, err
+	}
+	return directApplyRemainderFacts{managed, aggregates, applyFileModes(plan, selection), protection}, nil
 }
 
 type aggregateRemainderFact struct {

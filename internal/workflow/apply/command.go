@@ -546,15 +546,16 @@ type commandContext struct {
 }
 
 type commandPlan struct {
-	result             CommandResult
-	context            commandContext
-	assessment         readiness.Assessment
-	projectRoot        *rootedpath.CapturedRoot
-	barrier            recoverygate.EffectAuthority
-	cleanup            *workspacecleanup.Plan
-	nativePlan         *nativePlanInputs
-	nativeOperation    *nativeconfig.AssessmentOperation
-	handoffReservation []carrierabsence.Action
+	result                  CommandResult
+	context                 commandContext
+	assessment              readiness.Assessment
+	projectRoot             *rootedpath.CapturedRoot
+	barrier                 recoverygate.EffectAuthority
+	cleanup                 *workspacecleanup.Plan
+	nativePlan              *nativePlanInputs
+	nativeOperation         *nativeconfig.AssessmentOperation
+	handoffReservation      []carrierabsence.Action
+	settledProviderCarriers map[string]struct{}
 }
 
 func (planned commandPlan) stateAdmission() ownershipobserve.StateAdmission {

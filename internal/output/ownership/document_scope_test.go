@@ -44,6 +44,41 @@ func TestScopedRegistrySeparatesDisjointProtectionFromCompleteEquality(t *testin
 	}
 }
 
+func TestDocumentViewCoversOnlyUnchangedSelectedNamespaces(t *testing.T) {
+	root := t.TempDir()
+	a := testDocumentBinding(t, root, "owner", "a", filepath.Join(root, "a"))
+	b := testDocumentBinding(t, root, "owner", "b", filepath.Join(root, "b"))
+	both, err := NewDocumentScope([]pathauthority.Exact{a.PathAuthority(), b.PathAuthority()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	justA, err := NewDocumentScope([]pathauthority.Exact{a.PathAuthority()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := func(scope DocumentScope, bindings ...DocumentBinding) DocumentRegistryView {
+		t.Helper()
+		registry, err := NewRegistryWithProtections(nil, bindings, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := registry.Documents(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+
+	approved := project(both, a, b)
+	current := project(justA, a)
+	if !approved.CoversProjection(current) || current.CoversProjection(approved) {
+		t.Fatal("unchanged narrowed document facts did not preserve one-way authority")
+	}
+	if approved.CoversProjection(project(justA)) {
+		t.Fatal("lost retained binding was mistaken for a narrower scope")
+	}
+}
+
 func TestDocumentViewRetainsEntireIntersectingRecordAndItsPhase(t *testing.T) {
 	root := t.TempDir()
 	a := testDocumentBinding(t, root, "owner", ".pi/settings.json", filepath.Join(root, "a.json"))
