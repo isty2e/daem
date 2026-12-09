@@ -24,14 +24,12 @@ func TestRecordedHookAssetReferenceUsesTheSameRootAndEntry(t *testing.T) {
 	}{
 		{"recorded root", root + suffix, true},
 		{"same root through an alias with spaces", alias + suffix, true},
-		{"same root in a file URL", "file://" + root + suffix, true},
 		{"different root with the same asset suffix", other + suffix, false},
 		{"different file at the same root", root + suffix + ".backup", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			command := "runner --file=\"" + test.path + "\" --verify"
-			if got := paths.references(command, asset); got != test.want {
-				t.Fatalf("reference matched = %v, want %v for %q", got, test.want, command)
+			if got := paths.references(test.path, asset); got != test.want {
+				t.Fatalf("reference matched = %v, want %v for %q", got, test.want, test.path)
 			}
 		})
 	}

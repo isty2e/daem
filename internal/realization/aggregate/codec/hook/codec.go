@@ -102,13 +102,13 @@ func CanonicalHookContribution(input commandhook.ContributionInput) (string, err
 	return string(content), nil
 }
 
-// RecordedHookCommand reads the opaque command in a canonical Hook contribution.
-func (hookJSONCodec) RecordedHookCommand(content string) (string, error) {
+// RecordedHookPaths reads literal path operands from the canonical Hook command.
+func (hookJSONCodec) RecordedHookPaths(content string) ([]string, error) {
 	contribution, err := parseCanonicalHookContribution(content)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return contribution.Group.Hooks[0].Command, nil
+	return literalHookPaths(contribution.Group.Hooks[0].Command), nil
 }
 
 // ValidateCanonicalHookContribution rejects non-canonical or malformed locked Hook bytes.

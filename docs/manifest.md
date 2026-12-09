@@ -1128,6 +1128,8 @@ root. On Unix, global assets go under `$XDG_DATA_HOME/daem/hook-assets/`, or
 `~/.local/share/daem/hook-assets/` when `XDG_DATA_HOME` is unset or empty.
 
 Use `{hook_file:<name>}` in hook commands rather than constructing a file path.
+Quote the placeholder as a whole argument if the workspace path contains
+spaces, for example `command = "'{hook_file:guard}' --check"`.
 To find an installed asset, run [`daem list outputs`](cli.md#list) in the same
 workspace and look for its managed row, for example `resource="hook_asset/guard"`.
 The row's `path` is relative to the project root or starts with `@data/`, which

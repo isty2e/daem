@@ -3,6 +3,7 @@ package readiness
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -67,52 +68,21 @@ func (assets recordedHookPaths) directory(path string) os.FileInfo {
 	return directory
 }
 
-// references correlates a literal occurrence of the known path with its
-// root directory. The entry itself need not still exist.
-func (assets recordedHookPaths) references(command string, asset recordedHookAsset) bool {
-	for offset := 0; offset < len(command); {
-		index := strings.Index(command[offset:], asset.suffix)
-		if index < 0 {
-			break
-		}
-		suffixStart := offset + index
-		offset = suffixStart + len(asset.suffix)
-		if offset < len(command) && !hookPathTerminator(command[offset]) {
-			continue
-		}
-
-		// Use the first directory spelling that resolves. A shorter spelling
-		// nested inside a different literal path is not that path's root.
-		for start := 0; start <= suffixStart; start++ {
-			if command[start] != '/' {
-				continue
-			}
-			root := command[start:suffixStart]
-			if root == "" {
-				root = "/"
-			}
-			if root == asset.root {
-				return true
-			}
-			if spelling := assets.directory(root); spelling != nil {
-				expected := assets.directory(asset.root)
-				if expected != nil && os.SameFile(expected, spelling) {
-					return true
-				}
-				break
-			}
-		}
-	}
-	return false
-}
-
-func hookPathTerminator(char byte) bool {
-	switch char {
-	case ' ', '\t', '\r', '\n', '\'', '"', '=', ';', '&', '|', '<', '>', '(', ')', ',', '}', ']', '`':
-		return true
-	default:
+// references correlates a full literal path with the installed entry.
+// The entry itself need not still exist.
+func (assets recordedHookPaths) references(path string, asset recordedHookAsset) bool {
+	root, sharesTail := strings.CutSuffix(path, asset.suffix)
+	if !sharesTail {
 		return false
 	}
+	if root == "" {
+		root = "/"
+	}
+	if root == asset.root {
+		return true
+	}
+	actual, expected := assets.directory(root), assets.directory(asset.root)
+	return actual != nil && expected != nil && os.SameFile(actual, expected)
 }
 
 func (assets recordedHookPaths) uses(
@@ -140,17 +110,17 @@ func (assets recordedHookPaths) uses(
 		}
 		codec, _ := codecs.Lookup(contribution.CodecContractID())
 		reader, ok := codec.(interface {
-			RecordedHookCommand(string) (string, error)
+			RecordedHookPaths(string) ([]string, error)
 		})
 		if !ok {
-			return nil, fmt.Errorf("Hook codec %q cannot read recorded commands", contribution.CodecContractID())
+			return nil, fmt.Errorf("Hook codec %q cannot read recorded asset paths", contribution.CodecContractID())
 		}
-		command, err := reader.RecordedHookCommand(contribution.CanonicalContribution())
+		paths, err := reader.RecordedHookPaths(contribution.CanonicalContribution())
 		if err != nil {
 			return nil, fmt.Errorf("read managed Hook %q command: %w", id.Name(), err)
 		}
 		for _, asset := range candidates {
-			if assets.references(command, asset) {
+			if slices.ContainsFunc(paths, func(path string) bool { return assets.references(path, asset) }) {
 				uses[asset.subject] = append(uses[asset.subject], reconcile.HookAssetUse{
 					Hook: item.SubjectID(), Target: contribution.Target(),
 				})

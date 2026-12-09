@@ -72,3 +72,8 @@ Apply SHALL NOT replace a shared asset's installed path unless every managed hoo
 - **WHEN** a shared asset changes and the apply selects only Codex while an installed Claude Code hook still uses the previous path
 - **THEN** apply reports that the asset is still in use
 - **AND** with `--ignore` it leaves the asset and dependent hook unchanged and applies independent work
+
+#### Scenario: A command names a different file inside quotes
+
+- **WHEN** a recorded hook uses a quoted filename such as `asset backup`, next to a managed entry named `asset`
+- **THEN** it does not keep the `asset` entry in use merely because the names share a prefix
