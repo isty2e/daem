@@ -128,7 +128,7 @@ func (basis providerRemainderBasis) observe(
 ) (providerRemainderPlan, error) {
 	approved := basis.approved
 	fresh, err := planReadinessAtPathsWithBarrierValidation(
-		ctx, request, basis.purpose, approved.context.Paths, &approved.barrier, validateBarrier,
+		ctx, request.requalifyHookAssetsFrom(approved), basis.purpose, approved.context.Paths, &approved.barrier, validateBarrier,
 	)
 	if err != nil {
 		return providerRemainderPlan{}, providerPhaseStale(disclosed, "replan after MCP provider prerequisite", err)

@@ -66,8 +66,18 @@ type Assessment struct {
 	installedHookUses      reconcile.HookAssetUses
 }
 
-func (assessment Assessment) OutputConflicts() []reconcile.OutputConflict {
-	return assessment.Reconciliation.OutputConflicts(assessment.AggregateFailures, assessment.hooks, assessment.installedHookUses)
+func (assessment Assessment) HookAssetSettlements() reconcile.HookAssetSettlements {
+	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses)
+}
+
+func (assessment Assessment) OutputConflicts(
+	approved reconcile.HookAssetSettlements,
+	selection reconcile.SelectedProjections,
+) []reconcile.OutputConflict {
+	pending := approved.Pending(selection, assessment.CurrentState.ManagedPaths())
+	return assessment.Reconciliation.OutputConflicts(
+		assessment.AggregateFailures, assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
+	)
 }
 
 // NativeObservedDocuments exposes only comparison facts from the already

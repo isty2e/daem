@@ -25,8 +25,13 @@ func (result Result) OutputConflicts(
 	failures []observe.AggregateObservationFailure,
 	desiredHooks topologyhook.Model,
 	installedAssetUses HookAssetUses,
+	approved HookAssetSettlements,
+	paths []observe.ManagedPathEvidence,
 ) []OutputConflict {
 	decisions := result.Decisions()
+	if !approved.Empty() {
+		decisions = withPendingHookAssetDecisions(decisions, approved, paths)
+	}
 	unavailable := unavailableConflictDocuments(failures)
 	held := make(map[topology.SubjectID]struct{})
 	var pending []topology.SubjectID
@@ -41,7 +46,7 @@ func (result Result) OutputConflicts(
 		return nil
 	}
 
-	dependencies := result.conflictDependencies(decisions, desiredHooks, installedAssetUses)
+	dependencies := result.conflictDependencies(decisions, desiredHooks, result.HookAssetSettlements(installedAssetUses), approved)
 	for index := 0; index < len(pending); index++ {
 		for _, dependent := range dependencies[pending[index]] {
 			if _, present := held[dependent]; !present {
@@ -59,10 +64,51 @@ func (result Result) OutputConflicts(
 	return conflicts
 }
 
+func withPendingHookAssetDecisions(
+	decisions []Decision,
+	pending HookAssetSettlements,
+	observations []observe.ManagedPathEvidence,
+) []Decision {
+	positions := make(map[topology.SubjectID]int, len(decisions))
+	for index, decision := range decisions {
+		positions[decision.Subject()] = index
+	}
+	bySubject := make(map[topology.SubjectID][]observe.ManagedPathEvidence, len(observations))
+	for _, observation := range observations {
+		bySubject[observation.Subject()] = append(bySubject[observation.Subject()], observation)
+	}
+
+	for _, settlement := range pending.effects {
+		subject := settlement.path.Subject()
+		index, found := positions[subject]
+		if found {
+			current, managedPath := decisions[index].ManagedPath()
+			if !managedPath || current.IsBlocked() {
+				continue
+			}
+		}
+		if blocked, conflict := settlement.noLongerRecordable(bySubject[subject]); conflict {
+			decision := Decision{managedPath: &blocked}
+			if found {
+				decisions[index] = decision
+			} else {
+				decisions = append(decisions, decision)
+			}
+		} else if !found {
+			// Keep the approved effect available for the deferral report,
+			// even when the fresh plan has no action for that path.
+			path := settlement.path
+			decisions = append(decisions, Decision{managedPath: &path})
+		}
+	}
+	slices.SortStableFunc(decisions, compareDecision)
+	return decisions
+}
+
 func (result Result) conflictDependencies(
 	decisions []Decision,
 	desiredHooks topologyhook.Model,
-	installedAssetUses HookAssetUses,
+	current, approved HookAssetSettlements,
 ) map[topology.SubjectID][]topology.SubjectID {
 	dependencies := make(map[topology.SubjectID][]topology.SubjectID)
 	link := func(prerequisite, dependent topology.SubjectID) {
@@ -128,23 +174,15 @@ func (result Result) conflictDependencies(
 	// Retirement and dropping a consumer both depend on releasing the
 	// installed use. A record-only change does not publish a prerequisite.
 	consumerRecords := make(map[topology.SubjectID]struct{})
-	for _, path := range result.managedPaths {
-		previous, _ := path.PreviousState()
-		installed, asset := installedAssetUses[previous.Subject()]
-		if !asset {
-			continue
+	for _, settlement := range current.effects {
+		if settlement.path.recordsOnlyConsumers() {
+			consumerRecords[settlement.path.Subject()] = struct{}{}
 		}
-		if path.recordsOnlyConsumers() {
-			consumerRecords[path.Subject()] = struct{}{}
-			consumers := path.ConsumerTargets()
-			for _, reference := range installed {
-				if !slices.Contains(consumers, reference.Target) {
-					link(reference.Hook, path.Subject())
-				}
-			}
-		} else if path.RetiresLivePath() || path.Kind() == ManagedPathRetireAbsent {
-			for _, reference := range installed {
-				link(reference.Hook, path.Subject())
+	}
+	for _, settlements := range []HookAssetSettlements{current, approved} {
+		for _, settlement := range settlements.effects {
+			for _, hook := range settlement.releasing {
+				link(hook, settlement.path.Subject())
 			}
 		}
 	}

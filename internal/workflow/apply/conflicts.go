@@ -59,10 +59,17 @@ const (
 	newConflicts
 )
 
-func outputConflicts(assessment readiness.Assessment, boundary conflictDiscovery) []DeferredOutput {
+func (input CommandInput) requalifyHookAssetsFrom(approved commandPlan) CommandInput {
+	if input.conflictDiscovery == newConflicts {
+		input.approvedHookAssets = approved.assessment.HookAssetSettlements()
+	}
+	return input
+}
+
+func (input CommandInput) outputConflicts(assessment readiness.Assessment, selection reconcile.SelectedProjections) []DeferredOutput {
 	var deferred []DeferredOutput
-	for _, conflict := range assessment.OutputConflicts() {
-		deferred = append(deferred, DeferredOutput{OutputConflict: conflict, Late: boundary == newConflicts})
+	for _, conflict := range assessment.OutputConflicts(input.approvedHookAssets, selection) {
+		deferred = append(deferred, DeferredOutput{OutputConflict: conflict, Late: input.conflictDiscovery == newConflicts})
 	}
 	return deferred
 }

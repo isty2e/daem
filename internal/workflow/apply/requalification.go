@@ -127,7 +127,7 @@ func inspectApplyRemainder[T any](
 	if err := input.guard.requireDeclarationsCurrent(ctx, label); err != nil {
 		return requalifiedApplyPlan{}, empty, err
 	}
-	request := input.conflicts.applyTo(input.request)
+	request := input.conflicts.applyTo(input.request).requalifyHookAssetsFrom(input.current)
 	// The retained invocation can already have reserved ownership or permission
 	// records. These are not an orphaned first-run baseline.
 	request.ownedRequalification = true

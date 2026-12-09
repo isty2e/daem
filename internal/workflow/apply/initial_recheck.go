@@ -54,7 +54,7 @@ func recheckInitialApply(
 		}
 		var err error
 		current, err = planReadinessAtPathsWithAssessor(
-			ctx, request, execution.operationContext, approved.context.Paths,
+			ctx, request.requalifyHookAssetsFrom(approved), execution.operationContext, approved.context.Paths,
 			&approved.barrier, nil, assessor,
 		)
 		if err != nil {

@@ -70,11 +70,14 @@ views {
       Ordinary Apply installs a prerequisite Pi provider before core effects. An incompatible present or unobservable
       provider is not treated as absent. After settlement, a newly conflicting output can be deferred by policy or
       renewed consent. The revised direct program fits the original reservation, and the provider is not invoked again.
+      Requalification retains the approved hook-to-asset dependencies: deferring a hook can withhold an earlier
+      retirement even if the fresh plan omits it or proposes a record update instead.
       When a protected native prefix precedes the provider, the continuation keeps its leases and compares its retained
       state, claims and native suffix.
     '''
     link ../internal/workflow/apply/provider_phase.go 'Provider attempt and settlement'
     link ../internal/workflow/apply/provider_requalification.go 'Conflict policy and under-lease requalification'
+    link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Protected native provider continuation'
     link ../internal/workflow/apply/provider_order_authorization_test.go 'Provider replan behavior'
 

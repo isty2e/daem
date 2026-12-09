@@ -31,6 +31,12 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **THEN** apply asks whether to defer the new conflict unless the invocation already opted into ignoring new conflicts
 - **AND** a continued apply never brings back an earlier deferral, even if its value is now current
 
+#### Scenario: A late hook conflict changes an approved asset retirement
+
+- **WHEN** an approved apply would retire an asset but a newly deferred hook still uses its installed file
+- **THEN** apply defers the approved retirement without substituting a different asset change
+- **AND** independent effects continue if they still match the approved work and authority
+
 #### Scenario: Every conflicting output is deferred
 
 - **WHEN** the user deferred the conflicts and no change remains

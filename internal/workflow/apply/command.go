@@ -484,6 +484,7 @@ type CommandInput struct {
 	ConflictPolicy         ConflictPolicy
 	deferredOutputs        []DeferredOutput
 	conflictDiscovery      conflictDiscovery
+	approvedHookAssets     reconcile.HookAssetSettlements
 	selectedProjections    reconcile.SelectedProjections
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
@@ -876,8 +877,8 @@ func planReadinessAtPathsWithAssessor(
 	}
 
 	deferred := input.deferredOutputs
-	if input.conflictDiscovery != fixedDeferrals && planning.Reconciliation.HasErrors() {
-		discovered := outputConflicts(planning, input.conflictDiscovery)
+	if input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
+		discovered := input.outputConflicts(planning, loaded.SelectedProjections)
 		if len(discovered) != 0 {
 			deferred = slices.Concat(deferred, discovered)
 			selected, err := deferOutputProjections(deferred)
