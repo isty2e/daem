@@ -39,6 +39,8 @@ type assessmentPlanInput struct {
 	operationContext       reconcile.OperationContext
 	managedInputs          managedPathPlanningInputs
 	aggregateInputs        managedAggregatePlanningInputs
+	installedHookUses      reconcile.HookAssetUses
+	desiredHookUses        reconcile.HookAssetUses
 	managedEvidence        []observe.ManagedPathEvidence
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
@@ -87,6 +89,8 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 		supplyObservations:      input.supplyObservations,
 		managedPathStates:       input.managedInputs.states,
 		managedPathEvidence:     input.managedEvidence,
+		installedHookUses:       input.installedHookUses,
+		desiredHookUses:         input.desiredHookUses,
 		aggregateExpected:       input.aggregateInputs.expected,
 		aggregateDesired:        input.aggregateInputs.desired,
 		aggregateConstraints:    aggregateConstraints,

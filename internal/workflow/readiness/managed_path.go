@@ -9,6 +9,7 @@ import (
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -63,6 +64,7 @@ func buildManagedPathPlanningInputs(
 	locked lock.File,
 	states []durable.ManagedPathState,
 	selection targetselection.Selection,
+	installedHooks reconcile.HookAssetUses,
 ) (managedPathPlanningInputs, error) {
 	inputs := managedPathPlanningInputs{states: states}
 	for _, contract := range locked.Locked.Subjects() {
@@ -84,7 +86,8 @@ func buildManagedPathPlanningInputs(
 		})
 	}
 	for _, state := range states {
-		if !selectedManagedPathConsumers(state.ConsumerTargets(), selection) {
+		consumers := installedHooks.ObservationTargets(state)
+		if !selectedManagedPathConsumers(consumers, selection) {
 			continue
 		}
 		request := liveobserve.ManagedPathRequest{Subject: state.Subject(), Destination: state.Destination(), ContentKind: state.ContentKind(), Members: state.TreeMembers()}
@@ -97,7 +100,7 @@ func buildManagedPathPlanningInputs(
 		}
 		inputs.requests = append(inputs.requests, request)
 		inputs.ownership = append(inputs.ownership, ownershipobserve.ManagedPathInput{
-			Scope: state.Scope(), Destination: state.Destination(), ConsumerTargets: state.ConsumerTargets(),
+			Scope: state.Scope(), Destination: state.Destination(), ConsumerTargets: consumers,
 		})
 	}
 	return inputs, nil

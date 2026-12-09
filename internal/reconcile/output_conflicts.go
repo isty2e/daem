@@ -22,7 +22,7 @@ type OutputConflict struct {
 func (result Result) OutputConflicts(
 	failures []observe.AggregateObservationFailure,
 	desiredHooks topologyhook.Model,
-	installedAssetUses map[topology.SubjectID][]topology.SubjectID,
+	installedAssetUses HookAssetUses,
 ) []OutputConflict {
 	decisions := result.Decisions()
 	unavailable := unavailableConflictDocuments(failures)
@@ -60,7 +60,7 @@ func (result Result) OutputConflicts(
 func (result Result) conflictDependencies(
 	decisions []Decision,
 	desiredHooks topologyhook.Model,
-	installedAssetUses map[topology.SubjectID][]topology.SubjectID,
+	installedAssetUses HookAssetUses,
 ) map[topology.SubjectID][]topology.SubjectID {
 	dependencies := make(map[topology.SubjectID][]topology.SubjectID)
 	link := func(prerequisite, dependent topology.SubjectID) {
@@ -134,9 +134,13 @@ func (result Result) conflictDependencies(
 			link(asset, hook.Subject())
 		}
 	}
-	for hook, assets := range installedAssetUses {
-		for _, asset := range assets {
-			link(hook, asset)
+	for _, path := range result.managedPaths {
+		if !path.RetiresLivePath() && path.Kind() != ManagedPathRetireAbsent && !path.RetiresAbsentPrevious() {
+			continue
+		}
+		previous, _ := path.PreviousState()
+		for _, reference := range installedAssetUses[previous.Subject()] {
+			link(reference.Hook, path.Subject())
 		}
 	}
 	return dependencies
@@ -209,7 +213,7 @@ func (decision Decision) hasOrdinaryConflict(unavailable map[aggregate.DocumentC
 
 func (reason ActionReason) isOrdinaryOutputConflict() bool {
 	switch reason {
-	case ReasonDriftedOutput, ReasonMissingOutput, ReasonUnmanagedOutputExists, ReasonWrongOutputKind:
+	case ReasonDriftedOutput, ReasonMissingOutput, ReasonUnmanagedOutputExists, ReasonWrongOutputKind, ReasonHookAssetInUse:
 		return true
 	default:
 		return false

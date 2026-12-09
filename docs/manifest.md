@@ -1148,9 +1148,14 @@ Current validation rules:
 - `status` and `apply` materialize only hook assets referenced by selected
   supported hook commands. An unreferenced hook asset may remain declared and
   locked without creating a host output.
-- Removing the final selected hook reference removes the owned installed asset
-  through normal statefile-owned deletion rules. Removing the declaration while
-  a selected hook still references it is rejected before mutation.
+- Removing a hook leaves the asset in place if another managed hook still uses
+  it, even if that hook is on a target you did not select. Daem retires the old
+  file under the ordinary managed-output rules once no installed hook uses it.
+  Keep the declaration while any hook still refers to it in the manifest.
+- To update an asset shared by Codex and Claude Code, apply the update to both
+  targets. If you apply to Codex alone while Claude Code still uses the old
+  file, daem reports the conflict. `apply --ignore` leaves the asset and the
+  Codex hook unchanged and applies independent changes.
 - `apply --manage-existing` can adopt an unowned regular file at the selected
   asset path when its bytes match the locked asset. Adoption keeps its permissions.
 - Import remains command-config-only. It does not infer `[hook_asset.<name>]`

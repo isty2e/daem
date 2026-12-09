@@ -62,7 +62,11 @@ func PrintApplyDeferrals(output io.Writer, heading string, values []applyworkflo
 		}
 		if path, ok := value.Decision.ManagedPath(); ok {
 			_, name := projectionIdentityLabel(path.Subject())
-			printChangeRow(output, "  Leave", name, changeLocation(path.PlacementConsumers(), path.Scope())+"; "+reason(path.Reason()))
+			description := reason(path.Reason())
+			if !value.Dependent {
+				description = managedPathBlockReason(path)
+			}
+			printChangeRow(output, "  Leave", name, changeLocation(path.PlacementConsumers(), path.Scope())+"; "+description)
 			continue
 		}
 		item, _ := value.Decision.Aggregate()

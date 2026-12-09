@@ -54,12 +54,14 @@ model {
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
 
-        A proposed hook write needs its declared assets. Asset retirement instead depends on the recorded
-        installed hooks that still reference the old path. Earlier deferral and target selection do not release
-        those references. Retirement must account for them even when the current plan cannot change those hooks.
+        A hook write needs its declared assets. Readiness takes installed references from all managed hook
+        baselines, before selecting targets. Reconciliation carries references from untouched hooks through the
+        admitted changes. An old asset path stays managed until the last reference is gone. Replacing that path
+        conflicts if a hook still needs it; deferral leaves the replacement and its dependent writes unchanged.
       '''
       link ../../internal/reconcile/result.go 'Canonical typed decisions and operation context'
-      link ../../internal/workflow/readiness/hook_retirements.go 'Match recorded hook uses to retiring asset paths'
+      link ../../internal/workflow/readiness/hook_asset_uses.go 'Read references from managed hook commands'
+      link ../../internal/reconcile/hook_asset_uses.go 'Keep installed references through admitted hook changes'
       link ../../internal/reconcile/native_narrowing_result.go 'Separate native narrowing and no double ownership'
       link ../../internal/workflow/readiness 'Observation and reconciliation assembly'
     }

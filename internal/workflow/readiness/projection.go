@@ -26,6 +26,8 @@ type projectionPlanningInput struct {
 	supplyObservations      []observe.ExactSupplyObservation
 	managedPathStates       []durable.ManagedPathState
 	managedPathEvidence     []observe.ManagedPathEvidence
+	installedHookUses       reconcile.HookAssetUses
+	desiredHookUses         reconcile.HookAssetUses
 	aggregateExpected       []lock.LockedSubjectContract
 	aggregateDesired        []aggregate.SubjectContribution
 	aggregateConstraints    []reconcileprojection.AggregateSubjectConstraint
@@ -47,6 +49,11 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 	[]reconcile.AggregateDecision,
 	error,
 ) {
+	aggregates, err := buildAggregateProjectionDecisions(input)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	expectations, err := managedPathExpectations(input.environment, input.locked)
 	if err != nil {
 		return nil, nil, fmt.Errorf("derive managed path lock expectations: %w", err)
@@ -57,6 +64,8 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		SupplyObservations:  input.supplyObservations,
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
+		InstalledHookUses:      input.installedHookUses,
+		RetainedHookUses:       input.installedHookUses.After(input.desiredHookUses, aggregates),
 		Owner:                  input.owner, Ownership: input.ownership,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})
@@ -78,6 +87,10 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 			return nil, nil, fmt.Errorf("native whole adoption has no corresponding managed path decision")
 		}
 	}
+	return managedPaths, aggregates, nil
+}
+
+func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconcile.AggregateDecision, error) {
 	aggregateLocked := input.locked
 	if len(input.nativeNarrowings) != 0 {
 		consumed := make(map[topology.SubjectID]struct{})
@@ -92,9 +105,10 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 				remaining = append(remaining, subject)
 			}
 		}
+		var err error
 		aggregateLocked, err = lock.NewLockedSection(remaining, input.locked.OrderConstraints())
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	constraints := append([]reconcileprojection.AggregateSubjectConstraint(nil), input.aggregateConstraints...)
@@ -111,7 +125,7 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 			}
 			constraint, err := reconcileprojection.NewAggregateSubjectConstraint(state.Subject(), decision.Reason(), decision.Detail())
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			constraints = append(constraints, constraint)
 		}
@@ -131,9 +145,9 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		Codecs:                 input.codecs,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("build managed aggregate decisions: %w", err)
+		return nil, fmt.Errorf("build managed aggregate decisions: %w", err)
 	}
-	return managedPaths, aggregates, nil
+	return aggregates, nil
 }
 
 func absentAgentConfigRetirements(environment desired.Environment, paths []durable.ManagedPathState, selected reconcile.SelectedTargets) map[topology.SubjectID]reconcile.ActionReason {

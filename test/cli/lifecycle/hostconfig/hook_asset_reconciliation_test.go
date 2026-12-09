@@ -510,14 +510,13 @@ timeout = 5
 	claude := filepath.Join(root, ".claude", "settings.json")
 	host := strings.Replace(string(testkit.ReadFile(t, claude)), " --check", " --host", 1)
 	testkit.WriteFile(t, filepath.Dir(claude), filepath.Base(claude), host)
-	// A previous partial apply can already drop Claude from the asset's
-	// consumer targets without removing the drifted Claude hook.
+	// A deferred hook still counts as an installed consumer of guard.
 	onlyCodex := strings.Replace(initial, "targets = [\"codex\", \"claude-code\"]\ntimeout = 5", "targets = [\"codex\"]\ntimeout = 5", 1)
 	testkit.WriteFile(t, root, "daem.toml", onlyCodex)
 	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
 	runHookAssetCLI(t, []string{"apply", "--ignore", "--yes", "--manifest", manifest}, 0)
 	testkit.AssertManagedPathState(t, loadHookAssetState(t, root), entity.KindHookAsset, "guard",
-		[]string{"codex"}, "project", hookAssetStatePath("guard", hookAssetHash(guard, true)),
+		[]string{"claude-code", "codex"}, "project", hookAssetStatePath("guard", hookAssetHash(guard, true)),
 		string(artifact.InstalledFileHash([]byte(guard))), "file")
 	testkit.AssertFileContent(t, claude, host)
 

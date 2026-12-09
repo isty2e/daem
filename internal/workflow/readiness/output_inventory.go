@@ -88,7 +88,7 @@ func AssessOutputInventory(
 		}
 	}
 
-	managedInputs, err := buildManagedPathPlanningInputs(input.Lockfile, currentState.ManagedPaths(), selection)
+	managedInputs, err := buildManagedPathPlanningInputs(input.Lockfile, currentState.ManagedPaths(), selection, nil)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}

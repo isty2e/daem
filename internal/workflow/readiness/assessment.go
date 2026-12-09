@@ -63,18 +63,11 @@ type Assessment struct {
 	nativeRegistry         ownership.Registry
 	forecastProviders      []MCPProviderPrerequisite
 	hooks                  topologyhook.Model
+	installedHookUses      reconcile.HookAssetUses
 }
 
-// OutputConflicts also supplies installed hook uses, which cannot be derived
-// from the current manifest.
-func (assessment Assessment) OutputConflicts(
-	resolve liveobserve.DestinationResolver, matchRecordedAssets func(string, []string) ([]string, error),
-) ([]reconcile.OutputConflict, error) {
-	installed, err := installedHookAssetUses(assessment.Reconciliation, resolve, matchRecordedAssets)
-	if err != nil {
-		return nil, err
-	}
-	return assessment.Reconciliation.OutputConflicts(assessment.AggregateFailures, assessment.hooks, installed), nil
+func (assessment Assessment) OutputConflicts() []reconcile.OutputConflict {
+	return assessment.Reconciliation.OutputConflicts(assessment.AggregateFailures, assessment.hooks, assessment.installedHookUses)
 }
 
 // NativeObservedDocuments exposes only comparison facts from the already
@@ -230,7 +223,12 @@ func buildAssessment(
 		narrowings = native[0].preparation.Narrowings()
 		wholeAdoptions = native[0].preparation.WholeAdoptions()
 	}
-	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection)
+	knownAssets := recordedHookAssets(states)
+	installedUses, err := installedHookAssetUses(knownAssets, currentState.ManagedAggregates(), codecs)
+	if err != nil {
+		return Assessment{}, err
+	}
+	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection, installedUses)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -251,6 +249,10 @@ func buildAssessment(
 		projections,
 		native...,
 	)
+	if err != nil {
+		return Assessment{}, err
+	}
+	desiredUses, err := hookAssetUses(knownAssets, aggregateInputs.desired, codecs)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -310,6 +312,7 @@ func buildAssessment(
 		manageUnmanagedMatches: manageUnmanagedMatches, codecs: codecs,
 		operationContext: operationContext,
 		managedInputs:    managedInputs, aggregateInputs: aggregateInputs, managedEvidence: managedEvidence,
+		installedHookUses: installedUses, desiredHookUses: desiredUses,
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
 		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,

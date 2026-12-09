@@ -254,7 +254,7 @@ func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPa
 		fmt.Fprintln(output, "    output: "+label)
 	}
 	if decision.IsBlocked() {
-		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+		fmt.Fprintf(output, "    blocked: %s\n", managedPathBlockReason(decision))
 	}
 	if decision.RemovesAdditionalEntries() {
 		fmt.Fprintln(output, "    "+skillTreeRemovalNotice)

@@ -242,7 +242,7 @@ func printManagedPathRows(output io.Writer, decisions []reconcile.ManagedPathDec
 			Escape(string(decision.Scope())),
 		)
 		if decision.IsBlocked() {
-			fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+			fmt.Fprintf(output, "    blocked: %s\n", managedPathBlockReason(decision))
 		}
 	}
 }
@@ -356,6 +356,13 @@ func managedPathLabel(decision reconcile.ManagedPathDecision) string {
 	default:
 		return string(decision.Kind())
 	}
+}
+
+func managedPathBlockReason(decision reconcile.ManagedPathDecision) string {
+	if decision.Reason() == reconcile.ReasonHookAssetInUse {
+		return Escape(decision.Detail())
+	}
+	return actionReasonLabel(decision.Reason())
 }
 
 func actionReasonLabel(reason reconcile.ActionReason) string {
