@@ -457,7 +457,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		var presentErr error
 		if *verbose {
 			clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
-			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions)
+			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions, result.DeferredOutputs)
 			presentErr = clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions)
 		} else {
 			presentErr = clipresent.PrintApplyChangeResults(stdout, result, readinessPlanning.Reconciliation)

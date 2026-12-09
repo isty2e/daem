@@ -10,16 +10,17 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
 // PrintPlanResultWithOptions renders every applied reconciliation decision.
-func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, options HumanOptions) {
-	printPlanResult(output, planResult, options, false)
+func PrintPlanResultWithOptions(output io.Writer, planResult reconcile.Result, options HumanOptions, deferred []applyworkflow.DeferredOutput) {
+	printPlanResult(output, planResult, options, false, deferred)
 }
 
-func printPlanResult(output io.Writer, planResult reconcile.Result, options HumanOptions, compact bool) {
+func printPlanResult(output io.Writer, planResult reconcile.Result, options HumanOptions, compact bool, deferred []applyworkflow.DeferredOutput) {
 	printNativeNarrowingActions(output, planResult.NativeNarrowings(), options)
-	decisions := sortedHumanRows(planResult.MutatingDecisions(), humanDecisionOrder)
+	decisions := sortedHumanRows(retainedApplyDecisions(planResult.MutatingDecisions(), deferred), humanDecisionOrder)
 	if len(decisions) == 0 {
 		return
 	}

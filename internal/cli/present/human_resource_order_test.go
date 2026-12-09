@@ -96,7 +96,7 @@ func TestHumanPlanAndResultsShareResourceOrderWithoutMutatingCanonicalPlan(t *te
 	for _, verbose := range []bool{false, true} {
 		var planned, applied bytes.Buffer
 		PrintActionPlanWithOptions(&planned, "apply", HumanPlanInput{Reconciliation: plan}, HumanOptions{Verbose: verbose})
-		PrintPlanResultWithOptions(&applied, plan, HumanOptions{Verbose: verbose})
+		PrintPlanResultWithOptions(&applied, plan, HumanOptions{Verbose: verbose}, nil)
 		for label, output := range map[string]string{"plan": planned.String(), "result": applied.String()} {
 			var rows strings.Builder
 			for line := range strings.SplitSeq(output, "\n") {

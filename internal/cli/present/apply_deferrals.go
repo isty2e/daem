@@ -3,10 +3,12 @@ package clipresent
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
 
@@ -65,4 +67,18 @@ func PrintApplyDeferrals(output io.Writer, heading string, values []applyworkflo
 		printChangeRow(output, "  Leave", name, changeLocation([]target.Target{item.Target()}, item.Scope())+"; "+reason(item.Reason()))
 		printNativeKeyLocation(output, item)
 	}
+}
+
+func retainedApplyDecisions(decisions []reconcile.Decision, deferred []applyworkflow.DeferredOutput) []reconcile.Decision {
+	if len(deferred) == 0 {
+		return decisions
+	}
+	excluded := make(map[topology.SubjectID]struct{}, len(deferred))
+	for _, row := range deferred {
+		excluded[row.Decision.Subject()] = struct{}{}
+	}
+	return slices.DeleteFunc(decisions, func(decision reconcile.Decision) bool {
+		_, skip := excluded[decision.Subject()]
+		return skip
+	})
 }

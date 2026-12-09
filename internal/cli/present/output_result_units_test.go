@@ -19,7 +19,7 @@ func TestSharedManagedOutputUsesOnePlanAndResultEntry(t *testing.T) {
 	for _, options := range []HumanOptions{{}, {Verbose: true}} {
 		var preview, result bytes.Buffer
 		PrintDryRunPlanWithOptions(&preview, HumanPlanInput{Reconciliation: plan}, options)
-		PrintPlanResultWithOptions(&result, plan, options)
+		PrintPlanResultWithOptions(&result, plan, options, nil)
 		if !strings.HasPrefix(preview.String(), "dry-run: 1 output entry (current=0 pending=1 blocked=0)\n") ||
 			!strings.HasPrefix(result.String(), "output results: 1 output entry\n") {
 			t.Fatalf("shared output counted its consumers: preview=%s result=%s", preview.String(), result.String())

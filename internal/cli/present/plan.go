@@ -235,14 +235,7 @@ func applyScopeJSON(named bool, deferred []deferredOutputJSON) string {
 
 func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput) ([]planJSONAction, error) {
 	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount())
-	skipped := make(map[topology.SubjectID]struct{}, len(deferred))
-	for _, row := range deferred {
-		skipped[row.Decision.Subject()] = struct{}{}
-	}
-	for _, decision := range planResult.Decisions() {
-		if _, excluded := skipped[decision.Subject()]; excluded {
-			continue
-		}
+	for _, decision := range retainedApplyDecisions(planResult.Decisions(), deferred) {
 		action, err := planJSONActionForDecision(decision, settings)
 		if err != nil {
 			return nil, err

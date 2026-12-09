@@ -10,7 +10,38 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 )
+
+func TestApplyResultDoesNotReportLateDeferredOutputsAsWritten(t *testing.T) {
+	targets := []target.Target{target.TargetCodex}
+	build := func(name string, occupied bool) reconcile.Result {
+		fixture := newManagedPathPlanFixture(t, name, name, target.ScopeProject, targets, "desired")
+		return fixture.buildPlan(t, managedPathPlanInput{
+			includeDesired: true, selectedTargets: targets,
+			evidence: []observe.ManagedPathEvidence{fixture.evidence(t, occupied, "different")},
+		})
+	}
+	pending := build("external-edit", false)
+	ready := build("ready-output", false)
+	blocked := build("external-edit", true)
+	plan := mustReconciliationPlan(t, append(pending.ManagedPaths(), ready.ManagedPaths()...), nil)
+	result := applyworkflow.CommandResult{
+		Reconciliation: plan, ActionCount: 1,
+		DeferredOutputs: []applyworkflow.DeferredOutput{{Decision: blocked.Decisions()[0], Late: true}},
+	}
+
+	var compact, verbose bytes.Buffer
+	if err := PrintApplyChangeResults(&compact, result, plan); err != nil {
+		t.Fatal(err)
+	}
+	PrintPlanResultWithOptions(&verbose, plan, HumanOptions{Verbose: true}, result.DeferredOutputs)
+	for name, text := range map[string]string{"compact": compact.String(), "verbose": verbose.String()} {
+		if !strings.Contains(text, "ready-output") || strings.Contains(text, "external-edit") {
+			t.Fatalf("%s result included the late deferral as an applied output: %s", name, text)
+		}
+	}
+}
 
 func TestPrintPlanResultRetainsEveryChangedResource(t *testing.T) {
 	for _, change := range []struct {
@@ -44,7 +75,7 @@ func TestPrintPlanResultRetainsEveryChangedResource(t *testing.T) {
 
 			for _, verbose := range []bool{false, true} {
 				var output bytes.Buffer
-				PrintPlanResultWithOptions(&output, plan, HumanOptions{Verbose: verbose})
+				PrintPlanResultWithOptions(&output, plan, HumanOptions{Verbose: verbose}, nil)
 				text := output.String()
 				if !strings.HasPrefix(text, "output results: 5 output entries\n") {
 					t.Fatalf("verbose=%t missing complete count: %s", verbose, text)

@@ -242,7 +242,7 @@ func TestNativeResultTransportProjectsBoundedMetadata(t *testing.T) {
 		for _, verbose := range []bool{false, true} {
 			var human, results bytes.Buffer
 			clipresent.PrintStatusPlanWithOptions(&human, clipresent.HumanPlanInput{Reconciliation: result}, clipresent.HumanOptions{Verbose: verbose})
-			clipresent.PrintPlanResultWithOptions(&results, result, clipresent.HumanOptions{Verbose: verbose})
+			clipresent.PrintPlanResultWithOptions(&results, result, clipresent.HumanOptions{Verbose: verbose}, nil)
 			for _, content := range []string{human.String(), results.String()} {
 				if !strings.Contains(content, "document -> keys") || !strings.Contains(content, "values omitted") || strings.Contains(content, "secret-marker") || strings.Contains(content, "private-key-marker") {
 					t.Fatal("human output omitted the transition or exposed native content")
