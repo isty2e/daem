@@ -91,6 +91,7 @@ func executeWithDependencies(
 	}
 	var handoffProgress *CarrierHandoffProgress
 	var handoffPlan reconcile.Result
+	var nativeConflicts *nativeRequalificationConflicts
 	if _, present := planned.assessment.Reconciliation.CarrierHandoff(); present {
 		handoffProgress = &CarrierHandoffProgress{}
 		handoffPlan = planned.result.Reconciliation.Clone()
@@ -99,6 +100,9 @@ func executeWithDependencies(
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
+		if nativeConflicts != nil {
+			result.DeferredOutputs = slices.Clone(nativeConflicts.approved)
+		}
 		result.RecoveryCleanup = slices.Clone(cleanupSteps)
 		result.ExecutionAttempted = executionAttempted
 		result.UncompensatedEffectsAttempted = uncompensatedEffectsAttempted
@@ -559,6 +563,7 @@ func executeWithDependencies(
 			executionOptions.nativeOrderChecks = current.nativePlan.orders
 		}
 		if current.nativePlan.opaque {
+			nativeConflicts = newNativeRequalificationConflicts(currentInput, options.ResolveNewConflicts)
 			originalOwnership := current.assessment.Ownership
 			requalificationInput := func() applyRequalificationInput {
 				return applyRequalificationInput{
@@ -589,6 +594,7 @@ func executeWithDependencies(
 					if !present {
 						return requalifiedNativePrefix{}, fmt.Errorf("native prefix has no observed settlement")
 					}
+					nativeConflicts.recordSettlement(native.Preparation)
 					if matches, err := settled.Matches(refreshed.assessment.CurrentState, fresh.Registry); err != nil || !matches {
 						return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 					}
@@ -632,7 +638,9 @@ func executeWithDependencies(
 			}
 			if stateDirPlan.schedule.managedSuffix != nil {
 				executionOptions.afterHostRoutes = func(ctx context.Context, state durable.Snapshot, claims durablecarrier.GlobalCarrierClaims) (_ nativeSegmentResult, returnErr error) {
-					updated, remainder, err := requalifyApplyPlan(ctx, requalificationInput(), requalificationAfterHostRoutes, func(ctx context.Context, candidate *commandPlan) (requalifiedNativeSuffix, error) {
+					qualification := requalificationInput()
+					qualification.conflicts = nativeConflicts
+					updated, remainder, err := requalifyApplyPlan(ctx, qualification, requalificationAfterHostRoutes, func(ctx context.Context, candidate *commandPlan) (requalifiedNativeSuffix, error) {
 						refreshed := *candidate
 						if !refreshed.assessment.CurrentState.Equal(state) || !refreshed.assessment.GlobalCarrierClaims.Equal(claims) {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, nil)
@@ -644,7 +652,7 @@ func executeWithDependencies(
 						if matches, err := prefixRegistryScope.Matches(prefixRegistry, input.Registry); err != nil || !matches {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
-						plan, err := stateDirPlan.schedule.managedSuffix.Bind(input)
+						plan, err := nativeConflicts.bind(stateDirPlan.schedule.managedSuffix, input, refreshed)
 						if err != nil {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
@@ -672,6 +680,7 @@ func executeWithDependencies(
 							return segment, fmt.Errorf("native prerequisites have no observed settlement")
 						}
 						prerequisiteSettlement = &settled
+						nativeConflicts.recordSettlement(input.Preparation)
 					}
 					return segment, err
 				}
@@ -683,6 +692,7 @@ func executeWithDependencies(
 				executionOptions.afterDelegates = func(ctx context.Context, state durable.Snapshot, claims durablecarrier.GlobalCarrierClaims) (nativeSegmentResult, error) {
 					qualification := requalificationInput()
 					qualification.request = delegateReplanInput
+					qualification.conflicts = nativeConflicts
 					updated, remainder, err := requalifyApplyPlan(ctx, qualification, requalificationAfterDelegates, func(ctx context.Context, candidate *commandPlan) (requalifiedNativeSuffix, error) {
 						if !candidate.assessment.CurrentState.Equal(state) || !candidate.assessment.GlobalCarrierClaims.Equal(claims) {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, nil)
@@ -698,7 +708,7 @@ func executeWithDependencies(
 						if err != nil || !matches {
 							return requalifiedNativeSuffix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
-						plan, err := stateDirPlan.schedule.delegateSuffix.Bind(input)
+						plan, err := nativeConflicts.bind(stateDirPlan.schedule.delegateSuffix, input, *candidate)
 						return requalifiedNativeSuffix{input: input, plan: plan}, err
 					})
 					if err != nil {

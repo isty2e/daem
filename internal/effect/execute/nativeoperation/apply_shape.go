@@ -173,6 +173,19 @@ func (shape NativeManagedSuffixShape) Segment() operationplan.EffectNode { retur
 func (shape NativeManagedSuffixShape) ForwardValidationCount() int { return shape.validations }
 
 func (shape NativeManagedSuffixShape) Bind(input NativeApplyInput) (applyprogram.Plan, error) {
+	return shape.bind(input, reconcile.SelectedProjections{})
+}
+
+// BindSelected binds the originally reserved suffix narrowed by approved deferrals.
+// It never transfers authority from the omitted actors to the retained actors.
+func (shape NativeManagedSuffixShape) BindSelected(input NativeApplyInput, selection reconcile.SelectedProjections) (applyprogram.Plan, error) {
+	if selection.Restricted() {
+		return applyprogram.Plan{}, fmt.Errorf("native suffix deferral requires an exclusion selection")
+	}
+	return shape.bind(input, selection)
+}
+
+func (shape NativeManagedSuffixShape) bind(input NativeApplyInput, selection reconcile.SelectedProjections) (applyprogram.Plan, error) {
 	if len(shape.plans) == 0 {
 		return applyprogram.Plan{}, fmt.Errorf("native suffix shape is unavailable")
 	}
@@ -180,11 +193,22 @@ func (shape NativeManagedSuffixShape) Bind(input NativeApplyInput) (applyprogram
 	if err != nil {
 		return applyprogram.Plan{}, err
 	}
-	if !slices.EqualFunc(shape.managed, work.managed, effectpreparation.ManagedPathEffect.Equal) ||
-		!slices.EqualFunc(shape.whole, work.whole, effectpreparation.ManagedPathEffect.Equal) ||
+	remainingPaths := func(effects []effectpreparation.ManagedPathEffect) []effectpreparation.ManagedPathEffect {
+		return slices.DeleteFunc(slices.Clone(effects), func(effect effectpreparation.ManagedPathEffect) bool {
+			return selection.Excludes(effect.Subject())
+		})
+	}
+	matchesAggregates := func() bool {
+		if selection.LimitsEffects() {
+			return effectpreparation.SelectedAggregateMutationsMatch(shape.aggregates, input.Preparation.AggregateEffects(), selection)
+		}
+		return slices.EqualFunc(shape.aggregates, input.Preparation.AggregateEffects(), effectpreparation.AggregateEffect.SameMutation)
+	}
+	if !slices.EqualFunc(remainingPaths(shape.managed), work.managed, effectpreparation.ManagedPathEffect.Equal) ||
+		!slices.EqualFunc(remainingPaths(shape.whole), work.whole, effectpreparation.ManagedPathEffect.Equal) ||
 		!slices.EqualFunc(shape.narrowings, input.Preparation.Narrowings(), reconcile.NativeNarrowingAction.Equal) ||
 		!slices.EqualFunc(shape.adoptions, input.Preparation.WholeAdoptions(), effectpreparation.NativeWholeAdoption.Equal) ||
-		!slices.EqualFunc(shape.aggregates, input.Preparation.AggregateEffects(), effectpreparation.AggregateEffect.SameMutation) {
+		!matchesAggregates() {
 		return applyprogram.Plan{}, fmt.Errorf("native suffix actors changed")
 	}
 	for _, order := range input.Preparation.SequenceEdits() {
@@ -202,5 +226,47 @@ func (shape NativeManagedSuffixShape) Bind(input NativeApplyInput) (applyprogram
 			return plan, nil
 		}
 	}
-	return applyprogram.Plan{}, fmt.Errorf("native suffix structure changed")
+	if !selection.LimitsEffects() {
+		return applyprogram.Plan{}, fmt.Errorf("native suffix structure changed")
+	}
+	if err := shape.requireReservedForwardCapacity(input, work, plan); err != nil {
+		return applyprogram.Plan{}, err
+	}
+	return plan, nil
+}
+
+func (shape NativeManagedSuffixShape) requireReservedForwardCapacity(input NativeApplyInput, work nativeApplyWork, plan applyprogram.Plan) error {
+	validations, err := maximumNativeWorkValidationCount(input, work)
+	if err != nil {
+		return err
+	}
+	if validations > shape.validations {
+		return fmt.Errorf("narrowed native suffix exceeds its reserved validations")
+	}
+	if work.changed && !slices.ContainsFunc(shape.plans, plan.SameFailurePolicy) {
+		return fmt.Errorf("narrowed native suffix changes its failure settlement")
+	}
+
+	var builder operationplan.EffectStructureBuilder
+	alternatives := func(segment operationplan.EffectNode) ([]operationplan.Demand, error) {
+		structure, err := builder.Compile(builder.ForwardPhase("native-suffix", segment))
+		if err != nil {
+			return nil, err
+		}
+		return structure.DemandAlternatives()
+	}
+	reserved, err := alternatives(shape.segment)
+	if err != nil {
+		return err
+	}
+	required, err := alternatives(plan.Segment())
+	if err != nil {
+		return err
+	}
+	for _, demand := range required {
+		if !slices.ContainsFunc(reserved, func(available operationplan.Demand) bool { return available.Covers(demand) }) {
+			return fmt.Errorf("narrowed native program exceeds its reserved forward demand")
+		}
+	}
+	return nil
 }

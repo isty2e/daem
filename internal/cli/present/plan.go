@@ -178,7 +178,7 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	reconciliation := input.Reconciliation
-	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings)
+	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings, input.DeferredOutputs)
 	if err != nil {
 		return err
 	}
@@ -200,7 +200,7 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 			Missing: input.LockfileMissing,
 		},
 		LockOnly:    input.LockOnly,
-		ActionCount: reconciliation.ProjectionDecisionCount(),
+		ActionCount: len(actions),
 		HasErrors: input.LockfileMissing ||
 			reconciliation.HasErrors() ||
 			hasErrorDiagnostics(input.Diagnostics),
@@ -233,9 +233,16 @@ func applyScopeJSON(named bool, deferred []deferredOutputJSON) string {
 	return ""
 }
 
-func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings) ([]planJSONAction, error) {
+func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput) ([]planJSONAction, error) {
 	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount())
+	skipped := make(map[topology.SubjectID]struct{}, len(deferred))
+	for _, row := range deferred {
+		skipped[row.Decision.Subject()] = struct{}{}
+	}
 	for _, decision := range planResult.Decisions() {
+		if _, excluded := skipped[decision.Subject()]; excluded {
+			continue
+		}
 		action, err := planJSONActionForDecision(decision, settings)
 		if err != nil {
 			return nil, err

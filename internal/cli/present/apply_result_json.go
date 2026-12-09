@@ -131,7 +131,7 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 	}
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	relations := input.Reconciliation.Relations()
-	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings)
+	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings, input.DeferredOutputs)
 	if err != nil {
 		return err
 	}

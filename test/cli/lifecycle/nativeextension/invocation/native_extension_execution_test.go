@@ -15,6 +15,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -208,6 +209,33 @@ func TestNativePiInvocationDoesNotAdoptChangedOrdinaryFile(t *testing.T) {
 	if got := string(testkit.ReadFile(t, fixture.Calls)); got != "install\ninstall\n" {
 		t.Fatal("ordinary-file conflict skipped or replayed the command")
 	}
+	testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
+}
+
+func TestNativePiIgnoreReportsLateDeferralWithoutReplayingInstall(t *testing.T) {
+	fixture := nativefixture.NewPiInvocation(t, "ordinary")
+	fixture.AddInstructions(t, "planned instructions\n")
+	code, stdout, stderr := fixture.Run("apply", "--ignore", "--yes", "--json")
+	if code != 0 {
+		t.Fatalf("apply exit=%d: %s %s", code, stdout, stderr)
+	}
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if result.HasErrors || result.Selection != "ready" || result.ActionCount != 1 ||
+		len(result.HostRouteAttempts) != 1 || len(result.DeferredOutputs) != 1 ||
+		!result.DeferredOutputs[0].Late || result.DeferredOutputs[0].Destination != "AGENTS.md" {
+		t.Fatalf("the result did not distinguish the settled key and install from the deferred instructions: %s", stdout)
+	}
+	for _, action := range result.Actions {
+		if action.Destination == "AGENTS.md" {
+			t.Fatalf("the deferred instructions were also reported as selected work: %s", stdout)
+		}
+	}
+	testkit.AssertFileContent(t, filepath.Join(fixture.Workspace, "AGENTS.md"), "host-produced\n")
+	if code, stdout, stderr := fixture.Run("status", "--check", "--json"); code == 0 {
+		t.Fatalf("full status hid the unresolved instructions: %s %s", stdout, stderr)
+	}
+	fixture.Require(t, "apply", "--ignore", "--yes", "--json")
+	testkit.AssertFileContent(t, fixture.Calls, "install\ninstall\n")
 	testkit.AssertNoRecoveryArtifacts(t, fixture.Workspace)
 }
 

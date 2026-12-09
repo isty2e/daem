@@ -105,7 +105,7 @@ func outputConflicts(assessment readiness.Assessment, boundary conflictDiscovery
 			byConfig[id] = seen
 		}
 		if isOutputConflict(decision, unavailable) {
-			conflicted[outputSubject(decision)] = struct{}{}
+			conflicted[decision.Subject()] = struct{}{}
 			if config {
 				conflictedConfigs[id] = struct{}{}
 			}
@@ -130,7 +130,7 @@ func outputConflicts(assessment readiness.Assessment, boundary conflictDiscovery
 	}
 	var conflicts []DeferredOutput
 	for _, decision := range decisions {
-		subject := outputSubject(decision)
+		subject := decision.Subject()
 		_, blocked := conflicted[subject]
 		_, sharedProjection := coupled[subject]
 		id, _, _ := nativeConflictIdentity(decision)
@@ -198,20 +198,10 @@ func outputConflict(reason reconcile.ActionReason) bool {
 	}
 }
 
-func outputSubject(decision reconcile.Decision) topology.SubjectID {
-	if path, ok := decision.ManagedPath(); ok {
-		return path.Subject()
-	}
-	if value, ok := decision.Aggregate(); ok {
-		return value.Subject()
-	}
-	return topology.SubjectID{}
-}
-
 func deferOutputProjections(deferred []DeferredOutput) (reconcile.SelectedProjections, error) {
 	subjects := make([]topology.SubjectID, 0, len(deferred))
 	for _, row := range deferred {
-		subjects = append(subjects, outputSubject(row.Decision))
+		subjects = append(subjects, row.Decision.Subject())
 	}
 	slices.SortFunc(subjects, topology.CompareSubjectID)
 	return reconcile.NewExcludedProjections(slices.Compact(subjects))

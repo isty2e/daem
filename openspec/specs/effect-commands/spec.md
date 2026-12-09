@@ -43,6 +43,13 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **AND** the continuation cannot expand its authority or replay the prerequisite
 - **AND** stopping reports the settled attempt and leaves the remaining work unstarted
 
+#### Scenario: A settled host command exposes a conflict in the protected native suffix
+
+- **WHEN** the host command has settled and an independent, unstarted output conflicts in the remaining native phase
+- **THEN** apply uses the existing deferral policy or asks the operator, and continues only with the retained work admitted by that phase's reservation
+- **AND** it keeps the completed work and reports a deferred output separately from selected actions
+- **AND** a changed already-settled output or failed host attempt is not an unstarted deferral
+
 ### Requirement: Qualify named apply work
 
 `--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` selects only a current locked key of one selected configuration. Apply SHALL preserve unselected contributions and their management. Named selection does not include carrier or delegate effects or changes of document ownership mode.

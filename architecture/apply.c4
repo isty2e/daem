@@ -120,10 +120,13 @@ views {
       The delegate\'s ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
       coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
       risk leaves the coupled change unwritten and does not undo the already invoked delegate.
+      An independent conflict in the unstarted suffix may be deferred. The remaining actors and program must fit the
+      reserved suffix; already settled host work and the held protection stay in place.
     '''
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'
     link ../internal/effect/execute/nativeoperation/apply_shape.go 'Split native effect shape'
+    link ../internal/workflow/apply/native_conflict_requalification.go 'Invocation-wide conflict decisions at native checkpoints'
     link ../test/cli/lifecycle/nativeextension/settlement/native_order_delegate_test.go 'Delegate sees the pre-order settings'
 
     daem.commands.apply -> daem.owners.effect 'Settle selected native settings prefix'

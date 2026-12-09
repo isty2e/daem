@@ -1810,10 +1810,11 @@ In a terminal, `apply` can offer to leave conflicting outputs alone and apply
 the independent work. For example, if you changed the Pi theme in the host,
 you can leave it alone and update project instructions. The preview lists both
 the changes and the conflicts. If daem finds a new conflict while rechecking
-before the first host effect, or after an ordinary Pi MCP provider install
-before writing the remaining outputs, it asks again unless you chose to ignore
-later conflicts in this invocation. Stopping after an install leaves the
-installed provider in place.
+before the first host effect, or between a completed host command and the
+writes that follow it, it asks again if the remaining work can proceed
+independently. Choosing to ignore later conflicts skips that question for the
+rest of the invocation. Stopping at a later prompt leaves completed work in
+place.
 
 Use `daem apply --ignore --yes` to make that choice without prompts, or
 `daem apply --ignore --dry-run --json` to see what would be applied and
