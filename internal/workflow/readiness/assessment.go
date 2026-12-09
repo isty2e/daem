@@ -78,6 +78,7 @@ type Input struct {
 	Environment             desired.Environment
 	Lockfile                lock.File
 	Selection               targetselection.Selection
+	SelectedProjections     reconcile.SelectedProjections
 	SourceEpoch             *lockobserve.SourceEpoch
 	PersistenceEpoch        *PersistenceEpoch
 	RelationObservations    *relationobserve.Batch
@@ -159,6 +160,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.RelationObservations,
 		input.Readbacks,
 		persistenceEpoch.physicalBudget,
+		input.SelectedProjections,
 		native,
 	)
 	if err != nil {
@@ -189,12 +191,21 @@ func buildAssessment(
 	providedRelationObservations *relationobserve.Batch,
 	readbacks *liveobserve.Readbacks,
 	physicalBudget *physicalwork.Budget,
+	projections reconcile.SelectedProjections,
 	native ...nativeAssessmentSources,
 ) (Assessment, error) {
 	allCarrierClaims := append(
 		currentState.ManagedCarrierClaims(),
 		globalCarrierClaims.Claims()...,
 	)
+
+	if projections.Restricted() && len(native) != 0 && native[0].preparation != nil {
+		if err := rejectSelectedOwnershipTransitions(projections, *native[0].preparation); err != nil {
+			return Assessment{}, err
+		}
+		native = append([]nativeAssessmentSources(nil), native...)
+		native[0].preparation = nil
+	}
 
 	states := currentState.ManagedPaths()
 	var narrowings []reconcile.NativeNarrowingAction
@@ -222,22 +233,24 @@ func buildAssessment(
 		mcpEncoder,
 		codecs,
 		physicalBudget,
+		projections,
 		native...,
 	)
 	if err != nil {
 		return Assessment{}, err
 	}
-	selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
-	if err != nil {
-		return Assessment{}, err
-	}
-	mcpContracts, err := observationCoveredMCPProjectionContracts(
-		selectedMCPContracts,
-		aggregateInputs.evidence,
-		aggregateInputs.failures,
-	)
-	if err != nil {
-		return Assessment{}, err
+	var mcpContracts []lock.LockedSubjectContract
+	if !projections.Restricted() {
+		selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
+		if err != nil {
+			return Assessment{}, err
+		}
+		mcpContracts, err = observationCoveredMCPProjectionContracts(
+			selectedMCPContracts, aggregateInputs.evidence, aggregateInputs.failures,
+		)
+		if err != nil {
+			return Assessment{}, err
+		}
 	}
 	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
 	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, native...)
@@ -270,6 +283,33 @@ func buildAssessment(
 		return Assessment{}, err
 	}
 	ownershipResult.Observations = qualifiedOwnership
+
+	planInput := assessmentPlanInput{
+		paths: paths, environment: environment, locked: locked, selection: selection,
+		selectedTargets: selectedTargets, selectedProjections: projections,
+		supplyObservations: supplyObservations, currentState: currentState,
+		globalCarrierClaims: globalCarrierClaims, allCarrierClaims: allCarrierClaims,
+		manageUnmanagedMatches: manageUnmanagedMatches, codecs: codecs,
+		operationContext: operationContext,
+		managedInputs:    managedInputs, aggregateInputs: aggregateInputs, managedEvidence: managedEvidence,
+		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
+		ownershipObservations: ownershipResult.Observations,
+		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,
+	}
+	if len(native) != 0 {
+		planInput.nativeSources = native[0].sources
+	}
+	if projections.Restricted() {
+		assessment, err := assembleAssessment(planInput)
+		if err != nil {
+			return Assessment{}, err
+		}
+		assessment.OrdinaryCodexHome = ordinaryCodexHome
+		if len(native) != 0 && native[0].input != nil {
+			assessment.nativeRegistry = native[0].input.Registry
+		}
+		return assessment, nil
+	}
 
 	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
 	if err != nil {
@@ -327,39 +367,13 @@ func buildAssessment(
 		return Assessment{}, fmt.Errorf("plan extension order: %w", err)
 	}
 
-	var nativeSources []lockobserve.NativeSourceObservation
-	if len(native) != 0 {
-		nativeSources = native[0].sources
-	}
-	assessment, err := assembleAssessment(assessmentPlanInput{
-		paths:                  paths,
-		environment:            environment,
-		locked:                 locked,
-		carrierIntents:         carrierIntents,
-		selection:              selection,
-		selectedTargets:        selectedTargets,
-		supplyObservations:     supplyObservations,
-		currentState:           currentState,
-		globalCarrierClaims:    globalCarrierClaims,
-		allCarrierClaims:       allCarrierClaims,
-		manageUnmanagedMatches: manageUnmanagedMatches,
-		codecs:                 codecs,
-		operationContext:       operationContext,
-		managedInputs:          managedInputs,
-		aggregateInputs:        aggregateInputs,
-		managedEvidence:        managedEvidence,
-		owner:                  ownershipResult.Owner,
-		ownerReference:         ownershipResult.OwnerReference,
-		ownershipObservations:  ownershipResult.Observations,
-		mcpEffective:           mcpEffective,
-		relationObservations:   relationObservations,
-		providerObservations:   providerObservations,
-		extensionOrderFacts:    extensionOrderFacts,
-		mcpContracts:           mcpContracts,
-		nativeSources:          nativeSources,
-		nativeNarrowings:       narrowings,
-		nativeWholeAdoptions:   wholeAdoptions,
-	})
+	planInput.carrierIntents = carrierIntents
+	planInput.mcpEffective = mcpEffective
+	planInput.relationObservations = relationObservations
+	planInput.providerObservations = providerObservations
+	planInput.extensionOrderFacts = extensionOrderFacts
+	planInput.mcpContracts = mcpContracts
+	assessment, err := assembleAssessment(planInput)
 	if err != nil {
 		return Assessment{}, err
 	}

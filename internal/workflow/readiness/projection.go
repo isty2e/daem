@@ -22,6 +22,7 @@ type projectionPlanningInput struct {
 	environment             desired.Environment
 	locked                  lock.LockedSection
 	selectedTargets         reconcile.SelectedTargets
+	selectedProjections     reconcile.SelectedProjections
 	supplyObservations      []observe.ExactSupplyObservation
 	managedPathStates       []durable.ManagedPathState
 	managedPathEvidence     []observe.ManagedPathEvidence
@@ -52,8 +53,9 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 	}
 	managedPaths, err := reconcileprojection.BuildManagedPathDecisions(reconcileprojection.ManagedPathInput{
 		Locked: input.locked, Expectations: expectations, SelectedTargets: input.selectedTargets,
-		SupplyObservations: input.supplyObservations,
-		States:             input.managedPathStates, Evidence: input.managedPathEvidence,
+		SelectedProjections: input.selectedProjections,
+		SupplyObservations:  input.supplyObservations,
+		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
 		Owner:                  input.owner, Ownership: input.ownership,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
@@ -122,6 +124,7 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		ObservationFailures:    input.aggregateFailures,
 		PreconditionEvidence:   input.aggregatePreconditions,
 		SelectedTargets:        input.selectedTargets,
+		SelectedProjections:    input.selectedProjections,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
 		Owner:                  input.owner,
 		Ownership:              input.ownership,

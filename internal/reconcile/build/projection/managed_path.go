@@ -23,6 +23,7 @@ type ManagedPathInput struct {
 	Locked                 lock.LockedSection
 	Expectations           []ManagedPathExpectation
 	SelectedTargets        reconcile.SelectedTargets
+	SelectedProjections    reconcile.SelectedProjections
 	SupplyObservations     []observe.ExactSupplyObservation
 	States                 []durable.ManagedPathState
 	Evidence               []observe.ManagedPathEvidence
@@ -144,6 +145,9 @@ func buildManagedPathDecisions(
 			continue
 		}
 		facts := expectation.decisionInput()
+		if !input.SelectedProjections.Includes(facts.Subject) {
+			continue
+		}
 		canonicalConsumers := append([]target.Target(nil), facts.ConsumerTargets...)
 		selectedConsumers := selectedManagedPathConsumers(facts.ConsumerTargets, selection)
 		if len(selectedConsumers) == 0 {
@@ -162,6 +166,11 @@ func buildManagedPathDecisions(
 		state, hasState := states[facts.Subject]
 		if !hasState {
 			state, hasState = relocationStates[facts.Subject]
+			if hasState && !input.SelectedProjections.Includes(state.Subject()) {
+				decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonOwnershipStateConflict,
+					"moving this output also requires its recorded placement"))
+				continue
+			}
 		}
 		consumers := selectedConsumers
 		if hasState {
@@ -281,6 +290,9 @@ func buildManagedPathDecisions(
 	}
 
 	for _, contract := range input.Locked.Subjects() {
+		if !input.SelectedProjections.Includes(contract.SubjectID()) {
+			continue
+		}
 		if replace != nil && contract.EntityID() != replace.Declaration() {
 			continue
 		}
@@ -314,6 +326,9 @@ func buildManagedPathDecisions(
 	}
 
 	for subject, state := range states {
+		if !input.SelectedProjections.Includes(subject) {
+			continue
+		}
 		if replace != nil {
 			id, ok := topologyprojection.EntityID(subject)
 			if !ok || id != replace.Declaration() {

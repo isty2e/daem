@@ -29,6 +29,7 @@ type assessmentPlanInput struct {
 	carrierIntents         reconcilehostroute.CarrierIntents
 	selection              targetselection.Selection
 	selectedTargets        reconcile.SelectedTargets
+	selectedProjections    reconcile.SelectedProjections
 	supplyObservations     []observe.ExactSupplyObservation
 	currentState           durable.Snapshot
 	globalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -82,6 +83,7 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 		environment:             input.environment,
 		locked:                  input.locked.Locked,
 		selectedTargets:         input.selectedTargets,
+		selectedProjections:     input.selectedProjections,
 		supplyObservations:      input.supplyObservations,
 		managedPathStates:       input.managedInputs.states,
 		managedPathEvidence:     input.managedEvidence,
@@ -102,6 +104,12 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 	})
 	if err != nil {
 		return assessmentDecisionPlan{}, err
+	}
+	if input.selectedProjections.Restricted() {
+		result, err := reconcile.NewResult(reconcile.ResultInput{
+			Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
+		})
+		return assessmentDecisionPlan{result: result}, err
 	}
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
 		Locked:              input.locked,

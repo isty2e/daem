@@ -1,0 +1,57 @@
+package cli_test
+
+import (
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/nativefixture"
+)
+
+func TestNamedApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
+	fixture := nativefixture.NewRecoveryFixture(t, "existing")
+	workspace := filepath.Dir(fixture.Manifest)
+
+	testkit.WriteFile(t, workspace, "preferences.toml", "model='before-model'\nappearance='declared'\n")
+	nativefixture.RunRecoveryCommand(t, fixture, "none", "lock")
+	nativefixture.RunRecoveryCommand(t, fixture, "none", "apply", "--yes")
+
+	host := "model='before-model'\nappearance='before-apply'\n"
+	testkit.WriteFile(t, workspace, ".codex/config.toml", host)
+	testkit.WriteFile(t, workspace, "preferences.toml", "model='after-model'\nappearance='declared'\n")
+	nativefixture.RunRecoveryCommand(t, fixture, "none", "lock")
+	before := nativefixture.SnapshotRecoveryPaths(t, fixture.Paths.StatefilePath)
+
+	selected := []string{"apply", "--yes", "--only", "agent-config/preferences", "--key", "/model"}
+	code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "host", selected...)
+	if code != nativefixture.RecoveryExit || !strings.Contains(stderr, nativefixture.RecoveryReceipt(fixture.Destination)) {
+		t.Fatalf("selected apply did not reach host publication: %d\n%s%s", code, stdout, stderr)
+	}
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination),
+		"model='after-model'\nappearance='before-apply'\n", true)
+	if !reflect.DeepEqual(before, nativefixture.SnapshotRecoveryPaths(t, fixture.Paths.StatefilePath)) {
+		t.Fatal("interrupted apply unexpectedly committed managed state")
+	}
+
+	later := "model='after-model'\nappearance='after-interruption'\n"
+	testkit.WriteFile(t, workspace, ".codex/config.toml", later)
+	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", selected...)
+	if code != 1 {
+		t.Fatalf("named apply did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, fixture.Destination, later)
+
+	nativefixture.RequireRecoveryDryRun(t, fixture, "needs_rollback")
+	nativefixture.RunRecoveryCommand(t, fixture, "none", "recover", "--yes")
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination),
+		"model='before-model'\nappearance='after-interruption'\n", true)
+	if !reflect.DeepEqual(before, nativefixture.SnapshotRecoveryPaths(t, fixture.Paths.StatefilePath)) {
+		t.Fatal("recovery changed the installed baselines")
+	}
+
+	nativefixture.RunRecoveryCommand(t, fixture, "none", selected...)
+	requireApplySelectionDrift(t, fixture.Manifest, "appearance")
+}

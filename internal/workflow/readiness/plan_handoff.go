@@ -55,6 +55,14 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 // assembleAssessment publishes only current facts. The after-plan has no
 // Snapshot/Registry authority and is sealed as prospective before publication.
 func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
+	if input.selectedProjections.Restricted() {
+		current, err := planAssessmentDecisions(input, carrierPlanningFacts{}, nil)
+		if err != nil {
+			return Assessment{}, err
+		}
+		return assessmentFromPlan(input, current, nil), nil
+	}
+
 	actual, err := buildCarrierPlanningFacts(input, input.allCarrierClaims, input.currentState.PendingCarrierRemovals(), input.relationObservations)
 	if err != nil {
 		return Assessment{}, err
@@ -104,6 +112,10 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 	if current.result.IsProspective() {
 		return Assessment{}, fmt.Errorf("current assessment cannot contain prospective reconciliation")
 	}
+	return assessmentFromPlan(input, current, forecastProviders), nil
+}
+
+func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPlan, forecastProviders []MCPProviderPrerequisite) Assessment {
 	return Assessment{
 		StatePath: input.paths.StatefilePath, CurrentState: input.currentState, GlobalCarrierClaims: input.globalCarrierClaims,
 		ManagedPathEvidence: input.managedEvidence, AggregateEvidence: input.aggregateInputs.evidence,
@@ -112,7 +124,7 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 		Reconciliation: current.result, RelationObservations: input.relationObservations,
 		Owner: input.owner, OwnerReference: input.ownerReference, Ownership: input.ownershipObservations,
 		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources, forecastProviders: forecastProviders,
-	}, nil
+	}
 }
 
 func planCarrierOrderDecisions(input assessmentPlanInput, planned, actual carrierPlanningFacts, handoffs reconcile.CarrierHandoffs, prospective bool) ([]reconcile.RelationOrderDecision, error) {

@@ -478,6 +478,8 @@ type CommandInput struct {
 	ManifestPath           string
 	LockfilePath           string
 	TargetValues           []string
+	NamedSelection         NamedSelection
+	selectedProjections    reconcile.SelectedProjections
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
 	nativeReplacement      topologyprojection.ReplacementSelection
@@ -525,6 +527,7 @@ type commandContext struct {
 	RuntimeEnvironment           desired.Environment
 	Lockfile                     lock.File
 	Selection                    targetselection.Selection
+	SelectedProjections          reconcile.SelectedProjections
 	SourceEpoch                  lockobserve.SourceEpoch
 	PersistenceEpoch             readiness.PersistenceEpoch
 	physicalBudget               *physicalwork.Budget
@@ -741,6 +744,7 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 		}
 	}
 
+	input.selectedProjections = planned.context.SelectedProjections
 	return newPreparedWrite(
 		planned,
 		cloneCommandInput(input),
@@ -823,6 +827,7 @@ func planReadinessAtPathsWithAssessor(
 		Environment:             loaded.RuntimeEnvironment,
 		Lockfile:                loaded.Lockfile,
 		Selection:               loaded.Selection,
+		SelectedProjections:     loaded.SelectedProjections,
 		SourceEpoch:             &loaded.SourceEpoch,
 		PersistenceEpoch:        &loaded.PersistenceEpoch,
 		RelationObservations:    input.RelationObservations,
@@ -1071,6 +1076,14 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
 	}
 
+	selectedProjections := input.selectedProjections
+	if !selectedProjections.Restricted() {
+		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+	}
+
 	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
@@ -1101,6 +1114,7 @@ func loadCommandInputsAtPaths(
 		RuntimeEnvironment:           runtimeEnvironment,
 		Lockfile:                     locked,
 		Selection:                    selection,
+		SelectedProjections:          selectedProjections,
 		SourceEpoch:                  sourceEpoch,
 		PersistenceEpoch:             persistenceEpoch,
 		physicalBudget:               physicalBudget,

@@ -1792,6 +1792,7 @@ an undo backup. See [interruption troubleshooting](troubleshooting.md#apply-was-
 
 ```bash
 daem apply [--manifest <path>] [--target <target> ...]
+  [--only <kind/name> ...] [--key <pointer> ...]
   [--manage-existing] [--dry-run|--yes] [--diff] [--json|--verbose]
 ```
 
@@ -1801,13 +1802,30 @@ those mutations or routes. Native Pi MCP qualification may run the same
 bounded observation queries described under [status](#status). Both the plan
 and the write result can include the owner's [permission protection observation](#reading-permission-protection).
 An unqualified Native binding refuses the whole selected plan before publication;
-apply does not silently skip it and publish the other targets. Select independent
-work explicitly with `--target` instead. This preflight rule does not promise
+apply does not silently skip it and publish the other work. Narrow by target with
+`--target`, or select independent direct work by name. This preflight rule does not promise
 rollback for a later delegated failure after effects begin.
 Bare apply under the three-stream terminal contract discloses the same effect
 plan and asks once. Non-interactive apply requires `--yes`. Every selected
 supported config action and delegated route is ordinary apply work; there is no
 separate route-attempt mode.
+
+Use `--only` to apply a declared `instruction`, `skill`, or `agent-config`
+output. Repeat it to select more than one resource. Use `--target` to resolve a
+resource with multiple placements. When selecting one key-owned `agent-config`,
+repeat `--key` to name exact atomic keys as RFC 6901 pointers. For example:
+
+```bash
+daem apply --target pi --only instruction/project --dry-run
+daem apply --only agent-config/preferences --key /tui/notifications --yes
+```
+
+An explicit selection leaves other outputs and their management records in
+place, even for independently editable keys in the same settings file. It
+does not select carrier or delegate work, unmanage a key, or change document
+ownership mode. A conflict in the selected work still blocks it. Use
+`status --check` to check convergence for the workspace or requested targets;
+success for named apply work leaves any unselected drift visible there.
 
 In the default preview, rows name what daem will do and where. An extension
 install names the host that will run it. An ownership-record update explicitly

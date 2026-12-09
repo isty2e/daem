@@ -103,6 +103,7 @@ func AssessOutputInventory(
 		input.MCPContributionEncoder,
 		input.Codecs,
 		nil,
+		reconcile.SelectedProjections{},
 		native...,
 	)
 	if err != nil {

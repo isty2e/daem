@@ -30,11 +30,15 @@ func expectedAggregateSubjects(
 	locked lock.LockedSection,
 	values []lock.LockedSubjectContract,
 	selection selectedTargets,
+	projections reconcile.SelectedProjections,
 	codecs aggregate.CodecCatalog,
 ) (map[topology.SubjectID]aggregate.SubjectContribution, []aggregateBlockedSubject, error) {
 	expected := make(map[topology.SubjectID]aggregate.SubjectContribution, len(values))
 	blocked := make([]aggregateBlockedSubject, 0)
 	for index, contract := range values {
+		if !projections.Includes(contract.SubjectID()) {
+			continue
+		}
 		contribution, ok, err := aggregateContributionFromLocked(contract)
 		if err != nil {
 			return nil, nil, fmt.Errorf("expected aggregate[%d]: %w", index, err)
@@ -62,6 +66,9 @@ func expectedAggregateSubjects(
 		}
 	}
 	for _, contract := range locked.Subjects() {
+		if !projections.Includes(contract.SubjectID()) {
+			continue
+		}
 		contribution, ok, err := aggregateContributionFromLocked(contract)
 		if err != nil {
 			return nil, nil, err
@@ -86,11 +93,12 @@ func desiredAggregateSubjects(
 	values []aggregate.SubjectContribution,
 	expected map[topology.SubjectID]aggregate.SubjectContribution,
 	selection selectedTargets,
+	projections reconcile.SelectedProjections,
 ) (map[topology.SubjectID]aggregate.SubjectContribution, error) {
 	desired := make(map[topology.SubjectID]aggregate.SubjectContribution, len(values))
 	for index, item := range values {
 		contribution := item.Contribution()
-		if !selection.Includes(contribution.Target()) {
+		if !selection.Includes(contribution.Target()) || !projections.Includes(item.SubjectID()) {
 			continue
 		}
 		expectedItem, declared := expected[item.SubjectID()]
@@ -116,10 +124,11 @@ func desiredAggregateSubjects(
 func selectedAggregateStates(
 	values []durable.ManagedAggregateState,
 	selection selectedTargets,
+	projections reconcile.SelectedProjections,
 ) (map[topology.SubjectID]durable.ManagedAggregateState, error) {
 	states := make(map[topology.SubjectID]durable.ManagedAggregateState, len(values))
 	for index, state := range values {
-		if !selection.Includes(state.Contribution().Target()) {
+		if !selection.Includes(state.Contribution().Target()) || !projections.Includes(state.Subject()) {
 			continue
 		}
 		if _, duplicate := states[state.Subject()]; duplicate {

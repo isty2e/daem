@@ -45,6 +45,15 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 	yes := flags.Bool("yes", false, "bypass confirmation when applying mutations")
 	manageExisting := flags.Bool("manage-existing", false, "record exact-match unmanaged outputs as managed without writing those outputs")
 	flags.Var(&targetValues, "target", "target to reconcile; may be repeated")
+	var resources, keys []string
+	flags.Func("only", "apply the named managed output (kind/name); repeatable", func(value string) error {
+		resources = append(resources, value)
+		return nil
+	})
+	flags.Func("key", "select an exact RFC 6901 key in one agent-config output; repeatable", func(value string) error {
+		keys = append(keys, value)
+		return nil
+	})
 	arguments := prepareGoArguments(flags, args)
 	response := newCommandResponse("apply", arguments.output, stdout, stderr)
 
@@ -74,6 +83,11 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			return response.failure(usageFailure, clipresent.NewFailureDiagnostic("apply failed: --json requires --dry-run or --yes"))
 		}
 
+		namedSelection, err := applyworkflow.ParseNamedSelection(resources, keys)
+		if err != nil {
+			return response.failure(usageFailure, humanFailureDiagnostic(err))
+		}
+
 		interactiveConfirmation := !*dryRun && !*yes
 		if interactiveConfirmation && !options.confirmation.allowsInteractiveAuthorization() {
 			printInteractiveConfirmationRequired(stderr, "apply", "apply")
@@ -86,6 +100,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				ManifestPath:           *manifestPath,
 				LockfilePath:           "",
 				TargetValues:           targetValues.strings(),
+				NamedSelection:         namedSelection,
 				RelationObservations:   options.applyExecuteOptions.RelationObservations,
 				ManageUnmanagedMatches: *manageExisting,
 			})
@@ -164,6 +179,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			ManifestPath:           *manifestPath,
 			LockfilePath:           "",
 			TargetValues:           targetValues.strings(),
+			NamedSelection:         namedSelection,
 			RelationObservations:   options.applyExecuteOptions.RelationObservations,
 			ManageUnmanagedMatches: *manageExisting,
 		})
