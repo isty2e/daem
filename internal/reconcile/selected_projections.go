@@ -2,6 +2,8 @@ package reconcile
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -28,6 +30,11 @@ func NewSelectedProjections(subjects []topology.SubjectID) (SelectedProjections,
 
 // Restricted distinguishes an explicit empty selection from an unrestricted request.
 func (selected SelectedProjections) Restricted() bool { return selected.subjects != nil }
+
+// Subjects returns the selected identities in canonical order.
+func (selected SelectedProjections) Subjects() []topology.SubjectID {
+	return slices.SortedFunc(maps.Keys(selected.subjects), topology.CompareSubjectID)
+}
 
 // Includes determines whether a projection may enter effect planning. It does
 // not exclude that projection from observation or ownership checks.

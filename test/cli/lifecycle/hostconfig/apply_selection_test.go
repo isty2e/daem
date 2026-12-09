@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -97,8 +98,13 @@ func TestNamedApplySelectsIndependentKeyInSharedDocument(t *testing.T) {
 
 	fresh := nativefixture.RunLifecycleCommand(t, append([]string{"apply", "--dry-run", "--json"}, scope...)...)
 	plan = clijson.DecodePlan(t, []byte(fresh))
-	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination),
+	// The host may publish an unrelated edit by replacing the file atomically.
+	pendingSave := filepath.Join(filepath.Dir(fixture.Destination), "host-save.toml")
+	testkit.WriteFile(t, filepath.Dir(pendingSave), filepath.Base(pendingSave),
 		"foreign='keep'\na='later-host'\nb='before'\n# keep this comment\n")
+	if err := os.Rename(pendingSave, fixture.Destination); err != nil {
+		t.Fatal(err)
+	}
 	applied := nativefixture.RunLifecycleCommand(t, append([]string{"apply", "--yes", "--json", "--expect-plan", plan.Fingerprint}, scope...)...)
 	result = clijson.DecodeApplyResult(t, []byte(applied))
 	if result.Selection != "named" || result.ActionCount != 1 || result.HasErrors {

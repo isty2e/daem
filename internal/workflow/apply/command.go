@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 
@@ -530,6 +531,7 @@ type commandContext struct {
 	RuntimeEnvironment           desired.Environment
 	Lockfile                     lock.File
 	Selection                    targetselection.Selection
+	NamedSelection               NamedSelection
 	SelectedProjections          reconcile.SelectedProjections
 	SourceEpoch                  lockobserve.SourceEpoch
 	PersistenceEpoch             readiness.PersistenceEpoch
@@ -617,53 +619,74 @@ func rejectUnsupportedPreviewActions(assessment readiness.Assessment) error {
 // PlanWrite builds an executable apply plan and retains its selected physical
 // project-root witness. The caller must call PreparedWrite.Close unless it
 // passes the result to Execute or ExecuteWithOptions, which consume and close it.
-func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite, returnErr error) {
-	operationContext := reconcile.ContextApply
+func PlanWrite(ctx context.Context, input CommandInput) (*PreparedWrite, error) {
+	qualified, err := qualifyApplyPlan(ctx, input, reconcile.ContextApply)
+	planned := &qualified.plan
+	if err != nil {
+		return unavailablePreparedWrite(planned.result), err
+	}
+	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != planned.result.PreviewFingerprint {
+		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeCommandPlan(planned))
+	}
+
+	input.selectedProjections = planned.context.SelectedProjections
+	return newPreparedWrite(
+		*planned, cloneCommandInput(input), reconcile.ContextApply,
+		qualified.operation, qualified.authority, qualified.declarations,
+	), nil
+}
+
+type qualifiedApplyPlan struct {
+	plan         commandPlan
+	operation    mutation.OperationFingerprint
+	authority    applyAuthorityEvidence
+	declarations mutation.RevisionSet
+}
+
+// qualifyApplyPlan shares the read-only preparation of a named preview and a
+// write. A blocked preview reports reconciliation without execution evidence.
+func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile.OperationContext) (qualified qualifiedApplyPlan, returnErr error) {
 	paths, err := daempaths.Resolve(input.ManifestPath)
 	if err != nil {
-		return unavailablePreparedWrite(CommandResult{}), err
+		return qualified, err
 	}
-	// Early barrier and declaration refusals precede normal input observation.
-	// Retain diagnostic facts without granting an execution capability.
-	defer func() {
-		if returnErr != nil && prepared != nil && prepared.PermissionProtection.State() == ownershipobserve.ProtectionUnobserved {
-			prepared.ManifestPath = paths.ManifestPath
-			prepared.StatefilePath = paths.StatefilePath
-			prepared.PermissionProtection = ownershipobserve.ObservePendingProtections(ctx, paths)
-		}
-	}()
-	barrier, err := recoverygate.NewEffectAuthority(ctx, paths)
-	if err != nil {
-		return unavailablePreparedWrite(CommandResult{}), err
-	}
-	// Root authority must precede every declaration read, including revision
-	// hashing, so planning never adopts a replacement project root.
-	root, rootCaptureErr := captureProjectRootAuthorityBeforeLoad(paths)
+
+	var root *rootedpath.CapturedRoot
 	defer func() {
 		if root != nil {
-			if err := root.Close(); err != nil {
-				returnErr = errors.Join(returnErr, fmt.Errorf("close pre-load apply project-root witness: %w", err))
-			}
+			returnErr = errors.Join(returnErr, root.Close())
+		}
+		if returnErr == nil {
+			return
+		}
+		returnErr = errors.Join(returnErr, closeCommandPlan(&qualified.plan))
+		result := &qualified.plan.result
+		if result.PermissionProtection.State() == ownershipobserve.ProtectionUnobserved {
+			result.ManifestPath = paths.ManifestPath
+			result.StatefilePath = paths.StatefilePath
+			result.PermissionProtection = ownershipobserve.ObservePendingProtections(ctx, paths)
 		}
 	}()
+
+	barrier, err := recoverygate.NewEffectAuthority(ctx, paths)
+	if err != nil {
+		return qualified, err
+	}
+	// Capture the root before reading declarations so planning cannot adopt a
+	// replacement workspace that appeared during observation.
+	root, rootCaptureErr := captureProjectRootAuthorityBeforeLoad(paths)
 	lockfilePath, err := selectedLockfilePath(paths, input.LockfilePath)
 	if err != nil {
-		return unavailablePreparedWrite(CommandResult{}), err
+		return qualified, err
 	}
-	declarationRevisions, err := captureDeclarationRevisions(
-		ctx,
-		paths.ManifestPath,
-		lockfilePath,
-	)
+	declarations, err := captureDeclarationRevisions(ctx, paths.ManifestPath, lockfilePath)
 	if err != nil {
 		if barrierErr := barrier.Validate(ctx); barrierErr != nil {
-			return unavailablePreparedWrite(CommandResult{}), errors.Join(err, barrierErr)
+			return qualified, errors.Join(err, barrierErr)
 		}
-		return unavailablePreparedWrite(CommandResult{}), fmt.Errorf(
-			"capture pre-plan apply declaration revisions: %w",
-			commandInputError{cause: err},
-		)
+		return qualified, fmt.Errorf("capture pre-plan apply declaration revisions: %w", commandInputError{cause: err})
 	}
+
 	var pending *workspacecleanup.Pending
 	var pendingFence error
 	var validate func(context.Context) error
@@ -678,98 +701,74 @@ func PlanWrite(ctx context.Context, input CommandInput) (prepared *PreparedWrite
 			return recoveryCleanupPlanningError(fenceErr, err)
 		}
 	}
-	planned, err := planReadinessAtPathsWithBarrierValidation(ctx, input, operationContext, paths, &barrier, validate)
+
+	qualified.plan, err = planReadinessAtPathsWithBarrierValidation(ctx, input, purpose, paths, &barrier, validate)
+	planned := &qualified.plan
 	if err != nil {
-		return unavailablePreparedWrite(planned.result), pendingRecoveryInputError(pendingFence, err)
+		return qualified, pendingRecoveryInputError(pendingFence, err)
 	}
-	if err := rejectUnsupportedCommandPlan(planned); err != nil {
-		return unavailablePreparedWrite(planned.result), err
+	if purpose == reconcile.ContextDryRun && planned.result.Reconciliation.HasErrors() {
+		return qualified, nil
+	}
+	if err := rejectUnsupportedCommandPlan(*planned); err != nil {
+		return qualified, err
 	}
 	if err := rejectBlockedCarrierHandoffPlan(planned.assessment.Reconciliation); err != nil {
-		return unavailablePreparedWrite(planned.result), err
+		return qualified, err
 	}
 	if err := rejectBlockedRelationOrders(planned.assessment.ReservationReconciliation()); err != nil {
-		return unavailablePreparedWrite(planned.result), err
+		return qualified, err
 	}
-	if err := retainProjectRootAuthority(&planned, root, rootCaptureErr); err != nil {
-		return unavailablePreparedWrite(planned.result), err
+	if err := retainProjectRootAuthority(planned, root, rootCaptureErr); err != nil {
+		return qualified, err
 	}
-	if pending != nil {
+	if pending != nil && planned.projectRoot == nil {
 		if rootCaptureErr != nil {
-			return unavailablePreparedWrite(planned.result), rootCaptureErr
+			return qualified, rootCaptureErr
 		}
 		if err := root.ValidateSelection(paths.ManifestRoot); err != nil {
-			return unavailablePreparedWrite(planned.result), err
+			return qualified, err
 		}
 		planned.projectRoot = root
 	}
 	if planned.projectRoot != nil {
 		root = nil
 	}
-	operationEvidence, err := applyOperationFingerprint(planned, operationContext)
+
+	// A named preview approves the write identity, not the rendering context.
+	qualified.operation, err = applyOperationFingerprint(*planned, reconcile.ContextApply)
 	if err != nil {
-		closeErr := closeCommandPlan(&planned)
-		return unavailablePreparedWrite(planned.result), errors.Join(err, closeErr)
+		return qualified, err
 	}
-	authorityEvidence, err := buildApplyAuthorityEvidence(ctx, planned)
+	qualified.authority, err = buildApplyAuthorityEvidence(ctx, *planned)
 	if err != nil {
-		closeErr := closeCommandPlan(&planned)
-		return unavailablePreparedWrite(planned.result), errors.Join(
-			fmt.Errorf("derive apply mutation authority: %w", err),
-			closeErr,
-		)
+		return qualified, fmt.Errorf("derive apply mutation authority: %w", err)
 	}
-	if err := rejectLocalSourceMutationOverlap(planned); err != nil {
-		closeErr := closeCommandPlan(&planned)
-		return unavailablePreparedWrite(planned.result), errors.Join(err, closeErr)
+	if err := rejectLocalSourceMutationOverlap(*planned); err != nil {
+		return qualified, err
 	}
-	declarationsCurrent, err := declarationRevisions.MatchesCurrent(ctx)
-	if err != nil {
-		closeErr := closeCommandPlan(&planned)
-		return unavailablePreparedWrite(planned.result), errors.Join(
-			fmt.Errorf("revalidate apply declarations after planning: %w", err),
-			closeErr,
-		)
-	}
-	if !declarationsCurrent {
-		closeErr := closeCommandPlan(&planned)
-		return unavailablePreparedWrite(planned.result), errors.Join(
-			staleApplyError(
-				false,
-				errors.New("manifest or selected lockfile changed while planning"),
-			),
-			closeErr,
-		)
+	guard := newApplyExecutionGuard(declarations, false)
+	if err := guard.requireDeclarationsCurrent(ctx, "qualify apply plan"); err != nil {
+		return qualified, err
 	}
 	if pending != nil {
-		if err := sealRecoveryCleanup(ctx, &planned, pending, authorityEvidence); err != nil {
-			return unavailablePreparedWrite(planned.result), errors.Join(err, closeCommandPlan(&planned))
+		if err := sealRecoveryCleanup(ctx, planned, pending, qualified.authority); err != nil {
+			return qualified, err
 		}
-		if err := newApplyExecutionGuard(declarationRevisions, false).requireDeclarationsCurrent(ctx, "seal apply cleanup plan"); err != nil {
+		if err := guard.requireDeclarationsCurrent(ctx, "seal apply cleanup plan"); err != nil {
 			planned.result.RecoveryCleanup = nil
-			return unavailablePreparedWrite(planned.result), errors.Join(err, closeCommandPlan(&planned))
+			return qualified, err
 		}
+	} else if planned.result.NamedWorkOnly {
+		approval, err := namedApplyApprovalFingerprint(*planned, qualified.operation, qualified.authority)
+		if err != nil {
+			return qualified, err
+		}
+		planned.result.PreviewFingerprint = approval.Hex()
 	}
 
-	// Cleanup has its own authority and may not be part of an approval
-	// based only on the fingerprint of the selected output changes.
-	if planned.result.NamedWorkOnly && pending == nil && !planned.result.Reconciliation.HasErrors() {
-		planned.result.PreviewFingerprint = operationEvidence.Hex()
-	}
-	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != planned.result.PreviewFingerprint {
-		closeErr := closeCommandPlan(&planned)
-		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeErr)
-	}
-
-	input.selectedProjections = planned.context.SelectedProjections
-	return newPreparedWrite(
-		planned,
-		cloneCommandInput(input),
-		operationContext,
-		operationEvidence,
-		authorityEvidence,
-		declarationRevisions,
-	), nil
+	qualified.declarations = declarations
+	return qualified, nil
 }
 
 func BuildDiffs(ctx context.Context, result DryRunPlan) (DryRunDiffCollection, error) {
@@ -856,6 +855,9 @@ func planReadinessAtPathsWithAssessor(
 	})
 	planned.nativeOperation = observation
 	if err != nil {
+		if errors.Is(err, readiness.ErrSelectedOwnershipTransition) {
+			err = namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		}
 		return planned, err
 	}
 
@@ -863,16 +865,8 @@ func planReadinessAtPathsWithAssessor(
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
-	result.Diagnostics = append(
-		result.Diagnostics,
-		diagnose.RetainedSkillDiscoveryDiagnostics(
-			ctx,
-			loaded.Paths,
-			loaded.RuntimeEnvironment.Skills(),
-			loaded.Selection,
-			planning.Reconciliation,
-		)...,
-	)
+	retained := diagnose.RetainedSkillDiscoveryDiagnostics(ctx, loaded.Paths, loaded.RuntimeEnvironment.Skills(), loaded.Selection, planning.Reconciliation)
+	result.Diagnostics = append(result.Diagnostics, loaded.NamedSelection.diagnostics(retained)...)
 	if err := ctx.Err(); err != nil {
 		planned.result = result
 		planned.assessment = planning
@@ -882,6 +876,9 @@ func planReadinessAtPathsWithAssessor(
 
 	planned.result = result
 	planned.assessment = planning
+	if operationContext == reconcile.ContextDryRun && result.NamedWorkOnly && result.Reconciliation.HasErrors() {
+		return planned, nil
+	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
 		if err := admitNativeCommandPlan(ctx, &planned); err != nil {
 			return planned, err
@@ -1096,7 +1093,7 @@ func loadCommandInputsAtPaths(
 
 	selectedProjections := input.selectedProjections
 	if !selectedProjections.Restricted() {
-		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection)
+		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState)
 		if err != nil {
 			return commandContext{}, result, err
 		}
@@ -1132,6 +1129,7 @@ func loadCommandInputsAtPaths(
 		RuntimeEnvironment:           runtimeEnvironment,
 		Lockfile:                     locked,
 		Selection:                    selection,
+		NamedSelection:               input.NamedSelection,
 		SelectedProjections:          selectedProjections,
 		SourceEpoch:                  sourceEpoch,
 		PersistenceEpoch:             persistenceEpoch,
@@ -1158,7 +1156,10 @@ func loadCommandInputsAtPaths(
 	result.Diagnostics = append(result.Diagnostics, hookLocation...)
 	result.Diagnostics = append(result.Diagnostics, piDiagnostics...)
 	result.Diagnostics = append(result.Diagnostics, skillDiagnostics...)
-	result.LockOnly = readiness.SelectedUnsupportedProjections(runtimeEnvironment, selection)
+	result.Diagnostics = input.NamedSelection.diagnostics(result.Diagnostics)
+	result.LockOnly = slices.DeleteFunc(readiness.SelectedUnsupportedProjections(runtimeEnvironment, selection), func(projection readiness.UnsupportedProjection) bool {
+		return !input.NamedSelection.includesResource(projection.EntityID())
+	})
 
 	return context, result, nil
 }

@@ -277,6 +277,12 @@ func executeWithDependencies(
 		!slices.Equal(execution.authorityEvidence.routeReadDomains, currentAuthority.routeReadDomains) {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, nil)
 	}
+	if approved := planned.result.PreviewFingerprint; approved != "" {
+		binding, err := namedApplyApprovalFingerprint(current, currentOperation, currentAuthority)
+		if err != nil || binding.Hex() != approved {
+			return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+		}
+	}
 	if matches, err := firstEffectRevisions.MatchesCurrent(ctx); err != nil {
 		return disclose(current), err
 	} else if !matches {

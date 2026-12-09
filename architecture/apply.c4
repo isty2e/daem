@@ -4,10 +4,13 @@ views {
     description '''
       Ordinary direct work with a current plan and no cleanup, metadata conversion or provider prerequisite.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
+      A qualified named preview can issue an approval fingerprint for the selected effects and write authority.
+      A blocked named preview reports the conflict without issuing approval.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
     '''
     link ../internal/cli/apply.go 'Write planning, disclosure and authorization'
+    link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'
@@ -108,7 +111,7 @@ views {
       A split native plan with an already installed Pi package sequence sharing a settings layer with managed keys,
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
       A handoff or provider prerequisite, when selected, runs after the native prefix and before this continuation.
-      The delegate's ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
+      The delegate\'s ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
       coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
       risk leaves the coupled change unwritten and does not undo the already invoked delegate.
     '''

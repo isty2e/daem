@@ -176,24 +176,27 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	return facts, nil
 }
 
+// ErrSelectedOwnershipTransition rejects an ownership change outside the authority of a named apply request.
+var ErrSelectedOwnershipTransition = errors.New("--only cannot change document ownership mode; preview a full apply")
+
 func rejectSelectedOwnershipTransitions(projections reconcile.SelectedProjections, prepared NativeSourcePreparation) error {
 	for _, transition := range prepared.Narrowings() {
 		if projections.Includes(transition.Baseline().Subject()) {
-			return fmt.Errorf("applying a subset cannot change document ownership mode")
+			return ErrSelectedOwnershipTransition
 		}
 		for _, item := range transition.DesiredContributions() {
 			if projections.Includes(item.SubjectID()) {
-				return fmt.Errorf("applying a subset cannot change document ownership mode")
+				return ErrSelectedOwnershipTransition
 			}
 		}
 	}
 	for _, transition := range prepared.WholeAdoptions() {
 		if projections.Includes(transition.Decision().Subject()) {
-			return fmt.Errorf("applying a subset cannot change document ownership mode")
+			return ErrSelectedOwnershipTransition
 		}
 		for _, subject := range transition.RetiredSubjects() {
 			if projections.Includes(subject) {
-				return fmt.Errorf("applying a subset cannot change document ownership mode")
+				return ErrSelectedOwnershipTransition
 			}
 		}
 	}

@@ -10,8 +10,6 @@ Define the public selection, disclosure and result boundaries for applying, reco
 
 Apply SHALL disclose selected mutations, blockers, route effects, destructive consequences and uncertain postconditions before an interactive decision. Dry-run runs no projected effects, although qualification can observe Pi's version and settings. `--manage-existing` is exact supported adoption, never a takeover of conflicting content. An unqualified selected binding blocks the whole selected plan. `--target` can narrow work; the command does not silently finish a subset. Source handoffs disclose retirement, fresh replan and conditional acquisition rather than an atomic swap.
 
-`--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` restricts one selected key-owned agent configuration. An explicit selection does not change an unselected contribution or treat it as removed. Carrier and delegate effects and document ownership transitions are not included in named selection. A named preview and its result identify their scope with `selection: "named"`. A qualified named JSON preview that needs no recovery cleanup supplies a `fingerprint`; `--yes --only … --expect-plan` refuses before effects when the approved selection or relevant plan changes. An unrelated edit to an independently writable sibling is not itself such a change.
-
 Verified retired-journal and completed selected declaration cleanup are distinct from active recovery. Preview names cleanup in order; confirmed apply clears that work before normal actions and rechecks the plan. Interactive apply asks even if cleanup is the only work. If cleanup fails or the plan changes, apply stops and a retry needs a fresh preview; already cleared records stay cleared. Qualified metadata conversion can precede a non-no-op write, not read-only planning or a simple no-op, and does not itself prove apply success. An invocation that first clears recovery records skips that separate conversion.
 
 For whole-tree skill replacement or removal, warn that extra entries will also be removed without claiming that extras were found. A diff is per physical file with one target or the complete consumer set. Collection admits up to 4 MiB of combined current and desired bytes per file, 16 MiB per operation, and 4,096 managed-path decisions. Collection and rendering SHALL bound work and honor cancellation. Report budget omissions explicitly, either for the affected file or as an aggregate count; do not present an incomplete prefix as a complete diff. `--diff` grants no write permission.
@@ -22,6 +20,39 @@ The [current renderer](../../../internal/cli/present/diff.go) budgets text compa
 
 - **WHEN** a preview shows a retired record that can be cleared and no normal host action
 - **THEN** a confirmed cleanup still needs the admitted effect authorization and its outcome is reported separately from ordinary apply
+
+### Requirement: Qualify named apply work
+
+`--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` selects only a current locked key of one selected configuration. Apply SHALL preserve unselected contributions and their management. Named selection does not include carrier or delegate effects or changes of document ownership mode.
+
+#### Scenario: The source removes a key from a named configuration
+
+- **WHEN** a named request selects the entire key-owned configuration at its existing target and scope
+- **THEN** its previously managed keys are selected, including keys the source removed
+
+#### Scenario: A named configuration has a different target or scope
+
+- **WHEN** the declaration moved to a different target or scope and its previous placement still has managed outputs
+- **THEN** named apply refuses rather than installing the new placement while retaining the old one
+
+#### Scenario: An unselected skill needs repair
+
+- **WHEN** a named request selects independent work and a diagnostic applies only to an unselected skill
+- **THEN** the diagnostic does not classify the selected plan or result or invalidate its approval
+
+### Requirement: Keep preview-bound approval at a fixed selection
+
+A named plan and its write result identify their scope with `selection: "named"`. A qualified named JSON preview that needs no recovery cleanup supplies a `fingerprint`. A write with `--yes --only … --expect-plan` SHALL match the approved selection, effects and relevant authority before performing the approved host writes. Approval grants no new overwrite, adoption or recovery authority.
+
+#### Scenario: A named plan is blocked
+
+- **WHEN** reconciliation finds a blocker in a named request
+- **THEN** the preview reports the blocker and does not issue an approval fingerprint
+
+#### Scenario: A sibling changes independently after approval
+
+- **WHEN** an unrelated edit to a separately writable sibling does not change the selected effects or authority
+- **THEN** it does not by itself invalidate approval, and the selected write preserves that edit
 
 ### Requirement: Present apply work and results by their actual effects
 

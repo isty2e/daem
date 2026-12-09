@@ -30,12 +30,16 @@ type ReplacementRole struct {
 
 type ReplacementMember struct{ Subject, Target, Scope, Path, Footprint, Key, Codec string }
 
-type ReplacementProtection struct {
+type DocumentApprovalProtection struct {
 	Namespace  json.RawMessage
 	Protection string
 	Roles      []ReplacementRole
 	Global     []ReplacementRoot
-	Members    []ReplacementMember
+}
+
+type ReplacementProtection struct {
+	DocumentApprovalProtection
+	Members []ReplacementMember
 }
 
 // NativeReplacementPayload is shared by the disclosed v1 token and the under-lease identity.

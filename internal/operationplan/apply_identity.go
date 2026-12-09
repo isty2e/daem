@@ -3,8 +3,10 @@ package operationplan
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/isty2e/daem/internal/effect/mutation"
+	"github.com/isty2e/daem/internal/topology"
 )
 
 // ApplyIdentityInput is the exact apply operation projection. Opaque JSON
@@ -64,6 +66,36 @@ func ApplyOperationFingerprint(input ApplyIdentityInput) (mutation.OperationFing
 	payload, err := json.Marshal(input)
 	if err != nil {
 		return mutation.OperationFingerprint{}, fmt.Errorf("fingerprint apply plan: %w", err)
+	}
+	return mutation.NewOperationFingerprint(payload), nil
+}
+
+type NamedApplyFileMode struct {
+	Subject  topology.SubjectID
+	Policy   string
+	Desired  os.FileMode
+	Live     os.FileMode
+	Previous os.FileMode
+}
+
+type NamedApplyApprovalInput struct {
+	Resources []string
+	Keys      []string
+	Subjects  []topology.SubjectID
+	FileModes []NamedApplyFileMode
+	Documents []DocumentApprovalProtection
+}
+
+// NamedApplyApprovalFingerprint binds the effect and authority projections to the named request.
+func NamedApplyApprovalFingerprint(operation, authority mutation.OperationFingerprint, selected NamedApplyApprovalInput) (mutation.OperationFingerprint, error) {
+	payload, err := json.Marshal(struct {
+		Operation string
+		Effects   string
+		Authority string
+		Selected  NamedApplyApprovalInput
+	}{"named-apply/v1", operation.Hex(), authority.Hex(), selected})
+	if err != nil {
+		return mutation.OperationFingerprint{}, fmt.Errorf("fingerprint named apply approval: %w", err)
 	}
 	return mutation.NewOperationFingerprint(payload), nil
 }

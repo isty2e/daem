@@ -2,17 +2,24 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 // NamedSelection requests specific managed projections, not a change to the
@@ -23,13 +30,10 @@ type NamedSelection struct {
 }
 
 func planNamedApplyPreview(ctx context.Context, input CommandInput) (DryRunPlan, error) {
-	prepared, err := PlanWrite(ctx, input)
-	if err != nil {
-		return DryRunPlan{CommandResult: prepared.CommandResult}, err
-	}
-	planned := prepared.lifecycle.planned
-	planned.projectRoot = nil
-	return newDryRunPlan(planned), prepared.Close()
+	qualified, err := qualifyApplyPlan(ctx, input, reconcile.ContextDryRun)
+	closeErr := closeCommandPlan(&qualified.plan)
+	qualified.plan.cleanup = nil
+	return newDryRunPlan(qualified.plan), errors.Join(err, closeErr)
 }
 
 // ParseNamedSelection admits direct path and native configuration selections.
@@ -78,21 +82,39 @@ func ParseNamedSelection(references, pointers []string) (NamedSelection, error) 
 		}
 		keys = append(keys, key)
 	}
-	return NamedSelection{resources: resources, keys: keys}, nil
+	slices.SortFunc(keys, func(left, right output.KeyPath) int { return strings.Compare(left.String(), right.String()) })
+	return NamedSelection{resources: resources, keys: slices.Compact(keys)}, nil
 }
 
-func (request NamedSelection) resolve(locked lock.LockedSection, targets targetselection.Selection) (reconcile.SelectedProjections, error) {
+type namedSelectionRefusal string
+
+func (refusal namedSelectionRefusal) Error() string { return string(refusal) }
+
+// NamedSelectionRefusalDetail reports a selector-specific refusal for presentation.
+func NamedSelectionRefusalDetail(err error) (string, bool) {
+	var refusal namedSelectionRefusal
+	if !errors.As(err, &refusal) {
+		return "", false
+	}
+	return refusal.Error(), true
+}
+
+func (request NamedSelection) resolve(locked lock.LockedSection, targets targetselection.Selection, before durable.Snapshot) (reconcile.SelectedProjections, error) {
 	if len(request.resources) == 0 {
 		return reconcile.SelectedProjections{}, nil
 	}
 
-	var subjects []topology.SubjectID
+	subjects := make(map[topology.SubjectID]struct{})
 	matches := make(map[entity.ID]int, len(request.resources))
 	matchedKeys := make(map[output.KeyPath]struct{}, len(request.keys))
+	placements := make(map[entity.ID]configuration.Placement)
 	for _, contract := range locked.Subjects() {
 		id := contract.EntityID()
-		if _, named := slices.BinarySearchFunc(request.resources, id, entity.Compare); !named {
+		if !request.includesResource(id) {
 			continue
+		}
+		if placement, present := contract.AgentConfigPlacement(); present && targets.Includes(placement.Target()) {
+			placements[id] = placement
 		}
 		if !selectableProjection(contract, targets) {
 			continue
@@ -105,23 +127,93 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 			matchedKeys[key] = struct{}{}
 		}
 		matches[id]++
-		subjects = append(subjects, contract.SubjectID())
+		subjects[contract.SubjectID()] = struct{}{}
 	}
 
-	for _, id := range request.resources {
-		if matches[id] == 0 {
-			return reconcile.SelectedProjections{}, fmt.Errorf("apply selection has no matching managed output in the selected lock and targets")
-		}
-		if id.Kind() != entity.KindAgentConfig && matches[id] > 1 {
-			return reconcile.SelectedProjections{}, fmt.Errorf("apply resource has more than one placement; select one --target")
-		}
+	if err := request.includeRecordedConfigWork(placements, before, subjects); err != nil {
+		return reconcile.SelectedProjections{}, err
 	}
 	for _, key := range request.keys {
 		if _, found := matchedKeys[key]; !found {
-			return reconcile.SelectedProjections{}, fmt.Errorf("apply key selection does not match a locked atomic key")
+			return reconcile.SelectedProjections{}, namedSelectionRefusal("--key does not match a locked atomic key of the selected configuration")
 		}
 	}
-	return reconcile.NewSelectedProjections(subjects)
+	for _, id := range request.resources {
+		placement, native := placements[id]
+		emptyKeySelection := native && placement.Ownership() == agentconfig.OwnershipKeys && len(request.keys) == 0
+		if matches[id] == 0 && !emptyKeySelection {
+			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only does not match a managed output in the selected lock and targets")
+		}
+		if id.Kind() != entity.KindAgentConfig && matches[id] > 1 {
+			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only matches more than one placement; select one --target")
+		}
+	}
+
+	return reconcile.NewSelectedProjections(slices.Collect(maps.Keys(subjects)))
+}
+
+func (request NamedSelection) includeRecordedConfigWork(
+	placements map[entity.ID]configuration.Placement,
+	before durable.Snapshot,
+	subjects map[topology.SubjectID]struct{},
+) error {
+	if len(placements) == 0 {
+		return nil
+	}
+	for _, state := range before.ManagedAggregates() {
+		id, _, key := topologyprojection.AgentConfigKeyIdentity(state.Subject())
+		if !key {
+			continue
+		}
+		placement, selected := placements[id]
+		if !selected {
+			continue
+		}
+		document := state.Contribution().Address().Document()
+		if document.Target() != placement.Target() || document.Scope() != placement.Scope() {
+			return namedSelectionRefusal("--only cannot move a configuration without its previous placement; preview a full apply")
+		}
+		if placement.Ownership() != agentconfig.OwnershipKeys {
+			return namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		}
+		if len(request.keys) == 0 {
+			subjects[state.Subject()] = struct{}{}
+		}
+	}
+	for _, state := range before.ManagedPaths() {
+		id, valid := topologyprojection.EntityID(state.Subject())
+		if !valid {
+			continue
+		}
+		placement, selected := placements[id]
+		if !selected {
+			continue
+		}
+		if state.Scope() != placement.Scope() || !slices.Contains(state.ConsumerTargets(), placement.Target()) {
+			return namedSelectionRefusal("--only cannot move a configuration without its previous placement; preview a full apply")
+		}
+		if placement.Ownership() != agentconfig.OwnershipDocument {
+			return namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		}
+	}
+	return nil
+}
+
+func (request NamedSelection) includesResource(id entity.ID) bool {
+	if len(request.resources) == 0 {
+		return true
+	}
+	_, present := slices.BinarySearchFunc(request.resources, id, entity.Compare)
+	return present
+}
+
+func (request NamedSelection) diagnostics(diagnostics []findings.Diagnostic) []findings.Diagnostic {
+	if len(request.resources) == 0 {
+		return diagnostics
+	}
+	return slices.DeleteFunc(diagnostics, func(diagnostic findings.Diagnostic) bool {
+		return diagnostic.EntityID != (entity.ID{}) && !request.includesResource(diagnostic.EntityID)
+	})
 }
 
 func selectableProjection(contract lock.LockedSubjectContract, targets targetselection.Selection) bool {

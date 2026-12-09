@@ -1822,9 +1822,12 @@ daem apply --only agent-config/preferences --key /tui/notifications --yes
 ```
 
 An explicit selection leaves other outputs and their management records in
-place, even for independently editable keys in the same settings file. It
-does not select carrier or delegate work, unmanage a key, or change document
-ownership mode. A conflict in the selected work still blocks it. Use
+place, even for independently editable keys in the same settings file. If you
+select an entire key-owned configuration, the preview also lists removals
+for keys you took out of its source at that target and scope. To move a
+configuration to a different target or scope, or to change its ownership mode,
+preview a full apply. Named selection does not select carrier or delegate work
+or release management while keeping a key. Use
 `status --check` to check convergence for the workspace or requested targets;
 success for named apply work leaves any unselected drift visible there.
 
@@ -1833,8 +1836,9 @@ To bind unattended execution to a specific reviewed selection, preview it with
 selection, `--yes`, and `--expect-plan`. A change to the selected effects or
 their authority requires a fresh preview. Editing an independent, unselected
 key does not by itself invalidate approval. A preview that is blocked or needs
-recovery cleanup does not issue a fingerprint. Named previews and write results
-identify the subset with `selection: "named"`.
+recovery cleanup does not issue a fingerprint. A blocked preview reports why
+the selected work cannot proceed. Named previews and write results identify the
+subset with `selection: "named"`; use `status` for diagnostics about other work.
 
 In the default preview, rows name what daem will do and where. An extension
 install names the host that will run it. An ownership-record update explicitly

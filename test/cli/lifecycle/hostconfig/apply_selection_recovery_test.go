@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -38,6 +39,13 @@ func TestNamedApplyRecoveryPreservesLaterEditToUnselectedKey(t *testing.T) {
 
 	later := "model='after-model'\nappearance='after-interruption'\n"
 	testkit.WriteFile(t, workspace, ".codex/config.toml", later)
+	preview := append([]string{"apply", "--dry-run", "--json"}, selected[2:]...)
+	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", preview...)
+	if code != 1 || stderr != "" {
+		t.Fatalf("named preview did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
+	}
+	clijson.DecodeFailure(t, stdout, "apply", "operation")
+
 	code, stdout, stderr = nativefixture.InvokeRecoveryCommand(t, fixture, "none", selected...)
 	if code != 1 {
 		t.Fatalf("named apply did not honor the interrupted operation: %d\n%s%s", code, stdout, stderr)
