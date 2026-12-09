@@ -53,8 +53,13 @@ model {
         observations and relevant ownership facts. Native narrowing consumes a whole-file baseline and produces
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
+
+        When selecting work to defer, a proposed hook write depends on its declared assets. Retiring an asset
+        instead depends on changing or removing the installed hooks that still reference its path. The installed
+        contribution identifies that earlier use, even if the current declaration points to a different asset.
       '''
       link ../../internal/reconcile/result.go 'Canonical typed decisions and operation context'
+      link ../../internal/workflow/readiness/hook_retirements.go 'Match recorded hook uses to retiring asset paths'
       link ../../internal/reconcile/native_narrowing_result.go 'Separate native narrowing and no double ownership'
       link ../../internal/workflow/readiness 'Observation and reconciliation assembly'
     }
@@ -230,6 +235,7 @@ model {
   daem.owners.assurance.pathEvidence .domainRelation daem.owners.assurance.pathBaseline 'Live digest verifies recorded release members, not a new inventory'
   daem.owners.realization.lockSnapshot .domainRelation daem.owners.reconcile.decisions 'Provides the locked desired side of comparison'
   daem.owners.assurance.installedState .domainRelation daem.owners.reconcile.decisions 'Provides prior baselines and carrier facts'
+  daem.owners.assurance.aggregateBaseline .domainRelation daem.owners.reconcile.decisions 'Recorded hook references can defer asset retirement'
   daem.owners.outputIdentity.registry .domainRelation daem.owners.reconcile.decisions 'Provides relevant ownership and protection facts'
   daem.owners.reconcile.decisions .domainRelation daem.owners.reconcile.pathDecision 'Can include path occupancy decisions'
   daem.owners.reconcile.decisions .domainRelation daem.owners.reconcile.aggregateDecision 'Can include native document decisions'
