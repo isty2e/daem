@@ -54,10 +54,11 @@ model {
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
 
-        A hook write needs its declared assets. Readiness takes installed references from all managed hook
-        baselines, before selecting targets. Reconciliation carries references from untouched hooks through the
-        admitted changes. An old asset path stays managed until the last reference is gone. Replacing that path
-        conflicts if a hook still needs it; deferral leaves the replacement and its dependent writes unchanged.
+        Readiness relates recorded hook commands to managed paths at the same root, including aliases of that
+        root. Reconciliation carries the uses of untouched hooks through admitted changes. Status inspects paths
+        still used by selected installed hooks; apply need not change those paths. Apply retains an installed
+        path until its last use is gone. Deferring a hook transition also defers the dependent release of
+        its asset record. A hook that still uses an unchanged file does not depend on that record update.
       '''
       link ../../internal/reconcile/result.go 'Canonical typed decisions and operation context'
       link ../../internal/workflow/readiness/hook_asset_uses.go 'Read references from managed hook commands'

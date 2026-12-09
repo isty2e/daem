@@ -363,6 +363,20 @@ func (decision ManagedPathDecision) RetiresAbsentPrevious() bool {
 	return decision.replace != nil && decision.replace.retiresAbsentPrevious
 }
 
+// recordsOnlyConsumers reports a record update that leaves the asset's
+// placement, content baseline, and permission policy unchanged.
+func (decision ManagedPathDecision) recordsOnlyConsumers() bool {
+	if decision.Kind() != ManagedPathRecord {
+		return false
+	}
+	facts := decision.facts()
+	previous := facts.previous
+	return previous != nil && facts.scope == previous.Scope() && facts.destination == previous.Destination() &&
+		facts.contentKind == previous.ContentKind() && facts.desiredHash == previous.ContentHash() &&
+		facts.permissionPolicy == previous.PermissionPolicy() && facts.desiredFileMode == previous.FileMode() &&
+		facts.desiredMembers.Equal(previous.TreeMembers()) && !slices.Equal(facts.consumerTargets, previous.ConsumerTargets())
+}
+
 // RetiresLivePath reports when a managed destination will be removed, including
 // the old side of a relocation. An absent retirement changes only the record.
 func (decision ManagedPathDecision) RetiresLivePath() bool {

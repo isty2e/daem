@@ -223,8 +223,11 @@ func buildAssessment(
 		narrowings = native[0].preparation.Narrowings()
 		wholeAdoptions = native[0].preparation.WholeAdoptions()
 	}
-	knownAssets := recordedHookAssets(states)
-	installedUses, err := installedHookAssetUses(knownAssets, currentState.ManagedAggregates(), codecs)
+	knownAssets, err := recordedHookAssets(states, resolver)
+	if err != nil {
+		return Assessment{}, err
+	}
+	installedUses, err := knownAssets.installedUses(currentState.ManagedAggregates(), codecs)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -252,7 +255,7 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	desiredUses, err := hookAssetUses(knownAssets, aggregateInputs.desired, codecs)
+	desiredUses, err := knownAssets.uses(aggregateInputs.desired, codecs)
 	if err != nil {
 		return Assessment{}, err
 	}

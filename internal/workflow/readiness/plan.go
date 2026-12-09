@@ -82,6 +82,7 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 	aggregateConstraints := append(effectiveConstraints, providerConstraints...)
 
 	managedPaths, aggregates, err := buildProjectionDecisions(projectionPlanningInput{
+		operationContext:        input.operationContext,
 		environment:             input.environment,
 		locked:                  input.locked.Locked,
 		selectedTargets:         input.selectedTargets,

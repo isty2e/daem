@@ -19,6 +19,7 @@ import (
 )
 
 type projectionPlanningInput struct {
+	operationContext        reconcile.OperationContext
 	environment             desired.Environment
 	locked                  lock.LockedSection
 	selectedTargets         reconcile.SelectedTargets
@@ -59,7 +60,8 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		return nil, nil, fmt.Errorf("derive managed path lock expectations: %w", err)
 	}
 	managedPaths, err := reconcileprojection.BuildManagedPathDecisions(reconcileprojection.ManagedPathInput{
-		Locked: input.locked, Expectations: expectations, SelectedTargets: input.selectedTargets,
+		Context: input.operationContext,
+		Locked:  input.locked, Expectations: expectations, SelectedTargets: input.selectedTargets,
 		SelectedProjections: input.selectedProjections,
 		SupplyObservations:  input.supplyObservations,
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,

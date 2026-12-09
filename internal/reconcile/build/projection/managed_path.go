@@ -21,6 +21,7 @@ import (
 // ManagedPathInput contains locked desired facts, fresh evidence, and durable
 // managed authority. It performs no observation or mutation.
 type ManagedPathInput struct {
+	Context                reconcile.OperationContext
 	Locked                 lock.LockedSection
 	Expectations           []ManagedPathExpectation
 	SelectedTargets        reconcile.SelectedTargets
@@ -369,11 +370,14 @@ func buildManagedPathDecisions(
 		}
 
 		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
-		if hookAsset && len(remaining) != 0 &&
-			(sameManagedPathConsumers(remaining, state.ConsumerTargets()) || !current.MatchesBaseline(state.ContentHash())) {
-			// No file effect is needed. Carry the old record if its membership
-			// is already right or the file cannot support a record update.
-			continue
+		sameConsumers := sameManagedPathConsumers(remaining, state.ConsumerTargets())
+		if hookAsset && len(remaining) != 0 && (sameConsumers || !current.MatchesBaseline(state.ContentHash())) {
+			installed, _ := input.InstalledHookUses.Consumers(subject)
+			inspectSelectedUse := input.Context == reconcile.ContextInspect &&
+				len(selectedManagedPathConsumers(installed, selection)) != 0
+			if !inspectSelectedUse {
+				continue
+			}
 		}
 		consumers := remaining
 		if purpose == managedPathInventoryPurpose {
@@ -435,6 +439,8 @@ func buildManagedPathDecisions(
 			decision = newManagedPathBlocked(facts, reconcile.ReasonMissingOutput, "managed output is missing")
 		case !current.MatchesBaseline(state.ContentHash()):
 			decision = newManagedPathBlocked(facts, reconcile.ReasonDriftedOutput, baselineMismatch(state))
+		case len(remaining) != 0 && hookAsset && sameConsumers:
+			decision = newManagedPathNoOp(facts, reconcile.ReasonAlreadyCurrent)
 		case len(remaining) != 0:
 			decision = newManagedPathRecord(facts, reconcile.ReasonStateStale, "selected consumer removed from shared ownership")
 		default:

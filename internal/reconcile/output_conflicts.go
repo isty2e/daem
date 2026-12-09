@@ -1,6 +1,8 @@
 package reconcile
 
 import (
+	"slices"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -123,24 +125,38 @@ func (result Result) conflictDependencies(
 		}
 	}
 
-	// Writing a hook requires its desired assets. Retiring an old asset
-	// requires its installed consumers to change or go away.
+	// Retirement and dropping a consumer both depend on releasing the
+	// installed use. A record-only change does not publish a prerequisite.
+	consumerRecords := make(map[topology.SubjectID]struct{})
+	for _, path := range result.managedPaths {
+		previous, _ := path.PreviousState()
+		installed, asset := installedAssetUses[previous.Subject()]
+		if !asset {
+			continue
+		}
+		if path.recordsOnlyConsumers() {
+			consumerRecords[path.Subject()] = struct{}{}
+			consumers := path.ConsumerTargets()
+			for _, reference := range installed {
+				if !slices.Contains(consumers, reference.Target) {
+					link(reference.Hook, path.Subject())
+				}
+			}
+		} else if path.RetiresLivePath() || path.Kind() == ManagedPathRetireAbsent {
+			for _, reference := range installed {
+				link(reference.Hook, path.Subject())
+			}
+		}
+	}
 	for _, decision := range decisions {
 		hook, present := decision.Aggregate()
 		if !present || hook.IsNoOp() || hook.Kind() == AggregateRemove {
 			continue
 		}
 		for _, asset := range desiredHooks.AssetSubjectsOf(hook.Subject()) {
-			link(asset, hook.Subject())
-		}
-	}
-	for _, path := range result.managedPaths {
-		if !path.RetiresLivePath() && path.Kind() != ManagedPathRetireAbsent && !path.RetiresAbsentPrevious() {
-			continue
-		}
-		previous, _ := path.PreviousState()
-		for _, reference := range installedAssetUses[previous.Subject()] {
-			link(reference.Hook, path.Subject())
+			if _, recordOnly := consumerRecords[asset]; !recordOnly {
+				link(asset, hook.Subject())
+			}
 		}
 	}
 	return dependencies
