@@ -60,6 +60,8 @@ model {
         installed references and admitted hook changes. Apply retains the installed path while a hook uses it.
         Status inspects paths still used by selected installed hooks. Output inventory uses the same recorded
         references to report complete consumers and checks ownership at recorded and prospective paths separately.
+        Readiness matches each selected hook asset path against the lock before expanding hook commands. A missing
+        or stale path blocks the dependent hook without removing its settings placement from ownership observation.
         Deferring a hook can hold a dependent registration or release without blocking independent writes.
         A hook that still uses an unchanged file does not depend on that record update.
       '''

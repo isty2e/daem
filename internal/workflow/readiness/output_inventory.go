@@ -38,10 +38,11 @@ type OutputInventoryInput struct {
 // OutputInventoryAssessment is the narrow read-only projection evidence needed
 // by list outputs. Its decisions carry no execution authority.
 type OutputInventoryAssessment struct {
-	CurrentState durable.Snapshot
-	Selection    targetselection.Selection
-	ManagedPaths []reconcile.ManagedPathDecision
-	Aggregates   []reconcile.AggregateDecision
+	CurrentState          durable.Snapshot
+	Selection             targetselection.Selection
+	ManagedPaths          []reconcile.ManagedPathDecision
+	Aggregates            []reconcile.AggregateDecision
+	HookAssetLockRequired bool
 
 	installedHookUses reconcile.HookAssetUses
 }

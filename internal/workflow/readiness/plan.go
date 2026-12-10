@@ -80,6 +80,7 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 		return assessmentDecisionPlan{}, err
 	}
 	aggregateConstraints := append(effectiveConstraints, providerConstraints...)
+	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.hookAssetConstraints...)
 
 	managedPaths, aggregates, err := buildProjectionDecisions(projectionPlanningInput{
 		operationContext:        input.operationContext,
@@ -196,6 +197,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 			Locked:               input.locked.Locked,
 			Expected:             input.aggregateInputs.expected,
 			Desired:              input.aggregateInputs.desired,
+			Constraints:          input.aggregateInputs.hookAssetConstraints,
 			States:               input.aggregateInputs.states,
 			Evidence:             input.aggregateInputs.evidence,
 			ObservationFailures:  input.aggregateInputs.failures,
@@ -211,10 +213,11 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	}
 
 	return OutputInventoryAssessment{
-		CurrentState:      input.currentState,
-		Selection:         input.selection,
-		ManagedPaths:      managedPaths,
-		Aggregates:        aggregates,
-		installedHookUses: input.installedHookUses,
+		CurrentState:          input.currentState,
+		Selection:             input.selection,
+		ManagedPaths:          managedPaths,
+		Aggregates:            aggregates,
+		installedHookUses:     input.installedHookUses,
+		HookAssetLockRequired: len(input.aggregateInputs.hookAssetConstraints) != 0,
 	}, nil
 }

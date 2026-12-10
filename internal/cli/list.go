@@ -74,6 +74,10 @@ func prepareListInvocation(subcommand string, args []string, stdout io.Writer, s
 				return 0
 			}
 			clipresent.PrintInventoryReportWithOptions(stdout, result.Inventory, clipresent.HumanOptions{Verbose: *verbose})
+			if result.HookAssetLockRequired {
+				fmt.Fprintln(stdout, "Some hook outputs could not be checked because their asset paths are not locked for this manifest.")
+				printLockCommandHint(stdout, result.ManifestPath, *manifestPath)
+			}
 			return 0
 		}
 		if subcommand == "paths" {

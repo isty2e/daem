@@ -114,6 +114,22 @@ Default human lock output SHALL identify its result as a lockfile change before 
 - **THEN** the ownership blocker reports the recorded path and its recorded consumers, even if the old file is absent
 - **AND** the query reports the unmanaged file at the proposed path only for its own selected targets
 
+### Requirement: Keep recorded hook outputs visible across lock drift
+
+When a selected hook lacks a matching locked asset path, `list outputs` SHALL still report selected recorded outputs and observable ownership conflicts. It SHALL NOT infer unmanaged hook occupancy from an unexpanded command. The human inventory SHALL explain how to refresh the selected manifest's lock. The JSON inventory keeps its existing row categories.
+
+#### Scenario: A managed hook is moved to another target before relocking
+
+- **WHEN** a recorded hook references an asset and the manifest moves the hook to another target without updating the lock
+- **THEN** the inventory retains the selected recorded hook and asset with their recorded targets and still reports ownership conflicts at observable placements
+- **AND** the new hook is not reported as unmanaged on the basis of its unexpanded command
+- **AND** the query leaves the host, management records, and lock unchanged
+
+#### Scenario: A newly referenced asset has not been locked
+
+- **WHEN** a selected hook references a declared asset for which no locked path is available
+- **THEN** the human inventory reports the known outputs and directs the user to run `daem lock` for the selected manifest
+
 ### Requirement: Report status and check cleanliness independently
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.

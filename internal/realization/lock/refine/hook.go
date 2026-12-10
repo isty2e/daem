@@ -24,29 +24,54 @@ func HookAssetPathProjections(
 	lowered topologyhook.Model,
 	lockedSupplies []lock.LockedSubjectContract,
 ) ([]lock.LockedSubjectContract, error) {
-	assetByEntity := make(map[entity.ID]desiredhookasset.HookAsset, len(assets))
-	for _, asset := range assets {
-		assetByEntity[asset.ID()] = asset
-	}
-	supplyByEntity := make(map[entity.ID]lock.LockedSubjectContract, len(lockedSupplies))
+	supplies := make(map[entity.ID]lock.LockedSubjectContract, len(assets))
 	for _, supply := range lockedSupplies {
 		if supply.EntityID().Kind() != entity.KindHookAsset {
 			continue
 		}
-		if _, exact := supply.ExactSupply(); !exact {
-			continue
+		if _, exact := supply.ExactSupply(); exact {
+			supplies[supply.EntityID()] = supply
 		}
-		supplyByEntity[supply.EntityID()] = supply
 	}
-	projections := make([]lock.LockedSubjectContract, 0, len(lowered.AssetProjections()))
-	for _, projection := range lowered.AssetProjections() {
+	return hookAssetPathProjections(assets, lowered, func(id entity.ID) (lock.LockedSubjectContract, bool) {
+		supply, ok := supplies[id]
+		return supply, ok
+	}, true)
+}
+
+// ExpectedHookAssetPaths derives the manifest's placements where the lock
+// already supplies a materialized file identity.
+func ExpectedHookAssetPaths(
+	assets []desiredhookasset.HookAsset,
+	lowered topologyhook.Model,
+	locked lock.LockedSection,
+) ([]lock.LockedSubjectContract, error) {
+	return hookAssetPathProjections(assets, lowered, locked.ExactSupplySubject, false)
+}
+
+func hookAssetPathProjections(
+	assets []desiredhookasset.HookAsset,
+	lowered topologyhook.Model,
+	supplyFor func(entity.ID) (lock.LockedSubjectContract, bool),
+	requireSupply bool,
+) ([]lock.LockedSubjectContract, error) {
+	assetByEntity := make(map[entity.ID]desiredhookasset.HookAsset, len(assets))
+	for _, asset := range assets {
+		assetByEntity[asset.ID()] = asset
+	}
+	topologyPaths := lowered.AssetProjections()
+	projections := make([]lock.LockedSubjectContract, 0, len(topologyPaths))
+	for _, projection := range topologyPaths {
 		asset, present := assetByEntity[projection.EntityID()]
 		if !present {
 			return nil, fmt.Errorf("HookAsset topology subject %q has no desired HookAsset", projection.SubjectID())
 		}
-		supply, ok := supplyByEntity[asset.ID()]
+		supply, ok := supplyFor(asset.ID())
 		if !ok {
-			return nil, fmt.Errorf("HookAsset %q referenced without exact Supply", asset.ID().Name())
+			if requireSupply {
+				return nil, fmt.Errorf("HookAsset %q referenced without exact Supply", asset.ID().Name())
+			}
+			continue
 		}
 		materialized, ok := supply.MaterializedFileIdentity()
 		if !ok {
