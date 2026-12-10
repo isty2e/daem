@@ -43,13 +43,14 @@ type ManagedPathInput struct {
 // occupancy, and ownership facts needed to classify output inventory. It does
 // not claim source freshness and cannot opt into unmanaged adoption.
 type ManagedPathInventoryInput struct {
-	Locked          lock.LockedSection
-	Expectations    []ManagedPathExpectation
-	SelectedTargets reconcile.SelectedTargets
-	States          []durable.ManagedPathState
-	Evidence        []observe.ManagedPathEvidence
-	Owner           stateauthority.Authority
-	Ownership       []observe.OwnershipObservation
+	Locked            lock.LockedSection
+	Expectations      []ManagedPathExpectation
+	SelectedTargets   reconcile.SelectedTargets
+	States            []durable.ManagedPathState
+	Evidence          []observe.ManagedPathEvidence
+	Owner             stateauthority.Authority
+	Ownership         []observe.OwnershipObservation
+	InstalledHookUses reconcile.HookAssetUses
 }
 
 type managedPathDecisionPurpose uint8
@@ -58,6 +59,11 @@ const (
 	managedPathExecutionPurpose managedPathDecisionPurpose = iota
 	managedPathInventoryPurpose
 )
+
+func (purpose managedPathDecisionPurpose) listsRecordedAssetSeparately(subject topology.SubjectID, uses reconcile.HookAssetUses) bool {
+	_, recorded := uses[subject]
+	return purpose == managedPathInventoryPurpose && recorded
+}
 
 // BuildManagedPathDecisions reconciles every selected entity-backed path
 // projection and every selected managed path state row.
@@ -85,13 +91,14 @@ func BuildManagedPathInventoryDecisions(
 	input ManagedPathInventoryInput,
 ) ([]reconcile.ManagedPathDecision, error) {
 	return buildManagedPathDecisions(ManagedPathInput{
-		Locked:          input.Locked,
-		Expectations:    input.Expectations,
-		SelectedTargets: input.SelectedTargets,
-		States:          input.States,
-		Evidence:        input.Evidence,
-		Owner:           input.Owner,
-		Ownership:       input.Ownership,
+		Locked:            input.Locked,
+		Expectations:      input.Expectations,
+		SelectedTargets:   input.SelectedTargets,
+		States:            input.States,
+		Evidence:          input.Evidence,
+		Owner:             input.Owner,
+		Ownership:         input.Ownership,
+		InstalledHookUses: input.InstalledHookUses,
 	}, managedPathInventoryPurpose, nil)
 }
 
@@ -136,6 +143,7 @@ func buildManagedPathDecisions(
 		states,
 		selection,
 		purpose,
+		input.InstalledHookUses,
 	)
 	if err != nil {
 		return nil, err
@@ -143,6 +151,7 @@ func buildManagedPathDecisions(
 	addressConflicts := managedPathAddressConflicts(canonicalExpectations, states)
 
 	desiredSubjects := make(map[topology.SubjectID]struct{}, len(expectations))
+	desiredAtRecordedHookPath := make(map[topology.SubjectID][]target.Target)
 	decisions := make([]managedPathDecision, 0, len(expectations)+input.Locked.Len()+len(states))
 	for _, expectation := range canonicalExpectations {
 		if replace != nil && expectation.contract.EntityID() != replace.Declaration() {
@@ -153,12 +162,27 @@ func buildManagedPathDecisions(
 			continue
 		}
 		canonicalConsumers := append([]target.Target(nil), facts.ConsumerTargets...)
+		state, hasState := states[facts.Subject]
+		inventoryHookAsset := purpose.listsRecordedAssetSeparately(facts.Subject, input.InstalledHookUses)
+		if inventoryHookAsset {
+			// Combine the two sets only if they describe the same placement.
+			if hasState && state.Scope() == facts.Scope && state.Destination() == facts.Destination {
+				if contract, locked := input.Locked.Subject(facts.Subject); locked && expectation.matches(contract) {
+					desiredAtRecordedHookPath[facts.Subject] = canonicalConsumers
+				}
+				continue
+			}
+			state, hasState = durable.ManagedPathState{}, false
+		}
+
 		selectedConsumers := selectedManagedPathConsumers(facts.ConsumerTargets, selection)
 		if len(selectedConsumers) == 0 {
 			continue
 		}
 		desiredSubjects[facts.Subject] = struct{}{}
-		facts.ConsumerTargets = selectedConsumers
+		if !inventoryHookAsset {
+			facts.ConsumerTargets = selectedConsumers
+		}
 		if _, conflict := addressConflicts[managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}]; conflict {
 			decisions = append(decisions, newManagedPathBlocked(
 				facts,
@@ -167,7 +191,6 @@ func buildManagedPathDecisions(
 			))
 			continue
 		}
-		state, hasState := states[facts.Subject]
 		if !hasState {
 			state, hasState = relocationStates[facts.Subject]
 			if hasState && !input.SelectedProjections.Includes(state.Subject()) {
@@ -359,13 +382,38 @@ func buildManagedPathDecisions(
 		if _, relocating := relocatedStateSubjects[subject]; relocating {
 			continue
 		}
-		if _, desired := desiredSubjects[subject]; desired {
+		inventoryHookAsset := purpose.listsRecordedAssetSeparately(subject, input.InstalledHookUses)
+		if _, desired := desiredSubjects[subject]; desired && !inventoryHookAsset {
 			continue
 		}
-		selectedConsumers := selectedManagedPathConsumers(input.InstalledHookUses.ObservationTargets(state), selection)
+
+		recordedConsumers := input.InstalledHookUses.ObservationTargets(state)
+		if desired := desiredAtRecordedHookPath[subject]; len(desired) != 0 {
+			recordedConsumers = mergeManagedPathConsumers(recordedConsumers, desired)
+		}
+		selectedConsumers := selectedManagedPathConsumers(recordedConsumers, selection)
 		if len(selectedConsumers) == 0 {
 			continue
 		}
+		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
+		if inventoryHookAsset {
+			address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
+			reason, detail := managedPathPlacementOwnershipBlock(address, subject, true, input.Owner, ownershipEvidence, ownershipConflicts)
+			if reason != "" {
+				facts := reconcile.ManagedPathDecisionInput{
+					Subject: subject, Scope: state.Scope(), Destination: state.Destination(),
+					ConsumerTargets: recordedConsumers, ContentKind: state.ContentKind(),
+					PermissionPolicy: state.PermissionPolicy(), Previous: &state,
+					LiveHash: current.ContentHash(), LiveFileMode: current.FileMode(),
+				}
+				if current.MatchesBaseline(state.ContentHash()) {
+					facts.LiveHash = state.ContentHash()
+				}
+				decisions = append(decisions, newManagedPathBlocked(facts, reason, detail))
+			}
+			continue
+		}
+
 		if replace != nil {
 			return nil, fmt.Errorf("selected replacement cannot retire or move the recorded placement %q", state.Destination())
 		}
@@ -374,7 +422,6 @@ func buildManagedPathDecisions(
 			remaining = unselectedManagedPathConsumers(state.ConsumerTargets(), selection)
 		}
 
-		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
 		sameConsumers := sameManagedPathConsumers(remaining, state.ConsumerTargets())
 		if hookAsset && len(remaining) != 0 && (sameConsumers || !current.MatchesBaseline(state.ContentHash())) {
 			installed, _ := input.InstalledHookUses.Consumers(subject)
@@ -400,7 +447,8 @@ func buildManagedPathDecisions(
 			DesiredFileMode:  state.FileMode(),
 			Previous:         &state,
 		}
-		if _, conflict := addressConflicts[managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}]; conflict {
+		address := managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}
+		if _, conflict := addressConflicts[address]; conflict {
 			decisions = append(decisions, newManagedPathBlocked(
 				facts,
 				reconcile.ReasonDestinationConflict,

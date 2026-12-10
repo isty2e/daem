@@ -58,7 +58,8 @@ model {
         recorded managed paths at the same root or an alias of that root. Readiness observes both the desired
         and recorded placement of selected paths. Reconciliation derives consumers of an unchanged path from
         installed references and admitted hook changes. Apply retains the installed path while a hook uses it.
-        Status inspects paths still used by selected installed hooks.
+        Status inspects paths still used by selected installed hooks. Output inventory uses the same recorded
+        references to report complete consumers and checks ownership at recorded and prospective paths separately.
         Deferring a hook can hold a dependent registration or release without blocking independent writes.
         A hook that still uses an unchanged file does not depend on that record update.
       '''

@@ -112,13 +112,7 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 	if err != nil {
 		return result, err
 	}
-	result.Inventory, err = buildOutputInventory(
-		assessment.CurrentState,
-		assessment.ManagedPaths,
-		assessment.Aggregates,
-		assessment.Selection,
-		settings,
-	)
+	result.Inventory, err = buildOutputInventory(assessment, settings)
 	if err != nil {
 		return result, fmt.Errorf("build output inventory: %w", err)
 	}

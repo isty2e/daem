@@ -157,17 +157,18 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 }
 
 type outputInventoryPlanInput struct {
-	environment     desired.Environment
-	locked          lock.File
-	selection       targetselection.Selection
-	selectedTargets reconcile.SelectedTargets
-	currentState    durable.Snapshot
-	managedInputs   managedPathPlanningInputs
-	aggregateInputs managedAggregatePlanningInputs
-	managedEvidence []observe.ManagedPathEvidence
-	owner           stateauthority.Authority
-	ownership       []observe.OwnershipObservation
-	codecs          aggregate.CodecCatalog
+	environment       desired.Environment
+	locked            lock.File
+	selection         targetselection.Selection
+	selectedTargets   reconcile.SelectedTargets
+	currentState      durable.Snapshot
+	managedInputs     managedPathPlanningInputs
+	aggregateInputs   managedAggregatePlanningInputs
+	managedEvidence   []observe.ManagedPathEvidence
+	installedHookUses reconcile.HookAssetUses
+	owner             stateauthority.Authority
+	ownership         []observe.OwnershipObservation
+	codecs            aggregate.CodecCatalog
 }
 
 func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessment, error) {
@@ -177,13 +178,14 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	}
 	managedPaths, err := reconcileprojection.BuildManagedPathInventoryDecisions(
 		reconcileprojection.ManagedPathInventoryInput{
-			Locked:          input.locked.Locked,
-			Expectations:    expectations,
-			SelectedTargets: input.selectedTargets,
-			States:          input.managedInputs.states,
-			Evidence:        input.managedEvidence,
-			Owner:           input.owner,
-			Ownership:       input.ownership,
+			Locked:            input.locked.Locked,
+			Expectations:      expectations,
+			SelectedTargets:   input.selectedTargets,
+			States:            input.managedInputs.states,
+			Evidence:          input.managedEvidence,
+			Owner:             input.owner,
+			Ownership:         input.ownership,
+			InstalledHookUses: input.installedHookUses,
 		},
 	)
 	if err != nil {
@@ -209,9 +211,10 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	}
 
 	return OutputInventoryAssessment{
-		CurrentState: input.currentState,
-		Selection:    input.selection,
-		ManagedPaths: managedPaths,
-		Aggregates:   aggregates,
+		CurrentState:      input.currentState,
+		Selection:         input.selection,
+		ManagedPaths:      managedPaths,
+		Aggregates:        aggregates,
+		installedHookUses: input.installedHookUses,
 	}, nil
 }

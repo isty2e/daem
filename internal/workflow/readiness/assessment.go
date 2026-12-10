@@ -242,7 +242,7 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection, installedUses)
+	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection, installedUses, true)
 	if err != nil {
 		return Assessment{}, err
 	}

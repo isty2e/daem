@@ -65,6 +65,7 @@ func buildManagedPathPlanningInputs(
 	states []durable.ManagedPathState,
 	selection targetselection.Selection,
 	installedHooks reconcile.HookAssetUses,
+	observeHookRelocations bool,
 ) (managedPathPlanningInputs, error) {
 	inputs := managedPathPlanningInputs{states: states}
 	selectedPaths := make(map[topology.SubjectID][]target.Target)
@@ -93,15 +94,16 @@ func buildManagedPathPlanningInputs(
 		})
 	}
 	for _, state := range states {
-		consumers, selectedPath := selectedPaths[state.Subject()]
-		if !selectedPath {
+		consumers, desiredSelected := selectedPaths[state.Subject()]
+		_, hookAsset := installedHooks[state.Subject()]
+		// Apply can observe an unselected predecessor for a selected move.
+		// Inventory selects each recorded HookAsset by its recorded uses.
+		if !desiredSelected || hookAsset && !observeHookRelocations {
 			consumers = installedHooks.ObservationTargets(state)
 			if !selectedManagedPathConsumers(consumers, selection) {
 				continue
 			}
 		}
-		// A selected path also needs the previous destination and its ownership
-		// observation, even when that placement's consumers are unselected.
 		request := liveobserve.ManagedPathRequest{Subject: state.Subject(), Destination: state.Destination(), ContentKind: state.ContentKind(), Members: state.TreeMembers()}
 		if contract, found := locked.Locked.Subject(state.Subject()); found {
 			if desired, ok := contract.Realization(); ok {
