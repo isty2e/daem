@@ -1526,8 +1526,9 @@ affected path rather than assigning them to the planned replacement.
 
 If the current lock does not provide a matching asset path for a selected
 hook, `list outputs` still shows recorded outputs and observable ownership
-conflicts. It cannot tell whether the new hook is present in the settings
-file. The text output suggests running `daem lock` for the selected manifest.
+conflicts. It cannot verify whether the affected hook is present in the
+settings file. The text output suggests running `daem lock` for the selected
+manifest.
 
 `list paths` prints a static target -> scope -> resource tree. It includes
 project and global locations even before the manifest declares resources:
