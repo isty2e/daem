@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/test/testkit"
 	"github.com/isty2e/daem/test/testkit/clijson"
 )
@@ -163,7 +164,8 @@ func writeOldGuardConsumerRecord(t *testing.T, root string) {
 	snapshot := loadHookAssetState(t, root)
 	paths := snapshot.ManagedPaths()
 	index := slices.IndexFunc(paths, func(path durable.ManagedPathState) bool {
-		return path.Destination().String() == hookAssetStatePath("guard", hookAssetHash(installedGuard, true))
+		id, backed := topologyprojection.EntityID(path.Subject())
+		return backed && id.Kind() == entity.KindHookAsset && id.Name() == "guard"
 	})
 	if index < 0 {
 		t.Fatal("expected a guard asset baseline")

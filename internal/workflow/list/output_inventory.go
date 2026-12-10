@@ -15,6 +15,7 @@ import (
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 // OutputInventory is one canonical, deterministic view of managed output
@@ -73,14 +74,12 @@ func (entry OutputInventoryEntry) AgentConfigKey() (entity.ID, output.KeyPath, b
 }
 
 func buildOutputInventory(
-	file durable.Snapshot,
-	managedPaths []reconcile.ManagedPathDecision,
-	aggregates []reconcile.AggregateDecision,
-	selection targetselection.Selection,
+	assessment readiness.OutputInventoryAssessment,
 	settings durable.ClaudeHookSettings,
 ) (OutputInventory, error) {
-	managed := managedOutputInventoryEntries(file, selection, settings)
-	unmanagedAggregates, err := aggregateInventoryEntries(aggregates, selection, settings, func(decision reconcile.AggregateSubjectDecision) bool {
+	selection := assessment.Selection
+	managed := managedOutputInventoryEntries(assessment, settings)
+	unmanagedAggregates, err := aggregateInventoryEntries(assessment.Aggregates, selection, settings, func(decision reconcile.AggregateSubjectDecision) bool {
 		occupancy, observed := decision.ContributionOccupancy()
 		return decision.IsBlocked() && decision.Reason() == reconcile.ReasonUnmanagedOutputExists &&
 			observed && occupancy == aggregate.ContributionPresent
@@ -88,14 +87,14 @@ func buildOutputInventory(
 	if err != nil {
 		return OutputInventory{}, err
 	}
-	unmanaged := append(unmanagedPathInventoryEntries(managedPaths, selection), unmanagedAggregates...)
-	blockedAggregates, err := aggregateInventoryEntries(aggregates, selection, settings, func(decision reconcile.AggregateSubjectDecision) bool {
+	unmanaged := append(unmanagedPathInventoryEntries(assessment.ManagedPaths, selection), unmanagedAggregates...)
+	blockedAggregates, err := aggregateInventoryEntries(assessment.Aggregates, selection, settings, func(decision reconcile.AggregateSubjectDecision) bool {
 		return decision.IsBlocked() && decision.Reason().IsOwnershipBlock()
 	})
 	if err != nil {
 		return OutputInventory{}, err
 	}
-	blocked := append(blockedPathInventoryEntries(managedPaths, selection), blockedAggregates...)
+	blocked := append(blockedPathInventoryEntries(assessment.ManagedPaths, selection), blockedAggregates...)
 
 	if managed, err = canonicalOutputInventoryEntries("managed", managed); err != nil {
 		return OutputInventory{}, err
@@ -110,15 +109,15 @@ func buildOutputInventory(
 }
 
 func managedOutputInventoryEntries(
-	file durable.Snapshot,
-	selection targetselection.Selection,
+	assessment readiness.OutputInventoryAssessment,
 	settings durable.ClaudeHookSettings,
 ) []OutputInventoryEntry {
-	paths := file.ManagedPaths()
-	aggregates := file.ManagedAggregates()
+	selection := assessment.Selection
+	paths := assessment.CurrentState.ManagedPaths()
+	aggregates := assessment.CurrentState.ManagedAggregates()
 	entries := make([]OutputInventoryEntry, 0, len(paths)+len(aggregates))
 	for _, state := range paths {
-		consumers := state.ConsumerTargets()
+		consumers := assessment.RecordedPathConsumers(state)
 		if !outputInventoryTargetsSelected(consumers, selection) {
 			continue
 		}

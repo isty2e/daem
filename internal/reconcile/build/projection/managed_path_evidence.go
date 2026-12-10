@@ -55,6 +55,7 @@ func managedPathRelocationStates(
 	states map[topology.SubjectID]durable.ManagedPathState,
 	selection map[target.Target]struct{},
 	purpose managedPathDecisionPurpose,
+	installedHookUses reconcile.HookAssetUses,
 ) (
 	map[topology.SubjectID]durable.ManagedPathState,
 	map[topology.SubjectID]struct{},
@@ -83,6 +84,9 @@ func managedPathRelocationStates(
 		var candidate durable.ManagedPathState
 		candidateCount := 0
 		for previousSubject, state := range states {
+			if purpose.listsRecordedAssetSeparately(previousSubject, installedHookUses) {
+				continue
+			}
 			if _, alreadyConsumed := consumed[previousSubject]; alreadyConsumed {
 				continue
 			}
@@ -220,7 +224,16 @@ func enforceManagedPathOwnership(
 	input := decision.input
 	relocating := input.Previous != nil &&
 		(input.Previous.Scope() != input.Scope || input.Previous.Destination() != input.Destination)
-	previousGlobal := relocating && input.Previous.Scope() == target.ScopeGlobal
+	if !relocating {
+		address := managedPathAddressKey{scope: input.Scope, destination: input.Destination}
+		reason, detail := managedPathPlacementOwnershipBlock(address, input.Subject, hasState, owner, observations, conflicts)
+		if reason == "" || reason == reconcile.ReasonOwnershipObservationMissing && preblocked {
+			return decision
+		}
+		return newManagedPathBlocked(input, reason, detail)
+	}
+
+	previousGlobal := input.Previous.Scope() == target.ScopeGlobal
 	currentGlobal := input.Scope == target.ScopeGlobal
 	if !previousGlobal && !currentGlobal {
 		return decision
@@ -247,62 +260,72 @@ func enforceManagedPathOwnership(
 			return newManagedPathBlocked(input, reason, detail)
 		}
 	}
-	if relocating {
-		if !currentGlobal {
-			return decision
-		}
-		key := ownershipObservationKey{destination: input.Destination, footprint: output.WholePathFootprint()}
-		observation, present := observations[key]
-		if !present {
-			if preblocked {
-				return decision
-			}
-			return newManagedPathBlocked(input, reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for the new global output")
-		}
-		if _, conflicted := conflicts[key]; conflicted {
-			return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "new global output overlaps another managed address")
-		}
-		if detail := observation.PlacementFailure(); detail != "" {
-			return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, detail)
-		}
-		if claim, claimed := observation.Claim().Get(); claimed {
-			return newManagedPathBlocked(
-				input,
-				reconcile.ReasonOwnershipConflict,
-				fmt.Sprintf("replacement address is claimed by manifest %q", claim.Owner().ManifestPath()),
-			)
-		}
+	if !currentGlobal {
 		return decision
 	}
-
 	key := ownershipObservationKey{destination: input.Destination, footprint: output.WholePathFootprint()}
 	observation, present := observations[key]
 	if !present {
 		if preblocked {
 			return decision
 		}
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for a global output")
+		return newManagedPathBlocked(input, reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for the new global output")
 	}
 	if _, conflicted := conflicts[key]; conflicted {
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "multiple outputs resolve to overlapping canonical managed addresses")
+		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "new global output overlaps another managed address")
 	}
 	if detail := observation.PlacementFailure(); detail != "" {
 		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, detail)
 	}
+	if claim, claimed := observation.Claim().Get(); claimed {
+		return newManagedPathBlocked(
+			input,
+			reconcile.ReasonOwnershipConflict,
+			fmt.Sprintf("replacement address is claimed by manifest %q", claim.Owner().ManifestPath()),
+		)
+	}
+	return decision
+}
+
+func managedPathPlacementOwnershipBlock(
+	placement managedPathAddressKey,
+	subject topology.SubjectID,
+	hasState bool,
+	owner stateauthority.Authority,
+	observations map[ownershipObservationKey]observe.OwnershipObservation,
+	conflicts map[ownershipObservationKey]struct{},
+) (reconcile.ActionReason, string) {
+	if placement.scope != target.ScopeGlobal {
+		return "", ""
+	}
+	if owner.IsZero() {
+		return reconcile.ReasonOwnershipObservationMissing, "durable ownership owner authority is required for a global output"
+	}
+	key := ownershipObservationKey{destination: placement.destination, footprint: output.WholePathFootprint()}
+	observation, present := observations[key]
+	if !present {
+		return reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for a global output"
+	}
+	if _, conflicted := conflicts[key]; conflicted {
+		return reconcile.ReasonOwnershipConflict, "multiple outputs resolve to overlapping canonical managed addresses"
+	}
+	if detail := observation.PlacementFailure(); detail != "" {
+		return reconcile.ReasonOwnershipConflict, detail
+	}
 	_, claimed := observation.Claim().Get()
 	if !claimed {
 		if hasState {
-			return newManagedPathBlocked(input, reconcile.ReasonOwnershipClaimMissing, "managed global state has no durable ownership claim")
+			return reconcile.ReasonOwnershipClaimMissing, "managed global state has no durable ownership claim"
 		}
-		return decision
+		return "", ""
 	}
-	if reason, detail, blocked := managedPathActiveClaimBlock(observation, owner, input.Subject); blocked {
-		return newManagedPathBlocked(input, reason, detail)
+	if reason, detail, blocked := managedPathActiveClaimBlock(observation, owner, subject); blocked {
+		return reason, detail
 	}
 	if !hasState {
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipStateConflict, "active durable claim has no matching local managed state")
+		return reconcile.ReasonOwnershipStateConflict, "active durable claim has no matching local managed state"
 	}
-	return decision
+	return "", ""
 }
 
 func managedPathActiveClaimBlock(

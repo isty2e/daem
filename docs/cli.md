@@ -1518,6 +1518,12 @@ ambiguous siblings. A target filter selects rows without truncating a shared
 path row's complete canonical `targets` consumer set. List commands never
 truncate rows.
 
+For a managed hook asset, the target list includes both the asset's recorded
+targets and the targets of recorded hooks that reference that path. A hook
+added only to the manifest or lock does not count. When the lock names a new
+path for the same asset, `list outputs` reports ownership problems at the
+affected path rather than assigning them to the planned replacement.
+
 `list paths` prints a static target -> scope -> resource tree. It includes
 project and global locations even before the manifest declares resources:
 

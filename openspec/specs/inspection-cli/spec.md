@@ -93,6 +93,27 @@ Default human lock output SHALL identify its result as a lockfile change before 
 - **WHEN** one consumer matches the selected target for a shared managed output
 - **THEN** the row remains selected and still reports its complete consumer set
 
+### Requirement: Report all recorded consumers of a managed hook asset
+
+`list outputs` SHALL select and report a managed hook asset using all targets in its path record and all targets of recorded hooks that reference the same placement and scope. Ownership blockers include those targets and the targets of any matching locked projection at that placement. A different prospective path uses only its own targets. A hook present only in a declaration, lock, or unmanaged file adds no recorded consumer. A missing or changed live file does not erase recorded uses.
+
+#### Scenario: A recorded hook uses an asset missing its target in older state
+
+- **WHEN** a recorded Claude Code hook references a managed asset whose path record lists only Codex and the desired hook and asset declarations have been removed
+- **THEN** `list outputs --target claude-code` lists the managed asset once with both Claude Code and Codex in its complete consumer set
+- **AND** the query leaves the host and management records unchanged
+
+#### Scenario: A newly declared hook is not yet managed
+
+- **WHEN** a locked change would add a new target's hook to an already-managed asset but that hook is not yet recorded as using the asset
+- **THEN** the new hook does not add that target to the managed asset row
+
+#### Scenario: A replacement is locked at a different destination
+
+- **WHEN** the recorded path has an ownership conflict and a different locked destination is occupied by an unmanaged file
+- **THEN** the ownership blocker reports the recorded path and its recorded consumers, even if the old file is absent
+- **AND** the query reports the unmanaged file at the proposed path only for its own selected targets
+
 ### Requirement: Report status and check cleanliness independently
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.

@@ -15,6 +15,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
@@ -41,6 +42,14 @@ type OutputInventoryAssessment struct {
 	Selection    targetselection.Selection
 	ManagedPaths []reconcile.ManagedPathDecision
 	Aggregates   []reconcile.AggregateDecision
+
+	installedHookUses reconcile.HookAssetUses
+}
+
+// RecordedPathConsumers includes recorded hook references to the path
+// without treating proposed hook changes as installed uses.
+func (assessment OutputInventoryAssessment) RecordedPathConsumers(state durable.ManagedPathState) []target.Target {
+	return assessment.installedHookUses.ObservationTargets(state)
 }
 
 // AssessOutputInventory observes only selected managed paths, aggregate
@@ -88,7 +97,16 @@ func AssessOutputInventory(
 		}
 	}
 
-	managedInputs, err := buildManagedPathPlanningInputs(input.Lockfile, currentState.ManagedPaths(), selection, nil)
+	states := currentState.ManagedPaths()
+	recordedAssets, err := recordedHookAssets(states, input.Resolver)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
+	installedUses, err := recordedAssets.installedUses(currentState.ManagedAggregates(), input.Codecs)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
+	managedInputs, err := buildManagedPathPlanningInputs(input.Lockfile, states, selection, installedUses, false)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
@@ -137,17 +155,18 @@ func AssessOutputInventory(
 	}
 
 	return planOutputInventory(outputInventoryPlanInput{
-		environment:     input.Environment,
-		locked:          input.Lockfile,
-		selection:       selection,
-		selectedTargets: selectedTargets,
-		currentState:    currentState,
-		managedInputs:   managedInputs,
-		aggregateInputs: aggregateInputs,
-		managedEvidence: managedEvidence,
-		owner:           ownershipResult.Owner,
-		ownership:       qualifiedOwnership,
-		codecs:          input.Codecs,
+		environment:       input.Environment,
+		locked:            input.Lockfile,
+		selection:         selection,
+		selectedTargets:   selectedTargets,
+		currentState:      currentState,
+		managedInputs:     managedInputs,
+		aggregateInputs:   aggregateInputs,
+		managedEvidence:   managedEvidence,
+		installedHookUses: installedUses,
+		owner:             ownershipResult.Owner,
+		ownership:         qualifiedOwnership,
+		codecs:            input.Codecs,
 	})
 }
 
