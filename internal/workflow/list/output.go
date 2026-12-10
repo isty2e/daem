@@ -22,8 +22,9 @@ import (
 // OutputResult is the selected manifest plus its immutable live output
 // inventory.
 type OutputResult struct {
-	ManifestPath string
-	Inventory    OutputInventory
+	ManifestPath          string
+	Inventory             OutputInventory
+	HookAssetLockRequired bool
 }
 
 // RunOutputs builds the output inventory without invoking full status
@@ -112,6 +113,7 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 	if err != nil {
 		return result, err
 	}
+	result.HookAssetLockRequired = assessment.HookAssetLockRequired
 	result.Inventory, err = buildOutputInventory(assessment, settings)
 	if err != nil {
 		return result, fmt.Errorf("build output inventory: %w", err)

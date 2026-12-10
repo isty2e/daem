@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"sort"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -22,6 +21,7 @@ import (
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
@@ -29,10 +29,11 @@ import (
 )
 
 type managedAggregatePlanningInputs struct {
-	expected []lock.LockedSubjectContract
-	desired  []aggregate.SubjectContribution
-	states   []durable.ManagedAggregateState
-	hooks    topologyhook.Model
+	expected             []lock.LockedSubjectContract
+	desired              []aggregate.SubjectContribution
+	states               []durable.ManagedAggregateState
+	hooks                topologyhook.Model
+	hookAssetConstraints []reconcileprojection.AggregateSubjectConstraint
 	aggregateDocumentObservations
 }
 
@@ -96,14 +97,22 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected MCP contributions: %w", err)
 	}
 	expected = append(expected, mcpExpected...)
-	assetPaths, err := resolvedHookAssetPaths(resolver, locked, lowered, selection)
+	expectedAssetPaths, err := lockrefine.ExpectedHookAssetPaths(environment.HookAssets(), lowered, locked)
+	if err != nil {
+		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected HookAsset paths: %w", err)
+	}
+	assetPaths, err := resolvedHookAssetPaths(resolver, locked, lowered, selection, expectedAssetPaths)
+	if err != nil {
+		return managedAggregatePlanningInputs{}, err
+	}
+	hookAssetConstraints, err := assetPaths.constraints(lowered, selection, projections)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, err
 	}
 	desiredContributions, err := commandhook.ContributionsWithAvailablePaths(
 		environment.Hooks(),
 		lowered,
-		assetPaths,
+		assetPaths.available,
 		hookEncoder,
 	)
 	if err != nil {
@@ -188,6 +197,7 @@ func buildManagedAggregatePlanningInputs(
 	}
 	return managedAggregatePlanningInputs{
 		expected: expected, desired: desiredContributions, states: states, hooks: lowered,
+		hookAssetConstraints:          hookAssetConstraints,
 		aggregateDocumentObservations: observations,
 	}, nil
 }
@@ -209,43 +219,83 @@ func aggregateContributionsFromContracts(
 	return result, nil
 }
 
+type hookAssetPathSelection struct {
+	available map[topology.SubjectID]string
+	blocked   map[topology.SubjectID]reconcile.ActionReason
+}
+
 func resolvedHookAssetPaths(
 	resolver liveobserve.DestinationResolver,
 	locked lock.LockedSection,
 	lowered topologyhook.Model,
 	selection targetselection.Selection,
-) (map[topology.SubjectID]string, error) {
-	result := make(map[topology.SubjectID]string, len(lowered.AssetProjections()))
-	for _, expected := range lowered.AssetProjections() {
-		consumers := lowered.ConsumerTargetsOf(expected.SubjectID())
-		if !selection.IncludesAny(consumers) {
+	expectedPaths []lock.LockedSubjectContract,
+) (hookAssetPathSelection, error) {
+	expected := make(map[topology.SubjectID]lock.LockedSubjectContract, len(expectedPaths))
+	for _, contract := range expectedPaths {
+		expected[contract.SubjectID()] = contract
+	}
+
+	result := hookAssetPathSelection{
+		available: make(map[topology.SubjectID]string, len(expected)),
+		blocked:   make(map[topology.SubjectID]reconcile.ActionReason),
+	}
+	for _, asset := range lowered.AssetProjections() {
+		subject := asset.SubjectID()
+		if !selection.IncludesAny(lowered.ConsumerTargetsOf(subject)) {
 			continue
 		}
-		contract, present := locked.Subject(expected.SubjectID())
-		if !present {
+		wanted, hasSupply := expected[subject]
+		actual, lockedPath := locked.Subject(subject)
+		if !hasSupply || !lockedPath {
+			result.blocked[subject] = reconcile.ReasonMissingLock
 			continue
 		}
-		if contract.EntityID() != expected.EntityID() {
-			return nil, fmt.Errorf("HookAsset subject %q changes desired identity", expected.SubjectID())
+		if !actual.Equal(wanted) {
+			result.blocked[subject] = reconcile.ReasonStaleLock
+			continue
 		}
-		realization, realized := contract.Realization()
-		if !realized {
-			return nil, fmt.Errorf("HookAsset subject %q has no path realization", expected.SubjectID())
-		}
-		projection, managedPath := realization.ManagedPathProjection()
-		if !managedPath {
-			return nil, fmt.Errorf("HookAsset subject %q is not a managed path", expected.SubjectID())
-		}
-		if !slices.Equal(projection.ConsumerTargets(), consumers) {
-			return nil, fmt.Errorf("HookAsset subject %q consumer targets differ from topology", expected.SubjectID())
-		}
+
+		realization, _ := wanted.Realization()
+		projection, _ := realization.ManagedPathProjection()
 		physical, err := resolver(projection.Destination())
 		if err != nil {
-			return nil, fmt.Errorf("resolve HookAsset %q path: %w", contract.EntityID().Name(), err)
+			return hookAssetPathSelection{}, fmt.Errorf("resolve HookAsset %q path: %w", asset.EntityID().Name(), err)
 		}
-		result[expected.SubjectID()] = physical
+		result.available[subject] = physical
 	}
 	return result, nil
+}
+
+func (paths hookAssetPathSelection) constraints(
+	lowered topologyhook.Model,
+	selection targetselection.Selection,
+	projections reconcile.SelectedProjections,
+) ([]reconcileprojection.AggregateSubjectConstraint, error) {
+	if len(paths.blocked) == 0 {
+		return nil, nil
+	}
+	var constraints []reconcileprojection.AggregateSubjectConstraint
+	for _, hook := range lowered.Projections() {
+		if !selection.Includes(hook.Target()) || !projections.Includes(hook.SubjectID()) {
+			continue
+		}
+		for _, asset := range lowered.AssetSubjectsOf(hook.SubjectID()) {
+			reason, blocked := paths.blocked[asset]
+			if !blocked {
+				continue
+			}
+			constraint, err := reconcileprojection.NewAggregateSubjectConstraint(
+				hook.SubjectID(), reason, fmt.Sprintf("hook asset path for %q needs a matching lock", asset.Key()),
+			)
+			if err != nil {
+				return nil, err
+			}
+			constraints = append(constraints, constraint)
+			break
+		}
+	}
+	return constraints, nil
 }
 
 func observeAggregateDocuments(

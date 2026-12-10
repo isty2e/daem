@@ -52,11 +52,7 @@ func ExpectedManagedPaths(
 	if err != nil {
 		return nil, err
 	}
-	hookAssetProjections, err := HookAssetPathProjections(
-		environment.HookAssets(),
-		hookTopology,
-		locked.Subjects(),
-	)
+	hookAssetProjections, err := ExpectedHookAssetPaths(environment.HookAssets(), hookTopology, locked)
 	if err != nil {
 		return nil, err
 	}
