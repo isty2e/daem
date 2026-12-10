@@ -46,7 +46,8 @@ func (result Result) OutputConflicts(
 		return nil
 	}
 
-	dependencies := result.conflictDependencies(decisions, desiredHooks, result.HookAssetSettlements(installedAssetUses), approved)
+	current := result.hookAssetSettlements(installedAssetUses, nil)
+	dependencies := result.conflictDependencies(decisions, desiredHooks, current, approved)
 	for index := 0; index < len(pending); index++ {
 		for _, dependent := range dependencies[pending[index]] {
 			if _, present := held[dependent]; !present {
@@ -55,10 +56,22 @@ func (result Result) OutputConflicts(
 			}
 		}
 	}
+
+	// A consumer registration is not a file prerequisite. Evaluate its
+	// support after all dependent hook writes have been identified.
+	withheld := make(map[topology.SubjectID]ManagedPathDecision)
+	for _, settlement := range approved.effects {
+		if settlement.enrollmentDeferred(held) {
+			withheld[settlement.path.Subject()] = settlement.path
+		}
+	}
+
 	var conflicts []OutputConflict
 	for _, decision := range decisions {
 		if _, present := held[decision.Subject()]; present {
 			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: !decision.hasOrdinaryConflict(unavailable)})
+		} else if path, found := withheld[decision.Subject()]; found {
+			conflicts = append(conflicts, OutputConflict{Decision: Decision{managedPath: &path}, Dependent: true})
 		}
 	}
 	return conflicts

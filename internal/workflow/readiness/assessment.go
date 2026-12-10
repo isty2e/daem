@@ -64,10 +64,11 @@ type Assessment struct {
 	forecastProviders      []MCPProviderPrerequisite
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
+	desiredHookUses        reconcile.HookAssetUses
 }
 
 func (assessment Assessment) HookAssetSettlements() reconcile.HookAssetSettlements {
-	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses)
+	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses, assessment.desiredHookUses)
 }
 
 func (assessment Assessment) OutputConflicts(
