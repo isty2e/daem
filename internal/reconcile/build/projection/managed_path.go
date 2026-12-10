@@ -182,7 +182,12 @@ func buildManagedPathDecisions(
 		if hasState && !hookAsset {
 			consumers = mergeManagedPathConsumers(consumers, unselectedManagedPathConsumers(state.ConsumerTargets(), selection))
 		} else if hookAsset && !moving {
-			consumers = mergeManagedPathConsumers(consumers, retained)
+			consumers = retained
+			if len(consumers) == 0 {
+				// Keep the record for a still-declared path without admitting
+				// any consumer solely from the desired projection.
+				consumers = state.ConsumerTargets()
+			}
 		}
 		if purpose == managedPathInventoryPurpose {
 			consumers = canonicalConsumers

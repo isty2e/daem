@@ -55,11 +55,12 @@ model {
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
 
         The hook codec reads complete literal path operands, including quoted filenames. Readiness matches only
-        recorded managed paths at the same root or an alias of that root. Reconciliation carries the uses of
-        untouched hooks through admitted changes. Status inspects paths still used by selected installed hooks;
-        apply need not change those paths. Apply retains an installed
-        path until its last use is gone. Deferring a hook transition also defers the dependent release of
-        its asset record. A hook that still uses an unchanged file does not depend on that record update.
+        recorded managed paths at the same root or an alias of that root. Readiness observes both the desired
+        and recorded placement of selected paths. Reconciliation derives consumers of an unchanged path from
+        installed references and admitted hook changes. Apply retains the installed path while a hook uses it.
+        Status inspects paths still used by selected installed hooks.
+        Deferring a hook can hold a dependent registration or release without blocking independent writes.
+        A hook that still uses an unchanged file does not depend on that record update.
       '''
       link ../../internal/reconcile/result.go 'Canonical typed decisions and operation context'
       link ../../internal/realization/aggregate/codec/hook/command_literals.go 'Read complete literal paths from hook commands'

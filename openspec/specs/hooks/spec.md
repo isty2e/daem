@@ -47,6 +47,8 @@ A deferred asset SHALL defer hook writes that need it. An asset used only by a p
 
 Apply SHALL retain a managed asset as long as a recorded hook uses its installed path. Target filtering and deferring a hook leave its reference intact. Removing one hook does not require removing the others.
 
+Apply SHALL record a new consumer of an unchanged asset path only when a recorded or newly applied hook references that path.
+
 #### Scenario: A hook cannot switch to its replacement asset
 
 - **WHEN** its new asset conflicts and apply defers that conflict
@@ -62,6 +64,12 @@ Apply SHALL retain a managed asset as long as a recorded hook uses its installed
 
 - **WHEN** the last recorded hook switches to a different path or is removed, including in the current apply
 - **THEN** apply can retire the previous asset under the ordinary managed-output rules
+
+#### Scenario: A deferred hook leaves a new target with no use of the asset
+
+- **WHEN** apply defers the only proposed hook that would use an unchanged managed asset on a new target, including when the conflict is found after approval
+- **THEN** apply does not add that target to the asset's management record
+- **AND** the existing file and its other uses remain in place and independent work can proceed
 
 ### Requirement: Replace a shared asset only when its installed hooks can release the old path
 

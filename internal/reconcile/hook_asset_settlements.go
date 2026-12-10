@@ -5,11 +5,12 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
 // HookAssetSettlements captures effects that retire an installed asset path
-// or update its recorded consumers, and the releases they depend on.
+// or update its recorded consumers, and the hook transitions they depend on.
 type HookAssetSettlements struct {
 	effects []hookAssetSettlement
 }
@@ -17,16 +18,22 @@ type HookAssetSettlements struct {
 type hookAssetSettlement struct {
 	path      ManagedPathDecision
 	releasing []topology.SubjectID
+	enrolling []HookAssetUse
+	installed []HookAssetUse
 }
 
-func (result Result) HookAssetSettlements(uses HookAssetUses) HookAssetSettlements {
+func (result Result) HookAssetSettlements(installed, desired HookAssetUses) HookAssetSettlements {
+	return result.hookAssetSettlements(installed, installed.After(desired, result.aggregates))
+}
+
+func (result Result) hookAssetSettlements(installed, planned HookAssetUses) HookAssetSettlements {
 	var settlements HookAssetSettlements
 	for _, path := range result.managedPaths {
 		previous, exists := path.PreviousState()
 		if !exists {
 			continue
 		}
-		references, asset := uses[previous.Subject()]
+		references, asset := installed[previous.Subject()]
 		record := path.recordsOnlyConsumers()
 		retire := path.RetiresLivePath() || path.Kind() == ManagedPathRetireAbsent
 		if !asset || !record && !retire {
@@ -40,9 +47,44 @@ func (result Result) HookAssetSettlements(uses HookAssetUses) HookAssetSettlemen
 				settlement.releasing = append(settlement.releasing, reference.Hook)
 			}
 		}
+		if record {
+			before := previous.ConsumerTargets()
+			for _, use := range planned[previous.Subject()] {
+				if !slices.Contains(before, use.Target) {
+					settlement.enrolling = append(settlement.enrolling, use)
+				}
+			}
+			if len(settlement.enrolling) != 0 {
+				settlement.installed = references
+			}
+		}
 		settlements.effects = append(settlements.effects, settlement)
 	}
 	return settlements
+}
+
+// enrollmentDeferred reports whether an added target lost its last supporting
+// hook. A deferred transition preserves an installed reference.
+func (settlement hookAssetSettlement) enrollmentDeferred(held map[topology.SubjectID]struct{}) bool {
+	if len(settlement.enrolling) == 0 {
+		return false
+	}
+	supported := make(map[target.Target]bool)
+	for _, use := range settlement.enrolling {
+		_, deferred := held[use.Hook]
+		supported[use.Target] = supported[use.Target] || !deferred
+	}
+	for _, use := range settlement.installed {
+		if _, deferred := held[use.Hook]; deferred {
+			supported[use.Target] = true
+		}
+	}
+	for _, remains := range supported {
+		if !remains {
+			return true
+		}
+	}
+	return false
 }
 
 // Pending keeps approved effects whose baseline is still installed and whose

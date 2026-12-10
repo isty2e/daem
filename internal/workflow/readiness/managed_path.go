@@ -67,29 +67,41 @@ func buildManagedPathPlanningInputs(
 	installedHooks reconcile.HookAssetUses,
 ) (managedPathPlanningInputs, error) {
 	inputs := managedPathPlanningInputs{states: states}
+	selectedPaths := make(map[topology.SubjectID][]target.Target)
 	for _, contract := range locked.Locked.Subjects() {
 		realization, realized := contract.Realization()
 		if !realized {
 			continue
 		}
 		projection, managedPath := realization.ManagedPathProjection()
-		if !managedPath || !selectedManagedPathConsumers(projection.ConsumerTargets(), selection) {
+		if !managedPath {
 			continue
 		}
+		consumers := projection.ConsumerTargets()
+		if !selectedManagedPathConsumers(consumers, selection) {
+			continue
+		}
+
+		selectedPaths[contract.SubjectID()] = consumers
 		inputs.requests = append(inputs.requests, liveobserve.ManagedPathRequest{
 			Subject: contract.SubjectID(), Destination: projection.Destination(),
 			ContentKind: projection.ContentKind(),
 		})
 		inputs.ownership = append(inputs.ownership, ownershipobserve.ManagedPathInput{
 			Scope: projection.Scope(), Destination: projection.Destination(),
-			ConsumerTargets: projection.ConsumerTargets(),
+			ConsumerTargets: consumers,
 		})
 	}
 	for _, state := range states {
-		consumers := installedHooks.ObservationTargets(state)
-		if !selectedManagedPathConsumers(consumers, selection) {
-			continue
+		consumers, selectedPath := selectedPaths[state.Subject()]
+		if !selectedPath {
+			consumers = installedHooks.ObservationTargets(state)
+			if !selectedManagedPathConsumers(consumers, selection) {
+				continue
+			}
 		}
+		// A selected path also needs the previous destination and its ownership
+		// observation, even when that placement's consumers are unselected.
 		request := liveobserve.ManagedPathRequest{Subject: state.Subject(), Destination: state.Destination(), ContentKind: state.ContentKind(), Members: state.TreeMembers()}
 		if contract, found := locked.Locked.Subject(state.Subject()); found {
 			if desired, ok := contract.Realization(); ok {
