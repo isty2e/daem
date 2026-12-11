@@ -91,6 +91,15 @@ The publisher SHALL reopen the exact committed directory, match the record finge
 - **WHEN** the journal directory has been committed and a listed image fails verification on reopening
 - **THEN** the publisher reports the commit outcome and the verification error, leaves the committed journal in place, and returns no usable journal
 
+### Requirement: Bind a common management-release record to its phase file
+
+The internal v28 record binds one State owner, local file-set images, and selected old facts in the original output and carrier registries. The publisher SHALL stage the record and `local/ready` together. The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, whose contents match the record fingerprint. Settle the exact format-3 marker before selecting the phase. Existing CLI commands do not emit v28.
+
+#### Scenario: The retained witness does not match the record
+
+- **WHEN** an active v28 journal contains a phase file with a different fingerprint
+- **THEN** the journal cannot select a local phase or authorize a registry reduction
+
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
 A recovery route SHALL use the reader for its file-set format and match the evidence applicable to that route:

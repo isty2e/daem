@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 )
@@ -116,6 +117,17 @@ func (release OwnDocumentRelease) BindingDestination() output.Destination { retu
 func (release OwnDocumentRelease) BindingBefore() DocumentBindingValue { return release.beforeBinding }
 
 func (release OwnDocumentRelease) BindingAfter() DocumentBindingValue { return release.afterBinding }
+
+// Namespace returns the exact or the provisional comparison scope.
+func (release OwnDocumentRelease) Namespace() (pathauthority.Exact, pathauthority.Provisional) {
+	if len(release.scope.exact) != 0 {
+		return release.scope.exact[0], pathauthority.Provisional{}
+	}
+	if len(release.scope.missing) != 0 {
+		return pathauthority.Exact{}, release.scope.missing[0]
+	}
+	return pathauthority.Exact{}, pathauthority.Provisional{}
+}
 
 func (release OwnDocumentRelease) RequireProtectionClear(registry Registry) error {
 	if err := release.Validate(); err != nil {

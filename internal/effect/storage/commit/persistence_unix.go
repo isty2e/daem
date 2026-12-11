@@ -4,8 +4,10 @@ package commit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"golang.org/x/sys/unix"
 )
 
@@ -16,7 +18,24 @@ func ConfirmFilePersistence(ctx context.Context, path string, expected EntryIden
 	return confirmFilePersistenceWithFaults(ctx, path, expected, faultPlan{})
 }
 
+// ConfirmRootedFilePersistence seals an already settled file and its parent
+// under retained authority. It consumes the capability without rewriting bytes.
+func ConfirmRootedFilePersistence(ctx context.Context, capability rootedpath.CommitCapability, expected EntryIdentity) (resultErr error) {
+	if capability != nil {
+		defer func() { resultErr = errors.Join(resultErr, capability.Close()) }()
+	}
+	path, err := rootedCapabilityPath(capability)
+	if err != nil {
+		return err
+	}
+	return confirmFilePersistence(ctx, path, capability, expected, faultPlan{})
+}
+
 func confirmFilePersistenceWithFaults(ctx context.Context, path string, expected EntryIdentity, faults faultPlan) error {
+	return confirmFilePersistence(ctx, path, nil, expected, faults)
+}
+
+func confirmFilePersistence(ctx context.Context, path string, capability rootedpath.CommitCapability, expected EntryIdentity, faults faultPlan) error {
 	if ctx == nil {
 		return failureBeforeVisibility(phaseValidate, path, fmt.Errorf("file persistence context is required"))
 	}
@@ -29,7 +48,7 @@ func confirmFilePersistenceWithFaults(ctx context.Context, path string, expected
 	if err := validateExpectedIdentity(path, expected, entryKindRegular); err != nil {
 		return failureBeforeVisibility(phaseValidate, path, err)
 	}
-	anchor, err := openAnchoredParent(path, false)
+	anchor, err := openCommitParent(path, capability, false)
 	if anchor != nil {
 		defer anchor.close()
 	}

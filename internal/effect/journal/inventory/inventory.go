@@ -693,6 +693,11 @@ func loadJournalDirectoryEvidence(
 			}
 		}
 	}
+	if release, ok := record.ManagementRelease(); ok {
+		if err := validateManagementReleaseLayout(ctx, options.Filesystem, directoryPath, before, release); err != nil {
+			return journalDirectoryEvidence{}, err
+		}
+	}
 	if !record.Initialized() {
 		return journalDirectoryEvidence{}, fmt.Errorf("recovery inventory has no admitted journal record")
 	}

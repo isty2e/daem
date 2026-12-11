@@ -182,11 +182,17 @@ model {
         describes metadata and control-file retirement for `unmanage agent-config`; it does not reapply host content.
         Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
         placements. They fingerprint the before and expected-after State and identify the images for those effects.
+        The common management-release record binds exact local controls and selected old records in the original
+        output and carrier registries. Once the file-set fence clears, its retained witness distinguishes Before
+        from After even when State is unchanged. In After, settlement can finish either registry independently of
+        later manifest and lock edits. The existing CLI commands still use their previous recovery paths.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
-      link ../../internal/effect/journal/record/native_release.go 'Metadata-only release record'
+      link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
+      link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
+      link ../../internal/effect/execute/managementrelease/release.go 'Settle the local file-set before original ownership records'
       link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
       link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }
@@ -272,7 +278,7 @@ model {
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.physicalPlacement 'Native records retain selected physical groups'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.claimTransition 'Preserves claim changes and unpromoted intents'
   daem.owners.effect.journalRecord .domainRelation daem.owners.assurance.installedState 'Stores before and expected-after State or its fingerprints, depending on the format'
-  daem.owners.effect.journalRecord .domainRelation daem.owners.effect.fileSetRecord 'NativeRelease recovery settles its matching local transaction'
+  daem.owners.effect.journalRecord .domainRelation daem.owners.effect.fileSetRecord 'Release settles its exact local transaction before determining phase'
   daem.owners.effect.claimTransition .domainRelation daem.owners.outputIdentity.claim 'Compares and settles the recorded phases'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.effect.journalRecord 'Classifies the selected record against fresh evidence'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.outputIdentity.registry 'Checks the selected claim phase and applicable fences'
