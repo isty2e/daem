@@ -24,7 +24,7 @@ func CaptureManagementRelease(ctx context.Context, recoveryDir string, release j
 	if ctx == nil || entry == nil || filesystem == nil || work == nil {
 		return journalinventory.ActiveJournal{}, fmt.Errorf("management release requires selected journal authority and work allocation")
 	}
-	if err := release.Validate(); err != nil {
+	if err := release.ValidateEncoding(ctx); err != nil {
 		return journalinventory.ActiveJournal{}, err
 	}
 	if err := work.RequireCapturePending(); err != nil {

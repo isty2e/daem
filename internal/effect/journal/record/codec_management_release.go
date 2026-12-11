@@ -8,7 +8,6 @@ import (
 	"io/fs"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -45,13 +44,17 @@ type releaseOutputsWire struct {
 }
 
 type releaseDocumentWire struct {
-	Destination   string                       `json:"destination"`
-	Namespace     recoveryDocumentObservation  `json:"namespace"`
-	Before        []recoveryClaimValue         `json:"claims_before"`
-	Removed       []recoveryClaimValue         `json:"claims_removed"`
-	BindingOwner  recoveryStateAuthority       `json:"binding_owner"`
-	Binding       recoveryDocumentBindingPhase `json:"binding_before"`
-	RetainBinding bool                         `json:"retain_binding"`
+	Destination string                      `json:"destination"`
+	Namespace   recoveryDocumentObservation `json:"namespace"`
+	Before      []recoveryClaimValue        `json:"claims_before"`
+	Removed     []recoveryClaimValue        `json:"claims_removed"`
+	Binding     *releaseBindingWire         `json:"binding_before,omitempty"`
+}
+
+type releaseBindingWire struct {
+	Owner     recoveryStateAuthority `json:"owner"`
+	Authority pathAuthorityDTO       `json:"authority"`
+	Retain    bool                   `json:"retain"`
 }
 
 type releaseCarriersWire struct {
@@ -79,11 +82,7 @@ func encodeManagementRelease(input ManagementReleaseInput) ([]byte, error) {
 		}
 	}
 	if input.Carriers != nil {
-		selected, err := carrier.NewGlobalCarrierClaims(input.Carriers.Selected.Claims())
-		if err != nil {
-			return nil, err
-		}
-		content, err := carrierclaim.Marshal(selected)
+		content, err := carrierclaim.EncodeReleaseClaims(input.Carriers.Selected)
 		if err != nil {
 			return nil, err
 		}
@@ -124,17 +123,32 @@ func encodeReleaseOutputs(outputs ReleaseOutputs) (*releaseOutputsWire, error) {
 		if err != nil {
 			return nil, err
 		}
-		bindingOwner := outputs.Selected.Owner()
-		if binding, present := document.BindingBefore().Get(); present {
-			bindingOwner = binding.Owner()
-		}
-		_, retain := document.BindingAfter().Get()
-		wire.Documents = append(wire.Documents, releaseDocumentWire{
+		row := releaseDocumentWire{
 			Destination: document.BindingDestination().String(), Namespace: namespace.value, Before: before, Removed: removed,
-			BindingOwner: persistedReleaseOwner(bindingOwner), Binding: persistedDocumentBindingValue(document.BindingBefore()), RetainBinding: retain,
-		})
+		}
+		if binding, present := document.BindingBefore().Get(); present {
+			_, retain := document.BindingAfter().Get()
+			row.Binding = &releaseBindingWire{Owner: persistedReleaseOwner(binding.Owner()), Authority: *persistedPathAuthority(binding.PathAuthority()), Retain: retain}
+		}
+		wire.Documents = append(wire.Documents, row)
 	}
 	return wire, nil
+}
+
+// ValidateEncoding uses the journal reader on the exact proposed bytes before
+// publication, without establishing the phase or granting recovery authority.
+func (release ManagementRelease) ValidateEncoding(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("management release requires context")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := decodeManagementRelease(release.content)
+	if err != nil {
+		return fmt.Errorf("management release encoding is not recoverable: %w", err)
+	}
+	return ctx.Err()
 }
 
 // DecodeManagementReleaseSnapshot admits only this purpose, with exact
@@ -265,17 +279,30 @@ func (wire releaseDocumentWire) canonical(owner stateauthority.Authority) (owner
 	for index, claim := range removed {
 		addresses[index] = claim.Address()
 	}
-	bindingOwner, err := wire.BindingOwner.canonical()
-	if err != nil || !bindingOwner.Equal(owner) {
-		return ownership.OwnDocumentRelease{}, fmt.Errorf("management release binding differs from the selected owner")
-	}
-	binding, err := wire.Binding.canonicalValue(bindingOwner, destination)
-	if err != nil {
-		return ownership.OwnDocumentRelease{}, err
+	binding := ownership.NoDocumentBinding()
+	retain := false
+	if wire.Binding != nil {
+		bindingOwner, err := wire.Binding.Owner.canonical()
+		if err != nil || !bindingOwner.Equal(owner) {
+			return ownership.OwnDocumentRelease{}, fmt.Errorf("management release binding differs from the selected owner")
+		}
+		exact, err := canonicalPathAuthority(wire.Binding.Authority)
+		if err != nil {
+			return ownership.OwnDocumentRelease{}, err
+		}
+		value, err := ownership.NewDocumentBinding(bindingOwner, destination, exact)
+		if err != nil {
+			return ownership.OwnDocumentRelease{}, err
+		}
+		binding, err = ownership.PresentDocumentBinding(value)
+		if err != nil {
+			return ownership.OwnDocumentRelease{}, err
+		}
+		retain = wire.Binding.Retain
 	}
 	return ownership.NewOwnDocumentRelease(ownership.OwnDocumentReleaseInput{
 		Owner: owner, Scope: scope, BeforeClaims: before, RemovalAddresses: addresses,
-		BindingDestination: destination, BindingBefore: binding, RetainBinding: wire.RetainBinding,
+		BindingDestination: destination, BindingBefore: binding, RetainBinding: retain,
 	})
 }
 
@@ -284,14 +311,7 @@ func (wire releaseCarriersWire) canonical(owner stateauthority.Authority) (*Rele
 	if err != nil {
 		return nil, err
 	}
-	facts, references, err := carrierclaim.DecodePersisted(wire.Selected)
-	if err != nil {
-		return nil, err
-	}
-	if references != nil {
-		return nil, fmt.Errorf("management release carries selected carrier facts, not registry location tables")
-	}
-	selected, err := carrier.NewOwnRelease(owner, facts.Claims())
+	selected, err := carrierclaim.DecodeReleaseClaims(wire.Selected, owner)
 	if err != nil {
 		return nil, err
 	}
