@@ -93,7 +93,7 @@ The publisher SHALL reopen the exact committed directory, match the record finge
 
 ### Requirement: Bind a common management-release record to its phase file
 
-The internal v28 record binds one State owner, local file-set images, and selected old facts in the original output and carrier registries. The publisher SHALL stage the record and `local/ready` together. The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, whose contents match the record fingerprint. Settle the exact format-3 marker before selecting the phase. Existing CLI commands do not emit v28.
+The internal v28 record binds one State owner, local file-set images, and selected old facts in the original output and carrier registries. Before staging the record with `local/ready`, the publisher SHALL qualify the selected inputs and verify that the record can be read. The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint. Existing CLI commands do not emit v28.
 
 #### Scenario: The retained witness does not match the record
 
@@ -102,7 +102,17 @@ The internal v28 record binds one State owner, local file-set images, and select
 
 ### Requirement: Retire a settled common management-release journal as a unit
 
-The v28 executor SHALL retire the record and witness together after the exact local phase and selected registry facts have settled. If retirement was already prepared, verify settlement without replaying file-set or registry effects. Once the journal moves to retirement residue, the residue authorizes cleanup only.
+The v28 executor SHALL confirm terminal control files and the witness are durable before clearing the matching format-3 marker. After the fence clears, the witness selects the phase. Before registry effects or retirement, verify any recorded State image for that phase without rechecking later manifest or lock edits. Retire the record and witness together only after settlement. Prepared retirement does not replay effects; retirement residue permits cleanup only.
+
+#### Scenario: Recovery cannot confirm a restored control file
+
+- **WHEN** the control file has the recorded before-content but recovery cannot confirm its persistence
+- **THEN** the matching marker remains available for retry
+
+#### Scenario: The recorded State changes after the local commit
+
+- **WHEN** State differs from the image recorded for the proved phase
+- **THEN** the active release stops without changing either registry or retiring the journal
 
 #### Scenario: An original registry is unavailable during cleanup
 

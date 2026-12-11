@@ -90,6 +90,10 @@ func loadFileSetIntent(ctx context.Context, stateDir string, expected []Recovery
 }
 
 func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTarget, error) {
+	return canonicalRecoveryTargetsWithResolver(expected, mutation.CanonicalDirectoryEntryPath)
+}
+
+func canonicalRecoveryTargetsWithResolver(expected []RecoveryTarget, resolvePath func(string) (string, error)) (map[string]RecoveryTarget, error) {
 	if len(expected) == 0 {
 		return nil, fmt.Errorf("%w: an exact target set is required", ErrRecoveryIntentMismatch)
 	}
@@ -101,7 +105,7 @@ func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTar
 		if err := target.validateImages(); err != nil {
 			return nil, err
 		}
-		path, err := mutation.CanonicalDirectoryEntryPath(target.Path)
+		path, err := resolvePath(target.Path)
 		if err != nil {
 			return nil, err
 		}

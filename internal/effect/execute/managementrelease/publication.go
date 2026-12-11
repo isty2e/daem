@@ -1,4 +1,4 @@
-package publication
+package managementrelease
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
+	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
@@ -18,9 +19,9 @@ import (
 	"github.com/isty2e/daem/internal/effect/workmeasure"
 )
 
-// CaptureManagementRelease publishes an immutable record and its ready
+// captureManagementRelease publishes an immutable record and its ready
 // witness in one private tree. The caller holds the recovery-root lease.
-func CaptureManagementRelease(ctx context.Context, recoveryDir string, release journalrecord.ManagementRelease, entry *rootedpath.EntryAuthority, filesystem mutationfs.Store, work *physicalwork.Budget) (active journalinventory.ActiveJournal, resultErr error) {
+func captureManagementRelease(ctx context.Context, recoveryDir string, release journalrecord.ManagementRelease, entry *rootedpath.EntryAuthority, filesystem mutationfs.Store, work *physicalwork.Budget) (active journalinventory.ActiveJournal, resultErr error) {
 	if ctx == nil || entry == nil || filesystem == nil || work == nil {
 		return journalinventory.ActiveJournal{}, fmt.Errorf("management release requires selected journal authority and work allocation")
 	}
@@ -65,7 +66,7 @@ func CaptureManagementRelease(ctx context.Context, recoveryDir string, release j
 		resultErr = errors.Join(resultErr, prepared.Abort(context.WithoutCancel(ctx)), ctx.Err())
 		if resultErr != nil {
 			active = journalinventory.ActiveJournal{}
-			resultErr = NewPublicationError(directory, outcome, resultErr)
+			resultErr = journalpublication.NewPublicationError(directory, outcome, resultErr)
 		}
 	}()
 	if commitErr != nil {

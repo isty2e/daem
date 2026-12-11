@@ -125,17 +125,20 @@ type operation struct {
 	options   Options
 	statePath string
 	stateDir  string
+	directory string
 	localRoot *rootedpath.CapturedRoot
 	rename    fileset.CommitRename
 }
 
-func openOperation(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options) (*operation, error) {
+func selectOperation(ctx context.Context, release journalrecord.ManagementRelease, paths Paths, options Options) (*operation, error) {
 	if ctx == nil || options.Work == nil || options.Filesystem == nil {
 		return nil, fmt.Errorf("management release requires selected filesystem and work allocation")
 	}
-	release, ok := source.Record().ManagementRelease()
-	if !ok {
-		return nil, fmt.Errorf("management release requires its exact active journal")
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := release.Validate(); err != nil {
+		return nil, err
 	}
 	state, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(paths.State, physicalwork.MaximumPhysicalPathDepth, options.Work)
 	if err != nil {
@@ -153,22 +156,35 @@ func openOperation(ctx context.Context, source journalinventory.ActiveJournal, p
 	if err != nil {
 		return nil, err
 	}
-	if filepath.Join(recoveryDir, release.OperationID()) != source.OperationDir() {
-		return nil, fmt.Errorf("selected recovery root differs from the recorded operation")
-	}
-	journal, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(source.OperationDir(), physicalwork.MaximumPhysicalPathDepth, options.Work)
+	directory := filepath.Join(recoveryDir, release.OperationID())
+	journal, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(directory, physicalwork.MaximumPhysicalPathDepth, options.Work)
 	if err != nil {
 		return nil, err
 	}
 	if err := requireDisjointJournal(release, journal.Exact()); err != nil {
 		return nil, err
 	}
+	return &operation{directory: directory, release: release, paths: paths, options: options, statePath: statePath, stateDir: filepath.Dir(statePath)}, nil
+}
+
+func openOperation(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options) (*operation, error) {
+	release, ok := source.Record().ManagementRelease()
+	if !ok {
+		return nil, fmt.Errorf("management release requires its exact active journal")
+	}
+	operation, err := selectOperation(ctx, release, paths, options)
+	if err != nil {
+		return nil, err
+	}
+	if operation.directory != source.OperationDir() {
+		return nil, fmt.Errorf("selected recovery root differs from the recorded operation")
+	}
 
 	reopened, retiring, err := journalinventory.ReopenManagementRelease(ctx, source, options.Filesystem, options.Work)
 	if err != nil {
 		return nil, err
 	}
-	releaseOperation := &operation{source: reopened, retiring: retiring, release: release, paths: paths, options: options, statePath: statePath, stateDir: filepath.Dir(statePath)}
+	operation.source, operation.retiring = reopened, retiring
 	localPath := filepath.Join(source.OperationDir(), journalrecord.ReleasePhaseDirectory)
 	root, err := rootedpath.CaptureCanonicalRootNoFollowBounded(localPath, physicalwork.MaximumPhysicalPathDepth, options.Work)
 	if err != nil {
@@ -178,8 +194,8 @@ func openOperation(ctx context.Context, source journalinventory.ActiveJournal, p
 	if err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
-	releaseOperation.localRoot, releaseOperation.rename = root, rename
-	return releaseOperation, nil
+	operation.localRoot, operation.rename = root, rename
+	return operation, nil
 }
 
 func requireDisjointJournal(release journalrecord.ManagementRelease, journal pathauthority.Exact) error {

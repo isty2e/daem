@@ -11,14 +11,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 )
 
-// ExecutePublished commits the selected local files, settles ownership and
-// retires the published journal under the caller's unchanged leases.
-func ExecutePublished(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options, files []fileset.FileTarget) error {
-	return completeRelease(ctx, source, paths, options, func(operation *operation) error {
-		return operation.commitLocal(ctx, files)
-	})
-}
-
 // RecoverPublished settles the selected active operation without rebuilding it
 // from the current manifest. A prepared retirement has only read and cleanup
 // authority and cannot reopen the local or registry effects.
