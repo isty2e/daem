@@ -22,8 +22,9 @@ type FileSetInput struct {
 }
 
 type operations struct {
-	writeFile    func(context.Context, string, []byte, os.FileMode) error
-	commitRename *CommitRename
+	writeFile          func(context.Context, string, []byte, os.FileMode) error
+	commitRename       *CommitRename
+	confirmControlFile confirmControlFile
 }
 
 // FileSetAuthorityPath returns the stable evidence root a caller must lease before

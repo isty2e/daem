@@ -1,10 +1,10 @@
 package fileset
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -102,9 +102,10 @@ func TestCommitRenameRetainsMarkerUntilRestoredControlIsDurable(t *testing.T) {
 	ctx := t.Context()
 	input, expected := retainedCommitFixture(t)
 	input.Targets, expected = input.Targets[1:], expected[:2]
-	before := strings.Repeat("recorded declaration\n", 512)
-	writeFixture(t, expected[0].Path, before, expected[0].BeforeMode)
-	expected[0].BeforeHash = hashBytes([]byte(before))
+	declaration, err := filepath.EvalSymlinks(expected[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	phaseDir := filepath.Join(input.StateDir, "release-journal", "local")
 	ready := filepath.Join(phaseDir, "ready")
@@ -117,11 +118,7 @@ func TestCommitRenameRetainsMarkerUntilRestoredControlIsDurable(t *testing.T) {
 
 	// An earlier rollback restored the visible bytes and witness. The live
 	// marker still needs confirmation of the declaration in another directory.
-	work := commitPointTestBudget(t)
-	if err := work.AdmitPhysicalWork(0, 0, work.RemainingBytes()-(maximumMarkerBytes+4096)); err != nil {
-		t.Fatal(err)
-	}
-	rename, err := BindCommitRename(root, "ready", "committed", []byte(releaseWitness), work)
+	rename, err := BindCommitRename(root, "ready", "committed", []byte(releaseWitness), commitPointTestBudget(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,17 +126,33 @@ func TestCommitRenameRetainsMarkerUntilRestoredControlIsDurable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareMarker(ctx, input.StateDir, files); err != nil {
+	marker, err := prepareMarker(ctx, input.StateDir, files)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if phase, err := rename.Recover(ctx, input.StateDir, expected); err == nil || phase != "" {
-		t.Fatalf("recovery bypassed confirmation of the restored image: phase=%q err=%v", phase, err)
+
+	syncFailed := errors.New("injected control sync failure")
+	ops := operations{
+		commitRename: &rename,
+		confirmControlFile: func(ctx context.Context, capability rootedpath.CommitCapability, identity storagecommit.EntryIdentity) error {
+			path, err := capability.Destination().LexicalPath()
+			if err != nil {
+				return err
+			}
+			if path == declaration {
+				return syncFailed
+			}
+			return storagecommit.ConfirmRootedFilePersistence(ctx, capability, identity)
+		},
+	}
+	if err := recoverLoadedFileSet(ctx, input.StateDir, marker, ops); !errors.Is(err, syncFailed) {
+		t.Fatalf("recovery did not return the selected control sync failure: %v", err)
 	}
 	if _, err := os.Stat(markerPath(input.StateDir)); err != nil {
 		t.Fatal("recovery lost the marker while confirmation was blocked", err)
 	}
 	assertContent(t, ready, releaseWitness)
-	assertContent(t, expected[0].Path, before)
+	assertContent(t, declaration, "declaration-before")
 
 	retry, err := BindCommitRename(root, "ready", "committed", []byte(releaseWitness), commitPointTestBudget(t))
 	if err != nil {

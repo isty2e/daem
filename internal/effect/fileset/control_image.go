@@ -12,14 +12,17 @@ import (
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 )
 
+type confirmControlFile func(context.Context, rootedpath.CommitCapability, storagecommit.EntryIdentity) error
+
 // RequireControlImage compares an independently qualified control file
 // without following links or inferring a phase. An empty digest requires
 // absence under the existing parent. A zero mode leaves permissions alone.
 func RequireControlImage(ctx context.Context, path, digest string, mode fs.FileMode, work PhysicalWorkBudget) error {
-	return requireControlImage(ctx, path, digest, mode, work, false)
+	return requireControlImage(ctx, path, digest, mode, work, nil)
 }
 
-func requireControlImage(ctx context.Context, path, digest string, mode fs.FileMode, work PhysicalWorkBudget, persist bool) (resultErr error) {
+// A nil confirm only compares the image; otherwise its persistence is checked.
+func requireControlImage(ctx context.Context, path, digest string, mode fs.FileMode, work PhysicalWorkBudget, confirm confirmControlFile) (resultErr error) {
 	if ctx == nil || work == nil || path == "" {
 		return fmt.Errorf("file-set image comparison requires context, selected path and work allocation")
 	}
@@ -51,7 +54,7 @@ func requireControlImage(ctx context.Context, path, digest string, mode fs.FileM
 		}
 		_, err := storagecommit.CaptureRootedEntryIdentity(ctx, capability)
 		if errors.Is(err, fs.ErrNotExist) {
-			if persist {
+			if confirm != nil {
 				_, err := storagecommit.ConfirmRootedEntryAbsentWithOutcome(ctx, capability)
 				return err
 			}
@@ -66,8 +69,8 @@ func requireControlImage(ctx context.Context, path, digest string, mode fs.FileM
 	if hashBytes(content) != digest || mode != 0 && currentMode.Perm() != mode {
 		return mismatch
 	}
-	if persist {
-		return storagecommit.ConfirmRootedFilePersistence(ctx, capability, identity)
+	if confirm != nil {
+		return confirm(ctx, capability, identity)
 	}
 	return nil
 }

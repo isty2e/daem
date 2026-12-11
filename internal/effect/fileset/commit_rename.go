@@ -281,6 +281,11 @@ func (ops operations) confirmTerminalImages(ctx context.Context, marker transact
 	if ops.commitRename == nil {
 		return nil
 	}
+	confirm := ops.confirmControlFile
+	if confirm == nil {
+		confirm = storagecommit.ConfirmRootedFilePersistence
+	}
+
 	for _, target := range marker.Targets {
 		if ops.renameFor(target) != nil {
 			continue
@@ -289,7 +294,7 @@ func (ops operations) confirmTerminalImages(ctx context.Context, marker transact
 		if phase == CommitPointAfter && target.Write {
 			digest = target.AfterHash
 		}
-		if err := requireControlImage(ctx, target.Path, digest, 0, ops.commitRename.work, true); err != nil {
+		if err := requireControlImage(ctx, target.Path, digest, 0, ops.commitRename.work, confirm); err != nil {
 			return fmt.Errorf("confirm terminal file-set control %q: %w", target.Path, err)
 		}
 	}
