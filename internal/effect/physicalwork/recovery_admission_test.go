@@ -31,7 +31,7 @@ func TestRecoveryRemovalAdmissionBoundsRepeatedPlanningWithoutReset(t *testing.T
 		t.Fatal("repeated admission reset the operation")
 	}
 	limit := demands.Len() * (removalObservationsPerIntent + 3*removalPlanningObservationsPerIntent)
-	for index := 0; index < limit; index++ {
+	for index := range limit {
 		if err := budget.AdmitObservation(); err != nil {
 			t.Fatalf("finite recovery observation %d: %v", index, err)
 		}

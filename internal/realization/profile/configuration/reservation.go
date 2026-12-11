@@ -365,8 +365,8 @@ func moduleEntrypointPath(nativePath, directory string) bool {
 func versionedRuntimePath(nativePath string) bool {
 	parts := strings.Split(nativePath, "/")
 	name := parts[0]
-	if strings.HasSuffix(name, "-wal") {
-		name = strings.TrimSuffix(name, "-wal")
+	if before, ok := strings.CutSuffix(name, "-wal"); ok {
+		name = before
 	} else {
 		name = strings.TrimSuffix(name, "-shm")
 	}

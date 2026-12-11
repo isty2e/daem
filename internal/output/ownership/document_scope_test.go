@@ -116,7 +116,7 @@ func TestDocumentViewRetainsEntireIntersectingRecordAndItsPhase(t *testing.T) {
 		t.Fatal("projection truncated a multi-document obligation")
 	}
 	for left := range views {
-		for right := 0; right < left; right++ {
+		for right := range left {
 			lh, lerr := views[left].Fingerprint()
 			rh, rerr := views[right].Fingerprint()
 			if lerr != nil || rerr != nil || views[left].Equal(views[right]) || lh == rh {

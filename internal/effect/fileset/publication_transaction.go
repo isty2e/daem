@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -41,9 +42,7 @@ func CommitFreshFileSet5(ctx context.Context, input PublicationInput) error {
 		return err
 	}
 	materializers := make(map[string]PublicationMaterializer, len(input.Materializers))
-	for path, materialize := range input.Materializers {
-		materializers[path] = materialize
-	}
+	maps.Copy(materializers, input.Materializers)
 	changed := 0
 	for _, target := range input.Intent.targets {
 		materialize, present := materializers[target.path]

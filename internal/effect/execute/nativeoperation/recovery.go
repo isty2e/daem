@@ -386,8 +386,7 @@ func compileNativeRecoverySchedule(operation *journal.NativeRecoveryOperation) (
 func compileNativeRecoverySteps(steps []nativeRecoveryStep) (operationplan.EffectStructure, error) {
 	var builder operationplan.EffectStructureBuilder
 	node := builder.Step("native-recovery/complete", operationplan.EffectStepTerminal)
-	for index := len(steps) - 1; index >= 0; index-- {
-		step := steps[index]
+	for _, step := range slices.Backward(steps) {
 		node = operationplan.EffectSequence(builder.Step(step.name, step.kind), builder.Choice(step.name+"/outcome", builder.Step(step.name+"/failed", operationplan.EffectStepTerminal), node))
 	}
 	return builder.Compile(node)

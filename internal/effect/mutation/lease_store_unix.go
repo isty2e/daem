@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -595,8 +596,8 @@ func (namespace *unixLeaseNamespace) Close() error {
 	}
 	namespace.closed = true
 	var failures []error
-	for index := len(namespace.directories) - 1; index >= 0; index-- {
-		if err := namespace.directories[index].file.Close(); err != nil {
+	for _, directory := range slices.Backward(namespace.directories) {
+		if err := directory.file.Close(); err != nil {
 			failures = append(failures, err)
 		}
 	}

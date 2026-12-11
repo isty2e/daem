@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/observe/pipackage"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
@@ -129,14 +130,7 @@ func requireNativeSelectedActors(checks, actors []selecteddoc.SelectedDocumentEd
 		if !check.Changed() {
 			continue
 		}
-		found := false
-		for _, actor := range actors {
-			if check.SameMutation(actor) {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.ContainsFunc(actors, check.SameMutation) {
 			return fmt.Errorf("native selected mutation has no bound publication actor")
 		}
 		matched++

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -349,9 +350,9 @@ func (set *LeaseSet) Release() error {
 		set.mu.Lock()
 		defer set.mu.Unlock()
 		failures := make([]error, 0)
-		for index := len(set.held) - 1; index >= 0; index-- {
-			if err := set.held[index].record.Unlock(); err != nil {
-				failures = append(failures, fmt.Errorf("release mutation domain %s: %w", set.held[index].domain.label, err))
+		for _, lease := range slices.Backward(set.held) {
+			if err := lease.record.Unlock(); err != nil {
+				failures = append(failures, fmt.Errorf("release mutation domain %s: %w", lease.domain.label, err))
 			}
 		}
 		if set.namespace != nil {

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
 
@@ -376,8 +377,8 @@ func (rollback hostRollback) restore(
 		groups[key] = append(groups[key], entry)
 	}
 	restored := make(map[string]struct{})
-	for index := len(rollback.entries) - 1; index >= 0; index-- {
-		key := filepath.Clean(rollback.entries[index].destination.HostPath())
+	for _, entry := range slices.Backward(rollback.entries) {
+		key := filepath.Clean(entry.destination.HostPath())
 		if _, present := restored[key]; present {
 			continue
 		}

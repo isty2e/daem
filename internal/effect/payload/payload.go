@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sync"
 
 	"github.com/isty2e/daem/internal/output"
@@ -233,11 +234,11 @@ func (set PayloadSet) Cleanup() error {
 func (cleanup *payloadCleanup) run() error {
 	cleanup.once.Do(func() {
 		var cleanupErrors []error
-		for index := len(cleanup.funcs) - 1; index >= 0; index-- {
-			if cleanup.funcs[index] == nil {
+		for _, cleanupFunc := range slices.Backward(cleanup.funcs) {
+			if cleanupFunc == nil {
 				continue
 			}
-			cleanupErrors = append(cleanupErrors, cleanup.funcs[index]())
+			cleanupErrors = append(cleanupErrors, cleanupFunc())
 		}
 		cleanup.err = errors.Join(cleanupErrors...)
 	})

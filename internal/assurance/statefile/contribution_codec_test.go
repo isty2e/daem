@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -141,9 +142,7 @@ func TestContributionBoundStateCodecKeepsStrictFrameAndFrozenLegacyFamily(t *tes
 		func(fields map[string]json.RawMessage) { fields["unknown"] = json.RawMessage("true") },
 	} {
 		copy := make(map[string]json.RawMessage, len(fields))
-		for key, value := range fields {
-			copy[key] = value
-		}
+		maps.Copy(copy, fields)
 		mutate(copy)
 		content, err := json.Marshal(copy)
 		if err != nil {

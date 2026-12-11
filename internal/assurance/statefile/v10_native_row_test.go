@@ -2,6 +2,7 @@ package statefile
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -82,9 +83,7 @@ func TestStateVersionDispatchRejectsWrongScopeFieldGrammar(t *testing.T) {
 		}
 		for _, both := range []bool{false, true} {
 			candidate := make(map[string]json.RawMessage, len(rows[0])+1)
-			for key, value := range rows[0] {
-				candidate[key] = value
-			}
+			maps.Copy(candidate, rows[0])
 			if _, modern := candidate["key_path"]; modern {
 				candidate["content_path"] = candidate["key_path"]
 				if !both {

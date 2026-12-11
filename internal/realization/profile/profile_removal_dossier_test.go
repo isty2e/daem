@@ -351,7 +351,7 @@ func TestRemovalDossierDisclosureValidation(t *testing.T) {
 		}
 	}
 
-	for first := 0; first < len(fields); first++ {
+	for first := range fields {
 		for second := first + 1; second < len(fields); second++ {
 			t.Run(fields[first].name+"/conflicts-with/"+fields[second].name, func(t *testing.T) {
 				dossier := cloneDelegatedRemovalDossier(valid)

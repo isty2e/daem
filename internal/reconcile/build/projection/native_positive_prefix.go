@@ -3,6 +3,7 @@ package projection
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
@@ -90,11 +91,8 @@ func nativePositivePhaseRoots(projections []reconcile.AggregateProjectionDecisio
 	// Each topmost input key covers one indivisible ancestor/descendant transition.
 	var roots []output.KeyPath
 	for _, root := range output.TopmostKeyPaths(keys) {
-		for _, key := range desired {
-			if root.Contains(key) {
-				roots = append(roots, root)
-				break
-			}
+		if slices.ContainsFunc(desired, root.Contains) {
+			roots = append(roots, root)
 		}
 	}
 	return roots

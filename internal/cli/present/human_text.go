@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -176,8 +177,8 @@ func BoundedErrorEvidence(err error, maximumRunes int) string {
 				children = children[:remainingNodes]
 				omitted = true
 			}
-			for index := len(children) - 1; index >= 0; index-- {
-				stack = append(stack, children[index])
+			for _, child := range slices.Backward(children) {
+				stack = append(stack, child)
 			}
 			continue
 		}

@@ -215,7 +215,7 @@ func (alias Alias) ReadPaths() []string {
 	paths = append(paths, literal)
 
 	// Cleaning parent components can select a different symlinked parent.
-	for _, component := range strings.Split(filepath.ToSlash(literal), "/") {
+	for component := range strings.SplitSeq(filepath.ToSlash(literal), "/") {
 		if component == ".." {
 			return paths
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -139,9 +140,9 @@ func (source *sourceResolverOnce) get() (sourceresolution.Resolver, error) {
 
 func runCleanups(cleanups []func() error) error {
 	var cleanupErrors []error
-	for index := len(cleanups) - 1; index >= 0; index-- {
-		if cleanups[index] != nil {
-			cleanupErrors = append(cleanupErrors, cleanups[index]())
+	for _, cleanup := range slices.Backward(cleanups) {
+		if cleanup != nil {
+			cleanupErrors = append(cleanupErrors, cleanup())
 		}
 	}
 	return errors.Join(cleanupErrors...)

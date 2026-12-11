@@ -2,6 +2,7 @@ package codec
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -184,11 +185,11 @@ func UpdateHookTargets(block string, existing declaration.Hook, updated declarat
 
 	updatedByTarget := HookOverridesByTarget(updated.TargetOverrides)
 	content := []byte(block)
-	for index := len(ranges) - 1; index >= 0; index-- {
+	for index, span := range slices.Backward(ranges) {
 		if _, retained := updatedByTarget[existing.TargetOverrides[index].Target]; retained {
 			continue
 		}
-		content = declaration.RemoveDocumentRange(content, ranges[index])
+		content = declaration.RemoveDocumentRange(content, span)
 	}
 
 	rewritten := string(content)

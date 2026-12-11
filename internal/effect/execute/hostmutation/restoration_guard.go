@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
 
@@ -661,8 +662,7 @@ func (sink *rollbackTreeBackupSink) finalize() error {
 	if sink == nil || !sink.initialized || sink.finalized {
 		return fmt.Errorf("rollback tree backup is not initialized")
 	}
-	for index := len(sink.directoryModes) - 1; index >= 0; index-- {
-		directory := sink.directoryModes[index]
+	for _, directory := range slices.Backward(sink.directoryModes) {
 		if err := os.Chmod(directory.path, directory.mode.Perm()); err != nil {
 			return err
 		}

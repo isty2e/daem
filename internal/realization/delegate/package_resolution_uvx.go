@@ -104,7 +104,7 @@ func resolvedPythonSpecs(primary string, packages []string) []string {
 }
 
 func pythonOpaquePackageOption(option string) bool {
-	name := strings.SplitN(option, "=", 2)[0]
+	name, _, _ := strings.Cut(option, "=")
 	switch name {
 	case "--with-requirements", "--with-editable", "--constraints", "-c",
 		"--build-constraints", "-b", "--overrides":
@@ -115,7 +115,7 @@ func pythonOpaquePackageOption(option string) bool {
 }
 
 func pythonOptionTakesValue(option string) bool {
-	name := strings.SplitN(option, "=", 2)[0]
+	name, _, _ := strings.Cut(option, "=")
 	switch name {
 	case "--env-file", "--python-platform", "--torch-backend", "--index", "--default-index",
 		"--index-url", "-i", "--extra-index-url", "--find-links", "-f", "--index-strategy",

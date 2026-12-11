@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -245,11 +246,8 @@ func carrierHandoffInput(t *testing.T, before, after map[string]string, installe
 			t.Fatal(err)
 		}
 		input.Claims = append(input.Claims, claim)
-		for _, source := range installed {
-			if source == before[name] {
-				input.PendingRemovals = append(input.PendingRemovals, pendingCarrierRemovalFor(t, claim))
-				break
-			}
+		if slices.Contains(installed, before[name]) {
+			input.PendingRemovals = append(input.PendingRemovals, pendingCarrierRemovalFor(t, claim))
 		}
 		key, err := relationobserve.NewCorrelationKey(identity.RelationSubject(), identity.ExpectedRelation())
 		if err != nil {
