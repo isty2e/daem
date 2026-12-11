@@ -68,13 +68,29 @@ func TestRetainedCommitPointUsesLocalRecoveryBeforeClassifying(t *testing.T) {
 			if phase, err := observeCommitPoint(t, input.StateDir, point, point.Path); err == nil || phase != "" {
 				t.Fatalf("pending transaction produced a phase: %q, %v", phase, err)
 			}
+
+			allWrites := transaction.declaration && transaction.witness
+			if allWrites {
+				writeFixture(t, state.Path, "drifted-state", state.BeforeMode)
+				if err := RecoverFileSetForIntent(t.Context(), input.StateDir, expected); err == nil {
+					t.Fatal("recovery let the commit point override changed retained State")
+				}
+				if _, err := os.Stat(markerPath(input.StateDir)); err != nil {
+					t.Fatal("refused recovery lost its marker", err)
+				}
+				assertContent(t, state.Path, "drifted-state")
+				assertContent(t, declaration.Path, "declaration-after")
+				assertContent(t, point.Path, releaseWitness)
+				writeFixture(t, state.Path, "unchanged-state", state.BeforeMode)
+			}
+
 			if err := RecoverFileSetForIntent(t.Context(), input.StateDir, expected); err != nil {
 				t.Fatal(err)
 			}
 
 			assertMissing(t, transactionDir(input.StateDir))
 			assertContent(t, state.Path, "unchanged-state")
-			if transaction.declaration && transaction.witness {
+			if allWrites {
 				requireCommitPointPhase(t, input.StateDir, point, CommitPointAfter)
 				assertContent(t, declaration.Path, "declaration-after")
 			} else {
