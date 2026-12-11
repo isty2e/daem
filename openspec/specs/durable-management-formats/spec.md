@@ -107,6 +107,8 @@ Compare each target's recognized before/after content. Permissions alone do not 
 
 When a containing intent relies on a format-3 commit point for later effects, it SHALL settle its exact file-set before deciding the phase. Compare the independently selected commit-point entry with the distinct Before and After images by presence, digest and permissions. The last write may create a new `0600` file outside the disposable file-set evidence. In that case only absence under its verified immediate parent is Before. Marker absence alone does not establish either phase.
 
+A containing intent that moves an existing commit-point file SHALL qualify both selected sibling names and the one exact owned image before acting. Restore the earlier name when rolling back; do not delete that image. Before clearing an interrupted marker, confirm the selected name is durable. A foreign image, both names, or neither name does not select a phase.
+
 #### Scenario: One declaration file contains a third version
 
 - **WHEN** an interrupted file-set contains a manifest or lockfile matching neither recorded version

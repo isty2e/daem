@@ -48,7 +48,7 @@ func InspectFileSetRecoveryForIntent(ctx context.Context, stateDir string, expec
 	if err != nil {
 		return "", err
 	}
-	return inspectLoadedFileSetRecovery(ctx, canonical, marker)
+	return inspectLoadedFileSetRecovery(ctx, canonical, marker, operations{})
 }
 
 // RecoverFileSetForIntent restores or finalizes only matching marker evidence.

@@ -42,14 +42,14 @@ func InspectFileSetRecovery(ctx context.Context, stateDir string, exactPaths []s
 			return "", fmt.Errorf("interrupted file-set target %q does not belong to this operation", target.Path)
 		}
 	}
-	return inspectLoadedFileSetRecovery(ctx, canonical, marker)
+	return inspectLoadedFileSetRecovery(ctx, canonical, marker, operations{})
 }
 
-func inspectLoadedFileSetRecovery(ctx context.Context, canonical string, marker transactionMarker) (RecoveryDisposition, error) {
+func inspectLoadedFileSetRecovery(ctx context.Context, canonical string, marker transactionMarker, ops operations) (RecoveryDisposition, error) {
 	if err := rejectAbandonedFileSetResidue(ctx, canonical); err != nil {
 		return "", err
 	}
-	classification, err := classifyTargets(ctx, marker)
+	classification, err := ops.classifyTargets(ctx, marker)
 	if err != nil {
 		return "", err
 	}

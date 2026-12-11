@@ -22,7 +22,8 @@ type FileSetInput struct {
 }
 
 type operations struct {
-	writeFile func(context.Context, string, []byte, os.FileMode) error
+	writeFile    func(context.Context, string, []byte, os.FileMode) error
+	commitRename *CommitRename
 }
 
 // FileSetAuthorityPath returns the stable evidence root a caller must lease before
@@ -390,11 +391,14 @@ func recoverWithOperationsVersion(
 }
 
 func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transactionMarker, ops operations) error {
-	classification, err := classifyTargets(ctx, marker)
+	classification, err := ops.classifyTargets(ctx, marker)
 	if err != nil {
 		return err
 	}
 	if classification.cleanAfter {
+		if err := ops.confirmCommitPoint(ctx, CommitPointAfter); err != nil {
+			return err
+		}
 		if err := removeTransactionDir(ctx, stateDir); err != nil {
 			return err
 		}
@@ -493,30 +497,49 @@ type targetClassification struct {
 }
 
 func classifyTargets(ctx context.Context, marker transactionMarker) (targetClassification, error) {
+	return (operations{}).classifyTargets(ctx, marker)
+}
+
+func (ops operations) classifyTargets(ctx context.Context, marker transactionMarker) (targetClassification, error) {
 	result := targetClassification{cleanAfter: true, recoverable: true}
 	for index, target := range marker.Targets {
-		current, _, _, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
+		before, after, err := ops.targetPositions(ctx, target)
 		if err != nil {
 			return targetClassification{}, fmt.Errorf("inspect target[%d]: %w", index, err)
 		}
-		before, after := target.positions(current.exists, current.hash)
 		result.cleanAfter = result.cleanAfter && after
 		result.recoverable = result.recoverable && (before || after)
 	}
 	return result, nil
 }
 
+func (ops operations) targetPositions(ctx context.Context, target targetMarker) (before, after bool, err error) {
+	if rename := ops.renameFor(target); rename != nil {
+		phase, _, err := rename.observe(ctx)
+		return phase == CommitPointBefore, phase == CommitPointAfter, err
+	}
+	current, _, _, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
+	if err != nil {
+		return false, false, err
+	}
+	before, after = target.positions(current.exists, current.hash)
+	return before, after, nil
+}
+
 func restoreTransaction(ctx context.Context, marker transactionMarker, ops operations) error {
 	if err := preflightRestorableBackups(ctx, marker); err != nil {
 		return err
 	}
-	return restoreTargets(ctx, marker, ops, func(target targetMarker) ([]byte, error) {
+	if err := restoreTargets(ctx, marker, ops, func(target targetMarker) ([]byte, error) {
 		content, _, err := readTransactionFile(ctx, target.Before.BackupPath)
 		if err == nil && hashBytes(content) != target.Before.Hash {
 			return nil, fmt.Errorf("backup %q does not match recorded hash", target.Before.BackupPath)
 		}
 		return content, err
-	})
+	}); err != nil {
+		return err
+	}
+	return ops.confirmCommitPoint(ctx, CommitPointBefore)
 }
 
 func restoreTransactionWithBudget(
@@ -633,6 +656,9 @@ func (target targetMarker) positions(exists bool, hash string) (before, after bo
 }
 
 func (target targetMarker) publish(ctx context.Context, content []byte, ops operations) error {
+	if rename := ops.renameFor(target); rename != nil {
+		return rename.move(ctx, CommitPointAfter)
+	}
 	current, _, identity, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
 	if err != nil {
 		return err
@@ -657,6 +683,12 @@ func (ops operations) commit(ctx context.Context, path string, current Publicati
 func restoreTargets(ctx context.Context, marker transactionMarker, ops operations, readBackup func(targetMarker) ([]byte, error)) error {
 	var failures []error
 	for _, target := range marker.Targets {
+		if rename := ops.renameFor(target); rename != nil {
+			if err := rename.move(ctx, CommitPointBefore); err != nil {
+				failures = append(failures, fmt.Errorf("restore commit point: %w", err))
+			}
+			continue
+		}
 		current, _, identity, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
 		if err == nil {
 			before, after := target.positions(current.exists, current.hash)
@@ -691,7 +723,7 @@ func rollbackFailure(
 	ops operations,
 ) error {
 	rollbackContext := context.WithoutCancel(ctx)
-	classification, classificationErr := classifyTargets(rollbackContext, marker)
+	classification, classificationErr := ops.classifyTargets(rollbackContext, marker)
 	if classificationErr != nil || !classification.recoverable {
 		if classificationErr != nil {
 			return fmt.Errorf("%w; rollback classification failed: %v; transaction marker remains at %s", primary, classificationErr, activeMarkerPath)
