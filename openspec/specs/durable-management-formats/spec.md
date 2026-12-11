@@ -105,10 +105,18 @@ These checks match paths and recorded evidence, not the original command line. P
 
 Compare each target's recognized before/after content. Permissions alone do not make a manifest/lock pair a third version. Any unrecognized target value, wrong namespace, invalid image or out-of-authority path leaves the files and evidence in place. Verify restore inputs, including type, size and hash, before writing; do not restore a target already at its verified before-state.
 
+When a containing intent relies on a format-3 commit point for later effects, it SHALL settle its exact file-set before deciding the phase. Compare the independently selected commit-point entry with the distinct Before and After images by presence, digest and permissions. The last write may create a new `0600` file outside the disposable file-set evidence. In that case only absence under its verified immediate parent is Before. Marker absence alone does not establish either phase.
+
 #### Scenario: One declaration file contains a third version
 
 - **WHEN** an interrupted file-set contains a manifest or lockfile matching neither recorded version
 - **THEN** its owning recovery route refuses rather than replacing the unrecognized edit
+
+#### Scenario: A file-set retains State and commits through a separate file
+
+- **WHEN** a file-set retains State and creates an independently qualified commit-point file
+- **THEN** the file does not establish a phase while the file-set fence is pending
+- **AND** once the file-set settles, the exact file establishes After and its verified absence establishes Before
 
 ### Requirement: Bound storage evidence without turning it into partial authority
 

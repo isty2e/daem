@@ -138,8 +138,9 @@ views {
     title 'Recovery of native configuration management release'
     description '''
       This journal is for an interrupted management release, not Apply or an unrelated declaration edit. Its own
-      transaction can settle before current State and ownership determine the remaining release. Once the file-set
-      is settled, later declaration and lock edits remain intact. The recovery never rewrites host content.
+      file-set settles before the State file can establish the local commit phase. Recovery checks the exact
+      State file and Snapshot before deciding whether to finish the release. Later declaration and lock edits
+      stay intact, and recovery never rewrites host content.
     '''
     link ../internal/workflow/authoring/agent_config_release_execute.go 'Management-release journal creation'
     link ../internal/workflow/recover/native_release.go 'Release-specific recovery identity and domains'
@@ -159,7 +160,7 @@ views {
     daem.commands.recover -> daem.owners.effect 'Execute selected native management release recovery'
     daem.owners.effect -> files.registries 'Refuse pending protection for the selected release'
     daem.owners.effect -> daem.io.fileset 'Settle only the journal’s manifest, default lock and State transaction'
-    daem.owners.effect -> files.state 'Assess the current State after local settlement'
+    daem.owners.effect -> files.state 'Check the State commit point and matching Snapshot after settlement'
     daem.owners.effect -> files.registries 'Keep or finish releasing the old owner’s exact metadata'
     daem.owners.effect -> daem.io.journal 'Retire settled release evidence'
   }

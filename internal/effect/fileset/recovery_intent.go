@@ -98,19 +98,8 @@ func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTar
 	}
 	targets := make(map[string]RecoveryTarget, len(expected))
 	for _, target := range expected {
-		if target.BeforeExists {
-			if !isHash(target.BeforeHash) || target.BeforeMode == 0 || target.BeforeMode&^os.ModePerm != 0 {
-				return nil, fmt.Errorf("%w: invalid target before-image", ErrRecoveryIntentMismatch)
-			}
-		} else if target.BeforeHash != "" || target.BeforeMode != 0 {
-			return nil, fmt.Errorf("%w: absent before-image has file metadata", ErrRecoveryIntentMismatch)
-		}
-		if target.Write {
-			if !isHash(target.AfterHash) {
-				return nil, fmt.Errorf("%w: invalid target after-image", ErrRecoveryIntentMismatch)
-			}
-		} else if target.AfterHash != "" || target.CommitPoint {
-			return nil, fmt.Errorf("%w: retained target has publication metadata", ErrRecoveryIntentMismatch)
+		if err := target.validateImages(); err != nil {
+			return nil, err
 		}
 		path, err := mutation.CanonicalDirectoryEntryPath(target.Path)
 		if err != nil {
@@ -123,6 +112,24 @@ func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTar
 		targets[path] = target
 	}
 	return targets, nil
+}
+
+func (target RecoveryTarget) validateImages() error {
+	if target.BeforeExists {
+		if !isHash(target.BeforeHash) || target.BeforeMode == 0 || target.BeforeMode&^os.ModePerm != 0 {
+			return fmt.Errorf("%w: invalid target before-image", ErrRecoveryIntentMismatch)
+		}
+	} else if target.BeforeHash != "" || target.BeforeMode != 0 {
+		return fmt.Errorf("%w: absent before-image has file metadata", ErrRecoveryIntentMismatch)
+	}
+	if target.Write {
+		if !isHash(target.AfterHash) {
+			return fmt.Errorf("%w: invalid target after-image", ErrRecoveryIntentMismatch)
+		}
+	} else if target.AfterHash != "" || target.CommitPoint {
+		return fmt.Errorf("%w: retained target has publication metadata", ErrRecoveryIntentMismatch)
+	}
+	return nil
 }
 
 func matchFileSetIntent(marker transactionMarker, targets map[string]RecoveryTarget) error {

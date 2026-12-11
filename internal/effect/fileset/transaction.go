@@ -645,13 +645,13 @@ func (target targetMarker) publish(ctx context.Context, content []byte, ops oper
 
 func (ops operations) commit(ctx context.Context, path string, current PublicationImage, identity storagecommit.EntryIdentity, content []byte) error {
 	if ops.writeFile != nil {
-		mode := os.FileMode(0o600)
+		mode := newFileSetFileMode
 		if current.exists {
 			mode = current.mode
 		}
 		return ops.writeFile(ctx, path, content, mode)
 	}
-	return commitPublicationImage(ctx, path, current, identity, content, 0o600)
+	return commitPublicationImage(ctx, path, current, identity, content, newFileSetFileMode)
 }
 
 func restoreTargets(ctx context.Context, marker transactionMarker, ops operations, readBackup func(targetMarker) ([]byte, error)) error {

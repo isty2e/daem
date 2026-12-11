@@ -223,12 +223,16 @@ model {
         The file-set marker identifies one publication with selected targets and before/after evidence. Local declaration
         changes and shared metadata conversion use different authority scopes. A published file-set marker can remain
         beside an active Apply journal: recovery of that journal does not imply the marker is settled. Matching
-        NativeRelease recovery is the exception that settles its own local file-set before interpreting current State.
+        native release settles its own exact local file-set before interpreting its commit point.
+        A format-3 commit point can be a distinct file published last and kept outside the disposable marker tree.
+        After the fence is clear, qualification compares the independently selected entry to its exact Before and After
+        images. The current native release uses the State file for this check and also verifies the Snapshot.
         Invalid file-set evidence or unprovable StateDir access blocks active journal recovery.
       '''
       link ../../internal/effect/fileset/transaction.go 'Published, invalid, markerless, and other fence observations'
       link ../../internal/workflow/recover/recover.go 'Independent recovery fences'
       link ../../internal/effect/execute/nativeoperation/release.go 'Settle the release-owned file-set before State'
+      link ../../internal/effect/fileset/commit_point.go 'Read the exact commit-point entry after settlement'
       link ../../internal/effect/metadataconversion/recover.go 'Separate metadata cohort recovery'
     }
   }

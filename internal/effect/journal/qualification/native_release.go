@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -15,7 +14,6 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-	"github.com/isty2e/daem/internal/effect/workmeasure"
 	"github.com/isty2e/daem/internal/output/ownership"
 )
 
@@ -62,10 +60,8 @@ func AssessNativeRelease(ctx context.Context, source journalinventory.ActiveJour
 	if !present {
 		return NativeReleaseAssessment{}, fmt.Errorf("native release assessment requires its inventory purpose")
 	}
-	if err := fileset.ObserveClearFenceAt(ctx, filepath.Dir(options.Paths.State), physicalwork.MaximumPhysicalPathDepth, options.Budget); err != nil {
-		return NativeReleaseAssessment{}, err
-	}
-	if _, err := MatchNativeReleaseTargets(ctx, release, options.Paths, options.Budget); err != nil {
+	targets, err := MatchNativeReleaseTargets(ctx, release, options.Paths, options.Budget)
+	if err != nil {
 		return NativeReleaseAssessment{}, err
 	}
 	if err := ValidateNativeRevision(ctx, source.OperationDir(), source.Identity().JournalAuthorityFingerprint(), source.PhysicalAuthority(), options.Filesystem, options.OperationAuthority, options.Budget); err != nil {
@@ -85,17 +81,10 @@ func AssessNativeRelease(ctx context.Context, source journalinventory.ActiveJour
 		len(entries) != 1 || entries[0].Name() != journalrecord.FileName || entries[0].Kind() != mutationfs.EntryKindFile || !entries[0].OwnedByInvoker() {
 		return NativeReleaseAssessment{}, fmt.Errorf("native release journal-only evidence changed")
 	}
-	current, err := options.State(ctx)
-	if err != nil {
-		return NativeReleaseAssessment{}, err
-	}
-	after := current.Equal(release.After())
-	if !after && !current.Equal(release.Before()) {
-		return NativeReleaseAssessment{}, fmt.Errorf("native release current state matches neither complete Before nor After")
-	}
-	files := release.LocalFiles()
+
+	var phase fileset.CommitPointPhase
 	paths := []string{options.Paths.Manifest, options.Paths.DefaultLock, options.Paths.State}
-	for index, file := range files {
+	for index, target := range targets {
 		if options.LocalAuthorities[index] == nil {
 			return NativeReleaseAssessment{}, fmt.Errorf("native release local target authority is missing")
 		}
@@ -103,41 +92,34 @@ func AssessNativeRelease(ctx context.Context, source journalinventory.ActiveJour
 		if err != nil {
 			return NativeReleaseAssessment{}, err
 		}
-		if err := RequireOperationDestination(capability, paths[index]); err != nil {
-			return NativeReleaseAssessment{}, errors.Join(err, capability.Close())
+		if target.CommitPoint {
+			phase, err = fileset.ObserveSettledIntentCommitPoint(ctx, filepath.Dir(target.Path), target, capability, options.Filesystem, options.Budget)
+		} else {
+			err = RequireOperationDestination(capability, paths[index])
 		}
-		if file.Role() != journalrecord.NativeReleaseState {
-			if err := capability.Close(); err != nil {
-				return NativeReleaseAssessment{}, err
-			}
-			continue
-		}
-
-		maximum := min(journalrecord.MaximumBytes, options.Budget.RemainingBytes())
-		if maximum <= 0 {
-			return NativeReleaseAssessment{}, errors.Join(fmt.Errorf("native release control observation exceeds its byte allocation"), capability.Close())
-		}
-		content, mode, _, readErr := options.Filesystem.ReadRootedRegularFileUpTo(ctx, capability, maximum)
-		closeErr := capability.Close()
-		charged := int64(len(content))
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-			charged = maximum
-		}
-		work, workErr := workmeasure.NewArtifactWork(1, charged)
-		if workErr == nil {
-			workErr = options.Budget.AdmitTree(work)
-		}
-		if workErr != nil {
-			return NativeReleaseAssessment{}, errors.Join(readErr, closeErr, workErr)
-		}
-		digest := file.BeforeSHA256()
-		if after {
-			digest = file.AfterSHA256()
-		}
-		if readErr != nil || closeErr != nil || mode.Perm() != file.BeforeMode() || journalrecord.Fingerprint(content) != digest {
-			return NativeReleaseAssessment{}, errors.Join(fmt.Errorf("native release local file differs from its selected phase"), readErr, closeErr)
+		if err := errors.Join(err, capability.Close()); err != nil {
+			return NativeReleaseAssessment{}, err
 		}
 	}
+
+	var expected durable.Snapshot
+	switch phase {
+	case fileset.CommitPointBefore:
+		expected = release.Before()
+	case fileset.CommitPointAfter:
+		expected = release.After()
+	default:
+		return NativeReleaseAssessment{}, fmt.Errorf("native release requires its State commit point")
+	}
+	current, err := options.State(ctx)
+	if err != nil {
+		return NativeReleaseAssessment{}, err
+	}
+	if !current.Equal(expected) {
+		return NativeReleaseAssessment{}, fmt.Errorf("native release State does not match its selected commit phase")
+	}
+
+	after := phase == fileset.CommitPointAfter
 	registry, err := options.Registry(ctx)
 	if err != nil {
 		return NativeReleaseAssessment{}, err
