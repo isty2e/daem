@@ -108,6 +108,24 @@ func (rename CommitRename) ObserveSettled(ctx context.Context, stateDir string) 
 	return phase, err
 }
 
+// ConfirmSettled observes a clear fence and persists absence at the shared
+// file-set parent before any following registry effects or journal retirement.
+func (rename CommitRename) ConfirmSettled(ctx context.Context, stateDir string) (_ CommitPointPhase, resultErr error) {
+	root, err := rename.openCleanupRoot(ctx, stateDir)
+	if err != nil {
+		return "", err
+	}
+	defer func() { resultErr = errors.Join(resultErr, root.root.Close()) }()
+	phase, err := rename.ObserveSettled(ctx, root.authority.PhysicalRoot())
+	if err != nil {
+		return "", err
+	}
+	if err := root.confirmAbsent(ctx, commitCleanupName); err != nil {
+		return "", err
+	}
+	return phase, nil
+}
+
 // Recover settles a still-pending file set in the direction the caller qualified.
 func (rename CommitRename) Recover(ctx context.Context, stateDir string, expected []RecoveryTarget, approved RecoveryDisposition) (CommitPointPhase, error) {
 	if approved != RecoveryRollback && approved != RecoveryFinalize {
@@ -149,7 +167,7 @@ func (rename CommitRename) canonicalStateDir(ctx context.Context, stateDir strin
 	if err != nil {
 		return "", err
 	}
-	if pathsOverlap(rename.parent, transactionDir(canonical)) {
+	if pathsOverlap(rename.parent, transactionDir(canonical)) || pathsOverlap(rename.parent, commitCleanupPath(canonical)) {
 		return "", fmt.Errorf("%w: commit rename overlaps disposable file-set evidence", ErrRecoveryIntentMismatch)
 	}
 	return canonical, nil
@@ -169,7 +187,7 @@ func (rename CommitRename) selection(ctx context.Context, stateDir string, expec
 		if err != nil {
 			return "", nil, err
 		}
-		if control.CommitPoint || pathsOverlap(path, rename.parent) {
+		if control.CommitPoint || pathsOverlap(path, rename.parent) || pathsOverlap(path, commitCleanupPath(canonical)) {
 			return "", nil, fmt.Errorf("%w: control overlaps commit rename authority", ErrRecoveryIntentMismatch)
 		}
 		control.Path = path

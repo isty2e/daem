@@ -298,6 +298,13 @@ func marshalMarker(marker transactionMarker) ([]byte, error) {
 	return content, nil
 }
 
+func loadPendingMarker(ctx context.Context, stateDir string) (transactionMarker, error) {
+	if err := observeCommitCleanupFence(ctx, stateDir, mutationfs.MaximumPhysicalPathDepth, &fenceObservationBudget{}); err != nil {
+		return transactionMarker{}, err
+	}
+	return loadMarker(ctx, markerPath(stateDir))
+}
+
 func loadMarker(ctx context.Context, path string) (transactionMarker, error) {
 	canonicalPath, err := mutation.CanonicalDirectoryEntryPath(path)
 	if err != nil {

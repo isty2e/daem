@@ -79,7 +79,7 @@ func loadFileSetIntent(ctx context.Context, stateDir string, expected []Recovery
 	if err != nil {
 		return "", transactionMarker{}, err
 	}
-	marker, err := loadMarker(ctx, markerPath(canonical))
+	marker, err := loadPendingMarker(ctx, canonical)
 	if err != nil {
 		return canonical, transactionMarker{}, err
 	}

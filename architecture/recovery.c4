@@ -168,10 +168,10 @@ views {
   dynamic view commonManagementReleaseRecovery {
     title 'Recovery of a common management release'
     description '''
-      Recover previews from a v28 journal rather than from the current declaration. It settles only the
-      journal's own pending file-set, if any. The retained witness then determines whether to keep the
-      old management or finish releasing it. Prepared retirement cannot reopen effects, and retired
-      residue follows the cleanup-only route.
+      Recover previews from a v28 journal. It settles only the approved local direction or clears the rest
+      of the file-set evidence matched by a terminal cleanup seal. Once that fence is clear, the retained
+      witness determines whether to keep the old management or finish releasing it. Journal retirement
+      does not replay those effects.
     '''
     link ../internal/workflow/recover/management_release.go 'Qualify the selected paths and leases'
     link ../internal/effect/execute/managementrelease/inspect.go 'Classify the release without writing'
@@ -183,7 +183,7 @@ views {
     operator -> daem.cli.run 'Authorize recovery'
     daem.commands.recover -> daem.io.leases 'Acquire and requalify the recovery authority'
     daem.commands.recover -> daem.owners.effect 'Settle the selected release'
-    daem.owners.effect -> daem.io.fileset 'Settle the matching marker, if pending, and qualify the retained witness'
+    daem.owners.effect -> daem.io.fileset 'Settle the approved local direction or finish sealed cleanup'
     daem.owners.effect -> files.registries 'If committed, finish only the matching old own reductions'
     daem.owners.effect -> daem.io.journal 'Retire the record and its witness together'
   }

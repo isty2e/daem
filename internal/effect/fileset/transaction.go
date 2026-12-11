@@ -190,7 +190,7 @@ func commitWithOperationsIntentVersion(
 		if confirmErr := ops.confirmTerminalImages(rollbackContext, marker, CommitPointBefore); confirmErr != nil {
 			return errors.Join(err, confirmErr)
 		}
-		if cleanupErr := removeTransactionDir(rollbackContext, stateDir); cleanupErr != nil {
+		if cleanupErr := ops.retireTerminalFileSet(rollbackContext, stateDir, marker, CommitPointBefore); cleanupErr != nil {
 			return fmt.Errorf("%w; remove file-set transaction marker: %v", err, cleanupErr)
 		}
 		return err
@@ -213,7 +213,7 @@ func commitWithOperationsIntentVersion(
 	if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
 		return err
 	}
-	if err := removeTransactionDir(ctx, stateDir); err != nil {
+	if err := ops.retireTerminalFileSet(ctx, stateDir, marker, CommitPointAfter); err != nil {
 		return fmt.Errorf("remove file-set transaction marker: %w", err)
 	}
 	return nil
@@ -270,6 +270,9 @@ func requireClearFileSetAtCanonicalPathVersion(
 		return fmt.Errorf("file-set transaction context is required")
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := observeCommitCleanupFence(ctx, stateDir, maximumPhysicalDepth, physicalWorkBudget); err != nil {
 		return err
 	}
 	evidencePath := transactionDir(stateDir)
@@ -378,9 +381,7 @@ func recoverWithOperationsVersion(
 			physicalWorkBudget,
 		)
 	}
-	var err error
-	var marker transactionMarker
-	marker, err = loadMarker(ctx, markerPath(stateDir))
+	marker, err := loadPendingMarker(ctx, stateDir)
 	if err != nil {
 		if errors.Is(err, errFileSetMarkerAbsent) {
 			return rejectAbandonedFileSetResidue(ctx, stateDir)
@@ -413,7 +414,7 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 		if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
 			return err
 		}
-		if err := removeTransactionDir(ctx, stateDir); err != nil {
+		if err := ops.retireTerminalFileSet(ctx, stateDir, marker, CommitPointAfter); err != nil {
 			return err
 		}
 		return rejectAbandonedFileSetResidue(ctx, stateDir)
@@ -422,7 +423,7 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 		if err := restoreTransaction(context.WithoutCancel(ctx), marker, ops); err != nil {
 			return fmt.Errorf("restore interrupted file-set transaction: %w", err)
 		}
-		if err := removeTransactionDir(context.WithoutCancel(ctx), stateDir); err != nil {
+		if err := ops.retireTerminalFileSet(context.WithoutCancel(ctx), stateDir, marker, CommitPointBefore); err != nil {
 			return err
 		}
 		return rejectAbandonedFileSetResidue(ctx, stateDir)
@@ -446,6 +447,9 @@ func recoverFileSet4WithBudget(
 	}
 	if maximumPhysicalDepth <= 0 || physicalWorkBudget == nil {
 		return fmt.Errorf("generation-4 recovery requires a path depth and shared work budget")
+	}
+	if err := observeCommitCleanupFence(ctx, canonicalStateDir, maximumPhysicalDepth, physicalWorkBudget); err != nil {
+		return err
 	}
 	marker, _, _, err := loadMarker4WithBudget(
 		ctx,
@@ -757,7 +761,7 @@ func rollbackFailure(
 	if rollbackErr := restoreTransaction(rollbackContext, marker, ops); rollbackErr != nil {
 		return fmt.Errorf("%w; rollback failed: %v; transaction marker remains at %s", primary, rollbackErr, activeMarkerPath)
 	}
-	if cleanupErr := removeTransactionDir(rollbackContext, stateDir); cleanupErr != nil {
+	if cleanupErr := ops.retireTerminalFileSet(rollbackContext, stateDir, marker, CommitPointBefore); cleanupErr != nil {
 		return fmt.Errorf("%w; rolled back file set; remove transaction marker: %v", primary, cleanupErr)
 	}
 	return fmt.Errorf("%w; rolled back file set", primary)
@@ -1250,9 +1254,17 @@ func maximumFileSetFenceCensusWork(
 		entries:        residueEntries,
 		bytes:          residueBytes,
 	}
+	sealPathWork, err := fileSetAbsolutePathWork(commitCleanupPath(stateDir), maximumPhysicalDepth)
+	if err != nil {
+		return fileSetPhysicalWork{}, err
+	}
+	totalPathWork, err := fileSetWorkAdd(max(marker.pathComponents, residue.pathComponents), sealPathWork)
+	if err != nil {
+		return fileSetPhysicalWork{}, err
+	}
 	return fileSetPhysicalWork{
-		pathComponents: max(marker.pathComponents, residue.pathComponents),
-		entries:        max(marker.entries, residue.entries),
+		pathComponents: totalPathWork,
+		entries:        max(marker.entries, residue.entries) + 1,
 		bytes:          max(marker.bytes, residue.bytes),
 	}, nil
 }

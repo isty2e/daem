@@ -448,6 +448,10 @@ func managementReleaseRecoveryAction(plan journal.ManagementReleaseRecoveryPlan)
 	switch {
 	case plan.Retiring():
 		detail = "retire the already-settled management release"
+	case plan.FileSetCleanupPending() && plan.Phase() == fileset.CommitPointBefore:
+		detail = "finish clearing the recorded file-set evidence and keep the recorded management"
+	case plan.FileSetCleanupPending():
+		detail = "finish clearing the recorded file-set evidence and complete the management release"
 	case plan.FileSetDisposition() == fileset.RecoveryRollback:
 		detail = "restore the selected local files and keep their recorded management"
 	case plan.FileSetDisposition() == fileset.RecoveryFinalize:

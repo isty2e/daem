@@ -26,7 +26,7 @@ func InspectFileSetRecovery(ctx context.Context, stateDir string, exactPaths []s
 	if err != nil {
 		return "", err
 	}
-	marker, err := loadMarker(ctx, markerPath(canonical))
+	marker, err := loadPendingMarker(ctx, canonical)
 	if err != nil {
 		return "", err
 	}

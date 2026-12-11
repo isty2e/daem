@@ -12,11 +12,12 @@ import (
 )
 
 // ManagementReleaseInspection projects qualified local evidence, not write authority.
-// Phase is the expected terminal phase; Disposition is set only for an owned pending file-set.
+// Phase is the expected terminal phase; only one of Disposition and Cleanup can be set.
 type ManagementReleaseInspection struct {
 	Phase       fileset.CommitPointPhase
 	Disposition fileset.RecoveryDisposition
 	Targets     []fileset.RecoveryTarget
+	Cleanup     fileset.CommitCleanup
 	Retiring    bool
 }
 
@@ -63,6 +64,10 @@ func (plan ManagementReleaseRecoveryPlan) FileSetDisposition() fileset.RecoveryD
 	return plan.inspection.Disposition
 }
 
+func (plan ManagementReleaseRecoveryPlan) FileSetCleanupPending() bool {
+	return plan.inspection.Cleanup.Phase() != ""
+}
+
 func (plan ManagementReleaseRecoveryPlan) LocalTargets() []fileset.RecoveryTarget {
 	return slices.Clone(plan.inspection.Targets)
 }
@@ -75,8 +80,8 @@ func (plan ManagementReleaseRecoveryPlan) Inspection() ManagementReleaseInspecti
 }
 
 func (plan ManagementReleaseRecoveryPlan) ObservationFingerprint() string {
-	return journalrecord.Fingerprint(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t",
-		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.Retiring()))
+	return journalrecord.Fingerprint(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%t",
+		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.inspection.Cleanup.Fingerprint(), plan.Retiring()))
 }
 
 func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other RecoverablePlan) bool {
@@ -84,7 +89,7 @@ func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other Recoverab
 	return ok && !plan.HasErrors() && !typed.HasErrors() && plan.source.SameSource(typed.source) &&
 		plan.inventory.equal(typed.inventory) && plan.Phase() == typed.Phase() &&
 		plan.FileSetDisposition() == typed.FileSetDisposition() && plan.Retiring() == typed.Retiring() &&
-		slices.Equal(plan.inspection.Targets, typed.inspection.Targets)
+		plan.inspection.Cleanup == typed.inspection.Cleanup && slices.Equal(plan.inspection.Targets, typed.inspection.Targets)
 }
 
 func ManagementReleaseActiveRecoveryPlan(selection RecoverablePlan) (ManagementReleaseRecoveryPlan, bool) {
@@ -109,6 +114,9 @@ func loadManagementReleaseRecoveryPlan(ctx context.Context, options PlanLoadOpti
 	if observation.Retiring != prepared || (prepared && observation.Disposition != "") ||
 		(observation.Phase != fileset.CommitPointBefore && observation.Phase != fileset.CommitPointAfter) {
 		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release phase or retirement changed during inspection")
+	}
+	if phase := observation.Cleanup.Phase(); phase != "" && (phase != observation.Phase || prepared || observation.Disposition != "") {
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release cleanup did not select a single terminal phase")
 	}
 	switch observation.Disposition {
 	case "":

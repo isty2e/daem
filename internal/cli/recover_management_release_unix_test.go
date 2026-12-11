@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -200,6 +201,56 @@ func TestRunRecoverManagementReleaseFailureDisclosesOnlyOwnedRetry(t *testing.T)
 		t.Fatalf("failed release did not disclose only its own retry: %+v", result)
 	}
 	fixture.assertCarriers(t, true)
+}
+
+func TestRunRecoverManagementReleaseResumesAfterItsMarkerWasRemoved(t *testing.T) {
+	fixture := writeManagementReleaseCLIFixture(t, true)
+	directory, err := fileset.FileSetAuthorityPath(fixture.paths.StateDir)
+	requireManagementReleaseFixture(t, err)
+	local := filepath.Join(fixture.operationDir, journalrecord.ReleasePhaseDirectory)
+	ready, committed := filepath.Join(local, journalrecord.ReleaseReadyName), filepath.Join(local, journalrecord.ReleaseCommittedName)
+	requireManagementReleaseFixture(t, os.Rename(ready, committed))
+
+	// Reopen an After seal after the exact evidence files have been removed
+	// but before removal of their empty directory and seal.
+	marker, backup := filepath.Join(directory, "transaction.json"), filepath.Join(directory, "target-001.before")
+	seal := filepath.Join(fixture.paths.StateDir, "metadata-transaction-cleanup.json")
+	content := fmt.Appendf(nil, `{"version":1,"witness":%q,"phase":"after","marker":%q,"backups":["",%q,""]}`,
+		journalrecord.Fingerprint(readCLIRecoveryFile(t, committed)),
+		journalrecord.Fingerprint(readCLIRecoveryFile(t, marker)),
+		journalrecord.Fingerprint(readCLIRecoveryFile(t, backup)))
+	requireManagementReleaseFixture(t, os.WriteFile(seal, content, 0o600))
+	requireManagementReleaseFixture(t, os.Remove(backup))
+	requireManagementReleaseFixture(t, os.Remove(marker))
+
+	manifestEdit, lockEdit := "later declaration = [\n", "later lock\n"
+	writeApplyConfirmationFile(t, fixture.paths.ManifestRoot, "selected.toml", manifestEdit)
+	writeApplyConfirmationFile(t, fixture.paths.ManifestRoot, filepath.Base(fixture.paths.LockfilePath), lockEdit)
+	if err := fileset.RecoverFileSet(t.Context(), fixture.paths.StateDir, nil); !errors.Is(err, fileset.ErrInterruptedFileSetTransaction) {
+		t.Fatalf("ordinary recovery did not fence on the release's seal: %v", err)
+	}
+	preview := fixture.run(t, "--dry-run", nil, 0)
+	assertManagementReleasePreview(t, preview)
+	if preview.ContinuingFileSetFence != "" || !bytes.Equal(readCLIRecoveryFile(t, seal), content) {
+		t.Fatalf("preview changed the seal or treated it as a separate fence: %+v", preview)
+	}
+	fixture.assertCarriers(t, true)
+
+	assertManagementReleaseCompleted(t, fixture.run(t, "--yes", nil, 0))
+	fixture.assertCarriers(t, false)
+	registry, _, err := ownershipstore.DecodePersisted(readCLIRecoveryFile(t, fixture.paths.OwnershipRegistryPath))
+	requireManagementReleaseFixture(t, err)
+	if len(registry.Claims()) != 0 ||
+		string(readCLIRecoveryFile(t, fixture.paths.ManifestPath)) != manifestEdit ||
+		string(readCLIRecoveryFile(t, fixture.paths.LockfilePath)) != lockEdit ||
+		string(readCLIRecoveryFile(t, filepath.Join(fixture.paths.ManifestRoot, "installed.txt"))) != "installed content\n" {
+		t.Fatal("cleanup did not converge selected management while keeping later edits and installed content")
+	}
+	for _, path := range []string{seal, directory, fixture.operationDir} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("settled release still retains evidence at %s: %v", path, err)
+		}
+	}
 }
 
 type observeManagementReleaseRetirement struct {

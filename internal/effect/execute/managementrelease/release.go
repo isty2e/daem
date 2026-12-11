@@ -92,9 +92,22 @@ func (operation *operation) settle(ctx context.Context, approved recoveryoperati
 		return phase, err
 	}
 
-	targets, pending, err := operation.pendingLocalRecovery(ctx)
-	if err != nil {
-		return "", err
+	cleanup := approved.Cleanup.Phase() != ""
+	var targets []fileset.RecoveryTarget
+	var pending bool
+	if cleanup {
+		if approved.Cleanup.Phase() != approved.Phase {
+			return "", mutation.StaleSnapshotError{}
+		}
+		if err := operation.requireSettledState(ctx, approved.Phase); err != nil {
+			return "", err
+		}
+	} else {
+		var err error
+		targets, pending, err = operation.pendingLocalRecovery(ctx)
+		if err != nil {
+			return "", err
+		}
 	}
 	if pending != (approved.Disposition != "") || !slices.Equal(targets, approved.Targets) {
 		return "", mutation.StaleSnapshotError{}
@@ -105,18 +118,20 @@ func (operation *operation) settle(ctx context.Context, approved recoveryoperati
 		return "", err
 	}
 	defer func() { resultErr = errors.Join(resultErr, stores.close()) }()
-	if pending {
-		// A pending local transaction cannot already have settled registry
-		// effects. Qualify the original facts and their protection first.
+	if pending || cleanup {
+		// Registry effects cannot precede completion of the local file set.
 		if err := stores.requireBefore(ctx); err != nil {
 			return "", err
 		}
 	}
 
-	if !pending {
-		phase, err = operation.rename.ObserveSettled(ctx, operation.stateDir)
-	} else {
+	switch {
+	case cleanup:
+		phase, err = operation.rename.RecoverCleanup(ctx, operation.stateDir, approved.Cleanup)
+	case pending:
 		phase, err = operation.rename.Recover(ctx, operation.stateDir, targets, approved.Disposition)
+	default:
+		phase, err = operation.rename.ConfirmSettled(ctx, operation.stateDir)
 	}
 	if err != nil {
 		return "", err

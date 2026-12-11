@@ -2248,10 +2248,12 @@ releasing ownership.
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
 
-For common management releases, `settle_management_release` describes what is
-left to do: restore a pending local transaction, finish releasing recorded
-management, or retire the settled journal. Once the local transaction is
-settled, recovery leaves later manifest and lockfile edits alone.
+For a common management release, `settle_management_release` describes the next
+step: settle the pending local transaction, finish clearing its recovery
+records, complete the recorded release, or retire the journal. If the approved
+rollback or finalization no longer matches the files, preview again. Once the
+local files are settled, recovery leaves later manifest and lockfile edits alone,
+even if clearing the recovery records was interrupted.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only
@@ -2358,14 +2360,14 @@ phase, do not infer a recovery action.
 Recovery reports `continuing_file_set_fence` for a separate published marker,
 markerless residue, census limit, invalid evidence, or unprovable StateDir
 access. `unknown` means the boundary was observed but could not be classified.
-A marker matched to the selected management-release journal belongs to that
-recovery action, so it is not listed as a separate fence. If a separate fence
-is reported, journal completion does not clear it. A cleanup action error is
-projected only when fresh cleanup-only authority
-remains; `authority_unknown` and `authority_retired` take precedence over the
-action from the pre-execution plan. A
-post-retirement validation error remains an error result with
-`phase = "authority_retired"`; it does not advertise another recovery attempt.
+A marker or cleanup seal matched to the selected management-release journal
+belongs to that recovery action. If a separate fence is reported, journal
+completion does not clear it.
+
+A cleanup action error is projected only when fresh cleanup-only authority
+remains. `authority_unknown` and `authority_retired` take precedence over the
+action from the pre-execution plan. A post-retirement validation error remains
+an error with `phase = "authority_retired"` and no retry action.
 
 Active-journal output separately reports `cleanup_obligation_count` and
 `cleanup_obligations`. Each obligation contains only its logical scope and

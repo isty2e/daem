@@ -63,7 +63,7 @@ After semantic retirement, best-effort garbage collection can fail and leave pri
 
 ### Requirement: Keep declaration transactions and journal authority separate
 
-Daem SHALL distinguish a published file-set transaction, invalid evidence, unprovable StateDir access, bounded census overflow and markerless transaction residue. An active journal can be recovered beside a published declaration transaction, census overflow or markerless residue without clearing that continuing fence. Invalid file-set evidence or unprovable StateDir authority blocks active recovery even when RecoveryDir is accessible. Cleanup-only recovery uses its own recovery-root authority and does not require an unrelated StateDir census. Preserve known evidence on one axis even when the other is unknown; honor cancellation during replan.
+Daem SHALL distinguish a published file-set transaction, markerless residue, census overflow, invalid evidence, and unprovable StateDir access. Ordinary Apply recovery may proceed beside a separate valid transaction, residue or overflow without clearing that fence. Invalid evidence or unprovable StateDir access blocks active recovery. Retired-journal cleanup does not require a StateDir census. Preserve known evidence when the other axis is unknown and honor cancellation during replan.
 
 Use `recover` with the original workspace selection for an Apply journal left by key or whole-document `replace agent-config`. The separate [selected file and skill journal formats](../durable-management-formats/spec.md#requirement-verify-selected-file-and-skill-journals) have no active `recover` route. For interrupted `import agent-config`, use its separately approved [capture recovery plan](../native-value-commands/spec.md#requirement-recover-a-selected-capture-transaction-independently-of-new-capture) to settle the source and declaration files. Legacy user relocation and shared metadata conversion each have their own [migration recovery](../metadata-migration/spec.md).
 
@@ -102,7 +102,12 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 ### Requirement: Recover a common management release without replaying host changes
 
-`recover --dry-run` SHALL classify a common management-release journal without writing. Under its leases, `recover` settles only the journal's exact pending local transaction, including recorded symlink referents. Pending protection that covers the release or a control file it may restore blocks recovery. The retained commit witness distinguishes keeping old management from releasing matching old claims and bindings in the original qualified registries.
+`recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A matching cleanup seal belongs to this action. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
+
+#### Scenario: The pending transaction no longer matches the approved direction
+
+- **WHEN** the current file-set evidence supports finalization but the invocation was approved to roll it back, or vice versa
+- **THEN** that invocation stops without taking the other direction
 
 #### Scenario: The user edits the declaration after the local transaction settles
 

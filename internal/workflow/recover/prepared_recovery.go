@@ -100,7 +100,7 @@ func (prepared *PreparedRecovery) ContinuingFileSetFence() (fileset.FileSetFence
 
 func ownsPublishedRecoveryFileSet(selection journal.RecoverablePlan) bool {
 	if release, ok := journal.ManagementReleaseActiveRecoveryPlan(selection); ok {
-		return release.FileSetDisposition() != ""
+		return release.FileSetDisposition() != "" || release.FileSetCleanupPending()
 	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(selection); ok {
 		return release.FileSetFence() == fileset.FileSetFencePublishedTransaction

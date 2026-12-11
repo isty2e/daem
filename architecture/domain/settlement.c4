@@ -183,11 +183,11 @@ model {
         Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
         placements. They fingerprint the before and expected-after State and identify the images for those effects.
         Fresh management release qualifies the exact local controls, original registries, and readable record
-        before publication. Recovery confirms durable terminal control images and the retained witness before
-        clearing the file-set fence. The witness selects Before or After even when State is unchanged. Any
-        recorded State image must still match; later manifest and lock edits are left alone. Once settlement
-        succeeds, retirement moves the record and witness together, and residue permits cleanup only.
-        The Recover command can preview and settle this common release. Older journal families keep their recovery paths.
+        before publication. After confirming terminal controls and the retained witness, the file-set seals its
+        own evidence before removing it. The seal lets recovery finish interrupted cleanup without reading
+        later manifest or lock edits. The witness selects Before or After even when State is unchanged;
+        any recorded State image must still match. After registry settlement, retirement moves the record
+        and witness together, and retired residue permits cleanup only. Older journals keep their recovery paths.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
@@ -195,6 +195,7 @@ model {
       link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
       link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
       link ../../internal/effect/execute/managementrelease/fresh.go 'Qualify a fresh release before publishing its journal'
+      link ../../internal/effect/fileset/commit_rename_cleanup.go 'Resume cleanup of the exact terminal file-set evidence'
       link ../../internal/effect/execute/managementrelease/complete.go 'Settle the local file-set and ownership before retirement'
       link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
       link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'

@@ -104,14 +104,24 @@ The reader SHALL require exactly one owned `0600` witness in `local/`, named `re
 - **WHEN** an active v28 journal contains a phase file with a different fingerprint
 - **THEN** the journal cannot select a local phase or authorize a registry reduction
 
-### Requirement: Retire a settled common management-release journal as a unit
+### Requirement: Resume cleanup of a settled management-release file-set
 
-The v28 executor SHALL confirm terminal control files and the witness are durable before clearing the matching format-3 marker. After the fence clears, the witness selects the phase. Before registry effects or retirement, verify any recorded State image for that phase without rechecking later manifest or lock edits. Retire the record and witness together only after settlement. Prepared retirement does not replay effects; retirement residue permits cleanup only.
+The v28 executor SHALL confirm terminal control files and the witness are durable before recording a cleanup seal in StateDir. The seal binds the exact format-3 marker and backups to the terminal phase and the retained witness. Recovery may remove only the matching evidence that remains. Confirm that both the evidence directory and the seal are durably absent before settling registries or retiring the journal.
+
 
 #### Scenario: Recovery cannot confirm a restored control file
 
 - **WHEN** the control file has the recorded before-content but recovery cannot confirm its persistence
 - **THEN** the matching marker remains available for retry
+
+#### Scenario: Local cleanup stops after removing the marker
+
+- **WHEN** a retry finds the matching cleanup seal and terminal witness but not the original format-3 marker
+- **THEN** it can finish clearing the proved file-set evidence without replaying control writes, before continuing the release
+
+### Requirement: Retire a settled common management-release journal as a unit
+
+The retained witness selects the phase after local cleanup. Before registry effects or retirement, the executor SHALL verify any recorded State image for that phase without rechecking later manifest or lock edits. Retire the record and witness together only after settlement. Prepared retirement does not replay effects; retirement residue permits cleanup only.
 
 #### Scenario: The recorded State changes after the local commit
 
