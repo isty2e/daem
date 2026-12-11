@@ -129,7 +129,7 @@ model {
           selector cannot be converted to key ownership.
         '''
         link ../../internal/output/footprint.go 'Scope validation and containment'
-        link ../../internal/output/key_path.go 'Lossless key segments and RFC 6901 text'
+        link ../../internal/keypath/key_path.go 'Lossless key segments and RFC 6901 text'
       }
     }
   }

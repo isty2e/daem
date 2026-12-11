@@ -45,15 +45,8 @@ func ParseNamedSelection(references, pointers []string) (NamedSelection, error) 
 		if !ok {
 			return NamedSelection{}, fmt.Errorf("--only requires a kind/name resource reference")
 		}
-		var family entity.Kind
-		switch kind {
-		case "instruction":
-			family = entity.KindInstructions
-		case "skill":
-			family = entity.KindSkill
-		case "agent-config":
-			family = entity.KindAgentConfig
-		default:
+		family, err := entity.ParsePublicKind(kind)
+		if err != nil || family != entity.KindInstructions && family != entity.KindSkill && family != entity.KindAgentConfig {
 			return NamedSelection{}, fmt.Errorf("--only supports instruction, skill, and agent-config resources")
 		}
 		id, err := entity.New(family, name)
