@@ -188,8 +188,25 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	requireNoError(t, os.WriteFile(paths.DefaultLock, newLock, 0o600))
 	resumed := paths
 	resumed.Manifest, resumed.DefaultLock = "", ""
-	options.Work = physicalwork.NewCaptureBudget(nil)
 	options.RequireControlsWritable = nil
+	assertChangedStateRefused := func() {
+		t.Helper()
+		original, err := os.ReadFile(paths.CarrierRegistry)
+		requireNoError(t, err)
+		unexpected := []byte("{}\n")
+		requireNoError(t, os.WriteFile(paths.State, unexpected, 0o600))
+		attempt := Options{Filesystem: filesystem, Work: physicalwork.NewCaptureBudget(nil)}
+		if err := RecoverPublished(ctx, source, resumed, attempt); err == nil {
+			t.Fatal("a changed recorded State did not stop recovery")
+		}
+		requireFileBytes(t, paths.CarrierRegistry, original)
+		requireFileBytes(t, paths.State, unexpected)
+		_, err = os.Stat(operationDir)
+		requireNoError(t, err)
+		requireNoError(t, os.Remove(paths.State))
+	}
+	assertChangedStateRefused()
+	options.Work = physicalwork.NewCaptureBudget(nil)
 	interrupted := errors.New("interruption before journal retirement rename")
 	options.Filesystem = interruptedRetirement{directory: operationDir, cause: interrupted}
 	if err := RecoverPublished(ctx, source, resumed, options); !errors.Is(err, interrupted) {
@@ -206,6 +223,8 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	if err != nil || len(survivors.Claims()) != 1 || !survivors.Claims()[0].ExactEqual(foreignClaim) {
 		t.Fatalf("retry touched unrelated claims or missed selected claim: %v", err)
 	}
+
+	assertChangedStateRefused()
 
 	// A prepared retirement can finish cleanup but cannot repeat a release.
 	writeCarrierClaims(t, paths.CarrierRegistry, carrierClaim, foreignClaim)

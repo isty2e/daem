@@ -93,11 +93,18 @@ func (operation *operation) settle(ctx context.Context) (phase fileset.CommitPoi
 		}
 	}
 
-	phase, err = operation.rename.Recover(ctx, operation.stateDir, targets)
+	if fenceErr == nil {
+		phase, err = operation.rename.ObserveSettled(ctx, operation.stateDir)
+	} else {
+		phase, err = operation.rename.Recover(ctx, operation.stateDir, targets)
+	}
 	if err != nil {
 		return "", err
 	}
 	if err := operation.reopen(ctx); err != nil {
+		return "", err
+	}
+	if err := operation.requireSettledState(ctx, phase); err != nil {
 		return "", err
 	}
 	switch phase {

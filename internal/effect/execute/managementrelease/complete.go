@@ -61,6 +61,9 @@ func (operation *operation) verifyTerminal(ctx context.Context) (_ fileset.Commi
 	if err != nil {
 		return "", err
 	}
+	if err := operation.requireSettledState(ctx, phase); err != nil {
+		return "", err
+	}
 	stores, err := operation.bindRegistries()
 	if err != nil {
 		return "", err
