@@ -165,6 +165,29 @@ views {
     daem.owners.effect -> daem.io.journal 'Retire settled release evidence'
   }
 
+  dynamic view commonManagementReleaseRecovery {
+    title 'Recovery of a common management release'
+    description '''
+      Recover previews from a v28 journal rather than from the current declaration. It settles only the
+      journal's own pending file-set, if any. The retained witness then determines whether to keep the
+      old management or finish releasing it. Prepared retirement cannot reopen effects, and retired
+      residue follows the cleanup-only route.
+    '''
+    link ../internal/workflow/recover/management_release.go 'Qualify the selected paths and leases'
+    link ../internal/effect/execute/managementrelease/inspect.go 'Classify the release without writing'
+    link ../internal/cli/recover_management_release_unix_test.go 'CLI recovery and cleanup'
+
+    daem.cli.run -> daem.commands.recover 'Select the recorded management release'
+    daem.commands.recover -> daem.owners.effect 'Inspect the exact local phase and original registries'
+    daem.commands.recover -> daem.cli.run 'Disclose the next action without writing'
+    operator -> daem.cli.run 'Authorize recovery'
+    daem.commands.recover -> daem.io.leases 'Acquire and requalify the recovery authority'
+    daem.commands.recover -> daem.owners.effect 'Settle the selected release'
+    daem.owners.effect -> daem.io.fileset 'Settle the matching marker, if pending, and qualify the retained witness'
+    daem.owners.effect -> files.registries 'If committed, finish only the matching old own reductions'
+    daem.owners.effect -> daem.io.journal 'Retire the record and its witness together'
+  }
+
   dynamic view missingStateRelease {
     title 'Explicit release of output claims when installed state is missing'
     description '''

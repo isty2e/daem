@@ -2244,8 +2244,14 @@ releasing ownership.
 | `clean_after` | Host paths, state, and ownership all match the committed post-operation state; only journal cleanup remains. |
 | `needs_rollback` | The interrupted operation can be restored to its pre-operation state from verified journal evidence. |
 | `needs_finalize` | Host paths and state are committed, but prepared ownership claims still need finalization. |
+| `release_only` | Settle an interrupted management release from its own journal. Installed data stays in place. |
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
+
+For common management releases, `settle_management_release` describes what is
+left to do: restore a pending local transaction, finish releasing recorded
+management, or retire the settled journal. Once the local transaction is
+settled, recovery leaves later manifest and lockfile edits alone.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only

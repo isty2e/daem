@@ -97,7 +97,7 @@ The internal v28 record binds one State owner, exact local file-set images, and 
 Carrier claims SHALL use the fixed carrier registry v5 row encoding.
 Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
 The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
-Existing CLI commands do not emit v28.
+`recover` reads v28; no CLI command publishes it yet.
 
 #### Scenario: The retained witness does not match the record
 
@@ -129,7 +129,7 @@ A recovery route SHALL use the reader for its file-set format and match the evid
 
 | Format | Recovery binding |
 | --- | --- |
-| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set, and native management release matches the journal's target and image evidence. |
+| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and common management releases match the journal's target and image evidence. |
 | 4 | Capture recovery matches the complete selected target set. Where required, the record retains one sized and hashed commit-point after-image bound to its target. |
 | 5 | Shared metadata conversion recovery matches the qualified publication intent and marker revision. The marker binds the intent by size and hash; the intent records the before/after target facts. |
 

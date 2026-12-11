@@ -37,6 +37,21 @@ type Options struct {
 	RequireControlsWritable func(context.Context, []pathauthority.Exact) error
 }
 
+// InspectionOptions supplies only the observation dependencies shared by
+// preview and execution. The protection check must not modify the registry.
+type InspectionOptions struct {
+	Filesystem              mutationfs.Reader
+	Work                    *physicalwork.Budget
+	RequireControlsWritable func(context.Context, []pathauthority.Exact) error
+}
+
+func (options Options) inspection() InspectionOptions {
+	return InspectionOptions{
+		Filesystem: options.Filesystem, Work: options.Work,
+		RequireControlsWritable: options.RequireControlsWritable,
+	}
+}
+
 func (operation *operation) commitLocal(ctx context.Context, files []fileset.FileTarget) (resultErr error) {
 	if operation.retiring {
 		return fmt.Errorf("a retiring management release cannot start a local transaction")
@@ -68,24 +83,16 @@ func (operation *operation) settle(ctx context.Context) (phase fileset.CommitPoi
 		return operation.verifyTerminal(ctx)
 	}
 
-	var targets []fileset.RecoveryTarget
-	var err error
-	fenceErr := fileset.ObserveClearFenceAt(ctx, operation.stateDir, physicalwork.MaximumPhysicalPathDepth, operation.options.Work)
-	if fenceErr != nil {
-		if fileset.FileSetFenceKindOf(fenceErr) != fileset.FileSetFencePublishedTransaction {
-			return "", fenceErr
-		}
-		targets, err = operation.qualifyControls(ctx)
-		if err != nil {
-			return "", err
-		}
+	targets, pending, err := operation.pendingLocalRecovery(ctx)
+	if err != nil {
+		return "", err
 	}
 	stores, err := operation.bindRegistries()
 	if err != nil {
 		return "", err
 	}
 	defer func() { resultErr = errors.Join(resultErr, stores.close()) }()
-	if fenceErr != nil {
+	if pending {
 		// A pending local transaction cannot already have settled registry
 		// effects. Qualify the original facts and their protection first.
 		if err := stores.requireBefore(ctx); err != nil {
@@ -93,7 +100,7 @@ func (operation *operation) settle(ctx context.Context) (phase fileset.CommitPoi
 		}
 	}
 
-	if fenceErr == nil {
+	if !pending {
 		phase, err = operation.rename.ObserveSettled(ctx, operation.stateDir)
 	} else {
 		phase, err = operation.rename.Recover(ctx, operation.stateDir, targets)
@@ -122,7 +129,7 @@ type operation struct {
 	retiring  bool
 	release   journalrecord.ManagementRelease
 	paths     Paths
-	options   Options
+	options   InspectionOptions
 	statePath string
 	stateDir  string
 	directory string
@@ -130,7 +137,7 @@ type operation struct {
 	rename    fileset.CommitRename
 }
 
-func selectOperation(ctx context.Context, release journalrecord.ManagementRelease, paths Paths, options Options) (*operation, error) {
+func selectOperation(ctx context.Context, release journalrecord.ManagementRelease, paths Paths, options InspectionOptions) (*operation, error) {
 	if ctx == nil || options.Work == nil || options.Filesystem == nil {
 		return nil, fmt.Errorf("management release requires selected filesystem and work allocation")
 	}
@@ -168,6 +175,10 @@ func selectOperation(ctx context.Context, release journalrecord.ManagementReleas
 }
 
 func openOperation(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options) (*operation, error) {
+	return observeOperation(ctx, source, paths, options.inspection())
+}
+
+func observeOperation(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options InspectionOptions) (*operation, error) {
 	release, ok := source.Record().ManagementRelease()
 	if !ok {
 		return nil, fmt.Errorf("management release requires its exact active journal")
@@ -196,6 +207,18 @@ func openOperation(ctx context.Context, source journalinventory.ActiveJournal, p
 	}
 	operation.localRoot, operation.rename = root, rename
 	return operation, nil
+}
+
+func (operation *operation) pendingLocalRecovery(ctx context.Context) ([]fileset.RecoveryTarget, bool, error) {
+	fenceErr := fileset.ObserveClearFenceAt(ctx, operation.stateDir, physicalwork.MaximumPhysicalPathDepth, operation.options.Work)
+	if fenceErr == nil {
+		return nil, false, nil
+	}
+	if fileset.FileSetFenceKindOf(fenceErr) != fileset.FileSetFencePublishedTransaction {
+		return nil, false, fenceErr
+	}
+	targets, err := operation.qualifyControls(ctx)
+	return targets, true, err
 }
 
 func requireDisjointJournal(release journalrecord.ManagementRelease, journal pathauthority.Exact) error {

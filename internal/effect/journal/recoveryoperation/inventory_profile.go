@@ -20,6 +20,7 @@ import (
 // It contains no host, statefile, Registry or root acquisition capability.
 type RecoveryInventoryProfile struct {
 	legacy  durable.SnapshotCodec
+	native  durable.SnapshotCodec
 	decoder journalinventory.JournalDecoder
 }
 
@@ -31,10 +32,21 @@ func NewNativeRecoveryInventoryProfile(legacy, native durable.SnapshotCodec) (Re
 	if legacy == nil || native == nil {
 		return RecoveryInventoryProfile{}, fmt.Errorf("recovery inventory requires both selected family codecs")
 	}
-	return RecoveryInventoryProfile{legacy: legacy, decoder: nativeRecoveryInventoryDecoder(legacy, native)}, nil
+	return RecoveryInventoryProfile{legacy: legacy, native: native, decoder: nativeRecoveryInventoryDecoder(legacy, native)}, nil
+}
+
+// WithManagementRelease admits v28 for the explicit recover command and
+// its cleanup continuation, without widening the ordinary inventory gates.
+func (profile RecoveryInventoryProfile) WithManagementRelease() RecoveryInventoryProfile {
+	profile.decoder = recoveryInventoryDecoder(profile.legacy, profile.native, true)
+	return profile
 }
 
 func nativeRecoveryInventoryDecoder(legacy, native durable.SnapshotCodec) journalinventory.JournalDecoder {
+	return recoveryInventoryDecoder(legacy, native, false)
+}
+
+func recoveryInventoryDecoder(legacy, native durable.SnapshotCodec, managementRelease bool) journalinventory.JournalDecoder {
 	return func(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, path string, _ durable.SnapshotCodec) (journalrecord.Loaded, error) {
 		version, err := jsonstrict.ValidateVersionedObject(snapshot.Content(), "recovery inventory journal", journalrecord.MaximumJSONDepth)
 		if err != nil {
@@ -45,6 +57,8 @@ func nativeRecoveryInventoryDecoder(legacy, native durable.SnapshotCodec) journa
 			return journalrecord.DecodeOrdinarySnapshot(ctx, snapshot, path, legacy)
 		case journalrecord.SupportsNativeVersion(version):
 			return journalrecord.DecodeNativeSnapshot(ctx, snapshot, path, native)
+		case managementRelease && version == journalrecord.ManagementReleaseVersion:
+			return journalrecord.DecodeManagementReleaseSnapshot(ctx, snapshot, path, nil)
 		default:
 			return journalrecord.Loaded{}, journalrecord.UnsupportedVersion(version)
 		}

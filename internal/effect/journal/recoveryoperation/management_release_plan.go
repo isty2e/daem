@@ -1,0 +1,128 @@
+package recoveryoperation
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/isty2e/daem/internal/effect/fileset"
+	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
+	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
+	"github.com/isty2e/daem/internal/effect/journal/retirement"
+)
+
+// ManagementReleaseInspection projects qualified local evidence, not write authority.
+// Phase is the expected terminal phase; Disposition is set only for an owned pending file-set.
+type ManagementReleaseInspection struct {
+	Phase       fileset.CommitPointPhase
+	Disposition fileset.RecoveryDisposition
+	Targets     []fileset.RecoveryTarget
+	Retiring    bool
+}
+
+// ManagementReleaseRecoveryPlan keeps the selected active journal separate from
+// cleanup-only recovery. Its local targets are qualified locators, not paths from the record.
+type ManagementReleaseRecoveryPlan struct {
+	source     journalinventory.ActiveJournal
+	inventory  recoverableInventoryAuthority
+	inspection ManagementReleaseInspection
+}
+
+func (ManagementReleaseRecoveryPlan) recoverablePlan() {}
+
+func (plan ManagementReleaseRecoveryPlan) Clone() RecoverablePlan {
+	plan.inspection.Targets = slices.Clone(plan.inspection.Targets)
+	return plan
+}
+
+func (ManagementReleaseRecoveryPlan) AuthorityKind() RecoveryAuthorityKind {
+	return RecoveryAuthorityActiveJournal
+}
+
+func (plan ManagementReleaseRecoveryPlan) HasErrors() bool {
+	return plan.inspection.Phase == ""
+}
+
+func (plan ManagementReleaseRecoveryPlan) OperationID() string {
+	return plan.source.Identity().OperationID()
+}
+
+func (plan ManagementReleaseRecoveryPlan) OperationDir() string {
+	return plan.source.OperationDir()
+}
+
+func (plan ManagementReleaseRecoveryPlan) Source() journalinventory.ActiveJournal { return plan.source }
+
+func (plan ManagementReleaseRecoveryPlan) Phase() fileset.CommitPointPhase {
+	return plan.inspection.Phase
+}
+
+func (plan ManagementReleaseRecoveryPlan) Retiring() bool { return plan.inspection.Retiring }
+
+func (plan ManagementReleaseRecoveryPlan) FileSetDisposition() fileset.RecoveryDisposition {
+	return plan.inspection.Disposition
+}
+
+func (plan ManagementReleaseRecoveryPlan) LocalTargets() []fileset.RecoveryTarget {
+	return slices.Clone(plan.inspection.Targets)
+}
+
+func (plan ManagementReleaseRecoveryPlan) ObservationFingerprint() string {
+	return journalrecord.Fingerprint(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t",
+		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.Retiring()))
+}
+
+func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other RecoverablePlan) bool {
+	typed, ok := other.(ManagementReleaseRecoveryPlan)
+	return ok && !plan.HasErrors() && !typed.HasErrors() && plan.source.SameSource(typed.source) &&
+		plan.inventory.equal(typed.inventory) && plan.Phase() == typed.Phase() &&
+		plan.FileSetDisposition() == typed.FileSetDisposition() && plan.Retiring() == typed.Retiring() &&
+		slices.Equal(plan.inspection.Targets, typed.inspection.Targets)
+}
+
+func ManagementReleaseActiveRecoveryPlan(selection RecoverablePlan) (ManagementReleaseRecoveryPlan, bool) {
+	plan, ok := selection.(ManagementReleaseRecoveryPlan)
+	return plan, ok
+}
+
+func loadManagementReleaseRecoveryPlan(ctx context.Context, options PlanLoadOptions, inventory journalinventory.RootInventory) (ManagementReleaseRecoveryPlan, error) {
+	if options.InspectManagementRelease == nil {
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release requires its recovery inspector")
+	}
+	if !options.TreeBaseline.Empty() {
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("a baseline tree requires an active journal with a recorded directory")
+	}
+	source := *inventory.Active()
+	observation, err := options.InspectManagementRelease(ctx, source)
+	if err != nil {
+		return ManagementReleaseRecoveryPlan{}, err
+	}
+
+	prepared := inventory.Decision().State() == retirement.StatePrepared
+	if observation.Retiring != prepared || (prepared && observation.Disposition != "") ||
+		(observation.Phase != fileset.CommitPointBefore && observation.Phase != fileset.CommitPointAfter) {
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release phase or retirement changed during inspection")
+	}
+	switch observation.Disposition {
+	case "":
+		if len(observation.Targets) != 0 {
+			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("a settled management release cannot select local recovery targets")
+		}
+	case fileset.RecoveryRollback:
+		if observation.Phase != fileset.CommitPointBefore {
+			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release rollback did not select its before phase")
+		}
+	case fileset.RecoveryFinalize:
+		if observation.Phase != fileset.CommitPointAfter {
+			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release finalization did not select its after phase")
+		}
+	default:
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("unrecognized management release file-set disposition")
+	}
+	authority, err := newRecoverableInventoryAuthority(inventory, prepared)
+	if err != nil {
+		return ManagementReleaseRecoveryPlan{}, err
+	}
+	observation.Targets = slices.Clone(observation.Targets)
+	return ManagementReleaseRecoveryPlan{source: source, inventory: authority, inspection: observation}, nil
+}

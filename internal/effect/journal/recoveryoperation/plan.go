@@ -48,6 +48,9 @@ type PlanLoadOptions struct {
 	PhysicalPathBudget rootedpath.PhysicalTraversalBudget
 	NativeDocuments    *Profile
 	NativeReleasePaths *NativeReleasePaths
+	// InspectManagementRelease opts explicit recovery into the v28 reader and its qualified assessment.
+	InspectManagementRelease func(context.Context, journalinventory.ActiveJournal) (ManagementReleaseInspection, error)
+
 	// ValidateBeforeActiveObservation runs after one recovery-root inventory
 	// selects active-journal recovery and before host, state, or ownership
 	// observation. Cleanup-only selection never invokes it.
@@ -266,6 +269,13 @@ func LoadRecoverablePlanWithOptions(
 			return nil, err
 		}
 		if inventory.Active() != nil {
+			if _, release := inventory.Active().Record().ManagementRelease(); release {
+				plan, err := loadManagementReleaseRecoveryPlan(ctx, options, inventory)
+				if err != nil {
+					return nil, err
+				}
+				return plan, nil
+			}
 			if _, release := inventory.Active().Record().NativeRelease(); release {
 				if !options.TreeBaseline.Empty() {
 					return nil, fmt.Errorf("a baseline tree requires an active journal with a recorded directory")
@@ -660,7 +670,7 @@ func inventoryOptionsFromPlan(options PlanLoadOptions) journalinventory.Options 
 		PhysicalPathBudget: options.PhysicalPathBudget,
 	}
 	if options.NativeDocuments != nil {
-		result.Decoder = nativeRecoveryInventoryDecoder(options.StateCodec, options.NativeDocuments.StateCodec)
+		result.Decoder = recoveryInventoryDecoder(options.StateCodec, options.NativeDocuments.StateCodec, options.InspectManagementRelease != nil)
 	}
 	return result
 }

@@ -85,6 +85,9 @@ func (prepared *PreparedRecovery) ContinuingFileSetFence() (fileset.FileSetFence
 		return fileset.FileSetFenceClear, false
 	}
 	if selected, ok := prepared.disclosure.(recoveryPreparation); ok {
+		if release, present := journal.ManagementReleaseActiveRecoveryPlan(selected.plan); present && release.FileSetDisposition() != "" {
+			return fileset.FileSetFenceClear, false
+		}
 		if release, present := journal.NativeReleaseActiveRecoveryPlan(selected.plan); present && release.FileSetFence() == fileset.FileSetFencePublishedTransaction {
 			return fileset.FileSetFenceClear, false
 		}

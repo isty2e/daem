@@ -100,6 +100,25 @@ After the local transaction is settled, leave later manifest and default-lockfil
 - **WHEN** recovery qualifies the remaining release of only the old management
 - **THEN** it leaves the new declaration, lock and host content unchanged and does not take a new owner's claim
 
+### Requirement: Recover a common management release without replaying host changes
+
+`recover --dry-run` SHALL classify a common management-release journal without writing. Under its leases, `recover` settles only the journal's exact pending local transaction, including recorded symlink referents. Pending protection that covers the release or a control file it may restore blocks recovery. The retained commit witness distinguishes keeping old management from releasing matching old claims and bindings in the original qualified registries.
+
+#### Scenario: The user edits the declaration after the local transaction settles
+
+- **WHEN** recovery resumes a committed release after later manifest and lockfile edits
+- **THEN** it leaves those edits and installed data unchanged
+
+#### Scenario: One registry has already settled
+
+- **WHEN** one registry has already settled and another still has matching selected records
+- **THEN** recovery settles the remaining selected records and preserves unrelated registry changes
+
+#### Scenario: An original registry cannot establish settlement
+
+- **WHEN** active recovery cannot qualify an original registry or encounters a contradictory selected record
+- **THEN** it stops the release and retains the journal without undoing already-settled changes
+
 ### Requirement: Use the recorded Codex destination to settle interrupted work
 
 Daem SHALL recover interrupted Codex work only using its recorded destination authority. A changed ambient or manifest home is not a substitute. Preserve an unlocated pending carrier record rather than inferring settlement from a different or unproven home.

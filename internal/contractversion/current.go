@@ -37,7 +37,7 @@ const (
 	PathInventoryJSON          = 2
 	ReconciliationPlanJSON     = 24
 	ApplyResultJSON            = 30
-	RecoveryJSON               = 12
+	RecoveryJSON               = 13
 	StateMigrationJSON         = 1
 	MetadataMigrationJSON      = 1
 	DoctorJSON                 = 3

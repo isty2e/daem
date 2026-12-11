@@ -20,6 +20,11 @@ func (prepared recoveryPreparation) requireProtectionClear(ctx context.Context) 
 	if prepared.plan.AuthorityKind() != journal.RecoveryAuthorityActiveJournal || prepared.plan.HasErrors() {
 		return nil
 	}
+	// The release assessment and executor qualify the recorded registry
+	// reductions and use the same guard for any pending local controls.
+	if _, ok := journal.ManagementReleaseActiveRecoveryPlan(prepared.plan); ok {
+		return nil
+	}
 	namespaces, err := prepared.authorityEvidence.initialDocumentWrites.Namespaces()
 	if err != nil {
 		return err

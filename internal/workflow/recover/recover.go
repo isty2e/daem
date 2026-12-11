@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	"github.com/isty2e/daem/internal/effect/fileset"
+	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
@@ -222,6 +223,9 @@ func loadRecoverySelection(ctx context.Context, paths *daempaths.Paths, filesyst
 		return nil, err
 	}
 	options.TreeBaseline = proof
+	options.InspectManagementRelease = func(ctx context.Context, source journalinventory.ActiveJournal) (journal.ManagementReleaseInspection, error) {
+		return inspectManagementRelease(ctx, source, *paths, filesystem, physicalPathBudget)
+	}
 	options.ValidateBeforeActiveObservation = func(ctx context.Context, record journalrecord.Loaded) error {
 		selected, err := selectOrdinaryCodexRecovery(ctx, *paths, record, physicalPathBudget)
 		if err != nil {
@@ -396,7 +400,9 @@ func Execute(
 		if !matches {
 			return mutation.StaleSnapshotError{}
 		}
-		if _, release := journal.NativeReleaseActiveRecoveryPlan(current.plan); release {
+		_, nativeRelease := journal.NativeReleaseActiveRecoveryPlan(current.plan)
+		_, commonRelease := journal.ManagementReleaseActiveRecoveryPlan(current.plan)
+		if nativeRelease || commonRelease {
 			if err := recoverygate.RequireGlobalMetadataClear(ctx, effectPaths); err != nil {
 				return err
 			}
@@ -446,6 +452,12 @@ func Execute(
 	}
 	switch current.plan.AuthorityKind() {
 	case journal.RecoveryAuthorityActiveJournal:
+		if release, ok := journal.ManagementReleaseActiveRecoveryPlan(current.plan); ok {
+			err := executeManagementReleaseRecovery(ctx, release, effectPaths, filesystem, execution.physicalPathBudget, func(ctx context.Context) error {
+				return validateCurrentAuthority(ctx, current.authorityEvidence.documentWriteRequests...)
+			})
+			return classifyPostExecutionAuthority(ctx, execution, filesystem, result, err)
+		}
 		if release, ok := journal.NativeReleaseActiveRecoveryPlan(current.plan); ok {
 			loadOptions, err := recoveryLoadOptions(ctx, effectPaths, filesystem, execution.physicalPathBudget)
 			if err != nil {

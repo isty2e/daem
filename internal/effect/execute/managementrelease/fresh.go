@@ -24,7 +24,7 @@ func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) er
 	if request.JournalEntry == nil {
 		return fmt.Errorf("management release requires selected journal entry authority")
 	}
-	planned, err := selectOperation(ctx, request.Record, request.Paths, options)
+	planned, err := selectOperation(ctx, request.Record, request.Paths, options.inspection())
 	if err != nil {
 		return err
 	}

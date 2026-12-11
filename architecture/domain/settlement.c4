@@ -187,7 +187,7 @@ model {
         clearing the file-set fence. The witness selects Before or After even when State is unchanged. Any
         recorded State image must still match; later manifest and lock edits are left alone. Once settlement
         succeeds, retirement moves the record and witness together, and residue permits cleanup only.
-        The existing CLI commands still use their previous recovery paths.
+        The Recover command can preview and settle this common release. Older journal families keep their recovery paths.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
