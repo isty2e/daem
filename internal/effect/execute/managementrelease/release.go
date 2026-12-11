@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
+	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -71,22 +73,33 @@ func (operation *operation) commitLocal(ctx context.Context, files []fileset.Fil
 	return operation.rename.Commit(ctx, fileset.FileSetInput{StateDir: operation.stateDir, Targets: files}, targets)
 }
 
-// settle resolves an exact local FileSet and the selected original stores.
-func (operation *operation) settle(ctx context.Context) (phase fileset.CommitPointPhase, resultErr error) {
+// settle resolves only the local direction selected by the containing plan.
+func (operation *operation) settle(ctx context.Context, approved recoveryoperation.ManagementReleaseInspection) (phase fileset.CommitPointPhase, resultErr error) {
 	defer func() {
 		resultErr = errors.Join(resultErr, ctx.Err())
 		if resultErr != nil {
 			phase = ""
 		}
 	}()
+	if operation.retiring != approved.Retiring || (approved.Phase != fileset.CommitPointBefore && approved.Phase != fileset.CommitPointAfter) {
+		return "", mutation.StaleSnapshotError{}
+	}
 	if operation.retiring {
-		return operation.verifyTerminal(ctx)
+		phase, err := operation.verifyTerminal(ctx)
+		if err == nil && phase != approved.Phase {
+			return "", mutation.StaleSnapshotError{}
+		}
+		return phase, err
 	}
 
 	targets, pending, err := operation.pendingLocalRecovery(ctx)
 	if err != nil {
 		return "", err
 	}
+	if pending != (approved.Disposition != "") || !slices.Equal(targets, approved.Targets) {
+		return "", mutation.StaleSnapshotError{}
+	}
+
 	stores, err := operation.bindRegistries()
 	if err != nil {
 		return "", err
@@ -103,10 +116,13 @@ func (operation *operation) settle(ctx context.Context) (phase fileset.CommitPoi
 	if !pending {
 		phase, err = operation.rename.ObserveSettled(ctx, operation.stateDir)
 	} else {
-		phase, err = operation.rename.Recover(ctx, operation.stateDir, targets)
+		phase, err = operation.rename.Recover(ctx, operation.stateDir, targets, approved.Disposition)
 	}
 	if err != nil {
 		return "", err
+	}
+	if phase != approved.Phase {
+		return "", mutation.StaleSnapshotError{}
 	}
 	if err := operation.reopen(ctx); err != nil {
 		return "", err

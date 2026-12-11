@@ -160,7 +160,7 @@ func executeManagementReleaseRecovery(ctx context.Context, plan journal.Manageme
 		return err
 	}
 	protection := managementReleaseControlProtection(paths, budget)
-	return managementrelease.RecoverPublished(ctx, plan.Source(), selectedManagementReleasePaths(paths), managementrelease.Options{
+	return managementrelease.RecoverPublished(ctx, plan, selectedManagementReleasePaths(paths), managementrelease.Options{
 		Filesystem: filesystem, Work: budget,
 		RequireControlsWritable: func(ctx context.Context, controls []pathauthority.Exact) error {
 			if err := validate(ctx); err != nil {

@@ -108,35 +108,34 @@ func (rename CommitRename) ObserveSettled(ctx context.Context, stateDir string) 
 	return phase, err
 }
 
-// Recover settles the matching marker, if present, and observes the retained
-// phase only with a clear file-set fence.
-func (rename CommitRename) Recover(ctx context.Context, stateDir string, expected []RecoveryTarget) (CommitPointPhase, error) {
-	canonical, err := rename.canonicalStateDir(ctx, stateDir)
+// Recover settles a still-pending file set in the direction the caller qualified.
+func (rename CommitRename) Recover(ctx context.Context, stateDir string, expected []RecoveryTarget, approved RecoveryDisposition) (CommitPointPhase, error) {
+	if approved != RecoveryRollback && approved != RecoveryFinalize {
+		return "", fmt.Errorf("%w: retained commit recovery requires a selected disposition", ErrRecoveryIntentMismatch)
+	}
+	canonical, targets, err := rename.selection(ctx, stateDir, expected)
 	if err != nil {
 		return "", err
 	}
 	fenceErr := ObserveClearFenceAt(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work)
-	if fenceErr != nil {
-		if FileSetFenceKindOf(fenceErr) != FileSetFencePublishedTransaction {
-			return "", fenceErr
-		}
-		_, targets, err := rename.selection(ctx, canonical, expected)
-		if err != nil {
-			return "", err
-		}
-		_, marker, err := loadFileSetIntent(ctx, canonical, targets)
-		if err != nil {
-			return "", err
-		}
-		if err := rejectAbandonedFileSetResidue(ctx, canonical); err != nil {
-			return "", err
-		}
-		if err := recoverLoadedFileSet(ctx, canonical, marker, operations{commitRename: &rename}); err != nil {
-			return "", err
-		}
+	if fenceErr == nil {
+		return "", fmt.Errorf("%w: selected local transaction is no longer pending", ErrRecoveryIntentMismatch)
 	}
-	phase, _, err := rename.observe(ctx)
-	return phase, err
+	if FileSetFenceKindOf(fenceErr) != FileSetFencePublishedTransaction {
+		return "", fenceErr
+	}
+	_, marker, err := loadFileSetIntent(ctx, canonical, targets)
+	if err != nil {
+		return "", err
+	}
+	if err := rejectAbandonedFileSetResidue(ctx, canonical); err != nil {
+		return "", err
+	}
+	ops := operations{commitRename: &rename, approvedRecovery: approved}
+	if err := recoverLoadedFileSet(ctx, canonical, marker, ops); err != nil {
+		return "", err
+	}
+	return rename.ObserveSettled(ctx, canonical)
 }
 
 func (rename CommitRename) canonicalStateDir(ctx context.Context, stateDir string) (string, error) {

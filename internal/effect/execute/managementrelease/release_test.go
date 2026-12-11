@@ -113,14 +113,14 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	readyPath := filepath.Join(operationDir, journalrecord.ReleasePhaseDirectory, journalrecord.ReleaseReadyName)
 	wrongWitness := []byte(journalrecord.Fingerprint([]byte("other operation")) + "\n")
 	requireNoError(t, os.WriteFile(readyPath, wrongWitness, journalrecord.Mode))
-	if err := RecoverPublished(ctx, source, paths, options); err == nil {
+	if err := recoverObservedRelease(ctx, source, paths, options); err == nil {
 		t.Fatal("a different witness fingerprint selected a phase")
 	}
 	requireNoError(t, os.WriteFile(readyPath, record.Witness(), journalrecord.Mode))
 
 	ready, err := openOperation(ctx, source, paths, options)
 	requireNoError(t, err)
-	phase, err := ready.settle(ctx)
+	phase, err := ready.settle(ctx, recoveryoperation.ManagementReleaseInspection{Phase: fileset.CommitPointBefore})
 	err = errors.Join(err, ready.close())
 	if err != nil || phase != fileset.CommitPointBefore {
 		t.Fatalf("ready release did not preserve management: (%v, %v)", phase, err)
@@ -159,7 +159,7 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	writeCarrierClaims(t, other.CarrierRegistry)
 	otherOptions := options
 	otherOptions.Work = physicalwork.NewCaptureBudget(nil)
-	if err := RecoverPublished(ctx, source, other, otherOptions); err == nil {
+	if err := recoverObservedRelease(ctx, source, other, otherOptions); err == nil {
 		t.Fatal("a different carrier registry was used to declare settlement")
 	}
 	requireFileBytes(t, paths.OutputRegistry, outputBytes)
@@ -195,7 +195,7 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 		unexpected := []byte("{}\n")
 		requireNoError(t, os.WriteFile(paths.State, unexpected, 0o600))
 		attempt := Options{Filesystem: filesystem, Work: physicalwork.NewCaptureBudget(nil)}
-		if err := RecoverPublished(ctx, source, resumed, attempt); err == nil {
+		if err := recoverObservedRelease(ctx, source, resumed, attempt); err == nil {
 			t.Fatal("a changed recorded State did not stop recovery")
 		}
 		requireFileBytes(t, paths.CarrierRegistry, original)
@@ -208,7 +208,7 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	options.Work = physicalwork.NewCaptureBudget(nil)
 	interrupted := errors.New("interruption before journal retirement rename")
 	options.Filesystem = interruptedRetirement{directory: operationDir, cause: interrupted}
-	if err := RecoverPublished(ctx, source, resumed, options); !errors.Is(err, interrupted) {
+	if err := recoverObservedRelease(ctx, source, resumed, options); !errors.Is(err, interrupted) {
 		t.Fatalf("did not reach retirement after resuming the original stores: %v", err)
 	}
 	inventory, err := journalinventory.LoadRoot(ctx, resumed.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work))
@@ -230,13 +230,13 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	contradiction, err := os.ReadFile(paths.CarrierRegistry)
 	requireNoError(t, err)
 	options = Options{Filesystem: filesystem, Work: physicalwork.NewCaptureBudget(nil)}
-	if err := RecoverPublished(ctx, source, resumed, options); err == nil {
+	if err := recoverObservedRelease(ctx, source, resumed, options); err == nil {
 		t.Fatal("prepared retirement settled registry effects again")
 	}
 	requireFileBytes(t, paths.CarrierRegistry, contradiction)
 	requireNoError(t, os.WriteFile(paths.CarrierRegistry, actual, 0o600))
 	options.Work = physicalwork.NewCaptureBudget(nil)
-	requireNoError(t, RecoverPublished(ctx, source, resumed, options))
+	requireNoError(t, recoverObservedRelease(ctx, source, resumed, options))
 	requireNoError(t, journalinventory.RequireClear(ctx, resumed.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work)))
 	requireFileBytes(t, paths.CarrierRegistry, actual)
 	requireFileBytes(t, paths.OutputRegistry, midpoint)
@@ -478,6 +478,14 @@ func requireFileBytes(t *testing.T, path string, want []byte) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("unexpected file contents at %s", path)
 	}
+}
+
+func recoverObservedRelease(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options) error {
+	approved, err := InspectPublished(ctx, source, paths, options.inspection())
+	if err != nil {
+		return err
+	}
+	return completeRelease(ctx, source, approved, paths, options, nil)
 }
 
 func requireNoError(t *testing.T, err error) {

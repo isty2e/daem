@@ -53,10 +53,11 @@ func inspectLoadedFileSetRecovery(ctx context.Context, canonical string, marker 
 	if err != nil {
 		return "", err
 	}
-	if classification.cleanAfter {
-		return RecoveryFinalize, nil
+	disposition := classification.disposition()
+	if disposition == RecoveryFinalize {
+		return disposition, nil
 	}
-	if !classification.recoverable {
+	if disposition != RecoveryRollback {
 		return "", fmt.Errorf("interrupted file-set contains state outside its before/after evidence")
 	}
 	if err := preflightRestorableBackups(ctx, marker); err != nil {

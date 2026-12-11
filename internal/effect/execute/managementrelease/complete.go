@@ -11,14 +11,13 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 )
 
-// RecoverPublished settles the selected active operation without rebuilding it
-// from the current manifest. A prepared retirement has only read and cleanup
-// authority and cannot reopen the local or registry effects.
-func RecoverPublished(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options) error {
-	return completeRelease(ctx, source, paths, options, nil)
+// RecoverPublished settles the qualified release without choosing a different
+// direction or rebuilding it from the current manifest.
+func RecoverPublished(ctx context.Context, plan recoveryoperation.ManagementReleaseRecoveryPlan, paths Paths, options Options) error {
+	return completeRelease(ctx, plan.Source(), plan.Inspection(), paths, options, nil)
 }
 
-func completeRelease(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options, fresh func(*operation) error) (resultErr error) {
+func completeRelease(ctx context.Context, source journalinventory.ActiveJournal, approved recoveryoperation.ManagementReleaseInspection, paths Paths, options Options, fresh func(*operation) error) (resultErr error) {
 	operation, err := openOperation(ctx, source, paths, options)
 	if err != nil {
 		return err
@@ -38,12 +37,9 @@ func completeRelease(ctx context.Context, source journalinventory.ActiveJournal,
 		}
 	}
 
-	phase, err := operation.settle(ctx)
+	phase, err := operation.settle(ctx, approved)
 	if err != nil {
 		return err
-	}
-	if fresh != nil && phase != fileset.CommitPointAfter {
-		return fmt.Errorf("management release did not retain its local commit")
 	}
 	return retiring.RetireSettled(ctx, phase)
 }

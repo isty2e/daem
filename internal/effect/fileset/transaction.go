@@ -25,6 +25,7 @@ type operations struct {
 	writeFile          func(context.Context, string, []byte, os.FileMode) error
 	commitRename       *CommitRename
 	confirmControlFile confirmControlFile
+	approvedRecovery   RecoveryDisposition
 }
 
 // FileSetAuthorityPath returns the stable evidence root a caller must lease before
@@ -403,7 +404,12 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 	if err != nil {
 		return err
 	}
-	if classification.cleanAfter {
+	disposition := classification.disposition()
+	if ops.approvedRecovery != "" && disposition != ops.approvedRecovery {
+		return fmt.Errorf("%w: local recovery no longer matches %q; preview recovery again", ErrRecoveryIntentMismatch, ops.approvedRecovery)
+	}
+
+	if disposition == RecoveryFinalize {
 		if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
 			return err
 		}
@@ -412,7 +418,7 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 		}
 		return rejectAbandonedFileSetResidue(ctx, stateDir)
 	}
-	if classification.recoverable {
+	if disposition == RecoveryRollback {
 		if err := restoreTransaction(context.WithoutCancel(ctx), marker, ops); err != nil {
 			return fmt.Errorf("restore interrupted file-set transaction: %w", err)
 		}
@@ -502,6 +508,16 @@ func recoverFileSet4WithBudget(
 type targetClassification struct {
 	cleanAfter  bool
 	recoverable bool
+}
+
+func (classification targetClassification) disposition() RecoveryDisposition {
+	if classification.cleanAfter {
+		return RecoveryFinalize
+	}
+	if classification.recoverable {
+		return RecoveryRollback
+	}
+	return ""
 }
 
 func classifyTargets(ctx context.Context, marker transactionMarker) (targetClassification, error) {

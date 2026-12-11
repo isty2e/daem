@@ -67,6 +67,13 @@ func (plan ManagementReleaseRecoveryPlan) LocalTargets() []fileset.RecoveryTarge
 	return slices.Clone(plan.inspection.Targets)
 }
 
+// Inspection returns the qualified recovery direction and its selected controls.
+func (plan ManagementReleaseRecoveryPlan) Inspection() ManagementReleaseInspection {
+	observation := plan.inspection
+	observation.Targets = plan.LocalTargets()
+	return observation
+}
+
 func (plan ManagementReleaseRecoveryPlan) ObservationFingerprint() string {
 	return journalrecord.Fingerprint(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t",
 		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.Retiring()))

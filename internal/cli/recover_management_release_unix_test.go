@@ -142,6 +142,87 @@ func TestRunRecoverManagementReleaseRestoresOnlyItsMatchedLocalFiles(t *testing.
 	}
 }
 
+func TestRunRecoverManagementReleaseDoesNotChangeApprovedDirection(t *testing.T) {
+	fixture := writeManagementReleaseCLIFixture(t, true)
+	referent := filepath.Join(fixture.paths.ManifestRoot, "selected.toml")
+	local := filepath.Join(fixture.operationDir, journalrecord.ReleasePhaseDirectory)
+	committed := filepath.Join(local, journalrecord.ReleaseCommittedName)
+	requireManagementReleaseFixture(t, os.Rename(filepath.Join(local, journalrecord.ReleaseReadyName), committed))
+	// Rollback was interrupted between restoring the manifest and moving the witness.
+	requireManagementReleaseFixture(t, os.WriteFile(referent, []byte("original declaration\n"), 0o600))
+	marker, err := fileset.FileSetAuthorityPath(fixture.paths.StateDir)
+	requireManagementReleaseFixture(t, err)
+	before := readCLIRecoveryFile(t, fixture.paths.OwnershipRegistryPath)
+
+	prepared, err := recoverworkflow.Plan(t.Context(), recoverworkflow.PlanInput{ManifestPath: fixture.paths.ManifestPath})
+	requireManagementReleaseFixture(t, err)
+	defer prepared.Close()
+
+	hook := &observeManagementReleaseRetirement{
+		Store: storagecommit.Adapter{}, directory: fixture.operationDir,
+		observe: func() error {
+			// An editor restores the after-image just after the leased replan.
+			return os.WriteFile(referent, []byte("local after image\n"), 0o600)
+		},
+	}
+	if result, err := recoverworkflow.Execute(t.Context(), prepared, recoverworkflow.ExecuteOptions{Filesystem: hook}); err == nil {
+		t.Fatalf("approved rollback unexpectedly returned %q after the direction changed", result.Phase())
+	}
+	if hook.observe != nil {
+		t.Fatal("manifest edit did not reach the intended boundary")
+	}
+	fixture.assertCarriers(t, true)
+	if !bytes.Equal(before, readCLIRecoveryFile(t, fixture.paths.OwnershipRegistryPath)) ||
+		string(readCLIRecoveryFile(t, referent)) != "local after image\n" {
+		t.Fatal("refused recovery changed registry facts or the later edit")
+	}
+	for _, path := range []string{marker, committed} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatal("refused recovery lost its evidence", err)
+		}
+	}
+
+	// A separate invocation can authorize the currently eligible finalization.
+	assertManagementReleaseCompleted(t, fixture.run(t, "--yes", nil, 0))
+	fixture.assertCarriers(t, false)
+}
+
+func TestRunRecoverManagementReleaseFailureDisclosesOnlyOwnedRetry(t *testing.T) {
+	fixture := writeManagementReleaseCLIFixture(t, true)
+	hook := &observeManagementReleaseRetirement{
+		Store: storagecommit.Adapter{}, directory: fixture.operationDir,
+		observe: func() error { return errors.New("injected retirement tree read failure") },
+	}
+	result := fixture.run(t, "--yes", hook, 1)
+	if hook.observe != nil || result.Phase != "active_authority_retained" ||
+		len(result.Actions) != 1 || result.Actions[0].Kind != "settle_management_release" ||
+		result.ContinuingFileSetFence != "" {
+		t.Fatalf("failed release did not disclose only its own retry: %+v", result)
+	}
+	fixture.assertCarriers(t, true)
+}
+
+type observeManagementReleaseRetirement struct {
+	mutationfs.Store
+	directory string
+	observe   func() error
+}
+
+func (adapter *observeManagementReleaseRetirement) SnapshotRootedDirectory(ctx context.Context, capability rootedpath.CommitCapability, limits mutationfs.TreeTraversalLimits, sink mutationfs.RootedTreeSnapshotSink) (mutationfs.EntryIdentity, error) {
+	locator, err := capability.Destination().LexicalPath()
+	if err != nil {
+		return nil, err
+	}
+	if locator == adapter.directory && adapter.observe != nil {
+		observe := adapter.observe
+		adapter.observe = nil
+		if err := observe(); err != nil {
+			return nil, err
+		}
+	}
+	return adapter.Store.SnapshotRootedDirectory(ctx, capability, limits, sink)
+}
+
 type managementReleaseCLIFixture struct {
 	paths        daempaths.Paths
 	operationDir string

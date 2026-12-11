@@ -59,7 +59,7 @@ func TestCommitRenameKeepsItsJournalParentThroughSettlement(t *testing.T) {
 				}
 				if scenario.phase == CommitPointBefore {
 					writeFixture(t, ready, releaseWitness, 0o600)
-					phase, err := rename.Recover(ctx, input.StateDir, expected)
+					phase, err := rename.Recover(ctx, input.StateDir, expected, RecoveryRollback)
 					if phase != "" || !errors.Is(err, ErrRecoveryIntentMismatch) {
 						t.Fatalf("contradictory names authorized recovery: %q, %v", phase, err)
 					}
@@ -75,7 +75,16 @@ func TestCommitRenameKeepsItsJournalParentThroughSettlement(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			phase, err := rename.Recover(ctx, input.StateDir, expected)
+			var phase CommitPointPhase
+			if scenario.interrupted {
+				disposition := RecoveryFinalize
+				if scenario.phase == CommitPointBefore {
+					disposition = RecoveryRollback
+				}
+				phase, err = rename.Recover(ctx, input.StateDir, expected, disposition)
+			} else {
+				phase, err = rename.ObserveSettled(ctx, input.StateDir)
+			}
 			if err != nil || phase != scenario.phase {
 				t.Fatalf("recovered phase = %q, %v; want %q", phase, err, scenario.phase)
 			}
@@ -158,7 +167,7 @@ func TestCommitRenameRetainsMarkerUntilRestoredControlIsDurable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if phase, err := retry.Recover(ctx, input.StateDir, expected); err != nil || phase != CommitPointBefore {
+	if phase, err := retry.Recover(ctx, input.StateDir, expected, RecoveryRollback); err != nil || phase != CommitPointBefore {
 		t.Fatalf("retry could not finish confirmation: phase=%q err=%v", phase, err)
 	}
 	assertMissing(t, transactionDir(input.StateDir))

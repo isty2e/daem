@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
+	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 )
 
@@ -35,7 +36,8 @@ func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) er
 	if err != nil {
 		return err
 	}
-	return completeRelease(ctx, source, request.Paths, options, func(operation *operation) error {
+	committed := recoveryoperation.ManagementReleaseInspection{Phase: fileset.CommitPointAfter}
+	return completeRelease(ctx, source, committed, request.Paths, options, func(operation *operation) error {
 		return operation.commitLocal(ctx, request.Controls)
 	})
 }

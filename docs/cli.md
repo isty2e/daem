@@ -2350,18 +2350,18 @@ the result uses `authority_unknown`, exposes no retry plan, and instructs the
 operator to preserve recovery evidence. Terminal and unknown results retain
 only the path-neutral operation id, phase, error status, empty action and
 cleanup-obligation arrays, and a continuing file-set fence when one remains.
-These three journal write phases (`mode: "write"`) are the only v11 results
-that omit `authority_kind`. They also omit `operation_dir`, `classification`
-and the pre-execution plan because none describes work you can retry. If the
-kind is absent in another phase, do not infer a recovery action. Active recovery
-also reports `continuing_file_set_fence` whenever a fresh terminal observation
-is non-clear or cannot be classified. Closed values include published markers,
-markerless residue, census limits, invalid evidence, and access-unprovable
-StateDir boundaries; `unknown` means the axis was observed but could not be
-classified. The field accompanies dry-run and terminal write output, includes
-path-neutral preserve/restore-access guidance in human diagnostics, and journal
-completion does not imply that the separate fence was cleared. A cleanup action error is projected only
-when fresh cleanup-only authority
+Only these three journal write phases (`mode: "write"`) omit `authority_kind`.
+They also omit `operation_dir`, `classification` and the pre-execution plan
+because none describes work you can retry. If the kind is absent in another
+phase, do not infer a recovery action.
+
+Recovery reports `continuing_file_set_fence` for a separate published marker,
+markerless residue, census limit, invalid evidence, or unprovable StateDir
+access. `unknown` means the boundary was observed but could not be classified.
+A marker matched to the selected management-release journal belongs to that
+recovery action, so it is not listed as a separate fence. If a separate fence
+is reported, journal completion does not clear it. A cleanup action error is
+projected only when fresh cleanup-only authority
 remains; `authority_unknown` and `authority_retired` take precedence over the
 action from the pre-execution plan. A
 post-retirement validation error remains an error result with

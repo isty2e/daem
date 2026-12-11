@@ -288,7 +288,9 @@ func Execute(
 		return ExecutionResult{}, ErrPreparedRecoveryUnavailable
 	}
 	result, err = retainedExecutionResult(execution.plan)
-	result = result.withFileSetFence(execution.fileSetFence)
+	if execution.fileSetFence != fileset.FileSetFencePublishedTransaction || !ownsPublishedRecoveryFileSet(execution.plan) {
+		result = result.withFileSetFence(execution.fileSetFence)
+	}
 	if err != nil {
 		return ExecutionResult{}, err
 	}
@@ -566,7 +568,6 @@ func classifyPostExecutionAuthority(
 	)
 	if classificationErr == nil {
 		result, err := retainedExecutionResult(current)
-		result = result.withFileSetFenceObservation(fileSetFence)
 		if err != nil {
 			return unknownExecutionResult(prior.OperationID()), errors.Join(executionErr, err)
 		}
@@ -575,6 +576,9 @@ func classifyPostExecutionAuthority(
 				executionErr,
 				fmt.Errorf("recovery authority changed operation identity after execution"),
 			)
+		}
+		if !fileSetFence.Known() || fileSetFence.Kind() != fileset.FileSetFencePublishedTransaction || !ownsPublishedRecoveryFileSet(current) {
+			result = result.withFileSetFenceObservation(fileSetFence)
 		}
 		if executionErr == nil {
 			executionErr = fmt.Errorf(
