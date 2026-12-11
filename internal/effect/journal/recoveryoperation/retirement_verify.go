@@ -208,10 +208,10 @@ func requireJournalFingerprintWithDecoder(
 	if expected == "" {
 		return fmt.Errorf("%s fingerprint is required", label)
 	}
-	if stateCodec == nil {
-		return fmt.Errorf("%s state codec is required", label)
-	}
 	if decoder == nil {
+		if stateCodec == nil {
+			return fmt.Errorf("%s state codec is required", label)
+		}
 		decoder = journalrecord.DecodeOrdinarySnapshot
 	}
 	capability, err := authority.Acquire()

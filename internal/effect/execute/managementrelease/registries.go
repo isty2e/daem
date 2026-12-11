@@ -3,6 +3,7 @@ package managementrelease
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -62,17 +63,18 @@ func (stores registries) close() (err error) {
 }
 
 func (stores registries) requireBefore(ctx context.Context) error {
-	return stores.qualify(ctx, false)
+	return stores.qualify(ctx, false, false)
 }
 
-func (stores registries) qualify(ctx context.Context, afterCommit bool) error {
+func (stores registries) qualify(ctx context.Context, afterCommit, requireSettled bool) error {
 	if stores.outputs != nil {
 		registry, err := stores.outputStore.LoadOwnOutputReleaseRegistry(ctx, stores.outputs.Registry)
 		if err != nil {
 			return err
 		}
 		if afterCommit {
-			_, _, err = stores.outputs.Selected.ApplyAfterCommit(registry)
+			_, needsRelease, matchErr := stores.outputs.Selected.ApplyAfterCommit(registry)
+			err = requireSettledMatch(requireSettled, needsRelease, matchErr)
 		} else {
 			err = stores.outputs.Selected.RequireBefore(registry)
 		}
@@ -86,7 +88,8 @@ func (stores registries) qualify(ctx context.Context, afterCommit bool) error {
 			return err
 		}
 		if afterCommit {
-			_, _, err = stores.carriers.Selected.ApplyAfterCommit(registry)
+			_, needsRelease, matchErr := stores.carriers.Selected.ApplyAfterCommit(registry)
+			err = requireSettledMatch(requireSettled, needsRelease, matchErr)
 		} else {
 			err = stores.carriers.Selected.RequireBefore(registry)
 		}
@@ -97,10 +100,20 @@ func (stores registries) qualify(ctx context.Context, afterCommit bool) error {
 	return ctx.Err()
 }
 
+func requireSettledMatch(requireSettled, needsRelease bool, err error) error {
+	if err != nil {
+		return err
+	}
+	if requireSettled && needsRelease {
+		return fmt.Errorf("retiring management release still has selected registry facts")
+	}
+	return nil
+}
+
 // Qualify both selected stores before the first write. They are not an
 // atomic pair: the active journal permits an idempotent retry between them.
 func (stores registries) convergeAfterCommit(ctx context.Context) error {
-	if err := stores.qualify(ctx, true); err != nil {
+	if err := stores.qualify(ctx, true, false); err != nil {
 		return err
 	}
 	if stores.outputs != nil {

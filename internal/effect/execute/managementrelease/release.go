@@ -30,21 +30,17 @@ type Paths struct {
 }
 
 type Options struct {
-	Filesystem mutationfs.Reader
+	Filesystem mutationfs.Store
 	Work       *physicalwork.Budget
 	// RequireControlsWritable checks pending protection for the selected
 	// control namespaces. It is called only if local files may be touched.
 	RequireControlsWritable func(context.Context, []pathauthority.Exact) error
 }
 
-// CommitLocal commits only the published release's selected local files.
-// Completion does not retire the journal: Settle still has to settle claims.
-func CommitLocal(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options, files []fileset.FileTarget) (resultErr error) {
-	operation, err := openOperation(ctx, source, paths, options)
-	if err != nil {
-		return err
+func (operation *operation) commitLocal(ctx context.Context, files []fileset.FileTarget) (resultErr error) {
+	if operation.retiring {
+		return fmt.Errorf("a retiring management release cannot start a local transaction")
 	}
-	defer func() { resultErr = errors.Join(resultErr, operation.close(), ctx.Err()) }()
 	targets, err := operation.qualifyControls(ctx)
 	if err != nil {
 		return err
@@ -60,22 +56,21 @@ func CommitLocal(ctx context.Context, source journalinventory.ActiveJournal, pat
 	return operation.rename.Commit(ctx, fileset.FileSetInput{StateDir: operation.stateDir, Targets: files}, targets)
 }
 
-// Settle first resolves any exact local FileSet and then settles the selected
-// old facts in their original stores. Before never changes a registry.
-// The journal remains active throughout this operation.
-func Settle(ctx context.Context, source journalinventory.ActiveJournal, paths Paths, options Options) (phase fileset.CommitPointPhase, resultErr error) {
-	operation, err := openOperation(ctx, source, paths, options)
-	if err != nil {
-		return "", err
-	}
+// settle resolves an exact local FileSet and the selected original stores.
+func (operation *operation) settle(ctx context.Context) (phase fileset.CommitPointPhase, resultErr error) {
 	defer func() {
-		resultErr = errors.Join(resultErr, operation.close(), ctx.Err())
+		resultErr = errors.Join(resultErr, ctx.Err())
 		if resultErr != nil {
 			phase = ""
 		}
 	}()
+	if operation.retiring {
+		return operation.verifyTerminal(ctx)
+	}
+
 	var targets []fileset.RecoveryTarget
-	fenceErr := fileset.ObserveClearFenceAt(ctx, operation.stateDir, physicalwork.MaximumPhysicalPathDepth, options.Work)
+	var err error
+	fenceErr := fileset.ObserveClearFenceAt(ctx, operation.stateDir, physicalwork.MaximumPhysicalPathDepth, operation.options.Work)
 	if fenceErr != nil {
 		if fileset.FileSetFenceKindOf(fenceErr) != fileset.FileSetFencePublishedTransaction {
 			return "", fenceErr
@@ -117,6 +112,7 @@ func Settle(ctx context.Context, source journalinventory.ActiveJournal, paths Pa
 
 type operation struct {
 	source    journalinventory.ActiveJournal
+	retiring  bool
 	release   journalrecord.ManagementRelease
 	paths     Paths
 	options   Options
@@ -161,10 +157,11 @@ func openOperation(ctx context.Context, source journalinventory.ActiveJournal, p
 		return nil, err
 	}
 
-	releaseOperation := &operation{source: source, release: release, paths: paths, options: options, statePath: statePath, stateDir: filepath.Dir(statePath)}
-	if err := releaseOperation.reopen(ctx); err != nil {
+	reopened, retiring, err := journalinventory.ReopenManagementRelease(ctx, source, options.Filesystem, options.Work)
+	if err != nil {
 		return nil, err
 	}
+	releaseOperation := &operation{source: reopened, retiring: retiring, release: release, paths: paths, options: options, statePath: statePath, stateDir: filepath.Dir(statePath)}
 	localPath := filepath.Join(source.OperationDir(), journalrecord.ReleasePhaseDirectory)
 	root, err := rootedpath.CaptureCanonicalRootNoFollowBounded(localPath, physicalwork.MaximumPhysicalPathDepth, options.Work)
 	if err != nil {
@@ -198,9 +195,14 @@ func requireDisjointJournal(release journalrecord.ManagementRelease, journal pat
 }
 
 func (operation *operation) reopen(ctx context.Context) error {
-	source := operation.source
-	_, err := journalinventory.ReopenPublished(ctx, source.OperationDir(), source.Identity().JournalAuthorityFingerprint(), source.PhysicalAuthority().Identity(), journalinventory.ManagementReleaseOptions(operation.options.Filesystem, operation.options.Work))
-	return err
+	_, retiring, err := journalinventory.ReopenManagementRelease(ctx, operation.source, operation.options.Filesystem, operation.options.Work)
+	if err != nil {
+		return err
+	}
+	if retiring != operation.retiring {
+		return fmt.Errorf("management release retirement state changed during settlement")
+	}
+	return nil
 }
 
 func (operation *operation) close() error { return operation.localRoot.Close() }

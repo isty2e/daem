@@ -81,6 +81,7 @@ type RootInventory struct {
 type journalDirectoryEvidence struct {
 	identity     retirement.Identity
 	record       journalrecord.Loaded
+	recordMode   os.FileMode
 	operationDir string
 }
 
@@ -113,6 +114,8 @@ func (inventory RootInventory) ControlSnapshot() *mutationfs.DirectorySnapshot {
 func (active ActiveJournal) Identity() retirement.Identity { return active.identity }
 
 func (active ActiveJournal) Record() journalrecord.Loaded { return active.record }
+
+func (active ActiveJournal) RecordMode() os.FileMode { return active.recordMode }
 
 func (active ActiveJournal) WithTreeBaseline(proof recovery.TreeBaseline) (ActiveJournal, error) {
 	record, err := active.record.WithTreeBaseline(proof)
@@ -730,6 +733,7 @@ func loadJournalDirectoryEvidence(
 	return journalDirectoryEvidence{
 		identity:     identity,
 		record:       record,
+		recordMode:   snapshot.Mode(),
 		operationDir: directoryPath,
 	}, nil
 }

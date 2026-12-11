@@ -185,14 +185,15 @@ model {
         The common management-release record binds exact local controls and selected old records in the original
         output and carrier registries. Once the file-set fence clears, its retained witness distinguishes Before
         from After even when State is unchanged. In After, settlement can finish either registry independently of
-        later manifest and lock edits. The existing CLI commands still use their previous recovery paths.
+        later manifest and lock edits. Once settlement succeeds, retirement moves the record and witness together.
+        Retired residue permits cleanup only. The existing CLI commands still use their previous recovery paths.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
       link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
       link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
-      link ../../internal/effect/execute/managementrelease/release.go 'Settle the local file-set before original ownership records'
+      link ../../internal/effect/execute/managementrelease/complete.go 'Settle the local file-set and ownership before retirement'
       link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
       link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }

@@ -18,6 +18,27 @@ func ManagementReleaseOptions(filesystem mutationfs.Reader, work rootedpath.Phys
 	return Options{Filesystem: filesystem, PhysicalPathBudget: work, Decoder: journalrecord.DecodeManagementReleaseSnapshot}
 }
 
+// ReopenManagementRelease matches the active tree, including when an
+// interruption left its prepared retirement control alongside it.
+func ReopenManagementRelease(ctx context.Context, expected ActiveJournal, filesystem mutationfs.Reader, work rootedpath.PhysicalTraversalBudget) (source ActiveJournal, retiring bool, err error) {
+	if _, ok := expected.Record().ManagementRelease(); !ok {
+		return ActiveJournal{}, false, fmt.Errorf("management release needs an independently selected active record")
+	}
+	observed, err := loadRoot(ctx, filepath.Dir(expected.OperationDir()), ManagementReleaseOptions(filesystem, work), true)
+	if err != nil {
+		return ActiveJournal{}, false, err
+	}
+	state := observed.Decision().State()
+	if state != retirement.StateActive && state != retirement.StatePrepared {
+		return ActiveJournal{}, false, fmt.Errorf("management release is not active (%s): %s", state, observed.Decision().Detail())
+	}
+	current := observed.Active()
+	if current == nil || !current.MatchesRevision(expected.Identity(), expected.OperationDir(), expected.PhysicalAuthority()) {
+		return ActiveJournal{}, false, fmt.Errorf("management release active directory or record changed")
+	}
+	return *current, state == retirement.StatePrepared, nil
+}
+
 func validateManagementReleaseLayout(ctx context.Context, filesystem mutationfs.Reader, directory string, snapshot mutationfs.DirectorySnapshot, release journalrecord.ManagementRelease) error {
 	members := snapshot.Entries()
 	if snapshot.RootMode().Perm() != retirement.DirectoryMode || len(members) != 2 {

@@ -94,6 +94,20 @@ func (rename CommitRename) InspectRecovery(ctx context.Context, stateDir string,
 	return inspectLoadedFileSetRecovery(ctx, canonical, marker, operations{commitRename: &rename})
 }
 
+// ObserveSettled reads the phase only with a clear fence, without acquiring
+// file-set recovery authority.
+func (rename CommitRename) ObserveSettled(ctx context.Context, stateDir string) (CommitPointPhase, error) {
+	canonical, err := rename.canonicalStateDir(ctx, stateDir)
+	if err != nil {
+		return "", err
+	}
+	if err := ObserveClearFenceAt(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work); err != nil {
+		return "", err
+	}
+	phase, _, err := rename.observe(ctx)
+	return phase, err
+}
+
 // Recover settles the matching marker, if present, and observes the retained
 // phase only with a clear file-set fence.
 func (rename CommitRename) Recover(ctx context.Context, stateDir string, expected []RecoveryTarget) (CommitPointPhase, error) {

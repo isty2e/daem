@@ -17,7 +17,11 @@ import (
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
+	"github.com/isty2e/daem/internal/effect/journal/recovery"
+	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
+	"github.com/isty2e/daem/internal/effect/journal/retirement"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/effect/storage/carrierclaim"
@@ -110,12 +114,15 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	readyPath := filepath.Join(operationDir, journalrecord.ReleasePhaseDirectory, journalrecord.ReleaseReadyName)
 	wrongWitness := []byte(journalrecord.Fingerprint([]byte("other operation")) + "\n")
 	requireNoError(t, os.WriteFile(readyPath, wrongWitness, journalrecord.Mode))
-	if _, err := Settle(ctx, source, paths, options); err == nil {
+	if err := RecoverPublished(ctx, source, paths, options); err == nil {
 		t.Fatal("a different witness fingerprint selected a phase")
 	}
 	requireNoError(t, os.WriteFile(readyPath, record.Witness(), journalrecord.Mode))
 
-	phase, err := Settle(ctx, source, paths, options)
+	ready, err := openOperation(ctx, source, paths, options)
+	requireNoError(t, err)
+	phase, err := ready.settle(ctx)
+	err = errors.Join(err, ready.close())
 	if err != nil || phase != fileset.CommitPointBefore {
 		t.Fatalf("ready release did not preserve management: (%v, %v)", phase, err)
 	}
@@ -137,7 +144,10 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	requireNoError(t, err)
 	retain, err := fileset.NewFileRetain(paths.State)
 	requireNoError(t, err)
-	requireNoError(t, CommitLocal(ctx, source, paths, options, []fileset.FileTarget{write, retain}))
+	forward, err := openOperation(ctx, source, paths, options)
+	requireNoError(t, err)
+	commitErr := forward.commitLocal(ctx, []fileset.FileTarget{write, retain})
+	requireNoError(t, errors.Join(commitErr, forward.close()))
 	if guardCalls != 1 {
 		t.Fatalf("local commit did not qualify the control protection; calls = %d", guardCalls)
 	}
@@ -148,7 +158,9 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	other := paths
 	other.CarrierRegistry = filepath.Join(root, "different-carriers.json")
 	writeCarrierClaims(t, other.CarrierRegistry)
-	if _, err := Settle(ctx, source, other, options); err == nil {
+	otherOptions := options
+	otherOptions.Work = physicalwork.NewCaptureBudget(nil)
+	if err := RecoverPublished(ctx, source, other, otherOptions); err == nil {
 		t.Fatal("a different carrier registry was used to declare settlement")
 	}
 	requireFileBytes(t, paths.OutputRegistry, outputBytes)
@@ -178,9 +190,15 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	resumed.Manifest, resumed.DefaultLock = "", ""
 	options.Work = physicalwork.NewCaptureBudget(nil)
 	options.RequireControlsWritable = nil
-	phase, err = Settle(ctx, source, resumed, options)
-	if err != nil || phase != fileset.CommitPointAfter {
-		t.Fatalf("committed release did not finish from the original evidence: (%v, %v)", phase, err)
+	interrupted := errors.New("interruption before journal retirement rename")
+	options.Filesystem = interruptedRetirement{directory: operationDir, cause: interrupted}
+	if err := RecoverPublished(ctx, source, resumed, options); !errors.Is(err, interrupted) {
+		t.Fatalf("did not reach retirement after resuming the original stores: %v", err)
+	}
+	inventory, err := journalinventory.LoadRoot(ctx, resumed.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work))
+	requireNoError(t, err)
+	if inventory.Decision().State() != retirement.StatePrepared {
+		t.Fatalf("interrupted retirement did not preserve the prepared journal: %s", inventory.Decision().State())
 	}
 	actual, err := os.ReadFile(paths.CarrierRegistry)
 	requireNoError(t, err)
@@ -188,6 +206,21 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	if err != nil || len(survivors.Claims()) != 1 || !survivors.Claims()[0].ExactEqual(foreignClaim) {
 		t.Fatalf("retry touched unrelated claims or missed selected claim: %v", err)
 	}
+
+	// A prepared retirement can finish cleanup but cannot repeat a release.
+	writeCarrierClaims(t, paths.CarrierRegistry, carrierClaim, foreignClaim)
+	contradiction, err := os.ReadFile(paths.CarrierRegistry)
+	requireNoError(t, err)
+	options = Options{Filesystem: filesystem, Work: physicalwork.NewCaptureBudget(nil)}
+	if err := RecoverPublished(ctx, source, resumed, options); err == nil {
+		t.Fatal("prepared retirement settled registry effects again")
+	}
+	requireFileBytes(t, paths.CarrierRegistry, contradiction)
+	requireNoError(t, os.WriteFile(paths.CarrierRegistry, actual, 0o600))
+	options.Work = physicalwork.NewCaptureBudget(nil)
+	requireNoError(t, RecoverPublished(ctx, source, resumed, options))
+	requireNoError(t, journalinventory.RequireClear(ctx, resumed.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work)))
+	requireFileBytes(t, paths.CarrierRegistry, actual)
 	requireFileBytes(t, paths.OutputRegistry, midpoint)
 	requireFileBytes(t, paths.Manifest, newManifest)
 	requireFileBytes(t, paths.DefaultLock, newLock)
@@ -195,6 +228,91 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	if _, err := os.Lstat(paths.State); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("metadata-only release changed the absent State: %v", err)
 	}
+}
+
+func TestManagementReleaseResidueIsCleanupOnly(t *testing.T) {
+	ctx := t.Context()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	requireNoError(t, err)
+	paths := Paths{State: filepath.Join(root, "state.json"), RecoveryDir: filepath.Join(root, "recovery"), CarrierRegistry: filepath.Join(root, "carriers.json")}
+	requireNoError(t, os.Mkdir(paths.RecoveryDir, 0o700))
+	owner, err := stateauthority.New(testNamespace(t, paths.State), filepath.Join(root, "daem.toml"))
+	requireNoError(t, err)
+	claim := testCarrierClaim(t, owner)
+	writeCarrierClaims(t, paths.CarrierRegistry, claim)
+	selected, err := carrier.NewOwnRelease(owner, []carrier.ManagedCarrierClaim{claim})
+	requireNoError(t, err)
+	release, err := journalrecord.NewManagementRelease(journalrecord.ManagementReleaseInput{
+		OperationID: "carrier-release", Owner: owner,
+		Carriers: &journalrecord.ReleaseCarriers{Registry: testNamespace(t, paths.CarrierRegistry), Selected: selected},
+	})
+	requireNoError(t, err)
+
+	work := physicalwork.NewCaptureBudget(nil)
+	capture, err := rootedpath.CaptureRootNoFollow(root)
+	requireNoError(t, err)
+	defer capture.Close()
+	directory := filepath.Join(paths.RecoveryDir, release.OperationID())
+	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(capture, root, directory, physicalwork.MaximumPhysicalPathDepth, work)
+	requireNoError(t, err)
+	defer entry.Close()
+	filesystem := storagecommit.Adapter{}
+	source, err := journalpublication.CaptureManagementRelease(ctx, paths.RecoveryDir, release, entry, filesystem, work)
+	requireNoError(t, err)
+
+	interrupted := errors.New("interruption after active journal became residue")
+	fault := interruptedRetirement{directory: directory, cause: interrupted, afterRename: true}
+	if err := ExecutePublished(ctx, source, paths, Options{Filesystem: fault, Work: work}, nil); !errors.Is(err, interrupted) {
+		t.Fatalf("fresh carrier-only release did not reach retirement: %v", err)
+	}
+	data, err := os.ReadFile(paths.CarrierRegistry)
+	requireNoError(t, err)
+	facts, _, err := carrierclaim.DecodePersisted(data)
+	if err != nil || len(facts.Claims()) != 0 {
+		t.Fatalf("journal retired before the selected carrier claim was released: %v", err)
+	}
+	work = physicalwork.NewCaptureBudget(nil)
+	options := journalinventory.ManagementReleaseOptions(filesystem, work)
+	inventory, err := journalinventory.LoadRoot(ctx, paths.RecoveryDir, options)
+	requireNoError(t, err)
+	cleanup, ok := inventory.Decision().CleanupPlan()
+	if !ok || inventory.Active() != nil {
+		t.Fatalf("retired release still grants an active plan: %s", inventory.Decision().State())
+	}
+
+	// Cleanup does not even need the original registry to be available.
+	requireNoError(t, os.Remove(paths.CarrierRegistry))
+	requireNoError(t, work.AdmitRecoveryRemovalDemands(recovery.RemovalDemandSet{}))
+	prepared, err := recoveryoperation.PrepareJournalCleanup(ctx, cleanup, paths.RecoveryDir, physicalwork.MaximumPhysicalPathDepth, work, filesystem)
+	requireNoError(t, err)
+	err = prepared.ExecuteCleanupWithGate(ctx, cleanup, nil)
+	requireNoError(t, errors.Join(err, prepared.Close()))
+	requireNoError(t, journalinventory.RequireClear(ctx, paths.RecoveryDir, options))
+	if _, err := os.Lstat(paths.CarrierRegistry); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("cleanup recreated the original registry: %v", err)
+	}
+}
+
+type interruptedRetirement struct {
+	storagecommit.Adapter
+	directory   string
+	cause       error
+	afterRename bool
+}
+
+func (filesystem interruptedRetirement) RenameRootedEntry(ctx context.Context, capability rootedpath.CommitCapability, name string, expected mutationfs.EntryIdentity) (mutationfs.CommitOutcome, error) {
+	path, err := capability.Destination().LexicalPath()
+	if err != nil {
+		return mutationfs.CommitOutcome{}, errors.Join(err, capability.Close())
+	}
+	if path == filesystem.directory && !filesystem.afterRename {
+		return mutationfs.CommitOutcome{}, errors.Join(filesystem.cause, capability.Close())
+	}
+	outcome, err := filesystem.Adapter.RenameRootedEntry(ctx, capability, name, expected)
+	if err == nil && path == filesystem.directory {
+		return outcome, filesystem.cause
+	}
+	return outcome, err
 }
 
 func testNamespace(t *testing.T, path string) pathauthority.Exact {

@@ -100,6 +100,15 @@ The internal v28 record binds one State owner, local file-set images, and select
 - **WHEN** an active v28 journal contains a phase file with a different fingerprint
 - **THEN** the journal cannot select a local phase or authorize a registry reduction
 
+### Requirement: Retire a settled common management-release journal as a unit
+
+The v28 executor SHALL retire the record and witness together after the exact local phase and selected registry facts have settled. If retirement was already prepared, verify settlement without replaying file-set or registry effects. Once the journal moves to retirement residue, the residue authorizes cleanup only.
+
+#### Scenario: An original registry is unavailable during cleanup
+
+- **WHEN** the v28 journal has become retirement residue and an original registry is unavailable
+- **THEN** cleanup can finish without reading or modifying that registry
+
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
 A recovery route SHALL use the reader for its file-set format and match the evidence applicable to that route:
