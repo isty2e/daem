@@ -2,6 +2,7 @@ package execute
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/operationplan"
@@ -451,10 +452,10 @@ func activeRecoveryStepsWithFailure(
 	continuation operationplan.EffectNode,
 	ownsAuthority bool,
 ) operationplan.EffectNode {
-	for index := len(steps) - 1; index >= 0; index-- {
+	for _, step := range slices.Backward(steps) {
 		continuation = activeRecoveryStepWithFailure(
 			builder,
-			steps[index],
+			step,
 			continuation,
 			ownsAuthority,
 		)

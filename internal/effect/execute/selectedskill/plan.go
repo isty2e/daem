@@ -175,8 +175,7 @@ func Prepare(ctx context.Context, options Options) (Plan, error) {
 	// Classify removed directories bottom-up before admitting mutation. A
 	// container kept for an extra is not a member effect at all.
 	kept := make(map[string]bool)
-	for i := len(names) - 1; i >= 0; i-- {
-		name := names[i]
+	for _, name := range slices.Backward(names) {
 		before, want := entries[name], desired.members[name]
 		if before.state.Kind != record.SkillDirectory || (want != nil && want.kind == record.SkillDirectory) {
 			continue

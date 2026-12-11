@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	adoptmodel "github.com/isty2e/daem/internal/adopt"
 	"github.com/isty2e/daem/internal/declarationartifact"
@@ -63,37 +64,37 @@ func writePlan(ctx context.Context, plan adoptmodel.Plan, validateBeforeManifest
 		cleanupErrors := make([]error, 0)
 		cleanupContext := context.WithoutCancel(ctx)
 		cleanupRevisionPass := mutation.NewRevisionObservationPass()
-		for index := len(created) - 1; index >= 0; index-- {
-			_, err := os.Lstat(created[index].path)
+		for _, entry := range slices.Backward(created) {
+			_, err := os.Lstat(entry.path)
 			if err != nil {
 				if os.IsNotExist(err) {
 					continue
 				}
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("inspect imported path %q identity before cleanup: %w", created[index].path, err))
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("inspect imported path %q identity before cleanup: %w", entry.path, err))
 				continue
 			}
 			current, err := cleanupRevisionPass.Capture(
 				cleanupContext,
 				mutation.NewBoundedContentRevisionRequest(
-					created[index].path,
+					entry.path,
 					mutation.PathEffectDirectoryEntry,
 				),
 			)
 			if err != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("inspect imported path %q before cleanup: %w", created[index].path, err))
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("inspect imported path %q before cleanup: %w", entry.path, err))
 				continue
 			}
-			if !created[index].revision.Equal(current) {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("imported path %q changed after creation; cleanup refused", created[index].path))
+			if !entry.revision.Equal(current) {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("imported path %q changed after creation; cleanup refused", entry.path))
 				continue
 			}
-			removal, err := storagecommit.NewLogicalRemoval(created[index].path, created[index].identity)
+			removal, err := storagecommit.NewLogicalRemoval(entry.path, entry.identity)
 			if err != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("prepare imported path %q rollback: %w", created[index].path, err))
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("prepare imported path %q rollback: %w", entry.path, err))
 				continue
 			}
 			if err := storagecommit.CommitLogicalRemoval(cleanupContext, removal); err != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("imported path %q was replaced after creation; cleanup refused: %w", created[index].path, err))
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("imported path %q was replaced after creation; cleanup refused: %w", entry.path, err))
 			}
 		}
 		if err := ancestorCleanup.RemoveEmpty(cleanupContext); err != nil {

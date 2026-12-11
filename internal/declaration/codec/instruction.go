@@ -2,6 +2,7 @@ package codec
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -241,8 +242,8 @@ func RemoveInstructionTargetTables(block string, instructionName string, selecte
 		ranges = append(ranges, declaration.DocumentRange{Start: activeStart, End: len(block)})
 	}
 	output := []byte(block)
-	for index := len(ranges) - 1; index >= 0; index-- {
-		output = declaration.RemoveDocumentRange(output, ranges[index])
+	for _, span := range slices.Backward(ranges) {
+		output = declaration.RemoveDocumentRange(output, span)
 	}
 	return string(output)
 }

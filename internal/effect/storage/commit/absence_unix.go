@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -105,9 +106,9 @@ func (observation *rootedAbsenceObservation) close() {
 	if observation == nil {
 		return
 	}
-	for index := len(observation.files) - 1; index >= 0; index-- {
-		if observation.files[index] != nil {
-			_ = observation.files[index].Close()
+	for _, file := range slices.Backward(observation.files) {
+		if file != nil {
+			_ = file.Close()
 		}
 	}
 	observation.files = nil

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -367,8 +368,8 @@ func (writer *rootedTreeWriterUnix) openParent(path mutationfs.TreeRelativePath)
 }
 
 func (parent *openedTreeParent) close() {
-	for index := len(parent.opened) - 1; index >= 0; index-- {
-		_ = unix.Close(parent.opened[index])
+	for _, fd := range slices.Backward(parent.opened) {
+		_ = unix.Close(fd)
 	}
 	parent.opened = nil
 }

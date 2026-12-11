@@ -345,8 +345,8 @@ func removeOpenCodeExactSource(
 
 func closeAuthorities(authorities []*rootedpath.EntryAuthority) error {
 	var result error
-	for index := len(authorities) - 1; index >= 0; index-- {
-		result = errors.Join(result, authorities[index].Close())
+	for _, authority := range slices.Backward(authorities) {
+		result = errors.Join(result, authority.Close())
 	}
 	return result
 }

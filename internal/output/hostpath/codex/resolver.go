@@ -153,7 +153,7 @@ func DestinationOverride(selectHome func() (Home, error), resolveRoot func(strin
 			return "", true, err
 		}
 		root := home.Locator()
-		for _, component := range strings.Split(filepath.ToSlash(root), "/") {
+		for component := range strings.SplitSeq(filepath.ToSlash(root), "/") {
 			if component != ".." {
 				continue
 			}

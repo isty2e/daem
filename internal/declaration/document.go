@@ -3,6 +3,7 @@ package declaration
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -64,8 +65,7 @@ func (set DocumentChangeSet) Apply(original []byte) ([]byte, error) {
 		}
 	}
 	output := append([]byte{}, original...)
-	for index := len(changes) - 1; index >= 0; index-- {
-		change := changes[index]
+	for _, change := range slices.Backward(changes) {
 		output = replaceRange(output, change.target, change.replacement)
 	}
 	return output, nil

@@ -195,10 +195,8 @@ func rejectSelectedOwnershipTransitions(projections reconcile.SelectedProjection
 		if projections.Includes(transition.Decision().Subject()) {
 			return ErrSelectedOwnershipTransition
 		}
-		for _, subject := range transition.RetiredSubjects() {
-			if projections.Includes(subject) {
-				return ErrSelectedOwnershipTransition
-			}
+		if slices.ContainsFunc(transition.RetiredSubjects(), projections.Includes) {
+			return ErrSelectedOwnershipTransition
 		}
 	}
 	return nil

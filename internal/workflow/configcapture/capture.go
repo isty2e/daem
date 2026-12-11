@@ -455,10 +455,8 @@ func (plan *AgentConfigCapturePlan) qualifyCapturePaths(ctx context.Context) err
 		if err != nil {
 			return err
 		}
-		for _, write := range writes {
-			if canonical.mayOverlap(write) {
-				return fmt.Errorf("%w: write overlaps control or cache artifacts", ErrAgentConfigCaptureArtifactOverlap)
-			}
+		if slices.ContainsFunc(writes, canonical.mayOverlap) {
+			return fmt.Errorf("%w: write overlaps control or cache artifacts", ErrAgentConfigCaptureArtifactOverlap)
 		}
 	}
 	for _, document := range plan.hostOutputs {

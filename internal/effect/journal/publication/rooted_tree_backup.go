@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -123,8 +124,7 @@ func (sink *rootedTreeBackupSink) hash() (artifact.ContentHash, error) {
 	if sink == nil || !sink.initialized || sink.finalized {
 		return "", fmt.Errorf("rooted tree backup is not initialized")
 	}
-	for index := len(sink.directoryModes) - 1; index >= 0; index-- {
-		directory := sink.directoryModes[index]
+	for _, directory := range slices.Backward(sink.directoryModes) {
 		if err := os.Chmod(directory.path, directory.mode.Perm()); err != nil {
 			return "", err
 		}

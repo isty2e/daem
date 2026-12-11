@@ -278,10 +278,8 @@ func (plan *AgentConfigCaptureRecovery) qualifyRecoveryPaths(ctx context.Context
 		if err != nil {
 			return nil, err
 		}
-		for _, write := range writes {
-			if observed.mayOverlap(write) {
-				return nil, ErrAgentConfigCaptureArtifactOverlap
-			}
+		if slices.ContainsFunc(writes, observed.mayOverlap) {
+			return nil, ErrAgentConfigCaptureArtifactOverlap
 		}
 	}
 	before, _ := plan.evidence.Reference().BeforeImage()

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/supply/artifact"
 )
@@ -127,8 +128,8 @@ func (recipe Recipe) Inverse() (Recipe, error) {
 		return Recipe{}, err
 	}
 	operations := make([]Operation, 0, len(recipe.operations))
-	for index := len(recipe.operations) - 1; index >= 0; index-- {
-		operation, err := recipe.operations[index].Inverse()
+	for index, original := range slices.Backward(recipe.operations) {
+		operation, err := original.Inverse()
 		if err != nil {
 			return Recipe{}, fmt.Errorf("invert repair operation[%d]: %w", index, err)
 		}

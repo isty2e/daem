@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -291,7 +292,7 @@ func lineDiff(
 	for i := range lcs {
 		lcs[i] = make([]int, len(desiredLines)+1)
 	}
-	for currentIndex := len(currentLines) - 1; currentIndex >= 0; currentIndex-- {
+	for currentIndex := range slices.Backward(currentLines) {
 		for desiredIndex := len(desiredLines) - 1; desiredIndex >= 0; desiredIndex-- {
 			if currentIDs[currentIndex] == desiredIDs[desiredIndex] {
 				lcs[currentIndex][desiredIndex] = lcs[currentIndex+1][desiredIndex+1] + 1
