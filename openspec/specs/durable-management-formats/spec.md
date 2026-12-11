@@ -93,7 +93,11 @@ The publisher SHALL reopen the exact committed directory, match the record finge
 
 ### Requirement: Bind a common management-release record to its phase file
 
-The internal v28 record binds one State owner, local file-set images, and selected old facts in the original output and carrier registries. Before staging the record with `local/ready`, the publisher SHALL qualify the selected inputs and verify that the record can be read. The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint. Existing CLI commands do not emit v28.
+The internal v28 record binds one State owner, exact local file-set images, and selected old registry facts.
+Carrier claims SHALL use the fixed carrier registry v5 row encoding.
+Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
+The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
+Existing CLI commands do not emit v28.
 
 #### Scenario: The retained witness does not match the record
 

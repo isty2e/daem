@@ -19,7 +19,7 @@ func isLocatedRegistry(version int) bool {
 
 type registryImageRecord struct {
 	Version        int                         `json:"version"`
-	Claims         []claimDTO                  `json:"claims"`
+	Claims         []recordedClaimV5           `json:"claims"`
 	PathReferences []pathreferencecodec.Record `json:"path_references"`
 }
 
@@ -33,9 +33,9 @@ func MarshalImage(image RegistryImage) ([]byte, error) {
 		version = locatedCodexHomeRegistryVersion
 	}
 	claims := image.Registry().Claims()
-	record := registryImageRecord{Version: version, Claims: make([]claimDTO, 0, len(claims))}
+	record := registryImageRecord{Version: version, Claims: make([]recordedClaimV5, 0, len(claims))}
 	for _, claim := range claims {
-		record.Claims = append(record.Claims, persistedClaim(claim))
+		record.Claims = append(record.Claims, recordedClaimV5From(claim))
 	}
 	references, err := pathreferencecodec.EncodeTable(image.references)
 	if err != nil {
@@ -69,7 +69,7 @@ func UnmarshalImage(content []byte) (RegistryImage, error) {
 	if err := decodeRegistryJSON(content, &record); err != nil {
 		return RegistryImage{}, err
 	}
-	registry, err := canonicalClaims(record.Claims, version == locatedCodexHomeRegistryVersion)
+	registry, err := canonicalClaimsV5(record.Claims, version == locatedCodexHomeRegistryVersion)
 	if err != nil {
 		return RegistryImage{}, err
 	}

@@ -7,27 +7,27 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 )
 
-// EncodeReleaseClaims encodes selected rows for the containing release
-// journal. Its version governs these rows, not the live registry envelope.
-func EncodeReleaseClaims(release carrier.OwnRelease) (json.RawMessage, error) {
+// EncodeReleaseClaimsV28 encodes selected claims in the v28 journal's
+// fixed row format, independently of the live registry's envelope.
+func EncodeReleaseClaimsV28(release carrier.OwnRelease) (json.RawMessage, error) {
 	if err := release.Validate(); err != nil {
 		return nil, err
 	}
 	claims := release.Claims()
-	rows := make([]claimDTO, 0, len(claims))
+	rows := make([]recordedClaimV5, 0, len(claims))
 	for _, claim := range claims {
-		rows = append(rows, persistedClaim(claim))
+		rows = append(rows, recordedClaimV5From(claim))
 	}
 	return json.Marshal(rows)
 }
 
-// DecodeReleaseClaims consumes rows from the already bounded journal.
-func DecodeReleaseClaims(content json.RawMessage, owner stateauthority.Authority) (carrier.OwnRelease, error) {
-	var rows []claimDTO
+// DecodeReleaseClaimsV28 consumes rows from the already bounded journal.
+func DecodeReleaseClaimsV28(content json.RawMessage, owner stateauthority.Authority) (carrier.OwnRelease, error) {
+	var rows []recordedClaimV5
 	if err := decodeRegistryJSON(content, &rows); err != nil {
 		return carrier.OwnRelease{}, err
 	}
-	claims, err := canonicalClaims(rows, true)
+	claims, err := canonicalClaimsV5(rows, true)
 	if err != nil {
 		return carrier.OwnRelease{}, err
 	}

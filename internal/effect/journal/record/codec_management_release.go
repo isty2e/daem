@@ -82,7 +82,7 @@ func encodeManagementRelease(input ManagementReleaseInput) ([]byte, error) {
 		}
 	}
 	if input.Carriers != nil {
-		content, err := carrierclaim.EncodeReleaseClaims(input.Carriers.Selected)
+		content, err := carrierclaim.EncodeReleaseClaimsV28(input.Carriers.Selected)
 		if err != nil {
 			return nil, err
 		}
@@ -311,7 +311,7 @@ func (wire releaseCarriersWire) canonical(owner stateauthority.Authority) (*Rele
 	if err != nil {
 		return nil, err
 	}
-	selected, err := carrierclaim.DecodeReleaseClaims(wire.Selected, owner)
+	selected, err := carrierclaim.DecodeReleaseClaimsV28(wire.Selected, owner)
 	if err != nil {
 		return nil, err
 	}

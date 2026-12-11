@@ -1,0 +1,75 @@
+[
+  {
+    "owner": {
+      "statefile_authority": {
+        "key": "/fixture/.daem/state.json",
+        "semantics_witness": "exact-v1:"
+      },
+      "manifest_path": "/fixture/daem.toml"
+    },
+    "identity": {
+      "carrier_subject": {
+        "kind": "carrier",
+        "namespace": "codex.plugin-carrier",
+        "name": "{\"target\":\"codex\",\"scope\":\"global\",\"source_kind\":\"marketplace\",\"source_ref\":\"legacy@official\"}"
+      },
+      "carrier_family": "codex-plugin",
+      "target": "codex",
+      "scope": "global",
+      "source_kind": "marketplace",
+      "source_ref": "legacy@official",
+      "relation_subject": {
+        "kind": "host_relation",
+        "namespace": "codex.plugin-carrier",
+        "name": "legacy"
+      },
+      "relation_subject_key": "legacy@official",
+      "managed_instance_key": "host-relation:v1:{\"carrier\":\"codex-plugin\",\"target\":\"codex\",\"scope\":\"global\",\"source_kind\":\"marketplace\",\"source_ref\":\"legacy@official\",\"subject_kind\":\"host_relation\",\"subject_namespace\":\"codex.plugin-carrier\",\"subject_key\":\"legacy\"}"
+    },
+    "install_request": {
+      "route_id": "codex.plugin-carrier.install",
+      "adapter_contract_version": "codex-plugin-carrier-v1",
+      "canonical_request_hash": "sha256:c5c08918200fdebacbdaa7edc342a1af41c81e301d67efee29ec82e5748861b9"
+    },
+    "provenance": "installed_observed_transition"
+  },
+  {
+    "owner": {
+      "statefile_authority": {
+        "key": "/fixture/.daem/state.json",
+        "semantics_witness": "exact-v1:"
+      },
+      "manifest_path": "/fixture/daem.toml"
+    },
+    "identity": {
+      "carrier_subject": {
+        "kind": "carrier",
+        "namespace": "codex.plugin-carrier",
+        "name": "{\"target\":\"codex\",\"scope\":\"global\",\"source_kind\":\"marketplace\",\"source_ref\":\"located@official\"}"
+      },
+      "carrier_family": "codex-plugin",
+      "target": "codex",
+      "scope": "global",
+      "source_kind": "marketplace",
+      "source_ref": "located@official",
+      "relation_subject": {
+        "kind": "host_relation",
+        "namespace": "codex.plugin-carrier",
+        "name": "located"
+      },
+      "relation_subject_key": "located@official",
+      "managed_instance_key": "host-relation:v1:{\"carrier\":\"codex-plugin\",\"target\":\"codex\",\"scope\":\"global\",\"source_kind\":\"marketplace\",\"source_ref\":\"located@official\",\"subject_kind\":\"host_relation\",\"subject_namespace\":\"codex.plugin-carrier\",\"subject_key\":\"located\"}"
+    },
+    "install_request": {
+      "route_id": "codex.plugin-carrier.install",
+      "adapter_contract_version": "codex-plugin-carrier-v1",
+      "canonical_request_hash": "sha256:062c39aeb7d0c00a62d7b69bf2d570b176dbc392a79d92c341b67ac25cab7337"
+    },
+    "provenance": "installed_observed_transition",
+    "codex_home": {
+      "key": "/other/codex",
+      "semantics_witness": "exact-v1:",
+      "locator": "/selected/codex"
+    }
+  }
+]
