@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -95,4 +96,57 @@ func TestCommitRenameKeepsItsJournalParentThroughSettlement(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCommitRenameRetainsMarkerUntilRestoredControlIsDurable(t *testing.T) {
+	ctx := t.Context()
+	input, expected := retainedCommitFixture(t)
+	input.Targets, expected = input.Targets[1:], expected[:2]
+	before := strings.Repeat("recorded declaration\n", 512)
+	writeFixture(t, expected[0].Path, before, expected[0].BeforeMode)
+	expected[0].BeforeHash = hashBytes([]byte(before))
+
+	phaseDir := filepath.Join(input.StateDir, "release-journal", "local")
+	ready := filepath.Join(phaseDir, "ready")
+	writeFixture(t, ready, releaseWitness, 0o600)
+	root, err := rootedpath.CaptureRootNoFollow(phaseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	// An earlier rollback restored the visible bytes and witness. The live
+	// marker still needs confirmation of the declaration in another directory.
+	work := commitPointTestBudget(t)
+	if err := work.AdmitPhysicalWork(0, 0, work.RemainingBytes()-(maximumMarkerBytes+4096)); err != nil {
+		t.Fatal(err)
+	}
+	rename, err := BindCommitRename(root, "ready", "committed", []byte(releaseWitness), work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := canonicalTargets(append(input.Targets, rename.target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareMarker(ctx, input.StateDir, files); err != nil {
+		t.Fatal(err)
+	}
+	if phase, err := rename.Recover(ctx, input.StateDir, expected); err == nil || phase != "" {
+		t.Fatalf("recovery bypassed confirmation of the restored image: phase=%q err=%v", phase, err)
+	}
+	if _, err := os.Stat(markerPath(input.StateDir)); err != nil {
+		t.Fatal("recovery lost the marker while confirmation was blocked", err)
+	}
+	assertContent(t, ready, releaseWitness)
+	assertContent(t, expected[0].Path, before)
+
+	retry, err := BindCommitRename(root, "ready", "committed", []byte(releaseWitness), commitPointTestBudget(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if phase, err := retry.Recover(ctx, input.StateDir, expected); err != nil || phase != CommitPointBefore {
+		t.Fatalf("retry could not finish confirmation: phase=%q err=%v", phase, err)
+	}
+	assertMissing(t, transactionDir(input.StateDir))
 }

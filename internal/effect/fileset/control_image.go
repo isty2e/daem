@@ -15,7 +15,11 @@ import (
 // RequireControlImage compares an independently qualified control file
 // without following links or inferring a phase. An empty digest requires
 // absence under the existing parent. A zero mode leaves permissions alone.
-func RequireControlImage(ctx context.Context, path, digest string, mode fs.FileMode, work PhysicalWorkBudget) (resultErr error) {
+func RequireControlImage(ctx context.Context, path, digest string, mode fs.FileMode, work PhysicalWorkBudget) error {
+	return requireControlImage(ctx, path, digest, mode, work, false)
+}
+
+func requireControlImage(ctx context.Context, path, digest string, mode fs.FileMode, work PhysicalWorkBudget, persist bool) (resultErr error) {
 	if ctx == nil || work == nil || path == "" {
 		return fmt.Errorf("file-set image comparison requires context, selected path and work allocation")
 	}
@@ -47,16 +51,23 @@ func RequireControlImage(ctx context.Context, path, digest string, mode fs.FileM
 		}
 		_, err := storagecommit.CaptureRootedEntryIdentity(ctx, capability)
 		if errors.Is(err, fs.ErrNotExist) {
+			if persist {
+				_, err := storagecommit.ConfirmRootedEntryAbsentWithOutcome(ctx, capability)
+				return err
+			}
 			return capability.Validate()
 		}
 		return errors.Join(mismatch, err)
 	}
-	content, currentMode, _, err := storagecommit.ReadRootedRegularFileWithWorkBudget(ctx, capability, maximumTargetBytes)
+	content, currentMode, identity, err := storagecommit.ReadRootedRegularFileWithWorkBudget(ctx, capability, maximumTargetBytes)
 	if err != nil {
 		return errors.Join(mismatch, err)
 	}
 	if hashBytes(content) != digest || mode != 0 && currentMode.Perm() != mode {
 		return mismatch
+	}
+	if persist {
+		return storagecommit.ConfirmRootedFilePersistence(ctx, capability, identity)
 	}
 	return nil
 }

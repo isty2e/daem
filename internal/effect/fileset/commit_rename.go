@@ -276,9 +276,22 @@ func (ops operations) renameFor(target targetMarker) *CommitRename {
 	return nil
 }
 
-func (ops operations) confirmCommitPoint(ctx context.Context, phase CommitPointPhase) error {
+// confirmTerminalImages applies only to the retained-witness transaction.
+func (ops operations) confirmTerminalImages(ctx context.Context, marker transactionMarker, phase CommitPointPhase) error {
 	if ops.commitRename == nil {
 		return nil
+	}
+	for _, target := range marker.Targets {
+		if ops.renameFor(target) != nil {
+			continue
+		}
+		digest := target.Before.Hash
+		if phase == CommitPointAfter && target.Write {
+			digest = target.AfterHash
+		}
+		if err := requireControlImage(ctx, target.Path, digest, 0, ops.commitRename.work, true); err != nil {
+			return fmt.Errorf("confirm terminal file-set control %q: %w", target.Path, err)
+		}
 	}
 	return ops.commitRename.confirm(ctx, phase)
 }

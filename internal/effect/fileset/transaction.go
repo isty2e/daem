@@ -184,7 +184,11 @@ func commitWithOperationsIntentVersion(
 	}
 	activeMarkerPath := markerPath(stateDir)
 	if err := ctx.Err(); err != nil {
-		if cleanupErr := removeTransactionDir(context.WithoutCancel(ctx), stateDir); cleanupErr != nil {
+		rollbackContext := context.WithoutCancel(ctx)
+		if confirmErr := ops.confirmTerminalImages(rollbackContext, marker, CommitPointBefore); confirmErr != nil {
+			return errors.Join(err, confirmErr)
+		}
+		if cleanupErr := removeTransactionDir(rollbackContext, stateDir); cleanupErr != nil {
 			return fmt.Errorf("%w; remove file-set transaction marker: %v", err, cleanupErr)
 		}
 		return err
@@ -203,6 +207,9 @@ func commitWithOperationsIntentVersion(
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%w; file-set after-images committed; transaction marker remains at %s", err, activeMarkerPath)
+	}
+	if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
+		return err
 	}
 	if err := removeTransactionDir(ctx, stateDir); err != nil {
 		return fmt.Errorf("remove file-set transaction marker: %w", err)
@@ -396,7 +403,7 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 		return err
 	}
 	if classification.cleanAfter {
-		if err := ops.confirmCommitPoint(ctx, CommitPointAfter); err != nil {
+		if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
 			return err
 		}
 		if err := removeTransactionDir(ctx, stateDir); err != nil {
@@ -539,7 +546,7 @@ func restoreTransaction(ctx context.Context, marker transactionMarker, ops opera
 	}); err != nil {
 		return err
 	}
-	return ops.confirmCommitPoint(ctx, CommitPointBefore)
+	return ops.confirmTerminalImages(ctx, marker, CommitPointBefore)
 }
 
 func restoreTransactionWithBudget(
