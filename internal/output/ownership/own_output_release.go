@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 )
@@ -36,8 +35,7 @@ func NewOwnOutputRelease(owner stateauthority.Authority, claims []Claim, documen
 	}
 
 	destinations := make(map[output.Destination]struct{}, len(documents))
-	var namespaces []pathauthority.Exact
-	for _, document := range documents {
+	for index, document := range documents {
 		if err := document.Validate(); err != nil {
 			return OwnOutputRelease{}, err
 		}
@@ -49,18 +47,14 @@ func NewOwnOutputRelease(owner stateauthority.Authority, claims []Claim, documen
 		}
 		destinations[document.destination] = struct{}{}
 		for _, claim := range selected.claims {
-			if document.scope.contains(claim.Address().PathAuthority()) {
+			if document.scope.couldOverlapPath(claim.Address().PathAuthority()) {
 				return OwnOutputRelease{}, fmt.Errorf("output release claim overlaps a selected document")
 			}
 		}
-		for _, namespace := range namespaces {
-			if document.scope.contains(namespace) {
+		for _, prior := range documents[:index] {
+			if document.scope.couldOverlapDocument(prior.scope) {
 				return OwnOutputRelease{}, fmt.Errorf("output release contains overlapping document scopes")
 			}
-		}
-		namespaces = append(namespaces, document.scope.exact...)
-		for _, missing := range document.scope.missing {
-			namespaces = append(namespaces, missing.Namespace())
 		}
 	}
 	documents = slices.Clone(documents)
