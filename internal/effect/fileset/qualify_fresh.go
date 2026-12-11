@@ -12,8 +12,18 @@ import (
 // operation before it publishes any evidence. The caller holds the target
 // and state-directory leases. The file-set writer must still revalidate.
 func QualifyFreshControls(ctx context.Context, stateDir string, proposed []FileTarget, expected []RecoveryTarget, work PhysicalWorkBudget) error {
+	if ctx == nil || work == nil {
+		return fmt.Errorf("fresh file-set qualification requires context and work allocation")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	depth := mutationfs.MaximumPhysicalPathDepth
-	if err := ObserveClearFenceAt(ctx, stateDir, depth, work); err != nil {
+	canonical, err := canonicalStateDirBounded(stateDir, depth, work)
+	if err != nil {
+		return err
+	}
+	if err := ObserveClearFenceAt(ctx, canonical, depth, work); err != nil {
 		return err
 	}
 	if len(proposed) != len(expected) {
@@ -36,7 +46,7 @@ func QualifyFreshControls(ctx context.Context, stateDir string, proposed []FileT
 
 	for _, target := range targets {
 		want, selected := wants[target.path]
-		if !selected || target.commitPoint || want.CommitPoint || pathsOverlap(target.path, transactionDir(stateDir)) ||
+		if !selected || target.commitPoint || want.CommitPoint || pathsOverlap(target.path, transactionDir(canonical)) ||
 			target.write != want.Write || target.write && hashBytes(target.content) != want.AfterHash {
 			return fmt.Errorf("%w: proposed control file %q differs from the selected intent", ErrRecoveryIntentMismatch, target.path)
 		}
