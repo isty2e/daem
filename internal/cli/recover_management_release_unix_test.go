@@ -143,6 +143,44 @@ func TestRunRecoverManagementReleaseRestoresOnlyItsMatchedLocalFiles(t *testing.
 	}
 }
 
+func TestRunRecoverManagementReleaseRejectsForeignEvidenceBeforeRollback(t *testing.T) {
+	fixture := writeManagementReleaseCLIFixture(t, true)
+	directory, err := fileset.FileSetAuthorityPath(fixture.paths.StateDir)
+	requireManagementReleaseFixture(t, err)
+	foreign := filepath.Join(directory, ".DS_Store")
+	input := recoverworkflow.PlanInput{ManifestPath: fixture.paths.ManifestPath}
+	prepared, err := recoverworkflow.Plan(t.Context(), input)
+	requireManagementReleaseFixture(t, err)
+	defer prepared.Close()
+
+	// The extra entry arrives after the leased replan, before restoration.
+	hook := &observeManagementReleaseRetirement{
+		Store: storagecommit.Adapter{}, directory: fixture.operationDir,
+		observe: func() error { return os.WriteFile(foreign, []byte("metadata"), 0o600) },
+	}
+	_, err = recoverworkflow.Execute(t.Context(), prepared, recoverworkflow.ExecuteOptions{Filesystem: hook})
+	if hook.observe != nil || !errors.Is(err, fileset.ErrRecoveryIntentMismatch) {
+		t.Fatalf("expected refusal at the last evidence check: %v", err)
+	}
+	if plan, err := recoverworkflow.Plan(t.Context(), input); err == nil {
+		plan.Close()
+		t.Error("preview offered rollback with foreign evidence")
+	}
+	ready := filepath.Join(fixture.operationDir, journalrecord.ReleasePhaseDirectory, journalrecord.ReleaseReadyName)
+	if string(readCLIRecoveryFile(t, fixture.paths.ManifestPath)) != "local after image\n" ||
+		!bytes.Equal(fixture.outputsAfter, readCLIRecoveryFile(t, fixture.paths.OwnershipRegistryPath)) ||
+		len(readCLIRecoveryFile(t, ready)) == 0 || string(readCLIRecoveryFile(t, foreign)) != "metadata" {
+		t.Fatal("refused rollback changed controls, claims or evidence")
+	}
+	fixture.assertCarriers(t, true)
+
+	requireManagementReleaseFixture(t, os.Remove(foreign))
+	assertManagementReleaseCompleted(t, fixture.run(t, "--yes", nil, 0))
+	if got := string(readCLIRecoveryFile(t, fixture.paths.ManifestPath)); got != "original declaration\n" {
+		t.Fatalf("retry did not restore the manifest: %q", got)
+	}
+}
+
 func TestRunRecoverManagementReleaseDoesNotChangeApprovedDirection(t *testing.T) {
 	fixture := writeManagementReleaseCLIFixture(t, true)
 	referent := filepath.Join(fixture.paths.ManifestRoot, "selected.toml")

@@ -410,25 +410,32 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 		return fmt.Errorf("%w: local recovery no longer matches %q; preview recovery again", ErrRecoveryIntentMismatch, ops.approvedRecovery)
 	}
 
-	if disposition == RecoveryFinalize {
-		if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
+	var phase CommitPointPhase
+	retireCtx := ctx
+	switch disposition {
+	case RecoveryFinalize:
+		phase = CommitPointAfter
+		if err := ops.confirmTerminalImages(ctx, marker, phase); err != nil {
 			return err
 		}
-		if err := ops.retireTerminalFileSet(ctx, stateDir, marker, CommitPointAfter); err != nil {
-			return err
-		}
-		return rejectAbandonedFileSetResidue(ctx, stateDir)
-	}
-	if disposition == RecoveryRollback {
-		if err := restoreTransaction(context.WithoutCancel(ctx), marker, ops); err != nil {
+	case RecoveryRollback:
+		phase = CommitPointBefore
+		retireCtx = context.WithoutCancel(ctx)
+		if err := restoreTransaction(retireCtx, marker, ops); err != nil {
 			return fmt.Errorf("restore interrupted file-set transaction: %w", err)
 		}
-		if err := ops.retireTerminalFileSet(context.WithoutCancel(ctx), stateDir, marker, CommitPointBefore); err != nil {
-			return err
-		}
-		return rejectAbandonedFileSetResidue(ctx, stateDir)
+	default:
+		return fmt.Errorf("interrupted file-set transaction at %s cannot be recovered automatically", markerPath(stateDir))
 	}
-	return fmt.Errorf("interrupted file-set transaction at %s cannot be recovered automatically", markerPath(stateDir))
+
+	if err := ops.retireTerminalFileSet(retireCtx, stateDir, marker, phase); err != nil {
+		return err
+	}
+	if ops.commitRename != nil {
+		// CommitRename.Recover checks the entire fence with its shared budget in ObserveSettled.
+		return nil
+	}
+	return rejectAbandonedFileSetResidue(ctx, stateDir)
 }
 
 func recoverFileSet4WithBudget(

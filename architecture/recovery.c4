@@ -179,11 +179,12 @@ views {
 
     daem.cli.run -> daem.commands.recover 'Select the recorded management release'
     daem.commands.recover -> daem.owners.effect 'Inspect the exact local phase and original registries'
+    daem.owners.effect -> daem.io.fileset 'Check the complete pending evidence or qualify the terminal cleanup seal'
     daem.commands.recover -> daem.cli.run 'Disclose the next action without writing'
     operator -> daem.cli.run 'Authorize recovery'
     daem.commands.recover -> daem.io.leases 'Acquire and requalify the recovery authority'
     daem.commands.recover -> daem.owners.effect 'Settle the selected release'
-    daem.owners.effect -> daem.io.fileset 'Settle the approved local direction or finish sealed cleanup'
+    daem.owners.effect -> daem.io.fileset 'Recheck evidence before settling the approved direction or finishing sealed cleanup'
     daem.owners.effect -> files.registries 'If committed, finish only the matching old own reductions'
     daem.owners.effect -> daem.io.journal 'Retire the record and its witness together'
   }

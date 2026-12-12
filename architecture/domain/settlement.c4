@@ -238,13 +238,16 @@ model {
         After the fence is clear, qualification compares the independently selected entry to its exact Before and After
         images. A sibling rename can preserve the same commit-point file across commit and rollback. The current
         native release uses the State file for its commit-point check and also verifies the Snapshot.
-        Invalid file-set evidence or unprovable StateDir access blocks active journal recovery.
+        A common release requires the complete private marker and backup set before rollback or finalization.
+        Only its matching terminal seal allows cleanup of a partial set. Other recovery paths stop at that seal,
+        even after the marker directory is gone. Invalid evidence or unprovable StateDir access blocks recovery.
       '''
       link ../../internal/effect/fileset/transaction.go 'Published, invalid, markerless, and other fence observations'
       link ../../internal/workflow/recover/recover.go 'Independent recovery fences'
       link ../../internal/effect/execute/nativeoperation/release.go 'Settle the release-owned file-set before State'
       link ../../internal/effect/fileset/commit_point.go 'Read the exact commit-point entry after settlement'
       link ../../internal/effect/fileset/commit_rename.go 'Settle a retained commit-point file by sibling rename'
+      link ../../internal/effect/fileset/commit_rename_cleanup.go 'Qualify the inventory before settlement and seal it before cleanup'
       link ../../internal/effect/metadataconversion/recover.go 'Separate metadata cohort recovery'
     }
   }

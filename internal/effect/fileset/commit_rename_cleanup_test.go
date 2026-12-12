@@ -98,4 +98,18 @@ func TestCommitRenameResumesOnlyQualifiedCleanup(t *testing.T) {
 	assertMissing(t, commitCleanupPath(input.StateDir))
 	assertContent(t, ready, releaseWitness)
 	assertContent(t, expected[0].Path, "later declaration")
+
+	// The directory can disappear one unlink before the seal does.
+	writeFixture(t, sealPath, string(sealContent), 0o600)
+	_, pairErr := ObserveCommittedPair(ctx, input.StateDir, expected[0].Path, expected[1].Path)
+	_, recoveryErr := ObservePairRecovery(ctx, input.StateDir, expected[0].Path, expected[1].Path)
+	_, previewErr := InspectFileSetRecovery4(ctx, input.StateDir, nil)
+	_, referenceErr := ReadFileSetReferenceEvidence4(ctx, input.StateDir, expected[0].Path)
+	for reader, err := range map[string]error{
+		"committed pair": pairErr, "pair recovery": recoveryErr, "preview": previewErr, "reference": referenceErr,
+	} {
+		if !errors.Is(err, ErrInterruptedFileSetTransaction) {
+			t.Errorf("%s ignored a published cleanup seal: %v", reader, err)
+		}
+	}
 }

@@ -38,8 +38,12 @@ type commitCleanupSeal struct {
 	Version int              `json:"version"`
 	Witness string           `json:"witness"`
 	Phase   CommitPointPhase `json:"phase"`
-	Marker  string           `json:"marker"`
-	Backups []string         `json:"backups"`
+	commitEvidenceDigests
+}
+
+type commitEvidenceDigests struct {
+	Marker  string   `json:"marker"`
+	Backups []string `json:"backups"`
 }
 
 type commitCleanupRoot struct {
@@ -146,7 +150,7 @@ func (rename CommitRename) cleanup(ctx context.Context, stateDir string, approve
 	if phase, _, err := rename.observe(ctx); err != nil || phase != seal.Phase {
 		return CommitCleanup{}, errors.Join(fmt.Errorf("%w: cleanup seal does not match the retained witness phase", ErrRecoveryIntentMismatch), err)
 	}
-	entries, err := root.inspectEntries(ctx, seal, true)
+	entries, err := root.inspectEntries(ctx, seal.commitEvidenceDigests, true)
 	if err != nil {
 		return CommitCleanup{}, err
 	}
@@ -217,24 +221,31 @@ func (rename CommitRename) sealAndClear(ctx context.Context, stateDir string, ma
 // qualifyCleanupSeal accepts only the exact marker already used to settle
 // the transaction and a complete inventory before any evidence is removed.
 func (rename CommitRename) qualifyCleanupSeal(ctx context.Context, root commitCleanupRoot, marker transactionMarker, phase CommitPointPhase) (commitCleanupEntries, commitCleanupSeal, error) {
-	stateDir := root.authority.PhysicalRoot()
-	content, _, err := root.read(ctx, transactionDirName+"/"+transactionMarkerFile, maximumMarkerBytes)
-	if err != nil {
-		return commitCleanupEntries{}, commitCleanupSeal{}, err
-	}
-	observed, err := decodeMarkerVersion(markerPath(stateDir), content, contractversion.MetadataTransaction, 0, nil)
+	observed, digests, err := root.readMarker(ctx)
 	if err != nil || !slices.Equal(observed.Targets, marker.Targets) {
 		return commitCleanupEntries{}, commitCleanupSeal{}, errors.Join(ErrRecoveryIntentMismatch, err)
 	}
-	seal := commitCleanupSeal{
-		Version: commitCleanupVersion, Witness: rename.image.Hash(), Phase: phase, Marker: hashBytes(content),
-		Backups: make([]string, len(marker.Targets)),
+	entries, err := root.inspectEntries(ctx, digests, false)
+	return entries, commitCleanupSeal{
+		Version: commitCleanupVersion, Witness: rename.image.Hash(), Phase: phase, commitEvidenceDigests: digests,
+	}, err
+}
+
+func (root commitCleanupRoot) readMarker(ctx context.Context) (transactionMarker, commitEvidenceDigests, error) {
+	content, _, err := root.read(ctx, transactionDirName+"/"+transactionMarkerFile, maximumMarkerBytes)
+	if err != nil {
+		return transactionMarker{}, commitEvidenceDigests{}, err
 	}
+	path := markerPath(root.authority.PhysicalRoot())
+	marker, err := decodeMarkerVersion(path, content, contractversion.MetadataTransaction, 0, nil)
+	if err != nil {
+		return transactionMarker{}, commitEvidenceDigests{}, err
+	}
+	digests := commitEvidenceDigests{Marker: hashBytes(content), Backups: make([]string, len(marker.Targets))}
 	for index, target := range marker.Targets {
-		seal.Backups[index] = target.Before.Hash
+		digests.Backups[index] = target.Before.Hash
 	}
-	entries, err := root.inspectEntries(ctx, seal, false)
-	return entries, seal, err
+	return marker, digests, nil
 }
 
 func (rename CommitRename) openCleanupRoot(ctx context.Context, stateDir string) (commitCleanupRoot, error) {
@@ -275,7 +286,7 @@ func (root commitCleanupRoot) read(ctx context.Context, name string, maximumByte
 		return nil, storagecommit.EntryIdentity{}, err
 	}
 	if mode != transactionEvidenceMode {
-		return nil, storagecommit.EntryIdentity{}, fmt.Errorf("%w: wrong mode for file-set cleanup evidence", ErrRecoveryIntentMismatch)
+		return nil, storagecommit.EntryIdentity{}, fmt.Errorf("%w: wrong mode for file-set evidence", ErrRecoveryIntentMismatch)
 	}
 	return content, identity, nil
 }
@@ -303,7 +314,7 @@ func (root commitCleanupRoot) publishSeal(ctx context.Context, seal commitCleanu
 	return commitCleanupFile{name: commitCleanupName, identity: identity, size: int64(len(content))}, err
 }
 
-func (root commitCleanupRoot) inspectEntries(ctx context.Context, seal commitCleanupSeal, allowRemoved bool) (_ commitCleanupEntries, resultErr error) {
+func (root commitCleanupRoot) inspectEntries(ctx context.Context, digests commitEvidenceDigests, allowRemoved bool) (_ commitCleanupEntries, resultErr error) {
 	path := transactionDir(root.authority.PhysicalRoot())
 	if err := admitFileSetFenceObservation(path, mutationfs.MaximumPhysicalPathDepth, root.work, maximumFileSetTargets+1, 0); err != nil {
 		return commitCleanupEntries{}, err
@@ -324,25 +335,26 @@ func (root commitCleanupRoot) inspectEntries(ctx context.Context, seal commitCle
 	}
 	directory, ok := inventory.RootIdentity().(storagecommit.EntryIdentity)
 	if !ok || inventory.RootMode() != 0o700 || !inventory.RootOwnedByInvoker() {
-		return commitCleanupEntries{}, fmt.Errorf("%w: cleanup requires the private file-set evidence directory", ErrRecoveryIntentMismatch)
+		return commitCleanupEntries{}, fmt.Errorf("%w: expected a private file-set evidence directory", ErrRecoveryIntentMismatch)
 	}
 
-	wanted := map[string]string{transactionMarkerFile: seal.Marker}
-	for index, digest := range seal.Backups {
+	wanted := map[string]string{transactionMarkerFile: digests.Marker}
+	for index, digest := range digests.Backups {
 		if digest != "" {
 			wanted[fmt.Sprintf("target-%03d.before", index)] = digest
 		}
 	}
 	entries := inventory.Entries()
 	if !allowRemoved && len(wanted) != len(entries) {
-		return commitCleanupEntries{}, fmt.Errorf("%w: incomplete file-set evidence before sealing", ErrRecoveryIntentMismatch)
+		return commitCleanupEntries{}, fmt.Errorf("%w: file-set evidence inventory differs from the marker", ErrRecoveryIntentMismatch)
 	}
 	qualified := commitCleanupEntries{directory: directory, exists: true, files: make([]commitCleanupFile, 0, len(entries))}
 	var marker commitCleanupFile
+	var stagedBeforeBytes int64
 	for _, entry := range entries {
 		digest, ok := wanted[entry.Name()]
 		if !ok || entry.Kind() != mutationfs.EntryKindFile || !entry.OwnedByInvoker() || entry.Mode() != transactionEvidenceMode {
-			return commitCleanupEntries{}, fmt.Errorf("%w: unexpected file-set cleanup member %q", ErrRecoveryIntentMismatch, entry.Name())
+			return commitCleanupEntries{}, fmt.Errorf("%w: unexpected file-set evidence member %q", ErrRecoveryIntentMismatch, entry.Name())
 		}
 		maximumBytes := int64(maximumTargetBytes)
 		if entry.Name() == transactionMarkerFile {
@@ -354,12 +366,16 @@ func (root commitCleanupRoot) inspectEntries(ctx context.Context, seal commitCle
 			return commitCleanupEntries{}, err
 		}
 		if !identity.Equal(entry.Identity()) || hashBytes(content) != digest {
-			return commitCleanupEntries{}, fmt.Errorf("%w: file-set cleanup member %q differs", ErrRecoveryIntentMismatch, entry.Name())
+			return commitCleanupEntries{}, fmt.Errorf("%w: file-set evidence member %q differs", ErrRecoveryIntentMismatch, entry.Name())
 		}
 		file := commitCleanupFile{name: name, identity: identity, size: int64(len(content))}
 		if entry.Name() == transactionMarkerFile {
 			marker = file
 		} else {
+			if err := admitStagedBeforeImageBytes(stagedBeforeBytes, len(content)); err != nil {
+				return commitCleanupEntries{}, err
+			}
+			stagedBeforeBytes += file.size
 			qualified.files = append(qualified.files, file)
 		}
 	}

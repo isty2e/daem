@@ -66,11 +66,7 @@ func BindCommitRename(root *rootedpath.CapturedRoot, ready, committed string, co
 // Commit publishes the selected controls and moves the retained file last.
 // It never replaces either name or removes the retained file on rollback.
 func (rename CommitRename) Commit(ctx context.Context, input FileSetInput, expected []RecoveryTarget) error {
-	stateDir, targets, err := rename.selection(ctx, input.StateDir, expected)
-	if err != nil {
-		return err
-	}
-	rows, err := canonicalRecoveryTargets(targets)
+	stateDir, rows, err := rename.selection(ctx, input.StateDir, expected)
 	if err != nil {
 		return err
 	}
@@ -83,15 +79,11 @@ func (rename CommitRename) Commit(ctx context.Context, input FileSetInput, expec
 
 // InspectRecovery previews a pending, exact file set without settling it.
 func (rename CommitRename) InspectRecovery(ctx context.Context, stateDir string, expected []RecoveryTarget) (RecoveryDisposition, error) {
-	stateDir, targets, err := rename.selection(ctx, stateDir, expected)
+	_, marker, err := rename.pendingMarker(ctx, stateDir, expected)
 	if err != nil {
 		return "", err
 	}
-	canonical, marker, err := loadFileSetIntent(ctx, stateDir, targets)
-	if err != nil {
-		return "", err
-	}
-	return inspectLoadedFileSetRecovery(ctx, canonical, marker, operations{commitRename: &rename})
+	return (operations{commitRename: &rename}).previewDisposition(ctx, marker)
 }
 
 // ObserveSettled reads the phase only with a clear fence, without acquiring
@@ -131,22 +123,8 @@ func (rename CommitRename) Recover(ctx context.Context, stateDir string, expecte
 	if approved != RecoveryRollback && approved != RecoveryFinalize {
 		return "", fmt.Errorf("%w: retained commit recovery requires a selected disposition", ErrRecoveryIntentMismatch)
 	}
-	canonical, targets, err := rename.selection(ctx, stateDir, expected)
+	canonical, marker, err := rename.pendingMarker(ctx, stateDir, expected)
 	if err != nil {
-		return "", err
-	}
-	fenceErr := ObserveClearFenceAt(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work)
-	if fenceErr == nil {
-		return "", fmt.Errorf("%w: selected local transaction is no longer pending", ErrRecoveryIntentMismatch)
-	}
-	if FileSetFenceKindOf(fenceErr) != FileSetFencePublishedTransaction {
-		return "", fenceErr
-	}
-	_, marker, err := loadFileSetIntent(ctx, canonical, targets)
-	if err != nil {
-		return "", err
-	}
-	if err := rejectAbandonedFileSetResidue(ctx, canonical); err != nil {
 		return "", err
 	}
 	ops := operations{commitRename: &rename, approvedRecovery: approved}
@@ -173,7 +151,7 @@ func (rename CommitRename) canonicalStateDir(ctx context.Context, stateDir strin
 	return canonical, nil
 }
 
-func (rename CommitRename) selection(ctx context.Context, stateDir string, expected []RecoveryTarget) (string, []RecoveryTarget, error) {
+func (rename CommitRename) selection(ctx context.Context, stateDir string, expected []RecoveryTarget) (string, map[string]RecoveryTarget, error) {
 	canonical, err := rename.canonicalStateDir(ctx, stateDir)
 	if err != nil {
 		return "", nil, err
@@ -181,20 +159,57 @@ func (rename CommitRename) selection(ctx context.Context, stateDir string, expec
 	if err := admitFileSetTargetCount(len(expected) + 1); err != nil {
 		return "", nil, err
 	}
-	targets := make([]RecoveryTarget, 0, len(expected)+1)
-	for _, control := range expected {
-		path, err := mutation.CanonicalDirectoryEntryPathBounded(control.Path, mutationfs.MaximumPhysicalPathDepth, rename.work)
-		if err != nil {
-			return "", nil, err
+	witness := RecoveryTarget{Path: rename.target.path, AfterHash: rename.image.Hash(), Write: true, CommitPoint: true}
+	targets, err := canonicalRecoveryTargetsWithResolver(append(slices.Clone(expected), witness), func(path string) (string, error) {
+		return mutation.CanonicalDirectoryEntryPathBounded(path, mutationfs.MaximumPhysicalPathDepth, rename.work)
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	for _, control := range targets {
+		if control == witness {
+			continue
 		}
-		if control.CommitPoint || pathsOverlap(path, rename.parent) || pathsOverlap(path, commitCleanupPath(canonical)) {
+		if control.CommitPoint || pathsOverlap(control.Path, rename.parent) || pathsOverlap(control.Path, commitCleanupPath(canonical)) {
 			return "", nil, fmt.Errorf("%w: control overlaps commit rename authority", ErrRecoveryIntentMismatch)
 		}
-		control.Path = path
-		targets = append(targets, control)
 	}
-	targets = append(targets, RecoveryTarget{Path: rename.target.path, AfterHash: rename.image.Hash(), Write: true, CommitPoint: true})
 	return canonical, targets, nil
+}
+
+// Both preview and leased recovery require the complete private evidence set.
+// Only a separately qualified terminal seal permits missing members.
+func (rename CommitRename) pendingMarker(ctx context.Context, stateDir string, expected []RecoveryTarget) (_ string, _ transactionMarker, resultErr error) {
+	canonical, targets, err := rename.selection(ctx, stateDir, expected)
+	if err != nil {
+		return "", transactionMarker{}, err
+	}
+	if err := observeCommitCleanupFence(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work); err != nil {
+		return "", transactionMarker{}, err
+	}
+	if err := rejectAbandonedFileSetResidueWithBudget(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work); err != nil {
+		return "", transactionMarker{}, err
+	}
+
+	root, err := rename.openCleanupRoot(ctx, canonical)
+	if err != nil {
+		return "", transactionMarker{}, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, root.root.Close()) }()
+	marker, digests, err := root.readMarker(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", transactionMarker{}, fmt.Errorf("%w: selected local transaction is no longer pending: %w", ErrRecoveryIntentMismatch, err)
+	}
+	if err != nil {
+		return "", transactionMarker{}, err
+	}
+	if err := matchFileSetIntent(marker, targets); err != nil {
+		return "", transactionMarker{}, err
+	}
+	if _, err := root.inspectEntries(ctx, digests, false); err != nil {
+		return "", transactionMarker{}, err
+	}
+	return canonical, marker, nil
 }
 
 func pathsOverlap(left, right string) bool {
