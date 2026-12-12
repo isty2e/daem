@@ -182,11 +182,21 @@ model {
         describes metadata and control-file retirement for `unmanage agent-config`; it does not reapply host content.
         Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
         placements. They fingerprint the before and expected-after State and identify the images for those effects.
+        Fresh management release qualifies the exact local controls, original registries, and readable record
+        before publication. After confirming terminal controls and the retained witness, the file-set seals its
+        own evidence before removing it. The seal lets recovery finish interrupted cleanup without reading
+        later manifest or lock edits. The witness selects Before or After even when State is unchanged;
+        any recorded State image must still match. After registry settlement, retirement moves the record
+        and witness together, and retired residue permits cleanup only. Older journals keep their recovery paths.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
-      link ../../internal/effect/journal/record/native_release.go 'Metadata-only release record'
+      link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
+      link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
+      link ../../internal/effect/execute/managementrelease/fresh.go 'Qualify a fresh release before publishing its journal'
+      link ../../internal/effect/fileset/commit_rename_cleanup.go 'Resume cleanup of the exact terminal file-set evidence'
+      link ../../internal/effect/execute/managementrelease/complete.go 'Settle the local file-set and ownership before retirement'
       link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
       link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }
@@ -223,12 +233,21 @@ model {
         The file-set marker identifies one publication with selected targets and before/after evidence. Local declaration
         changes and shared metadata conversion use different authority scopes. A published file-set marker can remain
         beside an active Apply journal: recovery of that journal does not imply the marker is settled. Matching
-        NativeRelease recovery is the exception that settles its own local file-set before interpreting current State.
-        Invalid file-set evidence or unprovable StateDir access blocks active journal recovery.
+        native release settles its own exact local file-set before interpreting its commit point.
+        A format-3 commit point can be a distinct file published last and kept outside the disposable marker tree.
+        After the fence is clear, qualification compares the independently selected entry to its exact Before and After
+        images. A sibling rename can preserve the same commit-point file across commit and rollback. The current
+        native release uses the State file for its commit-point check and also verifies the Snapshot.
+        A common release requires the complete private marker and backup set before rollback or finalization.
+        Only its matching terminal seal allows cleanup of a partial set. Other recovery paths stop at that seal,
+        even after the marker directory is gone. Invalid evidence or unprovable StateDir access blocks recovery.
       '''
       link ../../internal/effect/fileset/transaction.go 'Published, invalid, markerless, and other fence observations'
       link ../../internal/workflow/recover/recover.go 'Independent recovery fences'
       link ../../internal/effect/execute/nativeoperation/release.go 'Settle the release-owned file-set before State'
+      link ../../internal/effect/fileset/commit_point.go 'Read the exact commit-point entry after settlement'
+      link ../../internal/effect/fileset/commit_rename.go 'Settle a retained commit-point file by sibling rename'
+      link ../../internal/effect/fileset/commit_rename_cleanup.go 'Qualify the inventory before settlement and seal it before cleanup'
       link ../../internal/effect/metadataconversion/recover.go 'Separate metadata cohort recovery'
     }
   }
@@ -266,7 +285,7 @@ model {
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.physicalPlacement 'Native records retain selected physical groups'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.claimTransition 'Preserves claim changes and unpromoted intents'
   daem.owners.effect.journalRecord .domainRelation daem.owners.assurance.installedState 'Stores before and expected-after State or its fingerprints, depending on the format'
-  daem.owners.effect.journalRecord .domainRelation daem.owners.effect.fileSetRecord 'NativeRelease recovery settles its matching local transaction'
+  daem.owners.effect.journalRecord .domainRelation daem.owners.effect.fileSetRecord 'Release settles its exact local transaction before determining phase'
   daem.owners.effect.claimTransition .domainRelation daem.owners.outputIdentity.claim 'Compares and settles the recorded phases'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.effect.journalRecord 'Classifies the selected record against fresh evidence'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.outputIdentity.registry 'Checks the selected claim phase and applicable fences'

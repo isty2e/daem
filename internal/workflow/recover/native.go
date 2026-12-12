@@ -77,7 +77,11 @@ func recoveryLoadOptions(ctx context.Context, paths daempaths.Paths, filesystem 
 }
 
 func recoveryInventoryProfile(ctx context.Context) (journal.RecoveryInventoryProfile, error) {
-	return nativeconfig.RecoveryInventoryProfile(ctx)
+	profile, err := nativeconfig.RecoveryInventoryProfile(ctx)
+	if err != nil {
+		return journal.RecoveryInventoryProfile{}, err
+	}
+	return profile.WithManagementRelease(), nil
 }
 
 func nativeRecoveryOperationFingerprint(paths daempaths.Paths, plan journal.NativeRecoveryPlan, stateDir recoverygate.StateDirAuthority) (mutation.OperationFingerprint, error) {

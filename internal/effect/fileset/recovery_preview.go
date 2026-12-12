@@ -26,7 +26,7 @@ func InspectFileSetRecovery(ctx context.Context, stateDir string, exactPaths []s
 	if err != nil {
 		return "", err
 	}
-	marker, err := loadMarker(ctx, markerPath(canonical))
+	marker, err := loadPendingMarker(ctx, canonical)
 	if err != nil {
 		return "", err
 	}
@@ -49,20 +49,26 @@ func inspectLoadedFileSetRecovery(ctx context.Context, canonical string, marker 
 	if err := rejectAbandonedFileSetResidue(ctx, canonical); err != nil {
 		return "", err
 	}
-	classification, err := classifyTargets(ctx, marker)
-	if err != nil {
-		return "", err
-	}
-	if classification.cleanAfter {
-		return RecoveryFinalize, nil
-	}
-	if !classification.recoverable {
-		return "", fmt.Errorf("interrupted file-set contains state outside its before/after evidence")
+	disposition, err := (operations{}).previewDisposition(ctx, marker)
+	if err != nil || disposition == RecoveryFinalize {
+		return disposition, err
 	}
 	if err := preflightRestorableBackups(ctx, marker); err != nil {
 		return "", err
 	}
 	return RecoveryRollback, nil
+}
+
+func (ops operations) previewDisposition(ctx context.Context, marker transactionMarker) (RecoveryDisposition, error) {
+	classification, err := ops.classifyTargets(ctx, marker)
+	if err != nil {
+		return "", err
+	}
+	disposition := classification.disposition()
+	if disposition == "" {
+		return "", fmt.Errorf("interrupted file-set contains state outside its before/after evidence")
+	}
+	return disposition, nil
 }
 
 // InspectFileSetRecovery4 previews generation-4 recovery for an exact
@@ -79,6 +85,9 @@ func InspectFileSetRecovery4(ctx context.Context, stateDir string, exactPaths []
 	physicalWorkBudget := &fenceObservationBudget{}
 	canonical, err := canonicalStateDirBounded(stateDir, maximumPhysicalDepth, physicalWorkBudget)
 	if err != nil {
+		return "", err
+	}
+	if err := observeCommitCleanupFence(ctx, canonical, maximumPhysicalDepth, physicalWorkBudget); err != nil {
 		return "", err
 	}
 	marker, _, _, err := loadMarker4WithBudget(ctx, markerPath(canonical), maximumPhysicalDepth, physicalWorkBudget)

@@ -2244,8 +2244,22 @@ releasing ownership.
 | `clean_after` | Host paths, state, and ownership all match the committed post-operation state; only journal cleanup remains. |
 | `needs_rollback` | The interrupted operation can be restored to its pre-operation state from verified journal evidence. |
 | `needs_finalize` | Host paths and state are committed, but prepared ownership claims still need finalization. |
+| `release_only` | Settle an interrupted management release from its own journal. Installed data stays in place. |
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
+
+For a common management release, `settle_management_release` shows what remains
+to do. While the local transaction is pending, `actions[].controls` lists each
+file by `role` (`manifest`, `default-lock`, or `state`) and `path`. A different
+resolved path appears as `referent`. Recovery withholds both paths if either
+cannot be displayed safely. The `action` is `restore` if rollback may need to
+restore the file, or `confirm` if recovery only checks it.
+
+Recovery checks the complete transaction records before restoring any file.
+If the files no longer match the approved rollback or finalization, preview
+again. Once the local transaction settles, `controls` is omitted. Recovery can
+finish clearing its records, complete the release, or retire the journal
+without undoing later manifest or lockfile edits.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only
@@ -2344,22 +2358,22 @@ the result uses `authority_unknown`, exposes no retry plan, and instructs the
 operator to preserve recovery evidence. Terminal and unknown results retain
 only the path-neutral operation id, phase, error status, empty action and
 cleanup-obligation arrays, and a continuing file-set fence when one remains.
-These three journal write phases (`mode: "write"`) are the only v11 results
-that omit `authority_kind`. They also omit `operation_dir`, `classification`
-and the pre-execution plan because none describes work you can retry. If the
-kind is absent in another phase, do not infer a recovery action. Active recovery
-also reports `continuing_file_set_fence` whenever a fresh terminal observation
-is non-clear or cannot be classified. Closed values include published markers,
-markerless residue, census limits, invalid evidence, and access-unprovable
-StateDir boundaries; `unknown` means the axis was observed but could not be
-classified. The field accompanies dry-run and terminal write output, includes
-path-neutral preserve/restore-access guidance in human diagnostics, and journal
-completion does not imply that the separate fence was cleared. A cleanup action error is projected only
-when fresh cleanup-only authority
-remains; `authority_unknown` and `authority_retired` take precedence over the
-action from the pre-execution plan. A
-post-retirement validation error remains an error result with
-`phase = "authority_retired"`; it does not advertise another recovery attempt.
+Only these three journal write phases (`mode: "write"`) omit `authority_kind`.
+They also omit `operation_dir`, `classification` and the pre-execution plan
+because none describes work you can retry. If the kind is absent in another
+phase, do not infer a recovery action.
+
+Recovery reports `continuing_file_set_fence` for a separate published marker,
+markerless residue, census limit, invalid evidence, or unprovable StateDir
+access. `unknown` means the boundary was observed but could not be classified.
+A marker or cleanup seal matched to the selected management-release journal
+belongs to that recovery action. If a separate fence is reported, journal
+completion does not clear it.
+
+A cleanup action error is projected only when fresh cleanup-only authority
+remains. `authority_unknown` and `authority_retired` take precedence over the
+action from the pre-execution plan. A post-retirement validation error remains
+an error with `phase = "authority_retired"` and no retry action.
 
 Active-journal output separately reports `cleanup_obligation_count` and
 `cleanup_obligations`. Each obligation contains only its logical scope and

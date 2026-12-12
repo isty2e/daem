@@ -154,7 +154,7 @@ func analyzeDesiredImports(packagePath string, record PackageRecord) []Guardrail
 			Rule:        ruleDesiredImportDirection,
 			PackagePath: packagePath,
 			ImportPath:  importedPackage,
-			Detail:      "Desired may import only its own packages, internal/target scalar identity, and internal/supply/source stable locator contracts",
+			Detail:      "Desired may import only its own packages and admitted stable value contracts",
 		})
 	}
 	return findings

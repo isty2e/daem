@@ -644,7 +644,7 @@ func TestRegistryCodecIsBoundedCanonicalAndRejectsDuplicateSemanticClaims(t *tes
 	} {
 		t.Run(test.name+" statefile witness", func(t *testing.T) {
 			candidate := witnessPersisted
-			candidate.Claims = append([]claimDTO(nil), witnessPersisted.Claims...)
+			candidate.Claims = append([]recordedClaimV5(nil), witnessPersisted.Claims...)
 			candidate.Claims[0].Owner.StatefileAuthority.Witness = test.witness
 			mutated, err := json.Marshal(candidate)
 			if err != nil {

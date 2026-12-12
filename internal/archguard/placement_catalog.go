@@ -160,6 +160,7 @@ var packagePlacementRows = []packagePlacementRow{
 			"internal/findings",
 			"internal/output",
 			"internal/output/ownership",
+			"internal/keypath",
 			"internal/target",
 		},
 	},

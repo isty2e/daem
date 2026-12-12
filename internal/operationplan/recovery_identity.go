@@ -41,6 +41,19 @@ func (input NativeReleaseRecoveryIdentityInput) Fingerprint() mutation.Operation
 	return mutation.NewOperationFingerprint(input.canonicalBytes())
 }
 
+// ManagementReleaseRecoveryIdentityInput binds the selected workspace and
+// qualified observation without fingerprinting unrelated registry contents.
+type ManagementReleaseRecoveryIdentityInput struct {
+	RecoveryDir, StatefilePath                 string
+	OperationID, Observation, StateDirIdentity string
+}
+
+func (input ManagementReleaseRecoveryIdentityInput) Fingerprint() mutation.OperationFingerprint {
+	return mutation.NewOperationFingerprint([]byte(strings.Join([]string{
+		input.RecoveryDir, input.StatefilePath, input.OperationID, input.Observation, input.StateDirIdentity,
+	}, "\x00")))
+}
+
 // RecoveryPathAuthorityFingerprint is one owner-supplied exact path-authority
 // identity projected into an active recovery fingerprint.
 type RecoveryPathAuthorityFingerprint struct {

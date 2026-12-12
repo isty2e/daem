@@ -138,24 +138,7 @@ func (management AgentConfigManagement) RemoveFrom(ctx context.Context, snapshot
 	if !slices.ContainsFunc(identities, management.Equal) {
 		return durable.Snapshot{}, fmt.Errorf("retained native management identity changed or is absent")
 	}
-	selected := make(map[topology.SubjectID]struct{}, len(management.subjects))
-	for _, subject := range management.subjects {
-		selected[subject] = struct{}{}
-	}
-	beforePaths, beforeAggregates := snapshot.ManagedPaths(), snapshot.ManagedAggregates()
-	paths := make([]durable.ManagedPathState, 0, len(beforePaths))
-	for _, row := range beforePaths {
-		if _, remove := selected[row.Subject()]; !remove {
-			paths = append(paths, row)
-		}
-	}
-	aggregates := make([]durable.ManagedAggregateState, 0, len(beforeAggregates))
-	for _, row := range beforeAggregates {
-		if _, remove := selected[row.Subject()]; !remove {
-			aggregates = append(aggregates, row)
-		}
-	}
-	after, err := snapshot.WithManagedProjections(paths, aggregates)
+	after, err := snapshot.WithoutManagedProjections(management.subjects)
 	if err != nil {
 		return durable.Snapshot{}, err
 	}

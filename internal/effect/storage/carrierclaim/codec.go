@@ -20,11 +20,14 @@ import (
 )
 
 type registryDTO struct {
-	Version int        `json:"version"`
-	Claims  []claimDTO `json:"claims"`
+	Version int               `json:"version"`
+	Claims  []recordedClaimV5 `json:"claims"`
 }
 
-type claimDTO struct {
+// recordedClaimV5 is the fixed row grammar shared by registry versions 2–5
+// and management-release journal v28. New row formats must use a separate
+// codec rather than changing this encoding or its nested fields.
+type recordedClaimV5 struct {
 	Owner          authorityDTO               `json:"owner"`
 	Identity       identityDTO                `json:"identity"`
 	InstallRequest requestDTO                 `json:"install_request"`
@@ -81,10 +84,10 @@ func encode(registry durablecarrier.GlobalCarrierClaims) ([]byte, error) {
 	}
 	persisted := registryDTO{
 		Version: version,
-		Claims:  make([]claimDTO, 0, len(registry.Claims())),
+		Claims:  make([]recordedClaimV5, 0, len(registry.Claims())),
 	}
 	for _, claim := range registry.Claims() {
-		persisted.Claims = append(persisted.Claims, persistedClaim(claim))
+		persisted.Claims = append(persisted.Claims, recordedClaimV5From(claim))
 	}
 	content, err := json.MarshalIndent(persisted, "", "  ")
 	if err != nil {
@@ -102,10 +105,10 @@ func Marshal(registry durablecarrier.GlobalCarrierClaims) ([]byte, error) {
 	return encode(registry)
 }
 
-func persistedClaim(claim durablecarrier.ManagedCarrierClaim) claimDTO {
+func recordedClaimV5From(claim durablecarrier.ManagedCarrierClaim) recordedClaimV5 {
 	request := claim.InstallRequest()
 	statefile := claim.Owner().StatefileAuthority()
-	row := claimDTO{
+	row := recordedClaimV5{
 		Owner: authorityDTO{
 			StatefileAuthority: pathAuthorityDTO{
 				Key:     statefile.Key(),
@@ -185,7 +188,7 @@ func decodeClaims(content []byte, version int) (durablecarrier.GlobalCarrierClai
 	if persisted.Version != version {
 		return durablecarrier.GlobalCarrierClaims{}, unsupportedCarrierClaimRegistryVersion(persisted.Version)
 	}
-	return canonicalClaims(persisted.Claims, version == codexHomeRegistryVersion)
+	return canonicalClaimsV5(persisted.Claims, version == codexHomeRegistryVersion)
 }
 
 func decodeRegistryJSON(content []byte, target any) error {
@@ -203,7 +206,7 @@ func decodeRegistryJSON(content []byte, target any) error {
 	return nil
 }
 
-func canonicalClaims(records []claimDTO, withCodexHome bool) (durablecarrier.GlobalCarrierClaims, error) {
+func canonicalClaimsV5(records []recordedClaimV5, withCodexHome bool) (durablecarrier.GlobalCarrierClaims, error) {
 	if records == nil {
 		return durablecarrier.GlobalCarrierClaims{}, fmt.Errorf("carrier claim registry requires claims array")
 	}
@@ -234,7 +237,7 @@ func unsupportedCarrierClaimRegistryVersion(version int) error {
 	)
 }
 
-func (persisted claimDTO) canonical() (durablecarrier.ManagedCarrierClaim, error) {
+func (persisted recordedClaimV5) canonical() (durablecarrier.ManagedCarrierClaim, error) {
 	statefile, err := pathauthority.NewExact(
 		persisted.Owner.StatefileAuthority.Key,
 		persisted.Owner.StatefileAuthority.Witness,

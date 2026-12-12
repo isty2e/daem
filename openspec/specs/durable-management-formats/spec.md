@@ -91,13 +91,55 @@ The publisher SHALL reopen the exact committed directory, match the record finge
 - **WHEN** the journal directory has been committed and a listed image fails verification on reopening
 - **THEN** the publisher reports the commit outcome and the verification error, leaves the committed journal in place, and returns no usable journal
 
+### Requirement: Bind a common management-release record to its phase file
+
+The internal v28 record binds one State owner, exact local file-set images, and selected old registry facts.
+Carrier claims SHALL use the fixed carrier registry v5 row encoding.
+Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
+The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
+`recover` reads v28; no CLI command publishes it yet.
+
+#### Scenario: The retained witness does not match the record
+
+- **WHEN** an active v28 journal contains a phase file with a different fingerprint
+- **THEN** the journal cannot select a local phase or authorize a registry reduction
+
+### Requirement: Resume cleanup of a settled management-release file-set
+
+The v28 executor SHALL confirm terminal control files and the witness are durable before recording a cleanup seal in StateDir. The seal binds the exact format-3 marker and backups to the terminal phase and the retained witness. Recovery may remove only the matching evidence that remains. Confirm that both the evidence directory and the seal are durably absent before settling registries or retiring the journal.
+
+
+#### Scenario: Recovery cannot confirm a restored control file
+
+- **WHEN** the control file has the recorded before-content but recovery cannot confirm its persistence
+- **THEN** the matching marker remains available for retry
+
+#### Scenario: Local cleanup stops after removing the marker
+
+- **WHEN** a retry finds the matching cleanup seal and terminal witness but not the original format-3 marker
+- **THEN** it can finish clearing the proved file-set evidence without replaying control writes, before continuing the release
+
+### Requirement: Retire a settled common management-release journal as a unit
+
+The retained witness selects the phase after local cleanup. Before registry effects or retirement, the executor SHALL verify any recorded State image for that phase without rechecking later manifest or lock edits. Retire the record and witness together only after settlement. Prepared retirement does not replay effects; retirement residue permits cleanup only.
+
+#### Scenario: The recorded State changes after the local commit
+
+- **WHEN** State differs from the image recorded for the proved phase
+- **THEN** the active release stops without changing either registry or retiring the journal
+
+#### Scenario: An original registry is unavailable during cleanup
+
+- **WHEN** the v28 journal has become retirement residue and an original registry is unavailable
+- **THEN** cleanup can finish without reading or modifying that registry
+
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
 A recovery route SHALL use the reader for its file-set format and match the evidence applicable to that route:
 
 | Format | Recovery binding |
 | --- | --- |
-| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set, and native management release matches the journal's target and image evidence. |
+| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and common management releases match the journal's target and image evidence. |
 | 4 | Capture recovery matches the complete selected target set. Where required, the record retains one sized and hashed commit-point after-image bound to its target. |
 | 5 | Shared metadata conversion recovery matches the qualified publication intent and marker revision. The marker binds the intent by size and hash; the intent records the before/after target facts. |
 
@@ -105,10 +147,20 @@ These checks match paths and recorded evidence, not the original command line. P
 
 Compare each target's recognized before/after content. Permissions alone do not make a manifest/lock pair a third version. Any unrecognized target value, wrong namespace, invalid image or out-of-authority path leaves the files and evidence in place. Verify restore inputs, including type, size and hash, before writing; do not restore a target already at its verified before-state.
 
+When a containing intent relies on a format-3 commit point for later effects, it SHALL settle its exact file-set before deciding the phase. Compare the independently selected commit-point entry with the distinct Before and After images by presence, digest and permissions. The last write may create a new `0600` file outside the disposable file-set evidence. In that case only absence under its verified immediate parent is Before. Marker absence alone does not establish either phase.
+
+A containing intent that moves an existing commit-point file SHALL qualify both selected sibling names and the one exact owned image before acting. Restore the earlier name when rolling back; do not delete that image. Before clearing an interrupted marker, confirm the selected name is durable. A foreign image, both names, or neither name does not select a phase.
+
 #### Scenario: One declaration file contains a third version
 
 - **WHEN** an interrupted file-set contains a manifest or lockfile matching neither recorded version
 - **THEN** its owning recovery route refuses rather than replacing the unrecognized edit
+
+#### Scenario: A file-set retains State and commits through a separate file
+
+- **WHEN** a file-set retains State and creates an independently qualified commit-point file
+- **THEN** the file does not establish a phase while the file-set fence is pending
+- **AND** once the file-set settles, the exact file establishes After and its verified absence establishes Before
 
 ### Requirement: Bound storage evidence without turning it into partial authority
 

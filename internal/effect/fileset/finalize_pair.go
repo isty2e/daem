@@ -128,6 +128,9 @@ func observePair(ctx context.Context, stateDir, replacedPath, companionPath stri
 	}
 	budget := &fenceObservationBudget{}
 	depth := mutationfs.MaximumPhysicalPathDepth
+	if err := observeCommitCleanupFence(ctx, stateDir, depth, budget); err != nil {
+		return nil, err
+	}
 	if err := rejectAbandonedFileSetResidueWithBudget(ctx, stateDir, depth, budget); err != nil {
 		return nil, err
 	}

@@ -79,7 +79,7 @@ func loadFileSetIntent(ctx context.Context, stateDir string, expected []Recovery
 	if err != nil {
 		return "", transactionMarker{}, err
 	}
-	marker, err := loadMarker(ctx, markerPath(canonical))
+	marker, err := loadPendingMarker(ctx, canonical)
 	if err != nil {
 		return canonical, transactionMarker{}, err
 	}
@@ -90,6 +90,10 @@ func loadFileSetIntent(ctx context.Context, stateDir string, expected []Recovery
 }
 
 func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTarget, error) {
+	return canonicalRecoveryTargetsWithResolver(expected, mutation.CanonicalDirectoryEntryPath)
+}
+
+func canonicalRecoveryTargetsWithResolver(expected []RecoveryTarget, resolvePath func(string) (string, error)) (map[string]RecoveryTarget, error) {
 	if len(expected) == 0 {
 		return nil, fmt.Errorf("%w: an exact target set is required", ErrRecoveryIntentMismatch)
 	}
@@ -98,21 +102,10 @@ func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTar
 	}
 	targets := make(map[string]RecoveryTarget, len(expected))
 	for _, target := range expected {
-		if target.BeforeExists {
-			if !isHash(target.BeforeHash) || target.BeforeMode == 0 || target.BeforeMode&^os.ModePerm != 0 {
-				return nil, fmt.Errorf("%w: invalid target before-image", ErrRecoveryIntentMismatch)
-			}
-		} else if target.BeforeHash != "" || target.BeforeMode != 0 {
-			return nil, fmt.Errorf("%w: absent before-image has file metadata", ErrRecoveryIntentMismatch)
+		if err := target.validateImages(); err != nil {
+			return nil, err
 		}
-		if target.Write {
-			if !isHash(target.AfterHash) {
-				return nil, fmt.Errorf("%w: invalid target after-image", ErrRecoveryIntentMismatch)
-			}
-		} else if target.AfterHash != "" || target.CommitPoint {
-			return nil, fmt.Errorf("%w: retained target has publication metadata", ErrRecoveryIntentMismatch)
-		}
-		path, err := mutation.CanonicalDirectoryEntryPath(target.Path)
+		path, err := resolvePath(target.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -123,6 +116,24 @@ func canonicalRecoveryTargets(expected []RecoveryTarget) (map[string]RecoveryTar
 		targets[path] = target
 	}
 	return targets, nil
+}
+
+func (target RecoveryTarget) validateImages() error {
+	if target.BeforeExists {
+		if !isHash(target.BeforeHash) || target.BeforeMode == 0 || target.BeforeMode&^os.ModePerm != 0 {
+			return fmt.Errorf("%w: invalid target before-image", ErrRecoveryIntentMismatch)
+		}
+	} else if target.BeforeHash != "" || target.BeforeMode != 0 {
+		return fmt.Errorf("%w: absent before-image has file metadata", ErrRecoveryIntentMismatch)
+	}
+	if target.Write {
+		if !isHash(target.AfterHash) {
+			return fmt.Errorf("%w: invalid target after-image", ErrRecoveryIntentMismatch)
+		}
+	} else if target.AfterHash != "" || target.CommitPoint {
+		return fmt.Errorf("%w: retained target has publication metadata", ErrRecoveryIntentMismatch)
+	}
+	return nil
 }
 
 func matchFileSetIntent(marker transactionMarker, targets map[string]RecoveryTarget) error {

@@ -279,6 +279,9 @@ func ReadFileSetReferenceEvidence4(
 	if err != nil {
 		return ReferenceEvidenceView{}, err
 	}
+	if err := observeCommitCleanupFence(ctx, canonicalState, maximumPhysicalDepth, physicalWorkBudget); err != nil {
+		return ReferenceEvidenceView{}, err
+	}
 	marker, markerBytes, evidence, err := loadMarker4WithBudget(
 		ctx,
 		markerPath(canonicalState),

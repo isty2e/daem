@@ -58,6 +58,26 @@ func PrintRecoverPlanWithFenceOptions(
 	fileSetFence fileset.FileSetFenceKind,
 	options HumanOptions,
 ) {
+	if release, ok := journal.ManagementReleaseActiveRecoveryPlan(disclosure); ok {
+		fmt.Fprintf(output, "recover: release_only\noperation: %s\n", release.OperationID())
+		if options.Verbose {
+			fmt.Fprintf(output, "operation directory: %s\n", Escape(release.OperationDir()))
+		}
+		action := managementReleaseRecoveryAction(release)
+		fmt.Fprintf(output, "%s (%s)\n", action.Kind, action.Detail)
+		for _, control := range action.Controls {
+			path := "path withheld"
+			if control.Path != "" {
+				path = Quote(control.Path)
+			}
+			if control.Referent != "" {
+				path += " -> " + Quote(control.Referent)
+			}
+			fmt.Fprintf(output, "  %s %s: %s\n", control.Action, control.Role, path)
+		}
+		printContinuingFileSetFence(output, fileSetFence)
+		return
+	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(disclosure); ok {
 		fmt.Fprintf(output, "recover: release_only\noperation: %s\n", release.OperationID())
 		if options.Verbose {
@@ -261,6 +281,13 @@ type recoveryCleanupObligationOutput struct {
 	Detail      string `json:"detail,omitempty"`
 }
 
+type recoveryControlOutput struct {
+	Role     string `json:"role"`
+	Action   string `json:"action"`
+	Path     string `json:"path,omitempty"`
+	Referent string `json:"referent,omitempty"`
+}
+
 type recoveryPlanJSONAction struct {
 	Kind        string                   `json:"kind"`
 	Reason      string                   `json:"reason,omitempty"`
@@ -269,6 +296,7 @@ type recoveryPlanJSONAction struct {
 	Resource    *recoverPlanJSONResource `json:"resource,omitempty"`
 	Target      string                   `json:"target,omitempty"`
 	Targets     []string                 `json:"targets,omitempty"`
+	Controls    []recoveryControlOutput  `json:"controls,omitempty"`
 	Scope       string                   `json:"scope,omitempty"`
 	Destination string                   `json:"destination,omitempty"`
 	ContentPath string                   `json:"content_path,omitempty"`
@@ -374,6 +402,14 @@ func recoveryJSONPayload(
 		}
 		disclosure = current
 	}
+	if release, ok := journal.ManagementReleaseActiveRecoveryPlan(disclosure); ok {
+		return recoveryPlanJSONOutput{
+			SchemaVersion: contractversion.RecoveryJSON, Command: "recover", Mode: mode, Phase: phase, AuthorityKind: release.AuthorityKind(),
+			OperationID: release.OperationID(), OperationDir: release.OperationDir(), Classification: "release_only", ActionCount: 1, HasErrors: release.HasErrors(),
+			Actions: []recoveryPlanJSONAction{managementReleaseRecoveryAction(release)}, CleanupObligations: []recoveryCleanupObligationOutput{},
+			ContinuingFileSetFence: fileSetFenceValue,
+		}, nil
+	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(disclosure); ok {
 		return recoveryPlanJSONOutput{
 			SchemaVersion: contractversion.RecoveryJSON, Command: "recover", Mode: mode, Phase: phase, AuthorityKind: journal.RecoveryAuthorityActiveJournal,
@@ -425,7 +461,46 @@ func recoveryJSONPayload(
 	return recoveryPlanJSONOutput{}, fmt.Errorf("recovery disclosure is uninitialized")
 }
 
+func managementReleaseRecoveryAction(plan journal.ManagementReleaseRecoveryPlan) recoveryPlanJSONAction {
+	var detail string
+	switch {
+	case plan.Retiring():
+		detail = "retire the already-settled management release"
+	case plan.FileSetCleanupPending() && plan.Phase() == fileset.CommitPointBefore:
+		detail = "finish clearing the recorded file-set evidence and keep the recorded management"
+	case plan.FileSetCleanupPending():
+		detail = "finish clearing the recorded file-set evidence and complete the management release"
+	case plan.FileSetDisposition() == fileset.RecoveryRollback:
+		detail = "restore local files as needed and keep their recorded management"
+	case plan.FileSetDisposition() == fileset.RecoveryFinalize:
+		detail = "confirm the selected local files and finish the recorded management release"
+	case plan.Phase() == fileset.CommitPointBefore:
+		detail = "keep the recorded management and retire the uncommitted release"
+	default:
+		detail = "finish any remaining recorded management release without changing host data"
+	}
+
+	action := recoveryPlanJSONAction{Kind: "settle_management_release", Detail: detail}
+	for _, selected := range plan.LocalControls() {
+		control := recoveryControlOutput{Role: string(selected.Role), Action: "confirm"}
+		if plan.FileSetDisposition() == fileset.RecoveryRollback && selected.Target.Write {
+			control.Action = "restore"
+		}
+		if visibleRecoveryReference(selected.LogicalPath) && visibleRecoveryReference(selected.Target.Path) {
+			control.Path = selected.LogicalPath
+			if selected.Target.Path != control.Path {
+				control.Referent = selected.Target.Path
+			}
+		}
+		action.Controls = append(action.Controls, control)
+	}
+	return action
+}
+
 func recoveryOperationID(disclosure journal.RecoverablePlan) string {
+	if release, ok := journal.ManagementReleaseActiveRecoveryPlan(disclosure); ok {
+		return release.OperationID()
+	}
 	if release, ok := journal.NativeReleaseActiveRecoveryPlan(disclosure); ok {
 		return release.OperationID()
 	}

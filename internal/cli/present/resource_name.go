@@ -4,20 +4,11 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 )
 
-const AgentConfigResourceName = "agent-config"
+const AgentConfigResourceName = entity.PublicAgentConfigKind
 
 // ResourceKindName uses authoring vocabulary without implying a command route.
 func ResourceKindName(kind entity.Kind) string {
-	switch kind {
-	case entity.KindInstructions:
-		return "instruction"
-	case entity.KindMCPServer:
-		return "mcp-server"
-	case entity.KindAgentConfig:
-		return AgentConfigResourceName
-	default:
-		return string(kind)
-	}
+	return kind.PublicName()
 }
 
 // ResourceReference leaves names literal; callers retain their absence policy.

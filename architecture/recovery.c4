@@ -138,8 +138,9 @@ views {
     title 'Recovery of native configuration management release'
     description '''
       This journal is for an interrupted management release, not Apply or an unrelated declaration edit. Its own
-      transaction can settle before current State and ownership determine the remaining release. Once the file-set
-      is settled, later declaration and lock edits remain intact. The recovery never rewrites host content.
+      file-set settles before the State file can establish the local commit phase. Recovery checks the exact
+      State file and Snapshot before deciding whether to finish the release. Later declaration and lock edits
+      stay intact, and recovery never rewrites host content.
     '''
     link ../internal/workflow/authoring/agent_config_release_execute.go 'Management-release journal creation'
     link ../internal/workflow/recover/native_release.go 'Release-specific recovery identity and domains'
@@ -159,9 +160,33 @@ views {
     daem.commands.recover -> daem.owners.effect 'Execute selected native management release recovery'
     daem.owners.effect -> files.registries 'Refuse pending protection for the selected release'
     daem.owners.effect -> daem.io.fileset 'Settle only the journal’s manifest, default lock and State transaction'
-    daem.owners.effect -> files.state 'Assess the current State after local settlement'
+    daem.owners.effect -> files.state 'Check the State commit point and matching Snapshot after settlement'
     daem.owners.effect -> files.registries 'Keep or finish releasing the old owner’s exact metadata'
     daem.owners.effect -> daem.io.journal 'Retire settled release evidence'
+  }
+
+  dynamic view commonManagementReleaseRecovery {
+    title 'Recovery of a common management release'
+    description '''
+      Recover previews from a v28 journal. It settles only the approved local direction or clears the rest
+      of the file-set evidence matched by a terminal cleanup seal. Once that fence is clear, the retained
+      witness determines whether to keep the old management or finish releasing it. Journal retirement
+      does not replay those effects.
+    '''
+    link ../internal/workflow/recover/management_release.go 'Qualify the selected paths and leases'
+    link ../internal/effect/execute/managementrelease/inspect.go 'Classify the release without writing'
+    link ../internal/cli/recover_management_release_unix_test.go 'CLI recovery and cleanup'
+
+    daem.cli.run -> daem.commands.recover 'Select the recorded management release'
+    daem.commands.recover -> daem.owners.effect 'Inspect the exact local phase and original registries'
+    daem.owners.effect -> daem.io.fileset 'Check the complete pending evidence or qualify the terminal cleanup seal'
+    daem.commands.recover -> daem.cli.run 'Preview the next action and any affected control files'
+    operator -> daem.cli.run 'Authorize recovery'
+    daem.commands.recover -> daem.io.leases 'Acquire and requalify the recovery authority'
+    daem.commands.recover -> daem.owners.effect 'Settle the selected release'
+    daem.owners.effect -> daem.io.fileset 'Recheck evidence before settling the approved direction or finishing sealed cleanup'
+    daem.owners.effect -> files.registries 'If committed, finish only the matching old own reductions'
+    daem.owners.effect -> daem.io.journal 'Retire the record and its witness together'
   }
 
   dynamic view missingStateRelease {

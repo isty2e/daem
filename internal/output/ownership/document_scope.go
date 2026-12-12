@@ -49,6 +49,43 @@ func (scope DocumentScope) contains(physical pathauthority.Exact) bool {
 	return intersects
 }
 
+// Batch disjointness considers the candidates, not the enclosing protection
+// namespace. An unresolved alias still counts as a possible overlap.
+func (scope DocumentScope) couldOverlapPath(path pathauthority.Exact) bool {
+	for _, exact := range scope.exact {
+		if exact.MayOverlap(path) {
+			return true
+		}
+	}
+	for _, missing := range scope.missing {
+		if missing.CouldOverlap(path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (scope DocumentScope) couldOverlapDocument(other DocumentScope) bool {
+	for _, exact := range other.exact {
+		if scope.couldOverlapPath(exact) {
+			return true
+		}
+	}
+	for _, missing := range other.missing {
+		for _, exact := range scope.exact {
+			if missing.CouldOverlap(exact) {
+				return true
+			}
+		}
+		for _, candidate := range scope.missing {
+			if missing.CouldOverlapProvisional(candidate) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Positive retained-document identity is narrower than the protection envelope.
 // Possible ancestor/sibling overlap cannot select metadata for removal.
 func (scope DocumentScope) matchesRetainedDocument(physical pathauthority.Exact) bool {

@@ -63,7 +63,7 @@ After semantic retirement, best-effort garbage collection can fail and leave pri
 
 ### Requirement: Keep declaration transactions and journal authority separate
 
-Daem SHALL distinguish a published file-set transaction, invalid evidence, unprovable StateDir access, bounded census overflow and markerless transaction residue. An active journal can be recovered beside a published declaration transaction, census overflow or markerless residue without clearing that continuing fence. Invalid file-set evidence or unprovable StateDir authority blocks active recovery even when RecoveryDir is accessible. Cleanup-only recovery uses its own recovery-root authority and does not require an unrelated StateDir census. Preserve known evidence on one axis even when the other is unknown; honor cancellation during replan.
+Daem SHALL distinguish a published file-set transaction, markerless residue, census overflow, invalid evidence, and unprovable StateDir access. Ordinary Apply recovery may proceed beside a separate valid transaction, residue or overflow without clearing that fence. Invalid evidence or unprovable StateDir access blocks active recovery. Retired-journal cleanup does not require a StateDir census. Preserve known evidence when the other axis is unknown and honor cancellation during replan.
 
 Use `recover` with the original workspace selection for an Apply journal left by key or whole-document `replace agent-config`. The separate [selected file and skill journal formats](../durable-management-formats/spec.md#requirement-verify-selected-file-and-skill-journals) have no active `recover` route. For interrupted `import agent-config`, use its separately approved [capture recovery plan](../native-value-commands/spec.md#requirement-recover-a-selected-capture-transaction-independently-of-new-capture) to settle the source and declaration files. Legacy user relocation and shared metadata conversion each have their own [migration recovery](../metadata-migration/spec.md).
 
@@ -99,6 +99,40 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 - **WHEN** recovery qualifies the remaining release of only the old management
 - **THEN** it leaves the new declaration, lock and host content unchanged and does not take a new owner's claim
+
+### Requirement: Recover a common management release without replaying host changes
+
+`recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A matching cleanup seal belongs to this action. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
+
+#### Scenario: Preview a release rollback through a manifest symlink
+
+- **WHEN** rollback can restore the symlinked manifest and only needs to verify State
+- **THEN** the preview identifies the selected manifest path and its referent, distinguishes restoration from verification, and shows State as confirmation only
+
+#### Scenario: The pending release has unexpected file-set evidence
+
+- **WHEN** preview or the last check under lease finds a foreign entry, a missing or damaged backup, or incorrect permissions in the unsealed transaction directory
+- **THEN** recovery refuses before changing any control file, witness, registry or recovery evidence
+
+#### Scenario: The pending transaction no longer matches the approved direction
+
+- **WHEN** the current file-set evidence supports finalization but the invocation was approved to roll it back, or vice versa
+- **THEN** that invocation stops without taking the other direction
+
+#### Scenario: The user edits the declaration after the local transaction settles
+
+- **WHEN** recovery resumes a committed release after later manifest and lockfile edits
+- **THEN** it leaves those edits and installed data unchanged
+
+#### Scenario: One registry has already settled
+
+- **WHEN** one registry has already settled and another still has matching selected records
+- **THEN** recovery settles the remaining selected records and preserves unrelated registry changes
+
+#### Scenario: An original registry cannot establish settlement
+
+- **WHEN** active recovery cannot qualify an original registry or encounters a contradictory selected record
+- **THEN** it stops the release and retains the journal without undoing already-settled changes
 
 ### Requirement: Use the recorded Codex destination to settle interrupted work
 
