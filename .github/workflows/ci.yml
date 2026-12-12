@@ -123,7 +123,7 @@ jobs:
           tools/test.sh scale
           go build -mod=readonly -trimpath -o "${RUNNER_TEMP}/daem" ./cmd/daem
 
-  native:
+  native_linux:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Native (${{ matrix.name }})
@@ -135,23 +135,22 @@ jobs:
             os: ubuntu-24.04
             goos: linux
             goarch: amd64
-          - name: darwin-arm64
-            os: macos-26
-            goos: darwin
-            goarch: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:
-      - name: Check out repository
+      - &checkout
+        name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Set up default Go toolchain
+      - &setup-go
+        name: Set up default Go toolchain
         uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version: "1.27.5"
           cache-dependency-path: go.sum
-      - name: Record native environment
+      - &native-environment
+        name: Record native environment
         run: |
           test "$(go env GOVERSION)" = "go1.27.5"
           test "$(go env GOOS)" = "${{ matrix.goos }}"
@@ -162,7 +161,6 @@ jobs:
       - name: Run native tests outside the named State Barrier cohort
         run: tools/test.sh full-without-state-barrier
       - name: Run Linux Git archive pipe-capacity regression
-        if: matrix.goos == 'linux'
         run: |
           set -euo pipefail
           regression=TestExtractGitArchiveDrainsRealGitSmallPipe
@@ -173,18 +171,12 @@ jobs:
           jq -s -e --arg regression "${regression}" \
             'any(.[]; .Test == $regression and .Action == "pass")' "${result_log}"
       - name: Run artifact root-spelling contracts
-        run: |
+        run: &root-spelling |
           tools/test-go.sh -mod=readonly -count=1 -v \
             -run '^TestViews(FollowFilesystemCaseLookupForAbsoluteRoots|KeepCaseDistinctAbsoluteRootsSeparate)$' \
             ./internal/supply/artifact/access
-      - name: Run Darwin test-harness contracts
-        if: matrix.goos == 'darwin'
-        run: tools/test.sh tooling
-      - name: Run Darwin resource-scaling contracts
-        if: matrix.goos == 'darwin'
-        run: tools/test.sh scale
       - name: Build and smoke-test CLI identity and help
-        run: |
+        run: &smoke-cli |
           go build -mod=readonly -trimpath -o "${RUNNER_TEMP}/daem" ./cmd/daem
           "${RUNNER_TEMP}/daem" --help
           "${RUNNER_TEMP}/daem" help doctor
@@ -192,28 +184,79 @@ jobs:
           "${RUNNER_TEMP}/daem" --version
           "${RUNNER_TEMP}/daem" version --json
 
-  race:
+  native_darwin:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    name: Race (Go 1.27.5, Linux amd64)
+    if: &run-test-groups ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    name: Native (${{ matrix.name }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: &test-shards [extensions, rest]
+        include:
+          - name: darwin-arm64
+            os: macos-26
+            goos: darwin
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - *checkout
+      - *setup-go
+      - *native-environment
+      - name: Run native tests (${{ matrix.shard }})
+        run: tools/test.sh full-ci-${{ matrix.shard }}
+      - name: Run artifact root-spelling contracts
+        if: matrix.shard == 'rest'
+        run: *root-spelling
+      - name: Run Darwin test-harness contracts
+        if: matrix.shard == 'rest'
+        run: tools/test.sh tooling
+      - name: Run Darwin resource-scaling contracts
+        if: matrix.shard == 'rest'
+        run: tools/test.sh scale
+      - name: Build and smoke-test CLI identity and help
+        if: matrix.shard == 'extensions'
+        run: *smoke-cli
+
+  darwin:
+    needs: [changes, native_darwin]
+    if: *run-test-groups
+    name: Native (darwin-arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both test groups
+        run: test "${{ needs.native_darwin.result }}" = success
+
+  race_tests:
+    needs: changes
+    if: *run-test-groups
+    name: Race (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: *test-shards
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Set up default Go toolchain
-        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
-        with:
-          go-version: "1.27.5"
-          cache-dependency-path: go.sum
+      - *checkout
+      - *setup-go
       - name: Run race tests outside the named State Barrier cohort
         run: |
           test "$(go env GOVERSION)" = "go1.27.5"
           test "$(go env GOOS)" = "linux"
           test "$(go env GOARCH)" = "amd64"
-          tools/test.sh race-without-state-barrier
+          tools/test.sh race-ci-${{ matrix.shard }}
+
+  race:
+    needs: [changes, race_tests]
+    if: *run-test-groups
+    name: Race (Go 1.27.5, Linux amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both test groups
+        run: test "${{ needs.race_tests.result }}" = success
 
   state_barrier:
     needs: changes

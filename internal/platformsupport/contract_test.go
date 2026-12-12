@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,11 +13,11 @@ import (
 )
 
 func TestCIMatricesMatchPlatformAdmissionRows(t *testing.T) {
-	workflow := readRepositoryFile(t, ".github/workflows/ci.yml")
-	native := workflowPairs(t, workflow, "native")
+	workflow := workflowJobs(t, ".github/workflows/ci.yml")
+	native := append(workflowPairs(t, workflow, "native_linux"), workflowPairs(t, workflow, "native_darwin")...)
 	vulnerability := workflowPairs(t, workflow, "vulnerability")
 	compileOnly := workflowPairs(t, workflow, "compile_only")
-	releaseWorkflow := readRepositoryFile(t, ".github/workflows/release-artifact.yml")
+	releaseWorkflow := workflowJobs(t, ".github/workflows/release-artifact.yml")
 	releaseArtifacts := workflowPairs(t, releaseWorkflow, "artifact")
 	releaseScans := workflowPairs(t, releaseWorkflow, "vulnerability-scan")
 
@@ -37,15 +38,81 @@ func TestCIMatricesMatchPlatformAdmissionRows(t *testing.T) {
 	assertSameStringSet(t, "release vulnerability-scan rows", releaseScans, wantNative)
 }
 
+func TestShardedCIRequiresBothGroups(t *testing.T) {
+	jobs := workflowJobs(t, ".github/workflows/ci.yml")
+	const eligible = "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}"
+	for _, suite := range []struct{ workers, summary, name, lane string }{
+		{"native_darwin", "darwin", "Native (darwin-arm64)", "full"},
+		{"race_tests", "race", "Race (Go 1.27.5, Linux amd64)", "race"},
+	} {
+		workers, summary := jobs[suite.workers], jobs[suite.summary]
+		assertSameStringSet(t, suite.workers+" shards", workers.Strategy.Matrix.Shard, []string{"extensions", "rest"})
+		assertSameStringSet(t, suite.workers+" needs", workflowJobNeeds(t, workers), []string{"changes"})
+		assertSameStringSet(t, suite.summary+" needs", workflowJobNeeds(t, summary), []string{"changes", suite.workers})
+		if workers.If != eligible || summary.If != eligible {
+			t.Fatalf("%s eligibility: workers=%q summary=%q", suite.summary, workers.If, summary.If)
+		}
+		if workers.Strategy.FailFast == nil || *workers.Strategy.FailFast || workers.ContinueOnError != nil {
+			t.Fatalf("%s must run both groups and propagate errors", suite.workers)
+		}
+		assertCICommandLine(t, workers, "tools/test.sh "+suite.lane+"-ci-${{ matrix.shard }}", "")
+
+		if summary.Name != suite.name || summary.ContinueOnError != nil || len(summary.Steps) != 1 {
+			t.Fatalf("%s must report both groups as %q", suite.summary, suite.name)
+		}
+		step := summary.Steps[0]
+		if step.If != "" || step.ContinueOnError != nil {
+			t.Fatalf("%s must check the matrix result unconditionally", suite.summary)
+		}
+		dir := t.TempDir()
+		for _, result := range []string{"success", "failure", "skipped", "cancelled", ""} {
+			script := strings.ReplaceAll(step.Run, "${{ needs."+suite.workers+".result }}", result)
+			cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
+			cmd.Dir = dir
+			if err := cmd.Run(); (err == nil) != (result == "success") {
+				t.Fatalf("%s with matrix result %q: %v", suite.summary, result, err)
+			}
+		}
+	}
+}
+
+func TestDarwinChecksSelectOneShard(t *testing.T) {
+	job := workflowJobs(t, ".github/workflows/ci.yml")["native_darwin"]
+	var selectors []string
+	for _, shard := range job.Strategy.Matrix.Shard {
+		selectors = append(selectors, "matrix.shard == '"+shard+"'")
+	}
+	for _, command := range []string{
+		"./internal/supply/artifact/access",
+		"tools/test.sh tooling",
+		"tools/test.sh scale",
+		`"${RUNNER_TEMP}/daem" version --json`,
+	} {
+		assertCICommandLine(t, job, command, selectors...)
+	}
+}
+
+func assertCICommandLine(t *testing.T, job workflowJob, command string, selectors ...string) {
+	t.Helper()
+	count := 0
+	for _, step := range job.Steps {
+		for line := range strings.SplitSeq(step.Run, "\n") {
+			if strings.TrimSpace(line) != command {
+				continue
+			}
+			if step.ContinueOnError != nil || !slices.Contains(selectors, step.If) {
+				t.Fatalf("%s: %q must propagate failure with one of %q, got if=%q", job.Name, command, selectors, step.If)
+			}
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("%s: found %q %d times, want once", job.Name, command, count)
+	}
+}
+
 func TestStateBarrierCIMatrixCoversNativeMinimumAndRaceContracts(t *testing.T) {
-	var workflow struct {
-		Jobs map[string]workflowJob `yaml:"jobs"`
-	}
-	content := readRepositoryFile(t, ".github/workflows/ci.yml")
-	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
-		t.Fatalf("decode CI workflow: %v", err)
-	}
-	job, ok := workflow.Jobs["state_barrier"]
+	job, ok := workflowJobs(t, ".github/workflows/ci.yml")["state_barrier"]
 	if !ok {
 		t.Fatal("CI workflow lacks state_barrier job")
 	}
@@ -234,11 +301,11 @@ func TestReleaseArtifactWorkflowBindsEveryJobToOneResolvedCommit(t *testing.T) {
 
 	assertReleaseTagResolutionJob(t, resolveJob)
 
-	if !reflect.DeepEqual(releaseJobNeeds(t, scanJob), []string{"resolve-tag"}) {
-		t.Fatalf("vulnerability-scan needs = %#v, want dependency on resolve-tag", releaseJobNeeds(t, scanJob))
+	if !reflect.DeepEqual(workflowJobNeeds(t, scanJob), []string{"resolve-tag"}) {
+		t.Fatalf("vulnerability-scan needs = %#v, want dependency on resolve-tag", workflowJobNeeds(t, scanJob))
 	}
-	if !reflect.DeepEqual(releaseJobNeeds(t, artifactJob), []string{"resolve-tag", "vulnerability-scan"}) {
-		t.Fatalf("artifact needs = %#v, want dependency on resolve-tag and vulnerability-scan", releaseJobNeeds(t, artifactJob))
+	if !reflect.DeepEqual(workflowJobNeeds(t, artifactJob), []string{"resolve-tag", "vulnerability-scan"}) {
+		t.Fatalf("artifact needs = %#v, want dependency on resolve-tag and vulnerability-scan", workflowJobNeeds(t, artifactJob))
 	}
 
 	assertReleaseJobShape(t, "vulnerability-scan", scanJob)
@@ -656,7 +723,7 @@ func assertReleaseStepSequence(t *testing.T, jobName string, job workflowJob, wa
 	}
 }
 
-func releaseJobNeeds(t *testing.T, job workflowJob) []string {
+func workflowJobNeeds(t *testing.T, job workflowJob) []string {
 	t.Helper()
 	switch job.Needs.Kind {
 	case 0:
@@ -714,6 +781,7 @@ type workflowJob struct {
 	Strategy        struct {
 		FailFast *bool `yaml:"fail-fast"`
 		Matrix   struct {
+			Shard   []string `yaml:"shard"`
 			Include []struct {
 				Name      string `yaml:"name"`
 				OS        string `yaml:"os"`
@@ -727,24 +795,20 @@ type workflowJob struct {
 	Steps []releaseStep `yaml:"steps"`
 }
 
-func workflowPairs(t *testing.T, content string, jobName string) []string {
+func workflowJobs(t *testing.T, path string) map[string]workflowJob {
 	t.Helper()
 	var workflow struct {
-		Jobs map[string]struct {
-			Strategy struct {
-				Matrix struct {
-					Include []struct {
-						GOOS   string `yaml:"goos"`
-						GOARCH string `yaml:"goarch"`
-					} `yaml:"include"`
-				} `yaml:"matrix"`
-			} `yaml:"strategy"`
-		} `yaml:"jobs"`
+		Jobs map[string]workflowJob `yaml:"jobs"`
 	}
-	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
-		t.Fatalf("decode CI workflow: %v", err)
+	if err := yaml.Unmarshal([]byte(readRepositoryFile(t, path)), &workflow); err != nil {
+		t.Fatalf("decode %s: %v", path, err)
 	}
-	job, ok := workflow.Jobs[jobName]
+	return workflow.Jobs
+}
+
+func workflowPairs(t *testing.T, jobs map[string]workflowJob, jobName string) []string {
+	t.Helper()
+	job, ok := jobs[jobName]
 	if !ok {
 		t.Fatalf("CI workflow job %q is missing", jobName)
 	}

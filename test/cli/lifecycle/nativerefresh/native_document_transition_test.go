@@ -493,7 +493,15 @@ func TestNativeDocumentNarrowingReturnedErrors(t *testing.T) {
 				if code == 0 || code == nativefixture.RecoveryExit {
 					t.Fatalf("expected returned failure: %d %s %s", code, stdout, stderr)
 				}
-				if boundary == "return-state-error" {
+
+				afterState := boundary == "return-state-error"
+				hostPublished := strings.Contains(stderr, nativefixture.RecoveryReceipt(f.Destination))
+				statePublished := strings.Contains(stderr, nativefixture.RecoveryReceipt(f.Paths.StatefilePath))
+				if !hostPublished || statePublished != afterState {
+					t.Fatalf("%s: confirmed host=%t state=%t, want host=true state=%t: %s", boundary, hostPublished, statePublished, afterState, stderr)
+				}
+
+				if afterState {
 					nativefixture.RequireSharedValues(t, f.syntax, testkit.ReadFile(t, f.Destination), f.changed, true)
 					nativefixture.RunLifecycleCommand(t, "status", "--manifest", f.Manifest, "--check", "--json")
 				} else {

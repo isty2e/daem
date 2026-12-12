@@ -30,35 +30,27 @@ state_barrier_packages=(
 
 product_package_paths() {
 	local module_path
-	module_path=$(env GOENV=off GOFLAGS='' GOWORK=off go list -m -f '{{.Path}}')
+	module_path=$(env GOENV=off GOFLAGS='' GOWORK=off go list -m -f '{{.Path}}') || return
 	# Start long-running CLI suites early so they can overlap with shorter tests.
 	env GOENV=off GOFLAGS='' GOWORK=off \
 		go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... |
-		awk -v root="${module_path}/" '
+		awk -v root="${module_path}/" -v group="${1:-all}" '
 			BEGIN { lifecycle = root "test/cli/lifecycle/" }
 			!NF || $0 == root "internal/archguard" || $0 == root "test/tooling" { next }
+			group == "core" && ($0 == root "internal/supply/source/backend/gitcli" ||
+				$0 == root "test/install" || index($0 "/", root "test/cli/") == 1) { next }
+
+			group == "extensions" || group == "rest" {
+				extension = index($0 "/", lifecycle "nativeextension/") == 1 ||
+					index($0 "/", lifecycle "nativerefresh/") == 1
+				if (extension != (group == "extensions")) next
+			}
+
 			$0 == lifecycle "hostconfig" || $0 == lifecycle "nativerefresh" ||
 				$0 == lifecycle "nativeextension/invocation" || $0 == lifecycle "nativeextension/settlement" { print; next }
 			{ remaining[++n] = $0 }
 			END { for (i = 1; i <= n; i++) print remaining[i] }
 		'
-}
-
-core_package_paths() {
-	local module_path
-	module_path=$(env GOENV=off GOFLAGS='' GOWORK=off go list -m -f '{{.Path}}')
-	product_package_paths |
-		while IFS= read -r package_path; do
-			case "${package_path}" in
-			"${module_path}/internal/supply/source/backend/gitcli" | \
-				"${module_path}/test/install" | \
-				"${module_path}/test/cli" | \
-				"${module_path}/test/cli/"*)
-				continue
-				;;
-			esac
-			printf '%s\n' "${package_path}"
-		done
 }
 
 usage() {
@@ -75,6 +67,8 @@ lanes:
   scale       allocation and maximum-size resource contracts
   full-without-state-barrier, race-without-state-barrier
               CI remainders; run alongside the matching State Barrier job
+  full-ci-extensions, full-ci-rest, race-ci-extensions, race-ci-rest
+              paired CI shards of the corresponding non-barrier suite
 
 inspection:
   packages <lane>  print the package selectors owned by a lane
@@ -92,15 +86,19 @@ print_packages() {
 	local lane=${1:-}
 	case "${lane}" in
 	core)
-		core_package_paths
+		product_package_paths core
 		;;
 	full | race)
 		product_package_paths
 		;;
-	full-without-state-barrier | race-without-state-barrier)
-		local omitted
+	full-without-state-barrier | race-without-state-barrier | \
+		full-ci-extensions | full-ci-rest | race-ci-extensions | race-ci-rest)
+		local omitted group=all
 		omitted=$(print_packages state-barrier) || return
-		product_package_paths | grep -F -x -v -f <(printf '%s\n' "${omitted}")
+		if [[ $lane == *-ci-* ]]; then
+			group=${lane##*-}
+		fi
+		product_package_paths "$group" | grep -F -x -v -f <(printf '%s\n' "${omitted}")
 		;;
 	state-barrier)
 		env GOENV=off GOFLAGS='' GOWORK=off go list -f '{{.ImportPath}}' "${state_barrier_packages[@]}"
@@ -136,7 +134,7 @@ focused)
 	;;
 core)
 	require_no_arguments "$@"
-	core_packages=$(core_package_paths)
+	core_packages=$(print_packages "$lane")
 	if [[ -z ${core_packages} ]]; then
 		echo "core lane has no owned product test packages" >&2
 		exit 1
@@ -145,7 +143,7 @@ core)
 	# shellcheck disable=SC2086
 	exec tools/test-go.sh -mod=readonly -count=1 ${core_packages}
 	;;
-full | full-without-state-barrier)
+full | full-without-state-barrier | full-ci-extensions | full-ci-rest)
 	require_no_arguments "$@"
 	full_packages=$(print_packages "$lane")
 	if [[ -z ${full_packages} ]]; then
@@ -156,7 +154,7 @@ full | full-without-state-barrier)
 	# shellcheck disable=SC2086
 	exec tools/test-go.sh -mod=readonly -count=1 -timeout=25m ${full_packages}
 	;;
-race | race-without-state-barrier)
+race | race-without-state-barrier | race-ci-extensions | race-ci-rest)
 	require_no_arguments "$@"
 	tools/test-race-proof.sh
 	race_packages=$(print_packages "$lane")
