@@ -495,12 +495,10 @@ func TestNativeDocumentNarrowingReturnedErrors(t *testing.T) {
 				}
 
 				afterState := boundary == "return-state-error"
-				wantPublication := f.Destination
-				if afterState {
-					wantPublication = f.Paths.StatefilePath
-				}
-				if !strings.Contains(stderr, nativefixture.RecoveryReceipt(wantPublication)) {
-					t.Fatalf("%s missing confirmed publication at %q: %s", boundary, wantPublication, stderr)
+				hostPublished := strings.Contains(stderr, nativefixture.RecoveryReceipt(f.Destination))
+				statePublished := strings.Contains(stderr, nativefixture.RecoveryReceipt(f.Paths.StatefilePath))
+				if !hostPublished || statePublished != afterState {
+					t.Fatalf("%s: confirmed host=%t state=%t, want host=true state=%t: %s", boundary, hostPublished, statePublished, afterState, stderr)
 				}
 
 				if afterState {

@@ -9,6 +9,7 @@ import (
 
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
 func TestRunAddExtensionWritesEveryAdmittedCarrierRowAndEquivalentLock(t *testing.T) {
@@ -121,6 +122,50 @@ source = { %s = %q }
 				t.Fatalf("authoring lock differs from direct-manifest lock")
 			}
 		})
+	}
+}
+
+func TestAddPiExtensionsKeepsProjectAndGlobalOrdersSeparate(t *testing.T) {
+	root := t.TempDir()
+	testkit.SetDefaultRootEnv(t, root)
+	manifestPath := filepath.Join(root, "daem.toml")
+	testkit.WriteFile(t, root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
+
+	want := []struct{ scope, id, source string }{
+		{"project", "project-alpha", "npm:@acme/alpha@1"},
+		{"project", "project-beta", "npm:@acme/beta@1"},
+		{"global", "global-beta", "npm:@acme/beta@1"},
+		{"global", "global-alpha", "npm:@acme/alpha@1"},
+	}
+	for _, row := range want {
+		runExtensionOrderCLI(t, []string{
+			"add", "extension", row.id, row.source,
+			"--manifest", manifestPath, "--target", "pi", "--scope", row.scope,
+		})
+	}
+
+	manifest, err := declarationmanifest.Decode(testkit.ReadFile(t, manifestPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extensions := manifest.Extensions()
+	if len(extensions) != len(want) {
+		t.Fatalf("got %d extensions, want %d", len(extensions), len(want))
+	}
+	for i, row := range want {
+		got := extensions[i]
+		if string(got.Scope()) != row.scope || got.ID().Name() != row.id || got.Source().Ref() != row.source {
+			t.Fatalf("extension[%d] = %#v, want %+v", i, got, row)
+		}
+	}
+
+	code, stdout, stderr := testkit.RunCapturedCLI("lock", "--dry-run", "--json", "--manifest", manifestPath)
+	if code != 0 || stderr != "" {
+		t.Fatalf("lock preview exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	lock := clijson.DecodeLock(t, []byte(stdout))
+	if lock.EntryCounts.OrderConstraints != 2 || lock.HasChanges == nil || *lock.HasChanges {
+		t.Fatalf("expected add to lock both scope orders: %s", stdout)
 	}
 }
 
