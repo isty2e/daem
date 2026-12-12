@@ -34,10 +34,24 @@ func TestPackageLaneMembership(t *testing.T) {
 		}
 	})
 
-	barrier := packages(t, "state-barrier")
-	if len(barrier) == 0 {
-		t.Fatal("the named State Barrier job lost its test cohort")
+	checkPartition := func(t *testing.T, whole, first, second []string) {
+		t.Helper()
+		if len(first) == 0 || len(second) == 0 {
+			t.Fatalf("empty CI partition: %d + %d packages", len(first), len(second))
+		}
+
+		combined := slices.Concat(first, second)
+		slices.Sort(combined)
+		if unique := slices.Compact(combined); len(unique) != len(combined) {
+			t.Fatalf("CI split repeats %d packages", len(combined)-len(unique))
+		}
+		slices.Sort(whole)
+		if !slices.Equal(whole, combined) {
+			t.Fatalf("CI split must run each package exactly once: expected %d packages, got %d + %d", len(whole), len(first), len(second))
+		}
 	}
+
+	barrier := packages(t, "state-barrier")
 	for _, lane := range []string{"full", "race"} {
 		t.Run(lane, func(t *testing.T) {
 			whole := packages(t, lane)
@@ -46,17 +60,8 @@ func TestPackageLaneMembership(t *testing.T) {
 			}
 
 			remainder := packages(t, lane+"-without-state-barrier")
-			for _, subject := range barrier {
-				if slices.Contains(remainder, subject) {
-					t.Errorf("%s still duplicates the named test of %s", lane, subject)
-				}
-			}
-			pairs := append(slices.Clone(barrier), remainder...)
-			slices.Sort(whole)
-			slices.Sort(pairs)
-			if !slices.Equal(whole, pairs) {
-				t.Fatalf("%s split does not run the full cohort: expected %d packages, got %d", lane, len(whole), len(pairs))
-			}
+			checkPartition(t, whole, barrier, remainder)
+			checkPartition(t, remainder, packages(t, lane+"-ci-extensions"), packages(t, lane+"-ci-rest"))
 		})
 	}
 }

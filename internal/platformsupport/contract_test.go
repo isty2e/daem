@@ -12,11 +12,15 @@ import (
 )
 
 func TestCIMatricesMatchPlatformAdmissionRows(t *testing.T) {
-	workflow := readRepositoryFile(t, ".github/workflows/ci.yml")
-	native := workflowPairs(t, workflow, "native")
+	workflow := workflowJobs(t, ".github/workflows/ci.yml")
+	for _, job := range []string{"native_darwin", "race_tests"} {
+		assertSameStringSet(t, job+" shards", workflow[job].Strategy.Matrix.Shard, []string{"extensions", "rest"})
+	}
+
+	native := append(workflowPairs(t, workflow, "native_linux"), workflowPairs(t, workflow, "native_darwin")...)
 	vulnerability := workflowPairs(t, workflow, "vulnerability")
 	compileOnly := workflowPairs(t, workflow, "compile_only")
-	releaseWorkflow := readRepositoryFile(t, ".github/workflows/release-artifact.yml")
+	releaseWorkflow := workflowJobs(t, ".github/workflows/release-artifact.yml")
 	releaseArtifacts := workflowPairs(t, releaseWorkflow, "artifact")
 	releaseScans := workflowPairs(t, releaseWorkflow, "vulnerability-scan")
 
@@ -38,14 +42,7 @@ func TestCIMatricesMatchPlatformAdmissionRows(t *testing.T) {
 }
 
 func TestStateBarrierCIMatrixCoversNativeMinimumAndRaceContracts(t *testing.T) {
-	var workflow struct {
-		Jobs map[string]workflowJob `yaml:"jobs"`
-	}
-	content := readRepositoryFile(t, ".github/workflows/ci.yml")
-	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
-		t.Fatalf("decode CI workflow: %v", err)
-	}
-	job, ok := workflow.Jobs["state_barrier"]
+	job, ok := workflowJobs(t, ".github/workflows/ci.yml")["state_barrier"]
 	if !ok {
 		t.Fatal("CI workflow lacks state_barrier job")
 	}
@@ -714,6 +711,7 @@ type workflowJob struct {
 	Strategy        struct {
 		FailFast *bool `yaml:"fail-fast"`
 		Matrix   struct {
+			Shard   []string `yaml:"shard"`
 			Include []struct {
 				Name      string `yaml:"name"`
 				OS        string `yaml:"os"`
@@ -727,24 +725,20 @@ type workflowJob struct {
 	Steps []releaseStep `yaml:"steps"`
 }
 
-func workflowPairs(t *testing.T, content string, jobName string) []string {
+func workflowJobs(t *testing.T, path string) map[string]workflowJob {
 	t.Helper()
 	var workflow struct {
-		Jobs map[string]struct {
-			Strategy struct {
-				Matrix struct {
-					Include []struct {
-						GOOS   string `yaml:"goos"`
-						GOARCH string `yaml:"goarch"`
-					} `yaml:"include"`
-				} `yaml:"matrix"`
-			} `yaml:"strategy"`
-		} `yaml:"jobs"`
+		Jobs map[string]workflowJob `yaml:"jobs"`
 	}
-	if err := yaml.Unmarshal([]byte(content), &workflow); err != nil {
-		t.Fatalf("decode CI workflow: %v", err)
+	if err := yaml.Unmarshal([]byte(readRepositoryFile(t, path)), &workflow); err != nil {
+		t.Fatalf("decode %s: %v", path, err)
 	}
-	job, ok := workflow.Jobs[jobName]
+	return workflow.Jobs
+}
+
+func workflowPairs(t *testing.T, jobs map[string]workflowJob, jobName string) []string {
+	t.Helper()
+	job, ok := jobs[jobName]
 	if !ok {
 		t.Fatalf("CI workflow job %q is missing", jobName)
 	}

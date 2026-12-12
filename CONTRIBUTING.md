@@ -98,10 +98,12 @@ run all checks. Review rendered documents, links, and diffs directly; use the
 specification and architecture tools below when changing those files.
 Do not add tests that assert prose contains or omits particular wording.
 
-In hosted CI, the named State Barrier jobs run their Unix package cohort
-separately from the native, minimum-Go, and race jobs. Each pair covers its
-complete suite without testing those packages twice. Local `full` and `race`
-still include both parts.
+Local `full` and `race` runs include the State Barrier packages. CI runs
+those packages in separate jobs. For the remaining packages, the macOS
+native and Linux race checks each run two groups in parallel. Both groups
+must pass. To rerun the native extension and refresh group locally, use
+`tools/test.sh full-ci-extensions` or `tools/test.sh race-ci-extensions`.
+For the other non-barrier packages, replace `extensions` with `rest`.
 
 ### Verify Specifications And Architecture
 
