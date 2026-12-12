@@ -43,11 +43,11 @@ func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) er
 }
 
 func (operation *operation) qualifyFresh(ctx context.Context, files []fileset.FileTarget) (resultErr error) {
-	targets, err := operation.qualifyControls(ctx)
+	controls, err := operation.qualifyControls(ctx)
 	if err != nil {
 		return err
 	}
-	if err := fileset.QualifyFreshControls(ctx, operation.stateDir, files, targets, operation.options.Work); err != nil {
+	if err := fileset.QualifyFreshControls(ctx, operation.stateDir, files, controls.targets(), operation.options.Work); err != nil {
 		return err
 	}
 	stores, err := operation.bindRegistries()

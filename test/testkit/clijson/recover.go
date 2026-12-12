@@ -7,6 +7,13 @@ import (
 	"testing"
 )
 
+type RecoveryControl struct {
+	Role     string `json:"role"`
+	Action   string `json:"action"`
+	Path     string `json:"path"`
+	Referent string `json:"referent"`
+}
+
 type Recover struct {
 	SchemaVersion          int      `json:"schema_version"`
 	Command                string   `json:"command"`
@@ -36,16 +43,17 @@ type Recover struct {
 			Kind string `json:"kind"`
 			Name string `json:"name"`
 		} `json:"resource"`
-		Target      string   `json:"target"`
-		Targets     []string `json:"targets"`
-		Scope       string   `json:"scope"`
-		Destination string   `json:"destination"`
-		ContentPath string   `json:"content_path"`
-		ContentKind string   `json:"content_kind"`
-		BackupPath  string   `json:"backup_path"`
-		BackupHash  string   `json:"backup_hash"`
-		BackupKind  string   `json:"backup_kind"`
-		Detail      string   `json:"detail"`
+		Target      string            `json:"target"`
+		Targets     []string          `json:"targets"`
+		Controls    []RecoveryControl `json:"controls"`
+		Scope       string            `json:"scope"`
+		Destination string            `json:"destination"`
+		ContentPath string            `json:"content_path"`
+		ContentKind string            `json:"content_kind"`
+		BackupPath  string            `json:"backup_path"`
+		BackupHash  string            `json:"backup_hash"`
+		BackupKind  string            `json:"backup_kind"`
+		Detail      string            `json:"detail"`
 	} `json:"actions"`
 	CleanupObligations []struct {
 		Action      string `json:"action"`

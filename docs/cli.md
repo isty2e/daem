@@ -2248,12 +2248,18 @@ releasing ownership.
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
 
-For a common management release, `settle_management_release` describes the next
-step: settle the pending local transaction, finish clearing its recovery
-records, complete the recorded release, or retire the journal. If the approved
-rollback or finalization no longer matches the files, preview again. Once the
-local files are settled, recovery leaves later manifest and lockfile edits alone,
-even if clearing the recovery records was interrupted.
+For a common management release, `settle_management_release` shows what remains
+to do. While the local transaction is pending, `actions[].controls` lists each
+file by `role` (`manifest`, `default-lock`, or `state`) and `path`. A different
+resolved path appears as `referent`. Recovery withholds both paths if either
+cannot be displayed safely. The `action` is `restore` if rollback may need to
+restore the file, or `confirm` if recovery only checks it.
+
+Recovery checks the complete transaction records before restoring any file.
+If the files no longer match the approved rollback or finalization, preview
+again. Once the local transaction settles, `controls` is omitted. Recovery can
+finish clearing its records, complete the release, or retire the journal
+without undoing later manifest or lockfile edits.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only

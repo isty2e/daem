@@ -29,10 +29,10 @@ func InspectPublished(ctx context.Context, source journalinventory.ActiveJournal
 	if err != nil {
 		return inspected, err
 	}
-	var targets []fileset.RecoveryTarget
+	var controls qualifiedControls
 	var pending bool
 	if cleanup.Phase() == "" {
-		targets, pending, err = operation.pendingLocalRecovery(ctx)
+		controls, pending, err = operation.pendingLocalRecovery(ctx)
 		if err != nil {
 			return inspected, err
 		}
@@ -50,7 +50,7 @@ func InspectPublished(ctx context.Context, source journalinventory.ActiveJournal
 		return inspected, stores.requireBefore(ctx)
 	}
 	if pending {
-		disposition, err := operation.rename.InspectRecovery(ctx, operation.stateDir, targets)
+		disposition, err := operation.rename.InspectRecovery(ctx, operation.stateDir, controls.targets())
 		if err != nil {
 			return inspected, err
 		}
@@ -62,7 +62,7 @@ func InspectPublished(ctx context.Context, source journalinventory.ActiveJournal
 		default:
 			return inspected, fmt.Errorf("management release has no selected file-set disposition")
 		}
-		inspected.Disposition, inspected.Targets = disposition, targets
+		inspected.Disposition, inspected.Controls = disposition, controls
 		return inspected, stores.requireBefore(ctx)
 	}
 

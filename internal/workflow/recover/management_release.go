@@ -95,12 +95,12 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 	if !ok {
 		return recoveryAuthorityEvidence{}, fmt.Errorf("management release recovery requires its recorded metadata scope")
 	}
-	targets := plan.LocalTargets()
+	controls := plan.LocalControls()
 	if _, present := release.Outputs(); present {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
-	} else if len(targets) != 0 {
+	} else if len(controls) != 0 {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessShared, mutation.AccessShared); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
@@ -111,29 +111,22 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 		}
 	}
 
-	if plan.FileSetDisposition() != "" {
-		// Lease the original names as well as the exact qualified referents.
-		for _, control := range release.Controls() {
-			var path string
-			switch control.Role {
-			case journalrecord.ReleaseManifest:
-				path = paths.ManifestPath
-			case journalrecord.ReleaseDefaultLock:
-				path = paths.LockfilePath
-			case journalrecord.ReleaseState:
-				continue // The Statefile lease is already held regardless of phase.
-			}
-			if err := builder.AddLogicalPair(path, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
-				return recoveryAuthorityEvidence{}, err
-			}
+	// State already has a logical lease. Keep logical names separate from
+	// the qualified entries a rollback may write.
+	for _, control := range controls {
+		if control.Role == journalrecord.ReleaseState {
+			continue
 		}
-		for _, target := range targets {
-			if !target.Write {
-				continue
-			}
-			if err := builder.AddDocumentWritePair(target.Path, "metadata", "project"); err != nil {
-				return recoveryAuthorityEvidence{}, err
-			}
+		if err := builder.AddLogicalPair(control.LogicalPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
+			return recoveryAuthorityEvidence{}, err
+		}
+	}
+	for _, control := range controls {
+		if !control.Target.Write {
+			continue
+		}
+		if err := builder.AddDocumentWritePair(control.Target.Path, "metadata", "project"); err != nil {
+			return recoveryAuthorityEvidence{}, err
 		}
 	}
 

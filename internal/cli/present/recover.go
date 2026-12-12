@@ -65,6 +65,16 @@ func PrintRecoverPlanWithFenceOptions(
 		}
 		action := managementReleaseRecoveryAction(release)
 		fmt.Fprintf(output, "%s (%s)\n", action.Kind, action.Detail)
+		for _, control := range action.Controls {
+			path := "path withheld"
+			if control.Path != "" {
+				path = Quote(control.Path)
+			}
+			if control.Referent != "" {
+				path += " -> " + Quote(control.Referent)
+			}
+			fmt.Fprintf(output, "  %s %s: %s\n", control.Action, control.Role, path)
+		}
 		printContinuingFileSetFence(output, fileSetFence)
 		return
 	}
@@ -271,6 +281,13 @@ type recoveryCleanupObligationOutput struct {
 	Detail      string `json:"detail,omitempty"`
 }
 
+type recoveryControlOutput struct {
+	Role     string `json:"role"`
+	Action   string `json:"action"`
+	Path     string `json:"path,omitempty"`
+	Referent string `json:"referent,omitempty"`
+}
+
 type recoveryPlanJSONAction struct {
 	Kind        string                   `json:"kind"`
 	Reason      string                   `json:"reason,omitempty"`
@@ -279,6 +296,7 @@ type recoveryPlanJSONAction struct {
 	Resource    *recoverPlanJSONResource `json:"resource,omitempty"`
 	Target      string                   `json:"target,omitempty"`
 	Targets     []string                 `json:"targets,omitempty"`
+	Controls    []recoveryControlOutput  `json:"controls,omitempty"`
 	Scope       string                   `json:"scope,omitempty"`
 	Destination string                   `json:"destination,omitempty"`
 	ContentPath string                   `json:"content_path,omitempty"`
@@ -453,7 +471,7 @@ func managementReleaseRecoveryAction(plan journal.ManagementReleaseRecoveryPlan)
 	case plan.FileSetCleanupPending():
 		detail = "finish clearing the recorded file-set evidence and complete the management release"
 	case plan.FileSetDisposition() == fileset.RecoveryRollback:
-		detail = "restore the selected local files and keep their recorded management"
+		detail = "restore local files as needed and keep their recorded management"
 	case plan.FileSetDisposition() == fileset.RecoveryFinalize:
 		detail = "confirm the selected local files and finish the recorded management release"
 	case plan.Phase() == fileset.CommitPointBefore:
@@ -461,7 +479,22 @@ func managementReleaseRecoveryAction(plan journal.ManagementReleaseRecoveryPlan)
 	default:
 		detail = "finish any remaining recorded management release without changing host data"
 	}
-	return recoveryPlanJSONAction{Kind: "settle_management_release", Detail: detail}
+
+	action := recoveryPlanJSONAction{Kind: "settle_management_release", Detail: detail}
+	for _, selected := range plan.LocalControls() {
+		control := recoveryControlOutput{Role: string(selected.Role), Action: "confirm"}
+		if plan.FileSetDisposition() == fileset.RecoveryRollback && selected.Target.Write {
+			control.Action = "restore"
+		}
+		if visibleRecoveryReference(selected.LogicalPath) && visibleRecoveryReference(selected.Target.Path) {
+			control.Path = selected.LogicalPath
+			if selected.Target.Path != control.Path {
+				control.Referent = selected.Target.Path
+			}
+		}
+		action.Controls = append(action.Controls, control)
+	}
+	return action
 }
 
 func recoveryOperationID(disclosure journal.RecoverablePlan) string {

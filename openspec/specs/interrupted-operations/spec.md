@@ -104,6 +104,11 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 `recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A matching cleanup seal belongs to this action. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
 
+#### Scenario: Preview a release rollback through a manifest symlink
+
+- **WHEN** rollback can restore the symlinked manifest and only needs to verify State
+- **THEN** the preview identifies the selected manifest path and its referent, distinguishes restoration from verification, and shows State as confirmation only
+
 #### Scenario: The pending release has unexpected file-set evidence
 
 - **WHEN** preview or the last check under lease finds a foreign entry, a missing or damaged backup, or incorrect permissions in the unsealed transaction directory

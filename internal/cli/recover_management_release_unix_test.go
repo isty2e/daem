@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -102,6 +103,18 @@ func TestRunRecoverManagementReleaseRestoresOnlyItsMatchedLocalFiles(t *testing.
 	if preview.ContinuingFileSetFence != "" ||
 		!bytes.Equal(manifestAfter, readCLIRecoveryFile(t, fixture.paths.ManifestPath)) {
 		t.Fatalf("preview changed the local file or treated its own marker as unrelated: %+v", preview)
+	}
+
+	controls := preview.Actions[0].Controls
+	referent := filepath.Join(fixture.paths.ManifestRoot, "selected.toml")
+	manifest := clijson.RecoveryControl{Role: "manifest", Action: "restore", Path: fixture.paths.ManifestPath, Referent: referent}
+	state := clijson.RecoveryControl{Role: "state", Action: "confirm", Path: fixture.paths.StatefilePath}
+	if len(controls) != 2 || !slices.Contains(controls, manifest) || !slices.Contains(controls, state) {
+		t.Fatalf("rollback must distinguish a symlinked manifest from retained State: %+v", controls)
+	}
+	stdout, stderr, exit := runCLIEdge(t, []string{"recover", "--dry-run", "--manifest", fixture.paths.ManifestPath}, RunOptions{})
+	if exit != 0 || !strings.Contains(stdout, manifest.Path) || !strings.Contains(stdout, referent) || !strings.Contains(stdout, state.Path) {
+		t.Fatalf("incomplete human rollback preview: exit=%d stdout=%q stderr=%q", exit, stdout, stderr)
 	}
 
 	// A protection on the manifest referent must block a rollback, even
@@ -276,6 +289,12 @@ func TestRunRecoverManagementReleaseResumesAfterItsMarkerWasRemoved(t *testing.T
 	ready, committed := filepath.Join(local, journalrecord.ReleaseReadyName), filepath.Join(local, journalrecord.ReleaseCommittedName)
 	requireManagementReleaseFixture(t, os.Rename(ready, committed))
 
+	finalize := fixture.run(t, "--dry-run", nil, 0)
+	assertManagementReleasePreview(t, finalize)
+	if controls := finalize.Actions[0].Controls; len(controls) != 2 || controls[0].Action != "confirm" || controls[1].Action != "confirm" {
+		t.Fatalf("finalization should only confirm local files: %+v", controls)
+	}
+
 	// Reopen an After seal after the exact evidence files have been removed
 	// but before removal of their empty directory and seal.
 	marker, backup := filepath.Join(directory, "transaction.json"), filepath.Join(directory, "target-001.before")
@@ -296,6 +315,9 @@ func TestRunRecoverManagementReleaseResumesAfterItsMarkerWasRemoved(t *testing.T
 	}
 	preview := fixture.run(t, "--dry-run", nil, 0)
 	assertManagementReleasePreview(t, preview)
+	if len(preview.Actions[0].Controls) != 0 {
+		t.Fatal("sealed cleanup offered to recover later edits")
+	}
 	if preview.ContinuingFileSetFence != "" || !bytes.Equal(readCLIRecoveryFile(t, seal), content) {
 		t.Fatalf("preview changed the seal or treated it as a separate fence: %+v", preview)
 	}

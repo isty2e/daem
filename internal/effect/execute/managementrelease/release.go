@@ -58,7 +58,7 @@ func (operation *operation) commitLocal(ctx context.Context, files []fileset.Fil
 	if operation.retiring {
 		return fmt.Errorf("a retiring management release cannot start a local transaction")
 	}
-	targets, err := operation.qualifyControls(ctx)
+	controls, err := operation.qualifyControls(ctx)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (operation *operation) commitLocal(ctx context.Context, files []fileset.Fil
 	if err := stores.requireBefore(ctx); err != nil {
 		return err
 	}
-	return operation.rename.Commit(ctx, fileset.FileSetInput{StateDir: operation.stateDir, Targets: files}, targets)
+	return operation.rename.Commit(ctx, fileset.FileSetInput{StateDir: operation.stateDir, Targets: files}, controls.targets())
 }
 
 // settle resolves only the local direction selected by the containing plan.
@@ -93,7 +93,7 @@ func (operation *operation) settle(ctx context.Context, approved recoveryoperati
 	}
 
 	cleanup := approved.Cleanup.Phase() != ""
-	var targets []fileset.RecoveryTarget
+	var controls qualifiedControls
 	var pending bool
 	if cleanup {
 		if approved.Cleanup.Phase() != approved.Phase {
@@ -104,12 +104,12 @@ func (operation *operation) settle(ctx context.Context, approved recoveryoperati
 		}
 	} else {
 		var err error
-		targets, pending, err = operation.pendingLocalRecovery(ctx)
+		controls, pending, err = operation.pendingLocalRecovery(ctx)
 		if err != nil {
 			return "", err
 		}
 	}
-	if pending != (approved.Disposition != "") || !slices.Equal(targets, approved.Targets) {
+	if pending != (approved.Disposition != "") || !slices.Equal(controls, approved.Controls) {
 		return "", mutation.StaleSnapshotError{}
 	}
 
@@ -129,7 +129,7 @@ func (operation *operation) settle(ctx context.Context, approved recoveryoperati
 	case cleanup:
 		phase, err = operation.rename.RecoverCleanup(ctx, operation.stateDir, approved.Cleanup)
 	case pending:
-		phase, err = operation.rename.Recover(ctx, operation.stateDir, targets, approved.Disposition)
+		phase, err = operation.rename.Recover(ctx, operation.stateDir, controls.targets(), approved.Disposition)
 	default:
 		phase, err = operation.rename.ConfirmSettled(ctx, operation.stateDir)
 	}
@@ -240,7 +240,7 @@ func observeOperation(ctx context.Context, source journalinventory.ActiveJournal
 	return operation, nil
 }
 
-func (operation *operation) pendingLocalRecovery(ctx context.Context) ([]fileset.RecoveryTarget, bool, error) {
+func (operation *operation) pendingLocalRecovery(ctx context.Context) (qualifiedControls, bool, error) {
 	fenceErr := fileset.ObserveClearFenceAt(ctx, operation.stateDir, physicalwork.MaximumPhysicalPathDepth, operation.options.Work)
 	if fenceErr == nil {
 		return nil, false, nil
@@ -248,8 +248,8 @@ func (operation *operation) pendingLocalRecovery(ctx context.Context) ([]fileset
 	if fileset.FileSetFenceKindOf(fenceErr) != fileset.FileSetFencePublishedTransaction {
 		return nil, false, fenceErr
 	}
-	targets, err := operation.qualifyControls(ctx)
-	return targets, true, err
+	controls, err := operation.qualifyControls(ctx)
+	return controls, true, err
 }
 
 func requireDisjointJournal(release journalrecord.ManagementRelease, journal pathauthority.Exact) error {
@@ -284,28 +284,40 @@ func (operation *operation) reopen(ctx context.Context) error {
 
 func (operation *operation) close() error { return operation.localRoot.Close() }
 
-func (operation *operation) qualifyControls(ctx context.Context) ([]fileset.RecoveryTarget, error) {
+type qualifiedControls []recoveryoperation.ManagementReleaseControl
+
+func (controls qualifiedControls) targets() []fileset.RecoveryTarget {
+	targets := make([]fileset.RecoveryTarget, len(controls))
+	for i, control := range controls {
+		targets[i] = control.Target
+	}
+	return targets
+}
+
+func (operation *operation) qualifyControls(ctx context.Context) (qualifiedControls, error) {
 	controls := operation.release.Controls()
-	targets := make([]fileset.RecoveryTarget, 0, len(controls))
+	qualified := make(qualifiedControls, 0, len(controls))
 	namespaces := make([]pathauthority.Exact, 0, len(controls))
 	for _, control := range controls {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		var selected string
+		var logical string
 		switch control.Role {
 		case journalrecord.ReleaseManifest:
-			selected = operation.paths.Manifest
+			logical = operation.paths.Manifest
 		case journalrecord.ReleaseDefaultLock:
-			selected = operation.paths.DefaultLock
+			logical = operation.paths.DefaultLock
 		case journalrecord.ReleaseState:
-			selected = operation.statePath
+			logical = operation.paths.State
 		}
-		if selected == "" {
+		if logical == "" {
 			return nil, fmt.Errorf("management release control file was not independently selected")
 		}
+
+		selected := operation.statePath
 		if control.Role != journalrecord.ReleaseState {
-			referent, err := rootedpath.ResolveReferentPathBounded(selected, physicalwork.MaximumPhysicalPathDepth, operation.options.Work)
+			referent, err := rootedpath.ResolveReferentPathBounded(logical, physicalwork.MaximumPhysicalPathDepth, operation.options.Work)
 			if err != nil {
 				return nil, err
 			}
@@ -318,9 +330,12 @@ func (operation *operation) qualifyControls(ctx context.Context) ([]fileset.Reco
 		if !observed.Exact().Equal(control.Namespace) {
 			return nil, fmt.Errorf("selected management release control differs from its recorded namespace")
 		}
-		targets = append(targets, fileset.RecoveryTarget{
-			Path: selected, BeforeExists: control.BeforeSHA256 != "", BeforeHash: control.BeforeSHA256,
-			BeforeMode: control.BeforeMode, AfterHash: control.AfterSHA256, Write: control.AfterSHA256 != "",
+		qualified = append(qualified, recoveryoperation.ManagementReleaseControl{
+			Role: control.Role, LogicalPath: logical,
+			Target: fileset.RecoveryTarget{
+				Path: selected, BeforeExists: control.BeforeSHA256 != "", BeforeHash: control.BeforeSHA256,
+				BeforeMode: control.BeforeMode, AfterHash: control.AfterSHA256, Write: control.AfterSHA256 != "",
+			},
 		})
 		namespaces = append(namespaces, observed.Exact())
 	}
@@ -332,5 +347,5 @@ func (operation *operation) qualifyControls(ctx context.Context) ([]fileset.Reco
 			return nil, err
 		}
 	}
-	return targets, nil
+	return qualified, nil
 }

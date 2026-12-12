@@ -25,12 +25,20 @@ func (blocked *ManagementReleaseBlockedError) Unwrap() []error {
 	return []error{ErrInterruptedApply, blocked.Err}
 }
 
+// ManagementReleaseControl keeps the selected logical name paired with the
+// exact file-set entry qualified for this role, including a symlink referent.
+type ManagementReleaseControl struct {
+	Role        journalrecord.ReleaseControlRole
+	LogicalPath string
+	Target      fileset.RecoveryTarget
+}
+
 // ManagementReleaseInspection projects qualified local evidence, not write authority.
 // Phase is the expected terminal phase; only one of Disposition and Cleanup can be set.
 type ManagementReleaseInspection struct {
 	Phase       fileset.CommitPointPhase
 	Disposition fileset.RecoveryDisposition
-	Targets     []fileset.RecoveryTarget
+	Controls    []ManagementReleaseControl
 	Cleanup     fileset.CommitCleanup
 	Retiring    bool
 }
@@ -46,7 +54,7 @@ type ManagementReleaseRecoveryPlan struct {
 func (ManagementReleaseRecoveryPlan) recoverablePlan() {}
 
 func (plan ManagementReleaseRecoveryPlan) Clone() RecoverablePlan {
-	plan.inspection.Targets = slices.Clone(plan.inspection.Targets)
+	plan.inspection.Controls = plan.LocalControls()
 	return plan
 }
 
@@ -82,14 +90,14 @@ func (plan ManagementReleaseRecoveryPlan) FileSetCleanupPending() bool {
 	return plan.inspection.Cleanup.Phase() != ""
 }
 
-func (plan ManagementReleaseRecoveryPlan) LocalTargets() []fileset.RecoveryTarget {
-	return slices.Clone(plan.inspection.Targets)
+func (plan ManagementReleaseRecoveryPlan) LocalControls() []ManagementReleaseControl {
+	return slices.Clone(plan.inspection.Controls)
 }
 
 // Inspection returns the qualified recovery direction and its selected controls.
 func (plan ManagementReleaseRecoveryPlan) Inspection() ManagementReleaseInspection {
 	observation := plan.inspection
-	observation.Targets = plan.LocalTargets()
+	observation.Controls = plan.LocalControls()
 	return observation
 }
 
@@ -103,7 +111,7 @@ func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other Recoverab
 	return ok && !plan.HasErrors() && !typed.HasErrors() && plan.source.SameSource(typed.source) &&
 		plan.inventory.equal(typed.inventory) && plan.Phase() == typed.Phase() &&
 		plan.FileSetDisposition() == typed.FileSetDisposition() && plan.Retiring() == typed.Retiring() &&
-		plan.inspection.Cleanup == typed.inspection.Cleanup && slices.Equal(plan.inspection.Targets, typed.inspection.Targets)
+		plan.inspection.Cleanup == typed.inspection.Cleanup && slices.Equal(plan.inspection.Controls, typed.inspection.Controls)
 }
 
 func ManagementReleaseActiveRecoveryPlan(selection RecoverablePlan) (ManagementReleaseRecoveryPlan, bool) {
@@ -134,7 +142,7 @@ func loadManagementReleaseRecoveryPlan(ctx context.Context, options PlanLoadOpti
 	}
 	switch observation.Disposition {
 	case "":
-		if len(observation.Targets) != 0 {
+		if len(observation.Controls) != 0 {
 			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("a settled management release cannot select local recovery targets")
 		}
 	case fileset.RecoveryRollback:
@@ -152,6 +160,6 @@ func loadManagementReleaseRecoveryPlan(ctx context.Context, options PlanLoadOpti
 	if err != nil {
 		return ManagementReleaseRecoveryPlan{}, err
 	}
-	observation.Targets = slices.Clone(observation.Targets)
+	observation.Controls = slices.Clone(observation.Controls)
 	return ManagementReleaseRecoveryPlan{source: source, inventory: authority, inspection: observation}, nil
 }

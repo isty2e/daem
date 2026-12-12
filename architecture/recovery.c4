@@ -180,7 +180,7 @@ views {
     daem.cli.run -> daem.commands.recover 'Select the recorded management release'
     daem.commands.recover -> daem.owners.effect 'Inspect the exact local phase and original registries'
     daem.owners.effect -> daem.io.fileset 'Check the complete pending evidence or qualify the terminal cleanup seal'
-    daem.commands.recover -> daem.cli.run 'Disclose the next action without writing'
+    daem.commands.recover -> daem.cli.run 'Preview the next action and any affected control files'
     operator -> daem.cli.run 'Authorize recovery'
     daem.commands.recover -> daem.io.leases 'Acquire and requalify the recovery authority'
     daem.commands.recover -> daem.owners.effect 'Settle the selected release'
