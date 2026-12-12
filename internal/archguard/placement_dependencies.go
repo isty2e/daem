@@ -188,7 +188,6 @@ func analyzeTopologyImports(packagePath string, record PackageRecord) []Guardrai
 func isAllowedDesiredImport(importPath string) bool {
 	return isPackageOrChild(importPath, "internal/desired") ||
 		importPath == "internal/credentialtext" ||
-		importPath == "internal/keypath" ||
 		importPath == "internal/target" ||
 		importPath == "internal/supply/source"
 }
@@ -323,8 +322,6 @@ func allowsExactCrossAffinityValue(
 		return imported.role == roleStableValue
 	case "internal/contractversion":
 		return imported.role == roleStableValue
-	case "internal/keypath":
-		return importing == affinityDesired && imported.role == roleStableValue
 	case "internal/target":
 		return imported.role == roleStableValue
 	case "internal/supply/source":

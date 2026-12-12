@@ -1,9 +1,6 @@
 package entity
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 // PublicAgentConfigKind is the public resource spelling for agent configuration.
 const PublicAgentConfigKind = "agent-config"
@@ -36,18 +33,4 @@ func ParsePublicKind(name string) (Kind, error) {
 	default:
 		return "", fmt.Errorf("unknown public resource kind %q", name)
 	}
-}
-
-// ParsePublicReference admits kind/name with a literal resource name.
-func ParsePublicReference(reference string) (ID, error) {
-	kindName, name, ok := strings.Cut(reference, "/")
-	if !ok {
-		return ID{}, fmt.Errorf("resource reference must use kind/name form")
-	}
-
-	kind, err := ParsePublicKind(kindName)
-	if err != nil {
-		return ID{}, err
-	}
-	return New(kind, name)
 }
