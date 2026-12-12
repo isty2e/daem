@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -17,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
+	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -27,6 +29,7 @@ import (
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/recoverygate"
 	recoverworkflow "github.com/isty2e/daem/internal/workflow/recover"
 	"github.com/isty2e/daem/test/ownershiptest"
 	"github.com/isty2e/daem/test/testkit/carrierfixture"
@@ -143,6 +146,27 @@ func TestRunRecoverManagementReleaseRestoresOnlyItsMatchedLocalFiles(t *testing.
 	}
 }
 
+func TestRunRecoverManagementReleaseReportsActiveJournalBesideResidue(t *testing.T) {
+	fixture := writeManagementReleaseCLIFixture(t, false)
+	residue := filepath.Join(fixture.paths.StateDir, ".daem-tmp-"+strings.Repeat("a", 32))
+	requireManagementReleaseFixture(t, os.Mkdir(residue, 0o700))
+
+	plan, err := recoverworkflow.Plan(t.Context(), recoverworkflow.PlanInput{ManifestPath: fixture.paths.ManifestPath})
+	if err == nil {
+		plan.Close()
+		t.Fatal("unowned staging residue did not block release recovery")
+	}
+	state := recoverygate.StateOf(err)
+	if !state.JournalKnown() || state.Journal() != journal.InterruptionActiveApply ||
+		!state.FileSetKnown() || state.FileSet() != fileset.FileSetFenceAbandonedResidue {
+		t.Errorf("lost the active journal or its blocker: %+v: %v", state, err)
+	}
+	if strings.Count(err.Error(), fileset.ErrAbandonedFileSetResidue.Error()) != 1 ||
+		!strings.Contains(err.Error(), "active management release") || strings.Contains(err.Error(), "can process the journal") {
+		t.Errorf("misleading release diagnosis: %v", err)
+	}
+}
+
 func TestRunRecoverManagementReleaseRejectsForeignEvidenceBeforeRollback(t *testing.T) {
 	fixture := writeManagementReleaseCLIFixture(t, true)
 	directory, err := fileset.FileSetAuthorityPath(fixture.paths.StateDir)
@@ -152,6 +176,9 @@ func TestRunRecoverManagementReleaseRejectsForeignEvidenceBeforeRollback(t *test
 	prepared, err := recoverworkflow.Plan(t.Context(), input)
 	requireManagementReleaseFixture(t, err)
 	defer prepared.Close()
+	if _, ok := journal.ActiveRecoveryJournalAuthority(prepared.Disclosure()); !ok {
+		t.Fatal("active release did not retain its physical journal authority")
+	}
 
 	// The extra entry arrives after the leased replan, before restoration.
 	hook := &observeManagementReleaseRetirement{

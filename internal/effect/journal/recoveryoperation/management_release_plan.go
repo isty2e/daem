@@ -11,6 +11,20 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
 )
 
+// ManagementReleaseBlockedError retains the known active journal when its
+// recovery plan cannot be qualified. The journal alone is not a usable plan.
+type ManagementReleaseBlockedError struct {
+	Err error
+}
+
+func (blocked *ManagementReleaseBlockedError) Error() string {
+	return fmt.Sprintf("%v; cannot plan recovery for the active management release", blocked.Err)
+}
+
+func (blocked *ManagementReleaseBlockedError) Unwrap() []error {
+	return []error{ErrInterruptedApply, blocked.Err}
+}
+
 // ManagementReleaseInspection projects qualified local evidence, not write authority.
 // Phase is the expected terminal phase; only one of Disposition and Cleanup can be set.
 type ManagementReleaseInspection struct {

@@ -124,6 +124,12 @@ func (err *jointError) Error() string {
 	if err == nil {
 		return ""
 	}
+	var blocked *journal.ManagementReleaseBlockedError
+	releaseBlocked := errors.As(err.journalErr, &blocked)
+	if releaseBlocked && err.fileSetErr != nil && blocked.Err != nil && blocked.Err.Error() == err.fileSetErr.Error() {
+		// Both observations keep their causes; print an identical diagnostic only once.
+		return err.journalErr.Error()
+	}
 	if err.state.blocksJournalRecovery() && err.journalErr != nil {
 		if err.state.journal == journal.InterruptionActiveApply ||
 			err.state.journal == journal.InterruptionCleanupOnly {
@@ -139,7 +145,7 @@ func (err *jointError) Error() string {
 			err.journalErr,
 		)
 	}
-	if err.state.HasContinuingFileSetFence() {
+	if !releaseBlocked && err.state.HasContinuingFileSetFence() {
 		switch err.state.journal {
 		case journal.InterruptionActiveApply:
 			return fmt.Sprintf(

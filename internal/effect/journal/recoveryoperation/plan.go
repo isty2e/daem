@@ -217,6 +217,10 @@ func ObservedTreeBaseline(plan RecoverablePlan) recovery.TreeBaseline {
 func ActiveRecoveryJournalAuthority(
 	recoverable RecoverablePlan,
 ) (journalinventory.ActiveJournalAuthority, bool) {
+	if release, ok := ManagementReleaseActiveRecoveryPlan(recoverable); ok {
+		active := release.Source().PhysicalAuthority()
+		return active, active.Validate() == nil
+	}
 	if release, ok := NativeReleaseActiveRecoveryPlan(recoverable); ok {
 		active := release.Source().PhysicalAuthority()
 		return active, active.Validate() == nil
@@ -272,7 +276,7 @@ func LoadRecoverablePlanWithOptions(
 			if _, release := inventory.Active().Record().ManagementRelease(); release {
 				plan, err := loadManagementReleaseRecoveryPlan(ctx, options, inventory)
 				if err != nil {
-					return nil, err
+					return nil, &ManagementReleaseBlockedError{Err: err}
 				}
 				return plan, nil
 			}
