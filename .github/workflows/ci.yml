@@ -186,7 +186,7 @@ jobs:
 
   native_darwin:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: &run-test-groups ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Native (${{ matrix.name }}, ${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -204,11 +204,7 @@ jobs:
       - *setup-go
       - *native-environment
       - name: Run native tests (${{ matrix.shard }})
-        run: |
-          # A shallow private root cuts repeated path walks in filesystem tests.
-          test_tmp=$(mktemp -d /private/tmp/daem.XXXXXXXX)
-          trap 'rm -rf -- "$test_tmp"' EXIT
-          TMPDIR="$test_tmp" tools/test.sh full-ci-${{ matrix.shard }}
+        run: tools/test.sh full-ci-${{ matrix.shard }}
       - name: Run artifact root-spelling contracts
         if: matrix.shard == 'rest'
         run: *root-spelling
@@ -224,7 +220,7 @@ jobs:
 
   darwin:
     needs: [changes, native_darwin]
-    if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
+    if: *run-test-groups
     name: Native (darwin-arm64)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -234,7 +230,7 @@ jobs:
 
   race_tests:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: *run-test-groups
     name: Race (${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -254,7 +250,7 @@ jobs:
 
   race:
     needs: [changes, race_tests]
-    if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
+    if: *run-test-groups
     name: Race (Go 1.27.5, Linux amd64)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
