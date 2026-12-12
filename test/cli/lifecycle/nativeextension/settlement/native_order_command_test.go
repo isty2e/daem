@@ -24,8 +24,8 @@ func TestNativePiOrderAfterExtensionCommand(t *testing.T) {
 				if update {
 					theme = "next-theme"
 					testkit.WriteFile(t, fixture.Workspace, "preferences.json", `{"theme":"next-theme"}`)
+					fixture.Require(t, "lock")
 				}
-				fixture.Require(t, "lock")
 				setNativePiCommandResult(t, fixture, fmt.Sprintf(`{"theme":%q,"foreign":{"retained":true},"packages":["npm:@acme/keep@1","npm:@acme/extra@1","git:github.com/acme/pi-tools@v1"]}`, theme))
 				fixture.Require(t, "apply", "--yes", "--json")
 				nativefixture.RequirePiOrderValues(t, fixture.Settings, theme, "npm:@acme/keep@1", "git:github.com/acme/pi-tools@v1", "npm:@acme/extra@1")
@@ -121,13 +121,14 @@ func TestNativePiOrderCommandSelectsBothScopeMutationVariants(t *testing.T) {
 					nativefixture.SetRecoveryEnvironment(t, root)
 					workspace := filepath.Join(root, "workspace")
 					fixture := nativefixture.PiInvocation{Workspace: workspace, Manifest: filepath.Join(workspace, "daem.toml"), Settings: filepath.Join(workspace, ".pi", "settings.json"), BeforeCommand: filepath.Join(root, "command-before.json"), Calls: filepath.Join(root, "calls")}
-					testkit.WriteFile(t, workspace, "daem.toml", "version=1\ntargets=['pi']\n")
 					t.Setenv("DAEM_TEST_SETTINGS", fixture.Settings)
 					t.Setenv("DAEM_TEST_COMMAND_BEFORE", fixture.BeforeCommand)
 					t.Setenv("DAEM_TEST_COMMAND_CALLS", fixture.Calls)
 					t.Setenv("DAEM_TEST_SCOPE", string(target.ScopeProject))
 					writeNativePiOrderCommand(t, fixture)
 					globalSettings := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "settings.json")
+
+					manifest := "version=1\ntargets=['pi']\n"
 					for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 						path := fixture.Settings
 						if scope == target.ScopeGlobal {
@@ -141,12 +142,14 @@ func TestNativePiOrderCommandSelectsBothScopeMutationVariants(t *testing.T) {
 						}
 						testkit.WriteFile(t, filepath.Dir(path), "settings.json", fmt.Sprintf(`{"packages":[%s],"foreign":{"retained":true}}`, packages))
 						for _, name := range names {
-							fixture.Require(t, "add", "extension", string(scope)+"-"+name, "npm:@acme/"+name+"@1", "--target", "pi", "--scope", string(scope))
+							manifest += fmt.Sprintf("\n[[extension]]\nid=%q\ncarrier='pi-package'\ntargets=['pi']\nscope=%q\nsource={host_source=%q}\n",
+								string(scope)+"-"+name, scope, "npm:@acme/"+name+"@1")
 						}
 					}
+					testkit.WriteFile(t, workspace, "daem.toml", manifest)
 					fixture.Require(t, "lock")
 					fixture.Require(t, "apply", "--manage-existing", "--yes")
-					manifest := string(testkit.ReadFile(t, fixture.Manifest))
+
 					for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 						manifest += fmt.Sprintf("\n[[agent_config]]\nid=%q\nscope=%q\npath='settings.json'\nsource=%q\nownership='keys'\n", "preferences-"+string(scope), scope, filepath.Join(workspace, "preferences.json"))
 					}
@@ -166,7 +169,7 @@ func TestNativePiOrderCommandSelectsBothScopeMutationVariants(t *testing.T) {
 						fixture.Require(t, "add", "extension", "extra", "npm:@acme/extra@1", "--target", "pi", "--scope", "project")
 					}
 					fixture.AddInstructions(t, "instructions after ordered extensions\n")
-					fixture.Require(t, "lock")
+
 					postPackages := `"npm:@acme/alpha@1","npm:@acme/beta@1","npm:@acme/extra@1"`
 					if projectChanged {
 						postPackages = `"npm:@acme/alpha@1","npm:@acme/extra@1","npm:@acme/beta@1"`
@@ -186,14 +189,21 @@ func TestNativePiOrderCommandSelectsBothScopeMutationVariants(t *testing.T) {
 					if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 						t.Fatal(err)
 					}
-					if len(result.RelationOrderResults) != 2 {
+
+					wantChanged := map[string]bool{
+						string(target.ScopeProject): projectChanged,
+						string(target.ScopeGlobal):  globalChanged,
+					}
+					if len(result.RelationOrderResults) != len(wantChanged) {
 						t.Fatalf("lost scope-specific order results: %s", stdout)
 					}
 					for _, row := range result.RelationOrderResults {
-						changed := projectChanged
-						if row.Scope == string(target.ScopeGlobal) {
-							changed = globalChanged
+						changed, ok := wantChanged[row.Scope]
+						if !ok {
+							t.Fatalf("unexpected or duplicate order scope %q: %s", row.Scope, stdout)
 						}
+						delete(wantChanged, row.Scope)
+
 						outcome := "exact"
 						if changed {
 							outcome = "converged"
@@ -228,7 +238,6 @@ func newNativePiOrderCommandFixture(t *testing.T, scope target.Scope) nativefixt
 	fixture.Require(t, "apply", "--yes")
 	fixture.Require(t, "add", "extension", "extra", "npm:@acme/extra@1", "--target", "pi", "--scope", string(scope))
 	fixture.AddInstructions(t, "instructions after ordered extensions\n")
-	fixture.Require(t, "lock")
 	setNativePiCommandResult(t, fixture, `{"theme":"fixture-theme","foreign":{"retained":true},"packages":["npm:@acme/keep@1","npm:@acme/extra@1","git:github.com/acme/pi-tools@v1"]}`)
 	writeNativePiOrderCommand(t, fixture)
 	return fixture
