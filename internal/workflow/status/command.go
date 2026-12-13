@@ -247,10 +247,14 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("resolve lock observation sources: %w", err)
 	}
+	managedSkills, err := runtimeEnvironment.ManagedSkills()
+	if err != nil {
+		return commandInputs{}, result, err
+	}
 	skillDiagnostics := diagnose.SkillRepairDiagnosticsFromSourceEpoch(
 		ctx,
 		paths,
-		runtimeEnvironment.Skills(),
+		managedSkills,
 		selection,
 		sourceEpoch,
 	)

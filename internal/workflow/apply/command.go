@@ -1184,10 +1184,14 @@ func loadCommandInputsAtPaths(
 		ManageUnmanagedMatches:       input.ManageUnmanagedMatches,
 		nativeReplacement:            input.nativeReplacement,
 	}
+	managedSkills, err := runtimeEnvironment.ManagedSkills()
+	if err != nil {
+		return commandContext{}, result, err
+	}
 	skillDiagnostics := diagnose.SkillRepairDiagnosticsFromSourceEpoch(
 		ctx,
 		paths,
-		runtimeEnvironment.Skills(),
+		managedSkills,
 		selection,
 		sourceEpoch,
 	)

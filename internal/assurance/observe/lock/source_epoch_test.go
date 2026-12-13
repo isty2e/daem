@@ -10,7 +10,10 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/desired/instructions"
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
+	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
+	"github.com/isty2e/daem/internal/keypath"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	lockmodel "github.com/isty2e/daem/internal/realization/lock"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
@@ -66,6 +69,48 @@ func TestSourceEpochBatchesInLegacyErrorOrderAndObservesCanonicalOrder(t *testin
 		if got := supplies[index].Subject(); got != want.SubjectID() {
 			t.Fatalf("observation[%d] subject = %q, want %q", index, got, want.SubjectID())
 		}
+	}
+}
+
+func TestSourceEpochDoesNotReviveInactiveRecipesFromAnOlderLock(t *testing.T) {
+	fixture := newMixedSourceEpochFixture(t)
+	old := fixture.environment
+	// The old lock selected Codex for both. The new instruction recipe
+	// targets only Pi, so filtering just the locked consumers is insufficient.
+	notes := desiredtest.Instructions(t, instructions.Spec{
+		Name: old.Instructions()[0].ID().Name(), Source: old.Instructions()[0].Source(),
+		Scope: target.ScopeProject, Targets: []target.Target{target.TargetPi},
+	})
+	exclude := func(id entity.ID, consumer target.Target) desired.ManagementUnit {
+		unit, err := desired.NewManagementUnit(id, target.ScopeProject, consumer, keypath.KeyPath{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return unit
+	}
+	unmanaged, err := desired.NewUnmanagedSet([]desired.ManagementUnit{
+		exclude(notes.ID(), target.TargetPi), exclude(old.Skills()[0].ID(), target.TargetCodex),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := desiredtest.Environment(t, desired.Spec{
+		Targets: []target.Target{target.TargetCodex, target.TargetPi}, Defaults: desiredtest.Defaults(t, target.ScopeProject, desiredskill.InstallModeCopy),
+		Instructions: []instructions.Instructions{notes}, Skills: old.Skills(), HookAssets: old.HookAssets(), Hooks: old.Hooks(),
+		Unmanaged: unmanaged,
+	})
+
+	recorder := &recordingSourceBatchResolver{inner: fixture.resolver}
+	epoch, err := resolveSourceEpochWithResolver(t.Context(), recorder, env, fixture.locked, fixture.selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.requests) != 1 || recorder.requests[0].Source() != old.HookAssets()[0].Source() {
+		t.Fatalf("source batch must contain only the active hook asset, got %d requests", len(recorder.requests))
+	}
+	observations, err := epoch.Observations(t.Context())
+	if err != nil || len(observations.ExactSupplies()) != 1 {
+		t.Fatalf("observe active source: %v, %v", observations, err)
 	}
 }
 

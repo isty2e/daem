@@ -85,6 +85,9 @@ func NewUnmanagedSet(units []ManagementUnit) (UnmanagedSet, error) {
 // Units returns an independent copy in canonical order.
 func (set UnmanagedSet) Units() []ManagementUnit { return slices.Clone(set.units) }
 
+// Empty reports whether there are no explicit unmanaged selections.
+func (set UnmanagedSet) Empty() bool { return len(set.units) == 0 }
+
 func (set UnmanagedSet) forAgentConfigs() UnmanagedSet {
 	var native []ManagementUnit
 	for _, unit := range set.units {

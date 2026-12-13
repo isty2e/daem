@@ -6,10 +6,13 @@ model {
         IDs, explicit skill destination collisions, duplicate extension carrier selections, and invalid hook asset references.
         Internally it keeps explicit unmanaged selections separate from recipes, even for units with no recipe.
         Expanding a skill set or changing target defaults does not extend these selections.
+        Lock and source observation use only active instruction and skill targets. Selector-backed skills
+        pass through the same target selection as direct skills after expansion.
         Collisions involving expanded skill members or native document leaf keys are checked during lock assembly and
         admission, after those subjects exist. Desired does not resolve source bytes or grant output ownership.
       '''
       link ../../internal/desired/environment.go 'Environment and cross-declaration validation'
+      link ../../internal/desired/managed_recipes.go 'Select active consumers without editing the recipe'
       link ../../internal/declaration/toml_decode.go 'TOML normalization boundary'
     }
     entityId = domainObject 'Authored entity ID' 'Resource family + family-local name.' {
@@ -33,7 +36,7 @@ model {
     skill = domainObject 'Skill' 'Authored name, source, and placement intent.' {
       description '''
         An explicit or expanded `skill.Skill`. The authored name, installed leaf name, and declared source are separate.
-        Lock produces one resource subject for its exact artifact plus path projection subjects for the selected placements.
+        For an active skill, Lock produces one exact artifact subject plus path projection subjects for the selected placements.
         Several consumer targets can share one projection when the selected placement is shared.
       '''
       link ../../internal/desired/skill/model.go 'Skill identity and selected targets'
@@ -43,8 +46,8 @@ model {
     instructions = domainObject 'Instructions' 'One exact file source with target-specific rendering.' {
       description '''
         `instructions.Instructions` owns its resource ID, source, scope, and a nonempty target set. Each target may
-        request a render path and mode. The host profile interprets the path and supplies placement defaults. Lock
-        retains one exact-file row and the rendered path projections. One projection can cover several targets
+        request a render path and mode. The host profile interprets the path and supplies placement defaults.
+        Active recipes retain one exact-file row and the rendered path projections. One projection can cover several targets
         that select the same admitted placement and mode. A rendering is separate from the supplied bytes.
       '''
       link ../../internal/desired/instructions/model.go 'Rendering and target selection'

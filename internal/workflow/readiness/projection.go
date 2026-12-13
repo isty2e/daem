@@ -25,6 +25,7 @@ type projectionPlanningInput struct {
 	selectedTargets         reconcile.SelectedTargets
 	selectedProjections     reconcile.SelectedProjections
 	supplyObservations      []observe.ExactSupplyObservation
+	currentState            durable.Snapshot
 	managedPathStates       []durable.ManagedPathState
 	managedPathEvidence     []observe.ManagedPathEvidence
 	installedHookUses       reconcile.HookAssetUses
@@ -55,7 +56,10 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		return nil, nil, err
 	}
 
-	expectations, err := managedPathExpectations(input.environment, input.locked)
+	expectations, err := ordinaryPathExpectations(input.environment, input.locked, reconcileprojection.ManagedPathReleaseInput{
+		Before: input.currentState, SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
+		Owner: input.owner, Ownership: input.ownership,
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("derive managed path lock expectations: %w", err)
 	}

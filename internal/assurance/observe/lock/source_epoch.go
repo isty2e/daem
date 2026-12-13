@@ -87,12 +87,17 @@ func resolveSourceEpochCandidates(
 	selection targetselection.Selection,
 	nativeDocuments []nativeDocumentObservationCandidate,
 ) (SourceEpoch, error) {
-	instructionCandidates := instructionLockObservationCandidates(
-		environment.Instructions(),
-		locked,
-		selection,
-	)
-	skillCandidates := skillLockObservationCandidates(environment.Skills(), locked, selection)
+	instructions, err := environment.ManagedInstructions()
+	if err != nil {
+		return SourceEpoch{}, err
+	}
+	skills, err := environment.ManagedSkills()
+	if err != nil {
+		return SourceEpoch{}, err
+	}
+
+	instructionCandidates := instructionLockObservationCandidates(instructions, locked, selection, environment.Unmanaged())
+	skillCandidates := skillLockObservationCandidates(skills, locked, selection, environment.Unmanaged())
 	hookAssetCandidates, err := hookAssetLockObservationCandidates(
 		environment.HookAssets(),
 		environment.Hooks(),

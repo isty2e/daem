@@ -81,9 +81,14 @@ model {
         A removed output already absent at its recorded placement retires State and its claim without deleting
         or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses
         separate evidence for the previous and replacement locations.
+
+        Before ordinary reconciliation, the internal release planner checks every recorded consumer and
+        every active use of the installed location. A pending instruction or skill handoff blocks ordinary
+        removal. The plan describes a reduction of State and any own global claims, not a host write.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
       link ../../internal/reconcile/build/projection/managed_path_reconcile.go 'Baseline, drift, and movement'
+      link ../../internal/reconcile/build/projection/managed_path_release.go 'Shared placement and ownership checks'
     }
     aggregateDecision = domainObject 'Aggregate decision' 'One document decision, distinct projections, and member deltas.' {
       description '''

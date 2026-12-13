@@ -34,14 +34,22 @@ func ExpectedManagedPaths(
 		}
 		contracts = append(contracts, contract)
 	}
-	for _, value := range environment.Skills() {
+	skills, err := environment.ManagedSkills()
+	if err != nil {
+		return nil, err
+	}
+	for _, value := range skills {
 		projections, err := SkillPathProjections(value)
 		if err != nil {
 			return nil, err
 		}
 		contracts = append(contracts, projections...)
 	}
-	for _, value := range environment.Instructions() {
+	instructionResources, err := environment.ManagedInstructions()
+	if err != nil {
+		return nil, err
+	}
+	for _, value := range instructionResources {
 		projections, err := InstructionsPathProjections(value)
 		if err != nil {
 			return nil, err

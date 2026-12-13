@@ -51,12 +51,15 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 		resolver = sessionResolver
 	}
 
-	skills, err := lockableSkills(ctx, environment.Skills(), environment.SkillSets(), resolver, options)
+	skills, err := lockableSkills(ctx, environment, resolver, options)
+	if err != nil {
+		return lock.File{}, err
+	}
+	instructionResources, err := environment.ManagedInstructions()
 	if err != nil {
 		return lock.File{}, err
 	}
 	hookAssets := environment.HookAssets()
-	instructionResources := environment.Instructions()
 	hookTopology, err := topologyhook.Lower(hookAssets, environment.Hooks())
 	if err != nil {
 		return lock.File{}, err

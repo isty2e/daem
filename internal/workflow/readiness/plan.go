@@ -89,6 +89,7 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 		selectedTargets:         input.selectedTargets,
 		selectedProjections:     input.selectedProjections,
 		supplyObservations:      input.supplyObservations,
+		currentState:            input.currentState,
 		managedPathStates:       input.managedInputs.states,
 		managedPathEvidence:     input.managedEvidence,
 		installedHookUses:       input.installedHookUses,
@@ -173,7 +174,10 @@ type outputInventoryPlanInput struct {
 }
 
 func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessment, error) {
-	expectations, err := managedPathExpectations(input.environment, input.locked.Locked)
+	expectations, err := ordinaryPathExpectations(input.environment, input.locked.Locked, reconcileprojection.ManagedPathReleaseInput{
+		Before: input.currentState, SelectedTargets: input.selectedTargets,
+		Owner: input.owner, Ownership: input.ownership,
+	})
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("derive output inventory path expectations: %w", err)
 	}
