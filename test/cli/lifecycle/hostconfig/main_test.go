@@ -10,3 +10,7 @@ import (
 func TestMain(m *testing.M) {
 	os.Exit(nativefixture.RunPackage(m))
 }
+
+func TestNativeKeyRecoveryCLIHelperProcess(t *testing.T) {
+	nativefixture.RecoveryCLIHelperProcess(t)
+}

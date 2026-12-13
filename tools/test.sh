@@ -47,6 +47,7 @@ product_package_paths() {
 			}
 
 			$0 == lifecycle "hostconfig" || $0 == lifecycle "nativerefresh" ||
+				(group == "rest" && $0 == lifecycle "hostconfig/apply") ||
 				$0 == lifecycle "nativeextension/invocation" || $0 == lifecycle "nativeextension/settlement" { print; next }
 			{ remaining[++n] = $0 }
 			END { for (i = 1; i <= n; i++) print remaining[i] }

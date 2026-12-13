@@ -13,10 +13,6 @@ import (
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
-func TestNativeKeyRecoveryCLIHelperProcess(t *testing.T) {
-	nativefixture.RecoveryCLIHelperProcess(t)
-}
-
 func TestNativeKeyRecoveryAfterProcessLoss(t *testing.T) {
 	for _, kind := range []string{"existing", "absent", "mixed", "mixed-new"} {
 		for _, boundary := range []string{"host", "state"} {
