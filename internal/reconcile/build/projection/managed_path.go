@@ -24,6 +24,7 @@ type ManagedPathInput struct {
 	Context                reconcile.OperationContext
 	Locked                 lock.LockedSection
 	Expectations           []ManagedPathExpectation
+	Holds                  ManagedPathHolds
 	SelectedTargets        reconcile.SelectedTargets
 	SelectedProjections    reconcile.SelectedProjections
 	SupplyObservations     []observe.ExactSupplyObservation
@@ -45,6 +46,7 @@ type ManagedPathInput struct {
 type ManagedPathInventoryInput struct {
 	Locked            lock.LockedSection
 	Expectations      []ManagedPathExpectation
+	Holds             ManagedPathHolds
 	SelectedTargets   reconcile.SelectedTargets
 	States            []durable.ManagedPathState
 	Evidence          []observe.ManagedPathEvidence
@@ -93,6 +95,7 @@ func BuildManagedPathInventoryDecisions(
 	return buildManagedPathDecisions(ManagedPathInput{
 		Locked:            input.Locked,
 		Expectations:      input.Expectations,
+		Holds:             input.Holds,
 		SelectedTargets:   input.SelectedTargets,
 		States:            input.States,
 		Evidence:          input.Evidence,
@@ -148,7 +151,7 @@ func buildManagedPathDecisions(
 	if err != nil {
 		return nil, err
 	}
-	addressConflicts := managedPathAddressConflicts(canonicalExpectations, states)
+	addressConflicts := managedPathAddressConflicts(canonicalExpectations, input.States)
 
 	desiredSubjects := make(map[topology.SubjectID]struct{}, len(expectations))
 	desiredAtRecordedHookPath := make(map[topology.SubjectID][]target.Target)
@@ -182,6 +185,10 @@ func buildManagedPathDecisions(
 		desiredSubjects[facts.Subject] = struct{}{}
 		if !inventoryHookAsset {
 			facts.ConsumerTargets = selectedConsumers
+		}
+		if hold, held := input.Holds[facts.Subject]; held {
+			decisions = append(decisions, hold.block(facts))
+			continue
 		}
 		if _, conflict := addressConflicts[managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}]; conflict {
 			decisions = append(decisions, newManagedPathBlocked(
@@ -480,6 +487,7 @@ func buildManagedPathDecisions(
 			retirementReason, retiring = reconcile.ReasonRemovedFromManifest, true
 		}
 		var decision managedPathDecision
+		hold, held := input.Holds[subject]
 		switch {
 		case current.WrongKind() != "":
 			decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "unexpected "+current.WrongKind()+" at destination; contents not inspected")
@@ -490,6 +498,8 @@ func buildManagedPathDecisions(
 			decision = newManagedPathDecision(facts, reconcile.ManagedPathRetireAbsent, retirementReason, "")
 		case !current.Exists():
 			decision = newManagedPathBlocked(facts, reconcile.ReasonMissingOutput, "managed output is missing")
+		case held:
+			decision = hold.block(facts)
 		case !current.MatchesBaseline(state.ContentHash()):
 			decision = newManagedPathBlocked(facts, reconcile.ReasonDriftedOutput, baselineMismatch(state))
 		case len(remaining) != 0 && hookAsset && sameConsumers:

@@ -15,8 +15,10 @@ import (
 	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/lock"
+	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
+	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -93,7 +95,7 @@ func NamedSelectionRefusalDetail(err error) (string, bool) {
 	return refusal.Error(), true
 }
 
-func (request NamedSelection) resolve(locked lock.LockedSection, targets targetselection.Selection, before durable.Snapshot, unmanaged desired.UnmanagedSet) (reconcile.SelectedProjections, error) {
+func (request NamedSelection) resolve(locked lock.LockedSection, targets targetselection.Selection, before durable.Snapshot, environment desired.Environment) (reconcile.SelectedProjections, error) {
 	if len(request.resources) == 0 {
 		return reconcile.SelectedProjections{}, nil
 	}
@@ -127,6 +129,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	// A contracted lock no longer has a projection for a released path.
 	// After release the exact declaration still selects an empty set.
 	declared := make(map[entity.ID]bool)
+	unmanaged := environment.Unmanaged()
 	if !unmanaged.Empty() && len(request.keys) == 0 {
 		for _, unit := range unmanaged.Units() {
 			id := unit.Resource()
@@ -134,9 +137,16 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 				declared[id] = true
 			}
 		}
+		excluded, err := lockrefine.ExcludedPathPlacements(environment)
+		if err != nil {
+			return reconcile.SelectedProjections{}, err
+		}
 		for _, state := range before.ManagedPaths() {
-			id, explicit := readiness.ExplicitPathRelease(unmanaged, state)
-			if !explicit || !request.includesResource(id) || !slices.ContainsFunc(state.ConsumerTargets(), targets.Includes) {
+			id, ok := topologyprojection.EntityID(state.Subject())
+			if !ok || !request.includesResource(id) {
+				continue
+			}
+			if !targets.IncludesAny(reconcileprojection.PathExclusionTargets(state, excluded[state.Subject()])) {
 				continue
 			}
 			if _, present := subjects[state.Subject()]; !present {

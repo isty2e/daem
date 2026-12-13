@@ -4,31 +4,16 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/realization/lock"
+	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
-	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
-
-// ExplicitPathRelease identifies recorded placements selected by an exclusion.
-// It does not grant release: the planner still checks every shared consumer.
-func ExplicitPathRelease(unmanaged desired.UnmanagedSet, state durable.ManagedPathState) (entity.ID, bool) {
-	id, _ := topologyprojection.EntityID(state.Subject())
-	if id.Kind() == entity.KindInstructions || id.Kind() == entity.KindSkill {
-		for _, consumer := range state.ConsumerTargets() {
-			if unmanaged.ExcludesResource(id, state.Scope(), consumer) {
-				return id, true
-			}
-		}
-	}
-	return entity.ID{}, false
-}
 
 // PathRelease keeps the selected owner and the transition together. Only the
 // ordinary assessment sees the projected epoch; the writer needs the original.
@@ -93,25 +78,25 @@ func ordinaryPathExpectations(
 	environment desired.Environment,
 	locked lock.LockedSection,
 	input reconcileprojection.ManagedPathReleaseInput,
-) ([]reconcileprojection.ManagedPathExpectation, error) {
+) ([]reconcileprojection.ManagedPathExpectation, reconcileprojection.ManagedPathHolds, error) {
 	expectations, err := managedPathExpectations(environment, locked)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if environment.Unmanaged().Empty() {
-		return expectations, nil
+		return expectations, nil, nil
 	}
 
 	release, err := planPathRelease(environment, locked, input, expectations)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Ordinary reconciliation would treat the suppressed paths as removals.
 	// It must not proceed on the pre-release snapshot.
 	if len(release.Retiring) != 0 {
-		return nil, fmt.Errorf("management release required before reconciling %q", release.Retiring[0].Destination())
+		return nil, nil, fmt.Errorf("management release required before reconciling %q", release.Retiring[0].Destination())
 	}
-	return expectations, nil
+	return expectations, release.Holds, nil
 }
 
 func planPathRelease(
@@ -120,27 +105,20 @@ func planPathRelease(
 	input reconcileprojection.ManagedPathReleaseInput,
 	expectations []reconcileprojection.ManagedPathExpectation,
 ) (reconcileprojection.ManagedPathRelease, error) {
-	explicit := make(map[topology.SubjectID]struct{})
-	for _, state := range input.Before.ManagedPaths() {
-		if _, ok := ExplicitPathRelease(environment.Unmanaged(), state); ok {
-			explicit[state.Subject()] = struct{}{}
-		}
-	}
-
-	release, err := reconcileprojection.PlanManagedPathRelease(input, explicit, expectations)
+	excluded, err := lockrefine.ExcludedPathPlacements(environment)
 	if err != nil {
 		return reconcileprojection.ManagedPathRelease{}, err
 	}
-	for _, state := range release.Retiring {
+	for _, state := range input.Before.ManagedPaths() {
 		id, _ := topologyprojection.EntityID(state.Subject())
-		if id.Kind() == entity.KindSkill {
+		if id.Kind() == entity.KindSkill && len(excluded[state.Subject()]) != 0 {
 			if err := requireExpandedSkills(environment, locked); err != nil {
 				return reconcileprojection.ManagedPathRelease{}, err
 			}
 			break
 		}
 	}
-	return release, nil
+	return reconcileprojection.PlanManagedPathRelease(input, excluded, expectations)
 }
 
 // Suppressing a placement is only safe after accounting for generated users.

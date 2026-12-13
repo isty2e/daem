@@ -2,6 +2,7 @@ package readiness
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -18,8 +19,11 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/lock"
+	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
@@ -43,23 +47,23 @@ func TestSharedInstructionRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := pathReleaseSpec(t, shared, target.TargetCodex)
+	codexExcluded := pathReleaseSpec(t, shared, target.TargetCodex)
 	notes := sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor)
 	for _, test := range []struct {
 		name     string
+		spec     desired.Spec
 		selected []target.Target
 		desired  []target.Target
 		blocked  bool
 	}{
-		{name: "skipped removal of Pi", selected: consumers},
-		{name: "only inactive recipe retained", selected: consumers, desired: consumers[:1]},
-		{name: "Pi still managed", selected: consumers, desired: consumers, blocked: true},
-		{name: "new consumer outside selection", selected: consumers, desired: []target.Target{target.TargetOpenCode}, blocked: true},
-		{name: "unselected omitted Pi", selected: consumers[:1], blocked: true},
-		{name: "unselected unmanaged Codex", selected: consumers[1:], blocked: true},
+		{name: "all recorded uses excluded", spec: pathReleaseSpec(t, shared, consumers...), selected: consumers},
+		{name: "only excluded recipe retained", spec: codexExcluded, selected: consumers, desired: consumers[:1]},
+		{name: "new consumer outside selection", spec: codexExcluded, selected: consumers, desired: []target.Target{target.TargetOpenCode}, blocked: true},
+		{name: "unselected omitted Pi", spec: codexExcluded, selected: consumers[:1], desired: consumers[:1], blocked: true},
+		{name: "unselected excluded Codex", spec: codexExcluded, selected: consumers[1:], desired: consumers[:1], blocked: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			active := spec
+			active := test.spec
 			if test.desired != nil {
 				active.Instructions = []instructions.Instructions{desiredtest.Instructions(t, instructions.Spec{
 					Name: "guide", Source: notes, Scope: target.ScopeProject, Targets: test.desired,
@@ -86,7 +90,7 @@ func TestSharedInstructionRelease(t *testing.T) {
 		})
 	}
 
-	env := desiredtest.Environment(t, spec)
+	env := desiredtest.Environment(t, pathReleaseSpec(t, shared, consumers...))
 	input := releaseInput(t, before, consumers)
 	if paths, _, err := buildProjectionDecisions(projectionPlanningInput{
 		currentState: before, managedPathStates: before.ManagedPaths(), environment: env, selectedTargets: input.SelectedTargets,
@@ -118,23 +122,30 @@ func TestSkillReleaseUsesInstalledDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := releaseInput(t, before, consumers)
+	sourceDir := sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor)
+
+	// OpenCode can also install at this root. Without a recipe, the ID
+	// alone cannot tell us whether the old directory is still in use.
+	other := pathReleaseSpec(t, state, target.TargetOpenCode)
+	assertPathHeld(t, before, other, consumers)
+	other.Skills = []skill.Skill{desiredtest.Skill(t, skill.Spec{
+		Name: "oracle", InstallName: "old", Targets: []target.Target{target.TargetOpenCode}, Scope: target.ScopeProject,
+		Source: sourceDir, InstallMode: skill.InstallModeCopy,
+	})}
+	assertOrdinaryRemoval(t, before, other, consumers)
 	spec := pathReleaseSpec(t, state, target.TargetCodex)
-	for _, test := range []struct {
-		name, install string
-		blocked       bool
-	}{
-		{"oracle", "new", false},
-		{"replacement", "old", true},
-	} {
-		spec.Skills = []skill.Skill{desiredtest.Skill(t, skill.Spec{
-			Name: test.name, InstallName: test.install, Targets: consumers[:1], Scope: target.ScopeProject,
-			Source: sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor), InstallMode: skill.InstallModeCopy,
-		})}
-		plan, err := planPathReleaseForTest(t, desiredtest.Environment(t, spec), input)
-		if (err != nil) != test.blocked || !test.blocked && len(plan.Retiring) != 1 {
-			t.Fatalf("%s at %s: %#v, %v", test.name, test.install, plan, err)
-		}
+	spec.Skills = []skill.Skill{desiredtest.Skill(t, skill.Spec{
+		Name: "oracle", InstallName: "new", Targets: consumers[:1], Scope: target.ScopeProject,
+		Source: sourceDir, InstallMode: skill.InstallModeCopy,
+	})}
+	assertPathHeld(t, before, spec, consumers)
+
+	spec.Skills = []skill.Skill{desiredtest.Skill(t, skill.Spec{
+		Name: "replacement", InstallName: "old", Targets: consumers[:1], Scope: target.ScopeProject,
+		Source: sourceDir, InstallMode: skill.InstallModeCopy,
+	})}
+	if plan, err := planPathReleaseForTest(t, desiredtest.Environment(t, spec), releaseInput(t, before, consumers)); err == nil || len(plan.Retiring) != 0 {
+		t.Fatalf("different resource at a held address: %#v, %v", plan, err)
 	}
 
 	pending := pathReleaseSpec(t, state, target.TargetCodex)
@@ -143,8 +154,201 @@ func TestSkillReleaseUsesInstalledDestination(t *testing.T) {
 		Include: []skill.Selector{desiredtest.Selector(t, "glob:*")}, Targets: consumers,
 		Scope: target.ScopeProject, InstallMode: skill.InstallModeCopy,
 	})}
-	if plan, err := planPathReleaseForTest(t, desiredtest.Environment(t, pending), input); err == nil || len(plan.Retiring) != 0 {
+	if plan, err := planPathReleaseForTest(t, desiredtest.Environment(t, pending), releaseInput(t, before, consumers)); err == nil || len(plan.Retiring) != 0 {
 		t.Fatalf("missing expansion cannot rule out a surviving user: %#v, %v", plan, err)
+	}
+}
+
+func instructionSnapshot(t *testing.T, consumers ...target.Target) durable.Snapshot {
+	t.Helper()
+	state := managedPathState(t, entity.KindInstructions, "guide", "instructions.project.agents",
+		consumers, target.ScopeProject, mustAvailabilityDestination(t, "AGENTS.md"),
+		realization.PathProjectionFile, realization.PathPermissionsExecutableClass)
+	before, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: []durable.ManagedPathState{state}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return before
+}
+
+func recordedEvidence(t *testing.T, state durable.ManagedPathState, exists bool) []observe.ManagedPathEvidence {
+	t.Helper()
+	var hash artifact.ContentHash
+	if exists {
+		hash = state.ContentHash()
+	}
+	current, err := observe.NewManagedPathEvidence(state.Subject(), state.Destination(), exists, hash, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []observe.ManagedPathEvidence{current}
+}
+
+func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, selected []target.Target) {
+	t.Helper()
+	env := desiredtest.Environment(t, spec)
+	input := releaseInput(t, before, selected)
+	plan, err := planPathReleaseForTest(t, env, input)
+	if err != nil || len(plan.Retiring) != 0 || !plan.After.Equal(before) || plan.Outputs != nil {
+		t.Fatalf("hold must retain management: %#v, %v", plan, err)
+	}
+	current := recordedEvidence(t, before.ManagedPaths()[0], true)
+	paths, _, err := buildProjectionDecisions(projectionPlanningInput{
+		environment: env, currentState: before, managedPathStates: before.ManagedPaths(), managedPathEvidence: current,
+		selectedTargets: input.SelectedTargets,
+	})
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("expected a blocked path: %v, %v", paths, err)
+	}
+	for _, path := range paths {
+		if !path.IsBlocked() || path.Reason() != reconcile.ReasonDestinationConflict {
+			t.Fatalf("expected a hold, got %s: %s (%s)", path.Kind(), path.Reason(), path.Detail())
+		}
+	}
+}
+
+func assertOrdinaryRemoval(t *testing.T, before durable.Snapshot, spec desired.Spec, selected []target.Target) {
+	t.Helper()
+	paths, _, err := buildProjectionDecisions(projectionPlanningInput{
+		environment: desiredtest.Environment(t, spec), currentState: before, managedPathStates: before.ManagedPaths(),
+		managedPathEvidence: recordedEvidence(t, before.ManagedPaths()[0], true),
+		selectedTargets:     releaseInput(t, before, selected).SelectedTargets,
+	})
+	if err != nil || len(paths) != 1 || paths[0].Kind() != reconcile.ManagedPathRemove {
+		t.Fatalf("unrelated exclusion blocked ordinary removal: %v, %v", paths, err)
+	}
+}
+
+func TestInstructionLastUse(t *testing.T) {
+	const codex, pi = target.TargetCodex, target.TargetPi
+	both := []target.Target{codex, pi}
+	shared := instructionSnapshot(t, both...)
+	codexOnly := instructionSnapshot(t, codex)
+	spec := pathReleaseSpec(t, shared.ManagedPaths()[0], pi)
+	for _, selected := range [][]target.Target{both, {pi}, {codex}} {
+		assertPathHeld(t, shared, spec, selected)
+	}
+	assertPathHeld(t, codexOnly, spec, both)
+
+	env := desiredtest.Environment(t, spec)
+	for _, present := range []bool{true, false} {
+		inventory, err := planOutputInventory(outputInventoryPlanInput{
+			currentState: codexOnly, managedInputs: managedPathPlanningInputs{states: codexOnly.ManagedPaths()},
+			environment: env, selectedTargets: releaseInput(t, codexOnly, both).SelectedTargets,
+			managedEvidence: recordedEvidence(t, codexOnly.ManagedPaths()[0], present),
+		})
+		want := reconcile.ManagedPathRetireAbsent
+		if present {
+			want = reconcile.ManagedPathBlocked
+		}
+		if err != nil || len(inventory.ManagedPaths) != 1 || inventory.ManagedPaths[0].Kind() != want {
+			t.Fatalf("inventory with presence %t: %v, %v", present, inventory.ManagedPaths, err)
+		}
+	}
+
+	recipe := instructions.Spec{
+		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
+		Scope: target.ScopeProject, Targets: []target.Target{pi},
+	}
+	spec.Instructions = []instructions.Instructions{desiredtest.Instructions(t, recipe)}
+	env = desiredtest.Environment(t, spec)
+	for _, selected := range [][]target.Target{both, {pi}, {codex}} {
+		plan, err := planPathReleaseForTest(t, env, releaseInput(t, codexOnly, selected))
+		if len(selected) == 2 {
+			if err != nil || len(plan.Retiring) != 1 || len(plan.After.ManagedPaths()) != 0 {
+				t.Fatalf("exact recipe with no prior Pi record: %#v, %v", plan, err)
+			}
+		} else if err == nil || len(plan.Retiring) != 0 {
+			t.Fatalf("release needs the recorded departure and covering exclusion: %#v, %v", plan, err)
+		}
+	}
+}
+
+func TestInstructionLastUseAfterChangeOfAddress(t *testing.T) {
+	const codex, pi, agy = target.TargetCodex, target.TargetPi, target.TargetAntigravityCLI
+	gemini, err := instructions.NewRendering("GEMINI.md", instructions.RenderModeCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe := instructions.Spec{
+		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
+		Scope: target.ScopeProject, Targets: []target.Target{agy},
+		Renderings: map[target.Target]instructions.Rendering{agy: gemini},
+	}
+	mixed := instructionSnapshot(t, agy, codex)
+	spec := pathReleaseSpec(t, mixed.ManagedPaths()[0], agy)
+	spec.Instructions = []instructions.Instructions{desiredtest.Instructions(t, recipe)}
+	assertPathHeld(t, mixed, spec, []target.Target{agy, codex})
+
+	sole := instructionSnapshot(t, agy)
+	plan, err := planPathReleaseForTest(t, desiredtest.Environment(t, spec), releaseInput(t, sole, []target.Target{agy}))
+	if err != nil || len(plan.Retiring) != 1 || len(plan.After.ManagedPaths()) != 0 {
+		t.Fatalf("sole excluded use should release the old address: %#v, %v", plan, err)
+	}
+
+	// The new recipe does not cover an old file where this target never joined.
+	assertOrdinaryRemoval(t, instructionSnapshot(t, codex), spec, []target.Target{codex, agy})
+
+	spec.Unmanaged = pathReleaseSpec(t, sole.ManagedPaths()[0], pi).Unmanaged
+	assertPathHeld(t, sole, spec, []target.Target{agy, pi})
+	partial := releaseInput(t, sole, []target.Target{agy})
+	arrival := projectionSubject(t, entity.KindInstructions, "guide", "instructions.project.gemini")
+	for _, subject := range []topology.SubjectID{arrival, sole.ManagedPaths()[0].Subject()} {
+		partial.SelectedProjections, err = reconcile.NewSelectedProjections([]topology.SubjectID{subject})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := planPathReleaseForTest(t, desiredtest.Environment(t, spec), partial); err == nil {
+			t.Fatalf("accepted a move with only %q selected", subject)
+		}
+	}
+}
+
+func TestSharedInstructionStaysManaged(t *testing.T) {
+	consumers := []target.Target{target.TargetCodex, target.TargetPi}
+	before := instructionSnapshot(t, consumers...)
+	state := before.ManagedPaths()[0]
+	spec := pathReleaseSpec(t, state, target.TargetPi)
+	spec.Instructions = []instructions.Instructions{desiredtest.Instructions(t, instructions.Spec{
+		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
+		Scope: target.ScopeProject, Targets: consumers,
+	})}
+	env := desiredtest.Environment(t, spec)
+	expected, err := lockrefine.ExpectedManagedPaths(env, lock.LockedSection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileUse, err := lock.NewExactFileUse(target.ScopeProject, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	supply := snapshottest.ExactSupplyContract(t, snapshottest.ExactSupplyInput{
+		Kind: entity.KindInstructions, Name: "guide", SourceID: "local:notes.md?mode=vendor", ArtifactKind: artifact.ArtifactKindFile,
+		ContentHash: artifact.HashFileContent([]byte("new")), ExactFileUse: &fileUse,
+	})
+	observed, err := observe.NewExactSupplyObservation(supply.SubjectID(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := projectionPlanningInput{
+		environment: env, currentState: before, managedPathStates: before.ManagedPaths(), managedPathEvidence: recordedEvidence(t, state, true),
+		locked: snapshottest.Section(t, append(expected, supply)...), supplyObservations: []observe.ExactSupplyObservation{observed},
+	}
+
+	for _, test := range []struct {
+		selected []target.Target
+		want     reconcile.ManagedPathDecisionKind
+		recorded []target.Target
+	}{
+		{consumers[:1], reconcile.ManagedPathReplace, consumers},
+		{consumers[1:], reconcile.ManagedPathRecord, consumers[:1]},
+		{consumers, reconcile.ManagedPathReplace, consumers[:1]},
+	} {
+		input.selectedTargets = releaseInput(t, before, test.selected).SelectedTargets
+		paths, _, err := buildProjectionDecisions(input)
+		if err != nil || len(paths) != 1 || paths[0].Kind() != test.want || !slices.Equal(paths[0].ConsumerTargets(), test.recorded) {
+			t.Fatalf("selection %v: %v, %v", test.selected, paths, err)
+		}
 	}
 }
 
@@ -213,14 +417,18 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 	}
 }
 
-func pathReleaseSpec(t *testing.T, state durable.ManagedPathState, consumer target.Target) desired.Spec {
+func pathReleaseSpec(t *testing.T, state durable.ManagedPathState, consumers ...target.Target) desired.Spec {
 	t.Helper()
 	id, _ := topologyprojection.EntityID(state.Subject())
-	unit, err := desired.NewManagementUnit(id, state.Scope(), consumer, keypath.KeyPath{})
-	if err != nil {
-		t.Fatal(err)
+	var units []desired.ManagementUnit
+	for _, consumer := range consumers {
+		unit, err := desired.NewManagementUnit(id, state.Scope(), consumer, keypath.KeyPath{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		units = append(units, unit)
 	}
-	set, err := desired.NewUnmanagedSet([]desired.ManagementUnit{unit})
+	set, err := desired.NewUnmanagedSet(units)
 	if err != nil {
 		t.Fatal(err)
 	}

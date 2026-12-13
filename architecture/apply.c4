@@ -42,9 +42,9 @@ views {
   dynamic view managedPathRelease {
     title 'Relinquish management without changing the installed path'
     description '''
-      Internal release-only path for instructions and copied skills. The planner checks recorded consumers
-      against all active uses before ordinary reconciliation. The writer has no host action. An interrupted
-      release blocks another apply until recovery settles the original record.
+      Internal release-only path for instructions and copied skills. Check active uses, recorded consumers
+      and excluded placements before deciding whether to hand off a path or hold it. The writer has no host
+      action. An interrupted release blocks another apply until recovery settles the original record.
     '''
     link ../internal/workflow/readiness/managed_path_release.go 'Check the full placement and use the reduced snapshot for the remaining assessment'
     link ../internal/workflow/apply/managed_path_release.go 'Bind approval to the exact State change and any selected global claims'

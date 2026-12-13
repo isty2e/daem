@@ -123,7 +123,7 @@ func managedPathRelocationStates(
 
 func managedPathAddressConflicts(
 	expectations []ManagedPathExpectation,
-	states map[topology.SubjectID]durable.ManagedPathState,
+	states []durable.ManagedPathState,
 ) map[managedPathAddressKey]struct{} {
 	owners := make(map[managedPathAddressKey]topology.SubjectID, len(expectations)+len(states))
 	conflicts := make(map[managedPathAddressKey]struct{})
@@ -138,8 +138,8 @@ func managedPathAddressConflicts(
 		input := expectation.decisionInput()
 		add(managedPathAddressKey{scope: input.Scope, destination: input.Destination}, input.Subject)
 	}
-	for subject, state := range states {
-		add(managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}, subject)
+	for _, state := range states {
+		add(managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}, state.Subject())
 	}
 	return conflicts
 }

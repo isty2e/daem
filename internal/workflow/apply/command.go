@@ -1161,9 +1161,18 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
 	}
 
+	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
+	if err != nil {
+		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
+	}
+	runtimeEnvironment, err := environment.WithGeneratedSkills(generatedSkills)
+	if err != nil {
+		return commandContext{}, result, fmt.Errorf("build runtime desired environment: %w", err)
+	}
+
 	selectedProjections := input.selectedProjections
 	if !selectedProjections.Restricted() {
-		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState, environment.Unmanaged())
+		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState, runtimeEnvironment)
 		if err != nil {
 			return commandContext{}, result, err
 		}
@@ -1174,15 +1183,6 @@ func loadCommandInputsAtPaths(
 		if err != nil {
 			return commandContext{}, result, err
 		}
-	}
-
-	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
-	if err != nil {
-		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
-	}
-	runtimeEnvironment, err := environment.WithGeneratedSkills(generatedSkills)
-	if err != nil {
-		return commandContext{}, result, fmt.Errorf("build runtime desired environment: %w", err)
 	}
 
 	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, environment.Hooks(), selection, physicalBudget)

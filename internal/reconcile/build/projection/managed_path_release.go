@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -26,44 +27,58 @@ type ManagedPathReleaseInput struct {
 	Ownership           []observe.OwnershipObservation
 }
 
-// ManagedPathRelease proposes metadata changes only. The selected old rows
-// identify everything that must stay out of ordinary retirement.
+// ManagedPathRelease separates State-only handoffs from protected paths
+// that must remain under ordinary reconciliation.
 type ManagedPathRelease struct {
 	Retiring []durable.ManagedPathState
+	Holds    ManagedPathHolds
 	After    durable.Snapshot
 	Outputs  *ownership.OwnOutputRelease
 }
 
-// PlanManagedPathRelease compares recorded paths with an explicit unmanaged
-// consumer against all active expectations, including unselected ones.
-// Omission alone belongs to ordinary reconciliation.
+// PlanManagedPathRelease considers the entire installation before any
+// selected consumer can be detached. Omission alone never requests handoff.
 func PlanManagedPathRelease(
 	input ManagedPathReleaseInput,
-	explicit map[topology.SubjectID]struct{},
+	excluded map[topology.SubjectID][]lockrefine.ExcludedPathUse,
 	expectations []ManagedPathExpectation,
 ) (ManagedPathRelease, error) {
-	if len(explicit) == 0 {
+	if len(excluded) == 0 {
 		return ManagedPathRelease{After: input.Before}, nil
 	}
 
-	inUse := make(map[managedPathAddressKey][]target.Target, len(expectations))
-	selected := make(map[topology.SubjectID]bool)
-	for _, expectation := range expectations {
-		facts := expectation.decisionInput()
-		address := managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}
-		inUse[address] = facts.ConsumerTargets
-		selected[facts.Subject] = slices.ContainsFunc(facts.ConsumerTargets, input.SelectedTargets.Contains)
-	}
+	active := indexActivePathUses(expectations)
+	states := input.Before.ManagedPaths()
+	conflicts := managedPathAddressConflicts(expectations, states)
+	holds := make(ManagedPathHolds)
 
 	var retiring []durable.ManagedPathState
 	var subjects []topology.SubjectID
-	for _, state := range input.Before.ManagedPaths() {
+	for _, state := range states {
 		subject := state.Subject()
-		if _, unmanaged := explicit[subject]; !unmanaged || !input.SelectedProjections.Includes(subject) {
+		uses := excluded[subject]
+		if len(uses) == 0 {
+			continue
+		}
+		exclusions := exclusionsAt(state, uses)
+		affected := exclusions.targets(state)
+		if len(affected) == 0 {
 			continue
 		}
 		consumers := state.ConsumerTargets()
-		if !selected[subject] && !slices.ContainsFunc(consumers, input.SelectedTargets.Contains) {
+		request := active.bySubject[subject]
+		requestSelected := slices.ContainsFunc(request.ConsumerTargets, input.SelectedTargets.Contains)
+		moves := active.movesFrom(state, input.SelectedTargets)
+		selected := input.SelectedProjections.Includes(subject)
+		for _, arrival := range moves {
+			if input.SelectedProjections.Includes(arrival) != selected {
+				return ManagedPathRelease{}, fmt.Errorf("moving a use of %q requires selecting both placements", state.Destination())
+			}
+		}
+		if !selected {
+			continue
+		}
+		if !requestSelected && !slices.ContainsFunc(affected, input.SelectedTargets.Contains) {
 			continue
 		}
 
@@ -71,16 +86,35 @@ func PlanManagedPathRelease(
 		if err := profile.ValidateManagedPathOccupancy(id, subject.Namespace(), consumers, state.Scope(), state.Destination().String(), state.ContentKind()); err != nil {
 			return ManagedPathRelease{}, fmt.Errorf("qualify installed placement %q: %w", subject, err)
 		}
-		for _, consumer := range consumers {
-			if !input.SelectedTargets.Contains(consumer) {
-				return ManagedPathRelease{}, fmt.Errorf("cannot release %q: recorded consumer %s is outside the selection", state.Destination(), consumer)
+
+		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
+		if _, conflict := conflicts[address]; conflict {
+			return ManagedPathRelease{}, fmt.Errorf("cannot hand off %q to another resource", state.Destination())
+		}
+		if request.Scope == state.Scope() && request.Destination == state.Destination() {
+			leaving := slices.ContainsFunc(consumers, input.SelectedTargets.Contains)
+			if leaving && !requestSelected && !slices.ContainsFunc(request.ConsumerTargets, func(t target.Target) bool {
+				return slices.Contains(consumers, t)
+			}) {
+				return ManagedPathRelease{}, fmt.Errorf("leaving %q also requires selecting its successor from %v", state.Destination(), request.ConsumerTargets)
 			}
+			continue
 		}
 
-		// A rename can keep the subject; a new resource can reuse the path.
-		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
-		if users := inUse[address]; len(users) != 0 {
-			return ManagedPathRelease{}, fmt.Errorf("cannot release %q: still managed for %v", state.Destination(), users)
+		release, err := exclusions.canRelease(state, input.SelectedTargets)
+		if err != nil {
+			return ManagedPathRelease{}, err
+		}
+		if !release {
+			hold := pathHold{destination: state.Destination(), excluded: mergeManagedPathConsumers(exclusions.recorded, exclusions.possible)}
+			holds[subject] = hold
+			for _, arrival := range moves {
+				holds[arrival] = hold
+			}
+			continue
+		}
+		if len(moves) != 0 {
+			return ManagedPathRelease{}, fmt.Errorf("cannot release %q independently of a move", state.Destination())
 		}
 		retiring = append(retiring, state)
 		subjects = append(subjects, subject)
@@ -94,7 +128,7 @@ func PlanManagedPathRelease(
 	if err != nil {
 		return ManagedPathRelease{}, err
 	}
-	return ManagedPathRelease{Retiring: retiring, After: after, Outputs: outputs}, nil
+	return ManagedPathRelease{Retiring: retiring, Holds: holds, After: after, Outputs: outputs}, nil
 }
 
 func managedPathReleaseClaims(input ManagedPathReleaseInput, retiring []durable.ManagedPathState) (*ownership.OwnOutputRelease, error) {

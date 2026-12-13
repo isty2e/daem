@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/desired/skill"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
@@ -25,6 +26,8 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
+	"github.com/isty2e/daem/internal/supply/source"
+	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -61,9 +64,53 @@ func TestUnmanagedNameWithoutPlacementSelectsNoOtherWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected, err := request.resolve(lock.LockedSection{}, targets, durable.EmptySnapshot(), selection)
+	selected, err := request.resolve(lock.LockedSection{}, targets, durable.EmptySnapshot(), environment)
 	if err != nil || !selected.Restricted() || len(selected.Subjects()) != 0 {
 		t.Fatalf("repeated selection should authorize no outputs: %v, %v", selected, err)
+	}
+}
+
+func TestNamedReleaseIncludesExcludedRecipeAtAnotherConsumersPath(t *testing.T) {
+	paths, _ := installReleasePaths(t)
+	physical, err := statefile.LoadPhysical(t.Context(), paths.StatefilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := physical.Snapshot()
+	recipe := desiredtest.Instructions(t, instructions.Spec{
+		Name: "project", Source: sourcetest.Local(t, "instructions.md", source.LocalSourceModeVendor),
+		Scope: target.ScopeProject, Targets: []target.Target{target.TargetPi},
+	})
+	pi, err := desired.NewManagementUnit(recipe.ID(), recipe.Scope(), target.TargetPi, keypath.KeyPath{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	excluded, err := desired.NewUnmanagedSet([]desired.ManagementUnit{pi})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := desiredtest.Environment(t, desired.Spec{
+		Targets: []target.Target{target.TargetCodex, target.TargetPi}, Defaults: desiredtest.Defaults(t, target.ScopeProject, skill.InstallModeCopy),
+		Instructions: []instructions.Instructions{recipe}, Unmanaged: excluded,
+	})
+	request, err := ParseNamedSelection([]string{"instruction/project"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, filter := range [][]string{nil, {"pi"}, {"codex"}} {
+		targets, err := targetselection.ForAvailableTargets(env.Targets(), filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, err := request.resolve(lock.LockedSection{}, targets, before, env)
+		if err != nil || len(selected.Subjects()) != 1 {
+			t.Fatalf("selection %v skipped the shared placement: %v, %v", filter, selected, err)
+		}
+		for _, state := range before.ManagedPaths() {
+			if selected.Includes(state.Subject()) != (state.Scope() == target.ScopeProject) {
+				t.Fatalf("selection %v picked the wrong placement: %v", filter, selected)
+			}
+		}
 	}
 }
 

@@ -56,7 +56,7 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		return nil, nil, err
 	}
 
-	expectations, err := ordinaryPathExpectations(input.environment, input.locked, reconcileprojection.ManagedPathReleaseInput{
+	expectations, holds, err := ordinaryPathExpectations(input.environment, input.locked, reconcileprojection.ManagedPathReleaseInput{
 		Before: input.currentState, SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
 		Owner: input.owner, Ownership: input.ownership,
 	})
@@ -64,8 +64,11 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		return nil, nil, fmt.Errorf("derive managed path lock expectations: %w", err)
 	}
 	managedPaths, err := reconcileprojection.BuildManagedPathDecisions(reconcileprojection.ManagedPathInput{
-		Context: input.operationContext,
-		Locked:  input.locked, Expectations: expectations, SelectedTargets: input.selectedTargets,
+		Context:             input.operationContext,
+		Locked:              input.locked,
+		Expectations:        expectations,
+		Holds:               holds,
+		SelectedTargets:     input.selectedTargets,
 		SelectedProjections: input.selectedProjections,
 		SupplyObservations:  input.supplyObservations,
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
