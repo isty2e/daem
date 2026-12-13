@@ -181,6 +181,7 @@ func cloneCommandResult(result CommandResult) CommandResult {
 	cloned := result
 	cloned.CarrierHandoffProgress = cloneCarrierHandoffProgress(result.CarrierHandoffProgress)
 	cloned.RecoveryCleanup = slices.Clone(result.RecoveryCleanup)
+	cloned.PathReleases = slices.Clone(result.PathReleases)
 	cloned.Reconciliation = result.Reconciliation.Clone()
 	cloned.DeferredOutputs = slices.Clone(result.DeferredOutputs)
 	cloned.AgentConfigDeclarations = slices.Clone(result.AgentConfigDeclarations)

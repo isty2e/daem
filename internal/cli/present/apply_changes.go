@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -228,6 +229,18 @@ func printCompactApplyOrderResults(output io.Writer, results []applyworkflow.Rel
 	}
 }
 
+func printPathReleases(output io.Writer, paths []durable.ManagedPathState, verb string) {
+	for _, path := range paths {
+		name := projectionHumanReference(path.Subject()).displayName()
+		location := changeLocation(path.ConsumerTargets(), path.Scope())
+		printChangeRow(output, verb, name, location+"; "+path.Destination().String()+" unchanged")
+	}
+}
+
+func PrintReleasedPaths(output io.Writer, paths []durable.ManagedPathState) {
+	printPathReleases(output, paths, "Stopped managing")
+}
+
 // PrintApplyChangeResults reports successful apply's independently observed outcomes.
 func PrintApplyChangeResults(output io.Writer, result applyworkflow.CommandResult, planned reconcile.Result) error {
 	rows := &applyResultsWriter{output: output}
@@ -235,6 +248,7 @@ func PrintApplyChangeResults(output io.Writer, result applyworkflow.CommandResul
 		return err
 	}
 	printCompactApplyOrderResults(rows, result.RelationOrderResults, planned.RelationOrders())
+	PrintReleasedPaths(rows, result.PathReleases)
 	printPlanResult(rows, result.Reconciliation, HumanOptions{}, true, result.DeferredOutputs)
 	PrintApplyCarrierRecordRetirements(rows, result.CarrierRecordRetirements)
 	if !rows.started && result.ActionCount == 0 && len(result.DelegateAttempts) == 0 && len(result.CarrierAdoptionResults) == 0 {

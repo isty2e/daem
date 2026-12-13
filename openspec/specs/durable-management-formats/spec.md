@@ -97,7 +97,13 @@ The internal v28 record binds one State owner, exact local file-set images, and 
 Carrier claims SHALL use the fixed carrier registry v5 row encoding.
 Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
 The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
-`recover` reads v28; no CLI command publishes it yet.
+`recover` reads v28. Public manifests cannot yet request this release.
+
+#### Scenario: Stop managing installed paths without other work
+
+- **WHEN** the internal `apply` writer runs an approved release of instructions or copied skills with no other effects
+- **THEN** the v28 record binds the State replacement and any selected global claims to that approval
+- **AND** installation paths and their contents stay unchanged
 
 #### Scenario: The retained witness does not match the record
 

@@ -17,7 +17,7 @@ func attemptMetadataConversion(ctx context.Context, planned commandPlan) error {
 	if err != nil {
 		return err
 	}
-	if envelope.Demand().EnsureCalls() == 0 {
+	if planned.pathRelease == nil && envelope.Demand().EnsureCalls() == 0 {
 		return nil
 	}
 	return metadataconversion.ConvertIfNeeded(ctx, planned.barrier)

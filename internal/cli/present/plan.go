@@ -22,6 +22,7 @@ type HumanPlanInput struct {
 	Comparisons        map[topology.SubjectID]statusworkflow.Comparison
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result
+	PathReleases       []durable.ManagedPathState
 	MCPStatuses        []MCPStatus
 }
 

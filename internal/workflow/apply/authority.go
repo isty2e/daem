@@ -70,7 +70,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return applyAuthorityEvidence{}, err
 	}
 	stateReferentAccess := mutation.AccessShared
-	if planned.nativePlan != nil && planned.nativePlan.opaque {
+	if planned.pathRelease != nil || planned.nativePlan != nil && planned.nativePlan.opaque {
 		stateReferentAccess = mutation.AccessExclusive
 	}
 	if err := builder.AddLogicalPair(planned.assessment.StatePath, mutation.AccessExclusive, stateReferentAccess); err != nil {
@@ -106,7 +106,17 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
-	if err := builder.AddLogical(metadataTransactionPath, mutation.AccessExclusive, mutation.PathEffectDirectoryEntry); err != nil {
+	if release := planned.pathRelease; release != nil {
+		if err := builder.AddLogicalPair(metadataTransactionPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+		if err := builder.AddDocumentWritePair(release.state.Path(), "metadata", "project"); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+		if _, selected := release.record.Outputs(); selected {
+			requiresRegistry, registryAccess = true, mutation.AccessExclusive
+		}
+	} else if err := builder.AddLogical(metadataTransactionPath, mutation.AccessExclusive, mutation.PathEffectDirectoryEntry); err != nil {
 		return applyAuthorityEvidence{}, err
 	}
 	if planned.nativePlan != nil {

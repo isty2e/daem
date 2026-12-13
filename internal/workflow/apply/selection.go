@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/findings"
@@ -92,7 +93,7 @@ func NamedSelectionRefusalDetail(err error) (string, bool) {
 	return refusal.Error(), true
 }
 
-func (request NamedSelection) resolve(locked lock.LockedSection, targets targetselection.Selection, before durable.Snapshot) (reconcile.SelectedProjections, error) {
+func (request NamedSelection) resolve(locked lock.LockedSection, targets targetselection.Selection, before durable.Snapshot, unmanaged desired.UnmanagedSet) (reconcile.SelectedProjections, error) {
 	if len(request.resources) == 0 {
 		return reconcile.SelectedProjections{}, nil
 	}
@@ -123,6 +124,28 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 		subjects[contract.SubjectID()] = struct{}{}
 	}
 
+	// A contracted lock no longer has a projection for a released path.
+	// After release the exact declaration still selects an empty set.
+	declared := make(map[entity.ID]bool)
+	if !unmanaged.Empty() && len(request.keys) == 0 {
+		for _, unit := range unmanaged.Units() {
+			id := unit.Resource()
+			if (id.Kind() == entity.KindInstructions || id.Kind() == entity.KindSkill) && targets.Includes(unit.Target()) {
+				declared[id] = true
+			}
+		}
+		for _, state := range before.ManagedPaths() {
+			id, explicit := readiness.ExplicitPathRelease(unmanaged, state)
+			if !explicit || !request.includesResource(id) || !slices.ContainsFunc(state.ConsumerTargets(), targets.Includes) {
+				continue
+			}
+			if _, present := subjects[state.Subject()]; !present {
+				matches[id]++
+				subjects[state.Subject()] = struct{}{}
+			}
+		}
+	}
+
 	if err := request.includeRecordedConfigWork(placements, before, subjects); err != nil {
 		return reconcile.SelectedProjections{}, err
 	}
@@ -134,7 +157,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	for _, id := range request.resources {
 		placement, native := placements[id]
 		emptyKeySelection := native && placement.Ownership() == agentconfig.OwnershipKeys && len(request.keys) == 0
-		if matches[id] == 0 && !emptyKeySelection {
+		if matches[id] == 0 && !emptyKeySelection && !declared[id] {
 			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only does not match a managed output in the selected lock and targets")
 		}
 		if id.Kind() != entity.KindAgentConfig && matches[id] > 1 {

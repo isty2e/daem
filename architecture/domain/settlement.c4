@@ -84,7 +84,8 @@ model {
 
         Before ordinary reconciliation, the internal release planner checks every recorded consumer and
         every active use of the installed location. A pending instruction or skill handoff blocks ordinary
-        removal. The plan describes a reduction of State and any own global claims, not a host write.
+        removal. The internal Apply path assesses the remaining work against the reduced State. A release-only
+        plan can commit that reduction and matching own claims without opening the installed file or tree.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
       link ../../internal/reconcile/build/projection/managed_path_reconcile.go 'Baseline, drift, and movement'

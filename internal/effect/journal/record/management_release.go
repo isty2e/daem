@@ -173,6 +173,14 @@ func (release ManagementRelease) Validate() error {
 
 func (release ManagementRelease) OperationID() string { return release.input.OperationID }
 
+// WithOperationID assigns the journal name without rebuilding a subset of
+// the control and registry selections approved during planning.
+func (release ManagementRelease) WithOperationID(id string) (ManagementRelease, error) {
+	input := release.input
+	input.OperationID = id
+	return NewManagementRelease(input)
+}
+
 func (release ManagementRelease) Owner() stateauthority.Authority { return release.input.Owner }
 
 func (release ManagementRelease) Controls() []ReleaseControl {

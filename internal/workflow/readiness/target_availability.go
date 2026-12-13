@@ -62,6 +62,11 @@ func declaredTargetSet(environment desired.Environment) map[target.Target]struct
 			targets[selected] = struct{}{}
 		}
 	}
+	for _, unit := range environment.Unmanaged().Units() {
+		if unit.Target() != "" {
+			targets[unit.Target()] = struct{}{}
+		}
+	}
 	for _, skill := range environment.Skills() {
 		add(skill.Targets())
 	}

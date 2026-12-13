@@ -262,6 +262,15 @@ func executeWithDependencies(
 	if covered, err := leases.CoversPhysicalAuthority(currentAuthority.documentWrites); err != nil || !covered {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
+	if current.pathRelease != nil {
+		markExecutionAttempted()
+		if err := executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests); err != nil {
+			return disclose(current), err
+		}
+		current.result.ActionCount = len(current.result.PathReleases)
+		return disclose(current), nil
+	}
+
 	providerActions, err := prepareMCPProviderPrerequisiteActions(
 		current,
 		dependencies.recoveryProvenancePreflight,

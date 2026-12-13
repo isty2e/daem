@@ -18,6 +18,7 @@ func printApplyPreviewPlan(output io.Writer, planning applyworkflow.CommandResul
 	input := clipresent.HumanPlanInput{
 		ClaudeHookSettings: planning.ClaudeHookSettings,
 		Reconciliation:     planning.Reconciliation,
+		PathReleases:       planning.PathReleases,
 		MCPStatuses:        mcpStatuses,
 	}
 	if !options.Verbose && !planning.Reconciliation.HasErrors() {

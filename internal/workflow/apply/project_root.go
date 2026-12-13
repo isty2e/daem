@@ -21,6 +21,11 @@ type projectRootFingerprintFacts struct {
 }
 
 func requiresProjectRootAuthority(planned commandPlan) bool {
+	for _, state := range planned.result.PathReleases {
+		if state.Scope() == target.ScopeProject {
+			return true
+		}
+	}
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
 		if decision.InvolvesScope(target.ScopeProject) {
 			return true

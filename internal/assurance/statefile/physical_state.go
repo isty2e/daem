@@ -56,6 +56,15 @@ func LoadPhysicalFile(ctx context.Context, path string) (PhysicalState, mutation
 	return loadPhysical(ctx, path, PhysicalCodec{codec: codec}, nil)
 }
 
+// LoadPhysicalFileWithOptions keeps the exact bytes and mode for a conditional
+// replacement, using the same codec and traversal allocation as the caller.
+func LoadPhysicalFileWithOptions(ctx context.Context, path string, options ReadOptions) (PhysicalState, mutationfs.RegularFileSnapshot, error) {
+	if ctx == nil || options.Codec.IsZero() || options.PhysicalPathBudget == nil {
+		return PhysicalState{}, mutationfs.RegularFileSnapshot{}, fmt.Errorf("statefile context, selected codec and path budget are required")
+	}
+	return loadPhysical(ctx, path, options.Codec, options.PhysicalPathBudget)
+}
+
 func LoadOptionalPhysical(ctx context.Context, path string) (PhysicalState, error) {
 	state, err := LoadPhysical(ctx, path)
 	var missing *physicalStateMissingError
@@ -73,10 +82,7 @@ func LoadOptionalPhysical(ctx context.Context, path string) (PhysicalState, erro
 }
 
 func LoadOptionalPhysicalWithOptions(ctx context.Context, path string, options ReadOptions) (PhysicalState, error) {
-	if ctx == nil || options.Codec.IsZero() || options.PhysicalPathBudget == nil {
-		return PhysicalState{}, fmt.Errorf("statefile context, selected codec and path budget are required")
-	}
-	state, _, err := loadPhysical(ctx, path, options.Codec, options.PhysicalPathBudget)
+	state, _, err := LoadPhysicalFileWithOptions(ctx, path, options)
 	var missing *physicalStateMissingError
 	if errors.As(err, &missing) {
 		if err := ctx.Err(); err != nil {

@@ -253,7 +253,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				clipresent.PrintActionPlanWithOptions(
 					stderr,
 					"apply",
-					clipresent.HumanPlanInput{Reconciliation: readinessPlanning.Reconciliation, ClaudeHookSettings: readinessPlanning.ClaudeHookSettings},
+					clipresent.HumanPlanInput{Reconciliation: readinessPlanning.Reconciliation, ClaudeHookSettings: readinessPlanning.ClaudeHookSettings, PathReleases: readinessPlanning.PathReleases},
 					clipresent.HumanOptions{Verbose: *verbose},
 				)
 				clipresent.PrintCarrierReconciliationWithOptions(stderr, readinessPlanning.Reconciliation, clipresent.HumanOptions{Verbose: *verbose})
@@ -300,6 +300,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			clipresent.PrintApplyChangesWithOptions(stdout, clipresent.HumanPlanInput{
 				ClaudeHookSettings: readinessPlanning.ClaudeHookSettings,
 				Reconciliation:     readinessPlanning.Reconciliation,
+				PathReleases:       readinessPlanning.PathReleases,
 				MCPStatuses:        mcpStatuses,
 			}, humanOptions)
 			clipresent.PrintDiagnosticsWithOptions(stdout, readinessPlanning.Diagnostics, humanOptions)
@@ -458,6 +459,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		var presentErr error
 		if *verbose {
 			clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
+			clipresent.PrintReleasedPaths(stdout, result.PathReleases)
 			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions, result.DeferredOutputs)
 			presentErr = clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions)
 		} else {
@@ -692,7 +694,7 @@ func newRelationOrderRiskAuthorizer(
 }
 
 func applyConfirmationRequired(planning applyworkflow.CommandResult) bool {
-	if len(planning.RecoveryCleanup) != 0 || len(planning.Reconciliation.NativeNarrowings()) != 0 || len(planning.Reconciliation.MutatingDecisions()) != 0 {
+	if len(planning.PathReleases) != 0 || len(planning.RecoveryCleanup) != 0 || len(planning.Reconciliation.NativeNarrowings()) != 0 || len(planning.Reconciliation.MutatingDecisions()) != 0 {
 		return true
 	}
 	for _, action := range planning.Reconciliation.Relations() {

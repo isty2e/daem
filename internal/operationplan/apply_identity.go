@@ -26,6 +26,7 @@ type ApplyIdentityInput struct {
 	CarrierAdoptions    json.RawMessage
 	CarrierAbsences     json.RawMessage
 	CarrierHandoffs     json.RawMessage `json:",omitempty"`
+	PathRelease         string          `json:",omitempty"`
 	DelegateActions     json.RawMessage
 	Owner               json.RawMessage
 	Ownership           json.RawMessage

@@ -504,6 +504,7 @@ type CommandResult struct {
 	StatefilePath            string
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
+	PathReleases             []durable.ManagedPathState
 	NamedWorkOnly            bool
 	DeferredOutputs          []DeferredOutput
 	PreviewFingerprint       string
@@ -553,6 +554,7 @@ type commandPlan struct {
 	projectRoot             *rootedpath.CapturedRoot
 	barrier                 recoverygate.EffectAuthority
 	cleanup                 *workspacecleanup.Plan
+	pathRelease             *managedPathRelease
 	nativePlan              *nativePlanInputs
 	nativeOperation         *nativeconfig.AssessmentOperation
 	handoffReservation      []carrierabsence.Action
@@ -850,6 +852,11 @@ func planReadinessAtPathsWithAssessor(
 		return planned, err
 	}
 
+	return planLoadedReadiness(ctx, planned, input, operationContext, assessor)
+}
+
+func planLoadedReadiness(ctx context.Context, planned commandPlan, input CommandInput, operationContext reconcile.OperationContext, assessor readinessAssessor) (commandPlan, error) {
+	loaded, result := planned.context, planned.result
 	assessmentInput := readiness.Input{
 		Context:                 operationContext,
 		Paths:                   loaded.Paths,
@@ -867,6 +874,19 @@ func planReadinessAtPathsWithAssessor(
 		HookContributionEncoder: hookcodec.CanonicalHookContribution,
 		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
 	}
+	release, err := readiness.PlanPathRelease(ctx, assessmentInput)
+	if err != nil {
+		return planned, err
+	}
+	if release != nil {
+		planned.pathRelease, err = preparePathRelease(ctx, loaded, release)
+		if err != nil {
+			return planned, err
+		}
+		result.PathReleases = release.Retiring
+		assessmentInput = release.RemainingInput(assessmentInput)
+	}
+
 	planning, observation, err := assessor(ctx, assessmentInput)
 	planned.nativeOperation = observation
 	if err != nil {
@@ -915,12 +935,23 @@ func planReadinessAtPathsWithAssessor(
 
 	planned.result = result
 	planned.assessment = planning
+	if planned.pathRelease != nil {
+		if !planned.pathRelease.record.Owner().ExactEqual(planning.Owner) {
+			return planned, fmt.Errorf("management owner changed during apply planning")
+		}
+		if planning.Reconciliation.HasErrors() {
+			return planned, fmt.Errorf("management release requires an executable plan")
+		}
+	}
 	if result.Reconciliation.HasErrors() && ((operationContext == reconcile.ContextDryRun && result.NamedWorkOnly) || input.ConflictPolicy != StrictConflicts) {
 		return planned, nil
 	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
 		if err := admitNativeCommandPlan(ctx, &planned); err != nil {
 			return planned, err
+		}
+		if planned.pathRelease != nil {
+			return planned, requireReleaseOnly(planned)
 		}
 	}
 	return planned, nil
@@ -1132,7 +1163,7 @@ func loadCommandInputsAtPaths(
 
 	selectedProjections := input.selectedProjections
 	if !selectedProjections.Restricted() {
-		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState)
+		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState, environment.Unmanaged())
 		if err != nil {
 			return commandContext{}, result, err
 		}

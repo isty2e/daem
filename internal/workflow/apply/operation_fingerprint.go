@@ -321,6 +321,7 @@ func applyOperationIdentity(
 		CarrierAdoptions:    carrierAdoptionsJSON,
 		CarrierAbsences:     carrierAbsencesJSON,
 		CarrierHandoffs:     handoffsJSON,
+		PathRelease:         planned.pathRelease.fingerprint(),
 		DelegateActions:     delegateActions,
 		Owner:               ownerJSON,
 		Ownership:           ownership,

@@ -17,6 +17,20 @@ import (
 
 var _ ownershipmutation.ProtectionRegistryStore = Store{}
 
+// RequireWritableControls checks only the selected control namespaces; it
+// does not qualify the contents of any host output.
+func RequireWritableControls(ctx context.Context, path string, controls []pathauthority.Exact, maximumPhysicalDepth int, budget rootedpath.PhysicalTraversalBudget) error {
+	scope, err := ownership.NewDocumentScope(controls, nil)
+	if err != nil {
+		return err
+	}
+	registry, err := ReadProtectionRegistryBounded(ctx, path, maximumPhysicalDepth, budget)
+	if err != nil {
+		return err
+	}
+	return scope.RequireWritable(registry)
+}
+
 // ReadPendingProtectionsBounded authenticates only the registry and control
 // separation. Referenced documents and claims gain no live qualification.
 func ReadPendingProtectionsBounded(
