@@ -13,6 +13,43 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+func TestInactiveSkillWireRejectsAmbiguousMembership(t *testing.T) {
+	active := marshalLockfileForTest(t, lockfileWithSubjects(t, directSkillSubjectContract(t, "oracle")))
+	member := func(id string) string {
+		return fmt.Sprintf(`
+[[locked.inactive_skill]]
+entity_id = %q
+declaration_identity = "skill-set-declaration:v2:sha256:%s"
+`, id, strings.Repeat("a", 64))
+	}
+	alpha := member("skill:alpha")
+	valid := active + alpha
+	if _, err := loadContent(t.Context(), []byte(valid)); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, contents := range map[string]string{
+		"duplicate member":    valid + alpha,
+		"active and inactive": active + member("skill:oracle"),
+		"noncanonical order":  active + member("skill:beta") + alpha,
+		"wrong kind":          active + member("hook:alpha"),
+		"invalid name":        active + member("skill:.."),
+		"bad declaration":     active + strings.Replace(alpha, ":sha256:", ":bogus:", 1),
+		"unknown facet":       valid + "content_hash = 'not a pin'\n",
+		"wrong shape":         "version = 8\n[locked]\ninactive_skill = []\n",
+		"v8 field in v7":      replaceLockfileStringOnce(t, valid, "version = 8", "version = 7"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if file, err := loadContent(t.Context(), []byte(contents)); err == nil || file.Version != 0 {
+				t.Fatalf("accepted invalid membership: %+v, %v", file, err)
+			}
+			if err := validateReplacementContent(t.Context(), []byte(contents)); err == nil {
+				t.Fatal("authorized replacement of invalid membership")
+			}
+		})
+	}
+}
+
 type malformedLockfileCase struct {
 	name      string
 	content   string

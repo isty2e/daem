@@ -151,10 +151,11 @@ func TestMarshalAndLoadRepairedSkillLockfile(t *testing.T) {
 	contract := repairedSkillSubjectContract(t)
 	file := lockfileWithSubjects(t, contract)
 	fixture := filepath.Join("testdata", "v7-repaired-skill.lock.toml")
-	want, err := os.ReadFile(fixture)
+	legacy, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := []byte(replaceLockfileStringOnce(t, string(legacy), "version = 7", "version = 8"))
 
 	content, err := Marshal(file)
 	if err != nil {

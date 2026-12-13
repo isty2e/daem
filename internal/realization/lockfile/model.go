@@ -12,6 +12,12 @@ type fileDTO struct {
 type lockedSectionDTO struct {
 	Subjects         []lockedSubjectDTO         `toml:"subject,omitempty"`
 	OrderConstraints []lockedOrderConstraintDTO `toml:"order_constraint,omitempty"`
+	InactiveSkills   []inactiveSkillDTO         `toml:"inactive_skill,omitempty"`
+}
+
+type inactiveSkillDTO struct {
+	EntityID            string `toml:"entity_id"`
+	DeclarationIdentity string `toml:"declaration_identity"`
 }
 
 type lockedOrderConstraintDTO struct {

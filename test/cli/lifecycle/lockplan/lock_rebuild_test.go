@@ -85,7 +85,7 @@ source = "source.md"
 		testkit.AssertFileContent(t, filepath.Join(root, path), content)
 	}
 
-	legacy := fmt.Sprintf("version = %d\n[[\n", contractversion.LockfileSchema-1)
+	const legacy = "version = 6\n[[\n"
 	if err := os.WriteFile(lockPath, []byte(legacy), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,8 @@ func TestLockDescribesUnavailableComparisonsInHumanOutput(t *testing.T) {
 		version                        int
 	}{
 		{"damaged", "would rebuild damaged lockfile:", "rebuilt damaged lockfile:", "contains malformed TOML", contractversion.LockfileSchema},
-		{"legacy", "would replace older-schema lockfile:", "replaced older-schema lockfile:", "uses an older schema", contractversion.LockfileSchema - 1},
+		{"damaged v7", "would rebuild damaged lockfile:", "rebuilt damaged lockfile:", "contains malformed TOML", 7},
+		{"legacy", "would replace older-schema lockfile:", "replaced older-schema lockfile:", "uses an older schema", 6},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()

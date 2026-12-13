@@ -19,7 +19,7 @@ Record resolved input and realization contracts for later operations. The [lockf
 
 A lock SHALL order subjects deterministically by entity and subject identities. Exact source facts, including resolved revision and content kind/hash, remain distinct from consumer-specific projections or aggregated host relations. Source paths from the cache are not serialized as artifact identities. Command-only hooks lock canonical contributions on admitted targets, not a source file for the command. Aggregate `key_path` is the canonical non-root JSON Pointer in the current schema; it is not ownership or permission. Host package recognition can produce a `pin_policy`; a version-like tag, range or unknown input does not by itself prove an immutable pin.
 
-Instructions and skills retain an exact source and the manifest/profile-derived projection set. Physical placements with multiple consumers use the complete canonical set rather than one primary target; destination facts are portable, not machine-expanded paths. Exact permission mode, including mode `0000`, is distinct from omission. Instructions have a non-executable file-use contract and deterministic materialization. A supplied artifact does not waive structural or contextual projection checks. Selector-backed skills retain their declaration provenance; direct entries do not.
+Actively managed instructions and skills retain an exact source and the manifest/profile-derived projection set. Physical placements with multiple consumers use the complete canonical set rather than one primary target; destination facts are portable, not machine-expanded paths. Exact permission mode, including mode `0000`, is distinct from omission. Instructions have a non-executable file-use contract and deterministic materialization. A supplied artifact does not waive structural or contextual projection checks. Selector-backed skills retain their declaration provenance; direct entries do not.
 
 #### Scenario: Two targets share one physical skill directory
 
@@ -39,9 +39,9 @@ Current-lock consumers rederive the context-sensitive identities. If a relocatio
 
 ### Requirement: Preserve strict reading and bounded regeneration across schemas
 
-Daem SHALL write schema 7 and read valid schema 6 plans without rewriting them, translating their released aggregate paths in memory and applying current validation. Invalid UTF-8, unknown keys or facets, invalid identities, missing required correlations or permission data, and unknown versions are not usable as plans. New incompatible wire grammar requires a new version.
+Daem SHALL write schema 8 for every new lock and read valid schema 6 and 7 plans without rewriting them. It translates schema 6 aggregate paths in memory and validates both older formats under current rules. Schema 7 remains comparable and cannot contain schema 8 membership rows. Invalid UTF-8, unknown keys or facets, invalid identities, missing required correlations or permission data, and unknown versions are not usable as plans. New incompatible wire grammar requires a new version.
 
-Lock generation and admitted transactional authoring can replace schemas 3–6 without relying on their old body; schemas 3–5 are not plans. Unknown earlier or future schemas are preserved. Only standalone `lock` can rebuild a current-version lock with an intact version header and a malformed TOML body. It revalidates the checked destination and ownership of the write; unreadable files and valid TOML with unrecognized contents are not damaged-body rebuilds. `apply`, `status`, `outdated` and paired authoring do not rebuild such a lock.
+Lock generation and admitted transactional authoring can replace schemas 3–6 without relying on their old body; schemas 3–5 are not plans. Unknown earlier or future schemas are preserved. Only standalone `lock` can rebuild a schema 7 or 8 lock with an intact version header and a malformed TOML body. It revalidates the checked destination and ownership of the write; unreadable files and valid TOML with unrecognized contents are not damaged-body rebuilds. `apply`, `status`, `outdated` and paired authoring do not rebuild such a lock.
 
 #### Scenario: A current header survives a malformed body
 
@@ -52,6 +52,25 @@ Lock generation and admitted transactional authoring can replace schemas 3–6 w
 
 - **WHEN** schema 6 contains a valid locked plan
 - **THEN** a current-lock consumer can read it without writing, and standalone lock can generate a replacement without comparing the old body
+
+#### Scenario: A schema 7 lock has an unfamiliar field
+
+- **WHEN** a schema 7 file contains valid TOML with an unknown field
+- **THEN** neither standalone lock nor paired authoring replaces it as an opaque legacy file
+
+### Requirement: Retain selector membership separately from installation authority
+
+A schema 8 lock SHALL identify each expanded skill and its selector declaration exactly once. An active skill retains its correlation on the exact Supply subject. A fully inactive member carries only its skill identity and the declaration identity, with no Supply or output projection. Reconstructing the group checks the declaration, selector and direct declarations without listing the source. Membership alone cannot activate a skill.
+
+#### Scenario: All selected members are inactive
+
+- **WHEN** a selector matches children but none has a managed target
+- **THEN** the lock records their membership without pinning their contents, and consumers can distinguish the group from a missing expansion
+
+#### Scenario: A target becomes active again
+
+- **WHEN** the current recipe requires a managed target for a member recorded only as inactive
+- **THEN** the locked expansion is refused until the user regenerates the lock with the active source and placement
 
 ### Requirement: Preview the lock from the selected files without settling recovery
 

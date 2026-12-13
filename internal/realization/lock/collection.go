@@ -2,6 +2,7 @@ package lock
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/isty2e/daem/internal/contractversion"
@@ -29,20 +30,21 @@ func (file File) ContainsAgentConfig() bool {
 	return false
 }
 
-// LockedSection is the one canonical, deterministically ordered locked-subject collection.
+// LockedSection holds ordered subjects, order constraints and inactive group members.
 type LockedSection struct {
 	subjects         []LockedSubjectContract
+	inactiveSkills   []InactiveSkill
 	orderConstraints []hostrelation.RelationOrderConstraint
 	bySubject        map[topology.SubjectID]int
 	byEntity         map[entity.ID][]int
 	byOrderClass     map[hostrelation.OrderClassID]int
 }
 
-// NewLockedSection validates, sorts, and defensively copies one complete
-// subject and cross-subject order-constraint collection.
+// NewLockedSection validates, sorts and defensively copies the lock facts.
 func NewLockedSection(
 	subjects []LockedSubjectContract,
 	orderConstraints []hostrelation.RelationOrderConstraint,
+	inactive ...InactiveSkill,
 ) (LockedSection, error) {
 	canonical := append([]LockedSubjectContract(nil), subjects...)
 	for index, subject := range canonical {
@@ -72,6 +74,11 @@ func NewLockedSection(
 		bySubject[subject.SubjectID()] = index
 		byEntity[subject.EntityID()] = append(byEntity[subject.EntityID()], index)
 	}
+	canonicalInactive, err := canonicalInactiveSkills(inactive, byEntity)
+	if err != nil {
+		return LockedSection{}, err
+	}
+
 	canonicalOrder, byOrderClass, err := validateLockedOrderConstraints(
 		canonical,
 		bySubject,
@@ -82,6 +89,7 @@ func NewLockedSection(
 	}
 	return LockedSection{
 		subjects:         canonical,
+		inactiveSkills:   canonicalInactive,
 		orderConstraints: canonicalOrder,
 		bySubject:        bySubject,
 		byEntity:         byEntity,
@@ -150,9 +158,13 @@ func Validate(file File) error {
 	canonical, err := NewLockedSection(
 		file.Locked.subjects,
 		file.Locked.orderConstraints,
+		file.Locked.inactiveSkills...,
 	)
 	if err != nil {
 		return err
+	}
+	if !slices.Equal(canonical.inactiveSkills, file.Locked.inactiveSkills) {
+		return fmt.Errorf("inactive skill collection is not in canonical order")
 	}
 	if canonical.Len() != file.Locked.Len() {
 		return fmt.Errorf("locked subject collection length changed during validation")

@@ -51,6 +51,7 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 		generatedSkills, err := locked.Locked.SkillSetChildren(
 			environment.Skills(),
 			environment.SkillSets(),
+			environment.Unmanaged(),
 		)
 		if err != nil {
 			return result, fmt.Errorf("expand skill groups from lockfile: %w", err)

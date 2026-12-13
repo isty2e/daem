@@ -51,7 +51,7 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 		resolver = sessionResolver
 	}
 
-	skills, err := lockableSkills(ctx, environment, resolver, options)
+	skills, inactive, err := lockableSkills(ctx, environment, resolver, options)
 	if err != nil {
 		return lock.File{}, err
 	}
@@ -160,7 +160,7 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 		return lock.File{}, err
 	}
 	lockedSubjects = append(lockedSubjects, lockedDocuments...)
-	lockedSection, err := lock.NewLockedSection(lockedSubjects, lockedExtensionOrder)
+	lockedSection, err := lock.NewLockedSection(lockedSubjects, lockedExtensionOrder, inactive...)
 	if err != nil {
 		emitSnapshotValidationFailed(options.Events, err)
 		return lock.File{}, err

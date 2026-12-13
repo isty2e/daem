@@ -1342,8 +1342,9 @@ daem lock [--manifest <path>] [--dry-run] [--json|--verbose]
 
 Lock parses and normalizes the whole manifest, resolves and validates lockable
 sources, expands skill-group selectors, computes replayable skill repairs when
-authorized, and writes `daem.lock.toml` beside the selected manifest. It writes
-by default. A lock write can reuse [a cached full Git commit pin](manifest.md#sources)
+authorized, and writes `daem.lock.toml` beside the selected manifest by default.
+It writes schema 8 even if the locked entries and order are unchanged.
+A lock write can reuse [a cached full Git commit pin](manifest.md#sources)
 without contacting the remote.
 
 `--dry-run` resolves sources from the selected manifest and compares with the
@@ -1364,7 +1365,7 @@ manifest/lockfile update leaves journal recovery alone.
 See [interrupted manifest updates](troubleshooting.md#manifest-metadata-update-was-interrupted)
 if the recorded files do not match or an active journal blocks cleanup.
 
-If the first non-comment, nonblank line identifies the current lockfile schema
+If the first non-comment, nonblank line identifies lockfile schema 7 or 8
 but the TOML body is damaged, `lock` can rebuild the entire file from the
 current manifest and sources. Preview the rebuild with `--dry-run`. The file
 must remain the one that was checked, and its destination must not overlap the
@@ -1429,8 +1430,9 @@ identities with the current lockfile without writing anything persistent. It
 requires a clear local file set before reading the manifest, even when a
 `lock` write could clear a verified completed declaration record. See
 [Manifest Metadata Update Was Interrupted](troubleshooting.md#manifest-metadata-update-was-interrupted).
-A valid schema 6 lockfile works as a baseline for `outdated`;
-`lock --dry-run` previews its replacement without a comparison.
+A valid schema 6 or 7 lockfile works as a baseline for `outdated`.
+`lock --dry-run` also compares schema 7 but previews a schema 6 replacement
+without a comparison. A format change alone does not count as an identity change.
 Default current output is count-only. When the lock is stale, `outdated` uses
 the same change list as `lock --dry-run` and tells you how to refresh it.
 `--verbose` keeps the detailed `changed=` reasons, checked current identities
@@ -1447,7 +1449,7 @@ subjects and order constraints. `previous_status` replaces `previous_found`:
 | `comparable` | The previous lock was read and compared. |
 | `missing` | There was no previous lockfile; the comparison uses an empty baseline. |
 | `legacy` | `lock` resolves a replacement for a supported older schema without reading its contents. |
-| `damaged` | `lock` resolves a replacement for a current-schema file with damaged TOML. |
+| `damaged` | `lock` resolves a replacement for a schema 7 or 8 file with damaged TOML. |
 
 For `legacy` and `damaged`, `has_changes`, `change_counts`,
 `order_change_counts`, `subject_changes`, and `order_constraint_changes` are

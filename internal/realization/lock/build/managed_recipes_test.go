@@ -2,15 +2,18 @@ package build
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired"
+	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/desired/skill"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
 	"github.com/isty2e/daem/internal/keypath"
 	"github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
@@ -72,7 +75,7 @@ func TestBuildRetainsActiveConsumersAcrossSkillExpansion(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		children, err := file.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
+		children, err := file.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,13 +98,91 @@ func TestBuildRetainsActiveConsumersAcrossSkillExpansion(t *testing.T) {
 			t.Fatal("locking rewrote the authored recipes")
 		}
 	}
+}
 
-	onlyCodex := projectCopySkillSet(t, skills, []skill.Selector{desiredtest.Selector(t, "glob:*")}, consumers[:1], false)
-	inactive := lockEnvironment(t, desired.Spec{
-		SkillSets: []skill.SkillSet{onlyCodex}, Unmanaged: unmanagedCodexRecipes(t, oracle.ID()),
+func TestBuildKeepsInactiveGroupMembershipWithoutResolvingTheChild(t *testing.T) {
+	root := sourcetest.Local(t, "skills", source.LocalSourceModeVendor)
+	consumers := []target.Target{target.TargetCodex}
+	group := projectCopySkillSet(t, root, []skill.Selector{desiredtest.Selector(t, "glob:*")}, consumers, false)
+	inactive := projectCopySkill(t, "alpha", sourcetest.Local(t, "skills/alpha", source.LocalSourceModeVendor), consumers, false)
+	environment := lockEnvironment(t, desired.Spec{
+		SkillSets: []skill.SkillSet{group}, Unmanaged: unmanagedCodexRecipes(t, inactive.ID()),
 	})
-	if _, err := buildWithTestOptions(t.Context(), inactive, resolver, Options{}); err == nil {
-		t.Fatal("published a lock without proof of the inactive selector member")
+
+	for _, names := range [][]string{{"alpha"}, {"alpha", "beta"}} {
+		t.Run(strings.Join(names, "+"), func(t *testing.T) {
+			resolver := &rootListingResolver{
+				root: mustRootListing(t, root, "", artifact.ArtifactKindDirectory, names),
+				artifacts: map[string]resolutionFixture{
+					"local:skills/beta?mode=vendor": {
+						SourceID: "local:skills/beta?mode=vendor", ContentPath: writeSkill(t, t.TempDir(), "skills/beta"), Kind: artifact.ArtifactKindDirectory,
+					},
+				},
+			}
+			file, err := buildWithTestOptions(t.Context(), environment, resolver, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			active := len(names) - 1
+			if resolver.listed != 1 || len(resolver.resolved) != active || file.Locked.Len() != 2*active {
+				t.Fatalf("listings=%d resolved=%v subjects=%d", resolver.listed, resolver.resolved, file.Locked.Len())
+			}
+
+			content, err := lockfile.Marshal(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := lockfile.DecodeForRelock(t.Context(), content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			children, err := loaded.Locked.SkillSetChildren(nil, environment.SkillSets(), environment.Unmanaged())
+			if err != nil || len(children) != len(names) || !children[0].Equal(inactive) {
+				t.Fatalf("reconstruct group: %v, %v", children, err)
+			}
+			expanded, err := environment.WithGeneratedSkills(children)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths, err := refine.ExpectedManagedPaths(expanded, loaded.Locked)
+			if err != nil || len(paths) != active {
+				t.Fatalf("active placements: %v, %v", paths, err)
+			}
+			if _, err := loaded.Locked.SkillSetChildren(nil, environment.SkillSets(), desired.UnmanagedSet{}); err == nil {
+				t.Fatal("reactivated a group member without a new pin")
+			}
+		})
+	}
+}
+
+func TestRemovingAgentConfigPreservesInactiveSkillMembership(t *testing.T) {
+	directory := t.TempDir()
+	document := nativeLocalSource(t, directory, "prompt", []byte("review"), 0o600)
+	config := nativeDocumentConfig(t, "prompt", document, target.TargetCodex, target.ScopeProject, "prompts/review.md", agentconfig.OwnershipDocument, agentconfig.SyntaxDefault)
+
+	writeSkill(t, directory, "skills/alpha")
+	root := sourcetest.Local(t, "skills", source.LocalSourceModeVendor)
+	group := projectCopySkillSet(t, root, []skill.Selector{desiredtest.Selector(t, "glob:*")}, []target.Target{target.TargetCodex}, false)
+	id, err := entity.New(entity.KindSkill, "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment := lockEnvironment(t, desired.Spec{
+		AgentConfigs: []agentconfig.Config{config},
+		SkillSets:    []skill.SkillSet{group}, Unmanaged: unmanagedCodexRecipes(t, id),
+	})
+	file, err := BuildNativeDocumentsWithOptions(t.Context(), environment, nativeDocumentResolver(t, directory), Options{}, nativeDocumentLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remaining, changed, err := file.WithoutAgentConfig(config.ID())
+	if err != nil || !changed || remaining.Locked.Len() != 0 {
+		t.Fatalf("remove native config: changed=%t, err=%v", changed, err)
+	}
+	children, err := remaining.Locked.SkillSetChildren(nil, environment.SkillSets(), environment.Unmanaged())
+	if err != nil || len(children) != 1 || children[0].ID() != id {
+		t.Fatalf("lost unrelated membership: %v, %v", children, err)
 	}
 }
 

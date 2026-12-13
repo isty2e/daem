@@ -6,6 +6,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -20,7 +21,7 @@ func lockableSkills(
 	environment desired.Environment,
 	resolver acquisition.Resolver,
 	options Options,
-) ([]lockableSkill, error) {
+) ([]lockableSkill, []lock.InactiveSkill, error) {
 	direct := environment.Skills()
 	skills := make([]lockableSkill, 0, len(direct))
 	for _, resource := range direct {
@@ -31,32 +32,33 @@ func lockableSkills(
 
 	groupSkills, err := expandLockableSkillSets(ctx, environment.SkillSets(), resolver, options)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	skills = append(skills, groupSkills...)
 
 	if err := validateLockableSkillResources(lockableSkillResources(skills)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
+	var inactive []lock.InactiveSkill
 	active := skills[:0]
 	for _, entry := range skills {
 		value, managed, err := environment.Unmanaged().ManagedSkill(entry.Resource)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !managed {
-			// The current lock carries group membership only on a Supply row.
-			// Dropping it would turn a known member into an unknown one.
 			if entry.SkillSetDeclaration != nil {
-				return nil, fmt.Errorf("cannot retain locked skill_group membership for inactive skill %q", entry.Resource.ID().Name())
+				inactive = append(inactive, lock.InactiveSkill{
+					ID: entry.Resource.ID(), Declaration: *entry.SkillSetDeclaration,
+				})
 			}
 			continue
 		}
 		entry.Resource = value
 		active = append(active, entry)
 	}
-	return active, nil
+	return active, inactive, nil
 }
 
 func validateLockableSkillResources(skills []skill.Skill) error {

@@ -46,6 +46,7 @@ func lockedSelectorBackedSkills(
 	members, err := locked.Locked.SkillSetChildren(
 		environment.Skills(),
 		environment.SkillSets(),
+		environment.Unmanaged(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("resolve selector-backed skill_group membership: %w", err)

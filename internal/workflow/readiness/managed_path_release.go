@@ -80,7 +80,7 @@ func requireExpandedSkills(environment desired.Environment, locked lock.LockedSe
 	if len(sets) == 0 {
 		return nil
 	}
-	children, err := locked.SkillSetChildren(nil, sets)
+	children, err := locked.SkillSetChildren(nil, sets, environment.Unmanaged())
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,7 @@ func TestUnsupportedVersionRelockPolicy(t *testing.T) {
 		{version: 4, want: true},
 		{version: 5, want: true},
 		{version: 6, want: true},
+		{version: 7, want: false},
 		{version: lock.CurrentVersion, want: false},
 		{version: lock.CurrentVersion + 1, want: false},
 		{version: 1<<32 + 3, want: false},

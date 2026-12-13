@@ -13,10 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 )
 
-const (
-	lockfileVersion6    int64 = 6
-	v6TranslationTarget int64 = 7
-)
+const lockfileVersion6 int64 = 6
 
 // ErrUnusableV6 reports a recognized schema 6 file whose contents cannot be
 // used as a locked plan.
@@ -75,7 +72,7 @@ func (legacy v6FileDTO) toV7(ctx context.Context) (fileDTO, error) {
 	}
 
 	return fileDTO{
-		Version: v6TranslationTarget,
+		Version: lockfileVersion7,
 		Locked: lockedSectionDTO{
 			Subjects: subjects,
 			OrderConstraints: translateV6Rows(legacy.Locked.OrderConstraints, func(row v6LockedOrderConstraintDTO) lockedOrderConstraintDTO {

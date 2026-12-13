@@ -1145,7 +1145,7 @@ func loadCommandInputsAtPaths(
 		}
 	}
 
-	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
+	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
 	}

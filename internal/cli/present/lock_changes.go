@@ -75,7 +75,7 @@ type lockChangeGroup struct {
 
 func printCompactLockChanges(output io.Writer, delta lock.Delta) {
 	if !delta.HasChanges() {
-		fmt.Fprintln(output, "No lockfile changes.")
+		fmt.Fprintln(output, "No changes to locked entries or order.")
 		return
 	}
 

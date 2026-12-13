@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/realization/lock"
 )
 
@@ -23,7 +25,20 @@ func snapshotFromDTO(dto fileDTO) (lock.File, error) {
 	if err != nil {
 		return lock.File{}, err
 	}
-	locked, err := lock.NewLockedSection(subjects, orderConstraints)
+	var inactive []lock.InactiveSkill
+	for i, member := range dto.Locked.InactiveSkills {
+		id, err := entity.Parse(member.EntityID)
+		if err != nil {
+			return lock.File{}, fmt.Errorf("locked.inactive_skill[%d].entity_id: %w", i, err)
+		}
+		declaration, err := skill.ParseSkillSetDeclarationIdentity(member.DeclarationIdentity)
+		if err != nil {
+			return lock.File{}, fmt.Errorf("locked.inactive_skill[%d].declaration_identity: %w", i, err)
+		}
+		inactive = append(inactive, lock.InactiveSkill{ID: id, Declaration: declaration})
+	}
+
+	locked, err := lock.NewLockedSection(subjects, orderConstraints, inactive...)
 	if err != nil {
 		return lock.File{}, err
 	}
@@ -42,11 +57,19 @@ func dtoFromSnapshot(file lock.File) (fileDTO, error) {
 	if err != nil {
 		return fileDTO{}, err
 	}
+	var inactive []inactiveSkillDTO
+	for _, member := range file.Locked.InactiveSkills() {
+		inactive = append(inactive, inactiveSkillDTO{
+			EntityID: member.ID.String(), DeclarationIdentity: member.Declaration.String(),
+		})
+	}
+
 	return fileDTO{
 		Version: int64(file.Version),
 		Locked: lockedSectionDTO{
 			Subjects:         subjects,
 			OrderConstraints: orderConstraints,
+			InactiveSkills:   inactive,
 		},
 	}, nil
 }

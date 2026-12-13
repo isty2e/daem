@@ -222,7 +222,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 
 	runtimeEnvironment := environment
 	if !lockfileMissing {
-		generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
+		generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
 		if err != nil {
 			return commandInputs{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
 		}

@@ -1591,7 +1591,7 @@ Current lock behavior:
   files. S3 prefix directory sources are unsupported.
 - Skill sources are validated as directories with a regular `SKILL.md`.
 - Command-only supported Hooks lock no source artifact; each admitted target
-  locks one canonical managed-aggregate contribution. Schema version 7 admits it
+  locks one canonical managed-aggregate contribution. The lock admits it
   only when the Hook codec can produce a structurally valid host document within
   enforced byte, depth, event, group, and handler bounds; rendered aggregate
   content is tracked separately.
@@ -1599,10 +1599,13 @@ Current lock behavior:
 - Selector-backed `[[skill_group]]` entries are expanded during lock. The
   generated dry-run delta reports selected child additions, removals, and
   content changes as ordinary per-skill lockfile entry changes.
-- Each lockable resource is a canonical `[[locked.subject]]` row ordered by
-  `entity_id` then `subject_id`; selector-backed Skill children carry
-  `skill_set_member.declaration_identity`, while direct Skills carry no
-  declaration provenance facet.
+- Daem orders `[[locked.subject]]` rows by `entity_id` then `subject_id`.
+  For a selector-backed skill, `skill_set_member.declaration_identity` on the
+  source row identifies the group. Direct skills have no group identity.
+  Schema 8 can also record a group member without an active target in
+  `[[locked.inactive_skill]]`. Its `entity_id` and `declaration_identity`
+  record membership only. Installing it requires a new lock with a source
+  and a placement.
 - Collection-owned `[[locked.order_constraint]]` rows store profile `class_id`,
   host-load-identity `contract_version`, `runtime_meaning` and ordered `member`
   rows with exact `subject_id` and canonical `host_load_identity`. Rows sort by
@@ -1623,7 +1626,7 @@ Current lock behavior:
   `daem lock` regenerates the snapshot. `lock` and `outdated` deliberately
   treat the previous snapshot as comparison input, so they can repair stale
   path context rather than being blocked by it.
-- Skills lock one exact-Supply subject and one managed-path projection per
+- Active skills lock one exact-Supply subject and one managed-path projection per
   physical placement. Shared placements coalesce with canonical
   `consumer_targets`, scope, portable destination, content kind, placement mode,
   permission policy, full permission bits when `exact`, and adapter version.
@@ -1632,7 +1635,7 @@ Current lock behavior:
 - Each Instructions resource locks one exact Supply subject with a
   non-executable file-use contract and deterministic materialization, plus one
   managed-file projection per supported placement. Shared files coalesce into
-  one consumer set. Schema-v7 Supply without a structurally valid file
+  one consumer set. Supply without a structurally valid file
   projection is rejected; apply/status require the projection set to match the
   manifest/profile refinement.
 - Existing lockfile entries that are no longer declared by the manifest are removed by normal lockfile regeneration.
@@ -1640,10 +1643,10 @@ Current lock behavior:
   property is `/`, while `/a~1b` identifies the literal property `a/b`. The field
   records canonical key identity, not permission to mutate that key. The old
   `content_path` wire field is not accepted in the current schema.
-- Daem writes schema 7. Commands that use a lock as a plan can also read
-  schema 6. They read its released file structure, translate legacy aggregate
-  paths to `key_path` in memory, and validate the values under the current lock
-  rules. This preserves source identities and leaves the lockfile untouched.
+- Daem writes schema 8. Commands that use a lock as a plan can also read
+  schemas 6 and 7. They translate schema 6 aggregate paths to `key_path` in
+  memory and validate both formats under the current lock rules. This
+  preserves source identities and leaves the lockfile untouched.
   Lock readers reject unsupported versions, invalid UTF-8, unknown
   keys and shapes, duplicate or zero-facet subjects, unknown realizations,
   invalid correlations, unsupported exact-Supply forms, malformed identities
@@ -1653,11 +1656,11 @@ Current lock behavior:
   Schemas 3–5 must be regenerated before use as plans. Schema 3 was published by
   daem v0.1.0; earlier unknown and future schemas cannot be replaced, and
   future schemas require newer daem.
-- Standalone `daem lock` can replace a file with an intact current version
+- Standalone `daem lock` can replace a file with an intact schema 7 or 8
   header and malformed TOML. The rebuild does not relax what lock readers
   accept. Valid TOML with unrecognized lock contents is kept. Incompatible
   changes to a released lockfile's grammar or schema require a new version.
-- Schema version 7 does not admit `generated_at`; readers reject it as an
+- The lockfile does not admit `generated_at`; readers reject it as an
   unknown key rather than treating timestamp metadata as lock authority.
 - Interpreted lockfiles record canonical delegated package inputs recognized
   from argv and an ecosystem-derived `pin_policy`. Version-like tags, ranges,

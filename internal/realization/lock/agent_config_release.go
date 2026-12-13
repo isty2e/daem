@@ -7,7 +7,7 @@ import (
 )
 
 // WithoutAgentConfig removes one declaration's source and every locked output
-// together. Other subjects and order constraints retain their exact values.
+// together. Preserve unrelated subjects, order constraints and membership.
 func (file File) WithoutAgentConfig(id entity.ID) (File, bool, error) {
 	if err := id.Validate(); err != nil || id.Kind() != entity.KindAgentConfig {
 		return File{}, false, fmt.Errorf("lock release requires an agent_config entity identity")
@@ -27,7 +27,7 @@ func (file File) WithoutAgentConfig(id entity.ID) (File, bool, error) {
 	if !removed {
 		return file, false, nil
 	}
-	locked, err := NewLockedSection(retained, file.Locked.orderConstraints)
+	locked, err := NewLockedSection(retained, file.Locked.orderConstraints, file.Locked.inactiveSkills...)
 	if err != nil {
 		return File{}, false, err
 	}

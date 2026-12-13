@@ -106,13 +106,16 @@ Upgrading the executable does not rewrite manifests, lockfiles, statefiles,
 host configuration, recovery state, or managed output. Normal daem commands
 may migrate or reject persisted formats according to their own contracts.
 
-### Lockfile Schema 7
+### Lockfile Schema 8
 
-This version writes schema 7 for all lockfiles, including manifests with
-`agent_config`. `status`, `apply`, and `outdated` can read a valid schema 6
-lockfile without rewriting it or changing its pinned sources. If your lockfile
-is schema 3–5, or daem reports that the schema 6 contents cannot be used as a
-locked plan, preview and regenerate it explicitly:
+This version writes every new lockfile in schema 8. `status`, `apply`, and
+`outdated` can use valid schema 6 and 7 lockfiles without rewriting them or
+changing their pins. If you share a lockfile, upgrade all readers before
+committing a new one. Older daem versions cannot read schema 8, even when
+the locked entries have not changed.
+
+If your lockfile is schema 3–5, or daem reports that the schema 6 contents
+cannot be used as a locked plan, preview and regenerate it explicitly:
 
 ```sh
 daem lock --dry-run
@@ -121,14 +124,11 @@ daem status
 daem apply --dry-run --diff
 ```
 
-Relocking resolves the current manifest sources again. A readable schema 6
-lock works as a comparison baseline for `outdated`; `lock --dry-run` previews
-the new resolution without comparing it to the older file. Review the new lock
-and the apply preview before applying. Relocking does not change host
-configuration. Older daem versions cannot read the regenerated lockfile. If a
-team shares that file, coordinate the daem upgrade before committing the new
-lockfile. Rolling back only the executable does not restore lockfile
-compatibility.
+Relocking resolves the current manifest sources again without changing host
+configuration. `outdated` can compare both older formats. `lock --dry-run`
+compares a valid schema 7 lock but previews a schema 6 replacement without
+comparing it. Review the new lock and the apply preview before applying.
+Rolling back only the executable does not restore lockfile compatibility.
 
 Other unsupported schemas remain refusals; these commands do not grant a generic
 lockfile migration or downgrade path.

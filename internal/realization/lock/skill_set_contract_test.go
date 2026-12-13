@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -17,7 +18,7 @@ func TestSkillSetChildrenAllowsEmptyCurrentAndLockedSets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	children, err := section.SkillSetChildren(nil, nil)
+	children, err := section.SkillSetChildren(nil, nil, desired.UnmanagedSet{})
 	if err != nil {
 		t.Fatalf("SkillSetChildren returned error: %v", err)
 	}
@@ -30,7 +31,7 @@ func TestSkillSetChildrenRejectsCorrelationAfterDeclarationRemoval(t *testing.T)
 	set := testSkillSet(t, sourcetest.Local(t, "skills", source.LocalSourceModeVendor), []string{"glob:*"})
 	section := testLockedSection(t, correlatedSkillSubject(t, set, "review"))
 
-	_, err := section.SkillSetChildren(nil, nil)
+	_, err := section.SkillSetChildren(nil, nil, desired.UnmanagedSet{})
 	if err == nil || !strings.Contains(err.Error(), "stale skill_group declaration") {
 		t.Fatalf("SkillSetChildren error = %v, want stale declaration rejection", err)
 	}
@@ -41,7 +42,7 @@ func TestSkillSetChildrenReconstructsExactLockedMemberWithoutListing(t *testing.
 	contract := correlatedSkillSubject(t, set, "review")
 	section := testLockedSection(t, contract)
 
-	children, err := section.SkillSetChildren(nil, []skill.SkillSet{set})
+	children, err := section.SkillSetChildren(nil, []skill.SkillSet{set}, desired.UnmanagedSet{})
 	if err != nil {
 		t.Fatalf("SkillSetChildren returned error: %v", err)
 	}
@@ -78,7 +79,7 @@ func TestSkillSetChildrenRejectsDirectDeclarationCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = section.SkillSetChildren([]skill.Skill{direct}, []skill.SkillSet{set})
+	_, err = section.SkillSetChildren([]skill.Skill{direct}, []skill.SkillSet{set}, desired.UnmanagedSet{})
 	if err == nil || !strings.Contains(err.Error(), "current manifest also declares it directly") {
 		t.Fatalf("SkillSetChildren error = %v, want direct declaration collision", err)
 	}
@@ -91,7 +92,7 @@ func TestSkillSetChildrenRejectsCurrentSetWithoutLockedMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = section.SkillSetChildren(nil, []skill.SkillSet{set})
+	_, err = section.SkillSetChildren(nil, []skill.SkillSet{set}, desired.UnmanagedSet{})
 	if err == nil || !strings.Contains(err.Error(), "no locked members match") {
 		t.Fatalf("SkillSetChildren error = %v, want missing locked membership rejection", err)
 	}
@@ -103,7 +104,7 @@ func TestSkillSetChildrenRejectsChangedDeclarationIdentity(t *testing.T) {
 	currentSet := testSkillSet(t, root, []string{"glob:review*"})
 	section := testLockedSection(t, correlatedSkillSubject(t, lockedSet, "review"))
 
-	_, err := section.SkillSetChildren(nil, []skill.SkillSet{currentSet})
+	_, err := section.SkillSetChildren(nil, []skill.SkillSet{currentSet}, desired.UnmanagedSet{})
 	if err == nil || !strings.Contains(err.Error(), "stale skill_group declaration") {
 		t.Fatalf("SkillSetChildren error = %v, want changed declaration rejection", err)
 	}
@@ -113,7 +114,7 @@ func TestSkillSetChildrenRejectsDuplicateCurrentDeclarationIdentity(t *testing.T
 	set := testSkillSet(t, sourcetest.Local(t, "skills", source.LocalSourceModeVendor), []string{"glob:*"})
 	section := testLockedSection(t, correlatedSkillSubject(t, set, "review"))
 
-	_, err := section.SkillSetChildren(nil, []skill.SkillSet{set, set})
+	_, err := section.SkillSetChildren(nil, []skill.SkillSet{set, set}, desired.UnmanagedSet{})
 	if err == nil || !strings.Contains(err.Error(), "duplicates declaration identity") {
 		t.Fatalf("SkillSetChildren error = %v, want duplicate declaration identity rejection", err)
 	}
