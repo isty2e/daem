@@ -59,6 +59,7 @@ type Spec struct {
 	MCPServers   []mcp.Server
 	Extensions   []extension.Extension
 	AgentConfigs []agentconfig.Config
+	Unmanaged    UnmanagedSet
 }
 
 // Environment is the immutable canonical desired aggregate root.
@@ -74,6 +75,7 @@ type Environment struct {
 	mcpServers   []mcp.Server
 	extensions   []extension.Extension
 	agentConfigs []agentconfig.Config
+	unmanaged    UnmanagedSet
 }
 
 // New constructs and validates one canonical desired environment.
@@ -101,6 +103,7 @@ func New(spec Spec) (Environment, error) {
 		mcpServers:   append([]mcp.Server(nil), spec.MCPServers...),
 		extensions:   append([]extension.Extension(nil), spec.Extensions...),
 		agentConfigs: append([]agentconfig.Config(nil), spec.AgentConfigs...),
+		unmanaged:    spec.Unmanaged,
 	}
 	if err := environment.validateFamilies(); err != nil {
 		return Environment{}, err
@@ -194,6 +197,13 @@ func (environment Environment) validateFamilies() error {
 		if err := addEntityID(seenIDs, value.ID()); err != nil {
 			return err
 		}
+		if value.Ownership() == agentconfig.OwnershipDocument {
+			for _, unit := range environment.unmanaged.forConfig(value).units {
+				if !unit.key.IsRoot() {
+					return fmt.Errorf("agent_config %q: unmanaged keys require key ownership", value.ID().Name())
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -278,6 +288,7 @@ func (environment Environment) spec() Spec {
 		Hooks: environment.hooks, HookAssets: environment.hookAssets,
 		Instructions: environment.instructions, MCPServers: environment.mcpServers,
 		Extensions: environment.extensions, AgentConfigs: environment.agentConfigs,
+		Unmanaged: environment.unmanaged,
 	}
 }
 
@@ -301,7 +312,10 @@ func (environment Environment) WithExtensions(values []extension.Extension) (Env
 func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error) {
 	for _, config := range environment.agentConfigs {
 		if config.ID() == id {
-			return New(Spec{Targets: []target.Target{config.Target()}, CodexHome: environment.codexHome, Defaults: environment.defaults, AgentConfigs: []agentconfig.Config{config}})
+			return New(Spec{
+				Targets: []target.Target{config.Target()}, CodexHome: environment.codexHome, Defaults: environment.defaults,
+				AgentConfigs: []agentconfig.Config{config}, Unmanaged: environment.unmanaged.forConfig(config),
+			})
 		}
 	}
 	return Environment{}, fmt.Errorf("agent configuration declaration %q was not found", id)
@@ -310,7 +324,10 @@ func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error
 // AgentConfigsOnly retains native declarations and canonical defaults without
 // introducing source work for another resource family.
 func (environment Environment) AgentConfigsOnly() (Environment, error) {
-	return New(Spec{Targets: environment.Targets(), CodexHome: environment.codexHome, Defaults: environment.defaults, AgentConfigs: environment.AgentConfigs()})
+	return New(Spec{
+		Targets: environment.Targets(), CodexHome: environment.codexHome, Defaults: environment.defaults,
+		AgentConfigs: environment.agentConfigs, Unmanaged: environment.unmanaged.forAgentConfigs(),
+	})
 }
 
 // Targets returns normalized top-level targets in authored order.
@@ -318,6 +335,9 @@ func (environment Environment) Targets() []target.Target { return environment.ta
 
 // CodexHome is the authored literal selector, or empty if omitted.
 func (environment Environment) CodexHome() string { return environment.codexHome }
+
+// Unmanaged returns the explicit selections, including those with no current recipe.
+func (environment Environment) Unmanaged() UnmanagedSet { return environment.unmanaged }
 
 // Skills returns a defensive copy of canonical direct and expanded Skills.
 func (environment Environment) Skills() []skill.Skill {

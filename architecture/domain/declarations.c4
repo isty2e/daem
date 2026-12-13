@@ -4,6 +4,8 @@ model {
       description '''
         `desired.Environment` is the canonical authored aggregate. It validates each family and rejects duplicate authored
         IDs, explicit skill destination collisions, duplicate extension carrier selections, and invalid hook asset references.
+        Internally it keeps explicit unmanaged selections separate from recipes, even for units with no recipe.
+        Expanding a skill set or changing target defaults does not extend these selections.
         Collisions involving expanded skill members or native document leaf keys are checked during lock assembly and
         admission, after those subjects exist. Desired does not resolve source bytes or grant output ownership.
       '''

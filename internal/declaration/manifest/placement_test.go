@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/declaration"
+	"github.com/isty2e/daem/internal/declaration/normalize"
 	"github.com/isty2e/daem/internal/desired"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	desiredhook "github.com/isty2e/daem/internal/desired/hook"
@@ -81,6 +83,23 @@ func TestValidatePlacementAllowsProjectResourcesFromProjectManifest(t *testing.T
 				t.Fatalf("ValidatePlacement returned error: %v", err)
 			}
 		})
+	}
+}
+
+func TestValidatePlacementChecksUnmanagedScopeWithoutRecipe(t *testing.T) {
+	raw := declaration.Manifest{
+		Version: declaration.CurrentManifestVersion, Targets: []string{"codex"},
+		Unmanaged: []declaration.Unmanaged{{Resources: []string{"skill/debug"}, Scope: "project", Targets: []string{"codex"}}},
+	}
+	env, err := normalize.Manifest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidatePlacement(daempaths.Paths{ManifestOrigin: daempaths.ManifestOriginUserDefault}, env); err == nil {
+		t.Fatal("user default manifest accepted a project-scoped selection")
+	}
+	if err := ValidatePlacement(daempaths.Paths{ManifestOrigin: daempaths.ManifestOriginCWD}, env); err != nil {
+		t.Fatalf("project manifest rejected a project-scoped selection: %v", err)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/keypath"
 	"github.com/isty2e/daem/internal/target"
@@ -84,17 +85,36 @@ func NewUnmanagedSet(units []ManagementUnit) (UnmanagedSet, error) {
 // Units returns an independent copy in canonical order.
 func (set UnmanagedSet) Units() []ManagementUnit { return slices.Clone(set.units) }
 
+func (set UnmanagedSet) forAgentConfigs() UnmanagedSet {
+	var native []ManagementUnit
+	for _, unit := range set.units {
+		if unit.resource.Kind() == entity.KindAgentConfig {
+			native = append(native, unit)
+		}
+	}
+	return UnmanagedSet{units: native}
+}
+
+func (set UnmanagedSet) forConfig(config agentconfig.Config) UnmanagedSet {
+	placement := ManagementUnit{resource: config.ID(), scope: config.Scope(), target: config.Target()}
+	start, _ := slices.BinarySearchFunc(set.units, placement, compareManagementUnits)
+	end := start
+	for end < len(set.units) && set.units[end].placement() == placement {
+		end++
+	}
+	return UnmanagedSet{units: set.units[start:end:end]}
+}
+
+func (unit ManagementUnit) placement() ManagementUnit {
+	unit.key = keypath.KeyPath{}
+	return unit
+}
+
 // Resolve gives explicit state precedence over a matching recipe. Only an
 // exact leaf or its whole resource matches; footprint conflicts qualify later.
 func (set UnmanagedSet) Resolve(unit ManagementUnit, hasRecipe bool) ManagementIntent {
-	if set.contains(unit) {
+	if set.contains(unit) || !unit.key.IsRoot() && set.contains(unit.placement()) {
 		return ManagementUnmanaged
-	}
-	if !unit.key.IsRoot() {
-		unit.key = keypath.KeyPath{}
-		if set.contains(unit) {
-			return ManagementUnmanaged
-		}
 	}
 	if hasRecipe {
 		return ManagementManaged
