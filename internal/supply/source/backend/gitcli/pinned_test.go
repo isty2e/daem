@@ -125,10 +125,24 @@ func TestRemotePinMissingObjectsAreNotAnAbsentPath(t *testing.T) {
 	if got := transport.Contacts(t); got != before+1 {
 		t.Fatalf("replenishing the pinned archive used %d upstream calls, want 1", got-before)
 	}
+}
 
-	removePinnedTestObject(t, cache, commit+":group")
-	before = transport.Contacts(t)
-	listed, err := resolver.ListSourceRoot(t.Context(), coldExport, noOperationOptions)
+func TestRemotePinListingReplenishesMissingAncestorTree(t *testing.T) {
+	requireGitRefetch(t)
+	_, origin, transport, resolver := setupPinnedRemote(t, gitObjectFormatSHA1)
+	writeGitTestFile(t, origin, "group/selected/content", "keep\n")
+	commit := commitAll(t, origin, "seed listing")
+	selected := mustGitSource(t, pinnedTestLocator, "group/selected", commit)
+	if _, err := resolver.Resolve(t.Context(), selected, noOperationOptions); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGitTestFile(t, origin, "group/selected/content", "later content\n")
+	commitAll(t, origin, "advance remote past the pin")
+	removePinnedTestObject(t, resolver.repositoryPath(pinnedTestLocator), commit+":group")
+
+	before := transport.Contacts(t)
+	listed, err := resolver.ListSourceRoot(t.Context(), selected, noOperationOptions)
 	if err != nil || !listed.IsDirectory() || listed.ResolvedRef() != artifact.ResolvedRef(commit) {
 		t.Fatalf("listing after replenishing missing ancestor tree: %v, err=%v", listed, err)
 	}
