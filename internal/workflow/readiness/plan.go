@@ -174,7 +174,7 @@ type outputInventoryPlanInput struct {
 }
 
 func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessment, error) {
-	expectations, holds, err := ordinaryPathExpectations(input.environment, input.locked.Locked, reconcileprojection.ManagedPathReleaseInput{
+	expectations, constraints, err := ordinaryPathExpectations(input.environment, input.locked.Locked, reconcileprojection.ManagedPathReleaseInput{
 		Before: input.currentState, SelectedTargets: input.selectedTargets,
 		Owner: input.owner, Ownership: input.ownership,
 	})
@@ -185,7 +185,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 		reconcileprojection.ManagedPathInventoryInput{
 			Locked:            input.locked.Locked,
 			Expectations:      expectations,
-			Holds:             holds,
+			Constraints:       constraints,
 			SelectedTargets:   input.selectedTargets,
 			States:            input.managedInputs.states,
 			Evidence:          input.managedEvidence,

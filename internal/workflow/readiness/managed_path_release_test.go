@@ -304,15 +304,8 @@ func TestInstructionLastUseAfterChangeOfAddress(t *testing.T) {
 	}
 }
 
-func TestSharedInstructionStaysManaged(t *testing.T) {
-	consumers := []target.Target{target.TargetCodex, target.TargetPi}
-	before := instructionSnapshot(t, consumers...)
-	state := before.ManagedPaths()[0]
-	spec := pathReleaseSpec(t, state, target.TargetPi)
-	spec.Instructions = []instructions.Instructions{desiredtest.Instructions(t, instructions.Spec{
-		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
-		Scope: target.ScopeProject, Targets: consumers,
-	})}
+func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) projectionPlanningInput {
+	t.Helper()
 	env := desiredtest.Environment(t, spec)
 	expected, err := lockrefine.ExpectedManagedPaths(env, lock.LockedSection{})
 	if err != nil {
@@ -324,16 +317,87 @@ func TestSharedInstructionStaysManaged(t *testing.T) {
 	}
 	supply := snapshottest.ExactSupplyContract(t, snapshottest.ExactSupplyInput{
 		Kind: entity.KindInstructions, Name: "guide", SourceID: "local:notes.md?mode=vendor", ArtifactKind: artifact.ArtifactKindFile,
-		ContentHash: artifact.HashFileContent([]byte("new")), ExactFileUse: &fileUse,
+		ContentHash: hash, ExactFileUse: &fileUse,
 	})
 	observed, err := observe.NewExactSupplyObservation(supply.SubjectID(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := projectionPlanningInput{
-		environment: env, currentState: before, managedPathStates: before.ManagedPaths(), managedPathEvidence: recordedEvidence(t, state, true),
-		locked: snapshottest.Section(t, append(expected, supply)...), supplyObservations: []observe.ExactSupplyObservation{observed},
+	return projectionPlanningInput{
+		environment:        env,
+		locked:             snapshottest.Section(t, append(expected, supply)...),
+		supplyObservations: []observe.ExactSupplyObservation{observed},
 	}
+}
+
+func TestSharedInstructionOrdinaryAdoption(t *testing.T) {
+	const codex, pi, agy = target.TargetCodex, target.TargetPi, target.TargetAntigravityCLI
+	placement := instructionSnapshot(t, codex).ManagedPaths()[0]
+	selected, err := reconcile.NewSelectedProjections([]topology.SubjectID{placement.Subject()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gemini, err := instructions.NewRendering("GEMINI.md", instructions.RenderModeCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name       string
+		excluded   target.Target
+		targets    []target.Target
+		renderings map[target.Target]instructions.Rendering
+		present    bool
+		want       reconcile.ManagedPathDecisionKind
+	}{
+		{name: "shared match", excluded: pi, targets: []target.Target{codex, pi}, present: true, want: reconcile.ManagedPathBlocked},
+		{name: "shared vacancy", excluded: pi, targets: []target.Target{codex, pi}, want: reconcile.ManagedPathCreate},
+		{name: "possible shared match", excluded: agy, targets: []target.Target{codex}, present: true, want: reconcile.ManagedPathBlocked},
+		{
+			name: "excluded elsewhere", excluded: agy, targets: []target.Target{codex, agy},
+			renderings: map[target.Target]instructions.Rendering{agy: gemini}, present: true, want: reconcile.ManagedPathRecord,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			spec := pathReleaseSpec(t, placement, test.excluded)
+			spec.Instructions = []instructions.Instructions{desiredtest.Instructions(t, instructions.Spec{
+				Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
+				Scope: target.ScopeProject, Targets: test.targets, Renderings: test.renderings,
+			})}
+			input := instructionPlan(t, spec, placement.ContentHash())
+			input.selectedProjections = selected
+			input.selectedTargets = releaseInput(t, input.currentState, []target.Target{codex}).SelectedTargets
+			input.managedPathEvidence = recordedEvidence(t, placement, test.present)
+			input.manageUnmanagedMatches = true
+
+			paths, _, err := buildProjectionDecisions(input)
+			if err != nil || len(paths) != 1 {
+				t.Fatalf("want one path, got %d, %v", len(paths), err)
+			}
+			path := paths[0]
+			if path.Kind() != test.want || !slices.Equal(path.ConsumerTargets(), []target.Target{codex}) {
+				t.Fatalf("want %s for Codex alone, got %s for %v (%s)", test.want, path.Kind(), path.ConsumerTargets(), path.Reason())
+			}
+			if path.IsBlocked() && path.Reason() != reconcile.ReasonUnmanagedOutputExists {
+				t.Fatalf("want unmanaged conflict, got %s", path.Reason())
+			}
+		})
+	}
+}
+
+func TestSharedInstructionStaysManaged(t *testing.T) {
+	consumers := []target.Target{target.TargetCodex, target.TargetPi}
+	before := instructionSnapshot(t, consumers...)
+	state := before.ManagedPaths()[0]
+	spec := pathReleaseSpec(t, state, target.TargetPi)
+	spec.Instructions = []instructions.Instructions{desiredtest.Instructions(t, instructions.Spec{
+		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
+		Scope: target.ScopeProject, Targets: consumers,
+	})}
+	input := instructionPlan(t, spec, artifact.HashFileContent([]byte("new")))
+	input.currentState = before
+	input.managedPathStates = before.ManagedPaths()
+	input.managedPathEvidence = recordedEvidence(t, state, true)
 
 	for _, test := range []struct {
 		selected []target.Target

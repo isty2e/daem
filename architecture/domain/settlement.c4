@@ -75,8 +75,10 @@ model {
     pathDecision = domainObject 'Managed path decision' 'One physical occupancy decision: write, record, no-op, or block.' {
       description '''
         `ManagedPathDecision` distinguishes create/replace/remove from State-only record/retire-absent, no-op, and
-        refusal. An exact but unmanaged existing path can be recorded only with `apply --manage-existing`
-        (`managed_existing`). At an already recorded location, matching live content can update a stale baseline,
+        refusal. Ordinary apply can record an unmanaged match with `--manage-existing` (`managed_existing`).
+        The internal planner withholds this permission for instructions and copied skills where an excluded
+        peer installs, or could install in the absence of its recipe. This does not prevent creation.
+        At an already recorded location, matching live content can update a stale baseline,
         permission policy or exact mode, or consumer set (`state_stale`). Neither kind of record writes host content.
         A removed output already absent at its recorded placement retires State and its claim without deleting
         or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses

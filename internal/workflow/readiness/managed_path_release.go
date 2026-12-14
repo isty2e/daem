@@ -78,25 +78,25 @@ func ordinaryPathExpectations(
 	environment desired.Environment,
 	locked lock.LockedSection,
 	input reconcileprojection.ManagedPathReleaseInput,
-) ([]reconcileprojection.ManagedPathExpectation, reconcileprojection.ManagedPathHolds, error) {
+) ([]reconcileprojection.ManagedPathExpectation, reconcileprojection.ManagedPathConstraints, error) {
 	expectations, err := managedPathExpectations(environment, locked)
 	if err != nil {
-		return nil, nil, err
+		return nil, reconcileprojection.ManagedPathConstraints{}, err
 	}
 	if environment.Unmanaged().Empty() {
-		return expectations, nil, nil
+		return expectations, reconcileprojection.ManagedPathConstraints{}, nil
 	}
 
 	release, err := planPathRelease(environment, locked, input, expectations)
 	if err != nil {
-		return nil, nil, err
+		return nil, reconcileprojection.ManagedPathConstraints{}, err
 	}
 	// Ordinary reconciliation would treat the suppressed paths as removals.
 	// It must not proceed on the pre-release snapshot.
 	if len(release.Retiring) != 0 {
-		return nil, nil, fmt.Errorf("management release required before reconciling %q", release.Retiring[0].Destination())
+		return nil, reconcileprojection.ManagedPathConstraints{}, fmt.Errorf("management release required before reconciling %q", release.Retiring[0].Destination())
 	}
-	return expectations, release.Holds, nil
+	return expectations, release.Constraints, nil
 }
 
 func planPathRelease(

@@ -3,7 +3,6 @@ package projection
 import (
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/output"
@@ -53,7 +52,7 @@ func TestNativeDocumentWideningReusesExactExplicitRecordOnlyAdoption(t *testing.
 				DesiredHash: artifact.HashFileContent([]byte(test.desired)), ContentKind: realization.PathProjectionFile,
 				PlacementMode: realization.PathProjectionCopy, PermissionPolicy: realization.PathPermissionsExact, DesiredFileMode: 0o600,
 			}
-			decision := reconcileManagedPathDesired(facts, current, durable.ManagedPathState{}, false, nil, test.approval)
+			decision := reconcileUnmanagedPath(facts, current, test.approval, nil)
 			if decision.Kind() != test.want {
 				t.Fatalf("whole-file adoption = %s, want %s", decision.Kind(), test.want)
 			}

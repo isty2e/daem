@@ -154,7 +154,7 @@ func TestManagedPathKeepsItsCreationModeWithoutRepairingChmod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := reconcileManagedPathDesired(facts, current, state, true, nil, false)
+	decision := reconcileManagedPathDesired(facts, current, state, nil)
 	if decision.Kind() != reconcile.ManagedPathNoOp || decision.DesiredFileMode() != 0o640 {
 		t.Fatalf("chmod triggered %s or changed creation mode to %04o", decision.Kind(), decision.DesiredFileMode())
 	}
@@ -218,12 +218,12 @@ func TestReconcileManagedPathDesiredExecutableClassIgnoresReadWriteBits(t *testi
 		PermissionPolicy: realization.PathPermissionsExecutableClass, DesiredFileMode: 0o600,
 	}
 
-	decision := reconcileManagedPathDesired(facts, current, state, true, nil, false)
+	decision := reconcileManagedPathDesired(facts, current, state, nil)
 	if decision.Kind() != reconcile.ManagedPathNoOp || decision.Reason() != reconcile.ReasonAlreadyCurrent {
 		t.Fatalf("decision = %#v, want executable-class no-op", decision)
 	}
 
-	decision = reconcileManagedPathDesired(facts, current, durable.ManagedPathState{}, false, nil, false)
+	decision = reconcileUnmanagedPath(facts, current, false, nil)
 	if strings.Contains(decision.Detail(), "different file mode") {
 		t.Fatalf("compatible executable-class mode produced exact-mode diagnostic: %q", decision.Detail())
 	}
@@ -270,7 +270,7 @@ func TestReconcileManagedPathPermissionPolicyTransitionsAreStateOnly(t *testing.
 				PermissionPolicy: test.desiredPolicy, DesiredFileMode: test.desiredMode, LiveFileMode: test.liveMode,
 			}
 
-			decision := reconcileManagedPathDesired(facts, current, state, true, nil, false)
+			decision := reconcileManagedPathDesired(facts, current, state, nil)
 			if decision.Kind() != reconcile.ManagedPathRecord ||
 				decision.Reason() != reconcile.ReasonStateStale ||
 				decision.Kind().MutatesHost() {

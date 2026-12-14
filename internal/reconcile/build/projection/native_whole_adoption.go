@@ -141,7 +141,7 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 			return block(reconcile.ReasonOwnershipConflict, "native whole adoption overlaps ownership outside its active retiring fragment")
 		}
 	}
-	decision, err := reconcileManagedPathDesired(facts, input.Current, durable.ManagedPathState{}, false, nil, input.ManageUnmanagedMatches).canonical()
+	decision, err := reconcileUnmanagedPath(facts, input.Current, input.ManageUnmanagedMatches, nil).canonical()
 	if err != nil {
 		return NativeWholeAdoptionPlan{}, err
 	}

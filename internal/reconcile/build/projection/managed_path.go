@@ -24,7 +24,7 @@ type ManagedPathInput struct {
 	Context                reconcile.OperationContext
 	Locked                 lock.LockedSection
 	Expectations           []ManagedPathExpectation
-	Holds                  ManagedPathHolds
+	Constraints            ManagedPathConstraints
 	SelectedTargets        reconcile.SelectedTargets
 	SelectedProjections    reconcile.SelectedProjections
 	SupplyObservations     []observe.ExactSupplyObservation
@@ -46,7 +46,7 @@ type ManagedPathInput struct {
 type ManagedPathInventoryInput struct {
 	Locked            lock.LockedSection
 	Expectations      []ManagedPathExpectation
-	Holds             ManagedPathHolds
+	Constraints       ManagedPathConstraints
 	SelectedTargets   reconcile.SelectedTargets
 	States            []durable.ManagedPathState
 	Evidence          []observe.ManagedPathEvidence
@@ -95,7 +95,7 @@ func BuildManagedPathInventoryDecisions(
 	return buildManagedPathDecisions(ManagedPathInput{
 		Locked:            input.Locked,
 		Expectations:      input.Expectations,
-		Holds:             input.Holds,
+		Constraints:       input.Constraints,
 		SelectedTargets:   input.SelectedTargets,
 		States:            input.States,
 		Evidence:          input.Evidence,
@@ -186,7 +186,7 @@ func buildManagedPathDecisions(
 		if !inventoryHookAsset {
 			facts.ConsumerTargets = selectedConsumers
 		}
-		if hold, held := input.Holds[facts.Subject]; held {
+		if hold, held := input.Constraints.holds[facts.Subject]; held {
 			decisions = append(decisions, hold.block(facts))
 			continue
 		}
@@ -304,14 +304,12 @@ func buildManagedPathDecisions(
 		if facts.ContentKind == realization.PathProjectionFile {
 			facts.LiveFileMode = current.FileMode()
 		}
-		decision := reconcileManagedPathDesired(
-			facts,
-			current,
-			state,
-			hasState,
-			evidence,
-			input.ManageUnmanagedMatches,
-		)
+		var decision managedPathDecision
+		if hasState {
+			decision = reconcileManagedPathDesired(facts, current, state, evidence)
+		} else {
+			decision = reconcileUnmanagedPath(facts, current, input.ManageUnmanagedMatches, input.Constraints.excludedPeers(facts))
+		}
 		if decision.Kind() == reconcile.ManagedPathReplace && moving && len(retained) != 0 {
 			targets := make([]string, 0, len(retained))
 			for _, consumer := range retained {
@@ -487,7 +485,7 @@ func buildManagedPathDecisions(
 			retirementReason, retiring = reconcile.ReasonRemovedFromManifest, true
 		}
 		var decision managedPathDecision
-		hold, held := input.Holds[subject]
+		hold, held := input.Constraints.holds[subject]
 		switch {
 		case current.WrongKind() != "":
 			decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "unexpected "+current.WrongKind()+" at destination; contents not inspected")

@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -8,27 +9,38 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 )
+
+func reconcileUnmanagedPath(
+	input reconcile.ManagedPathDecisionInput,
+	current observe.ManagedPathEvidence,
+	manageUnmanagedMatches bool,
+	excluded []target.Target,
+) managedPathDecision {
+	if !current.Exists() {
+		return newManagedPathCreate(input, reconcile.ReasonMissingOutput)
+	}
+	if current.Matches(input.DesiredHash) {
+		if len(excluded) != 0 {
+			return newManagedPathBlocked(input, reconcile.ReasonUnmanagedOutputExists, fmt.Sprintf(
+				"excluded targets %v can install at %q; this path requires explicit adoption, not --manage-existing",
+				excluded, input.Destination,
+			))
+		}
+		if manageUnmanagedMatches {
+			return newManagedPathRecord(input, reconcile.ReasonManagedExisting, "")
+		}
+	}
+	return newManagedPathBlocked(input, reconcile.ReasonUnmanagedOutputExists, "destination exists but is not recorded as managed")
+}
 
 func reconcileManagedPathDesired(
 	input reconcile.ManagedPathDecisionInput,
 	current observe.ManagedPathEvidence,
 	state durable.ManagedPathState,
-	hasState bool,
 	evidence map[managedPathEvidenceKey]observe.ManagedPathEvidence,
-	manageUnmanagedMatches bool,
 ) managedPathDecision {
-	matchesBaseline := hasState && current.MatchesBaseline(state.ContentHash())
-	if !hasState {
-		if !current.Exists() {
-			return newManagedPathCreate(input, reconcile.ReasonMissingOutput)
-		}
-		if manageUnmanagedMatches && current.Matches(input.DesiredHash) {
-			return newManagedPathRecord(input, reconcile.ReasonManagedExisting, "")
-		}
-		return newManagedPathBlocked(input, reconcile.ReasonUnmanagedOutputExists, "destination exists but is not recorded as managed")
-	}
-
 	if state.Scope() != input.Scope || state.Destination() != input.Destination {
 		previousEvidence, observed := evidence[managedPathEvidenceKey{
 			subject:     state.Subject(),
@@ -68,6 +80,7 @@ func reconcileManagedPathDesired(
 			"current path kind cannot satisfy the desired placement mode",
 		)
 	}
+	matchesBaseline := current.MatchesBaseline(state.ContentHash())
 	matchesDesired := current.Matches(input.DesiredHash)
 	if current.VerifiedMembers(state.ContentHash()).Known() {
 		input.PreviousObservation = current

@@ -30,10 +30,10 @@ type ManagedPathReleaseInput struct {
 // ManagedPathRelease separates State-only handoffs from protected paths
 // that must remain under ordinary reconciliation.
 type ManagedPathRelease struct {
-	Retiring []durable.ManagedPathState
-	Holds    ManagedPathHolds
-	After    durable.Snapshot
-	Outputs  *ownership.OwnOutputRelease
+	Retiring    []durable.ManagedPathState
+	Constraints ManagedPathConstraints
+	After       durable.Snapshot
+	Outputs     *ownership.OwnOutputRelease
 }
 
 // PlanManagedPathRelease considers the entire installation before any
@@ -50,7 +50,7 @@ func PlanManagedPathRelease(
 	active := indexActivePathUses(expectations)
 	states := input.Before.ManagedPaths()
 	conflicts := managedPathAddressConflicts(expectations, states)
-	holds := make(ManagedPathHolds)
+	holds := make(map[topology.SubjectID]pathHold)
 
 	var retiring []durable.ManagedPathState
 	var subjects []topology.SubjectID
@@ -128,7 +128,10 @@ func PlanManagedPathRelease(
 	if err != nil {
 		return ManagedPathRelease{}, err
 	}
-	return ManagedPathRelease{Retiring: retiring, Holds: holds, After: after, Outputs: outputs}, nil
+	return ManagedPathRelease{
+		Retiring: retiring, After: after, Outputs: outputs,
+		Constraints: ManagedPathConstraints{holds: holds, excluded: excluded},
+	}, nil
 }
 
 func managedPathReleaseClaims(input ManagedPathReleaseInput, retiring []durable.ManagedPathState) (*ownership.OwnOutputRelease, error) {

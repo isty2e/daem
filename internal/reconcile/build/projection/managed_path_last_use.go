@@ -12,9 +12,21 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
-// ManagedPathHolds identifies departures and arrivals that would abandon a
-// protected location. Absence can still qualify an ordinary record retirement.
-type ManagedPathHolds map[topology.SubjectID]pathHold
+// ManagedPathConstraints keeps exclusions outside the selected targets visible
+// both at first entry and when the last recorded use leaves.
+type ManagedPathConstraints struct {
+	holds    map[topology.SubjectID]pathHold
+	excluded map[topology.SubjectID][]lockrefine.ExcludedPathUse
+}
+
+func (constraints ManagedPathConstraints) excludedPeers(input reconcile.ManagedPathDecisionInput) []target.Target {
+	uses := constraints.excluded[input.Subject]
+	if len(uses) == 0 {
+		return nil
+	}
+	peers := classifyExclusions(input.Subject, input.Scope, input.Destination, nil, uses)
+	return mergeManagedPathConsumers(peers.covering, peers.possible)
+}
 
 type pathHold struct {
 	destination output.Destination
@@ -34,16 +46,25 @@ type pathExclusions struct {
 }
 
 func exclusionsAt(state durable.ManagedPathState, uses []lockrefine.ExcludedPathUse) pathExclusions {
+	return classifyExclusions(state.Subject(), state.Scope(), state.Destination(), state.ConsumerTargets(), uses)
+}
+
+func classifyExclusions(
+	subject topology.SubjectID,
+	scope target.Scope,
+	destination output.Destination,
+	consumers []target.Target,
+	uses []lockrefine.ExcludedPathUse,
+) pathExclusions {
 	var result pathExclusions
-	consumers := state.ConsumerTargets()
 	for _, use := range uses {
 		if slices.Contains(consumers, use.Consumer) {
 			result.recorded = append(result.recorded, use.Consumer)
 		} else if use.Recipe == nil {
 			result.possible = append(result.possible, use.Consumer)
 		}
-		if recipe := use.Recipe; recipe != nil && recipe.PlacementID() == state.Subject().Namespace() &&
-			recipe.Scope() == state.Scope() && recipe.Destination() == state.Destination() {
+		if recipe := use.Recipe; recipe != nil && recipe.PlacementID() == subject.Namespace() &&
+			recipe.Scope() == scope && recipe.Destination() == destination {
 			result.covering = append(result.covering, use.Consumer)
 		}
 	}

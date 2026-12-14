@@ -343,7 +343,7 @@ func TestReconcileManagedPathDesiredKeepsUnsupportedPlacementModePending(t *test
 		PlacementMode: realization.PathProjectionSymlink,
 	}
 
-	decision := reconcileManagedPathDesired(facts, current, state, true, nil, false)
+	decision := reconcileManagedPathDesired(facts, current, state, nil)
 	if decision.Kind() != reconcile.ManagedPathReplace || decision.Reason() != reconcile.ReasonContentChanged ||
 		decision.Detail() != "current path kind cannot satisfy the desired placement mode" {
 		t.Fatalf("decision = %#v, want pending replacement for unsupported placement mode", decision)
