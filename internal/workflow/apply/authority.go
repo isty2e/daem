@@ -497,6 +497,11 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		}
 	}
 	plan := builder.Compile()
+	if len(planned.preserved) != 0 {
+		if err := requireReleaseDisjoint(planned, physical, plan.Facts()); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+	}
 	domains, err := recoverygate.LowerDomainSteps(plan.DomainSteps())
 	if err != nil {
 		return applyAuthorityEvidence{}, err

@@ -145,6 +145,64 @@ func ApplyWithEffectPlan(
 	return applyWithOptions(ctx, input, &plan, options)
 }
 
+// PreflightApply checks the ordinary successor and its reachable removals
+// before an earlier phase commits. Execution binds fresh destinations.
+func PreflightApply(ctx context.Context, input ApplyInput) error {
+	transition, err := deriveApplyStateTransition(input)
+	if err != nil || !transition.changed {
+		return err
+	}
+	return PreflightProjectionWork(ctx, input, transition.nextState)
+}
+
+// PreflightProjectionWork checks the State image and ordinary physical work
+// common to standalone and native apply. Native documents have their own
+// phase admission and do not enter the ordinary removal set.
+func PreflightProjectionWork(ctx context.Context, input ApplyInput, next durable.Snapshot) (resultErr error) {
+	if _, err := input.StatefileCodec.EncodeState(next); err != nil {
+		return fmt.Errorf("marshal statefile: %w", err)
+	}
+	if len(input.ManagedPathEffects)+len(input.AggregateEffects) == 0 {
+		return ctx.Err()
+	}
+
+	demands, err := removaloperation.EffectDemands(input.ManagedPathEffects, input.AggregateEffects, input.ManagedPathEvidence)
+	if err != nil {
+		return err
+	}
+	authority, err := input.projectionAuthority(demands)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, authority.close()) }()
+	return input.prepareRemovals(ctx, authority)
+}
+
+func (input ApplyInput) projectionAuthority(removalDemands recovery.RemovalDemandSet) (*mutationAuthority, error) {
+	return newMutationAuthorityWithProjectionEffects(
+		input.Paths,
+		input.ManagedPathEffects,
+		input.AggregateEffects,
+		removalDemands,
+		input.ProjectRoot,
+		input.Resolver,
+		input.Filesystem,
+		input.OwnershipRegistryBinder,
+	)
+}
+
+func (input ApplyInput) prepareRemovals(ctx context.Context, authority *mutationAuthority) error {
+	if err := authority.removals.PrepareApplyForward(
+		ctx,
+		func(demands recovery.RemovalDemandSet) ([]removaloperation.ForwardCandidate, error) {
+			return hostmutation.ApplyRemovalCandidates(input.ManagedPathEffects, input.AggregateEffects, input.Payloads, demands)
+		},
+	); err != nil {
+		return fmt.Errorf("prepare bounded forward removals: %w", err)
+	}
+	return nil
+}
+
 func applyWithOptions(
 	ctx context.Context,
 	input ApplyInput,
@@ -286,16 +344,7 @@ func applyWithOptions(
 			resultErr = errors.Join(resultErr, finishErr)
 		}
 	}()
-	mutationAuthority, err := newMutationAuthorityWithProjectionEffects(
-		input.Paths,
-		input.ManagedPathEffects,
-		input.AggregateEffects,
-		removalDemands,
-		input.ProjectRoot,
-		input.Resolver,
-		input.Filesystem,
-		input.OwnershipRegistryBinder,
-	)
+	mutationAuthority, err := input.projectionAuthority(removalDemands)
 	if err != nil {
 		return ApplyResult{}, err
 	}
@@ -344,13 +393,8 @@ func applyWithOptions(
 		operationplan.EffectStepPersistence,
 		applyprogram.FailureNoCompensation,
 	)
-	if err := mutationAuthority.removals.PrepareApplyForward(
-		ctx,
-		func(demands recovery.RemovalDemandSet) ([]removaloperation.ForwardCandidate, error) {
-			return hostmutation.ApplyRemovalCandidates(input.ManagedPathEffects, input.AggregateEffects, input.Payloads, demands)
-		},
-	); err != nil {
-		return ApplyResult{}, fmt.Errorf("prepare bounded forward removals: %w", err)
+	if err := input.prepareRemovals(ctx, mutationAuthority); err != nil {
+		return ApplyResult{}, err
 	}
 	if err := journalPublicationGate.ValidateBefore(ctx); err != nil {
 		return ApplyResult{}, effectExecution.SettleFailureWithoutCompensation(err)

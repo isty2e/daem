@@ -7,6 +7,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -21,12 +22,17 @@ func buildOwnershipObservations(
 	aggregateProjections []aggregate.ProjectionAddress,
 	currentState durable.Snapshot,
 	selection targetselection.Selection,
+	releasing *ownership.OwnOutputRelease,
 ) (ownershipobserve.Result, error) {
 	registryStore, err := ownershipstore.New(paths.OwnershipRegistryPath)
 	if err != nil {
 		return ownershipobserve.Result{}, fmt.Errorf("open ownership registry: %w", err)
 	}
 	registry, err := registryStore.Load(ctx)
+	if err != nil {
+		return ownershipobserve.Result{}, err
+	}
+	registry, err = remainingOwnership(registry, releasing)
 	if err != nil {
 		return ownershipobserve.Result{}, err
 	}
@@ -44,6 +50,17 @@ func buildOwnershipObservations(
 		return ownershipobserve.Result{}, err
 	}
 	return result, nil
+}
+
+func remainingOwnership(registry ownership.Registry, releasing *ownership.OwnOutputRelease) (ownership.Registry, error) {
+	if releasing == nil {
+		return registry, nil
+	}
+	if err := releasing.RequireBefore(registry); err != nil {
+		return ownership.Registry{}, err
+	}
+	after, _, err := releasing.ApplyAfterCommit(registry)
+	return after, err
 }
 
 type liveDestinationResolver func(output.Destination) (string, error)

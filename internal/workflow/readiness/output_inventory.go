@@ -144,6 +144,7 @@ func AssessOutputInventory(
 			aggregateInputs.ownershipProjections(),
 			currentState,
 			selection,
+			nil,
 		)
 	}
 	if err != nil {

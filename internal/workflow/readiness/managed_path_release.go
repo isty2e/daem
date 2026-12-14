@@ -43,7 +43,7 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	}
 
 	// Resolve ownership by address, without reading a retiring file or tree.
-	own, err := buildOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), nil, nil, before, input.Selection)
+	own, err := buildOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), nil, nil, before, input.Selection, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +71,7 @@ func (release PathRelease) RemainingInput(input Input) Input {
 	projected := *input.PersistenceEpoch
 	projected.currentState = release.After
 	input.PersistenceEpoch = &projected
+	input.releasing = release.Outputs
 	return input
 }
 

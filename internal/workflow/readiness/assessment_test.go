@@ -62,6 +62,7 @@ targets = ["codex"]
 		nil,
 		nil,
 		reconcile.SelectedProjections{},
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("buildAssessment returned error: %v", err)

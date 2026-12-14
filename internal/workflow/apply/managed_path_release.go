@@ -106,27 +106,6 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	}, nil
 }
 
-// A mixed plan needs a new observation and comparison of the approved
-// remainder after journal retirement. Never drop that work or run it against
-// the pre-release State.
-func requireReleaseOnly(planned commandPlan) error {
-	if planned.nativePlan != nil || len(planned.result.DeferredOutputs) != 0 {
-		return fmt.Errorf("management release requires an independent executable plan")
-	}
-	providers, err := providerInstallActions(planned.assessment.MCPProviders)
-	if err != nil {
-		return err
-	}
-	envelope, err := metadataMaintenanceEnvelopeFor(planned, providers)
-	if err != nil {
-		return err
-	}
-	if len(envelope.Obligations()) != 0 {
-		return fmt.Errorf("management release cannot yet be combined with other apply effects")
-	}
-	return nil
-}
-
 func (guard applyExecutionGuard) executePathRelease(
 	ctx context.Context,
 	planned commandPlan,

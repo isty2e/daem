@@ -23,6 +23,7 @@ const (
 	requalificationAfterProviders
 	requalificationAfterDelegates
 	requalificationAfterCarrierHandoff
+	requalificationAfterPathRelease
 )
 
 func (phase applyRequalificationPhase) label() (string, error) {
@@ -35,6 +36,8 @@ func (phase applyRequalificationPhase) label() (string, error) {
 		return "post-native-provider replan", nil
 	case requalificationAfterDelegates:
 		return "post-native-delegate suffix", nil
+	case requalificationAfterPathRelease:
+		return "post-management-release replan", nil
 	case requalificationAfterCarrierHandoff:
 		return "post-carrier-handoff replan", nil
 	default:
@@ -108,7 +111,9 @@ func requalifyApplyPlan[T any](
 			inspected.plan.projectRoot = nil
 			return requalifiedApplyPlan{}, empty, errors.Join(err, closeCommandPlan(&inspected.plan))
 		}
-		inspected.plan.result.Reconciliation = input.current.result.Reconciliation
+		if phase != requalificationAfterPathRelease {
+			inspected.plan.result.Reconciliation = input.current.result.Reconciliation
+		}
 		return inspected, remainder, nil
 	}
 }
@@ -145,10 +150,14 @@ func inspectApplyRemainder[T any](
 	if fresh.assessment.Reconciliation.IsProspective() {
 		return requalifiedApplyPlan{}, empty, errProspectiveCarrierHandoff
 	}
+	if fresh.pathRelease != nil {
+		return requalifiedApplyPlan{}, empty, staleApplyError(input.guard.planWasDisclosed, fmt.Errorf("a later apply phase cannot start a management release"))
+	}
+	fresh.preserved = input.current.preserved
 	fresh.projectRoot = input.current.projectRoot
 	fresh.handoffReservation = input.current.handoffReservation
 	fresh.settledProviderCarriers = input.current.settledProviderCarriers
-	if input.schedule.managedSuffix != nil {
+	if phase != requalificationAfterPathRelease && input.schedule.managedSuffix != nil {
 		fresh.assessment.Ownership = input.originalOwnership
 	}
 	if input.conflicts != nil && len(fresh.result.DeferredOutputs) > input.conflicts.initial &&
@@ -163,6 +172,11 @@ func inspectApplyRemainder[T any](
 	authority, err := buildApplyAuthorityEvidence(ctx, fresh)
 	if err != nil {
 		return requalifiedApplyPlan{}, empty, err
+	}
+	if phase == requalificationAfterPathRelease {
+		if err := input.requireReleasedRemainder(ctx, fresh, authority); err != nil {
+			return requalifiedApplyPlan{}, empty, staleApplyError(input.guard.planWasDisclosed, err)
+		}
 	}
 	narrowed := input.conflicts != nil && len(fresh.result.DeferredOutputs) > input.conflicts.initial
 	revisions, err := qualifyPostEffectAuthority(ctx, phase, input.currentAuthority, authority, input.leases, input.guard.planWasDisclosed, narrowed)

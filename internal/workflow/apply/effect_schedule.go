@@ -264,6 +264,15 @@ func applyScheduleInputFor(
 	if err != nil {
 		return applyScheduleInput{}, err
 	}
+	if current.pathRelease != nil {
+		for _, routes := range [][]applyRouteScheduleFact{providerRoutes, finalRoutes} {
+			for _, route := range routes {
+				if route.preflight.rejected() {
+					return applyScheduleInput{}, route.preflight.attemptError()
+				}
+			}
+		}
+	}
 	carrierRemovals, err := commandCarrierScheduleFacts(current)
 	if err != nil {
 		return applyScheduleInput{}, err

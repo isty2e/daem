@@ -42,28 +42,36 @@ views {
   dynamic view managedPathRelease {
     title 'Relinquish management without changing the installed path'
     description '''
-      Internal release-only path for instructions and copied skills. Check active uses, recorded consumers
-      and excluded placements before deciding whether to hand off a path or hold it. The writer has no host
-      action. An interrupted release blocks another apply until recovery settles the original record.
+      Internal Apply path for instructions and copied skills. Release changes management, not the installed
+      file or tree. When the same approval includes independent work, qualify it before release and check it
+      again after journal retirement. A later failure leaves the release in effect. Recovery can settle an
+      interrupted release but cannot start the remaining work.
     '''
     link ../internal/workflow/readiness/managed_path_release.go 'Check the full placement and use the reduced snapshot for the remaining assessment'
     link ../internal/workflow/apply/managed_path_release.go 'Bind approval to the exact State change and any selected global claims'
     link ../internal/workflow/apply/managed_path_release_test.go 'Interrupted publication, recovery and retry'
+    link ../internal/workflow/apply/path_release_phase.go 'Compare the reserved work and authority with the fresh plan'
+    link ../internal/workflow/apply/path_release_phase_test.go 'Uncertain publication, changed authority and conflict deferral'
 
     daem.commands.apply -> daem.barrier 'Check for unfinished work'
     daem.commands.apply -> files.state 'Identify placements covered by explicit exclusions'
     daem.commands.apply -> files.registries 'Qualify ownership of selected global paths'
-    daem.commands.apply -> daem.safety 'Bind the planned record and write authority'
+    daem.commands.apply -> daem.services.native 'Assess remaining work against projected State and ownership'
+    daem.commands.apply -> daem.safety 'Bind both phases and check that other work preserves the released paths'
     daem.commands.apply -> daem.cli.run 'Disclose retiring consumers and the path left unchanged'
     operator -> daem.cli.run 'Approve the selection'
     daem.cli.run -> daem.commands.apply 'Consume the prepared plan'
     daem.commands.apply -> daem.io.leases 'Acquire leases and recheck the plan'
+    daem.commands.apply -> daem.barrier 'Reserve the recheck and remaining work before release'
     daem.commands.apply -> daem.owners.effect 'Qualify controls and protection before publication'
     daem.owners.effect -> daem.io.journal 'Publish and verify both State images, the release record and the ready witness'
     daem.owners.effect -> files.state 'Replace the approved original and confirm persistence'
     daem.owners.effect -> daem.io.journal 'Move ready to committed before releasing claims'
     daem.owners.effect -> files.registries 'Release only the matching own claims'
     daem.owners.effect -> daem.io.journal 'Retire the settled release'
+    daem.owners.effect -> daem.commands.apply 'Report confirmed settlement and retirement'
+    daem.commands.apply -> daem.services.native 'Reassess any remaining work under the same leases'
+    daem.commands.apply -> daem.safety 'Match the approved remainder, allowing only authorized deferrals'
   }
 
   dynamic view ordinaryContinuation {

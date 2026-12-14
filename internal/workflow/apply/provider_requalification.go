@@ -133,6 +133,10 @@ func (basis providerRemainderBasis) observe(
 	if err != nil {
 		return providerRemainderPlan{}, providerPhaseStale(disclosed, "replan after MCP provider prerequisite", err)
 	}
+	if fresh.pathRelease != nil {
+		return providerRemainderPlan{}, providerPhaseStale(disclosed, "MCP provider prerequisite introduced a management release", nil)
+	}
+	fresh.preserved = approved.preserved
 	fresh.projectRoot = approved.projectRoot
 	fresh.handoffReservation = approved.handoffReservation
 	newDeferrals := fresh.result.DeferredOutputs[len(approved.result.DeferredOutputs):]

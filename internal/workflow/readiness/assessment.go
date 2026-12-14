@@ -100,6 +100,7 @@ type Input struct {
 	SelectedProjections     reconcile.SelectedProjections
 	SourceEpoch             *lockobserve.SourceEpoch
 	PersistenceEpoch        *PersistenceEpoch
+	releasing               *ownership.OwnOutputRelease
 	RelationObservations    *relationobserve.Batch
 	ManageUnmanagedMatches  bool
 	Codecs                  aggregate.CodecCatalog
@@ -180,6 +181,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.Readbacks,
 		persistenceEpoch.physicalBudget,
 		input.SelectedProjections,
+		input.releasing,
 		native,
 	)
 	if err != nil {
@@ -211,6 +213,7 @@ func buildAssessment(
 	readbacks *liveobserve.Readbacks,
 	physicalBudget *physicalwork.Budget,
 	projections reconcile.SelectedProjections,
+	releasing *ownership.OwnOutputRelease,
 	native ...nativeAssessmentSources,
 ) (Assessment, error) {
 	allCarrierClaims := append(
@@ -293,7 +296,14 @@ func buildAssessment(
 	}
 	var ownershipResult ownershipobserve.Result
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0].input)
+		// Project only the ordinary path observations. Native document
+		// evidence stays bound to the observed Registry and its bindings.
+		documents := *native[0].input
+		documents.Registry, err = remainingOwnership(documents.Registry, releasing)
+		if err != nil {
+			return Assessment{}, err
+		}
+		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, &documents)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
@@ -303,6 +313,7 @@ func buildAssessment(
 			aggregateInputs.ownershipProjections(),
 			currentState,
 			selection,
+			releasing,
 		)
 	}
 	if err != nil {

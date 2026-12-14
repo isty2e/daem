@@ -94,8 +94,9 @@ model {
         without a recipe holds the old path against removal, including by rename or relocation. Proved
         absence can retire the record.
 
-        Apply assesses remaining work against the State after release. A release-only plan can commit
-        that reduction and matching own claims without opening the installed file or tree.
+        Apply plans other work against the State and claims that would remain after release. It retains
+        the selected path even after the State row disappears so another action cannot reclaim it. Once the
+        release settles and the journal retires, Apply checks the remaining work against fresh observations.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
       link ../../internal/reconcile/build/projection/managed_path_reconcile.go 'Baseline, drift, and movement'
@@ -199,12 +200,10 @@ model {
         describes metadata and control-file retirement for `unmanage agent-config`; it does not reapply host content.
         Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
         placements. They fingerprint the before and expected-after State and identify the images for those effects.
-        Fresh management release qualifies the exact local controls, original registries, and readable record
-        before publication. After confirming terminal controls and the retained witness, the file-set seals its
-        own evidence before removing it. The seal lets recovery finish interrupted cleanup without reading
-        later manifest or lock edits. The witness selects Before or After even when State is unchanged;
-        any recorded State image must still match. After registry settlement, retirement moves the record
-        and witness together, and retired residue permits cleanup only. Older journals keep their recovery paths.
+        A v29 management release records the State images needed while the journal is active. The witness
+        selects the required State and whether to release the original claims. For a v28 release, first check
+        for a pending file-set transaction or cleanup seal. After settlement, retirement moves
+        the record, witness and any images together. Retired residue permits cleanup only.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
@@ -213,7 +212,7 @@ model {
       link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
       link ../../internal/effect/execute/managementrelease/fresh.go 'Qualify a fresh release before publishing its journal'
       link ../../internal/effect/fileset/commit_rename_cleanup.go 'Resume cleanup of the exact terminal file-set evidence'
-      link ../../internal/effect/execute/managementrelease/complete.go 'Settle the local file-set and ownership before retirement'
+      link ../../internal/effect/execute/managementrelease/complete.go 'Settle the recorded local change and ownership before retirement'
       link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
       link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }

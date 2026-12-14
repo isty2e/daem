@@ -492,6 +492,7 @@ type CommandInput struct {
 	nativeReplacement      topologyprojection.ReplacementSelection
 	persistenceBudget      *physicalwork.Budget
 	ownedRequalification   bool
+	loadSelected           func(context.Context, daempaths.Paths) (desired.Environment, daempaths.Paths, error)
 }
 
 type CommandResult struct {
@@ -557,6 +558,7 @@ type commandPlan struct {
 	barrier                 recoverygate.EffectAuthority
 	cleanup                 *workspacecleanup.Plan
 	pathRelease             *managedPathRelease
+	preserved               []preservedReleasePath
 	nativePlan              *nativePlanInputs
 	nativeOperation         *nativeconfig.AssessmentOperation
 	handoffReservation      []carrierabsence.Action
@@ -885,6 +887,13 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		if err != nil {
 			return planned, err
 		}
+		for _, state := range release.Retiring {
+			kept, err := observeReleasePath(loaded, state.Destination())
+			if err != nil {
+				return planned, err
+			}
+			planned.preserved = append(planned.preserved, kept)
+		}
 		result.PathReleases = release.Retiring
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
@@ -951,9 +960,6 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
 		if err := admitNativeCommandPlan(ctx, &planned); err != nil {
 			return planned, err
-		}
-		if planned.pathRelease != nil {
-			return planned, requireReleaseOnly(planned)
 		}
 	}
 	return planned, nil
@@ -1075,7 +1081,11 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, err
 	}
 
-	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
+	load := input.loadSelected
+	if load == nil {
+		load = declarationmanifest.LoadSelected
+	}
+	environment, paths, err := load(ctx, paths)
 	if err != nil {
 		if _, input := declarationmanifest.InputErrorCause(err); input {
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("invalid manifest: %w", err)}

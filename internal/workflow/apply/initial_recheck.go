@@ -76,6 +76,9 @@ func recheckInitialApply(
 		if err := rejectBlockedCarrierHandoffPlan(current.assessment.Reconciliation); err != nil {
 			return refuse(failureResult, staleApplyError(options.PlanWasDisclosed, err))
 		}
+		if !slices.EqualFunc(approved.preserved, current.preserved, preservedReleasePath.equal) {
+			return refuse(approved.result, staleApplyError(options.PlanWasDisclosed, nil))
+		}
 		current.projectRoot = approved.projectRoot
 		operation, err := applyOperationFingerprint(current, execution.operationContext)
 		if err != nil {
