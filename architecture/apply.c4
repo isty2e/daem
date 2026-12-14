@@ -59,8 +59,9 @@ views {
     daem.cli.run -> daem.commands.apply 'Consume the prepared plan'
     daem.commands.apply -> daem.io.leases 'Acquire leases and recheck the plan'
     daem.commands.apply -> daem.owners.effect 'Qualify controls and protection before publication'
-    daem.owners.effect -> daem.io.journal 'Publish the release record and ready witness'
-    daem.owners.effect -> daem.io.fileset 'Commit the State change with its phase witness'
+    daem.owners.effect -> daem.io.journal 'Publish and verify both State images, the release record and the ready witness'
+    daem.owners.effect -> files.state 'Replace the approved original and confirm persistence'
+    daem.owners.effect -> daem.io.journal 'Move ready to committed before releasing claims'
     daem.owners.effect -> files.registries 'Release only the matching own claims'
     daem.owners.effect -> daem.io.journal 'Retire the settled release'
   }

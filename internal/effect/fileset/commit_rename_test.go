@@ -11,6 +11,46 @@ import (
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 )
 
+func TestCommitRenameRefusesEvidenceOverlapThroughDirectoryAlias(t *testing.T) {
+	input, _ := retainedCommitFixture(t)
+	stateDir := input.StateDir
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(filepath.Dir(stateDir), alias); err != nil {
+		t.Fatal(err)
+	}
+
+	phaseDir := filepath.Join(stateDir, "release-journal", "local")
+	ready := filepath.Join(phaseDir, "ready")
+	writeFixture(t, ready, releaseWitness, 0o600)
+	journal, err := rootedpath.CaptureRootNoFollow(phaseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	rename, err := BindCommitRename(journal, "ready", "committed", []byte(releaseWitness), commitPointTestBudget(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := transactionDir(stateDir)
+	control, err := NewFileRetain(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed := []FileTarget{control}
+	expected := []RecoveryTarget{{Path: path}}
+	for _, selected := range []string{stateDir, filepath.Join(alias, filepath.Base(stateDir))} {
+		err := rename.Commit(t.Context(), FileSetInput{StateDir: selected, Targets: proposed}, expected)
+		if !errors.Is(err, ErrRecoveryIntentMismatch) {
+			t.Fatalf("control overlapping its own evidence was not refused for %q: %v", selected, err)
+		}
+	}
+	assertContent(t, ready, releaseWitness)
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("created evidence for an overlapping control: %v", err)
+	}
+}
+
 func TestCommitRenameKeepsItsJournalParentThroughSettlement(t *testing.T) {
 	for _, scenario := range []struct {
 		name        string

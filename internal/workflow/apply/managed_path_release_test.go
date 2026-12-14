@@ -161,6 +161,15 @@ func TestManagedPathReleaseUnderLeases(t *testing.T) {
 		}
 	}
 
+	// Exact recovery must keep a valid noncanonical encoding.
+	original, err := os.ReadFile(paths.StatefilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original = append([]byte(" \n"), original...)
+	if err := os.WriteFile(paths.StatefilePath, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	requirePaths(2, 1)
 	interrupted := errors.New("stop after journal publication")
 	if err := runPathRelease(t, paths, selection, failPublishedRelease{cause: interrupted}); !errors.Is(err, interrupted) {
@@ -170,6 +179,9 @@ func TestManagedPathReleaseUnderLeases(t *testing.T) {
 	if _, err := PlanWrite(ctx, CommandInput{ManifestPath: paths.ManifestPath}); !errors.Is(err, journal.ErrInterruptedApply) {
 		t.Fatalf("writer did not leave a recoverable interruption: %v", err)
 	}
+	if err := os.Remove(paths.StatefilePath); err != nil {
+		t.Fatal(err)
+	}
 	recovery, err := workflowrecover.Plan(ctx, workflowrecover.PlanInput{ManifestPath: paths.ManifestPath})
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +190,7 @@ func TestManagedPathReleaseUnderLeases(t *testing.T) {
 	if _, err := workflowrecover.Execute(ctx, recovery, workflowrecover.ExecuteOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	assertApplyFileContent(t, paths.StatefilePath, string(original))
 	requirePaths(2, 1)
 
 	if err := runPathRelease(t, paths, selection, nil); err != nil {

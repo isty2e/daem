@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
+	"github.com/isty2e/daem/internal/effect/fileset"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
@@ -58,6 +60,14 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 	if err := work.AdmitTree(cost); err != nil {
 		return journalinventory.ActiveJournal{}, err
 	}
+	if storage, ok := release.StateStorage(); ok {
+		err := work.CheckPhysicalCapacity(func(probe *physicalwork.Budget) error {
+			return reserveReleaseTree(probe, recoveryDir, storage, cost, int64(len(content)))
+		})
+		if err != nil {
+			return journalinventory.ActiveJournal{}, fmt.Errorf("management release needs capacity through retirement: %w", err)
+		}
+	}
 
 	capability, err := entry.Acquire()
 	if err != nil {
@@ -100,6 +110,61 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 		return journalinventory.ActiveJournal{}, err
 	}
 	return *source, nil
+}
+
+// Project the remaining journal and State work before publishing anything.
+// Live reads still spend the original allocation. Retirement transfers its
+// own reservation once the published tree can be inspected.
+func reserveReleaseTree(work *physicalwork.Budget, recoveryDir string, storage journalrecord.StateStorage, tree workmeasure.ArtifactWork, recordBytes int64) error {
+	// Publication readback, executor open, ready check and both settlement checks.
+	for range 5 {
+		if err := work.AdmitTree(tree); err != nil {
+			return err
+		}
+	}
+	// Recheck the original, then confirm the result at commit, before
+	// registry changes and before retirement. Retention has only one image.
+	if err := work.AdmitPhysicalWork(0, 4*2, storage.BeforeBytes+3*max(storage.BeforeBytes, storage.AfterBytes)); err != nil {
+		return err
+	}
+	census, err := fileset.MaximumFenceCensusWork(storage.Parent.PhysicalRoot(), physicalwork.MaximumPhysicalPathDepth)
+	if err != nil {
+		return err
+	}
+	// Fresh qualification, three witness checks and both sides of the move.
+	for range 6 {
+		if err := work.AdmitPhysicalWork(census.PathComponents, census.Entries, census.Bytes); err != nil {
+			return err
+		}
+	}
+
+	if err := work.AdmitRetirementDirectoryObservation(tree); err != nil {
+		return err
+	}
+	envelope, err := workmeasure.NewArtifactWork(tree.Entries(), tree.Bytes()-recordBytes+journalrecord.MaximumBytes)
+	if err != nil {
+		return err
+	}
+	parentWork := 2 * strings.Count(filepath.ToSlash(filepath.Clean(recoveryDir)), "/")
+	if err := work.ReserveActiveRetirementTree(envelope, journalrecord.MaximumBytes, parentWork); err != nil {
+		return err
+	}
+
+	// The private retirement control changes from prepared to finalizing.
+	control, err := workmeasure.NewArtifactWork(1, retirement.MaximumRecordBytes)
+	if err != nil {
+		return err
+	}
+	if err := work.ReserveRetirementArtifactWork(control); err != nil {
+		return err
+	}
+	if err := work.ReserveRetirementDirectoryPasses(control, 2); err != nil {
+		return err
+	}
+	if err := work.ReserveRetirementRootedCleanup(control, parentWork); err != nil {
+		return err
+	}
+	return work.AdmitPhysicalWork(0, 0, 2*control.Bytes())
 }
 
 func stageManagementRelease(writer mutationfs.RootedTreeWriter, content, witness []byte, members []journalrecord.StateImage, images map[string][]byte) error {

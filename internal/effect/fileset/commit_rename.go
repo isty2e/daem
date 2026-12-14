@@ -70,11 +70,29 @@ func (rename CommitRename) Commit(ctx context.Context, input FileSetInput, expec
 	if err != nil {
 		return err
 	}
+	for _, control := range rows {
+		if pathsOverlap(control.Path, transactionDir(stateDir)) {
+			return fmt.Errorf("%w: control overlaps transaction evidence", ErrRecoveryIntentMismatch)
+		}
+	}
 	if phase, _, err := rename.observe(ctx); err != nil || phase != CommitPointBefore {
 		return errors.Join(fmt.Errorf("fresh commit rename requires its ready file"), err)
 	}
 	input = FileSetInput{StateDir: stateDir, Targets: append(slices.Clone(input.Targets), rename.target)}
 	return commitWithOperationsIntentVersion(ctx, input, operations{commitRename: &rename}, contractversion.MetadataTransaction, false, rows)
+}
+
+// CommitWitness advances only the phase file after the caller has persisted
+// its local change. An uncertain rename is left for recovery to observe.
+func (rename CommitRename) CommitWitness(ctx context.Context, stateDir string) error {
+	phase, err := rename.ObserveSettled(ctx, stateDir)
+	if err != nil || phase != CommitPointBefore {
+		return errors.Join(fmt.Errorf("%w: commit requires its ready witness", ErrRecoveryIntentMismatch), err)
+	}
+	if err := rename.move(ctx, CommitPointAfter); err != nil {
+		return err
+	}
+	return rename.ConfirmWitness(ctx, stateDir, CommitPointAfter)
 }
 
 // InspectRecovery previews a pending, exact file set without settling it.

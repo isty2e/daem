@@ -3,6 +3,7 @@ package managementrelease
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -168,5 +169,120 @@ func TestManagementReleaseRecreateDoesNotAdoptCollision(t *testing.T) {
 	requireNoError(t, err)
 	if !os.SameFile(store.created, current) {
 		t.Fatal("confirmation replaced a matching file")
+	}
+}
+
+type interruptStateReplacement struct {
+	mutationfs.Store
+	cause error
+}
+
+func (store interruptStateReplacement) ReplaceRootedFile(ctx context.Context, capability rootedpath.CommitCapability, content []byte, mode fs.FileMode, expected mutationfs.EntryIdentity) error {
+	if err := store.Store.ReplaceRootedFile(ctx, capability, content, mode, expected); err != nil {
+		return err
+	}
+	return store.cause
+}
+
+type loseCommittedState struct {
+	mutationfs.Store
+	state string
+}
+
+func (store loseCommittedState) ReadRegularFileSnapshotUpTo(ctx context.Context, path string, limit int64) (mutationfs.RegularFileSnapshot, error) {
+	file, err := store.Store.ReadRegularFileSnapshotUpTo(ctx, path, limit)
+	if err == nil && filepath.Base(path) == journalrecord.ReleaseCommittedName {
+		err = os.Remove(store.state)
+	}
+	return file, err
+}
+
+func (f stateReleaseFixture) execute(t *testing.T, filesystem mutationfs.Store) error {
+	t.Helper()
+	record, err := journalrecord.NewManagementRelease(f.input)
+	requireNoError(t, err)
+	request := FreshRelease{Record: record, Paths: f.paths, JournalEntry: f.entry, Images: f.images}
+	f.options.Filesystem = filesystem
+	return ExecuteFresh(t.Context(), request, f.options)
+}
+
+func (f stateReleaseFixture) resume(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	f.options.Work = physicalwork.NewCaptureBudget(nil)
+	inventory, err := journalinventory.LoadRoot(ctx, f.paths.RecoveryDir, journalinventory.ManagementReleaseOptions(f.options.Filesystem, f.options.Work))
+	requireNoError(t, err)
+	if inventory.Active() == nil {
+		t.Fatal("interrupted replacement left no active release")
+	}
+	requireNoError(t, recoverObservedRelease(ctx, *inventory.Active(), f.paths, f.options))
+}
+
+func TestManagementReleaseInterruptedBeforeWitness(t *testing.T) {
+	f := newCarrierReleaseFixture(t)
+	original, err := os.ReadFile(f.paths.CarrierRegistry)
+	requireNoError(t, err)
+	interrupted := errors.New("stop after replacing State")
+	fault := interruptStateReplacement{Store: f.options.Filesystem, cause: interrupted}
+	if err := f.execute(t, fault); !errors.Is(err, interrupted) {
+		t.Fatalf("failed to reach State replacement: %v", err)
+	}
+	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateAfterName])
+	requireFileBytes(t, f.paths.CarrierRegistry, original)
+
+	f.resume(t)
+	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateBeforeName])
+	requireFileBytes(t, f.paths.CarrierRegistry, original)
+}
+
+func TestManagementReleaseStateLostAfterWitness(t *testing.T) {
+	f := newCarrierReleaseFixture(t)
+	original, err := os.ReadFile(f.paths.CarrierRegistry)
+	requireNoError(t, err)
+	fault := loseCommittedState{Store: f.options.Filesystem, state: f.paths.State}
+	if err := f.execute(t, fault); err == nil {
+		t.Fatal("fresh release continued after losing State")
+	}
+	if _, err := os.Lstat(f.paths.State); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("expected missing State before recovery: %v", err)
+	}
+	requireFileBytes(t, f.paths.CarrierRegistry, original)
+
+	f.resume(t)
+	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateAfterName])
+	requireNoCarrierClaims(t, f.paths.CarrierRegistry)
+}
+
+func TestManagementReleaseRetainsExistingState(t *testing.T) {
+	f := newCarrierReleaseFixture(t)
+	f.input.Controls[0].AfterSHA256 = ""
+	f.input.Storage.AfterBytes = 0
+	delete(f.images, journalrecord.StateAfterName)
+	before, err := os.Stat(f.paths.State)
+	requireNoError(t, err)
+
+	requireNoError(t, f.execute(t, f.options.Filesystem))
+	after, err := os.Stat(f.paths.State)
+	requireNoError(t, err)
+	if !os.SameFile(before, after) {
+		t.Fatal("registry-only release replaced retained State")
+	}
+	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateBeforeName])
+	requireNoCarrierClaims(t, f.paths.CarrierRegistry)
+}
+
+func TestManagementReleaseRequiresCapacityBeforePublication(t *testing.T) {
+	f := newStateReleaseFixture(t)
+	// Enough space for these small files, but not for the retirement envelope.
+	work := f.options.Work
+	requireNoError(t, work.AdmitPhysicalWork(0, 0, work.RemainingBytes()-journalrecord.MaximumBytes))
+	if err := f.execute(t, f.options.Filesystem); err == nil {
+		t.Fatal("started a release without capacity to retire it")
+	}
+	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateBeforeName])
+	entries, err := os.ReadDir(f.paths.RecoveryDir)
+	requireNoError(t, err)
+	if len(entries) != 0 {
+		t.Fatal("insufficient capacity left a journal needing recovery")
 	}
 }

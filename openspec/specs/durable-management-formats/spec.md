@@ -93,16 +93,16 @@ The publisher SHALL reopen the exact committed directory, match the record finge
 
 ### Requirement: Bind a common management-release record to its phase file
 
-The internal v28 record binds one State owner, exact local file-set images, and selected old registry facts.
+New common management releases SHALL use v29. The record binds the operation, its State owner and namespace, the State transition and the selected old registry facts. The manifest and lock are inputs only. The v28 reader keeps its original local file-set and registry contract. Neither version grants authority to change installed outputs.
 Carrier claims SHALL use the fixed carrier registry v5 row encoding.
 Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
 The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
-`recover` reads v28 and v29. Public manifests cannot yet request this release. A v29 journal binds only State and the selected old registry facts; it has no file-set transaction or cleanup seal.
+`recover` SHALL use the recorded version to settle only this release. A v29 release has no separate file-set transaction or cleanup seal. Public manifests cannot yet request this release.
 
 #### Scenario: Stop managing installed paths without other work
 
 - **WHEN** the internal `apply` writer runs an approved release of instructions or copied skills with no other effects
-- **THEN** the v28 record binds the State replacement and any selected global claims to that approval
+- **THEN** the v29 record binds the State replacement and any selected global claims to that approval
 - **AND** installation paths and their contents stay unchanged
 
 #### Scenario: The retained witness does not match the record

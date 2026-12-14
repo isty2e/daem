@@ -110,7 +110,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if err := builder.AddLogicalPair(metadataTransactionPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
 			return applyAuthorityEvidence{}, err
 		}
-		if err := builder.AddDocumentWritePair(release.state.Path(), "metadata", "project"); err != nil {
+		if err := builder.AddDocumentWritePair(release.statePath, "metadata", "project"); err != nil {
 			return applyAuthorityEvidence{}, err
 		}
 		if _, selected := release.record.Outputs(); selected {

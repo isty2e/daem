@@ -145,7 +145,12 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	requireNoError(t, err)
 	forward, err := openOperation(ctx, source, paths, options)
 	requireNoError(t, err)
-	commitErr := forward.commitLocal(ctx, []fileset.FileTarget{write, retain})
+	// Reproduce the old v28 file-set commit before resuming with the new reader.
+	controls, err := forward.qualifyControls(ctx)
+	requireNoError(t, err)
+	commitErr := forward.rename.Commit(ctx, fileset.FileSetInput{
+		StateDir: forward.stateDir, Targets: []fileset.FileTarget{write, retain},
+	}, controls.targets())
 	requireNoError(t, errors.Join(commitErr, forward.close()))
 	if guardCalls != 1 {
 		t.Fatalf("local commit did not qualify the control protection; calls = %d", guardCalls)
@@ -248,57 +253,55 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	}
 }
 
+func newCarrierReleaseFixture(t *testing.T) stateReleaseFixture {
+	t.Helper()
+	f := newStateReleaseFixture(t)
+	f.paths.CarrierRegistry = filepath.Join(filepath.Dir(f.paths.State), "carriers.json")
+	claim := testCarrierClaim(t, f.input.Owner)
+	writeCarrierClaims(t, f.paths.CarrierRegistry, claim)
+	selected, err := carrier.NewOwnRelease(f.input.Owner, []carrier.ManagedCarrierClaim{claim})
+	requireNoError(t, err)
+	f.input.Carriers = &journalrecord.ReleaseCarriers{Registry: testNamespace(t, f.paths.CarrierRegistry), Selected: selected}
+	return f
+}
+
+func requireNoCarrierClaims(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	requireNoError(t, err)
+	facts, _, err := carrierclaim.DecodePersisted(data)
+	requireNoError(t, err)
+	if len(facts.Claims()) != 0 {
+		t.Fatal("the selected carrier claim was not released")
+	}
+}
+
 func TestManagementReleaseQualifiesBeforePublishing(t *testing.T) {
 	ctx := t.Context()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	requireNoError(t, err)
-	paths := Paths{
-		State: filepath.Join(root, ".daem", "state.json"), RecoveryDir: filepath.Join(root, ".daem", "recovery"),
-		Manifest: filepath.Join(root, "daem.toml"), CarrierRegistry: filepath.Join(root, "carrier.json"),
-	}
-	requireNoError(t, os.MkdirAll(paths.RecoveryDir, 0o700))
-	before, after := []byte("# managed\n"), []byte("# retained\n")
-	requireNoError(t, os.WriteFile(paths.Manifest, before, 0o600))
-	owner, err := stateauthority.New(testNamespace(t, paths.State), paths.Manifest)
-	requireNoError(t, err)
-	claim := testCarrierClaim(t, owner)
-	writeCarrierClaims(t, paths.CarrierRegistry, claim)
+	f := newCarrierReleaseFixture(t)
+	paths := f.paths
+	before, after := f.images[journalrecord.StateBeforeName], f.images[journalrecord.StateAfterName]
 	oldCarrierBytes, err := os.ReadFile(paths.CarrierRegistry)
 	requireNoError(t, err)
-	selected, err := carrier.NewOwnRelease(owner, []carrier.ManagedCarrierClaim{claim})
+	record, err := journalrecord.NewManagementRelease(f.input)
 	requireNoError(t, err)
-	record, err := journalrecord.NewManagementRelease(journalrecord.ManagementReleaseInput{
-		OperationID: "preflight-release", Owner: owner,
-		Controls: []journalrecord.ReleaseControl{
-			{Role: journalrecord.ReleaseManifest, Namespace: testNamespace(t, paths.Manifest), BeforeSHA256: journalrecord.Fingerprint(before), BeforeMode: 0o600, AfterSHA256: journalrecord.Fingerprint(after)},
-		},
-		Carriers: &journalrecord.ReleaseCarriers{Registry: testNamespace(t, paths.CarrierRegistry), Selected: selected},
-	})
-	requireNoError(t, err)
-
-	capture, err := rootedpath.CaptureRootNoFollow(root)
-	requireNoError(t, err)
-	defer capture.Close()
 	directory := filepath.Join(paths.RecoveryDir, record.OperationID())
-	filesystem := storagecommit.Adapter{}
 	execute := func(content []byte, blocked bool) error {
 		t.Helper()
-		work := physicalwork.NewCaptureBudget(nil)
-		entry, err := rootedpath.BindSelectedEntryAuthorityBounded(capture, root, directory, physicalwork.MaximumPhysicalPathDepth, work)
-		requireNoError(t, err)
-		defer entry.Close()
-		file, err := fileset.NewFileWrite(paths.Manifest, content)
-		requireNoError(t, err)
-		guard := func(context.Context, []pathauthority.Exact) error {
-			if blocked {
+		options := f.options
+		options.Work = physicalwork.NewCaptureBudget(nil)
+		if blocked {
+			options.RequireControlsWritable = func(context.Context, []pathauthority.Exact) error {
 				return errors.New("selected control has pending protection")
 			}
-			return nil
 		}
-		request := FreshRelease{Record: record, Paths: paths, JournalEntry: entry, Controls: []fileset.FileTarget{file}}
-		return ExecuteFresh(ctx, request, Options{Filesystem: filesystem, Work: work, RequireControlsWritable: guard})
+		request := FreshRelease{
+			Record: record, Paths: paths, JournalEntry: f.entry,
+			Images: map[string][]byte{journalrecord.StateBeforeName: before, journalrecord.StateAfterName: content},
+		}
+		return ExecuteFresh(ctx, request, options)
 	}
-	requireRefusedWithoutJournal := func(err error, manifest []byte) {
+	requireRefusedWithoutJournal := func(err error, state []byte) {
 		t.Helper()
 		if err == nil {
 			t.Fatal("fresh management release was not refused")
@@ -306,15 +309,18 @@ func TestManagementReleaseQualifiesBeforePublishing(t *testing.T) {
 		if _, err := os.Stat(directory); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("failed qualification published an active journal: %v", err)
 		}
-		requireFileBytes(t, paths.Manifest, manifest)
+		requireFileBytes(t, paths.State, state)
 	}
 
 	requireRefusedWithoutJournal(execute(after, true), before)
-	requireRefusedWithoutJournal(execute([]byte("# different proposed contents\n"), false), before)
-	stale := []byte("# local edit\n")
-	requireNoError(t, os.WriteFile(paths.Manifest, stale, 0o600))
+	requireRefusedWithoutJournal(execute([]byte("wrong proposal"), false), before)
+	requireNoError(t, os.Chmod(paths.State, 0o640))
+	requireRefusedWithoutJournal(execute(after, false), before)
+	requireNoError(t, os.Chmod(paths.State, 0o600))
+	stale := []byte("local edit")
+	requireNoError(t, os.WriteFile(paths.State, stale, 0o600))
 	requireRefusedWithoutJournal(execute(after, false), stale)
-	requireNoError(t, os.WriteFile(paths.Manifest, before, 0o600))
+	requireNoError(t, os.WriteFile(paths.State, before, 0o600))
 	requireFileBytes(t, paths.CarrierRegistry, oldCarrierBytes)
 
 	requireNoError(t, os.Remove(paths.CarrierRegistry))
@@ -324,57 +330,34 @@ func TestManagementReleaseQualifiesBeforePublishing(t *testing.T) {
 	}
 	requireNoError(t, os.WriteFile(paths.CarrierRegistry, oldCarrierBytes, 0o600))
 	requireNoError(t, execute(after, false))
-	requireFileBytes(t, paths.Manifest, after)
-	data, err := os.ReadFile(paths.CarrierRegistry)
-	requireNoError(t, err)
-	facts, _, err := carrierclaim.DecodePersisted(data)
-	if err != nil || len(facts.Claims()) != 0 {
-		t.Fatalf("qualified fresh release failed to settle the selected claim: %v", err)
-	}
-	requireNoError(t, journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, physicalwork.NewCaptureBudget(nil))))
+	requireFileBytes(t, paths.State, after)
+	requireNoCarrierClaims(t, paths.CarrierRegistry)
+	requireNoError(t, journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.ManagementReleaseOptions(f.options.Filesystem, physicalwork.NewCaptureBudget(nil))))
 }
 
 func TestManagementReleaseResidueIsCleanupOnly(t *testing.T) {
 	ctx := t.Context()
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	f := newCarrierReleaseFixture(t)
+	paths := f.paths
+	requireNoError(t, os.Remove(paths.State))
+	f.input.Controls = []journalrecord.ReleaseControl{{Role: journalrecord.ReleaseState, Namespace: f.input.Owner.StatefileAuthority()}}
+	f.input.Storage = &journalrecord.StateStorage{Parent: f.input.Storage.Parent}
+	release, err := journalrecord.NewManagementRelease(f.input)
 	requireNoError(t, err)
-	paths := Paths{State: filepath.Join(root, "state.json"), RecoveryDir: filepath.Join(root, "recovery"), CarrierRegistry: filepath.Join(root, "carriers.json")}
-	requireNoError(t, os.Mkdir(paths.RecoveryDir, 0o700))
-	owner, err := stateauthority.New(testNamespace(t, paths.State), filepath.Join(root, "daem.toml"))
-	requireNoError(t, err)
-	claim := testCarrierClaim(t, owner)
-	writeCarrierClaims(t, paths.CarrierRegistry, claim)
-	selected, err := carrier.NewOwnRelease(owner, []carrier.ManagedCarrierClaim{claim})
-	requireNoError(t, err)
-	release, err := journalrecord.NewManagementRelease(journalrecord.ManagementReleaseInput{
-		OperationID: "carrier-release", Owner: owner,
-		Carriers: &journalrecord.ReleaseCarriers{Registry: testNamespace(t, paths.CarrierRegistry), Selected: selected},
-	})
-	requireNoError(t, err)
-
-	work := physicalwork.NewCaptureBudget(nil)
-	capture, err := rootedpath.CaptureRootNoFollow(root)
-	requireNoError(t, err)
-	defer capture.Close()
 	directory := filepath.Join(paths.RecoveryDir, release.OperationID())
-	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(capture, root, directory, physicalwork.MaximumPhysicalPathDepth, work)
-	requireNoError(t, err)
-	defer entry.Close()
-	filesystem := storagecommit.Adapter{}
+	filesystem := f.options.Filesystem
 
 	interrupted := errors.New("interruption after active journal became residue")
 	fault := interruptedRetirement{directory: directory, cause: interrupted, afterRename: true}
-	request := FreshRelease{Record: release, Paths: paths, JournalEntry: entry}
-	if err := ExecuteFresh(ctx, request, Options{Filesystem: fault, Work: work}); !errors.Is(err, interrupted) {
+	request := FreshRelease{Record: release, Paths: paths, JournalEntry: f.entry}
+	if err := ExecuteFresh(ctx, request, Options{Filesystem: fault, Work: f.options.Work}); !errors.Is(err, interrupted) {
 		t.Fatalf("fresh carrier-only release did not reach retirement: %v", err)
 	}
-	data, err := os.ReadFile(paths.CarrierRegistry)
-	requireNoError(t, err)
-	facts, _, err := carrierclaim.DecodePersisted(data)
-	if err != nil || len(facts.Claims()) != 0 {
-		t.Fatalf("journal retired before the selected carrier claim was released: %v", err)
+	requireNoCarrierClaims(t, paths.CarrierRegistry)
+	if _, err := os.Lstat(paths.State); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("carrier-only release did not preserve State absence: %v", err)
 	}
-	work = physicalwork.NewCaptureBudget(nil)
+	work := physicalwork.NewCaptureBudget(nil)
 	options := journalinventory.ManagementReleaseOptions(filesystem, work)
 	inventory, err := journalinventory.LoadRoot(ctx, paths.RecoveryDir, options)
 	requireNoError(t, err)

@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
-	"github.com/isty2e/daem/internal/effect/fileset"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -25,8 +24,9 @@ import (
 // The planning ID is independent of the eventual journal name. All other
 // fields, including the old mode and persisted claim provenance, are approved.
 type managedPathRelease struct {
-	record journalrecord.ManagementRelease
-	state  fileset.FileTarget
+	record    journalrecord.ManagementRelease
+	statePath string
+	images    map[string][]byte
 }
 
 func (release *managedPathRelease) fingerprint() string {
@@ -60,18 +60,31 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	if err != nil {
 		return nil, err
 	}
-	state, err := fileset.NewFileWrite(path, content)
+	parent, err := rootedpath.CaptureCanonicalRootNoFollowBounded(filepath.Dir(path), physicalwork.MaximumPhysicalPathDepth, work)
 	if err != nil {
 		return nil, err
 	}
+	authority, err := parent.AuthorityBounded(work)
+	if err := errors.Join(err, parent.Close()); err != nil {
+		return nil, err
+	}
+	provenance, err := authority.Provenance()
+	if err != nil {
+		return nil, err
+	}
+
+	original := raw.Content()
 	input := journalrecord.ManagementReleaseInput{
 		OperationID: journalpublication.PlanningOperationID(),
 		Owner:       release.Owner,
 		Controls: []journalrecord.ReleaseControl{{
 			Role: journalrecord.ReleaseState, Namespace: release.Owner.StatefileAuthority(),
-			BeforeSHA256: journalrecord.Fingerprint(raw.Content()), BeforeMode: raw.Mode().Perm(),
+			BeforeSHA256: journalrecord.Fingerprint(original), BeforeMode: raw.Mode().Perm(),
 			AfterSHA256: journalrecord.Fingerprint(content),
 		}},
+		Storage: &journalrecord.StateStorage{
+			Parent: provenance, BeforeBytes: int64(len(original)), AfterBytes: int64(len(content)),
+		},
 	}
 	if release.Outputs != nil {
 		registry, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(loaded.Paths.OwnershipRegistryPath, physicalwork.MaximumPhysicalPathDepth, work)
@@ -87,7 +100,10 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	if err := record.ValidateEncoding(ctx); err != nil {
 		return nil, err
 	}
-	return &managedPathRelease{record: record, state: state}, nil
+	return &managedPathRelease{
+		record: record, statePath: path,
+		images: map[string][]byte{journalrecord.StateBeforeName: original, journalrecord.StateAfterName: content},
+	}, nil
 }
 
 // A mixed plan needs a new observation and comparison of the approved
@@ -152,7 +168,7 @@ func (guard applyExecutionGuard) executePathRelease(
 	defer func() { resultErr = errors.Join(resultErr, entry.Close()) }()
 
 	return managementrelease.ExecuteFresh(ctx, managementrelease.FreshRelease{
-		Record: record, JournalEntry: entry, Controls: []fileset.FileTarget{release.state},
+		Record: record, JournalEntry: entry, Images: release.images,
 		Paths: managementrelease.Paths{State: paths.StatefilePath, RecoveryDir: paths.RecoveryDir, OutputRegistry: paths.OwnershipRegistryPath},
 	}, managementrelease.Options{
 		Filesystem: filesystem, Work: work,
