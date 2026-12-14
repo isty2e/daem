@@ -232,7 +232,11 @@ func printPathReleases(output io.Writer, paths []reconcile.PathRelease, verb str
 	for _, path := range paths {
 		name := projectionHumanReference(path.Subject()).displayName()
 		location := changeLocation(path.ConsumerTargets(), path.Scope())
-		printChangeRow(output, verb, name, location+"; "+path.Destination().String()+" unchanged")
+		item := path.Destination().String()
+		if address, setting := path.Setting(); setting {
+			item += " key " + Quote(address.KeyPath().String())
+		}
+		printChangeRow(output, verb, name, location+"; "+item+" unchanged")
 		if uses := path.Uses(); len(uses) > 1 {
 			writePathUses(output, path.Destination().String(), uses)
 		}

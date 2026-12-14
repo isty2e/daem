@@ -97,17 +97,57 @@ const (
 	ExcludedPossible PathExclusion = "possible" // No recipe rules out this placement.
 )
 
-// PathRelease describes relinquishing a complete installation, never a host write.
+// PathRelease identifies the whole installation or individual setting
+// relinquished at a path. It carries no live value or write permission.
 type PathRelease struct {
-	durable.ManagedPathState
-	uses []PathUse
+	subject     topology.SubjectID
+	scope       target.Scope
+	destination output.Destination
+	consumers   []target.Target
+	hash        artifact.ContentHash
+	kind        realization.PathProjectionContentKind
+	uses        []PathUse
+	setting     *aggregate.ProjectionAddress
 }
 
 func NewPathRelease(state durable.ManagedPathState, uses []PathUse) PathRelease {
-	return PathRelease{ManagedPathState: state, uses: slices.Clone(uses)}
+	return PathRelease{
+		subject: state.Subject(), scope: state.Scope(), destination: state.Destination(),
+		consumers: state.ConsumerTargets(), hash: state.ContentHash(), kind: state.ContentKind(),
+		uses: slices.Clone(uses),
+	}
 }
 
+func NewSettingRelease(state durable.ManagedAggregateState) PathRelease {
+	value := state.Contribution()
+	address := value.Address()
+	return PathRelease{
+		subject: state.Subject(), scope: value.Scope(), destination: value.AggregateRoot(),
+		consumers: []target.Target{value.Target()}, setting: &address,
+		hash: artifact.HashFileContent([]byte(value.CanonicalContribution())),
+	}
+}
+
+func (release PathRelease) Subject() topology.SubjectID { return release.subject }
+
+func (release PathRelease) Scope() target.Scope { return release.scope }
+
+func (release PathRelease) Destination() output.Destination { return release.destination }
+
+func (release PathRelease) ConsumerTargets() []target.Target { return slices.Clone(release.consumers) }
+
+func (release PathRelease) ContentHash() artifact.ContentHash { return release.hash }
+
+func (release PathRelease) ContentKind() realization.PathProjectionContentKind { return release.kind }
+
 func (release PathRelease) Uses() []PathUse { return slices.Clone(release.uses) }
+
+func (release PathRelease) Setting() (aggregate.ProjectionAddress, bool) {
+	if release.setting == nil {
+		return aggregate.ProjectionAddress{}, false
+	}
+	return *release.setting, true
+}
 
 type managedPathDecisionFacts struct {
 	desiredMembers           artifact.TreeMembers

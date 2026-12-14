@@ -14,6 +14,14 @@ import (
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
+func loadOutputRegistry(ctx context.Context, paths daempaths.Paths) (ownership.Registry, error) {
+	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+	if err != nil {
+		return ownership.Registry{}, fmt.Errorf("open ownership registry: %w", err)
+	}
+	return store.Load(ctx)
+}
+
 func buildOwnershipObservations(
 	ctx context.Context,
 	paths daempaths.Paths,
@@ -24,11 +32,7 @@ func buildOwnershipObservations(
 	selection targetselection.Selection,
 	releasing *ownership.OwnOutputRelease,
 ) (ownershipobserve.Result, error) {
-	registryStore, err := ownershipstore.New(paths.OwnershipRegistryPath)
-	if err != nil {
-		return ownershipobserve.Result{}, fmt.Errorf("open ownership registry: %w", err)
-	}
-	registry, err := registryStore.Load(ctx)
+	registry, err := loadOutputRegistry(ctx, paths)
 	if err != nil {
 		return ownershipobserve.Result{}, err
 	}

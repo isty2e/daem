@@ -1,13 +1,11 @@
 package recoverygate
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/output/ownership"
-	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 )
 
 // DocumentScope projects retained qualified comparisons, never live rights.
@@ -33,23 +31,4 @@ func DocumentScopeForObservations(observations []mutation.DirectoryEntryAuthorit
 		}
 	}
 	return ownership.NewDocumentScope(exact, missing)
-}
-
-func ObserveDocumentRegistry(ctx context.Context, path string, authority mutation.PhysicalAuthoritySet) (ownership.DocumentRegistryView, error) {
-	scope, err := DocumentScope(authority)
-	if err != nil {
-		return ownership.DocumentRegistryView{}, err
-	}
-	store, err := ownershipstore.New(path)
-	if err != nil {
-		return ownership.DocumentRegistryView{}, err
-	}
-	registry, err := store.Load(ctx)
-	if err != nil {
-		return ownership.DocumentRegistryView{}, err
-	}
-	if err := scope.RequireWritable(registry); err != nil {
-		return ownership.DocumentRegistryView{}, err
-	}
-	return registry.Documents(scope)
 }

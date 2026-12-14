@@ -48,8 +48,12 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	if err != nil {
 		return nil, err
 	}
+	_, _, codec, err := nativePersistenceCodecs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	physical, raw, err := statefile.LoadPhysicalFileWithOptions(ctx, path, statefile.ReadOptions{
-		Codec: statefile.DefaultPhysicalCodec(), PhysicalPathBudget: work,
+		Codec: codec, PhysicalPathBudget: work,
 	})
 	if err != nil {
 		return nil, err

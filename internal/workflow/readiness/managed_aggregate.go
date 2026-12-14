@@ -88,11 +88,11 @@ func buildManagedAggregatePlanningInputs(
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected Hook contributions: %w", err)
 	}
-	mcpExpected, err := lockrefine.MCPSubjects(
-		environment.MCPServers(),
-		environment.Extensions(),
-		mcpEncoder,
-	)
+	servers, err := environment.ManagedMCPServers()
+	if err != nil {
+		return managedAggregatePlanningInputs{}, err
+	}
+	mcpExpected, err := lockrefine.MCPSubjects(servers, environment.Extensions(), mcpEncoder)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected MCP contributions: %w", err)
 	}
@@ -160,6 +160,13 @@ func buildManagedAggregatePlanningInputs(
 		}
 	}
 	states := currentState.ManagedAggregates()
+	if !environment.Unmanaged().Empty() {
+		for _, state := range states {
+			if selection.Includes(state.Contribution().Target()) && projections.Includes(state.Subject()) && excludedSetting(environment.Unmanaged(), state) {
+				return managedAggregatePlanningInputs{}, fmt.Errorf("management release required before reconciling %q", state.Subject())
+			}
+		}
+	}
 	if len(native) != 0 && native[0].preparation != nil {
 		states = native[0].preparation.RemainingManagedAggregates()
 	}

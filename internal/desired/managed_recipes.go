@@ -5,6 +5,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/instructions"
+	"github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -51,6 +52,29 @@ func (environment Environment) RecipeUnits() []ManagementUnit {
 		units = append(units, ManagementUnit{resource: config.ID(), scope: config.Scope(), target: config.Target()})
 	}
 	return units
+}
+
+// ManagedMCPServers keeps each active binding's own transport and backend.
+// Provider declarations are separate resources.
+func (environment Environment) ManagedMCPServers() ([]mcp.Server, error) {
+	if environment.unmanaged.Empty() {
+		return environment.MCPServers(), nil
+	}
+	servers := make([]mcp.Server, 0, len(environment.mcpServers))
+	for _, server := range environment.mcpServers {
+		bindings := slices.DeleteFunc(server.Bindings(), func(binding mcp.Binding) bool {
+			return environment.unmanaged.ExcludesResource(server.ID(), binding.Scope(), binding.Target())
+		})
+		if len(bindings) == 0 {
+			continue
+		}
+		active, err := mcp.New(mcp.Spec{Name: server.ID().Name(), Bindings: bindings})
+		if err != nil {
+			return nil, err
+		}
+		servers = append(servers, active)
+	}
+	return servers, nil
 }
 
 // ExcludesResource matches a whole resource at one placement. A key-only

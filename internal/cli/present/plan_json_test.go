@@ -209,6 +209,41 @@ func TestPrintPlanJSONIncludesSubjectProjectionActions(t *testing.T) {
 	}
 }
 
+func TestMCPReleaseReportsOneSettingWithoutItsValue(t *testing.T) {
+	decision, _ := mcpProjectionRemovalPlan(t, "remove managed entry").Decisions()[0].Aggregate()
+	previous, ok := decision.PreviousContribution()
+	if !ok {
+		t.Fatal("missing MCP baseline")
+	}
+	state, err := durable.NewManagedAggregateState(decision.Subject(), previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releases := []reconciliation.PathRelease{reconciliation.NewSettingRelease(state)}
+	var preview, result bytes.Buffer
+	if err := PrintPlanJSON(&preview, PlanJSONInput{Command: "apply", Mode: "dry-run", PathReleases: releases}); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrintApplyResultJSON(&result, ApplyResultJSONInput{PathReleases: releases}); err != nil {
+		t.Fatal(err)
+	}
+	for _, payload := range [][]byte{preview.Bytes(), result.Bytes()} {
+		var response struct {
+			Actions []planJSONAction `json:"actions"`
+		}
+		if err := json.Unmarshal(payload, &response); err != nil || len(response.Actions) != 1 {
+			t.Fatalf("expected one action: %s, %v", payload, err)
+		}
+		row := response.Actions[0]
+		if row.Kind != "release" || row.Reason != "excluded" || row.Subject == nil || row.Subject.Name != "context7" ||
+			row.Projection == nil || row.Projection.Target != "claude-code" || row.Projection.Scope != "project" ||
+			row.Projection.ConfigPath != ".mcp.json" || row.Projection.ContentPath != "/mcpServers/context7" ||
+			row.ContentPath != row.Projection.ContentPath || row.ResourceID != "" || bytes.Contains(payload, []byte("npx")) {
+			t.Fatalf("expected a setting-level release without the server command: %s", payload)
+		}
+	}
+}
+
 func TestPrintPlanJSONIncludesMCPRemovalDetail(t *testing.T) {
 	detail := "managed MCP config entry will be removed; runtime absence is not claimed"
 	var stdout bytes.Buffer

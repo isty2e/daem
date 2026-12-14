@@ -129,11 +129,11 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 		return lock.File{}, err
 	}
 
-	lockedMCPSubjects, err := refine.MCPSubjects(
-		environment.MCPServers(),
-		environment.Extensions(),
-		options.MCPContributionEncoder,
-	)
+	servers, err := environment.ManagedMCPServers()
+	if err != nil {
+		return lock.File{}, err
+	}
+	lockedMCPSubjects, err := refine.MCPSubjects(servers, environment.Extensions(), options.MCPContributionEncoder)
 	if err != nil {
 		emitSnapshotValidationFailed(options.Events, err)
 		return lock.File{}, err

@@ -476,7 +476,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if planned.nativePlan != nil {
 			view, err = planned.assessment.NativeObservedDocuments(scope)
 		} else {
-			view, err = recoverygate.ObserveDocumentRegistry(ctx, planned.context.Paths.OwnershipRegistryPath, physical)
+			view, err = planned.context.PersistenceEpoch.ObserveDocuments(ctx, planned.context.Paths, scope)
 		}
 		if err != nil {
 			return applyAuthorityEvidence{}, err

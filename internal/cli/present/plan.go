@@ -275,13 +275,27 @@ func planJSONActionsForPlan(planResult reconcile.Result, settings durable.Claude
 	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount()+len(releases))
 	for _, release := range releases {
 		resourceID, resource := planJSONEntityResource(release.Subject())
-		result = append(result, planJSONAction{
+		row := planJSONAction{
 			Kind: "release", Reason: "excluded", Subject: planJSONSubjectFor(release.Subject()),
 			ResourceID: resourceID, Resource: resource, Scope: string(release.Scope()), Destination: release.Destination().String(),
-			Targets: targetStrings(release.ConsumerTargets()), ContentKind: string(release.ContentKind()),
-			StateHash:                 string(release.ContentHash()),
-			planJSONPathParticipation: planJSONPathParticipation{Uses: pathUseRows(release.Uses())},
-		})
+			StateHash: string(release.ContentHash()),
+		}
+		if address, setting := release.Setting(); setting {
+			content, keys, err := aggregateJSONAddress(release.Subject(), address)
+			if err != nil {
+				return nil, err
+			}
+			row.Target = string(address.Document().Target())
+			row.ContentPath, row.KeyPath = content, keys
+			row.Projection = &planJSONProjection{
+				Target: row.Target, Scope: row.Scope, ConfigPath: row.Destination,
+				ContentPath: content, KeyPath: keys,
+			}
+		} else {
+			row.Targets, row.ContentKind = targetStrings(release.ConsumerTargets()), string(release.ContentKind())
+			row.Uses = pathUseRows(release.Uses())
+		}
+		result = append(result, row)
 	}
 	for _, decision := range retainedApplyDecisions(planResult.Decisions(), deferred) {
 		action, err := planJSONActionForDecision(decision, settings)

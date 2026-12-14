@@ -909,7 +909,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			return planned, err
 		}
 		for _, state := range release.Retiring {
-			kept, err := observeReleasePath(loaded, state.Destination())
+			kept, err := observeReleasePath(loaded, state)
 			if err != nil {
 				return planned, err
 			}
@@ -968,6 +968,9 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	planned.result = result
 	planned.assessment = planning
 	if planned.pathRelease != nil {
+		// The journal already holds the original State and claims. Compare
+		// the remaining writes against the same epoch as reconciliation.
+		planned.context.PersistenceEpoch = *assessmentInput.PersistenceEpoch
 		if !planned.pathRelease.record.Owner().ExactEqual(planning.Owner) {
 			return planned, fmt.Errorf("management owner changed during apply planning")
 		}

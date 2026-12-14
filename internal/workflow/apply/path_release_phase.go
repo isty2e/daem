@@ -15,8 +15,8 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/operationplan"
-	"github.com/isty2e/daem/internal/output"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 )
 
@@ -85,21 +85,21 @@ func preflightReleaseWork(ctx context.Context, current commandPlan, providers []
 // The State row disappears at settlement. Retain the selected entry, not
 // the live file or its referent, until the last continuation is qualified.
 type preservedReleasePath struct {
-	destination output.Destination
-	entry       mutation.DirectoryEntryAuthorityObservation
+	release reconcile.PathRelease
+	entry   mutation.DirectoryEntryAuthorityObservation
 }
 
 func (path preservedReleasePath) equal(other preservedReleasePath) bool {
-	return path.destination == other.destination && path.entry.Equal(other.entry)
+	return path.release.Subject() == other.release.Subject() && path.release.Destination() == other.release.Destination() && path.entry.Equal(other.entry)
 }
 
-func observeReleasePath(loaded commandContext, destination output.Destination) (preservedReleasePath, error) {
-	path, err := destinationResolver(loaded.Paths).Resolve(destination, loaded.physicalBudget)
+func observeReleasePath(loaded commandContext, release reconcile.PathRelease) (preservedReleasePath, error) {
+	path, err := destinationResolver(loaded.Paths).Resolve(release.Destination(), loaded.physicalBudget)
 	if err != nil {
 		return preservedReleasePath{}, err
 	}
 	entry, err := mutation.ObserveDirectoryEntryAuthorityBounded(path, physicalwork.MaximumPhysicalPathDepth, loaded.physicalBudget)
-	return preservedReleasePath{destination, entry}, err
+	return preservedReleasePath{release, entry}, err
 }
 
 // Include record-only adoptions: they can reclaim a preserved installation
@@ -120,20 +120,59 @@ func requireReleaseDisjoint(planned commandPlan, writes mutation.PhysicalAuthori
 		entries = append(entries, entry)
 	}
 	for _, kept := range planned.preserved {
-		current, err := observeReleasePath(planned.context, kept.destination)
+		current, err := observeReleasePath(planned.context, kept.release)
 		if err != nil {
 			return err
 		}
 		if !kept.equal(current) {
-			return fmt.Errorf("destination %q selected for release has changed", kept.destination)
+			return fmt.Errorf("destination %q selected for release has changed", kept.release.Destination())
 		}
+		siblingEdit := kept.allowsSiblingEdit(planned)
 		for _, entry := range entries {
-			if kept.entry.MayOverlap(entry) {
-				return fmt.Errorf("apply work overlaps destination %q selected for release", kept.destination)
+			if kept.entry.MayOverlap(entry) && !(siblingEdit && kept.entry.Equal(entry)) {
+				return fmt.Errorf("apply work overlaps destination %q selected for release", kept.release.Destination())
 			}
 		}
 	}
 	return nil
+}
+
+// Only a structured edit of this same document may share the entry.
+// A whole-document replacement or an overlapping adoption is not a sibling.
+func (path preservedReleasePath) allowsSiblingEdit(plan commandPlan) bool {
+	setting, present := path.release.Setting()
+	if !present {
+		return false
+	}
+	sharesDocument := func(document aggregate.DocumentAddress) bool {
+		if document == setting.Document() {
+			return true
+		}
+		for _, group := range plan.assessment.NativeApproval {
+			if group.Authority.Equal(path.entry) && slices.Contains(group.Aliases, document) {
+				return true
+			}
+		}
+		return false
+	}
+	sibling := false
+	for _, decision := range plan.assessment.Reconciliation.MutatingDecisions() {
+		if whole, ok := decision.ManagedPath(); ok {
+			if whole.Destination() == path.release.Destination() {
+				return false
+			}
+			continue
+		}
+		part, ok := decision.Aggregate()
+		if !ok || !sharesDocument(part.Contract().Address().Document()) {
+			continue
+		}
+		if setting.Footprint().Overlaps(part.Footprint()) {
+			return false
+		}
+		sibling = true
+	}
+	return sibling
 }
 
 type releasedRemainder struct {

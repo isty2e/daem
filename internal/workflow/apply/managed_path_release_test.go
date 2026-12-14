@@ -250,6 +250,7 @@ func pathReleaseInput(t *testing.T, paths daempaths.Paths, selection desired.Unm
 		return desiredtest.Environment(t, desired.Spec{
 			Targets: env.Targets(), Defaults: desiredtest.Defaults(t, target.ScopeProject, skill.InstallModeCopy), Unmanaged: selection,
 			Instructions: env.Instructions(), Skills: env.Skills(), SkillSets: env.SkillSets(),
+			AgentConfigs: env.AgentConfigs(), MCPServers: env.MCPServers(), Extensions: env.Extensions(),
 		}), paths, nil
 	}
 	return input

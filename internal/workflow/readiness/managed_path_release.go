@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -43,7 +44,15 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	}
 
 	// Resolve ownership by address, without reading a retiring file or tree.
-	own, err := buildOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), nil, nil, before, input.Selection, nil)
+	registry, err := loadOutputRegistry(ctx, input.Paths)
+	if err != nil {
+		return nil, err
+	}
+	own, err := ownershipobserve.Build(ownershipobserve.Input{
+		Paths: input.Paths, Resolver: ownershipobserve.DestinationResolver(input.Resolver),
+		StatePaths: before.ManagedPaths(), StateAggregates: before.ManagedAggregates(),
+		Selection: input.Selection, Registry: registry,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -55,11 +64,15 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := planPathRelease(input.Environment, input.Lockfile.Locked, reconcileprojection.ManagedPathReleaseInput{
+	selected := reconcileprojection.ManagedPathReleaseInput{
 		Context: input.Context,
 		Before:  before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Owner: own.Owner, Ownership: observations,
-	}, expectations)
-	if err != nil || len(plan.Retiring) == 0 {
+	}
+	plan, err := planPathRelease(input.Environment, input.Lockfile.Locked, selected, expectations)
+	if err != nil {
+		return nil, err
+	}
+	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil || len(plan.Retiring) == 0 {
 		return nil, err
 	}
 	if !input.PersistenceEpoch.owner.ExactEqual(own.Owner) {
@@ -71,8 +84,8 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 func (release PathRelease) RemainingInput(input Input) Input {
 	projected := *input.PersistenceEpoch
 	projected.currentState = release.After
+	projected.releasing = release.Outputs
 	input.PersistenceEpoch = &projected
-	input.releasing = release.Outputs
 	return input
 }
 

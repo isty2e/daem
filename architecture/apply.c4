@@ -41,14 +41,17 @@ views {
   }
 
   dynamic view managedPathRelease {
-    title 'Relinquish management without changing the installed path'
+    title 'Relinquish management of an installation or a server entry'
     description '''
-      Internal Apply path for instructions and copied skills. Release changes management, not the installed
-      file or tree. When the same approval includes independent work, qualify it before release and check it
-      again after journal retirement. A later failure leaves the release in effect. Recovery can settle an
-      interrupted release but cannot start the remaining work.
+      This internal Apply path preserves the installed instruction, copied skill or individual MCP entry. An approved
+      edit to another setting can still change the shared file. Assess that edit against the State
+      and ownership expected after release, then check both again after journal retirement. A later
+      failure leaves the release in effect. Recovery cannot start the remaining work.
     '''
+    link ../internal/desired/managed_recipes.go 'Select each MCP binding independently of its provider'
     link ../internal/workflow/readiness/managed_path_release.go 'Check the full placement and use the reduced snapshot for the remaining assessment'
+    link ../internal/workflow/readiness/setting_release.go 'Select server entries and partition claims by document'
+    link ../internal/workflow/apply/setting_release_test.go 'Re-entry, provider retention and edits to sibling settings'
     link ../internal/workflow/apply/managed_path_release.go 'Bind approval to the exact State change and any selected global claims'
     link ../internal/workflow/apply/managed_path_release_test.go 'Interrupted publication, recovery and retry'
     link ../internal/workflow/apply/path_release_phase.go 'Compare the reserved work and authority with the fresh plan'
@@ -56,10 +59,10 @@ views {
 
     daem.commands.apply -> daem.barrier 'Check for unfinished work'
     daem.commands.apply -> files.state 'Identify placements covered by explicit exclusions'
-    daem.commands.apply -> files.registries 'Qualify ownership of selected global paths'
+    daem.commands.apply -> files.registries 'Qualify global claims and document bindings'
     daem.commands.apply -> daem.services.native 'Assess remaining work against projected State and ownership'
-    daem.commands.apply -> daem.safety 'Bind both phases and check that other work preserves the released paths'
-    daem.commands.apply -> daem.cli.run 'Disclose retiring consumers and the path left unchanged'
+    daem.commands.apply -> daem.safety 'Bind both phases and check that other work preserves each released output'
+    daem.commands.apply -> daem.cli.run 'Identify each installation or setting that will cease to be managed'
     operator -> daem.cli.run 'Approve the selection'
     daem.cli.run -> daem.commands.apply 'Consume the prepared plan'
     daem.commands.apply -> daem.io.leases 'Acquire leases and recheck the plan'
