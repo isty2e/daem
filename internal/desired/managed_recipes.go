@@ -70,6 +70,33 @@ func (environment Environment) ManagedSkills() ([]skill.Skill, error) {
 	return recipes, nil
 }
 
+// ManagedInstruction filters the consumers and their renderings together.
+func (set UnmanagedSet) ManagedInstruction(value instructions.Instructions) (instructions.Instructions, bool, error) {
+	if set.Empty() {
+		return value, true, nil
+	}
+	targets := value.Targets()
+	active := set.managedTargets(value.ID(), value.Scope(), targets)
+	if len(active) == 0 {
+		return instructions.Instructions{}, false, nil
+	}
+	if len(active) == len(targets) {
+		return value, true, nil
+	}
+
+	renderings := value.Renderings()
+	for consumer := range renderings {
+		if !slices.Contains(active, consumer) {
+			delete(renderings, consumer)
+		}
+	}
+	selected, err := instructions.New(instructions.Spec{
+		Name: value.ID().Name(), Source: value.Source(), Targets: active,
+		Scope: value.Scope(), Renderings: renderings,
+	})
+	return selected, err == nil, err
+}
+
 // ManagedInstructions returns active instruction recipes without changing
 // the renderings that authoring must retain for later re-selection.
 func (environment Environment) ManagedInstructions() ([]instructions.Instructions, error) {
@@ -78,30 +105,13 @@ func (environment Environment) ManagedInstructions() ([]instructions.Instruction
 	}
 	var recipes []instructions.Instructions
 	for _, value := range environment.instructions {
-		targets := value.Targets()
-		active := environment.unmanaged.managedTargets(value.ID(), value.Scope(), targets)
-		if len(active) == 0 {
-			continue
-		}
-		if len(active) == len(targets) {
-			recipes = append(recipes, value)
-			continue
-		}
-
-		renderings := value.Renderings()
-		for consumer := range renderings {
-			if !slices.Contains(active, consumer) {
-				delete(renderings, consumer)
-			}
-		}
-		selected, err := instructions.New(instructions.Spec{
-			Name: value.ID().Name(), Source: value.Source(), Targets: active,
-			Scope: value.Scope(), Renderings: renderings,
-		})
+		active, managed, err := environment.unmanaged.ManagedInstruction(value)
 		if err != nil {
 			return nil, err
 		}
-		recipes = append(recipes, selected)
+		if managed {
+			recipes = append(recipes, active)
+		}
 	}
 	return recipes, nil
 }

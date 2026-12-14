@@ -14,11 +14,13 @@ import (
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/desired/skill"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
+	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/keypath"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/lock"
+	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -307,7 +309,9 @@ func TestInstructionLastUseAfterChangeOfAddress(t *testing.T) {
 func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) projectionPlanningInput {
 	t.Helper()
 	env := desiredtest.Environment(t, spec)
-	expected, err := lockrefine.ExpectedManagedPaths(env, lock.LockedSection{})
+	spec.Unmanaged = desired.UnmanagedSet{}
+	original := desiredtest.Environment(t, spec)
+	expected, err := lockrefine.ExpectedManagedPaths(original, lock.LockedSection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,13 +323,18 @@ func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash)
 		Kind: entity.KindInstructions, Name: "guide", SourceID: "local:notes.md?mode=vendor", ArtifactKind: artifact.ArtifactKindFile,
 		ContentHash: hash, ExactFileUse: &fileUse,
 	})
+	prior := snapshottest.File(t, append(expected, supply)...)
+	contracted, err := lockbuild.ContractPathLock(original, prior, env.Unmanaged())
+	if err != nil {
+		t.Fatal(err)
+	}
 	observed, err := observe.NewExactSupplyObservation(supply.SubjectID(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return projectionPlanningInput{
 		environment:        env,
-		locked:             snapshottest.Section(t, append(expected, supply)...),
+		locked:             contracted.Locked,
 		supplyObservations: []observe.ExactSupplyObservation{observed},
 	}
 }
@@ -394,25 +403,37 @@ func TestSharedInstructionStaysManaged(t *testing.T) {
 		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
 		Scope: target.ScopeProject, Targets: consumers,
 	})}
-	input := instructionPlan(t, spec, artifact.HashFileContent([]byte("new")))
-	input.currentState = before
-	input.managedPathStates = before.ManagedPaths()
-	input.managedPathEvidence = recordedEvidence(t, state, true)
-
-	for _, test := range []struct {
-		selected []target.Target
-		want     reconcile.ManagedPathDecisionKind
-		recorded []target.Target
-	}{
-		{consumers[:1], reconcile.ManagedPathReplace, consumers},
-		{consumers[1:], reconcile.ManagedPathRecord, consumers[:1]},
-		{consumers, reconcile.ManagedPathReplace, consumers[:1]},
-	} {
-		input.selectedTargets = releaseInput(t, before, test.selected).SelectedTargets
+	base := instructionPlan(t, spec, artifact.HashFileContent([]byte("new")))
+	step := func(current durable.Snapshot, selected []target.Target, want reconcile.ManagedPathDecisionKind, recorded []target.Target) durable.Snapshot {
+		t.Helper()
+		input := base
+		input.currentState = current
+		input.managedPathStates = current.ManagedPaths()
+		input.managedPathEvidence = recordedEvidence(t, input.managedPathStates[0], true)
+		input.selectedTargets = releaseInput(t, current, selected).SelectedTargets
 		paths, _, err := buildProjectionDecisions(input)
-		if err != nil || len(paths) != 1 || paths[0].Kind() != test.want || !slices.Equal(paths[0].ConsumerTargets(), test.recorded) {
-			t.Fatalf("selection %v: %v, %v", test.selected, paths, err)
+		if err != nil || len(paths) != 1 || paths[0].Kind() != want || !slices.Equal(paths[0].ConsumerTargets(), recorded) {
+			t.Fatalf("selection %v: want %s for %v, got %v, %v", selected, want, recorded, paths, err)
 		}
+		effects, err := effectpreparation.ManagedPathEffects(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := effectpreparation.AfterManagedPaths(current, effects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+
+	codex, pi := consumers[:1], consumers[1:]
+	together := step(before, consumers, reconcile.ManagedPathReplace, codex)
+	updated := step(before, codex, reconcile.ManagedPathReplace, consumers)
+	departed := step(before, pi, reconcile.ManagedPathRecord, codex)
+	if !step(updated, pi, reconcile.ManagedPathRecord, codex).Equal(together) ||
+		!step(departed, codex, reconcile.ManagedPathReplace, codex).Equal(together) ||
+		!step(together, consumers, reconcile.ManagedPathNoOp, codex).Equal(together) {
+		t.Fatal("the order of an in-place update and Pi's departure changed the final management record")
 	}
 }
 

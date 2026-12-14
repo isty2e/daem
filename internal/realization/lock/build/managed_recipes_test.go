@@ -188,9 +188,14 @@ func TestRemovingAgentConfigPreservesInactiveSkillMembership(t *testing.T) {
 
 func unmanagedCodexRecipes(t *testing.T, resources ...entity.ID) desired.UnmanagedSet {
 	t.Helper()
+	return pathExclusions(t, target.TargetCodex, resources...)
+}
+
+func pathExclusions(t *testing.T, consumer target.Target, resources ...entity.ID) desired.UnmanagedSet {
+	t.Helper()
 	var units []desired.ManagementUnit
 	for _, id := range resources {
-		unit, err := desired.NewManagementUnit(id, target.ScopeProject, target.TargetCodex, keypath.KeyPath{})
+		unit, err := desired.NewManagementUnit(id, target.ScopeProject, consumer, keypath.KeyPath{})
 		if err != nil {
 			t.Fatal(err)
 		}
