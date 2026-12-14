@@ -58,7 +58,7 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Resolve selector-backed membership at lock comparison
 
-`lock` and `outdated` SHALL list direct child directories of the selected roots and apply the [selector grammar](../../../internal/desired/skill/selector.go). `glob:` uses Go's `path.Match` including character classes and brackets for literal metacharacters; `/` and `\` are not admitted in glob patterns. `regex:` uses Go regular expressions, with anchoring available for full-name matches. Selectors address names, not paths; `name:` and `[[skill_set]]` are not alternate public forms. During lock generation, every include must match and the final set after exclusion must be nonempty; excludes may match nothing. Each selected child is validated as a skill. Results are deterministic by resource name and source identity.
+`lock` and `outdated` SHALL list direct child directories of the selected roots and apply the [selector grammar](../../../internal/desired/skill/selector.go). `glob:` uses Go's `path.Match` including character classes and brackets for literal metacharacters; `/` and `\` are not admitted in glob patterns. `regex:` uses Go regular expressions, with anchoring available for full-name matches. Selectors address names, not paths; `name:` and `[[skill_set]]` are not alternate public forms. During lock generation, every include must match and the final set after exclusion must be nonempty; excludes may match nothing. Daem checks all selected IDs and destinations for conflicts, but validates skill contents only for children with a managed target. [Inactive membership](../lockfile/spec.md#requirement-retain-selector-membership-separately-from-installation-authority) does not pin a source. Results are deterministic by resource name and source identity.
 
 Each child's locked provenance is correlated with the group declaration, not its array position. `apply` and `status` use that recorded membership and require the declaration identity to still match. They do not relist roots for new children. Changing a selector that owns locked membership can make the lock stale; normal removal follows relocking and state-owned reconciliation. `doctor` shares one local listing view for its checks and does not expand remote groups.
 
@@ -66,6 +66,28 @@ Each child's locked provenance is correlated with the group declaration, not its
 
 - **WHEN** a new skill directory appears below a selector root after lock generation
 - **THEN** ordinary status and apply do not add it, while a new lock comparison can see it
+
+### Requirement: Preserve management across skill declaration forms
+
+Given the same host, management records and command selection, daem SHALL produce the same host actions and ownership changes for equivalent skills declared directly, by `names` or by a locked `include`. Compare the expanded skill IDs, installed names, resolved content, targets, scope, placements, policies and management selections. The lock ties each selected child to its group for membership checks. That link is not part of the installation's identity. Regrouping alone does not transfer ownership.
+
+An explicit management exclusion selects an installation by skill ID, target and scope. Removing a recipe or changing a group selector can instead lead to ordinary removal. The [management release](../durable-management-formats/spec.md#requirement-bind-a-common-management-release-record-to-its-phase-file) scenarios below apply to the internal plan. Public manifests cannot yet request a release.
+
+#### Scenario: Rewrite a group before another workspace relinquishes management
+
+- **WHEN** a group is replaced with equivalent direct skills and the same installation remains excluded from management after relocking
+- **THEN** applying the change in another workspace that manages those skills releases only that installation, leaves its tree in place and keeps its siblings managed
+
+#### Scenario: Two skills share an installed name
+
+- **WHEN** independently declared skill IDs use the same installed name at distinct destinations with nonoverlapping target and scope pairs
+- **THEN** a management declaration for one of those IDs does not apply to the other
+
+#### Scenario: A local extra survives release but prevents new adoption
+
+- **WHEN** a user adds a local file beside the unchanged shipped files of a copied skill with recorded membership
+- **THEN** the extra alone does not make the managed skill drift, and releasing it keeps the entire tree
+- **AND** if the same recipe is reactivated, the unowned tree with that extra no longer passes whole-tree adoption, even with `--manage-existing`
 
 ### Requirement: Bound group expansion without accepting a partial selection
 

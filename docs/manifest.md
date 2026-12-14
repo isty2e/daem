@@ -314,7 +314,10 @@ Validation rules:
 
 - `name` is required and must be usable as one safe directory component. Empty names, `.`, `..`, names starting with `~`, and names containing `/` or `\` are rejected.
 - `id`, when present, must be usable as one safe resource id component and must be unique across normalized skill resources. When omitted, `name` is used as the resource id.
-- Two skill resources may use the same `name` only when their target/scope destinations do not overlap and their `id` values are distinct. This permits target-specific resources such as Codex and Claude Code skills that both install as `review`, while still rejecting two Codex global skills that would both write `review`.
+- Two skills can both install as `review` if their IDs differ and they share
+  no target/scope pair. For example, one can target Codex and the other
+  Claude Code at separate paths. Choosing different `install_to` roots does
+  not allow two global Codex skills named `review`.
 - `source` is required.
 - S3 skill sources must use `format = "tar"` or `format = "tar.gz"`. S3 file
   objects are for instructions, not skill directories.
@@ -384,6 +387,12 @@ installation, it removes the old directory **including those extra files**.
 Keep anything you need across updates outside the installed skill directory.
 The same rules apply to each child of a skill group.
 
+If daem has no management record for the directory, `daem apply --manage-existing`
+checks the **whole directory** before registering it. For example, a local
+`notes.txt` beside an unchanged `SKILL.md` blocks registration if the skill
+doesn't ship `notes.txt`. Preview with `daem apply --dry-run --manage-existing`
+before deciding whether to move the extra file elsewhere.
+
 The lockfile uses `skill.id` when present and otherwise
 `skill.name` as the resource id. Frontmatter keys that are specific to one
 target, such as Claude Code tool-permission fields, are not lock-blocking for
@@ -398,20 +407,23 @@ example `id = "codex_global_review", name = "review"` and `id =
 
 ## Skill Groups
 
-Skill groups are declared with `[[skill_group]]`. They keep one source root,
-target set, scope, install mode, and portability setting for several child
-skills. Each locked child is one generic `[[locked.subject]]` row. A
-selector-backed child records the canonical identity of the `[[skill_group]]`
-declaration that selected it; explicit groups normalize to ordinary Skills.
+Use `[[skill_group]]` when several skills share a source root and installation
+settings. Choose how daem finds the children:
 
-There are two group forms:
+- `names` lists them explicitly. Daem reads each name as a separate skill
+  when it loads the manifest.
+- `include` selects direct child directories by pattern. `daem lock` lists
+  the root, removes any `exclude` matches and records the selected children.
 
-- Explicit groups set `names`. Manifest normalization expands every listed
-  name into an ordinary per-skill resource before lock, status, or apply.
-- Selector-backed groups set `include` and optional `exclude`. The group stays
-  canonical until `daem lock`; lock resolves the source root, lists its direct
-  child directories, applies selectors, validates each selected child as a
-  skill artifact, and writes expanded Skill `locked.subject` entries.
+Suppose `skills/` contains only `alpha` and `beta`. Two `[[skill]]` entries,
+`names = ["alpha", "beta"]` and `include = ["glob:*"]` give the same
+installation plan and ownership if the IDs, locked content, targets, scope,
+paths and policies are the same. Grouping uses each child's name as its ID,
+so converting a skill with a different `id` changes which skill daem manages.
+
+Run `daem lock` after regrouping. If the source tracks a Git branch, the
+new lock can also pick up changes to other skills. Set `ref` to a full
+commit ID to keep the version fixed.
 
 ```toml
 [[skill_group]]
@@ -443,9 +455,9 @@ targets = ["codex"]
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `names` | array of strings | for explicit groups | none | Explicit skill names to expand. Mutually exclusive with `include`. |
-| `include` | array of strings | for selector-backed groups | none | Selectors to expand at lock time. Mutually exclusive with `names`. |
-| `exclude` | array of strings | no | none | Selectors removed from the included child set. Valid only with `include`. |
+| `names` | array of strings | for explicit groups | none | Names of direct children. |
+| `include` | array of strings | for selector-backed groups | none | Patterns to match at lock time. |
+| `exclude` | array of strings | no | none | Patterns to subtract from the `include` matches. |
 | `source` | source object | yes | none | Git or local source root. |
 | `targets` | array of strings | no | top-level `targets` | Target hosts for each expanded skill. |
 | `scope` | string | no | `defaults.scope` | Install scope for each expanded skill. |
@@ -456,8 +468,10 @@ targets = ["codex"]
 
 Validation rules:
 
-- A group must set exactly one of `names` or `include`.
-- `names` and `include` must contain at least one entry when present.
+- Supply exactly one nonempty list: `names` or `include`. Use `exclude` only
+  with `include`. Daem treats empty lists as omitted. The editor schema
+  checks that at least one of `names` or `include` is present, but daem
+  checks which lists have entries.
 - Every group name must be a safe single path segment. Empty names, `.`, `..`,
   names starting with `~`, and names containing `/` or `\` are rejected.
 - Each expanded group member uses its name as its resource id. These ids must
@@ -471,11 +485,9 @@ Validation rules:
 - `target.<target>.install_to` follows the same target, scope, and catalog
   validation as an ordinary skill. Every expanded child inherits the selected
   root, and its own skill name is appended as the direct child.
-- Selector-backed child lock entries record
-  `skill_set_member.declaration_identity`. Together with the row's canonical
-  `entity_id`, `subject_id`, and `exact_supply`, this is sufficient to
-  reconstruct membership without relisting upstream source roots. Group array
-  position is diagnostic syntax only and is never persisted as identity.
+- Daem identifies a selector group by its declaration, not its position in
+  the manifest. See [Lock Behavior](#lock-behavior) for how the lock records
+  active and inactive members.
 - S3 skill groups are unsupported. S3 remains a single object source, not a
   prefix-directory filesystem; list S3-backed skills individually as archive
   objects.
@@ -492,20 +504,11 @@ source = { git = "https://github.com/owner/skills.git", path = "skills", ref = "
 targets = ["codex"]
 ```
 
-Current implementation boundary:
+Use `[[skill_group]]` for both forms. Daem rejects `[[skill_set]]` and
+`name:` selectors. Use `names` for a fixed list of children.
 
-- The implemented selector-backed declaration spelling is `[[skill_group]]`.
-  `[[skill_set]]` is not public syntax and is rejected by the current parser.
-- Implemented selector kinds are `glob:` and `regex:`. Canonical future
-  `name:` selectors and `names = [...]` normalization to exact `name:`
-  selectors are not implemented yet.
-- Current `lock` and `outdated` relist selector-backed skill-group source roots
-  at lock-comparison time. `apply` and `status` do not inspect upstream source
-  roots for new matches. Any future lock/update split requires an explicit
-  documented migration; it must not be inferred from schema syntax.
-- `doctor` lists local skill-group roots once per diagnostic run and shares the
-  resulting view across compatibility and retained-discovery checks. It does
-  not resolve remote skill-group sources for those checks.
+`doctor` lists each local group root once per run for its compatibility and
+discovery checks. It does not fetch remote groups for those checks.
 
 Selector syntax:
 
@@ -525,13 +528,15 @@ choose a narrower source directory or explicit names. An `exclude` rule does
 not refund the work already spent finding a match. See
 [skill-group troubleshooting](troubleshooting.md#lock-or-doctor-exceeded-the-skill-group-expansion-limit).
 
-`apply` and `status` reconstruct selector-backed children only from existing
-Skill `locked.subject` rows whose declaration identity still matches the
-current selector expression and other declaration facts. They do not inspect
-upstream source roots. New source directories are invisible to `apply` and
-`status` until `lock` or `outdated` reports them, while names removed by a
-selector edit make the old correlation stale and require `lock` before normal
-statefile-owned deletion planning can proceed.
+`daem status` and `daem apply` use the locked membership. If a new directory
+`gamma` matches `glob:*`, `daem outdated` can report it, but only a new lock
+adds it to the group. If you edit the selectors, run `daem lock` again
+before applying the change.
+
+If you drop a skill from `names` or filter it out with `include` or `exclude`,
+the group stops supplying it. After you relock, `daem apply` may **delete
+the previously managed directory**, including any extra files. Review
+`daem apply --dry-run` first.
 
 `daem add skill-group` writes only explicit `names` groups from repeated
 command-line `--member` values. Selector-backed groups are hand-authored TOML.

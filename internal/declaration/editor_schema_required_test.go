@@ -118,7 +118,7 @@ func TestManifestEditorSchemaRequiredAtEveryUseSite(t *testing.T) {
 	}
 	const codex = "version = 1\ntargets = [\"codex\"]\n"
 	const skill = codex + "[[skill]]\nname = \"review\"\nsource = { path = \"./missing\", mode = \"vendor\" }\n"
-	const group = codex + "[[skill_group]]\nnames = [\"review\"]\nsource = { path = \"./missing\", mode = \"vendor\" }\n"
+	const group = codex + "[[skill_group]]\nsource = { path = \"./missing\", mode = \"vendor\" }\n"
 	const hook = codex + "[[hook]]\nname = \"guard\"\nevent = \"PreToolUse\"\ncommand = \"true\"\n[[hook.target_override]]\ntarget = \"codex\"\n"
 	const asset = codex + "[hook_asset.guard]\nsource = \"./missing.sh\"\nkind = \"file\"\n"
 	const instructions = codex + "[instructions.project]\nsource = \"./missing.md\"\n"
@@ -154,9 +154,12 @@ path = "settings.json"
 source = "/missing/settings.json"
 `
 	witnesses := map[string][]editorOmissionWitness{
-		"$":                            {{content: codex}},
-		"$.skill[*]":                   {{content: skill, indices: []int{0}}},
-		"$.skill_group[*]":             {{content: group, indices: []int{0}}},
+		"$":          {{content: codex}},
+		"$.skill[*]": {{content: skill, indices: []int{0}}},
+		"$.skill_group[*]": {
+			{content: group + "names = ['review']\n", indices: []int{0}},
+			{content: group + "include = ['glob:*']\n", indices: []int{0}},
+		},
 		"$.hook[*]":                    {{content: hook, indices: []int{0}}},
 		"$.hook[*].target_override[*]": {{content: hook, indices: []int{0, 0}}},
 		"$.hook_asset.*":               {{content: asset, keys: []string{"guard"}}},

@@ -532,7 +532,8 @@
           "type": "boolean"
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "description": "Skill ID for management. Defaults to name. Changing the ID changes which skill daem manages."
         },
         "install_mode": {
           "type": "string"
@@ -607,13 +608,15 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Remove matches from include. After relocking, apply may delete a previously managed skill."
         },
         "include": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Select direct children with glob: or regex: patterns. Run daem lock to pick up new matches."
         },
         "install_mode": {
           "type": "string"
@@ -678,7 +681,20 @@
       "additionalProperties": false,
       "required": [
         "source"
-      ]
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "names"
+          ]
+        },
+        {
+          "required": [
+            "include"
+          ]
+        }
+      ],
+      "description": "Set one nonempty list: names for explicit members or include for selectors. Each child name is its skill ID."
     },
     "SkillTarget": {
       "type": "object",

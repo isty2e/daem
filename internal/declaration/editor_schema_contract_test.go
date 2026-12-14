@@ -46,6 +46,13 @@ source = "./missing.md"
 scope = ""
 targets = []
 `},
+		{"empty names alongside selectors", `version = 1
+targets = ["codex"]
+[[skill_group]]
+source = { path = "./missing", mode = "vendor" }
+names = []
+include = ["glob:*"]
+`},
 		{"empty unused source keys", `version = 1
 targets = ["codex"]
 [[skill]]

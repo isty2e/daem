@@ -216,6 +216,8 @@ func (builder *editorSchemaBuilder) field(owner reflect.Type, field reflect.Stru
 		}
 		property.Enum = editorSchemaStringEnum(values...)
 		property.Description = "Omission or an empty string uses the applicable default scope."
+	case owner == reflect.TypeFor[Skill]() && field.Name == "ID":
+		property.Description = "Skill ID for management. Defaults to name. Changing the ID changes which skill daem manages."
 	case owner == reflect.TypeFor[AgentConfig]() && field.Name == "Ownership":
 		property.Enum = editorSchemaStringEnum("", "keys", "document")
 	case owner == reflect.TypeFor[AgentConfig]() && field.Name == "Syntax":
