@@ -114,12 +114,14 @@ model {
   extend daem.owners.supply {
     declaredSource = domainObject 'Declared source' 'Git, local, or S3 provenance before resolution.' {
       description '''
-        `source.Source` selects a typed locator and source options. A symbolic Git ref or an unversioned object
-        can resolve differently on a later lock. A host carrier source is a different type of intent; it does not turn a
-        host installer or package into an exact Supply artifact.
+        `source.Source` records a locator and options. A branch, tag or S3 object can resolve differently on a later
+        lock. `acquisition.LockedRead` pairs the declaration with the address to fetch. Two declarations can share
+        a fetch at the same commit without sharing a source ID. A host installer or package is a carrier source,
+        not an exact Supply artifact.
       '''
       link ../../internal/supply/source/source.go 'Typed source provenance'
       link ../../internal/supply/source/git.go 'Git locator, selection, and ref'
+      link ../../internal/supply/source/acquisition/locked_read.go 'Declaration and retrieval address'
     }
     exactArtifact = domainObject 'Exact artifact identity' 'Source ID, optional resolved ref, kind, digest.' {
       description '''

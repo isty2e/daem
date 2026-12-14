@@ -174,11 +174,14 @@ source = { git = "https://github.com/owner/repo.git", path = "skills/oracle", re
 ```
 
 Use `refs/heads/main` when the name `main` identifies both a branch and a tag.
-Use a full commit ID to avoid following a moving ref. When a command uses the
-persistent source cache, as `daem lock` does by default, it can resolve a full
-remote commit pin without contacting the remote if it can verify the requested
-content in that repository's cache. Daem still resolves branch and tag names
-afresh. `daem lock --dry-run` and `daem outdated` use temporary caches instead.
+`daem lock` and `daem outdated` resolve branch and tag names afresh. Use a
+full commit ID to keep the same version across lock runs. With either form,
+`daem status` and `daem apply` use the commit recorded in the lockfile as
+long as the repository, path and selector still match.
+
+When daem already knows the commit ID, it can skip remote access if it can
+verify the requested content in the repository's persistent cache.
+`daem lock --dry-run` and `daem outdated` use temporary caches instead.
 
 A cache miss still requires access to the remote. If daem already has the
 commit but needs to retrieve missing objects, that fetch requires Git with
@@ -221,7 +224,10 @@ source = { s3 = "s3://daem/skills/oracle.tar.gz", format = "tar.gz", version_id 
 ```
 
 Use a single object, not a directory prefix. Configure credentials outside the
-manifest, and set `version_id` when the object version must stay fixed. See
+manifest. Set `version_id` to an immutable version to keep the same object
+across lock runs. Even if you omit it, `status` and `apply` request the version
+recorded by `lock` when S3 returns an immutable version ID. Downloading that
+version requires `s3:GetObjectVersion`. See
 [S3 source acquisition](../openspec/specs/source-acquisition/spec.md#requirement-resolve-local-and-s3-inputs-without-mixing-source-kinds)
 for accepted options, version identity, and cache behavior.
 
@@ -1580,13 +1586,11 @@ Current lock behavior:
 - Git repository paths are exported from the resolved commit. Archive entries that escape the artifact directory or resolve to links are rejected.
 - S3 sources are resolved through the AWS SDK default config chain, with
   per-source `region` as an optional override.
-- S3 VersionId is stored as `resolved_ref` when the service returns one. The
-  materialized artifact `content_hash` remains the integrity check whether or
-  not bucket versioning is enabled.
-- Explicit S3 `version_id` permits cache reuse before AWS client creation only
-  after exact source/version record and artifact-byte verification. Unversioned
-  sources refetch each sequential resolution; ETags do not confer immutable
-  identity.
+- `resolved_ref` records the VersionId S3 returned, or the requested ID if S3
+  omitted it. Daem verifies the `content_hash` even on a cache hit. It can reuse
+  an exact source and version match, but refetches objects with no version ID
+  or the mutable `null` version and compares their identity with the lock.
+  An ETag alone does not identify an immutable version.
 - S3 archive extraction rejects path traversal, symlinks, hardlinks, and special
   files. S3 prefix directory sources are unsupported.
 - Skill sources are validated as directories with a regular `SKILL.md`.

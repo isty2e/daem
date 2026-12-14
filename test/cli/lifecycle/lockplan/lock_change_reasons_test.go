@@ -44,6 +44,8 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				testkit.WriteFile(t, repo, "unselected.txt", "advance revision without changing instructions\n")
 			}
 			secondRevision := testkit.CommitRepository(t, repo, "advance source")
+			runLockReasonCLI(t, "status", "--check", "--manifest", manifest)
+
 			wantReasons := "resolved_ref,derivation"
 			wantAction := "noop"
 			wantExecuted := 0

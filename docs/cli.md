@@ -1613,6 +1613,11 @@ Status is read-only. It reports convergence across desired resources, exact
 lock identity, managed-state ownership, current host observations, modeled
 relation observations, and retained historical attempt diagnostics.
 
+If `main` advances after you run `daem lock`, `daem status --check` can still
+pass: it checks the installation against the locked commit. `daem apply` uses
+that same commit. Neither switches to the tip of `main` if the commit is
+unavailable. Use [`daem outdated`](#outdated) to see if the branch has moved.
+
 Default status rows name the resource, target and scope, then show the observed
 state or pending work. For example, `instruction/project  codex (project)` may
 show `output: pending (missing output)`. `apply` uses the same resource and

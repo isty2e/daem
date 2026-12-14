@@ -27,7 +27,11 @@ func materializeLockedFile(
 	locked lock.LockedSubjectContract,
 	requiredExecutable bool,
 ) (lockedFileMaterialization, error) {
-	resolution, err := resolver.Resolve(ctx, sourceSpec, acquisition.OperationOptions{})
+	lockedIdentity, ok := locked.ExactSupply()
+	if !ok {
+		return lockedFileMaterialization{}, fmt.Errorf("missing exact file source identity")
+	}
+	resolution, err := acquisition.ResolveForComparison(ctx, resolver, sourceSpec, lockedIdentity)
 	if err != nil {
 		return lockedFileMaterialization{}, fmt.Errorf("resolve source: %w", err)
 	}
@@ -35,8 +39,7 @@ func materializeLockedFile(
 	if identity.Kind() != artifact.ArtifactKindFile {
 		return lockedFileMaterialization{}, fmt.Errorf("source: expected file artifact")
 	}
-	lockedIdentity, ok := locked.ExactSupply()
-	if !ok || !lockedIdentity.Equal(identity) {
+	if !lockedIdentity.Equal(identity) {
 		return lockedFileMaterialization{}, fmt.Errorf("source identity does not match lockfile entry")
 	}
 	content, err := directfile.ReadExact(ctx, resolution.View(), identity)

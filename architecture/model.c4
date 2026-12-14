@@ -388,10 +388,13 @@ model {
       }
       source = component 'Source acquisition' {
         description '''
-          Source backends open rooted local or remote artifact views and own cache policy. A full remote Git commit
-          pin can use a qualified cached snapshot or export for its locator; symbolic selectors resolve freshly.
+          Backends open rooted artifact views and own cache policy. Lock generation resolves symbolic selectors.
+          Observation and payload preparation request the recorded commit or immutable S3 version for a matching
+          declaration. A qualified Git snapshot or export can satisfy a remote pin without a fetch.
         '''
         link ../internal/supply/source/resolution 'Source resolver'
+        link ../internal/assurance/observe/lock/source_epoch.go 'Batched observation of locked inputs'
+        link ../internal/effect/payload/build 'Reacquisition for writes'
         link ../internal/supply/source/backend 'Backend implementations'
       }
       observe = component 'Live observation adapters' {

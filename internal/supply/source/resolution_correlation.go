@@ -7,6 +7,29 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 )
 
+// IsImmutableS3Version excludes the null version, which can be overwritten
+// while bucket versioning is suspended.
+func IsImmutableS3Version(versionID string) bool {
+	return versionID != "" && versionID != "null"
+}
+
+// AtRevision returns the retrieval address for a previously resolved source.
+// Working inputs have no immutable address and must be read again.
+func (s Source) AtRevision(id artifact.SourceID, ref artifact.ResolvedRef) (Source, error) {
+	if err := ValidateResolutionCorrelation(s, id, ref); err != nil {
+		return Source{}, err
+	}
+	switch s.Kind() {
+	case SourceKindGit:
+		s.git.ref = GitRefSelector{kind: gitRefKindCommit, value: string(ref)}
+	case SourceKindS3:
+		if IsImmutableS3Version(string(ref)) {
+			s.s3.versionID = string(ref)
+		}
+	}
+	return s, nil
+}
+
 // ValidateResolutionCorrelation checks source-specific identity facts returned
 // by acquisition. Artifact content and materialized access remain foreign.
 func ValidateResolutionCorrelation(

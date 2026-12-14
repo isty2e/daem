@@ -53,7 +53,8 @@ func buildSkillPayloads(
 			return result, fmt.Errorf("skill %q: missing lockfile entry", skill.ID().Name())
 		}
 
-		resolution, err := resolver.Resolve(ctx, skill.Source(), acquisition.OperationOptions{})
+		lockedIdentity, _ := lockedContract.ExactSupply()
+		resolution, err := acquisition.ResolveForComparison(ctx, resolver, skill.Source(), lockedIdentity)
 		if err != nil {
 			return result, fmt.Errorf("skill %q: resolve source: %w", skill.ID().Name(), err)
 		}

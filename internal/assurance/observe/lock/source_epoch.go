@@ -109,38 +109,50 @@ func resolveSourceEpochCandidates(
 	}
 
 	requests := make([]acquisition.Request, 0, len(instructionCandidates)+len(skillCandidates)+len(hookAssetCandidates)+len(nativeDocuments))
-	entities := make([]entity.ID, 0, cap(requests))
-	appendRequest := func(id entity.ID, sourceSpec source.Source) error {
+	type slot struct {
+		entity entity.ID
+		read   acquisition.LockedRead
+	}
+	slots := make([]slot, 0, cap(requests))
+	appendRequest := func(id entity.ID, sourceSpec source.Source, contract lock.LockedSubjectContract) error {
+		identity, ok := contract.ExactSupply()
+		if !ok {
+			return fmt.Errorf("lock observation for %s has no exact supply", id)
+		}
+		read, err := acquisition.ReadForComparison(sourceSpec, identity)
+		if err != nil {
+			return fmt.Errorf("lock observation for %s: %w", id, err)
+		}
 		request, err := acquisition.NewRequest(
 			acquisition.RequestID(fmt.Sprintf("lock-observe:%s:%s", id.Kind(), id.Name())),
 			len(requests),
 			acquisition.OperationResolve,
-			sourceSpec,
+			read.Requested(),
 		)
 		if err != nil {
 			return err
 		}
 		requests = append(requests, request)
-		entities = append(entities, id)
+		slots = append(slots, slot{entity: id, read: read})
 		return nil
 	}
 	for _, candidate := range instructionCandidates {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
 	for _, candidate := range skillCandidates {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
 	for _, candidate := range hookAssetCandidates {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
 	for _, candidate := range nativeDocuments {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
@@ -170,7 +182,7 @@ func resolveSourceEpochCandidates(
 			return SourceEpoch{}, fmt.Errorf("lock observation source result[%d] does not match its request", index)
 		}
 		fact := sourceObservationFact{
-			source: requests[index].Source(),
+			source: slots[index].read.Declared(),
 			err:    result.Err(),
 		}
 		if fact.err == nil {
@@ -181,9 +193,12 @@ func resolveSourceEpochCandidates(
 					index,
 				)
 			}
-			fact.resolution = resolution
+			fact.resolution, err = slots[index].read.Correlate(resolution)
+			if err != nil {
+				return SourceEpoch{}, fmt.Errorf("lock observation source result[%d]: %w", index, err)
+			}
 		}
-		byEntity[entities[index]] = fact
+		byEntity[slots[index].entity] = fact
 	}
 
 	return SourceEpoch{
