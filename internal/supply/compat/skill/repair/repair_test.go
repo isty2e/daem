@@ -11,6 +11,29 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+func TestRepairChecksEachAdditionalRequesterOnTheEditedDocument(t *testing.T) {
+	// The long description blocks OpenCode but only warns on Pi. Claude
+	// accepts either spelling and does not require a name.
+	description := "description: " + strings.Repeat("x", 1025) + "\n---\n"
+	for _, tc := range []struct{ before, want string }{
+		{"", "name: oracle\n"},
+		{"name: legacy\n", "name: legacy\n"},
+	} {
+		root := t.TempDir()
+		writeTestFile(t, root, "skill.md", "---\n"+tc.before+description)
+		input, view := testArtifact(t, root)
+		result, err := Repair(t.Context(), input, view, "oracle", []target.Target{target.TargetClaudeCode},
+			target.TargetOpenCode, target.TargetPi)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { releaseResult(t, result) })
+		if got := readTestViewFile(t, resultView(t, result), "SKILL.md"); got != "---\n"+tc.want+description {
+			t.Fatalf("starting with %q: expected %q before the description, got %.40q", tc.before, tc.want, got)
+		}
+	}
+}
+
 func TestRepairSucceedsWithReadOnlySourceDirectories(t *testing.T) {
 	originalRoot := filepath.Join(t.TempDir(), "original")
 	writeTestFile(t, originalRoot, "skill.md", "---\ndescription: Demo skill\n---\n")

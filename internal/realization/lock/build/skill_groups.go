@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/skill"
@@ -12,8 +13,9 @@ import (
 )
 
 type lockableSkill struct {
-	Resource            skill.Skill
-	SkillSetDeclaration *skill.SkillSetDeclarationIdentity
+	Resource                skill.Skill
+	SkillSetDeclaration     *skill.SkillSetDeclarationIdentity
+	additionalRepairTargets []target.Target
 }
 
 func lockableSkills(
@@ -55,6 +57,15 @@ func lockableSkills(
 			}
 			continue
 		}
+
+		// Exclusions narrow installations, but the declared profiles still inform the shared repair.
+		if value.CompatRepair() && !environment.Unmanaged().Empty() {
+			managedTargets := value.Targets()
+			entry.additionalRepairTargets = slices.DeleteFunc(entry.Resource.Targets(), func(t target.Target) bool {
+				return slices.Contains(managedTargets, t)
+			})
+		}
+
 		entry.Resource = value
 		active = append(active, entry)
 	}

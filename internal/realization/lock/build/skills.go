@@ -24,7 +24,7 @@ func lockResolvedSkills(ctx context.Context, inputs []skillLockAssemblyInput, op
 			return nil, err
 		}
 
-		lockedSkill, err := lockSkill(ctx, input.value, input.skillSetDeclaration, input.artifact)
+		lockedSkill, err := lockSkill(ctx, input)
 		if err != nil {
 			options.Events.Emit(input.event(EventResourceLockFailed, err))
 			return nil, err
@@ -37,20 +37,16 @@ func lockResolvedSkills(ctx context.Context, inputs []skillLockAssemblyInput, op
 	return lockedSkills, nil
 }
 
-func lockSkill(
-	ctx context.Context,
-	value skill.Skill,
-	skillSetDeclaration *skill.SkillSetDeclarationIdentity,
-	resolved resolvedArtifactInput,
-) ([]lock.LockedSubjectContract, error) {
+func lockSkill(ctx context.Context, input skillLockAssemblyInput) ([]lock.LockedSubjectContract, error) {
+	value := input.value
 	var (
 		supply lock.LockedSubjectContract
 		err    error
 	)
 	if value.CompatRepair() {
-		supply, err = lockRepairedSkill(ctx, value, skillSetDeclaration, resolved)
+		supply, err = lockRepairedSkill(ctx, input)
 	} else {
-		supply, err = lockOriginalSkill(ctx, value, skillSetDeclaration, resolved)
+		supply, err = lockOriginalSkill(ctx, value, input.skillSetDeclaration, input.artifact)
 	}
 	if err != nil {
 		return nil, err

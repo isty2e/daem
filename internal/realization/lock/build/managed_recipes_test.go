@@ -23,7 +23,7 @@ import (
 func TestBuildOmitsInactiveRecipesBeforeResolvingSources(t *testing.T) {
 	consumers := []target.Target{target.TargetCodex}
 	notes := projectInstructions(t, "project", sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor), consumers)
-	oracle := projectCopySkill(t, "oracle", sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor), consumers, false)
+	oracle := projectCopySkill(t, "oracle", sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor), consumers, true)
 	environment := lockEnvironment(t, desired.Spec{
 		Instructions: []instructions.Instructions{notes},
 		Skills:       []skill.Skill{oracle},

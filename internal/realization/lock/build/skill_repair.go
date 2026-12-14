@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/realization/lock"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
 	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
@@ -15,12 +14,10 @@ import (
 
 func lockRepairedSkill(
 	ctx context.Context,
-	value skill.Skill,
-	skillSetDeclaration *skill.SkillSetDeclarationIdentity,
-	original resolvedArtifactInput,
+	input skillLockAssemblyInput,
 ) (locked lock.LockedSubjectContract, resultErr error) {
-	entityID := value.ID()
-	inputIdentity, inputView, err := original.exactArtifact(entityID)
+	value := input.value
+	inputIdentity, inputView, err := input.artifact.exactArtifact(value.ID())
 	if err != nil {
 		return lock.LockedSubjectContract{}, fmt.Errorf("lock skill %q: %w", value.ID().Name(), err)
 	}
@@ -30,6 +27,7 @@ func lockRepairedSkill(
 		inputView,
 		value.InstallName(),
 		value.Targets(),
+		input.additionalRepairTargets...,
 	)
 	if err != nil {
 		return lock.LockedSubjectContract{}, fmt.Errorf("repair skill %q: %w", value.ID().Name(), err)
@@ -85,7 +83,7 @@ func lockRepairedSkill(
 			return lock.LockedSubjectContract{}, fmt.Errorf("lock unchanged skill %q derivation: %w", value.ID().Name(), err)
 		}
 	}
-	correlation, err := skillSetMemberCorrelation(skillSetDeclaration)
+	correlation, err := skillSetMemberCorrelation(input.skillSetDeclaration)
 	if err != nil {
 		return lock.LockedSubjectContract{}, fmt.Errorf("lock repaired skill %q correlation: %w", value.ID().Name(), err)
 	}

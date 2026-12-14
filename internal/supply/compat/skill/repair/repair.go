@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
+	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
 	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -52,12 +52,15 @@ func (result Result) Release() error {
 
 // Repair copies and verifies original bytes, derives admitted operations, and
 // returns either the unchanged source view or owned repaired staging.
+// Required targets must all load the result. Additional declared targets can
+// request a repair only if the resulting skill would load for them.
 func Repair(
 	ctx context.Context,
 	input artifact.ExactIdentity,
 	view access.View,
 	installName string,
-	targets []target.Target,
+	required []target.Target,
+	additional ...target.Target,
 ) (Result, error) {
 	if err := validateRepairInput(ctx, input, view, installName); err != nil {
 		return Result{}, err
@@ -68,7 +71,7 @@ func Repair(
 		return Result{}, err
 	}
 	draft := repairDraft{}
-	if err := planAndApply(ctx, staging.artifactRoot, input.SourceID(), installName, targets, &draft); err != nil {
+	if err := planAndApply(ctx, staging.artifactRoot, input.SourceID(), installName, required, additional, &draft); err != nil {
 		return Result{}, releaseWithError(&staging, err)
 	}
 
@@ -174,7 +177,7 @@ func planAndApply(
 	root string,
 	sourceID artifact.SourceID,
 	installName string,
-	targets []target.Target,
+	required, additional []target.Target,
 	draft *repairDraft,
 ) error {
 	if err := planAndApplySkillFileCasing(ctx, root, draft); err != nil {
@@ -189,37 +192,24 @@ func planAndApply(
 		draft.addManual(err.Error())
 		return newManualError(*draft)
 	}
-	diagnostics, err := diagnosticsForTargets(ctx, root, sourceID, installName, targets)
-	if err != nil {
+	if err := planAndApplyName(ctx, root, sourceID, installName, frontmatter, required, additional, draft); err != nil {
 		return err
 	}
-	addName, alignName := nameRepairsFromDiagnostics(diagnostics)
-	if addName && strings.TrimSpace(frontmatter.Name) == "" {
-		var oldValue *string
-		if _, present := frontmatter.Fields["name"]; present {
-			value, isString := frontmatter.StringField("name")
-			if !isString {
-				draft.addManual("SKILL.md frontmatter field \"name\" is not a string")
-				return newManualError(*draft)
-			}
-			oldValue = &value
-		}
-		if err := planAndApplyFrontmatterString(ctx, root, sourceID, "name", oldValue, installName, draft); err != nil {
-			return err
-		}
-	}
-	if alignName && strings.TrimSpace(frontmatter.Name) != "" && frontmatter.Name != installName {
-		oldValue := frontmatter.Name
-		if err := planAndApplyFrontmatterString(ctx, root, sourceID, "name", &oldValue, installName, draft); err != nil {
-			return err
-		}
-	}
-	if _, err := loadFrontmatter(ctx, root, sourceID); err != nil {
+
+	result, err := loadFrontmatter(ctx, root, sourceID)
+	if err != nil {
 		draft.addManual(err.Error())
 		return newManualError(*draft)
 	}
-	if err := collectBlockingDiagnostics(ctx, root, sourceID, installName, targets, draft); err != nil {
-		return err
+	for _, consumer := range required {
+		for _, diagnostic := range skillcompat.FrontmatterDiagnostics(sourceID, installName, consumer, result) {
+			if diagnostic.Blocking() {
+				draft.addManual(manualAction(diagnostic))
+			}
+		}
+	}
+	if len(draft.manual) != 0 {
+		return newManualError(*draft)
 	}
 	return ctx.Err()
 }

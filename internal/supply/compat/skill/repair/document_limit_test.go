@@ -95,6 +95,18 @@ func TestRepairRejectsOutputOneByteOverBeforeRecipeOrStagingPublication(t *testi
 		[]target.Target{target.TargetCodex},
 	)
 	requireRepairDocumentLimit(t, err)
+
+	// The same insertion is unnecessary for Claude. An excluded Codex
+	// cannot force an oversized result or block that valid installation.
+	unchanged, err := Repair(t.Context(), input, view, "review", []target.Target{target.TargetClaudeCode}, target.TargetCodex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseResult(t, unchanged)
+	if !unchanged.Identity().Equal(input) {
+		t.Fatal("an over-budget optional name edit changed the skill")
+	}
+
 	if got := readTestFile(t, root, "SKILL.md"); got != string(content) {
 		t.Fatal("failed repair mutated original SKILL.md")
 	}

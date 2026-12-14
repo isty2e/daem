@@ -27,11 +27,12 @@ func TestContractPathLockMatchesRebuildAtTheSamePins(t *testing.T) {
 	group := mustGitSource(t, repo, "skills", "main")
 	notes := projectInstructions(t, "notes", mustGitSource(t, repo, "notes.md", "main"),
 		append(slices.Clone(shared), target.TargetClaudeCode))
-	direct := projectCopySkill(t, "local", sourcetest.Local(t, "local", source.LocalSourceModeVendor), shared, true)
+	skillTargets := append(slices.Clone(shared), target.TargetOpenCode)
+	direct := projectCopySkill(t, "local", sourcetest.Local(t, "local", source.LocalSourceModeVendor), skillTargets, true)
 	spec := desired.Spec{
 		Instructions: []instructions.Instructions{notes},
 		Skills:       []skill.Skill{direct},
-		SkillSets:    []skill.SkillSet{projectCopySkillSet(t, group, []skill.Selector{desiredtest.Selector(t, "glob:*")}, shared, false)},
+		SkillSets:    []skill.SkillSet{projectCopySkillSet(t, group, []skill.Selector{desiredtest.Selector(t, "glob:*")}, skillTargets, true)},
 		Extensions: []extension.Extension{
 			testPiPackageExtension(t, "second", "github:acme/second", target.ScopeProject),
 			testPiPackageExtension(t, "first", "github:acme/first", target.ScopeProject),
@@ -41,13 +42,14 @@ func TestContractPathLockMatchesRebuildAtTheSamePins(t *testing.T) {
 		root: mustRootListing(t, group, artifact.ResolvedRef(revision), artifact.ArtifactKindDirectory, []string{"oracle", "peer"}),
 		artifacts: map[string]resolutionFixture{
 			mustSourceID(t, notes.Source()):  {ContentPath: writeFile(t, root, "notes.md", "v1\n"), ResolvedRef: artifact.ResolvedRef(revision)},
-			mustSourceID(t, direct.Source()): {ContentPath: writeLowercaseSkillContent(t, root, "local", "---\nname: local\ndescription: Local.\n---\n")},
+			mustSourceID(t, direct.Source()): {ContentPath: writeLowercaseSkillContent(t, root, "local", "---\nname: legacy\ndescription: Local.\n---\n")},
 		},
 	}
 	for _, name := range []string{"oracle", "peer"} {
 		child := mustGitSource(t, repo, "skills/"+name, revision)
 		resolver.artifacts[mustSourceID(t, child)] = resolutionFixture{
-			ContentPath: writeSkill(t, root, name), ResolvedRef: artifact.ResolvedRef(revision),
+			ContentPath: writeSkillContent(t, root, name, "---\nname: legacy\ndescription: Review.\n---\n"),
+			ResolvedRef: artifact.ResolvedRef(revision),
 		}
 	}
 	rebuild := func(excluded desired.UnmanagedSet) (desired.Environment, lock.File) {
@@ -74,6 +76,7 @@ func TestContractPathLockMatchesRebuildAtTheSamePins(t *testing.T) {
 	}
 	others := combine(pathExclusions(t, target.TargetAntigravityCLI, notes.ID(), oracle, direct.ID()),
 		pathExclusions(t, target.TargetClaudeCode, notes.ID()))
+	others = combine(others, pathExclusions(t, target.TargetOpenCode, oracle, direct.ID()))
 	all := combine(codex, others)
 
 	original, before := rebuild(desired.UnmanagedSet{})
@@ -115,7 +118,7 @@ func TestContractPathLockMatchesRebuildAtTheSamePins(t *testing.T) {
 	check(original, loaded, pathExclusions(t, target.TargetPi, notes.ID()), before)
 
 	withoutRepair := spec
-	withoutRepair.Skills = []skill.Skill{projectCopySkill(t, "local", direct.Source(), shared, false)}
+	withoutRepair.Skills = []skill.Skill{projectCopySkill(t, "local", direct.Source(), skillTargets, false)}
 	if _, err := ContractPathLock(lockEnvironment(t, withoutRepair), loaded, codex); err == nil {
 		t.Fatal("retained a repair after the declaration stopped permitting it")
 	}

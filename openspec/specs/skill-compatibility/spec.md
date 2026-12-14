@@ -37,10 +37,26 @@ Daem SHALL generate repair only during lock generation, including prospective au
 
 The [repair registry](../../../internal/supply/compat/skill/repair) owns the exact operations: the admitted `skill.md`/`SKILL.md` rename, exact recorded byte replacement, and exact edit of a string in existing frontmatter. Every operation needs identifiable before and after states. Missing descriptions cannot be generated; semantic, lossy, script, asset and reference changes remain manual. Name repair cannot guess an OpenCode install name that daem does not control. Diagnostics distinguish `repairability=mechanical`, with the opt-in next step, from `repairability=manual`, with the needed source edit.
 
+For each opted-in skill with at least one managed target, daem SHALL generate a single artifact for all installations. A declared target contributes a mechanical repair if it needs the edit and passes its compatibility checks after repair, even when that target is excluded from management. A target that still needs a manual fix cannot justify an edit. Every managed target must accept the result. An excluded target cannot block the lock or add an installation.
+
+At fixed source identity, declaration and compatibility rules, changing which targets are managed SHALL preserve the repair recipe and output identity while at least one managed target remains and the lock succeeds.
+
 #### Scenario: An opt-in has no fully determined repair
 
-- **WHEN** the source needs an author-written description or other semantic edit to meet a selected profile
+- **WHEN** the source needs an author-written description or other semantic edit to meet a managed target’s profile
 - **THEN** lock reports the manual blocker rather than writing generated prose or inventing a new recipe operation
+
+#### Scenario: A declared target needs a name change
+
+- **WHEN** an opted-in skill installed as `oracle` declares Codex and OpenCode, and changing `name: legacy` to `name: oracle` satisfies both profiles
+- **THEN** locking for Codex alone after excluding OpenCode produces the same repaired skill as locking for both
+- **AND** the lock has no OpenCode installation while that target is excluded
+
+#### Scenario: A name change would not suffice
+
+- **WHEN** the same skill has a 1,025-character description and OpenCode is excluded
+- **THEN** the Codex lock keeps `name: legacy` because OpenCode would still reject the description
+- **AND** a lock with OpenCode managed fails
 
 ### Requirement: Replay the stored transformation and verify its identities
 
