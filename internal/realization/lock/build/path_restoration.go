@@ -2,7 +2,6 @@ package build
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/isty2e/daem/internal/desired"
@@ -31,15 +30,19 @@ func RestorePathLock(
 	if err != nil {
 		return lock.File{}, err
 	}
-	changed, err := restoredResources(expanded, lift)
+	remaining, err := before.Unmanaged().Lift(lift, expanded.PathRecipeUnits())
 	if err != nil {
 		return lock.File{}, err
+	}
+
+	changed := make(map[entity.ID]bool)
+	for _, unit := range before.Unmanaged().Without(remaining).Units() {
+		changed[unit.Resource()] = true
 	}
 	if len(changed) == 0 {
 		return prior, nil
 	}
 
-	remaining := before.Unmanaged().Without(lift)
 	inactive := prior.Locked.InactiveSkills()
 	members := make(map[entity.ID]skill.SkillSetDeclarationIdentity)
 	for _, member := range inactive {
@@ -91,23 +94,6 @@ func RestorePathLock(
 		return lock.File{}, err
 	}
 	return lock.File{Version: lock.CurrentVersion, Locked: section}, nil
-}
-
-func restoredResources(expanded desired.Environment, lift desired.UnmanagedSet) (map[entity.ID]bool, error) {
-	supplied := make(map[desired.ManagementUnit]bool)
-	for _, unit := range expanded.PathRecipeUnits() {
-		supplied[unit] = true
-	}
-	changed := make(map[entity.ID]bool)
-	for _, unit := range lift.Units() {
-		if !supplied[unit] {
-			return nil, fmt.Errorf("no instruction or skill recipe supplies %q at scope %s for %s", unit.Resource(), unit.Scope(), unit.Target())
-		}
-		if expanded.Unmanaged().Resolve(unit, true) == desired.ManagementUnmanaged {
-			changed[unit.Resource()] = true
-		}
-	}
-	return changed, nil
 }
 
 func restorePathSubjects(

@@ -27,6 +27,32 @@ func (environment Environment) PathRecipeUnits() []ManagementUnit {
 	return units
 }
 
+// RecipeUnits includes every declared resource placement before exclusions.
+// It does not imply that a configuration supplies any particular key.
+func (environment Environment) RecipeUnits() []ManagementUnit {
+	units := environment.PathRecipeUnits()
+	for _, hook := range environment.hooks {
+		for _, consumer := range hook.Targets() {
+			units = append(units, ManagementUnit{resource: hook.ID(), scope: hook.Scope(), target: consumer})
+		}
+	}
+	for _, asset := range environment.hookAssets {
+		units = append(units, ManagementUnit{resource: asset.ID(), scope: asset.Scope()})
+	}
+	for _, server := range environment.mcpServers {
+		for _, binding := range server.Bindings() {
+			units = append(units, ManagementUnit{resource: server.ID(), scope: binding.Scope(), target: binding.Target()})
+		}
+	}
+	for _, extension := range environment.extensions {
+		units = append(units, ManagementUnit{resource: extension.ID(), scope: extension.Scope(), target: extension.Target()})
+	}
+	for _, config := range environment.agentConfigs {
+		units = append(units, ManagementUnit{resource: config.ID(), scope: config.Scope(), target: config.Target()})
+	}
+	return units
+}
+
 // ExcludesResource matches a whole resource at one placement. A key-only
 // selection does not exclude the containing document.
 func (set UnmanagedSet) ExcludesResource(id entity.ID, scope target.Scope, consumer target.Target) bool {

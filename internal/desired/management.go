@@ -88,10 +88,33 @@ func (set UnmanagedSet) Units() []ManagementUnit { return slices.Clone(set.units
 // Empty reports whether there are no explicit unmanaged selections.
 func (set UnmanagedSet) Empty() bool { return len(set.units) == 0 }
 
+// Equal compares explicit exclusions, not their effect on the current recipes.
+func (set UnmanagedSet) Equal(other UnmanagedSet) bool { return slices.Equal(set.units, other.units) }
+
 // Without removes exact entries only. Clearing a whole resource leaves any
 // separately declared key exclusions in place.
 func (set UnmanagedSet) Without(removed UnmanagedSet) UnmanagedSet {
 	return UnmanagedSet{units: slices.DeleteFunc(set.Units(), removed.contains)}
+}
+
+// Lift requires the exact uses supplied by the recipes before exclusions.
+// A key cannot be enabled while the entire configuration is excluded.
+func (set UnmanagedSet) Lift(selected UnmanagedSet, recipes []ManagementUnit) (UnmanagedSet, error) {
+	supplied := make(map[ManagementUnit]bool, len(recipes))
+	for _, unit := range recipes {
+		supplied[unit] = true
+	}
+	for _, unit := range selected.units {
+		if !unit.key.IsRoot() && set.contains(unit.placement()) {
+			return UnmanagedSet{}, fmt.Errorf("cannot manage key %q while the whole configuration %q is excluded", unit.key, unit.resource.Name())
+		}
+		if !supplied[unit] {
+			return UnmanagedSet{}, fmt.Errorf("no recipe supplies %s/%s at scope %s with target %q and key %q",
+				unit.resource.Kind().PublicName(), unit.resource.Name(), unit.scope, unit.target, unit.key)
+		}
+	}
+
+	return set.Without(selected), nil
 }
 
 func (set UnmanagedSet) forAgentConfigs() UnmanagedSet {
