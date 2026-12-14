@@ -25,8 +25,15 @@ type managementReleaseWire struct {
 	OperationID string                 `json:"operation_id"`
 	Owner       recoveryStateAuthority `json:"owner"`
 	Controls    []releaseControlWire   `json:"local_controls"`
+	Storage     *stateStorageWire      `json:"state_storage,omitempty"`
 	Outputs     *releaseOutputsWire    `json:"outputs,omitempty"`
 	Carriers    *releaseCarriersWire   `json:"carriers,omitempty"`
+}
+
+type stateStorageWire struct {
+	Parent      recoveryRootProvenance `json:"parent"`
+	BeforeBytes int64                  `json:"before_bytes"`
+	AfterBytes  int64                  `json:"after_bytes"`
 }
 
 type releaseControlWire struct {
@@ -67,6 +74,13 @@ func encodeManagementRelease(input ManagementReleaseInput) ([]byte, error) {
 		Version: ManagementReleaseVersion, Purpose: managementReleasePurpose,
 		OperationID: input.OperationID, Owner: persistedReleaseOwner(input.Owner),
 		Controls: make([]releaseControlWire, 0, len(input.Controls)),
+	}
+	if storage := input.Storage; storage != nil {
+		wire.Version = StateReleaseVersion
+		wire.Storage = &stateStorageWire{
+			Parent:      persistedRecoveryRootProvenance(storage.Parent),
+			BeforeBytes: storage.BeforeBytes, AfterBytes: storage.AfterBytes,
+		}
 	}
 	for _, control := range input.Controls {
 		wire.Controls = append(wire.Controls, releaseControlWire{
@@ -184,7 +198,7 @@ func decodeManagementRelease(content []byte) (ManagementRelease, error) {
 	if err := decodeRecoveryJSONStrict(content, &wire); err != nil {
 		return ManagementRelease{}, err
 	}
-	if wire.Version != ManagementReleaseVersion || wire.Purpose != managementReleasePurpose {
+	if !SupportsManagementReleaseVersion(wire.Version) || (wire.Version == StateReleaseVersion) != (wire.Storage != nil) || wire.Purpose != managementReleasePurpose {
 		return ManagementRelease{}, fmt.Errorf("invalid management release journal purpose or version")
 	}
 	owner, err := wire.Owner.canonical()
@@ -192,6 +206,13 @@ func decodeManagementRelease(content []byte) (ManagementRelease, error) {
 		return ManagementRelease{}, err
 	}
 	input := ManagementReleaseInput{OperationID: wire.OperationID, Owner: owner}
+	if storage := wire.Storage; storage != nil {
+		parent, err := storage.Parent.canonical()
+		if err != nil {
+			return ManagementRelease{}, err
+		}
+		input.Storage = &StateStorage{Parent: parent, BeforeBytes: storage.BeforeBytes, AfterBytes: storage.AfterBytes}
+	}
 	for _, row := range wire.Controls {
 		namespace, err := canonicalPathAuthority(row.Namespace)
 		if err != nil {

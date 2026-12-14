@@ -83,6 +83,7 @@ type journalDirectoryEvidence struct {
 	record       journalrecord.Loaded
 	recordMode   os.FileMode
 	operationDir string
+	stateImages  map[string][]byte
 }
 
 type ActiveJournal struct {
@@ -696,7 +697,15 @@ func loadJournalDirectoryEvidence(
 			}
 		}
 	}
+	var stateImages map[string][]byte
 	if release, ok := record.ManagementRelease(); ok {
+		if _, bound := release.StateStorage(); bound && (journalEntry.Mode() != journalrecord.Mode || snapshot.Mode() != journalrecord.Mode) {
+			return journalDirectoryEvidence{}, fmt.Errorf("management release record must be private")
+		}
+		stateImages, err = readReleaseImages(ctx, options, directoryPath, before, release)
+		if err != nil {
+			return journalDirectoryEvidence{}, err
+		}
 		if err := validateManagementReleaseLayout(ctx, options.Filesystem, directoryPath, before, release); err != nil {
 			return journalDirectoryEvidence{}, err
 		}
@@ -735,6 +744,7 @@ func loadJournalDirectoryEvidence(
 		record:       record,
 		recordMode:   snapshot.Mode(),
 		operationDir: directoryPath,
+		stateImages:  stateImages,
 	}, nil
 }
 

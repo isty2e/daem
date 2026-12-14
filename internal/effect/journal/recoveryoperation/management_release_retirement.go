@@ -34,7 +34,7 @@ func PrepareManagementReleaseRetirement(ctx context.Context, source journalinven
 		record: record, start: retirementStartActive, activePath: source.OperationDir(),
 		activeAuthority: source.PhysicalAuthority(), journalFingerprint: identity.JournalAuthorityFingerprint(),
 	}
-	// Both phase names have identical work: the record and one small witness
+	// Both phases have the same work: record, optional images and one witness
 	// under the same private child directory. Preparation reserves a refresh,
 	// the exact post-refresh checks, and cleanup before local or registry effects.
 	prepared, err := prepareRetirement(ctx, execution, filepath.Dir(execution.activePath), physicalwork.MaximumPhysicalPathDepth, budget, filesystem, nil)
@@ -121,6 +121,15 @@ func expectedManagementReleaseTree(source journalinventory.ActiveJournal, phase 
 	witness := release.Witness()
 	if err := sink.VisitRegularFile(witnessPath, journalrecord.Mode, int64(len(witness)), bytes.NewReader(witness)); err != nil {
 		return retirementTreeEvidence{}, err
+	}
+	for _, image := range release.StateImages() {
+		path, err := mutationfs.NewTreeRelativePath(image.Name)
+		if err != nil {
+			return retirementTreeEvidence{}, err
+		}
+		if err := sink.VisitRegularFile(path, journalrecord.Mode, image.Size, bytes.NewReader(source.StateImage(image.Name))); err != nil {
+			return retirementTreeEvidence{}, err
+		}
 	}
 	return sink.evidence(source.PhysicalAuthority().Identity())
 }

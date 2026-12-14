@@ -21,7 +21,7 @@ import (
 
 // captureManagementRelease publishes an immutable record and its ready
 // witness in one private tree. The caller holds the recovery-root lease.
-func captureManagementRelease(ctx context.Context, recoveryDir string, release journalrecord.ManagementRelease, entry *rootedpath.EntryAuthority, filesystem mutationfs.Store, work *physicalwork.Budget) (active journalinventory.ActiveJournal, resultErr error) {
+func captureManagementRelease(ctx context.Context, recoveryDir string, release journalrecord.ManagementRelease, images map[string][]byte, entry *rootedpath.EntryAuthority, filesystem mutationfs.Store, work *physicalwork.Budget) (active journalinventory.ActiveJournal, resultErr error) {
 	if ctx == nil || entry == nil || filesystem == nil || work == nil {
 		return journalinventory.ActiveJournal{}, fmt.Errorf("management release requires selected journal authority and work allocation")
 	}
@@ -40,7 +40,18 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 		return journalinventory.ActiveJournal{}, err
 	}
 	content, witness := release.Encode(), release.Witness()
-	cost, err := workmeasure.NewArtifactWork(3, int64(len(content)+len(witness)))
+	members := release.StateImages()
+	if len(members) != len(images) {
+		return journalinventory.ActiveJournal{}, fmt.Errorf("management release has a different State image set")
+	}
+	size := int64(len(content) + len(witness))
+	for _, image := range members {
+		if err := image.Verify(images[image.Name]); err != nil {
+			return journalinventory.ActiveJournal{}, err
+		}
+		size += image.Size
+	}
+	cost, err := workmeasure.NewArtifactWork(3+len(members), size)
 	if err != nil {
 		return journalinventory.ActiveJournal{}, err
 	}
@@ -56,7 +67,7 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 		return journalinventory.ActiveJournal{}, errors.Join(err, capability.Close())
 	}
 	prepared, err := filesystem.PrepareRootedTree(ctx, capability, func(writer mutationfs.RootedTreeWriter) error {
-		return stageManagementRelease(writer, content, witness)
+		return stageManagementRelease(writer, content, witness, members, images)
 	})
 	if err != nil {
 		return journalinventory.ActiveJournal{}, err
@@ -91,7 +102,7 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 	return *source, nil
 }
 
-func stageManagementRelease(writer mutationfs.RootedTreeWriter, content, witness []byte) error {
+func stageManagementRelease(writer mutationfs.RootedTreeWriter, content, witness []byte, members []journalrecord.StateImage, images map[string][]byte) error {
 	if err := writer.SetRootMode(retirement.DirectoryMode); err != nil {
 		return err
 	}
@@ -113,5 +124,17 @@ func stageManagementRelease(writer mutationfs.RootedTreeWriter, content, witness
 	if err != nil {
 		return err
 	}
-	return writer.WriteFile(ready, journalrecord.Mode, bytes.NewReader(witness))
+	if err := writer.WriteFile(ready, journalrecord.Mode, bytes.NewReader(witness)); err != nil {
+		return err
+	}
+	for _, image := range members {
+		path, err := mutationfs.NewTreeRelativePath(image.Name)
+		if err != nil {
+			return err
+		}
+		if err := writer.WriteFile(path, journalrecord.Mode, bytes.NewReader(images[image.Name])); err != nil {
+			return err
+		}
+	}
+	return nil
 }

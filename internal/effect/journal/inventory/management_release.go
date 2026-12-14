@@ -5,11 +5,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 )
 
 // ManagementReleaseOptions selects the metadata-only journal reader. Other
@@ -39,16 +41,61 @@ func ReopenManagementRelease(ctx context.Context, expected ActiveJournal, filesy
 	return *current, state == retirement.StatePrepared, nil
 }
 
+// StateImage returns a copy of a verified member of this active release.
+func (active ActiveJournal) StateImage(name string) []byte {
+	return slices.Clone(active.stateImages[name])
+}
+
+func readReleaseImages(ctx context.Context, options Options, directory string, snapshot mutationfs.DirectorySnapshot, release journalrecord.ManagementRelease) (map[string][]byte, error) {
+	images := release.StateImages()
+	if len(images) == 0 {
+		return nil, nil
+	}
+	work, ok := options.PhysicalPathBudget.(interface{ AdmitPhysicalWork(int, int, int64) error })
+	if !ok {
+		work = physicalwork.NewCaptureBudget(options.PhysicalPathBudget)
+	}
+
+	files := make(map[string][]byte, len(images))
+	members := snapshot.Entries()
+	for _, image := range images {
+		idx := slices.IndexFunc(members, func(member mutationfs.DirectoryEntrySnapshot) bool { return member.Name() == image.Name })
+		if idx < 0 {
+			return nil, fmt.Errorf("management release lacks %s", image.Name)
+		}
+		member := members[idx]
+		if member.Kind() != mutationfs.EntryKindFile || !member.OwnedByInvoker() || member.Mode() != journalrecord.Mode || member.Size() != image.Size {
+			return nil, fmt.Errorf("management release %s has invalid metadata", image.Name)
+		}
+		if err := work.AdmitPhysicalWork(0, 1, image.Size); err != nil {
+			return nil, err
+		}
+		file, err := options.Filesystem.ReadRegularFileSnapshotUpTo(ctx, filepath.Join(directory, image.Name), image.Size)
+		if err != nil {
+			return nil, err
+		}
+		if file.Identity() == nil || !file.Identity().Equal(member.Identity()) || file.Mode() != member.Mode() {
+			return nil, fmt.Errorf("management release %s changed while reading", image.Name)
+		}
+		content := file.Content()
+		if err := image.Verify(content); err != nil {
+			return nil, err
+		}
+		files[image.Name] = content
+	}
+	return files, nil
+}
+
 func validateManagementReleaseLayout(ctx context.Context, filesystem mutationfs.Reader, directory string, snapshot mutationfs.DirectorySnapshot, release journalrecord.ManagementRelease) error {
 	members := snapshot.Entries()
-	if snapshot.RootMode().Perm() != retirement.DirectoryMode || len(members) != 2 {
+	if snapshot.RootMode().Perm() != retirement.DirectoryMode || len(members) != 2+len(release.StateImages()) {
 		return fmt.Errorf("management release has a different private journal layout")
 	}
 	var local mutationfs.DirectoryEntrySnapshot
 	for _, member := range members {
 		switch member.Name() {
-		case journalrecord.FileName:
-			// The record's identity and content were checked by inventory.
+		case journalrecord.FileName, journalrecord.StateBeforeName, journalrecord.StateAfterName:
+			// Inventory has already checked the record and every declared image.
 		case journalrecord.ReleasePhaseDirectory:
 			local = member
 		default:

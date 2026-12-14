@@ -32,7 +32,7 @@ func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) er
 	if err := planned.qualifyFresh(ctx, request.Controls); err != nil {
 		return err
 	}
-	source, err := captureManagementRelease(ctx, filepath.Dir(planned.directory), planned.release, request.JournalEntry, options.Filesystem, options.Work)
+	source, err := captureManagementRelease(ctx, filepath.Dir(planned.directory), planned.release, nil, request.JournalEntry, options.Filesystem, options.Work)
 	if err != nil {
 		return err
 	}

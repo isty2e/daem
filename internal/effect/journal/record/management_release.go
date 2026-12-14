@@ -51,6 +51,7 @@ type ManagementReleaseInput struct {
 	OperationID string
 	Owner       stateauthority.Authority
 	Controls    []ReleaseControl
+	Storage     *StateStorage
 	Outputs     *ReleaseOutputs
 	Carriers    *ReleaseCarriers
 }
@@ -93,6 +94,13 @@ func NewManagementRelease(input ManagementReleaseInput) (ManagementRelease, erro
 		targets = append(targets, control.Namespace)
 	}
 
+	if input.Storage != nil {
+		storage := *input.Storage
+		if err := storage.validate(input.Controls); err != nil {
+			return ManagementRelease{}, err
+		}
+		input.Storage = &storage
+	}
 	if input.Outputs != nil {
 		outputs := *input.Outputs
 		if outputs.Selected.Validate() != nil || !outputs.Selected.Owner().Equal(input.Owner) {

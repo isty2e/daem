@@ -178,6 +178,9 @@ func selectOperation(ctx context.Context, release journalrecord.ManagementReleas
 	if err := release.Validate(); err != nil {
 		return nil, err
 	}
+	if _, bound := release.StateStorage(); bound {
+		return nil, fmt.Errorf("a State image release cannot use file-set settlement")
+	}
 	state, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(paths.State, physicalwork.MaximumPhysicalPathDepth, options.Work)
 	if err != nil {
 		return nil, err

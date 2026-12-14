@@ -103,7 +103,7 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(capture, root, operationDir, physicalwork.MaximumPhysicalPathDepth, work)
 	requireNoError(t, err)
 	t.Cleanup(func() { _ = entry.Close() })
-	source, err := captureManagementRelease(ctx, paths.RecoveryDir, record, entry, filesystem, work)
+	source, err := captureManagementRelease(ctx, paths.RecoveryDir, record, nil, entry, filesystem, work)
 	requireNoError(t, err)
 	if err := journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.Options{Filesystem: filesystem}); err == nil {
 		t.Fatal("the older journal selection admitted work while a new purpose was active")
