@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 func reconcileUnmanagedPath(
@@ -20,6 +21,9 @@ func reconcileUnmanagedPath(
 ) managedPathDecision {
 	if !current.Exists() {
 		return newManagedPathCreate(input, reconcile.ReasonMissingOutput)
+	}
+	if len(input.MoveSources) != 0 {
+		return newManagedPathBlocked(input, reconcile.ReasonUnmanagedOutputExists, "a move requires a vacant destination; --manage-existing cannot adopt it")
 	}
 	if current.Matches(input.DesiredHash) {
 		if len(excluded) != 0 {
@@ -88,7 +92,10 @@ func reconcileManagedPathDesired(
 		// Compare releases so that its previous permissions are not adopted.
 		matchesDesired = current.InstalledBaseline(state.ContentHash()) == input.DesiredHash
 	}
-	if !matchesBaseline && !matchesDesired {
+	membershipChange := !sameManagedPathConsumers(state.ConsumerTargets(), input.ConsumerTargets)
+	id, _ := topologyprojection.EntityID(input.Subject)
+	requiresBaseline := len(input.MoveSources) != 0 || membershipChange && realization.HasDirectPathUses(id)
+	if !matchesBaseline && (!matchesDesired || requiresBaseline) {
 		return newManagedPathBlocked(input, reconcile.ReasonDriftedOutput, baselineMismatch(state))
 	}
 	if !matchesDesired {
@@ -97,7 +104,7 @@ func reconcileManagedPathDesired(
 	if !matchesBaseline ||
 		state.PermissionPolicy() != input.PermissionPolicy ||
 		(state.PermissionPolicy() == realization.PathPermissionsExact && state.FileMode() != input.DesiredFileMode) ||
-		!sameManagedPathConsumers(state.ConsumerTargets(), input.ConsumerTargets) {
+		membershipChange {
 		return newManagedPathRecord(input, reconcile.ReasonStateStale, "")
 	}
 	if current.VerifiedMembers(state.ContentHash()).Known() {

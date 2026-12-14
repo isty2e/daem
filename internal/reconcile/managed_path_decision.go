@@ -84,6 +84,7 @@ type managedPathDecisionFacts struct {
 	previousMembers  artifact.TreeMembers
 	subject          topology.SubjectID
 	consumerTargets  []target.Target
+	moveSources      []topology.SubjectID
 	scope            target.Scope
 	destination      output.Destination
 	desiredHash      artifact.ContentHash
@@ -107,6 +108,7 @@ type ManagedPathDecisionInput struct {
 	Kind                  ManagedPathDecisionKind
 	Subject               topology.SubjectID
 	ConsumerTargets       []target.Target
+	MoveSources           []topology.SubjectID
 	Scope                 target.Scope
 	Destination           output.Destination
 	DesiredHash           artifact.ContentHash
@@ -180,6 +182,7 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		previousMembers:  previousMembers,
 		subject:          input.Subject,
 		consumerTargets:  append([]target.Target(nil), input.ConsumerTargets...),
+		moveSources:      slices.Clone(input.MoveSources),
 		scope:            input.Scope,
 		destination:      input.Destination,
 		desiredHash:      input.DesiredHash,

@@ -84,10 +84,15 @@ model {
         or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses
         separate evidence for the previous and replacement locations.
 
-        An active use can still update a shared instruction or copied skill in place. When the last use ends,
-        the internal planner releases an installation if an excluded recipe covers it or all recorded uses
-        there are excluded. Otherwise a recorded exclusion or a possible placement without a recipe holds the
-        old path against removal, including by rename or relocation. Proved absence can retire the record.
+        A shared instruction or copied skill has one baseline. Follow each selected target from its recorded
+        placement to its requested placement. A split or merge can change the other users at either end.
+        Defer linked changes together, leaving independent placements eligible. Renaming an installation
+        requires all recorded users. Never drop its last user ahead of a requested successor.
+
+        When the last use ends, the internal planner releases an installation if an excluded recipe covers
+        it or all recorded uses there are excluded. Otherwise a recorded exclusion or a possible placement
+        without a recipe holds the old path against removal, including by rename or relocation. Proved
+        absence can retire the record.
 
         Apply assesses remaining work against the State after release. A release-only plan can commit
         that reduction and matching own claims without opening the installed file or tree.

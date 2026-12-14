@@ -78,6 +78,12 @@ func deferOutputProjections(deferred []DeferredOutput) (reconcile.SelectedProjec
 	subjects := make([]topology.SubjectID, 0, len(deferred))
 	for _, row := range deferred {
 		subjects = append(subjects, row.Decision.Subject())
+		// A single relocation decision can consume a second projection.
+		if path, ok := row.Decision.ManagedPath(); ok {
+			if previous, ok := path.PreviousState(); ok && previous.Subject() != path.Subject() {
+				subjects = append(subjects, previous.Subject())
+			}
+		}
 	}
 	slices.SortFunc(subjects, topology.CompareSubjectID)
 	return reconcile.NewExcludedProjections(slices.Compact(subjects))

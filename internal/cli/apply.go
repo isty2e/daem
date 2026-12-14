@@ -600,7 +600,7 @@ func applyFailurePrimary(stage applyFailureStage, err error, result applyworkflo
 				return clipresent.FailureDiagnosticFromError(cause), failure.Reason()
 			}
 			if failure.Phase() == applyworkflow.FailurePhasePreflight && failure.Reason() == applyworkflow.FailureReasonApplyRefused {
-				if detail, selected := applyworkflow.NamedSelectionRefusalDetail(err); selected {
+				if detail, selected := applyworkflow.SelectionRefusalDetail(err); selected {
 					return clipresent.NewFailureDiagnostic(detail), failure.Reason()
 				}
 				if diagnostic, mismatch := claudeHookProfileDiagnostic(err); mismatch {

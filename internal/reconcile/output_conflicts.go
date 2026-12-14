@@ -69,7 +69,13 @@ func (result Result) OutputConflicts(
 	var conflicts []OutputConflict
 	for _, decision := range decisions {
 		if _, present := held[decision.Subject()]; present {
-			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: !decision.hasOrdinaryConflict(unavailable)})
+			dependent := !decision.hasOrdinaryConflict(unavailable)
+			if path, ok := decision.ManagedPath(); ok && dependent && path.IsBlocked() {
+				// A linked drift cannot turn an ownership or lock failure
+				// into a deferrable output conflict.
+				return nil
+			}
+			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: dependent})
 		} else if path, found := withheld[decision.Subject()]; found {
 			conflicts = append(conflicts, OutputConflict{Decision: Decision{managedPath: &path}, Dependent: true})
 		}
@@ -131,6 +137,12 @@ func (result Result) conflictDependencies(
 		for index := 1; index < len(subjects); index++ {
 			link(subjects[0], subjects[index])
 			link(subjects[index], subjects[0])
+		}
+	}
+
+	for _, path := range result.managedPaths {
+		for _, source := range path.facts().moveSources {
+			couple([]topology.SubjectID{source, path.Subject()})
 		}
 	}
 

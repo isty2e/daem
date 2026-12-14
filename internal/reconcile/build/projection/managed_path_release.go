@@ -68,14 +68,11 @@ func PlanManagedPathRelease(
 		consumers := state.ConsumerTargets()
 		request := active.bySubject[subject]
 		requestSelected := slices.ContainsFunc(request.ConsumerTargets, input.SelectedTargets.Contains)
-		moves := active.movesFrom(state, input.SelectedTargets)
-		selected := input.SelectedProjections.Includes(subject)
-		for _, arrival := range moves {
-			if input.SelectedProjections.Includes(arrival) != selected {
-				return ManagedPathRelease{}, fmt.Errorf("moving a use of %q requires selecting both placements", state.Destination())
-			}
+		moves, err := active.movesFrom(state, input.SelectedTargets, input.SelectedProjections)
+		if err != nil {
+			return ManagedPathRelease{}, err
 		}
-		if !selected {
+		if !input.SelectedProjections.Includes(subject) {
 			continue
 		}
 		if !requestSelected && !slices.ContainsFunc(affected, input.SelectedTargets.Contains) {
@@ -92,11 +89,8 @@ func PlanManagedPathRelease(
 			return ManagedPathRelease{}, fmt.Errorf("cannot hand off %q to another resource", state.Destination())
 		}
 		if request.Scope == state.Scope() && request.Destination == state.Destination() {
-			leaving := slices.ContainsFunc(consumers, input.SelectedTargets.Contains)
-			if leaving && !requestSelected && !slices.ContainsFunc(request.ConsumerTargets, func(t target.Target) bool {
-				return slices.Contains(consumers, t)
-			}) {
-				return ManagedPathRelease{}, fmt.Errorf("leaving %q also requires selecting its successor from %v", state.Destination(), request.ConsumerTargets)
+			if err := requirePathSuccessor(state, request, input.SelectedTargets); err != nil {
+				return ManagedPathRelease{}, err
 			}
 			continue
 		}

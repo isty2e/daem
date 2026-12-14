@@ -140,6 +140,14 @@ func buildManagedPathDecisions(
 	if err != nil {
 		return nil, err
 	}
+	var moves pathMoveSources
+	if purpose == managedPathExecutionPurpose && replace == nil {
+		active := indexActivePathUses(canonicalExpectations)
+		moves, err = active.selectedMoves(input.States, input.SelectedTargets, input.SelectedProjections)
+		if err != nil {
+			return nil, err
+		}
+	}
 	relocationStates, relocatedStateSubjects, err := managedPathRelocationStates(
 		canonicalExpectations,
 		expectations,
@@ -147,6 +155,7 @@ func buildManagedPathDecisions(
 		selection,
 		purpose,
 		input.InstalledHookUses,
+		moves,
 	)
 	if err != nil {
 		return nil, err
@@ -161,6 +170,7 @@ func buildManagedPathDecisions(
 			continue
 		}
 		facts := expectation.decisionInput()
+		facts.MoveSources = moves[facts.Subject]
 		if !input.SelectedProjections.Includes(facts.Subject) {
 			continue
 		}

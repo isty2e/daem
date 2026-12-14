@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -56,6 +57,7 @@ func managedPathRelocationStates(
 	selection map[target.Target]struct{},
 	purpose managedPathDecisionPurpose,
 	installedHookUses reconcile.HookAssetUses,
+	moves pathMoveSources,
 ) (
 	map[topology.SubjectID]durable.ManagedPathState,
 	map[topology.SubjectID]struct{},
@@ -78,6 +80,12 @@ func managedPathRelocationStates(
 		}
 		expectedEntity, entityBacked := topologyprojection.EntityID(facts.Subject)
 		if !entityBacked {
+			continue
+		}
+
+		// Coalesce a selected move only when a single previous record
+		// can account for the whole relocation.
+		if moves != nil && realization.HasDirectPathUses(expectedEntity) && len(moves[facts.Subject]) != 1 {
 			continue
 		}
 

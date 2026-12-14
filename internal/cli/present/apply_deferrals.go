@@ -66,7 +66,12 @@ func PrintApplyDeferrals(output io.Writer, heading string, values []applyworkflo
 			if !value.Dependent {
 				description = managedPathBlockReason(path)
 			}
-			printChangeRow(output, "  Leave", name, changeLocation(path.PlacementConsumers(), path.Scope())+"; "+description)
+			location := changeLocation(path.PlacementConsumers(), path.Scope())
+			destinations := path.Destination().String()
+			if previous, ok := path.PreviousState(); ok && previous.Destination() != path.Destination() {
+				destinations = previous.Destination().String() + " -> " + destinations
+			}
+			printChangeRow(output, "  Leave", name, location+"; "+destinations+"; "+description)
 			continue
 		}
 		item, _ := value.Decision.Aggregate()

@@ -6,6 +6,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/realization"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -122,6 +123,9 @@ func indexActivePathUses(expectations []ManagedPathExpectation) activePathUses {
 		byUse:     make(map[pathUse]topology.SubjectID),
 	}
 	for _, expectation := range expectations {
+		if !realization.HasDirectPathUses(expectation.contract.EntityID()) {
+			continue
+		}
 		facts := expectation.decisionInput()
 		active.bySubject[facts.Subject] = facts
 		for _, consumer := range facts.ConsumerTargets {
@@ -131,15 +135,89 @@ func indexActivePathUses(expectations []ManagedPathExpectation) activePathUses {
 	return active
 }
 
-func (active activePathUses) movesFrom(state durable.ManagedPathState, selection reconcile.SelectedTargets) []topology.SubjectID {
+// PathSelectionError describes an incomplete transition using only declared
+// or recorded destinations and target names.
+type PathSelectionError struct{ detail string }
+
+func (err PathSelectionError) Error() string { return err.detail }
+
+// Check every recorded association, including a second one left at the
+// old placement after an earlier partial move.
+func (active activePathUses) movesFrom(
+	state durable.ManagedPathState, targets reconcile.SelectedTargets, projections reconcile.SelectedProjections,
+) ([]topology.SubjectID, error) {
+	subject := state.Subject()
+	selected := projections.Includes(subject)
 	var arrivals []topology.SubjectID
 	for _, consumer := range state.ConsumerTargets() {
-		if !selection.Contains(consumer) {
+		if !targets.Contains(consumer) {
 			continue
 		}
-		if subject, ok := active.byUse[pathUse{state.Subject().Key(), consumer}]; ok && subject != state.Subject() {
-			arrivals = append(arrivals, subject)
+		arrival, ok := active.byUse[pathUse{subject.Key(), consumer}]
+		if !ok || arrival == subject || slices.Contains(arrivals, arrival) {
+			continue
+		}
+		if projections.Includes(arrival) != selected {
+			return nil, PathSelectionError{fmt.Sprintf(
+				"moving %s from %q to %q requires both placements", consumer, state.Destination(), active.bySubject[arrival].Destination,
+			)}
+		}
+		if selected {
+			arrivals = append(arrivals, arrival)
 		}
 	}
-	return arrivals
+	return arrivals, nil
+}
+
+func requirePathSuccessor(state durable.ManagedPathState, request reconcile.ManagedPathDecisionInput, targets reconcile.SelectedTargets) error {
+	consumers := state.ConsumerTargets()
+	if !slices.ContainsFunc(consumers, targets.Contains) {
+		return nil
+	}
+	for _, next := range request.ConsumerTargets {
+		if targets.Contains(next) || slices.Contains(consumers, next) {
+			return nil
+		}
+	}
+	return PathSelectionError{fmt.Sprintf(
+		"leaving %q requires selecting a successor from %v in the same apply", state.Destination(), request.ConsumerTargets,
+	)}
+}
+
+type pathMoveSources map[topology.SubjectID][]topology.SubjectID
+
+func (active activePathUses) selectedMoves(
+	states []durable.ManagedPathState, targets reconcile.SelectedTargets, projections reconcile.SelectedProjections,
+) (pathMoveSources, error) {
+	sources := make(pathMoveSources)
+	for _, state := range states {
+		subject := state.Subject()
+		arrivals, err := active.movesFrom(state, targets, projections)
+		if err != nil {
+			return nil, err
+		}
+		for _, arrival := range arrivals {
+			sources[arrival] = append(sources[arrival], subject)
+		}
+
+		request, continuing := active.bySubject[subject]
+		if !continuing || !projections.Includes(subject) {
+			continue
+		}
+		unselected := slices.DeleteFunc(state.ConsumerTargets(), targets.Contains)
+		sameOutput := request.Scope == state.Scope() && request.Destination == state.Destination()
+		if sameOutput && len(unselected) == 0 {
+			if err := requirePathSuccessor(state, request, targets); err != nil {
+				return nil, err
+			}
+		}
+
+		// One placement cannot keep the old name for just some consumers.
+		if !sameOutput && len(unselected) != 0 && slices.ContainsFunc(request.ConsumerTargets, targets.Contains) {
+			return nil, PathSelectionError{fmt.Sprintf(
+				"moving %q to %q also requires selecting the recorded users %v", state.Destination(), request.Destination, unselected,
+			)}
+		}
+	}
+	return sources, nil
 }

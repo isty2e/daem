@@ -14,6 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
@@ -86,8 +87,13 @@ type namedSelectionRefusal string
 
 func (refusal namedSelectionRefusal) Error() string { return string(refusal) }
 
-// NamedSelectionRefusalDetail reports a selector-specific refusal for presentation.
-func NamedSelectionRefusalDetail(err error) (string, bool) {
+// SelectionRefusalDetail reports selector-specific refusals for presentation.
+func SelectionRefusalDetail(err error) (string, bool) {
+	var path reconcileprojection.PathSelectionError
+	if errors.As(err, &path) {
+		return path.Error() + "; preview with daem apply --dry-run using the required targets and no --only filter", true
+	}
+
 	var refusal namedSelectionRefusal
 	if !errors.As(err, &refusal) {
 		return "", false
@@ -133,7 +139,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	if !unmanaged.Empty() && len(request.keys) == 0 {
 		for _, unit := range unmanaged.Units() {
 			id := unit.Resource()
-			if (id.Kind() == entity.KindInstructions || id.Kind() == entity.KindSkill) && targets.Includes(unit.Target()) {
+			if realization.HasDirectPathUses(id) && targets.Includes(unit.Target()) {
 				declared[id] = true
 			}
 		}

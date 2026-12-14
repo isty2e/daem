@@ -27,7 +27,7 @@ func ExcludedPathPlacements(environment desired.Environment) (map[topology.Subje
 	recipes := make(map[entity.ID][]lock.LockedSubjectContract)
 	for _, unit := range units {
 		id := unit.Resource()
-		if id.Kind() == entity.KindInstructions || id.Kind() == entity.KindSkill {
+		if realization.HasDirectPathUses(id) {
 			recipes[id] = nil
 		}
 	}
