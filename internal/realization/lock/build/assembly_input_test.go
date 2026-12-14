@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/supply/source"
@@ -179,7 +180,7 @@ func TestLockAssemblyRejectsSkillArtifactKindBeforeSnapshotPersistence(t *testin
 		t.Fatalf("newSkillLockAssemblyInput returned error: %v", err)
 	}
 
-	_, err = lockResolvedSkills(context.Background(), []skillLockAssemblyInput{input}, Options{})
+	_, err = lockResolvedSkills(context.Background(), []skillLockAssemblyInput{input}, lock.LockedSection{}, Options{})
 	if err == nil {
 		t.Fatal("lockResolvedSkills returned nil error")
 	}

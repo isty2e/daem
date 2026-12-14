@@ -105,6 +105,22 @@ func TestGitLockComparisonRejectsSubstitution(t *testing.T) {
 	if err != nil || read.Requested() != git(a) {
 		t.Fatalf("main at A: request=%v error=%v", read.Requested(), err)
 	}
+	selected, err := NewResolution(main, locked, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, pinned, err := selected.AtRevision(main)
+	if err != nil || pin != read.Requested() || !pinned.Identity().Equal(identity(git(a), a)) {
+		t.Fatalf("pinned result does not match resolved request: %v, %v", pin, err)
+	}
+	restored, err := read.Correlate(pinned)
+	if err != nil || !restored.Identity().Equal(locked) {
+		t.Fatalf("lost the declaration or artifact identity: %v", err)
+	}
+	if _, _, err := selected.AtRevision(git("refs/heads/main")); err == nil {
+		t.Fatal("attributed the result to an edited selector")
+	}
+
 	for _, otherRead := range []struct {
 		spec     source.Source
 		revision string

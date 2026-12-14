@@ -9,6 +9,24 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+// PathRecipeUnits returns the declared instruction and skill uses, including
+// excluded targets. Selector-backed members must already be expanded.
+func (environment Environment) PathRecipeUnits() []ManagementUnit {
+	var units []ManagementUnit
+	add := func(id entity.ID, scope target.Scope, targets []target.Target) {
+		for _, consumer := range targets {
+			units = append(units, ManagementUnit{resource: id, scope: scope, target: consumer})
+		}
+	}
+	for _, value := range environment.skills {
+		add(value.ID(), value.Scope(), value.Targets())
+	}
+	for _, value := range environment.instructions {
+		add(value.ID(), value.Scope(), value.Targets())
+	}
+	return units
+}
+
 // ExcludesResource matches a whole resource at one placement. A key-only
 // selection does not exclude the containing document.
 func (set UnmanagedSet) ExcludesResource(id entity.ID, scope target.Scope, consumer target.Target) bool {

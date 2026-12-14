@@ -37,18 +37,26 @@ func BuildWithOptions(ctx context.Context, environment desired.Environment, reso
 	return buildResolved(ctx, environment, resolver, options, nil, configdocument.Limits{})
 }
 
-func buildResolved(ctx context.Context, environment desired.Environment, resolver acquisition.Resolver, options Options,
-	documents []nativeDocumentInput, limits configdocument.Limits,
-) (lock.File, error) {
+func resolutionSession(resolver acquisition.Resolver) (acquisition.Resolver, error) {
 	if sessionProvider, ok := resolver.(acquisition.ResolutionSessionProvider); ok {
 		sessionResolver, err := sessionProvider.NewResolutionSession()
 		if err != nil {
-			return lock.File{}, fmt.Errorf("begin source resolution session: %w", err)
+			return nil, fmt.Errorf("begin source resolution session: %w", err)
 		}
 		if sessionResolver == nil {
-			return lock.File{}, fmt.Errorf("begin source resolution session: provider returned nil resolver")
+			return nil, fmt.Errorf("begin source resolution session: provider returned nil resolver")
 		}
 		resolver = sessionResolver
+	}
+	return resolver, nil
+}
+
+func buildResolved(ctx context.Context, environment desired.Environment, resolver acquisition.Resolver, options Options,
+	documents []nativeDocumentInput, limits configdocument.Limits,
+) (lock.File, error) {
+	resolver, err := resolutionSession(resolver)
+	if err != nil {
+		return lock.File{}, err
 	}
 
 	skills, inactive, err := lockableSkills(ctx, environment, resolver, options)
@@ -78,7 +86,7 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	if err := assemblyInput.validate(); err != nil {
 		return lock.File{}, err
 	}
-	lockedSkills, err := lockResolvedSkills(ctx, assemblyInput.Skills, options)
+	lockedSkills, err := lockResolvedSkills(ctx, assemblyInput.Skills, lock.LockedSection{}, options)
 	if err != nil {
 		return lock.File{}, err
 	}
@@ -91,7 +99,7 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	if err := assemblyInput.validate(); err != nil {
 		return lock.File{}, err
 	}
-	lockedInstructions, err := lockResolvedInstructions(ctx, assemblyInput.Instructions, options)
+	lockedInstructions, err := lockResolvedInstructions(ctx, assemblyInput.Instructions, lock.LockedSection{}, options)
 	if err != nil {
 		return lock.File{}, err
 	}

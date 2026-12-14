@@ -42,20 +42,35 @@ func (read LockedRead) Correlate(result Resolution) (Resolution, error) {
 	if err := result.Validate(read.requested); err != nil {
 		return Resolution{}, err
 	}
-	if read.declared == read.requested {
-		return result, nil
-	}
+	return result.forSource(read.declared)
+}
 
-	id, err := source.SourceIDFor(read.declared)
+// AtRevision pins a freshly resolved selector child to the revision actually
+// read, just as if the group listing had supplied that revision up front.
+func (result Resolution) AtRevision(declared source.Source) (source.Source, Resolution, error) {
+	actual := result.Identity()
+	pinned, err := declared.AtRevision(actual.SourceID(), actual.ResolvedRef())
+	if err != nil {
+		return source.Source{}, Resolution{}, err
+	}
+	resolved, err := result.forSource(pinned)
+	return pinned, resolved, err
+}
+
+func (result Resolution) forSource(spec source.Source) (Resolution, error) {
+	id, err := source.SourceIDFor(spec)
 	if err != nil {
 		return Resolution{}, err
 	}
 	actual := result.Identity()
+	if id == actual.SourceID() {
+		return result, nil
+	}
 	identity, err := artifact.NewExactIdentity(id, actual.ResolvedRef(), actual.Kind(), actual.ContentHash())
 	if err != nil {
 		return Resolution{}, err
 	}
-	return NewResolution(read.declared, identity, result.View())
+	return NewResolution(spec, identity, result.View())
 }
 
 // ResolveForComparison uses the same selection and correlation as batched

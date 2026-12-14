@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"context"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
@@ -77,6 +79,38 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 	if firstAlpha.ContentHash() == secondAlpha.ContentHash() {
 		t.Fatalf("alpha ContentHash did not change across fresh resolution sessions: %q", firstAlpha.ContentHash())
 	}
+
+	t.Run("reactivate only alpha after its last use", func(t *testing.T) {
+		alpha := mustEntityID(t, entity.KindSkill, "alpha")
+		lift := pathExclusions(t, target.TargetClaudeCode, alpha)
+		active := lockEnvironment(t, input)
+		inactive, err := ContractPathLock(active, first, lift)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := input
+		spec.Unmanaged = lift
+		before := lockEnvironment(t, spec)
+		candidate, err := RestorePathLock(t.Context(), before, inactive, lift, resolver, Options{MaxParallelSourceOps: 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		restored, err := lockfile.DecodeForRelock(t.Context(), encodePathLock(t, candidate))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !mustLockedSubject(t, restored, entity.KindSkill, "alpha").Equal(mustLockedSubject(t, second, entity.KindSkill, "alpha")) {
+			t.Fatal("alpha did not select the second commit with the group's provenance")
+		}
+		if !mustLockedSubject(t, restored, entity.KindSkill, "beta").Equal(mustLockedSubject(t, first, entity.KindSkill, "beta")) {
+			t.Fatal("restoring alpha moved beta off its original commit")
+		}
+
+		again, err := ContractPathLock(active, restored, lift)
+		if err != nil || !bytes.Equal(encodePathLock(t, again), encodePathLock(t, inactive)) {
+			t.Fatalf("excluding alpha again failed to recover the inactive lock: %v", err)
+		}
+	})
 }
 
 func TestBuildDirectGitPathsShareRepositorySnapshot(t *testing.T) {

@@ -88,6 +88,12 @@ func (set UnmanagedSet) Units() []ManagementUnit { return slices.Clone(set.units
 // Empty reports whether there are no explicit unmanaged selections.
 func (set UnmanagedSet) Empty() bool { return len(set.units) == 0 }
 
+// Without removes exact entries only. Clearing a whole resource leaves any
+// separately declared key exclusions in place.
+func (set UnmanagedSet) Without(removed UnmanagedSet) UnmanagedSet {
+	return UnmanagedSet{units: slices.DeleteFunc(set.Units(), removed.contains)}
+}
+
 func (set UnmanagedSet) forAgentConfigs() UnmanagedSet {
 	var native []ManagementUnit
 	for _, unit := range set.units {

@@ -42,10 +42,14 @@ func lockableSkills(
 		return nil, nil, err
 	}
 
+	return activeLockableSkills(skills, environment.Unmanaged())
+}
+
+func activeLockableSkills(skills []lockableSkill, exclusions desired.UnmanagedSet) ([]lockableSkill, []lock.InactiveSkill, error) {
 	var inactive []lock.InactiveSkill
 	active := skills[:0]
 	for _, entry := range skills {
-		value, managed, err := environment.Unmanaged().ManagedSkill(entry.Resource)
+		value, managed, err := exclusions.ManagedSkill(entry.Resource)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -59,7 +63,7 @@ func lockableSkills(
 		}
 
 		// Exclusions narrow installations, but the declared profiles still inform the shared repair.
-		if value.CompatRepair() && !environment.Unmanaged().Empty() {
+		if value.CompatRepair() && !exclusions.Empty() {
 			managedTargets := value.Targets()
 			entry.additionalRepairTargets = slices.DeleteFunc(entry.Resource.Targets(), func(t target.Target) bool {
 				return slices.Contains(managedTargets, t)
