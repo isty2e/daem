@@ -82,15 +82,21 @@ func (release ManagementRelease) StateImages() []StateImage {
 	return files
 }
 
-// RequiredImage is empty only for recorded absence. A retained State uses
-// its original bytes on both sides of the commit point.
-func (storage StateStorage) RequiredImage(committed bool) string {
-	switch {
-	case committed && storage.AfterBytes != 0:
-		return StateAfterName
-	case storage.BeforeBytes != 0:
-		return StateBeforeName
-	default:
-		return ""
+// RequiredStateImage selects the journal member for this phase. Recorded
+// absence has no member. Retention uses the same image in both phases.
+func (release ManagementRelease) RequiredStateImage(committed bool) StateImage {
+	storage, ok := release.StateStorage()
+	if !ok {
+		return StateImage{}
 	}
+	required := StateBeforeName
+	if committed && storage.AfterBytes != 0 {
+		required = StateAfterName
+	}
+	for _, image := range release.StateImages() {
+		if image.Name == required {
+			return image
+		}
+	}
+	return StateImage{}
 }

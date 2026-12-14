@@ -37,6 +37,13 @@ func completeRelease(ctx context.Context, source journalinventory.ActiveJournal,
 		}
 	}
 
+	if _, bound := operation.release.StateStorage(); bound {
+		if err := operation.settleStateRelease(ctx, approved, options.Filesystem, fresh != nil); err != nil {
+			return err
+		}
+		return retiring.RetireSettled(ctx, approved.Phase)
+	}
+
 	phase, err := operation.settle(ctx, approved)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package managementrelease
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
+	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
@@ -132,5 +134,39 @@ func TestManagementReleaseImageJournal(t *testing.T) {
 	requireNoError(t, err)
 	if len(entries) != 0 {
 		t.Fatalf("left recovery images after retirement: %v", entries)
+	}
+}
+
+type collidingStateCreate struct {
+	mutationfs.Store
+	path    string
+	created os.FileInfo
+}
+
+func (store *collidingStateCreate) CreateRootedFile(ctx context.Context, capability rootedpath.CommitCapability, content []byte, mode fs.FileMode) error {
+	if err := os.WriteFile(store.path, content, 0o600); err != nil {
+		_ = capability.Close()
+		return err
+	}
+	store.created, _ = os.Stat(store.path)
+	return store.Store.CreateRootedFile(ctx, capability, content, mode)
+}
+
+func TestManagementReleaseRecreateDoesNotAdoptCollision(t *testing.T) {
+	f := newStateReleaseFixture(t)
+	source := f.publish(t)
+	requireNoError(t, os.Remove(f.paths.State))
+	store := &collidingStateCreate{Store: f.options.Filesystem, path: f.paths.State}
+	f.options.Filesystem = store
+	if err := recoverObservedRelease(t.Context(), source, f.paths, f.options); err == nil || store.created == nil {
+		t.Fatalf("create collision was not refused: %v", err)
+	}
+	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateBeforeName])
+	f.options.Work = physicalwork.NewCaptureBudget(nil)
+	requireNoError(t, recoverObservedRelease(t.Context(), source, f.paths, f.options))
+	current, err := os.Stat(f.paths.State)
+	requireNoError(t, err)
+	if !os.SameFile(store.created, current) {
+		t.Fatal("confirmation replaced a matching file")
 	}
 }

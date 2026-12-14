@@ -118,6 +118,31 @@ func (rename CommitRename) ConfirmSettled(ctx context.Context, stateDir string) 
 	return phase, nil
 }
 
+// ConfirmWitness persists the selected file and its sibling's absence.
+// Unlike Recover it neither claims nor settles a pending file set.
+func (rename CommitRename) ConfirmWitness(ctx context.Context, stateDir string, expected CommitPointPhase) error {
+	phase, err := rename.ObserveSettled(ctx, stateDir)
+	if err != nil || phase != expected {
+		return errors.Join(fmt.Errorf("%w: commit witness changed phase", ErrRecoveryIntentMismatch), err)
+	}
+	destination := rename.ready
+	if phase == CommitPointAfter {
+		destination = rename.committed
+	}
+	identity, present, err := rename.readSlot(ctx, destination)
+	if err != nil || !present {
+		return errors.Join(fmt.Errorf("%w: missing commit witness", ErrRecoveryIntentMismatch), err)
+	}
+	capability, err := rename.root.AcquireBounded(destination, mutationfs.MaximumPhysicalPathDepth, rename.work)
+	if err != nil {
+		return err
+	}
+	if err := storagecommit.ConfirmRootedFilePersistence(ctx, capability, identity); err != nil {
+		return err
+	}
+	return rename.confirm(ctx, phase)
+}
+
 // Recover settles a still-pending file set in the direction the caller qualified.
 func (rename CommitRename) Recover(ctx context.Context, stateDir string, expected []RecoveryTarget, approved RecoveryDisposition) (CommitPointPhase, error) {
 	if approved != RecoveryRollback && approved != RecoveryFinalize {

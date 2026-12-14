@@ -462,6 +462,24 @@ func recoveryJSONPayload(
 }
 
 func managementReleaseRecoveryAction(plan journal.ManagementReleaseRecoveryPlan) recoveryPlanJSONAction {
+	if state := plan.Inspection().State; state.Action != "" {
+		detail := "keep the recorded management"
+		if plan.Phase() == fileset.CommitPointAfter {
+			detail = "finish the recorded management release"
+		}
+		if plan.Retiring() {
+			detail += " and finish the prepared journal retirement"
+		}
+		control := recoveryControlOutput{Role: "state", Action: string(state.Action)}
+		if visibleRecoveryReference(state.LogicalPath) && visibleRecoveryReference(state.Path) {
+			control.Path = state.LogicalPath
+			if state.Path != state.LogicalPath {
+				control.Referent = state.Path
+			}
+		}
+		return recoveryPlanJSONAction{Kind: "settle_management_release", Detail: detail, Controls: []recoveryControlOutput{control}}
+	}
+
 	var detail string
 	switch {
 	case plan.Retiring():

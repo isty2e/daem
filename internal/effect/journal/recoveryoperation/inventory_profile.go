@@ -35,7 +35,7 @@ func NewNativeRecoveryInventoryProfile(legacy, native durable.SnapshotCodec) (Re
 	return RecoveryInventoryProfile{legacy: legacy, native: native, decoder: nativeRecoveryInventoryDecoder(legacy, native)}, nil
 }
 
-// WithManagementRelease admits v28 for recovery and its cleanup continuation.
+// WithManagementRelease admits v28 and v29 for recovery and its cleanup continuation.
 // Readiness recognizes the same family without granting recovery authority.
 func (profile RecoveryInventoryProfile) WithManagementRelease() RecoveryInventoryProfile {
 	profile.decoder = recoveryInventoryDecoder(profile.legacy, profile.native, true)
@@ -57,7 +57,7 @@ func recoveryInventoryDecoder(legacy, native durable.SnapshotCodec, managementRe
 			return journalrecord.DecodeOrdinarySnapshot(ctx, snapshot, path, legacy)
 		case journalrecord.SupportsNativeVersion(version):
 			return journalrecord.DecodeNativeSnapshot(ctx, snapshot, path, native)
-		case managementRelease && version == journalrecord.ManagementReleaseVersion:
+		case managementRelease && journalrecord.SupportsManagementReleaseVersion(version):
 			return journalrecord.DecodeManagementReleaseSnapshot(ctx, snapshot, path, nil)
 		default:
 			return journalrecord.Loaded{}, journalrecord.UnsupportedVersion(version)

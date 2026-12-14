@@ -369,7 +369,7 @@ type managementReleaseCLIFixture struct {
 	outputsAfter []byte
 }
 
-func writeManagementReleaseCLIFixture(t *testing.T, pending bool) managementReleaseCLIFixture {
+func managementReleaseCLIInputs(t *testing.T, outputsPending bool) (managementReleaseCLIFixture, journalrecord.ManagementReleaseInput) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	requireManagementReleaseFixture(t, err)
@@ -417,7 +417,7 @@ func writeManagementReleaseCLIFixture(t *testing.T, pending bool) managementRele
 	selected, err := ownership.NewOwnOutputRelease(owner, []ownership.Claim{claim}, nil)
 	requireManagementReleaseFixture(t, err)
 	var currentOutput []ownership.Claim
-	if pending {
+	if outputsPending {
 		currentOutput = []ownership.Claim{claim}
 	}
 	registry, err := ownership.NewRegistry(currentOutput)
@@ -428,18 +428,29 @@ func writeManagementReleaseCLIFixture(t *testing.T, pending bool) managementRele
 
 	carrierRelease, err := carrier.NewOwnRelease(owner, []carrier.ManagedCarrierClaim{own})
 	requireManagementReleaseFixture(t, err)
-	before, after := []byte("original declaration\n"), []byte("local after image\n")
-	release, err := journalrecord.NewManagementRelease(journalrecord.ManagementReleaseInput{
+	fixture := managementReleaseCLIFixture{paths: paths, operationDir: filepath.Dir(phaseDir), own: own, foreign: foreign, outputsAfter: outputBytes}
+	return fixture, journalrecord.ManagementReleaseInput{
 		OperationID: "common-release", Owner: owner,
-		Controls: []journalrecord.ReleaseControl{
-			{Role: journalrecord.ReleaseManifest, Namespace: exact(referent), BeforeSHA256: journalrecord.Fingerprint(before), BeforeMode: 0o600, AfterSHA256: journalrecord.Fingerprint(after)},
-			{Role: journalrecord.ReleaseState, Namespace: owner.StatefileAuthority()},
-		},
 		Outputs:  &journalrecord.ReleaseOutputs{Registry: exact(paths.OwnershipRegistryPath), Selected: selected},
 		Carriers: &journalrecord.ReleaseCarriers{Registry: exact(paths.CarrierClaimRegistryPath), Selected: carrierRelease},
-	})
+	}
+}
+
+func writeManagementReleaseCLIFixture(t *testing.T, pending bool) managementReleaseCLIFixture {
+	t.Helper()
+	fixture, input := managementReleaseCLIInputs(t, pending)
+	paths, operationDir := fixture.paths, fixture.operationDir
+	phaseDir := filepath.Join(operationDir, journalrecord.ReleasePhaseDirectory)
+	referent := filepath.Join(paths.ManifestRoot, "selected.toml")
+	selected, err := mutation.ObservePersistedDirectoryEntryAuthority(referent)
 	requireManagementReleaseFixture(t, err)
-	operationDir := filepath.Dir(phaseDir)
+	before, after := []byte("original declaration\n"), []byte("local after image\n")
+	input.Controls = []journalrecord.ReleaseControl{
+		{Role: journalrecord.ReleaseManifest, Namespace: selected.Exact(), BeforeSHA256: journalrecord.Fingerprint(before), BeforeMode: 0o600, AfterSHA256: journalrecord.Fingerprint(after)},
+		{Role: journalrecord.ReleaseState, Namespace: input.Owner.StatefileAuthority()},
+	}
+	release, err := journalrecord.NewManagementRelease(input)
+	requireManagementReleaseFixture(t, err)
 	writeApplyConfirmationFile(t, operationDir, journalrecord.FileName, string(release.Encode()))
 	if pending {
 		writeApplyConfirmationFile(t, phaseDir, journalrecord.ReleaseReadyName, string(release.Witness()))
@@ -451,7 +462,7 @@ func writeManagementReleaseCLIFixture(t *testing.T, pending bool) managementRele
 	} else {
 		writeApplyConfirmationFile(t, phaseDir, journalrecord.ReleaseCommittedName, string(release.Witness()))
 	}
-	return managementReleaseCLIFixture{paths: paths, operationDir: operationDir, own: own, foreign: foreign, outputsAfter: outputBytes}
+	return fixture
 }
 
 func (fixture managementReleaseCLIFixture) run(t *testing.T, mode string, filesystem mutationfs.Store, wantExit int) clijson.Recover {

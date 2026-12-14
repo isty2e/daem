@@ -87,11 +87,12 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 		return recoveryAuthorityEvidence{}, fmt.Errorf("management release recovery requires its recorded metadata scope")
 	}
 	controls := plan.LocalControls()
+	stateDecision := plan.Inspection().State
 	if _, present := release.Outputs(); present {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
-	} else if len(controls) != 0 {
+	} else if len(controls) != 0 || stateDecision.Writes() {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessShared, mutation.AccessShared); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
@@ -117,6 +118,12 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 			continue
 		}
 		if err := builder.AddDocumentWritePair(control.Target.Path, "metadata", "project"); err != nil {
+			return recoveryAuthorityEvidence{}, err
+		}
+	}
+
+	if stateDecision.Writes() {
+		if err := builder.AddDocumentWritePair(stateDecision.Path, "metadata", "project"); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
 	}

@@ -2255,18 +2255,30 @@ releasing ownership.
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
 
-For a common management release, `settle_management_release` shows what remains
-to do. While the local transaction is pending, `actions[].controls` lists each
-file by `role` (`manifest`, `default-lock`, or `state`) and `path`. A different
-resolved path appears as `referent`. Recovery withholds both paths if either
-cannot be displayed safely. The `action` is `restore` if rollback may need to
-restore the file, or `confirm` if recovery only checks it.
+For a common management release, `settle_management_release` tells you whether
+daem will keep managing the selected outputs or finish releasing them. Neither
+outcome changes installed files. In `recover` JSON v14, `actions[].controls`
+identifies each file by `role` and `path`. A different resolved path appears as
+`referent`. Recovery withholds both paths if either cannot be displayed safely.
 
-Recovery checks the complete transaction records before restoring any file.
-If the files no longer match the approved rollback or finalization, preview
-again. Once the local transaction settles, `controls` is omitted. Recovery can
-finish clearing its records, complete the release, or retire the journal
-without undoing later manifest or lockfile edits.
+With a v29 journal, the `state` control shows one of three actions:
+
+- `confirm`: verify the expected file or its recorded absence without writing.
+- `recreate`: create a missing `state.json` at mode `0600` from the journal.
+  Before the release commits, daem restores the original bytes. After commit,
+  it restores the released state. If the file was retained, both use the same bytes.
+- `undo`: replace the exact uncommitted change with the original bytes, keeping
+  the existing file permissions.
+
+Recovery stops if another file appears before recreation. Preview again with
+`daem recover --dry-run`. Once the journal moves out of active recovery, only
+cleanup remains. You can no longer use it to restore `state.json`.
+
+With a v28 journal, pending rollback or finalization can list `manifest`,
+`default-lock` and `state`. The action is `restore` if rollback may need to
+restore the file, or `confirm` if recovery only checks it. Once that transaction
+settles, `controls` is omitted. Recovery leaves later manifest and lockfile
+edits alone.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only

@@ -33,13 +33,35 @@ type ManagementReleaseControl struct {
 	Target      fileset.RecoveryTarget
 }
 
+type StateAction string
+
+const (
+	ConfirmState  StateAction = "confirm"
+	RecreateState StateAction = "recreate"
+	UndoState     StateAction = "undo"
+)
+
+// ReleaseStateDecision binds disclosure and write authority to one observation.
+// An absent entry has no revision. The journal supplies the desired bytes.
+type ReleaseStateDecision struct {
+	Action      StateAction
+	LogicalPath string
+	Path        string
+	Revision    string
+}
+
+func (state ReleaseStateDecision) Writes() bool {
+	return state.Action == RecreateState || state.Action == UndoState
+}
+
 // ManagementReleaseInspection projects qualified local evidence, not write authority.
-// Phase is the expected terminal phase; only one of Disposition and Cleanup can be set.
+// Phase is the expected terminal phase. State repair and file-set recovery are disjoint.
 type ManagementReleaseInspection struct {
 	Phase       fileset.CommitPointPhase
 	Disposition fileset.RecoveryDisposition
 	Controls    []ManagementReleaseControl
 	Cleanup     fileset.CommitCleanup
+	State       ReleaseStateDecision
 	Retiring    bool
 }
 
@@ -102,8 +124,12 @@ func (plan ManagementReleaseRecoveryPlan) Inspection() ManagementReleaseInspecti
 }
 
 func (plan ManagementReleaseRecoveryPlan) ObservationFingerprint() string {
-	return journalrecord.Fingerprint(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%t",
-		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.inspection.Cleanup.Fingerprint(), plan.Retiring()))
+	evidence := fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%t",
+		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.inspection.Cleanup.Fingerprint(), plan.Retiring())
+	if state := plan.inspection.State; state.Action != "" {
+		evidence = fmt.Appendf(evidence, "\x00%s\x00%s\x00%s\x00%s", state.Action, state.LogicalPath, state.Path, state.Revision)
+	}
+	return journalrecord.Fingerprint(evidence)
 }
 
 func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other RecoverablePlan) bool {
@@ -111,6 +137,7 @@ func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other Recoverab
 	return ok && !plan.HasErrors() && !typed.HasErrors() && plan.source.SameSource(typed.source) &&
 		plan.inventory.equal(typed.inventory) && plan.Phase() == typed.Phase() &&
 		plan.FileSetDisposition() == typed.FileSetDisposition() && plan.Retiring() == typed.Retiring() &&
+		plan.inspection.State == typed.inspection.State &&
 		plan.inspection.Cleanup == typed.inspection.Cleanup && slices.Equal(plan.inspection.Controls, typed.inspection.Controls)
 }
 
@@ -139,6 +166,16 @@ func loadManagementReleaseRecoveryPlan(ctx context.Context, options PlanLoadOpti
 	}
 	if phase := observation.Cleanup.Phase(); phase != "" && (phase != observation.Phase || prepared || observation.Disposition != "") {
 		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release cleanup did not select a single terminal phase")
+	}
+	release, _ := source.Record().ManagementRelease()
+	if _, bound := release.StateStorage(); bound {
+		state := observation.State
+		if observation.Disposition != "" || observation.Cleanup.Phase() != "" || state.Path == "" || state.LogicalPath == "" ||
+			(state.Action != ConfirmState && !state.Writes()) || state.Action == UndoState && (prepared || observation.Phase != fileset.CommitPointBefore) {
+			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release requires a single qualified State action")
+		}
+	} else if observation.State != (ReleaseStateDecision{}) {
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("a file-set release has no State recovery images")
 	}
 	switch observation.Disposition {
 	case "":

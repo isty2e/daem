@@ -29,6 +29,9 @@ func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) er
 	if err != nil {
 		return err
 	}
+	if _, bound := planned.release.StateStorage(); bound {
+		return fmt.Errorf("a State image release cannot use file-set publication")
+	}
 	if err := planned.qualifyFresh(ctx, request.Controls); err != nil {
 		return err
 	}

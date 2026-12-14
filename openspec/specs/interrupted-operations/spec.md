@@ -102,7 +102,7 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 ### Requirement: Recover a common management release without replaying host changes
 
-`recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A matching cleanup seal belongs to this action. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
+`recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A matching v28 cleanup seal belongs to this action. A v29 release requires a clear file-set fence. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
 
 #### Scenario: Apply stops after an interrupted release
 
@@ -138,6 +138,48 @@ After the local transaction is settled, leave later manifest and default-lockfil
 
 - **WHEN** active recovery cannot qualify an original registry or encounters a contradictory selected record
 - **THEN** it stops the release and retains the journal without undoing already-settled changes
+
+### Requirement: Restore State for the recorded release phase
+
+For an active [v29 release](../durable-management-formats/spec.md#requirement-retain-exact-state-bytes-for-one-management-release), daem SHALL confirm the local State result and its parent are durable before moving `local/ready` to `local/committed` without replacement. Recovery SHALL verify a clear file-set fence and the single phase file before relying on it. Do not reverse a committed release on cancellation or a later error.
+
+`ready` requires the pre-release State and unchanged selected claims. `committed` requires the released State and permits only the remaining recorded reductions in the original registries. Retained State and recorded absence apply to both phases. Check all selected stores before effects. Confirm persistence of the phase and required State or absence before changing registries or retiring the journal.
+
+Only `recover` may repair the interrupted release. It SHALL confirm a match without rewriting it. For a missing required file, recreate the selected exact bytes at `0600` only on proved absence in the verified existing parent. The only permitted replacement is undoing the exact proposed image under `ready` before retirement preparation. Guard the observed file identity and preserve supported metadata. Refuse an unexpected file, link, unprovable absence or conflicting authority. Never derive lost bytes from the manifest, lock, host or registry.
+
+The human and JSON previews SHALL identify the selected State action (confirm, recreate or undo) and whether management stays or ends. Execution SHALL honor that distinction. Check the approved action and phase, original entry, leases, protection and evidence immediately before writing. Do not switch actions within the invocation. Active v28 and v29 releases block ordinary re-entry and missing-State ownership release. Direct the user to recover the recorded operation with its original selection.
+
+#### Scenario: The replacement reached disk before the phase rename
+
+- **WHEN** an uncommitted release still has `ready`, the original claims and the exact proposed State
+- **THEN** recovery can undo that replacement and keep the old management
+
+#### Scenario: State is missing before commitment
+
+- **WHEN** a release that recorded an existing State has `ready` and the original claims but State is now absent
+- **THEN** recovery selects recreation of the original bytes and keeps the old management
+
+#### Scenario: State disappears between registry writes
+
+- **WHEN** the release committed, one registry settled and the other still has the selected old facts
+- **THEN** recovery recreates the released State, confirms its persistence and finishes only the outstanding reductions
+- **AND** it preserves unrelated claims, later declaration edits and installed content
+
+#### Scenario: An existing file appears before recreation
+
+- **WHEN** the approved recovery would recreate missing State but a file is present at the final absence check
+- **THEN** stop without replacing it, even if its contents match the required image
+- **AND** a new invocation can confirm a match without another write
+
+#### Scenario: State was retained rather than replaced
+
+- **WHEN** the release kept State unchanged and the file disappears while the journal is active
+- **THEN** either phase selects the same exact bytes but only `committed` permits registry reductions
+
+#### Scenario: An old release records only a digest
+
+- **WHEN** a settled v28 file-set no longer supplies the missing State image
+- **THEN** recovery retains the active journal and refuses to guess the bytes or release outstanding claims
 
 ### Requirement: Use the recorded Codex destination to settle interrupted work
 

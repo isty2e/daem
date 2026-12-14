@@ -97,7 +97,7 @@ The internal v28 record binds one State owner, exact local file-set images, and 
 Carrier claims SHALL use the fixed carrier registry v5 row encoding.
 Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
 The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
-`recover` reads v28. Public manifests cannot yet request this release.
+`recover` reads v28 and v29. Public manifests cannot yet request this release. A v29 journal binds only State and the selected old registry facts; it has no file-set transaction or cleanup seal.
 
 #### Scenario: Stop managing installed paths without other work
 
@@ -107,7 +107,7 @@ The reader SHALL require exactly one owned `0600` witness in `local/`, named `re
 
 #### Scenario: The retained witness does not match the record
 
-- **WHEN** an active v28 journal contains a phase file with a different fingerprint
+- **WHEN** an active v28 or v29 journal contains a phase file with a different fingerprint
 - **THEN** the journal cannot select a local phase or authorize a registry reduction
 
 ### Requirement: Resume cleanup of a settled management-release file-set
@@ -127,17 +127,45 @@ The v28 executor SHALL confirm terminal control files and the witness are durabl
 
 ### Requirement: Retire a settled common management-release journal as a unit
 
-The retained witness selects the phase after local cleanup. Before registry effects or retirement, the executor SHALL verify any recorded State image for that phase without rechecking later manifest or lock edits. Retire the record and witness together only after settlement. Prepared retirement does not replay effects; retirement residue permits cleanup only.
+After local settlement the executor SHALL verify any recorded State for the proved phase before registry effects and retirement, without rechecking later manifest or lock edits. In v28, settle the file-set and its cleanup before relying on the witness. Prepared v28 retirement does not replay effects. In v29, [qualify and restore State](../interrupted-operations/spec.md#requirement-restore-state-for-the-recorded-release-phase) when needed. Retire the record, witness and all retained images together only after settlement.
+
+Prepared retirement SHALL require terminal registry facts and SHALL NOT repeat registry changes. While the journal is still active, v29 can recreate a missing required State file even at this point. After the directory moves to retirement residue, only cleanup is permitted.
 
 #### Scenario: The recorded State changes after the local commit
 
-- **WHEN** State differs from the image recorded for the proved phase
+- **WHEN** a surviving State differs from the image recorded for the committed phase
 - **THEN** the active release stops without changing either registry or retiring the journal
 
 #### Scenario: An original registry is unavailable during cleanup
 
-- **WHEN** the v28 journal has become retirement residue and an original registry is unavailable
-- **THEN** cleanup can finish without reading or modifying that registry
+- **WHEN** the v28 or v29 journal has become retirement residue and an original registry is unavailable
+- **THEN** cleanup can finish without reading or modifying that registry or State
+
+#### Scenario: State disappears after preparation but before the directory move
+
+- **WHEN** an active v29 journal still has all its images, retirement is prepared and the original registries confirm settlement
+- **THEN** recovery can recreate missing State for the proved phase and retire the journal without rewriting either registry
+
+### Requirement: Retain exact State bytes for one management release
+
+Before changing State or registry facts, the v29 publisher SHALL durably publish and reopen the complete private journal with `local/ready`. For replacement, store the original bytes in `state.before` and the proposed bytes in `state.after`. For retention, store only `state.before`. For proved absence, record that fact and store neither file. The record SHALL bind each required image by its role, byte count and SHA-256. Each image is subject to the Statefile limit. Include these files in capture, recovery and retirement work bounds.
+
+The active reader SHALL verify the exact layout, original authority, phase file and every required image, including the image not selected for restoration. Require owned regular `0600` image files in the private `0700` journal directory. Missing, surplus, misbound or damaged evidence blocks settlement. Do not expose image contents in results or diagnostics.
+
+#### Scenario: The original file has noncanonical whitespace
+
+- **WHEN** the release will replace a valid State whose bytes differ from a fresh serialization
+- **THEN** `state.before` contains the exact original bytes
+
+#### Scenario: A committed journal has lost its before-image
+
+- **WHEN** `local/committed` and `state.after` match the record but the required `state.before` is missing
+- **THEN** recovery refuses without changing State, registry facts or the active journal
+
+#### Scenario: A registry-only release starts with no State
+
+- **WHEN** the publisher proves State is absent and a selected registry reduction is needed
+- **THEN** the journal records absence explicitly and neither phase requires a synthetic State file
 
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
@@ -145,7 +173,7 @@ A recovery route SHALL use the reader for its file-set format and match the evid
 
 | Format | Recovery binding |
 | --- | --- |
-| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and common management releases match the journal's target and image evidence. |
+| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and v28 common management releases match the journal's target and image evidence. |
 | 4 | Capture recovery matches the complete selected target set. Where required, the record retains one sized and hashed commit-point after-image bound to its target. |
 | 5 | Shared metadata conversion recovery matches the qualified publication intent and marker revision. The marker binds the intent by size and hash; the intent records the before/after target facts. |
 
