@@ -38,3 +38,24 @@ A preview SHALL disclose work from the selected evidence without performing that
 
 - **WHEN** the operator previews the work or confirms a plan that needs no effects
 - **THEN** daem does not create managed state merely to represent the plan
+
+### Requirement: Preserve the state directory during source observation
+
+When the state directory is absent, reading locked sources for status, an apply preview or apply preparation MUST NOT create it. A write MAY populate a cache beneath that directory only after establishing the directory under apply's mutation authority. Temporary cache locations MUST NOT affect approval.
+
+#### Scenario: First apply in a new checkout
+
+- **GIVEN** a project with a valid manifest and lock for a Git skill and no state directory
+- **WHEN** the user approves an otherwise valid apply
+- **THEN** the first invocation installs the skill and records it without requiring a retry to initialize the cache
+
+#### Scenario: A named preview remains usable
+
+- **WHEN** the user repeats a named preview and runs status in an unchanged project with no state directory
+- **THEN** the directory stays absent and both previews yield the same approval fingerprint
+- **AND** the user can apply the preview with that fingerprint
+
+#### Scenario: The directory appears independently
+
+- **WHEN** another actor creates the missing state directory after the named preview
+- **THEN** apply refuses the previous approval without installing the resource

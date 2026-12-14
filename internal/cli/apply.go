@@ -140,6 +140,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				}
 				return response.failure(operationFailure, applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, planning.CommandResult, *verbose).WithPrefix("apply preview failed: ").WithGuidance(applyWorkflowGuidance(*manifestPath, planning.CommandResult, err)...))
 			}
+			defer planning.Close()
 			mcpStatuses, err := clipresent.MCPStatusesFrom(planning.MCPProjections)
 			if err != nil {
 				return failApplyProjection(response, err, *verbose)

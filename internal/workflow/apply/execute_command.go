@@ -80,7 +80,7 @@ func executeWithDependencies(
 		return CommandResult{}, err
 	}
 	defer func() {
-		if err := closeCommandPlan(&execution.planned); err != nil {
+		if err := errors.Join(closeCommandPlan(&execution.planned), execution.request.sourceCache.Close()); err != nil {
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
@@ -305,6 +305,13 @@ func executeWithDependencies(
 			return disclose(current), err
 		}
 	}
+	prepareCache := currentInput.sourceCache.Temporary() && stateDirPlan.needsSourceCache
+	if prepareCache {
+		structure, demand, err = structure.WithLeadingStateDirEstablishment("apply/source-cache", demand)
+		if err != nil {
+			return disclose(current), err
+		}
+	}
 	reserveForwardEffects := dependencies.reserveForwardEffects
 	if reserveForwardEffects == nil {
 		reserveForwardEffects = func(
@@ -431,17 +438,7 @@ func executeWithDependencies(
 		}
 		return nil
 	}
-	validateBeforeEffectsWith := func(ctx context.Context, validateLeases func(context.Context) (bool, error)) error {
-		if stateDirBoundaryValidated {
-			if err := validatePeerAuthority(ctx, validateLeases); err != nil {
-				return err
-			}
-			if err := forwardAuthority.ValidateStateDir(ctx); err != nil {
-				return err
-			}
-			revisionsValidated = true
-			return nil
-		}
+	establishStateDir := func(ctx context.Context, validateLeases func(context.Context) (bool, error)) error {
 		created, err := forwardAuthority.EnsureStateDirForEffect(
 			ctx,
 			func(ctx context.Context) error {
@@ -453,6 +450,31 @@ func executeWithDependencies(
 		}
 		if err != nil {
 			return fmt.Errorf("establish recovery barrier before apply effect: %w", err)
+		}
+		return nil
+	}
+
+	// Payloads can populate the persistent cache before the first journal
+	// gate. Keep that gate's revision and recovery checks independent.
+	if prepareCache {
+		if err := establishStateDir(ctx, leases.DomainsMatchCurrent); err != nil {
+			return disclose(current), err
+		}
+	}
+
+	validateBeforeEffectsWith := func(ctx context.Context, validateLeases func(context.Context) (bool, error)) error {
+		if stateDirBoundaryValidated {
+			if err := validatePeerAuthority(ctx, validateLeases); err != nil {
+				return err
+			}
+			if err := forwardAuthority.ValidateStateDir(ctx); err != nil {
+				return err
+			}
+			revisionsValidated = true
+			return nil
+		}
+		if err := establishStateDir(ctx, validateLeases); err != nil {
+			return err
 		}
 		stateDirBoundaryValidated, revisionsValidated = true, true
 		return nil

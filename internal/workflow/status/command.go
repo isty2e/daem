@@ -29,6 +29,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -76,8 +77,15 @@ func (result CommandResult) CheckClean() bool {
 		!result.Reconciliation.HasBlockedCarrierAbsences()
 }
 
-func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
-	loaded, result, err := loadCommandInputs(ctx, input)
+func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr error) {
+	var cache sourceresolution.ObservationCache
+	defer func() {
+		if err := cache.Close(); err != nil {
+			returnErr = errors.Join(returnErr, err)
+		}
+	}()
+
+	loaded, result, err := loadCommandInputs(ctx, input, &cache)
 	if err != nil {
 		return result, err
 	}
@@ -172,7 +180,7 @@ type commandInputs struct {
 	Diagnostics        []findings.Diagnostic
 }
 
-func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, CommandResult, error) {
+func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceresolution.ObservationCache) (commandInputs, CommandResult, error) {
 	paths, err := daempaths.Resolve(input.ManifestPath)
 	if err != nil {
 		return commandInputs{}, CommandResult{}, err
@@ -256,12 +264,9 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
-	sourceEpoch, err := nativeconfig.ResolveSourceEpoch(
-		ctx,
-		paths,
-		runtimeEnvironment,
-		locked,
-		selection,
+	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
+		ctx, sourceresolution.NewObservationBatch(paths, cache),
+		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(),
 	)
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("resolve lock observation sources: %w", err)

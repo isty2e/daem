@@ -2,6 +2,7 @@ package apply
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -14,12 +15,14 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/target"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type applyStateDirEffectPlan struct {
-	demand    operationplan.Demand
-	statefile statefileEffectPlan
-	schedule  applyForwardEffectSchedule
+	demand           operationplan.Demand
+	statefile        statefileEffectPlan
+	schedule         applyForwardEffectSchedule
+	needsSourceCache bool
 }
 
 func stateDirEffectPlanFor(
@@ -44,7 +47,19 @@ func stateDirEffectPlanFor(
 	if err != nil {
 		return applyStateDirEffectPlan{}, err
 	}
+	effects := applyInput.ManagedPathEffects
+	if current.nativePlan != nil {
+		effects = current.nativePlan.state.ManagedPathEffects()
+	}
+
 	plan := applyPlanFromDemand(envelope.Demand())
+	plan.needsSourceCache = slices.ContainsFunc(effects, func(effect effectpreparation.ManagedPathEffect) bool {
+		if !effect.RequiresPayload() {
+			return false
+		}
+		id, ok := topologyprojection.EntityID(effect.Subject())
+		return ok && current.context.SourceEpoch.UsesSourceCache(id)
+	})
 	plan.schedule = schedule
 	return plan, nil
 }

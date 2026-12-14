@@ -147,6 +147,7 @@ func (prepared *PreparedWrite) Close() error {
 		return nil
 	}
 	planned := lifecycle.planned
+	cache := lifecycle.request.sourceCache
 	lifecycle.state = preparedWriteClosed
 	lifecycle.planned = commandPlan{}
 	lifecycle.request = CommandInput{}
@@ -155,7 +156,7 @@ func (prepared *PreparedWrite) Close() error {
 	lifecycle.declarationRevisions = mutation.RevisionSet{}
 	lifecycle.mu.Unlock()
 
-	return closeCommandPlan(&planned)
+	return errors.Join(closeCommandPlan(&planned), cache.Close())
 }
 
 func closeCommandPlan(planned *commandPlan) error {

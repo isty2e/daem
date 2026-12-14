@@ -36,3 +36,25 @@ func CanonicalRootPath(value string) (string, error) {
 	}
 	return physical, nil
 }
+
+// CreatesDirectory reports whether preparing root would also create directory.
+// Compare physical entry keys: the two selections may use different aliases.
+func CreatesDirectory(root, directory string) (bool, error) {
+	if _, err := os.Lstat(directory); !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+
+	parent, err := mutation.CanonicalDirectoryEntryKey(directory)
+	if err != nil {
+		return false, err
+	}
+	child, err := mutation.CanonicalDirectoryEntryKey(root)
+	if err != nil {
+		return false, err
+	}
+	relative, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false, err
+	}
+	return filepath.IsLocal(relative), nil
+}

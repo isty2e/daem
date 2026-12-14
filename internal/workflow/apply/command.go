@@ -45,6 +45,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/recoverygate"
+	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -491,6 +492,7 @@ type CommandInput struct {
 	ManageUnmanagedMatches bool
 	nativeReplacement      topologyprojection.ReplacementSelection
 	persistenceBudget      *physicalwork.Budget
+	sourceCache            *sourceresolution.ObservationCache
 	ownedRequalification   bool
 	loadSelected           func(context.Context, daempaths.Paths) (desired.Environment, daempaths.Paths, error)
 }
@@ -574,10 +576,27 @@ func (planned commandPlan) stateAdmission() ownershipobserve.StateAdmission {
 // needed to render optional diffs without reloading command state.
 type DryRunPlan struct {
 	CommandResult
-	planned commandPlan
+	planned     commandPlan
+	sourceCache *sourceresolution.ObservationCache
 }
 
+// Close releases any temporary source views after the last BuildDiffs call.
+func (plan DryRunPlan) Close() error {
+	return plan.sourceCache.Close()
+}
+
+// PlanDryRun retains source views for diff rendering. Call Close on success.
 func PlanDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
+	input.sourceCache = &sourceresolution.ObservationCache{}
+	plan, err := planDryRun(ctx, input)
+	if err != nil {
+		return plan, errors.Join(err, input.sourceCache.Close())
+	}
+	plan.sourceCache = input.sourceCache
+	return plan, nil
+}
+
+func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 	if len(input.NamedSelection.resources) != 0 || input.ConflictPolicy != StrictConflicts {
 		return planQualifiedApplyPreview(ctx, input)
 	}
@@ -633,13 +652,14 @@ func rejectUnsupportedPreviewActions(assessment readiness.Assessment) error {
 // project-root witness. The caller must call PreparedWrite.Close unless it
 // passes the result to Execute or ExecuteWithOptions, which consume and close it.
 func PlanWrite(ctx context.Context, input CommandInput) (*PreparedWrite, error) {
+	input.sourceCache = &sourceresolution.ObservationCache{}
 	qualified, err := qualifyApplyPlan(ctx, input, reconcile.ContextApply)
 	planned := &qualified.plan
 	if err != nil {
-		return unavailablePreparedWrite(planned.result), err
+		return unavailablePreparedWrite(planned.result), errors.Join(err, input.sourceCache.Close())
 	}
 	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != planned.result.PreviewFingerprint {
-		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeCommandPlan(planned))
+		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeCommandPlan(planned), input.sourceCache.Close())
 	}
 
 	input.selectedProjections = planned.context.SelectedProjections
@@ -1204,12 +1224,9 @@ func loadCommandInputsAtPaths(
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
-	sourceEpoch, err := nativeconfig.ResolveSourceEpoch(
-		ctx,
-		paths,
-		runtimeEnvironment,
-		locked,
-		selection,
+	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
+		ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
+		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(),
 	)
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)

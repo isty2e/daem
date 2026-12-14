@@ -33,6 +33,10 @@ type nativeDocumentObservationCandidate struct {
 // ResolveNativeDocumentSourceEpoch observes native and ordinary sources in one selected epoch.
 // It grants no permission to execute the resulting observations.
 func ResolveNativeDocumentSourceEpoch(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) (SourceEpoch, error) {
+	return resolveNativeDocumentSourceEpoch(ctx, sourceresolution.NewObservationBatch(paths, nil), environment, locked, selection, limits)
+}
+
+func resolveNativeDocumentSourceEpoch(ctx context.Context, resolver acquisition.BatchResolver, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) (SourceEpoch, error) {
 	if ctx == nil {
 		return SourceEpoch{}, fmt.Errorf("native source observation context is required")
 	}
@@ -49,10 +53,6 @@ func ResolveNativeDocumentSourceEpoch(ctx context.Context, paths daempaths.Paths
 		return SourceEpoch{}, err
 	}
 	candidates, err := nativeDocumentLockObservationCandidates(ctx, environment.AgentConfigs(), locked, selection, limits)
-	if err != nil {
-		return SourceEpoch{}, err
-	}
-	resolver, err := sourceresolution.NewResolver(paths)
 	if err != nil {
 		return SourceEpoch{}, err
 	}

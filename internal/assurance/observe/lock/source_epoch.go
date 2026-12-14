@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -49,12 +50,14 @@ func ResolveSourceEpoch(
 	locked lock.File,
 	selection targetselection.Selection,
 ) (SourceEpoch, error) {
-	if err := admitOrdinarySourceEpoch(environment); err != nil {
-		return SourceEpoch{}, err
-	}
-	resolver, err := sourceresolution.NewResolver(paths)
-	if err != nil {
-		return SourceEpoch{}, err
+	return resolveSourceEpochWithResolver(ctx, sourceresolution.NewObservationBatch(paths, nil), environment, locked, selection)
+}
+
+// ResolveSelectedSourceEpoch uses the same observation batch for ordinary
+// files and any native documents admitted by the selected lock.
+func ResolveSelectedSourceEpoch(ctx context.Context, resolver acquisition.BatchResolver, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) (SourceEpoch, error) {
+	if locked.ContainsAgentConfig() {
+		return resolveNativeDocumentSourceEpoch(ctx, resolver, environment, locked, selection, limits)
 	}
 	return resolveSourceEpochWithResolver(ctx, resolver, environment, locked, selection)
 }
@@ -210,6 +213,12 @@ func resolveSourceEpochCandidates(
 		byEntity:        byEntity,
 		initialized:     true,
 	}, nil
+}
+
+// UsesSourceCache reports whether the selected entity's source uses the cache.
+func (epoch SourceEpoch) UsesSourceCache(id entity.ID) bool {
+	fact, ok := epoch.byEntity[id]
+	return ok && sourceresolution.UsesCache(fact.source)
 }
 
 func (epoch SourceEpoch) sourceResolution(
