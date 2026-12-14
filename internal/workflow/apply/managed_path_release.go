@@ -133,7 +133,7 @@ func (guard applyExecutionGuard) executePathRelease(
 	filesystem mutationfs.Store,
 	leases *mutation.LeaseSet,
 	requests []mutation.PhysicalAuthorityRequest,
-) (resultErr error) {
+) (progress managementrelease.Progress, resultErr error) {
 	release := planned.pathRelease
 	work := planned.context.physicalBudget
 	paths := planned.context.Paths
@@ -143,27 +143,27 @@ func (guard applyExecutionGuard) executePathRelease(
 
 	record, err := release.record.WithOperationID(journalpublication.OperationID(time.Now()))
 	if err != nil {
-		return err
+		return progress, err
 	}
 	if err := planned.barrier.Validate(ctx); err != nil {
-		return err
+		return progress, err
 	}
 	dir, err := planned.barrier.ExistingStateDir(ctx)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	root, err := rootedpath.CaptureCanonicalRootNoFollowBounded(dir, physicalwork.MaximumPhysicalPathDepth, work)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
 	recovery, err := mutation.CanonicalDirectoryEntryPathBounded(paths.RecoveryDir, physicalwork.MaximumPhysicalPathDepth, work)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(root, dir, filepath.Join(recovery, record.OperationID()), physicalwork.MaximumPhysicalPathDepth, work)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, entry.Close()) }()
 

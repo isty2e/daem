@@ -131,7 +131,22 @@ func (state *observedState) confirm(ctx context.Context) error {
 	return storagecommit.ConfirmRootedFilePersistence(ctx, capability, state.identity)
 }
 
-func (state *observedState) publish(ctx context.Context, filesystem mutationfs.RootedCommitter, content []byte) error {
+func (state *observedState) replace(ctx context.Context, filesystem mutationfs.RootedEntryCommitter, content []byte) (mutationfs.CommitOutcome, error) {
+	if len(content) == 0 || state.digest == "" {
+		return mutationfs.CommitOutcome{}, fmt.Errorf("management release requires an existing State and replacement image")
+	}
+	capability, err := state.entry.Acquire()
+	if err != nil {
+		return mutationfs.CommitOutcome{}, err
+	}
+	outcome, err := filesystem.ReplaceRootedFileWithOutcome(ctx, capability, content, mutationfs.KeepFilePermissions, state.identity)
+	if err == nil && outcome.State() != mutationfs.CommitOutcomeComplete {
+		err = fmt.Errorf("management release State replacement has outcome %q", outcome.State())
+	}
+	return outcome, err
+}
+
+func (state *observedState) recreate(ctx context.Context, filesystem mutationfs.RootedCommitter, content []byte) error {
 	if len(content) == 0 {
 		return fmt.Errorf("management release lacks required State image")
 	}
@@ -139,8 +154,5 @@ func (state *observedState) publish(ctx context.Context, filesystem mutationfs.R
 	if err != nil {
 		return err
 	}
-	if state.digest == "" {
-		return filesystem.CreateRootedFile(ctx, capability, content, 0o600)
-	}
-	return filesystem.ReplaceRootedFile(ctx, capability, content, mutationfs.KeepFilePermissions, state.identity)
+	return filesystem.CreateRootedFile(ctx, capability, content, 0o600)
 }

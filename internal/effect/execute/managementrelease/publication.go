@@ -23,7 +23,7 @@ import (
 
 // captureManagementRelease publishes an immutable record and its ready
 // witness in one private tree. The caller holds the recovery-root lease.
-func captureManagementRelease(ctx context.Context, recoveryDir string, release journalrecord.ManagementRelease, images map[string][]byte, entry *rootedpath.EntryAuthority, filesystem mutationfs.Store, work *physicalwork.Budget) (active journalinventory.ActiveJournal, resultErr error) {
+func captureManagementRelease(ctx context.Context, recoveryDir string, release journalrecord.ManagementRelease, images map[string][]byte, entry *rootedpath.EntryAuthority, filesystem mutationfs.Store, work *physicalwork.Budget, progress *Progress) (active journalinventory.ActiveJournal, resultErr error) {
 	if ctx == nil || entry == nil || filesystem == nil || work == nil {
 		return journalinventory.ActiveJournal{}, fmt.Errorf("management release requires selected journal authority and work allocation")
 	}
@@ -83,6 +83,8 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 		return journalinventory.ActiveJournal{}, err
 	}
 	outcome, commitErr := prepared.CommitWithOutcome(ctx)
+	progress.Journal = outcome
+	progress.phase = publishing
 	defer func() {
 		resultErr = errors.Join(resultErr, prepared.Abort(context.WithoutCancel(ctx)), ctx.Err())
 		if resultErr != nil {

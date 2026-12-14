@@ -22,35 +22,61 @@ type FreshRelease struct {
 	Images       map[string][]byte
 }
 
+// Progress preserves the storage evidence for each publication separately.
+// A complete witness chooses the recovery direction, not registry settlement.
+type Progress struct {
+	Journal mutationfs.CommitOutcome
+	State   mutationfs.CommitOutcome
+	Witness mutationfs.CommitOutcome
+	phase   releasePhase
+}
+
+type releasePhase uint8
+
+const (
+	publishing releasePhase = iota + 1
+	settled
+	retired
+)
+
+// Attempted reports that journal publication reached the storage adapter.
+func (progress Progress) Attempted() bool { return progress.phase != 0 }
+
+// Settled reports confirmation of the witness, State and selected registries.
+func (progress Progress) Settled() bool { return progress.phase >= settled }
+
+// Retired reports that the settled journal was successfully retired.
+func (progress Progress) Retired() bool { return progress.phase == retired }
+
 // ExecuteFresh qualifies the proposed release before publishing its journal.
 // The caller retains the selected workspace, control and registry leases.
-func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) error {
+func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) (Progress, error) {
+	var progress Progress
 	if request.JournalEntry == nil {
-		return fmt.Errorf("management release requires selected journal entry authority")
+		return progress, fmt.Errorf("management release requires selected journal entry authority")
 	}
 	planned, err := selectOperation(ctx, request.Record, request.Paths, options.inspection())
 	if err != nil {
-		return err
+		return progress, err
 	}
 	if _, bound := planned.release.StateStorage(); !bound {
-		return fmt.Errorf("new management releases require State storage authority")
+		return progress, fmt.Errorf("new management releases require State storage authority")
 	}
 	original, err := planned.qualifyFresh(ctx)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	if err := original.close(); err != nil {
-		return err
+		return progress, err
 	}
 
-	source, err := captureManagementRelease(ctx, filepath.Dir(planned.directory), planned.release, request.Images, request.JournalEntry, options.Filesystem, options.Work)
+	source, err := captureManagementRelease(ctx, filepath.Dir(planned.directory), planned.release, request.Images, request.JournalEntry, options.Filesystem, options.Work, &progress)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	committed := recoveryoperation.ManagementReleaseInspection{Phase: fileset.CommitPointAfter}
-	return completeRelease(ctx, source, committed, request.Paths, options, func(operation *operation) error {
-		return operation.commitState(ctx, options.Filesystem)
-	})
+	err = completeRelease(ctx, source, committed, request.Paths, options, &progress)
+	return progress, err
 }
 
 // Require the approved original both before publication and under the ready
@@ -86,7 +112,7 @@ func (operation *operation) qualifyFresh(ctx context.Context) (*observedState, e
 	return state, nil
 }
 
-func (operation *operation) commitState(ctx context.Context, filesystem mutationfs.RootedCommitter) (resultErr error) {
+func (operation *operation) commitState(ctx context.Context, filesystem mutationfs.RootedEntryCommitter, progress *Progress) (resultErr error) {
 	state, err := operation.qualifyFresh(ctx)
 	if err != nil {
 		return err
@@ -98,7 +124,8 @@ func (operation *operation) commitState(ctx context.Context, filesystem mutation
 
 	image := operation.release.RequiredStateImage(true)
 	if image.Name == journalrecord.StateAfterName {
-		if err := state.publish(ctx, filesystem, operation.source.StateImage(image.Name)); err != nil {
+		progress.State, err = state.replace(ctx, filesystem, operation.source.StateImage(image.Name))
+		if err != nil {
 			return err
 		}
 		if err := operation.confirmState(ctx, fileset.CommitPointAfter); err != nil {
@@ -107,5 +134,6 @@ func (operation *operation) commitState(ctx context.Context, filesystem mutation
 	} else if err := state.confirm(ctx); err != nil {
 		return err
 	}
-	return operation.rename.CommitWitness(ctx, operation.stateDir)
+	progress.Witness, err = operation.rename.CommitWitness(ctx, operation.stateDir, filesystem)
+	return err
 }

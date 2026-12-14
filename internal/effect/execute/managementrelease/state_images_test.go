@@ -69,7 +69,7 @@ func (fixture stateReleaseFixture) publish(t *testing.T) journalinventory.Active
 	t.Helper()
 	record, err := journalrecord.NewManagementRelease(fixture.input)
 	requireNoError(t, err)
-	source, err := captureManagementRelease(t.Context(), fixture.paths.RecoveryDir, record, fixture.images, fixture.entry, fixture.options.Filesystem, fixture.options.Work)
+	source, err := captureManagementRelease(t.Context(), fixture.paths.RecoveryDir, record, fixture.images, fixture.entry, fixture.options.Filesystem, fixture.options.Work, new(Progress))
 	requireNoError(t, err)
 	return source
 }
@@ -177,11 +177,9 @@ type interruptStateReplacement struct {
 	cause error
 }
 
-func (store interruptStateReplacement) ReplaceRootedFile(ctx context.Context, capability rootedpath.CommitCapability, content []byte, mode fs.FileMode, expected mutationfs.EntryIdentity) error {
-	if err := store.Store.ReplaceRootedFile(ctx, capability, content, mode, expected); err != nil {
-		return err
-	}
-	return store.cause
+func (store interruptStateReplacement) ReplaceRootedFileWithOutcome(ctx context.Context, capability rootedpath.CommitCapability, content []byte, mode fs.FileMode, expected mutationfs.EntryIdentity) (mutationfs.CommitOutcome, error) {
+	outcome, err := store.Store.ReplaceRootedFileWithOutcome(ctx, capability, content, mode, expected)
+	return outcome, errors.Join(err, store.cause)
 }
 
 type loseCommittedState struct {
@@ -197,7 +195,7 @@ func (store loseCommittedState) ReadRegularFileSnapshotUpTo(ctx context.Context,
 	return file, err
 }
 
-func (f stateReleaseFixture) execute(t *testing.T, filesystem mutationfs.Store) error {
+func (f stateReleaseFixture) execute(t *testing.T, filesystem mutationfs.Store) (Progress, error) {
 	t.Helper()
 	record, err := journalrecord.NewManagementRelease(f.input)
 	requireNoError(t, err)
@@ -218,14 +216,75 @@ func (f stateReleaseFixture) resume(t *testing.T) {
 	requireNoError(t, recoverObservedRelease(ctx, *inventory.Active(), f.paths, f.options))
 }
 
+type interruptWitness struct {
+	mutationfs.Store
+	changed bool
+	outcome mutationfs.CommitOutcome
+	cause   error
+}
+
+func (store interruptWitness) RenameRootedEntry(ctx context.Context, capability rootedpath.CommitCapability, name string, expected mutationfs.EntryIdentity) (mutationfs.CommitOutcome, error) {
+	if name != journalrecord.ReleaseCommittedName {
+		return store.Store.RenameRootedEntry(ctx, capability, name, expected)
+	}
+	if !store.changed {
+		return store.outcome, errors.Join(store.cause, capability.Close())
+	}
+	if _, err := store.Store.RenameRootedEntry(ctx, capability, name, expected); err != nil {
+		return mutationfs.CommitOutcome{}, err
+	}
+	return store.outcome, store.cause
+}
+
+func TestManagementReleaseWitnessReply(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changed bool
+		reply   mutationfs.CommitOutcomeState
+	}{
+		{"refused", false, mutationfs.CommitOutcomeUncommitted},
+		{"lost before rename", false, mutationfs.CommitOutcomeIndeterminate},
+		{"lost after rename", true, mutationfs.CommitOutcomeIndeterminate},
+		{"error after rename", true, mutationfs.CommitOutcomeComplete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCarrierReleaseFixture(t)
+			before, err := os.ReadFile(f.paths.CarrierRegistry)
+			requireNoError(t, err)
+			outcome, err := mutationfs.NewCommitOutcome(tc.reply, nil)
+			requireNoError(t, err)
+			interrupted := errors.New("interrupted witness publication")
+			progress, err := f.execute(t, interruptWitness{f.options.Filesystem, tc.changed, outcome, interrupted})
+			if !errors.Is(err, interrupted) || progress.Journal.State() != mutationfs.CommitOutcomeComplete ||
+				progress.Witness.State() != tc.reply || progress.Settled() || progress.Retired() {
+				t.Fatalf("unexpected witness evidence: %+v, %v", progress, err)
+			}
+			requireFileBytes(t, f.paths.CarrierRegistry, before)
+
+			f.resume(t)
+			if tc.changed {
+				requireFileBytes(t, f.paths.State, f.images[journalrecord.StateAfterName])
+				requireNoCarrierClaims(t, f.paths.CarrierRegistry)
+			} else {
+				requireFileBytes(t, f.paths.State, f.images[journalrecord.StateBeforeName])
+				requireFileBytes(t, f.paths.CarrierRegistry, before)
+			}
+		})
+	}
+}
+
 func TestManagementReleaseInterruptedBeforeWitness(t *testing.T) {
 	f := newCarrierReleaseFixture(t)
 	original, err := os.ReadFile(f.paths.CarrierRegistry)
 	requireNoError(t, err)
 	interrupted := errors.New("stop after replacing State")
 	fault := interruptStateReplacement{Store: f.options.Filesystem, cause: interrupted}
-	if err := f.execute(t, fault); !errors.Is(err, interrupted) {
+	progress, err := f.execute(t, fault)
+	if !errors.Is(err, interrupted) {
 		t.Fatalf("failed to reach State replacement: %v", err)
+	}
+	if progress.State.State() != mutationfs.CommitOutcomeComplete || progress.Witness.State() != "" || progress.Settled() {
+		t.Fatalf("unexpected evidence after State replacement: %+v", progress)
 	}
 	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateAfterName])
 	requireFileBytes(t, f.paths.CarrierRegistry, original)
@@ -240,7 +299,7 @@ func TestManagementReleaseStateLostAfterWitness(t *testing.T) {
 	original, err := os.ReadFile(f.paths.CarrierRegistry)
 	requireNoError(t, err)
 	fault := loseCommittedState{Store: f.options.Filesystem, state: f.paths.State}
-	if err := f.execute(t, fault); err == nil {
+	if _, err := f.execute(t, fault); err == nil {
 		t.Fatal("fresh release continued after losing State")
 	}
 	if _, err := os.Lstat(f.paths.State); !errors.Is(err, fs.ErrNotExist) {
@@ -261,7 +320,11 @@ func TestManagementReleaseRetainsExistingState(t *testing.T) {
 	before, err := os.Stat(f.paths.State)
 	requireNoError(t, err)
 
-	requireNoError(t, f.execute(t, f.options.Filesystem))
+	progress, err := f.execute(t, f.options.Filesystem)
+	requireNoError(t, err)
+	if !progress.Settled() || !progress.Retired() || progress.State.State() != "" {
+		t.Fatalf("unexpected registry-only progress: %+v", progress)
+	}
 	after, err := os.Stat(f.paths.State)
 	requireNoError(t, err)
 	if !os.SameFile(before, after) {
@@ -276,7 +339,7 @@ func TestManagementReleaseRequiresCapacityBeforePublication(t *testing.T) {
 	// Enough space for these small files, but not for the retirement envelope.
 	work := f.options.Work
 	requireNoError(t, work.AdmitPhysicalWork(0, 0, work.RemainingBytes()-journalrecord.MaximumBytes))
-	if err := f.execute(t, f.options.Filesystem); err == nil {
+	if _, err := f.execute(t, f.options.Filesystem); err == nil {
 		t.Fatal("started a release without capacity to retire it")
 	}
 	requireFileBytes(t, f.paths.State, f.images[journalrecord.StateBeforeName])

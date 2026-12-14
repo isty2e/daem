@@ -17,6 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
+	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	"github.com/isty2e/daem/internal/effect/execute/registrysettlement"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -96,10 +97,18 @@ func executeWithDependencies(
 		handoffProgress = &CarrierHandoffProgress{}
 		handoffPlan = planned.result.Reconciliation.Clone()
 	}
+	var releaseProgress managementrelease.Progress
+	approvedReleases := planned.result.PathReleases
 	executionAttempted := false
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
+		result.PathReleaseProgress = releaseProgress
+		result.PathReleases = nil
+		if releaseProgress.Settled() {
+			result.PathReleases = slices.Clone(approvedReleases)
+			result.ActionCount += len(approvedReleases)
+		}
 		if continuationConflicts != nil && len(continuationConflicts.approved) > len(result.DeferredOutputs) {
 			result.DeferredOutputs = slices.Clone(continuationConflicts.approved)
 		}
@@ -263,12 +272,12 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 	if current.pathRelease != nil {
-		markExecutionAttempted()
-		if err := executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests); err != nil {
-			return disclose(current), err
+		releaseProgress, err = executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests)
+		if releaseProgress.Attempted() {
+			markExecutionAttempted()
+			uncompensatedEffectsAttempted = true
 		}
-		current.result.ActionCount = len(current.result.PathReleases)
-		return disclose(current), nil
+		return disclose(current), err
 	}
 
 	providerActions, err := prepareMCPProviderPrerequisiteActions(

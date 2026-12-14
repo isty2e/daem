@@ -49,7 +49,7 @@ func (operation *operation) inspectStateRelease(ctx context.Context) (inspection
 
 // Only an approved recovery can repair State. Fresh execution and subsequent
 // terminal checks must observe a match, even when an image is available.
-func (operation *operation) settleStateRelease(ctx context.Context, approved recoveryoperation.ManagementReleaseInspection, filesystem mutationfs.RootedCommitter, fresh bool) (resultErr error) {
+func (operation *operation) settleStateRelease(ctx context.Context, approved recoveryoperation.ManagementReleaseInspection, filesystem mutationfs.RootedStore, fresh *Progress) (resultErr error) {
 	phase := approved.Phase
 	if operation.retiring != approved.Retiring || (phase != fileset.CommitPointBefore && phase != fileset.CommitPointAfter) {
 		return mutation.StaleSnapshotError{}
@@ -63,7 +63,7 @@ func (operation *operation) settleStateRelease(ctx context.Context, approved rec
 	if err := stores.qualify(ctx, committed, operation.retiring); err != nil {
 		return err
 	}
-	if !fresh && approved.State.Writes() {
+	if fresh == nil && approved.State.Writes() {
 		if err := operation.requireStateWritable(ctx); err != nil {
 			return err
 		}
@@ -72,12 +72,12 @@ func (operation *operation) settleStateRelease(ctx context.Context, approved rec
 	if err := operation.confirmReleaseWitness(ctx, phase); err != nil {
 		return err
 	}
-	if !fresh {
+	if fresh == nil {
 		if err := operation.applyStateDecision(ctx, approved, filesystem); err != nil {
 			return err
 		}
 	}
-	if fresh || approved.State.Writes() {
+	if fresh != nil || approved.State.Writes() {
 		if err := operation.confirmState(ctx, phase); err != nil {
 			return err
 		}
@@ -99,7 +99,13 @@ func (operation *operation) settleStateRelease(ctx context.Context, approved rec
 	if err := operation.confirmReleaseWitness(ctx, phase); err != nil {
 		return err
 	}
-	return operation.confirmState(ctx, phase)
+	if err := operation.confirmState(ctx, phase); err != nil {
+		return err
+	}
+	if fresh != nil {
+		fresh.phase = settled
+	}
+	return nil
 }
 
 func (operation *operation) confirmReleaseWitness(ctx context.Context, phase fileset.CommitPointPhase) error {
@@ -109,7 +115,7 @@ func (operation *operation) confirmReleaseWitness(ctx context.Context, phase fil
 	return operation.rename.ConfirmWitness(ctx, operation.stateDir, phase)
 }
 
-func (operation *operation) applyStateDecision(ctx context.Context, approved recoveryoperation.ManagementReleaseInspection, filesystem mutationfs.RootedCommitter) (resultErr error) {
+func (operation *operation) applyStateDecision(ctx context.Context, approved recoveryoperation.ManagementReleaseInspection, filesystem mutationfs.RootedStore) (resultErr error) {
 	state, err := operation.observeState(ctx)
 	if err != nil {
 		return err
@@ -127,7 +133,12 @@ func (operation *operation) applyStateDecision(ctx context.Context, approved rec
 	}
 
 	image := operation.release.RequiredStateImage(approved.Phase == fileset.CommitPointAfter)
-	return state.publish(ctx, filesystem, operation.source.StateImage(image.Name))
+	content := operation.source.StateImage(image.Name)
+	if state.digest == "" {
+		return state.recreate(ctx, filesystem, content)
+	}
+	_, err = state.replace(ctx, filesystem, content)
+	return err
 }
 
 func (operation *operation) confirmState(ctx context.Context, phase fileset.CommitPointPhase) (resultErr error) {

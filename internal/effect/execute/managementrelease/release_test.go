@@ -103,7 +103,7 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(capture, root, operationDir, physicalwork.MaximumPhysicalPathDepth, work)
 	requireNoError(t, err)
 	t.Cleanup(func() { _ = entry.Close() })
-	source, err := captureManagementRelease(ctx, paths.RecoveryDir, record, nil, entry, filesystem, work)
+	source, err := captureManagementRelease(ctx, paths.RecoveryDir, record, nil, entry, filesystem, work, new(Progress))
 	requireNoError(t, err)
 	if err := journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.Options{Filesystem: filesystem}); err == nil {
 		t.Fatal("the older journal selection admitted work while a new purpose was active")
@@ -299,7 +299,8 @@ func TestManagementReleaseQualifiesBeforePublishing(t *testing.T) {
 			Record: record, Paths: paths, JournalEntry: f.entry,
 			Images: map[string][]byte{journalrecord.StateBeforeName: before, journalrecord.StateAfterName: content},
 		}
-		return ExecuteFresh(ctx, request, options)
+		_, err := ExecuteFresh(ctx, request, options)
+		return err
 	}
 	requireRefusedWithoutJournal := func(err error, state []byte) {
 		t.Helper()
@@ -350,8 +351,12 @@ func TestManagementReleaseResidueIsCleanupOnly(t *testing.T) {
 	interrupted := errors.New("interruption after active journal became residue")
 	fault := interruptedRetirement{directory: directory, cause: interrupted, afterRename: true}
 	request := FreshRelease{Record: release, Paths: paths, JournalEntry: f.entry}
-	if err := ExecuteFresh(ctx, request, Options{Filesystem: fault, Work: f.options.Work}); !errors.Is(err, interrupted) {
+	progress, err := ExecuteFresh(ctx, request, Options{Filesystem: fault, Work: f.options.Work})
+	if !errors.Is(err, interrupted) {
 		t.Fatalf("fresh carrier-only release did not reach retirement: %v", err)
+	}
+	if !progress.Settled() || progress.Retired() {
+		t.Fatalf("lost settlement or inferred clean retirement from an error: %+v", progress)
 	}
 	requireNoCarrierClaims(t, paths.CarrierRegistry)
 	if _, err := os.Lstat(paths.State); !errors.Is(err, fs.ErrNotExist) {

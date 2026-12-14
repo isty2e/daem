@@ -17,7 +17,7 @@ func RecoverPublished(ctx context.Context, plan recoveryoperation.ManagementRele
 	return completeRelease(ctx, plan.Source(), plan.Inspection(), paths, options, nil)
 }
 
-func completeRelease(ctx context.Context, source journalinventory.ActiveJournal, approved recoveryoperation.ManagementReleaseInspection, paths Paths, options Options, fresh func(*operation) error) (resultErr error) {
+func completeRelease(ctx context.Context, source journalinventory.ActiveJournal, approved recoveryoperation.ManagementReleaseInspection, paths Paths, options Options, fresh *Progress) (resultErr error) {
 	operation, err := openOperation(ctx, source, paths, options)
 	if err != nil {
 		return err
@@ -32,16 +32,22 @@ func completeRelease(ctx context.Context, source journalinventory.ActiveJournal,
 	}
 	defer func() { resultErr = errors.Join(resultErr, retiring.Close()) }()
 	if fresh != nil {
-		if err := fresh(operation); err != nil {
+		if err := operation.commitState(ctx, options.Filesystem, fresh); err != nil {
 			return err
 		}
 	}
 
 	if _, bound := operation.release.StateStorage(); bound {
-		if err := operation.settleStateRelease(ctx, approved, options.Filesystem, fresh != nil); err != nil {
+		if err := operation.settleStateRelease(ctx, approved, options.Filesystem, fresh); err != nil {
 			return err
 		}
-		return retiring.RetireSettled(ctx, approved.Phase)
+		if err := retiring.RetireSettled(ctx, approved.Phase); err != nil {
+			return err
+		}
+		if fresh != nil {
+			fresh.phase = retired
+		}
+		return nil
 	}
 
 	phase, err := operation.settle(ctx, approved)

@@ -27,6 +27,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
 	executedelegate "github.com/isty2e/daem/internal/effect/execute/delegate"
+	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -505,6 +506,7 @@ type CommandResult struct {
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
 	PathReleases             []durable.ManagedPathState
+	PathReleaseProgress      managementrelease.Progress
 	NamedWorkOnly            bool
 	DeferredOutputs          []DeferredOutput
 	PreviewFingerprint       string

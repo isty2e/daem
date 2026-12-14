@@ -289,7 +289,8 @@ func runPathRelease(t *testing.T, paths daempaths.Paths, selection desired.Unman
 		t.Fatal(err)
 	}
 	defer leases.Release()
-	return newApplyExecutionGuard(revisions, true).executePathRelease(ctx, planned, filesystem, leases, authority.documentWriteRequests)
+	_, err = newApplyExecutionGuard(revisions, true).executePathRelease(ctx, planned, filesystem, leases, authority.documentWriteRequests)
+	return err
 }
 
 type failPublishedRelease struct {

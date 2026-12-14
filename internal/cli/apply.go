@@ -389,6 +389,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			}
 			clipresent.PrintApplyDeferrals(stderr, "Conflicts left unchanged", result.DeferredOutputs)
 			clipresent.PrintRecoveryCleanup(stderr, result.RecoveryCleanup)
+			clipresent.PrintReleasedPaths(stderr, result.PathReleases)
+			if progress := result.PathReleaseProgress; progress.Attempted() && !progress.Settled() {
+				fmt.Fprintln(stderr, "Management release not confirmed. Check daem recover --dry-run before retrying.")
+			}
 			clipresent.PrintDelegateAttemptsWithOptions(stderr, delegateAttemptInputs, humanOptions)
 			clipresent.PrintCarrierHandoffProgressWithOptions(stderr, result.Reconciliation, result.CarrierHandoffProgress, humanOptions)
 			clipresent.PrintCarrierReconciliationAdoptionResultsWithOptions(

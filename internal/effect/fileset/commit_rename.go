@@ -84,15 +84,19 @@ func (rename CommitRename) Commit(ctx context.Context, input FileSetInput, expec
 
 // CommitWitness advances only the phase file after the caller has persisted
 // its local change. An uncertain rename is left for recovery to observe.
-func (rename CommitRename) CommitWitness(ctx context.Context, stateDir string) error {
+func (rename CommitRename) CommitWitness(ctx context.Context, stateDir string, filesystem mutationfs.RootedEntryCommitter) (mutationfs.CommitOutcome, error) {
 	phase, err := rename.ObserveSettled(ctx, stateDir)
 	if err != nil || phase != CommitPointBefore {
-		return errors.Join(fmt.Errorf("%w: commit requires its ready witness", ErrRecoveryIntentMismatch), err)
+		return mutationfs.CommitOutcome{}, errors.Join(fmt.Errorf("%w: commit requires its ready witness", ErrRecoveryIntentMismatch), err)
 	}
-	if err := rename.move(ctx, CommitPointAfter); err != nil {
-		return err
+	outcome, err := rename.moveWithOutcome(ctx, CommitPointAfter, filesystem)
+	if err != nil {
+		return outcome, err
 	}
-	return rename.ConfirmWitness(ctx, stateDir, CommitPointAfter)
+	if outcome.State() != mutationfs.CommitOutcomeComplete {
+		return outcome, fmt.Errorf("witness rename has outcome %q", outcome.State())
+	}
+	return outcome, rename.ConfirmWitness(ctx, stateDir, CommitPointAfter)
 }
 
 // InspectRecovery previews a pending, exact file set without settling it.
@@ -299,15 +303,20 @@ func (rename CommitRename) readSlot(ctx context.Context, destination rootedpath.
 }
 
 func (rename CommitRename) move(ctx context.Context, to CommitPointPhase) error {
+	_, err := rename.moveWithOutcome(ctx, to, storagecommit.Adapter{})
+	return err
+}
+
+func (rename CommitRename) moveWithOutcome(ctx context.Context, to CommitPointPhase, filesystem mutationfs.RootedEntryCommitter) (mutationfs.CommitOutcome, error) {
 	phase, identity, err := rename.observe(ctx)
 	if err != nil {
-		return err
+		return mutationfs.CommitOutcome{}, err
 	}
 	if phase == to {
 		if to == CommitPointBefore {
-			return nil
+			return mutationfs.CommitOutcome{}, nil
 		}
-		return fmt.Errorf("%w: commit rename is already committed", ErrRecoveryIntentMismatch)
+		return mutationfs.CommitOutcome{}, fmt.Errorf("%w: commit rename is already committed", ErrRecoveryIntentMismatch)
 	}
 	source, destination := rename.ready, rename.committed
 	if to == CommitPointBefore {
@@ -315,14 +324,9 @@ func (rename CommitRename) move(ctx context.Context, to CommitPointPhase) error 
 	}
 	capability, err := rename.root.AcquireBounded(source, mutationfs.MaximumPhysicalPathDepth, rename.work)
 	if err != nil {
-		return err
+		return mutationfs.CommitOutcome{}, err
 	}
-	request, err := storagecommit.NewRootedEntryRename(capability, destination.Relative().Path(), identity)
-	if err != nil {
-		return errors.Join(err, capability.Close())
-	}
-	_, err = storagecommit.CommitRootedEntryRename(ctx, request)
-	return err
+	return filesystem.RenameRootedEntry(ctx, capability, destination.Relative().Path(), identity)
 }
 
 func (rename CommitRename) confirm(ctx context.Context, phase CommitPointPhase) error {
