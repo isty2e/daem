@@ -175,7 +175,7 @@ func TestNativeMixedJournalStagesActualOrdinaryAndWholeProducers(t *testing.T) {
 	destination, capability := imageStageDestination(t)
 	defer capability.Close()
 	temporary := t.TempDir()
-	t.Setenv("TMPDIR", temporary)
+	t.Setenv("TMPDIR", temporary+string(filepath.Separator)+".")
 	var fingerprint string
 	var order []string
 	budget := imageBudget(t)

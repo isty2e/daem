@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 
@@ -54,7 +53,8 @@ func stageMixedDocumentJournal(journal journalrecord.Native, ctx context.Context
 	if err != nil {
 		return "", err
 	}
-	directory, err := os.MkdirTemp("", "daem-journal-ordinary-")
+
+	directory, err := createPrivateBuildTree("daem-journal-ordinary-", options.Budget)
 	if err != nil {
 		return "", fmt.Errorf("create ordinary recovery backup source: %w", err)
 	}

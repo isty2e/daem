@@ -25,6 +25,7 @@ import (
 
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -125,7 +126,7 @@ func CaptureJournalWithOptions(
 			}
 		}
 	}()
-	tempDir, err := os.MkdirTemp("", "daem-journal-build-")
+	tempDir, err := createPrivateBuildTree("daem-journal-build-", nil)
 	if err != nil {
 		return CaptureResult{}, fmt.Errorf("create private recovery journal build tree: %w", err)
 	}
@@ -218,6 +219,31 @@ func CaptureJournalWithOptions(
 		JournalPath:       filepath.Join(finalDir, journalrecord.FileName),
 		RecordFingerprint: journalrecord.Fingerprint(content),
 	}, nil
+}
+
+// MkdirTemp preserves the parent spelling. Resolve it before joining
+// backup names: cleaning symlink/.. first can select a different tree.
+func createPrivateBuildTree(pattern string, budget *physicalwork.Budget) (string, error) {
+	parent := os.TempDir()
+	if !filepath.IsAbs(parent) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		parent = wd + string(filepath.Separator) + parent
+	}
+	if filepath.Clean(parent) != parent {
+		var err error
+		if budget == nil {
+			parent, err = filepath.EvalSymlinks(parent)
+		} else {
+			parent, err = rootedpath.ResolveRootSelectorBounded(parent, physicalwork.MaximumPhysicalPathDepth, budget)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return os.MkdirTemp(parent, pattern)
 }
 
 func removePrivateBuildTree(root string) error {
