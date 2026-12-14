@@ -86,7 +86,8 @@ func TestManagedPathReleaseStopsOnUncertainWitness(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := ExecuteWithOptions(ctx, plan, ExecuteOptions{NativeFilesystem: &releaseInterruption{loseWitness: true}})
-	if err == nil || !result.ExecutionAttempted || result.PathReleaseProgress.Witness.State() != mutationfs.CommitOutcomeIndeterminate ||
+	if err == nil || !result.ExecutionAttempted || result.RemainderAttempted ||
+		result.PathReleaseProgress.Witness.State() != mutationfs.CommitOutcomeIndeterminate ||
 		result.ActionCount != 0 || len(result.PathReleases) != 0 {
 		t.Fatalf("lost witness reply: %+v, %v", result.PathReleaseProgress, err)
 	}
@@ -149,7 +150,7 @@ func TestManagedPathReleaseRechecksRemoval(t *testing.T) {
 			}}
 			result, err := ExecuteWithOptions(ctx, plan, ExecuteOptions{NativeFilesystem: &store})
 			if !intervened || (err == nil) != tc.ignore || result.PathReleaseProgress.Retired() != tc.retired ||
-				!result.UncompensatedEffectsAttempted || len(result.PathReleases) != 1 || result.ActionCount != 1 {
+				!result.UncompensatedEffectsAttempted || result.RemainderAttempted || len(result.PathReleases) != 1 || result.ActionCount != 1 {
 				t.Fatalf("retirement observed=%v, actions=%d, release=%+v, err=%v", intervened, result.ActionCount, result.PathReleaseProgress, err)
 			}
 			if tc.ignore && (len(result.DeferredOutputs) != 1 || !result.DeferredOutputs[0].Late) {
@@ -210,7 +211,7 @@ func TestNamedReleaseKeepsUnselectedRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := ExecuteWithOptions(ctx, plan, ExecuteOptions{})
-	if err != nil || result.ActionCount != 1 || len(result.PathReleases) != 1 {
+	if err != nil || result.RemainderAttempted || result.ActionCount != 1 || len(result.PathReleases) != 1 {
 		t.Fatalf("named release: %d actions, %v", result.ActionCount, err)
 	}
 	assertApplyFileContent(t, filepath.Join(paths.ManifestRoot, "AGENTS.md"), "ordinary instructions\n")

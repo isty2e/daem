@@ -27,6 +27,7 @@ func reconcileUnmanagedPath(
 	}
 	if current.Matches(input.DesiredHash) {
 		if len(excluded) != 0 {
+			input.RequiresExplicitAdoption = true
 			return newManagedPathBlocked(input, reconcile.ReasonUnmanagedOutputExists, fmt.Sprintf(
 				"excluded targets %v can install at %q; this path requires explicit adoption, not --manage-existing",
 				excluded, input.Destination,

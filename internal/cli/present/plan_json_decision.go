@@ -44,6 +44,17 @@ func planJSONAggregateAction(decision reconcile.AggregateSubjectDecision) (planJ
 	return row, nil
 }
 
+func pathUseRows(uses []reconcile.PathUse) []planJSONPathUse {
+	var rows []planJSONPathUse
+	for _, use := range uses {
+		rows = append(rows, planJSONPathUse{
+			Target: string(use.Target), Selected: use.Selected, Requested: use.Requested,
+			Recorded: use.Recorded, Exclusion: string(use.Exclusion),
+		})
+	}
+	return rows
+}
+
 func planJSONManagedPathAction(decision reconcile.ManagedPathDecision) planJSONAction {
 	resourceID, resourceValue := planJSONEntityResource(decision.Subject())
 	row := planJSONAction{
@@ -51,10 +62,18 @@ func planJSONManagedPathAction(decision reconcile.ManagedPathDecision) planJSONA
 		Subject: planJSONSubjectFor(decision.Subject()), Targets: targetStrings(decision.ConsumerTargets()),
 		Scope: string(decision.Scope()), Destination: decision.Destination().String(),
 		PlacementMode: string(decision.PlacementMode()), ContentKind: string(decision.ContentKind()),
-		PermissionPolicy:         string(decision.PermissionPolicy()),
+		PermissionPolicy: string(decision.PermissionPolicy()),
+		planJSONPathParticipation: planJSONPathParticipation{
+			Uses:                     pathUseRows(decision.Uses()),
+			PreviousUses:             pathUseRows(decision.PreviousUses()),
+			RequiresExplicitAdoption: decision.RequiresExplicitAdoption(),
+		},
 		RemovesAdditionalEntries: decision.RemovesAdditionalEntries(),
 		DesiredHash:              string(decision.DesiredHash()), LiveHash: string(decision.LiveHash()), Detail: decision.Detail(),
 		ResourceID: resourceID, Resource: resourceValue,
+	}
+	for _, source := range decision.MoveSources() {
+		row.MoveSources = append(row.MoveSources, planJSONSubjectFor(source))
 	}
 	if decision.ContentKind() == realization.PathProjectionFile && decision.PermissionPolicy() != realization.PathPermissionsNone &&
 		decision.Kind() != reconcile.ManagedPathRetireAbsent {

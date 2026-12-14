@@ -506,8 +506,9 @@ type CommandResult struct {
 	StatefilePath            string
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
-	PathReleases             []durable.ManagedPathState
+	PathReleases             []reconcile.PathRelease
 	PathReleaseProgress      managementrelease.Progress
+	RemainderAttempted       bool
 	NamedWorkOnly            bool
 	DeferredOutputs          []DeferredOutput
 	PreviewFingerprint       string
@@ -950,7 +951,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		if !planned.pathRelease.record.Owner().ExactEqual(planning.Owner) {
 			return planned, fmt.Errorf("management owner changed during apply planning")
 		}
-		if planning.Reconciliation.HasErrors() {
+		if operationContext != reconcile.ContextDryRun && planning.Reconciliation.HasErrors() {
 			return planned, fmt.Errorf("management release requires an executable plan")
 		}
 	}

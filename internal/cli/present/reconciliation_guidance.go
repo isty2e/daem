@@ -23,6 +23,9 @@ func PrintReconciliationGuidance(output io.Writer, result reconcile.Result, mani
 			if id, retained := blockedRetainedAgentConfigDocument(managed); retained && agentConfigDeclarations != nil && !slices.Contains(agentConfigDeclarations, id) {
 				continue
 			}
+			if managed.RequiresExplicitAdoption() || len(managed.MoveSources()) > 0 {
+				continue
+			}
 			reason = managed.Reason()
 		} else if aggregate, ok := decision.Aggregate(); ok && aggregate.IsBlocked() {
 			if _, _, native := topologyprojection.AgentConfigKeyIdentity(aggregate.Subject()); native {

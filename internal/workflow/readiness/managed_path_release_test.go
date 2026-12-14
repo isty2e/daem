@@ -99,10 +99,12 @@ func TestSharedInstructionRelease(t *testing.T) {
 	}); err == nil || len(paths) != 0 {
 		t.Fatalf("pending handoff reached ordinary planning: %v, %v", paths, err)
 	}
-	if _, err := planOutputInventory(outputInventoryPlanInput{
+	inventory, err := planOutputInventory(outputInventoryPlanInput{
 		currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, environment: env, selectedTargets: input.SelectedTargets,
-	}); err == nil {
-		t.Fatal("inventory treated a pending handoff as ordinary retirement")
+		managedEvidence: recordedEvidence(t, shared, true),
+	})
+	if err != nil || !inventory.CurrentState.Equal(before) || len(inventory.ManagedPaths) != 1 || !inventory.ManagedPaths[0].IsBlocked() {
+		t.Fatalf("inventory must retain the recorded path without planning its removal: %v, %v", inventory.ManagedPaths, err)
 	}
 
 	input.SelectedProjections, err = reconcile.NewExcludedProjections([]topology.SubjectID{shared.Subject()})
@@ -387,6 +389,9 @@ func TestSharedInstructionOrdinaryAdoption(t *testing.T) {
 			if path.Kind() != test.want || !slices.Equal(path.ConsumerTargets(), []target.Target{codex}) {
 				t.Fatalf("want %s for Codex alone, got %s for %v (%s)", test.want, path.Kind(), path.ConsumerTargets(), path.Reason())
 			}
+			if path.RequiresExplicitAdoption() != path.IsBlocked() {
+				t.Fatalf("wrong adoption requirement for %s: %+v", path.Kind(), path.Uses())
+			}
 			if path.IsBlocked() && path.Reason() != reconcile.ReasonUnmanagedOutputExists {
 				t.Fatalf("want unmanaged conflict, got %s", path.Reason())
 			}
@@ -489,6 +494,15 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 		plan, err := planPathReleaseForTest(t, env, unqualified)
 		if err == nil || len(plan.Retiring) != 0 || plan.Outputs != nil {
 			t.Fatalf("unqualified release: %#v, %v", plan, err)
+		}
+
+		paths, _, err := buildProjectionDecisions(projectionPlanningInput{
+			operationContext: reconcile.ContextInspect, environment: env, currentState: before,
+			managedPathStates: before.ManagedPaths(), selectedTargets: input.SelectedTargets,
+			owner: test.owner, ownership: test.observations,
+		})
+		if err != nil || len(paths) != 1 || !paths[0].Reason().IsOwnershipBlock() {
+			t.Fatalf("inspection should show the held path: %+v, %v", paths, err)
 		}
 	}
 

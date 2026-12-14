@@ -137,7 +137,11 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		}
 		sourceEpoch = &resolved
 	}
-	lockObservations, err := sourceEpoch.Observations(ctx)
+	checkSources := sourceEpoch.Observations
+	if input.Context == reconcile.ContextInspect {
+		checkSources = sourceEpoch.InspectionObservations
+	}
+	lockObservations, err := checkSources(ctx)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("inspect lockfile freshness: %w", err)
 	}
@@ -290,7 +294,7 @@ func buildAssessment(
 		}
 	}
 	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
-	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, native...)
+	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, operationContext == reconcile.ContextInspect, native...)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}

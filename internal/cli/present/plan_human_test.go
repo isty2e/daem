@@ -238,7 +238,8 @@ func TestPrintPlanHumanOutputDistinguishesRecordReasons(t *testing.T) {
 	PrintActionPlanWithOptions(&planOutput, "status", HumanPlanInput{Reconciliation: planResult}, HumanOptions{})
 	for _, want := range []string{
 		"skill/adopted  codex (project)\n    output: pending (manage existing matching output)",
-		"skill/shared  antigravity-cli (project)\n    output: pending (update managed ownership)",
+		"skill/shared  codex (project)\n    output: pending (update managed ownership)",
+		".agents/skills/shared: selected codex; requested none; recorded before antigravity-cli, codex",
 	} {
 		if !strings.Contains(planOutput.String(), want) {
 			t.Fatalf("plan output = %q, want %q", planOutput.String(), want)

@@ -85,7 +85,7 @@ The current families correspond to their [version constants](../../../internal/c
 | `add`, `remove`, ordinary `import`, both `unmanage` leaves | 7 |
 | `lock`, `outdated` | 6 |
 | List resources; outputs; paths | 4; 8; 2 |
-| Reconciliation plan (`status`, apply preview); apply result | 24; 30 |
+| Reconciliation plan (`status`, apply preview); apply result | 25; 31 |
 | `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
 | Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 14 |
@@ -100,6 +100,28 @@ Each binary emits one current version of a family. A consumer-visible field, typ
 
 - **WHEN** `status --check --json` has a pending change without diagnostic errors
 - **THEN** exit 1 can accompany an ordinary result with `check_clean: false` and `has_errors: false`
+
+### Requirement: Report who shares a managed path
+
+For instructions and skills, plan and apply JSON SHALL report the targets selected for a path separately from those requesting it and those recorded there before the operation. Each `uses` entry identifies a `target` with independent `selected`, `requested` and `recorded` flags. An `exclusion` describes the evidence tying an excluded target to that path. A move reported as one action keeps `previous_uses` for the old path. When separate actions describe a move, `move_sources` identifies the linked departures.
+
+When a management release is planned, `actions` includes the release alongside any other work. The write result reports `path_release` separately: whether settlement was confirmed, whether the journal was retired and whether execution of the remaining work began. Neither a planned action nor a declared exclusion proves completion.
+
+#### Scenario: The target filter selects one user of a shared file
+
+- **WHEN** Codex and Pi request the same project instruction and only Codex has applied it
+- **THEN** `status --target codex --json` reports one path with both requests and only Codex selected and recorded
+- **AND** Pi’s pending enrollment does not make the Codex check fail
+
+#### Scenario: Inspection cannot verify a locked source
+
+- **WHEN** inspection can assess the plan but cannot acquire one instruction’s locked source
+- **THEN** `status --check --json` returns a nonclean plan with that path blocked and independent actions still visible
+
+#### Scenario: Management ends but the remaining work cannot start
+
+- **WHEN** a release settles and rechecking the remaining work prevents execution
+- **THEN** the write result reports `path_release.outcome: "settled"` and `remainder_attempted: false` even though the command fails
 
 ### Requirement: Keep known-leaf pre-result failures typed
 

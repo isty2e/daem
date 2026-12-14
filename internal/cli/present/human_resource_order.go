@@ -69,7 +69,7 @@ func humanDecisionOrder(decision reconcile.Decision) humanResourceOrder {
 		if label != "resource" {
 			reference = ""
 		}
-		return humanResourceOrderFor(reference, managed.PlacementConsumers(), managed.Scope())
+		return humanResourceOrderFor(reference, managedPathRowTargets(managed), managed.Scope())
 	}
 	aggregate, _ := decision.Aggregate()
 	label, reference := projectionIdentityLabel(aggregate.Subject())

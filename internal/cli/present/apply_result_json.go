@@ -9,6 +9,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/contractversion"
+	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/findings"
@@ -73,6 +74,9 @@ type ApplyResultJSONInput struct {
 	StatefilePath          string
 	LockOnly               LockOnlyResources
 	Reconciliation         reconcile.Result
+	PathReleases           []reconcile.PathRelease
+	PathReleaseProgress    managementrelease.Progress
+	RemainderAttempted     bool
 	ExecutionAttempted     bool
 	NamedWorkOnly          bool
 	DeferredOutputs        []applyworkflow.DeferredOutput
@@ -95,6 +99,7 @@ type applyResultJSONOutput struct {
 	StatefilePath        string                      `json:"statefile_path"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
 	Actions              []planJSONAction            `json:"actions"`
+	PathRelease          *pathReleaseResultJSON      `json:"path_release,omitempty"`
 	NativeNarrowings     []nativeNarrowingActionJSON `json:"native_narrowing_actions,omitempty"`
 	DelegateActions      []delegateActionJSON        `json:"delegate_actions,omitempty"`
 	RelationActions      []relationActionJSON        `json:"relation_actions,omitempty"`
@@ -121,6 +126,27 @@ type applyResultJSONError struct {
 	RecoveryBarrier *recoveryBarrierJSON         `json:"recovery_barrier,omitempty"`
 }
 
+type pathReleaseResultJSON struct {
+	Outcome            string `json:"outcome"`
+	JournalRetired     bool   `json:"journal_retired"`
+	RemainderAttempted bool   `json:"remainder_attempted"`
+}
+
+func (input ApplyResultJSONInput) pathReleaseResult() *pathReleaseResultJSON {
+	if len(input.PathReleases) == 0 {
+		return nil
+	}
+	progress := input.PathReleaseProgress
+	outcome := "not_attempted"
+	switch {
+	case progress.Settled():
+		outcome = "settled"
+	case progress.Attempted():
+		outcome = "unconfirmed"
+	}
+	return &pathReleaseResultJSON{Outcome: outcome, JournalRetired: progress.Retired(), RemainderAttempted: input.RemainderAttempted}
+}
+
 func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 	blocked := input.Reconciliation.HasBlockedRelations() ||
 		input.Reconciliation.HasBlockedRelationOrders() ||
@@ -131,13 +157,18 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 	}
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	relations := input.Reconciliation.Relations()
-	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings, input.DeferredOutputs)
+	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings, input.DeferredOutputs, input.PathReleases)
 	if err != nil {
 		return err
 	}
 	deferred, err := projectDeferredOutputs(input.DeferredOutputs, input.ClaudeHookSettings)
 	if err != nil {
 		return err
+	}
+	release := input.pathReleaseResult()
+	ordinaryAttempted := input.ExecutionAttempted
+	if release != nil {
+		ordinaryAttempted = release.RemainderAttempted
 	}
 	payload := applyResultJSONOutput{
 		PermissionProtection: permissionProtectionJSONFor(input.PermissionProtection),
@@ -151,6 +182,7 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 		StatefilePath:        input.StatefilePath,
 		LockOnly:             input.LockOnly,
 		Actions:              actions,
+		PathRelease:          release,
 		NativeNarrowings:     nativeNarrowingJSONActions(input.Reconciliation.NativeNarrowings()),
 		DelegateActions:      delegateJSONActions(input.Reconciliation.Delegates()),
 		RelationActions:      relationJSONActions(relations),
@@ -158,11 +190,11 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 		RelationOrderResults: relationOrderResultJSONRows(input.RelationOrderResults),
 		CarrierAdoptions: carrierAdoptionJSONActionsWithResults(
 			input.Reconciliation.CarrierAdoptions(),
-			applyResultCarrierAdoptionPhase(input.Failure != nil, input.ExecutionAttempted),
+			applyResultCarrierAdoptionPhase(input.Failure != nil, ordinaryAttempted),
 			input.CarrierAdoptionResults,
 		),
 		CarrierAbsences:   carrierAbsenceJSONActions(input.Reconciliation.CarrierAbsences()),
-		CarrierHandoffs:   carrierHandoffsJSONFor(input.Reconciliation, input.CarrierHandoffProgress, applyResultCarrierAdoptionPhase(input.Failure != nil, input.ExecutionAttempted), input.CarrierAdoptionResults),
+		CarrierHandoffs:   carrierHandoffsJSONFor(input.Reconciliation, input.CarrierHandoffProgress, applyResultCarrierAdoptionPhase(input.Failure != nil, ordinaryAttempted), input.CarrierAdoptionResults),
 		DelegateAttempts:  delegateJSONAttempts(input.DelegateAttempts),
 		HostRouteAttempts: hostRouteAttempts,
 		MCPStatuses:       input.MCPStatuses,

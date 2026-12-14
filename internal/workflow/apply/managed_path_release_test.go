@@ -311,7 +311,7 @@ func TestManagedPathReleaseWithOrdinaryRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := ExecuteWithOptions(ctx, plan, ExecuteOptions{})
-	if err != nil || result.ActionCount != 2 || len(result.PathReleases) != 1 || !result.PathReleaseProgress.Retired() {
+	if err != nil || !result.RemainderAttempted || result.ActionCount != 2 || len(result.PathReleases) != 1 || !result.PathReleaseProgress.Retired() {
 		t.Fatalf("mixed apply: %v, %d actions, %v", err, result.ActionCount, result.PathReleaseProgress)
 	}
 	assertApplyFileContent(t, project, "ordinary instructions\n")

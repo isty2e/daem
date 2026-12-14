@@ -57,7 +57,8 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 	}
 
 	expectations, constraints, err := ordinaryPathExpectations(input.environment, input.locked, reconcileprojection.ManagedPathReleaseInput{
-		Before: input.currentState, SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
+		Context: input.operationContext,
+		Before:  input.currentState, SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
 		Owner: input.owner, Ownership: input.ownership,
 	})
 	if err != nil {

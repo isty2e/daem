@@ -99,7 +99,7 @@ func executeWithDependencies(
 	}
 	var releaseProgress managementrelease.Progress
 	approvedReleases := planned.result.PathReleases
-	executionAttempted := false
+	remainderAttempted := false
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
@@ -113,7 +113,8 @@ func executeWithDependencies(
 			result.DeferredOutputs = slices.Clone(continuationConflicts.approved)
 		}
 		result.RecoveryCleanup = slices.Clone(cleanupSteps)
-		result.ExecutionAttempted = executionAttempted
+		result.ExecutionAttempted = releaseProgress.Attempted() || remainderAttempted
+		result.RemainderAttempted = remainderAttempted
 		result.UncompensatedEffectsAttempted = uncompensatedEffectsAttempted
 		if handoffProgress != nil {
 			result.Reconciliation = handoffPlan.Clone()
@@ -121,7 +122,7 @@ func executeWithDependencies(
 		}
 		return result
 	}
-	markExecutionAttempted := func() { executionAttempted = true }
+	markExecutionAttempted := func() { remainderAttempted = true }
 	if planned.assessment.Reconciliation.IsProspective() {
 		return disclose(planned), errProspectiveCarrierHandoff
 	}
@@ -348,7 +349,6 @@ func executeWithDependencies(
 		}
 		releaseProgress, err = executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests)
 		if releaseProgress.Attempted() {
-			markExecutionAttempted()
 			uncompensatedEffectsAttempted = true
 		}
 		if err != nil || !mixed {

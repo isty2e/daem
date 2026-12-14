@@ -16,6 +16,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
@@ -174,18 +175,19 @@ type outputInventoryPlanInput struct {
 }
 
 func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessment, error) {
-	expectations, constraints, err := ordinaryPathExpectations(input.environment, input.locked.Locked, reconcileprojection.ManagedPathReleaseInput{
-		Before: input.currentState, SelectedTargets: input.selectedTargets,
-		Owner: input.owner, Ownership: input.ownership,
-	})
+	expectations, err := managedPathExpectations(input.environment, input.locked.Locked)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("derive output inventory path expectations: %w", err)
+	}
+	excluded, err := lockrefine.ExcludedPathPlacements(input.environment)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
 	}
 	managedPaths, err := reconcileprojection.BuildManagedPathInventoryDecisions(
 		reconcileprojection.ManagedPathInventoryInput{
 			Locked:            input.locked.Locked,
 			Expectations:      expectations,
-			Constraints:       constraints,
+			Constraints:       reconcileprojection.InventoryPathConstraints(excluded),
 			SelectedTargets:   input.selectedTargets,
 			States:            input.managedInputs.states,
 			Evidence:          input.managedEvidence,

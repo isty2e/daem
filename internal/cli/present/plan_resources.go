@@ -99,6 +99,10 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 			current, pending, blocked)
 	}
 
+	for _, unit := range input.PathExclusions {
+		id := unit.Resource()
+		fmt.Fprintf(output, "  Excluded by declaration: %s  %s (%s)\n", Escape(ResourceReference(id.Kind(), id.Name())), unit.Target(), unit.Scope())
+	}
 	printPathReleases(output, input.PathReleases, "Stop managing")
 	facts := resourcePlanFactsFrom(input)
 	var ambiguous map[topology.SubjectID]bool
@@ -120,7 +124,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 			if compact && compactManagedVerb(managed, false) != "" {
 				continue
 			}
-			if !managed.IsNoOp() || options.Verbose {
+			if !managed.IsNoOp() || options.Verbose || len(managed.Uses()) > 1 {
 				printManagedResourceDecision(output, managed, options, phase, ambiguous[managed.Subject()])
 				input.printComparison(output, managed.Subject())
 			}
@@ -243,7 +247,7 @@ func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPa
 	}
 
 	reference := projectionHumanReference(decision.Subject())
-	printResourceLocation(output, reference.displayName(), decision.PlacementConsumers(), decision.Scope())
+	printResourceLocation(output, reference.displayName(), managedPathRowTargets(decision), decision.Scope())
 	printProjectionPlacement(output, reference, disambiguate)
 	if phase == projectionCompletion {
 		printCompletedManagedPathEffect(output, decision)
@@ -260,6 +264,7 @@ func printManagedResourceDecision(output io.Writer, decision reconcile.ManagedPa
 	if decision.RemovesAdditionalEntries() {
 		fmt.Fprintln(output, "    "+skillTreeRemovalNotice)
 	}
+	fmt.Fprint(output, managedParticipation(decision))
 }
 
 func printCompletedManagedPathEffect(output io.Writer, decision reconcile.ManagedPathDecision) {
@@ -379,7 +384,7 @@ func ambiguousProjectionLocations(decisions []reconcile.Decision) map[topology.S
 		var consumers []target.Target
 		var scope target.Scope
 		if managed, ok := decision.ManagedPath(); ok {
-			subject, consumers, scope = managed.Subject(), managed.PlacementConsumers(), managed.Scope()
+			subject, consumers, scope = managed.Subject(), managedPathRowTargets(managed), managed.Scope()
 		} else if aggregate, ok := decision.Aggregate(); ok {
 			subject, consumers, scope = aggregate.Subject(), []target.Target{aggregate.Target()}, aggregate.Scope()
 		} else {

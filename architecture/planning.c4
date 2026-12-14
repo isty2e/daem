@@ -3,7 +3,8 @@ views {
     title 'Shared read-only assessment'
     description '''
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
-      with its own selection and preview checks. Output inventory uses a different Readiness entry point; it does not call Status.
+      with its own selection and preview checks. Both assess remaining work after projecting any path release.
+      Output inventory uses the original management records; it does not call Status.
       Reconciliation distinguishes a missing managed key from other entries blocked by the shared document.
       With `status --diff`, Status compares independently qualified entries against the lock and installed baseline,
       even when Apply is blocked.
@@ -12,6 +13,7 @@ views {
       aggregate action after verifying both contracts against one document observation.
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
+    link ../internal/workflow/readiness/managed_path_release.go 'Shared path release planning'
     link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
     link ../internal/workflow/apply/command.go 'Apply preview'
@@ -20,7 +22,8 @@ views {
     daem.cli.run -> daem.commands.status 'Run selected inspection'
     daem.commands.status -> daem.barrier 'Require applicable journal and file-set barriers to be clear'
     daem.commands.status -> daem.io.declaration 'Load selected manifest and lock, if present'
-    daem.commands.status -> daem.services.native 'Open command-local persistence epoch and assess selection'
+    daem.commands.status -> daem.services.readiness 'Identify recorded uses to release without changing State'
+    daem.commands.status -> daem.services.native 'Assess the remaining selection'
     daem.services.native -> daem.services.readiness 'Pass current state, locked facts and qualified native inputs'
     daem.services.readiness -> daem.io.observe 'Observe selected supply, outputs and relations'
     daem.services.readiness -> daem.owners.reconcile 'Build decisions from locked and qualified current facts'

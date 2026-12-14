@@ -9,15 +9,22 @@ import (
 	"github.com/isty2e/daem/internal/contractversion"
 )
 
+type PathReleaseResult struct {
+	Outcome            string `json:"outcome"`
+	JournalRetired     bool   `json:"journal_retired"`
+	RemainderAttempted bool   `json:"remainder_attempted"`
+}
+
 type ApplyResult struct {
-	SchemaVersion   int               `json:"schema_version"`
-	RecoveryCleanup []RecoveryCleanup `json:"recovery_cleanup"`
-	Command         string            `json:"command"`
-	Mode            string            `json:"mode"`
-	Selection       string            `json:"selection"`
-	DeferredOutputs []DeferredOutput  `json:"deferred_outputs"`
-	ActionCount     int               `json:"action_count"`
-	StatefilePath   string            `json:"statefile_path"`
+	PathRelease     *PathReleaseResult `json:"path_release"`
+	SchemaVersion   int                `json:"schema_version"`
+	RecoveryCleanup []RecoveryCleanup  `json:"recovery_cleanup"`
+	Command         string             `json:"command"`
+	Mode            string             `json:"mode"`
+	Selection       string             `json:"selection"`
+	DeferredOutputs []DeferredOutput   `json:"deferred_outputs"`
+	ActionCount     int                `json:"action_count"`
+	StatefilePath   string             `json:"statefile_path"`
 	LockOnly        struct {
 		Skills []struct {
 			Kind    string
@@ -31,9 +38,13 @@ type ApplyResult struct {
 		}
 	} `json:"lock_only"`
 	Actions []struct {
-		Kind    string `json:"kind"`
-		Reason  string `json:"reason"`
-		Subject *struct {
+		Uses                     []PathUse     `json:"uses"`
+		PreviousUses             []PathUse     `json:"previous_uses"`
+		MoveSources              []PlanSubject `json:"move_sources"`
+		RequiresExplicitAdoption bool          `json:"requires_explicit_adoption"`
+		Kind                     string        `json:"kind"`
+		Reason                   string        `json:"reason"`
+		Subject                  *struct {
 			Kind      string `json:"kind"`
 			Namespace string `json:"namespace"`
 			Name      string `json:"name"`

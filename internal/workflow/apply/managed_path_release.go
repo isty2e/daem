@@ -18,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -27,13 +28,14 @@ type managedPathRelease struct {
 	record    journalrecord.ManagementRelease
 	statePath string
 	images    map[string][]byte
+	approval  string
 }
 
 func (release *managedPathRelease) fingerprint() string {
 	if release == nil {
 		return ""
 	}
-	return journalrecord.Fingerprint(release.record.Encode())
+	return release.approval
 }
 
 func preparePathRelease(ctx context.Context, loaded commandContext, release *readiness.PathRelease) (*managedPathRelease, error) {
@@ -100,8 +102,25 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	if err := record.ValidateEncoding(ctx); err != nil {
 		return nil, err
 	}
+	// Sharing affects consent, but recovery only needs the durable transition.
+	type releaseUse struct {
+		Subject string
+		Uses    []reconcile.PathUse
+	}
+	var uses []releaseUse
+	for _, path := range release.Retiring {
+		uses = append(uses, releaseUse{path.Subject().String(), path.Uses()})
+	}
+	approval, err := marshalApplyFingerprintProjection(struct {
+		Record string
+		Paths  []releaseUse
+	}{journalrecord.Fingerprint(record.Encode()), uses})
+	if err != nil {
+		return nil, err
+	}
 	return &managedPathRelease{
-		record: record, statePath: path,
+		approval: journalrecord.Fingerprint(approval),
+		record:   record, statePath: path,
 		images: map[string][]byte{journalrecord.StateBeforeName: original, journalrecord.StateAfterName: content},
 	}, nil
 }

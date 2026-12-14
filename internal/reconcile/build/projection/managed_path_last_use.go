@@ -20,6 +20,12 @@ type ManagedPathConstraints struct {
 	excluded map[topology.SubjectID][]lockrefine.ExcludedPathUse
 }
 
+// Inventory classifies occupancy against current State, without authorizing
+// a release or treating an excluded path as an ordinary removal.
+func InventoryPathConstraints(excluded map[topology.SubjectID][]lockrefine.ExcludedPathUse) ManagedPathConstraints {
+	return ManagedPathConstraints{excluded: excluded}
+}
+
 func (constraints ManagedPathConstraints) excludedPeers(input reconcile.ManagedPathDecisionInput) []target.Target {
 	uses := constraints.excluded[input.Subject]
 	if len(uses) == 0 {
@@ -30,13 +36,21 @@ func (constraints ManagedPathConstraints) excludedPeers(input reconcile.ManagedP
 }
 
 type pathHold struct {
+	reason      reconcile.ActionReason
+	detail      string
 	destination output.Destination
 	excluded    []target.Target
 }
 
 func (hold pathHold) block(facts reconcile.ManagedPathDecisionInput) managedPathDecision {
+	if hold.reason != "" {
+		return newManagedPathBlocked(facts, hold.reason, hold.detail)
+	}
+	if hold.detail != "" {
+		return newManagedPathBlocked(facts, reconcile.ReasonDestinationConflict, hold.detail)
+	}
 	return newManagedPathBlocked(facts, reconcile.ReasonDestinationConflict, fmt.Sprintf(
-		"cannot vacate %q: clarify the placement or exclusions for %v before ending management", hold.destination, hold.excluded,
+		"cannot vacate %q: excluded %v; exclude every recorded user here or provide an excluded recipe covering this destination to release it", hold.destination, hold.excluded,
 	))
 }
 
@@ -68,6 +82,28 @@ func classifyExclusions(
 			recipe.Scope() == scope && recipe.Destination() == destination {
 			result.covering = append(result.covering, use.Consumer)
 		}
+	}
+	return result
+}
+
+func (exclusions pathExclusions) participation(requested, recorded []target.Target, selection reconcile.SelectedTargets) []reconcile.PathUse {
+	peers := mergeManagedPathConsumers(exclusions.covering, exclusions.possible)
+	users := mergeManagedPathConsumers(requested, recorded)
+	var result []reconcile.PathUse
+	for _, consumer := range mergeManagedPathConsumers(users, peers) {
+		use := reconcile.PathUse{
+			Target: consumer, Selected: selection.Contains(consumer),
+			Requested: slices.Contains(requested, consumer), Recorded: slices.Contains(recorded, consumer),
+		}
+		switch {
+		case slices.Contains(exclusions.covering, consumer):
+			use.Exclusion = reconcile.ExcludedHere
+		case slices.Contains(exclusions.recorded, consumer):
+			use.Exclusion = reconcile.ExcludedRecorded
+		case slices.Contains(exclusions.possible, consumer):
+			use.Exclusion = reconcile.ExcludedPossible
+		}
+		result = append(result, use)
 	}
 	return result
 }
@@ -188,6 +224,7 @@ type pathMoveSources map[topology.SubjectID][]topology.SubjectID
 
 func (active activePathUses) selectedMoves(
 	states []durable.ManagedPathState, targets reconcile.SelectedTargets, projections reconcile.SelectedProjections,
+	inspectionHolds map[topology.SubjectID]pathHold,
 ) (pathMoveSources, error) {
 	sources := make(pathMoveSources)
 	for _, state := range states {
@@ -208,15 +245,22 @@ func (active activePathUses) selectedMoves(
 		sameOutput := request.Scope == state.Scope() && request.Destination == state.Destination()
 		if sameOutput && len(unselected) == 0 {
 			if err := requirePathSuccessor(state, request, targets); err != nil {
-				return nil, err
+				if inspectionHolds == nil {
+					return nil, err
+				}
+				inspectionHolds[subject] = pathHold{detail: err.Error()}
 			}
 		}
 
 		// One placement cannot keep the old name for just some consumers.
 		if !sameOutput && len(unselected) != 0 && slices.ContainsFunc(request.ConsumerTargets, targets.Contains) {
-			return nil, PathSelectionError{fmt.Sprintf(
+			err := PathSelectionError{fmt.Sprintf(
 				"moving %q to %q also requires selecting the recorded users %v", state.Destination(), request.Destination, unselected,
 			)}
+			if inspectionHolds == nil {
+				return nil, err
+			}
+			inspectionHolds[subject] = pathHold{detail: err.Error()}
 		}
 	}
 	return sources, nil

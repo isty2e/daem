@@ -9,7 +9,24 @@ import (
 	"github.com/isty2e/daem/internal/contractversion"
 )
 
+type PathUse struct {
+	Target    string `json:"target"`
+	Selected  bool   `json:"selected"`
+	Requested bool   `json:"requested"`
+	Recorded  bool   `json:"recorded"`
+	Exclusion string `json:"exclusion,omitempty"`
+}
+
+type PathExclusion struct {
+	ResourceID string `json:"resource_id"`
+	Scope      string `json:"scope"`
+	Target     string `json:"target"`
+}
+
+type PlanSubject struct{ Kind, Namespace, Name string }
+
 type Plan struct {
+	PathExclusions  []PathExclusion   `json:"path_exclusions"`
 	SchemaVersion   int               `json:"schema_version"`
 	RecoveryCleanup []RecoveryCleanup `json:"recovery_cleanup"`
 	Command         string
@@ -37,9 +54,13 @@ type Plan struct {
 	HasErrors   bool  `json:"has_errors"`
 	CheckClean  *bool `json:"check_clean"`
 	Actions     []struct {
-		Kind    string `json:"kind"`
-		Reason  string `json:"reason"`
-		Subject *struct {
+		Uses                     []PathUse     `json:"uses"`
+		PreviousUses             []PathUse     `json:"previous_uses"`
+		MoveSources              []PlanSubject `json:"move_sources"`
+		RequiresExplicitAdoption bool          `json:"requires_explicit_adoption"`
+		Kind                     string        `json:"kind"`
+		Reason                   string        `json:"reason"`
+		Subject                  *struct {
 			Kind      string `json:"kind"`
 			Namespace string `json:"namespace"`
 			Name      string `json:"name"`
@@ -126,7 +147,11 @@ type Plan struct {
 }
 
 type DeferredOutput struct {
-	Subject struct {
+	Uses                     []PathUse     `json:"uses"`
+	PreviousUses             []PathUse     `json:"previous_uses"`
+	MoveSources              []PlanSubject `json:"move_sources"`
+	RequiresExplicitAdoption bool          `json:"requires_explicit_adoption"`
+	Subject                  struct {
 		Kind         string
 		Namespace    string
 		Name         string

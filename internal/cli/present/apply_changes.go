@@ -5,7 +5,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -229,15 +228,18 @@ func printCompactApplyOrderResults(output io.Writer, results []applyworkflow.Rel
 	}
 }
 
-func printPathReleases(output io.Writer, paths []durable.ManagedPathState, verb string) {
+func printPathReleases(output io.Writer, paths []reconcile.PathRelease, verb string) {
 	for _, path := range paths {
 		name := projectionHumanReference(path.Subject()).displayName()
 		location := changeLocation(path.ConsumerTargets(), path.Scope())
 		printChangeRow(output, verb, name, location+"; "+path.Destination().String()+" unchanged")
+		if uses := path.Uses(); len(uses) > 1 {
+			writePathUses(output, path.Destination().String(), uses)
+		}
 	}
 }
 
-func PrintReleasedPaths(output io.Writer, paths []durable.ManagedPathState) {
+func PrintReleasedPaths(output io.Writer, paths []reconcile.PathRelease) {
 	printPathReleases(output, paths, "Stopped managing")
 }
 

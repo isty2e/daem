@@ -7,6 +7,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -241,6 +242,7 @@ func printManagedPathRows(output io.Writer, decisions []reconcile.ManagedPathDec
 			Escape(targetValue),
 			Escape(string(decision.Scope())),
 		)
+		fmt.Fprint(output, managedParticipation(decision))
 		if decision.IsBlocked() {
 			fmt.Fprintf(output, "    blocked: %s\n", managedPathBlockReason(decision))
 		}
@@ -289,7 +291,56 @@ func printVerboseManagedPathRows(output io.Writer, decisions []reconcile.Managed
 			}
 		}
 		fmt.Fprintln(output)
+		fmt.Fprint(output, managedParticipation(decision))
 	}
+}
+
+func managedParticipation(decision reconcile.ManagedPathDecision) string {
+	uses, before := decision.Uses(), decision.PreviousUses()
+	if len(uses) < 2 && len(before) == 0 && len(decision.MoveSources()) == 0 && !decision.RequiresExplicitAdoption() {
+		return ""
+	}
+	var lines strings.Builder
+	if old, ok := decision.PreviousState(); ok && len(before) != 0 {
+		writePathUses(&lines, old.Destination().String(), before)
+	}
+	writePathUses(&lines, decision.Destination().String(), uses)
+	return lines.String()
+}
+
+func writePathUses(output io.Writer, destination string, uses []reconcile.PathUse) {
+	var selected, requested, recorded, excluded []string
+	for _, use := range uses {
+		name := string(use.Target)
+		if use.Selected {
+			selected = append(selected, name)
+		}
+		if use.Requested {
+			requested = append(requested, name)
+		}
+		if use.Recorded {
+			recorded = append(recorded, name)
+		}
+		switch use.Exclusion {
+		case reconcile.ExcludedHere:
+			excluded = append(excluded, name)
+		case reconcile.ExcludedRecorded:
+			excluded = append(excluded, name+" (previously recorded here)")
+		case reconcile.ExcludedPossible:
+			excluded = append(excluded, name+" (destination unknown)")
+		}
+	}
+	names := func(group []string) string {
+		if len(group) == 0 {
+			return "none"
+		}
+		return strings.Join(group, ", ")
+	}
+	fmt.Fprintf(output, "    %s: selected %s; requested %s; recorded before %s", Escape(destination), names(selected), names(requested), names(recorded))
+	if len(excluded) > 0 {
+		fmt.Fprint(output, "; excluded "+names(excluded))
+	}
+	fmt.Fprintln(output)
 }
 
 func managedPathPublicKind(decision reconcile.ManagedPathDecision) string {
@@ -307,8 +358,23 @@ func managedPathPublicKind(decision reconcile.ManagedPathDecision) string {
 	}
 }
 
+// A departing target can be the only selected user. The consumers left
+// after the change would name the opposite side of that operation.
+func managedPathRowTargets(decision reconcile.ManagedPathDecision) []target.Target {
+	var selected []target.Target
+	for _, use := range decision.Uses() {
+		if use.Selected && (use.Requested || use.Recorded) {
+			selected = append(selected, use.Target)
+		}
+	}
+	if len(selected) != 0 {
+		return selected
+	}
+	return decision.PlacementConsumers()
+}
+
 func managedPathTargetLabel(decision reconcile.ManagedPathDecision) (string, string) {
-	consumers := decision.PlacementConsumers()
+	consumers := managedPathRowTargets(decision)
 	values := targetStrings(consumers)
 	if len(values) == 1 {
 		return "target", values[0]
@@ -360,7 +426,7 @@ func managedPathLabel(decision reconcile.ManagedPathDecision) string {
 
 func managedPathBlockReason(decision reconcile.ManagedPathDecision) string {
 	switch decision.Reason() {
-	case reconcile.ReasonHookAssetInUse, reconcile.ReasonUnmanagedOutputExists:
+	case reconcile.ReasonHookAssetInUse, reconcile.ReasonUnmanagedOutputExists, reconcile.ReasonDestinationConflict, reconcile.ReasonMissingLiveObservation:
 		if decision.Detail() != "" {
 			return Escape(decision.Detail())
 		}

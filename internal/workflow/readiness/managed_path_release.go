@@ -56,7 +56,8 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 		return nil, err
 	}
 	plan, err := planPathRelease(input.Environment, input.Lockfile.Locked, reconcileprojection.ManagedPathReleaseInput{
-		Before: before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Owner: own.Owner, Ownership: observations,
+		Context: input.Context,
+		Before:  before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Owner: own.Owner, Ownership: observations,
 	}, expectations)
 	if err != nil || len(plan.Retiring) == 0 {
 		return nil, err

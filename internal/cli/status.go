@@ -77,9 +77,10 @@ func prepareStatusInvocation(args []string, stdout io.Writer, stderr io.Writer, 
 				CheckClean:           &checkClean,
 				LockOnly:             clipresent.LockOnlyResourcesFrom(result.LockOnly),
 				Reconciliation:       result.Reconciliation,
-				HostRouteAttempts:    result.HostRouteAttempts,
-				Diagnostics:          result.Diagnostics,
-				MCPStatuses:          mcpStatuses,
+				PathReleases:         result.PathReleases, PathExclusions: result.PathExclusions,
+				HostRouteAttempts: result.HostRouteAttempts,
+				Diagnostics:       result.Diagnostics,
+				MCPStatuses:       mcpStatuses,
 			}); err != nil {
 				return response.failure(operationFailure, humanFailureDiagnostic(err).WithPrefix("status failed: write json: "))
 			}
@@ -95,7 +96,8 @@ func prepareStatusInvocation(args []string, stdout io.Writer, stderr io.Writer, 
 			Comparisons:        result.Comparisons,
 			ClaudeHookSettings: result.ClaudeHookSettings,
 			Reconciliation:     result.Reconciliation,
-			MCPStatuses:        mcpStatuses,
+			PathReleases:       result.PathReleases, PathExclusions: result.PathExclusions,
+			MCPStatuses: mcpStatuses,
 		}, humanOptions)
 		clipresent.PrintStatusLockOnlyResourcesWithOptions(stdout, clipresent.LockOnlyResourcesFrom(result.LockOnly), humanOptions)
 		clipresent.PrintCarrierReconciliationWithOptions(stdout, result.Reconciliation, humanOptions)

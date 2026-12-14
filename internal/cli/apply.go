@@ -158,6 +158,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					LockfilePath:         planning.LockfilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(planning.LockOnly),
 					Reconciliation:       planning.Reconciliation,
+					PathReleases:         planning.PathReleases,
 					Diagnostics:          planning.Diagnostics,
 					MCPStatuses:          mcpStatuses,
 				}
@@ -230,6 +231,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					StatefilePath:        readinessPlanning.StatefilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(readinessPlanning.LockOnly),
 					Reconciliation:       readinessPlanning.Reconciliation,
+					PathReleases:         readinessPlanning.PathReleases,
 					MCPStatuses:          mcpStatuses,
 					Diagnostics:          readinessPlanning.Diagnostics,
 					Failure:              &failure,
@@ -278,6 +280,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				PermissionProtection: readinessPlanning.PermissionProtection,
 				RecoveryCleanup:      readinessPlanning.RecoveryCleanup,
 				Reconciliation:       readinessPlanning.Reconciliation,
+				PathReleases:         readinessPlanning.PathReleases,
 				DeferredOutputs:      readinessPlanning.DeferredOutputs,
 			}); err != nil {
 				return failApplyProjection(response, err, false)
@@ -372,6 +375,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					StatefilePath:          result.StatefilePath,
 					LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
 					Reconciliation:         result.Reconciliation,
+					PathReleases:           readinessPlanning.PathReleases,
+					PathReleaseProgress:    result.PathReleaseProgress,
+					RemainderAttempted:     result.RemainderAttempted,
 					ClaudeHookSettings:     result.ClaudeHookSettings,
 					ExecutionAttempted:     result.ExecutionAttempted,
 					CarrierAdoptionResults: result.CarrierAdoptionResults,
@@ -392,6 +398,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			clipresent.PrintReleasedPaths(stderr, result.PathReleases)
 			if progress := result.PathReleaseProgress; progress.Attempted() && !progress.Settled() {
 				fmt.Fprintln(stderr, "Management release not confirmed. Check daem recover --dry-run before retrying.")
+			} else if progress.Settled() && !result.RemainderAttempted && len(readinessPlanning.Reconciliation.MutatingDecisions()) != 0 {
+				fmt.Fprintln(stderr, "The remaining output changes were not attempted.")
 			}
 			clipresent.PrintDelegateAttemptsWithOptions(stderr, delegateAttemptInputs, humanOptions)
 			clipresent.PrintCarrierHandoffProgressWithOptions(stderr, result.Reconciliation, result.CarrierHandoffProgress, humanOptions)
@@ -400,7 +408,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				result.Reconciliation,
 				result.CarrierAdoptionResults,
 				err,
-				result.ExecutionAttempted,
+				result.RemainderAttempted,
 				humanOptions,
 			)
 			clipresent.PrintRelationOrderResultsWithOptions(stderr, result.RelationOrderResults, humanOptions)
@@ -429,6 +437,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				StatefilePath:          result.StatefilePath,
 				LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
 				Reconciliation:         result.Reconciliation,
+				PathReleases:           readinessPlanning.PathReleases,
+				PathReleaseProgress:    result.PathReleaseProgress,
+				RemainderAttempted:     result.RemainderAttempted,
 				ClaudeHookSettings:     result.ClaudeHookSettings,
 				ExecutionAttempted:     result.ExecutionAttempted,
 				CarrierAdoptionResults: result.CarrierAdoptionResults,

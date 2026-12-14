@@ -284,6 +284,19 @@ func (epoch SourceEpoch) SkillResolution(
 	return resolution, err == nil
 }
 
+// InspectionObservations keeps independent checks available if acquisition
+// failed for a selected instruction or skill. The missing evidence blocks
+// each dependent placement; validation and replay errors still fail the batch.
+func (epoch SourceEpoch) InspectionObservations(ctx context.Context) (ObservationSet, error) {
+	epoch.instructions = slices.DeleteFunc(slices.Clone(epoch.instructions), func(candidate instructionObservationCandidate) bool {
+		return epoch.byEntity[candidate.resource.ID()].err != nil
+	})
+	epoch.skills = slices.DeleteFunc(slices.Clone(epoch.skills), func(candidate skillObservationCandidate) bool {
+		return epoch.byEntity[candidate.resource.ID()].err != nil
+	})
+	return epoch.Observations(ctx)
+}
+
 // Observations validates the epoch's raw resolutions against the lockfile.
 func (epoch SourceEpoch) Observations(ctx context.Context) (ObservationSet, error) {
 	if !epoch.initialized {

@@ -30,6 +30,7 @@ type managedChangeRow struct {
 	key           managedChangeKey
 	targets       []target.Target
 	disambiguator string
+	participation string
 }
 
 func printCompactManagedChanges(output io.Writer, decisions []reconcile.Decision, completed bool) {
@@ -46,9 +47,9 @@ func printCompactManagedChanges(output io.Writer, decisions []reconcile.Decision
 		}
 		id, _ := topologyprojection.EntityID(managed.Subject())
 		key := managedChangeKey{resource: id, scope: managed.Scope(), kind: managed.Kind(), verb: verb, warning: compactManagedNotice(managed)}
-		consumers := managed.PlacementConsumers()
+		consumers := managedPathRowTargets(managed)
 		subject := identityDisclosureFor(displaySubjectID(managed.Subject())).Value()
-		selected = append(selected, managedChangeRow{key: key, targets: consumers, disambiguator: subject})
+		selected = append(selected, managedChangeRow{key: key, targets: consumers, disambiguator: subject, participation: managedParticipation(managed)})
 		for _, consumer := range consumers {
 			occurrences[managedChangeLocation{id, key.scope, consumer}]++
 		}
@@ -77,6 +78,7 @@ func printCompactManagedChanges(output io.Writer, decisions []reconcile.Decision
 			continue
 		}
 		grouped[index].targets = append(grouped[index].targets, row.targets...)
+		grouped[index].participation += row.participation
 	}
 
 	slices.SortStableFunc(grouped, func(left, right managedChangeRow) int {
@@ -99,6 +101,7 @@ func printCompactManagedChanges(output io.Writer, decisions []reconcile.Decision
 			location += "; subject=" + row.disambiguator
 		}
 		printChangeRow(output, row.key.verb, name, location)
+		fmt.Fprint(output, row.participation)
 		if row.key.warning != "" {
 			fmt.Fprintln(output, "      "+row.key.warning)
 		}

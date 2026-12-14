@@ -2,6 +2,7 @@ package projection
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -143,7 +144,15 @@ func buildManagedPathDecisions(
 	var moves pathMoveSources
 	if purpose == managedPathExecutionPurpose && replace == nil {
 		active := indexActivePathUses(canonicalExpectations)
-		moves, err = active.selectedMoves(input.States, input.SelectedTargets, input.SelectedProjections)
+		var inspectionHolds map[topology.SubjectID]pathHold
+		if input.Context == reconcile.ContextInspect {
+			input.Constraints.holds = maps.Clone(input.Constraints.holds)
+			if input.Constraints.holds == nil {
+				input.Constraints.holds = make(map[topology.SubjectID]pathHold)
+			}
+			inspectionHolds = input.Constraints.holds
+		}
+		moves, err = active.selectedMoves(input.States, input.SelectedTargets, input.SelectedProjections, inspectionHolds)
 		if err != nil {
 			return nil, err
 		}
@@ -281,6 +290,10 @@ func buildManagedPathDecisions(
 		if requireFreshSupply {
 			lockObservation, observed := lockEvidence[supply.SubjectID()]
 			if !observed {
+				if input.Context == reconcile.ContextInspect && realization.HasDirectPathUses(contract.EntityID()) {
+					decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "cannot verify the locked source"))
+					continue
+				}
 				decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLock, "fresh exact-Supply lock observation is required"))
 				continue
 			}
@@ -407,7 +420,8 @@ func buildManagedPathDecisions(
 			recordedConsumers = mergeManagedPathConsumers(recordedConsumers, desired)
 		}
 		selectedConsumers := selectedManagedPathConsumers(recordedConsumers, selection)
-		if len(selectedConsumers) == 0 {
+		hold, held := input.Constraints.holds[subject]
+		if len(selectedConsumers) == 0 && !(held && hold.detail != "") {
 			continue
 		}
 		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
@@ -471,6 +485,10 @@ func buildManagedPathDecisions(
 			))
 			continue
 		}
+		if held && hold.detail != "" {
+			decisions = append(decisions, hold.block(facts))
+			continue
+		}
 		if !observed {
 			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required for managed removal"))
 			continue
@@ -495,7 +513,11 @@ func buildManagedPathDecisions(
 			retirementReason, retiring = reconcile.ReasonRemovedFromManifest, true
 		}
 		var decision managedPathDecision
-		hold, held := input.Constraints.holds[subject]
+		if purpose == managedPathInventoryPurpose && len(input.Constraints.excluded[subject]) != 0 {
+			peers := exclusionsAt(state, input.Constraints.excluded[subject])
+			held = len(peers.targets(state)) != 0
+			hold = pathHold{detail: "management is recorded; inspect the exclusion with daem status"}
+		}
 		switch {
 		case current.WrongKind() != "":
 			decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "unexpected "+current.WrongKind()+" at destination; contents not inspected")
@@ -525,6 +547,38 @@ func buildManagedPathDecisions(
 			ownershipConflicts,
 		)
 		decisions = append(decisions, decision)
+	}
+
+	if purpose == managedPathExecutionPurpose {
+		for i := range decisions {
+			facts := &decisions[i].input
+			id, ok := topologyprojection.EntityID(facts.Subject)
+			if !ok || !realization.HasDirectPathUses(id) {
+				continue
+			}
+			var requested, recorded []target.Target
+			if expectation, ok := expectations[facts.Subject]; ok {
+				request := expectation.decisionInput()
+				if request.Scope == facts.Scope && request.Destination == facts.Destination {
+					requested = request.ConsumerTargets
+				}
+			}
+			before, installed := states[facts.Subject]
+			if !installed {
+				before, installed = relocationStates[facts.Subject]
+			}
+			if installed {
+				if before.Subject() == facts.Subject && before.Scope() == facts.Scope && before.Destination() == facts.Destination {
+					recorded = before.ConsumerTargets()
+				} else {
+					old := exclusionsAt(before, input.Constraints.excluded[before.Subject()])
+					facts.Previous = &before
+					facts.PreviousUses = old.participation(nil, before.ConsumerTargets(), input.SelectedTargets)
+				}
+			}
+			excluded := classifyExclusions(facts.Subject, facts.Scope, facts.Destination, recorded, input.Constraints.excluded[facts.Subject])
+			facts.Uses = excluded.participation(requested, recorded, input.SelectedTargets)
+		}
 	}
 
 	sort.Slice(decisions, func(left int, right int) bool {

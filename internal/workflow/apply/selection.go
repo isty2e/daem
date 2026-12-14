@@ -108,6 +108,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 
 	subjects := make(map[topology.SubjectID]struct{})
 	matches := make(map[entity.ID]int, len(request.resources))
+	destinations := make(map[entity.ID][]string)
 	matchedKeys := make(map[output.KeyPath]struct{}, len(request.keys))
 	placements := make(map[entity.ID]configuration.Placement)
 	for _, contract := range locked.Subjects() {
@@ -130,17 +131,27 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 		}
 		matches[id]++
 		subjects[contract.SubjectID()] = struct{}{}
+		if realization.HasDirectPathUses(id) {
+			spec, _ := contract.Realization()
+			path, _ := spec.ManagedPathProjection()
+			destinations[id] = append(destinations[id], path.Destination().String())
+		}
 	}
 
-	// A contracted lock no longer has a projection for a released path.
-	// After release the exact declaration still selects an empty set.
-	declared := make(map[entity.ID]bool)
-	unmanaged := environment.Unmanaged()
-	if !unmanaged.Empty() && len(request.keys) == 0 {
-		for _, unit := range unmanaged.Units() {
-			id := unit.Resource()
-			if realization.HasDirectPathUses(id) && targets.Includes(unit.Target()) {
-				declared[id] = true
+	// Count each selected placement once, whether reached through its new
+	// recipe, a recorded departure or an applicable exclusion.
+	exact := make(map[entity.ID]bool)
+	if len(request.keys) == 0 {
+		recipes := make(map[entity.ID]bool)
+		for _, value := range environment.Instructions() {
+			recipes[value.ID()] = true
+		}
+		for _, value := range environment.Skills() {
+			recipes[value.ID()] = true
+		}
+		for _, unit := range environment.Unmanaged().Units() {
+			if realization.HasDirectPathUses(unit.Resource()) && targets.Includes(unit.Target()) {
+				exact[unit.Resource()] = true
 			}
 		}
 		excluded, err := lockrefine.ExcludedPathPlacements(environment)
@@ -149,14 +160,16 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 		}
 		for _, state := range before.ManagedPaths() {
 			id, ok := topologyprojection.EntityID(state.Subject())
-			if !ok || !request.includesResource(id) {
+			if !ok || !request.includesResource(id) || !realization.HasDirectPathUses(id) {
 				continue
 			}
-			if !targets.IncludesAny(reconcileprojection.PathExclusionTargets(state, excluded[state.Subject()])) {
+			departure := recipes[id] && targets.IncludesAny(state.ConsumerTargets())
+			if !departure && !targets.IncludesAny(reconcileprojection.PathExclusionTargets(state, excluded[state.Subject()])) {
 				continue
 			}
 			if _, present := subjects[state.Subject()]; !present {
 				matches[id]++
+				destinations[id] = append(destinations[id], state.Destination().String())
 				subjects[state.Subject()] = struct{}{}
 			}
 		}
@@ -173,11 +186,15 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	for _, id := range request.resources {
 		placement, native := placements[id]
 		emptyKeySelection := native && placement.Ownership() == agentconfig.OwnershipKeys && len(request.keys) == 0
-		if matches[id] == 0 && !emptyKeySelection && !declared[id] {
+		if matches[id] == 0 && !emptyKeySelection && !exact[id] {
 			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only does not match a managed output in the selected lock and targets")
 		}
 		if id.Kind() != entity.KindAgentConfig && matches[id] > 1 {
-			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only matches more than one placement; select one --target")
+			paths := destinations[id]
+			slices.Sort(paths)
+			return reconcile.SelectedProjections{}, namedSelectionRefusal(fmt.Sprintf(
+				"--only matches multiple placements %q; narrow with --target or preview both with daem apply --dry-run without --only", paths,
+			))
 		}
 	}
 

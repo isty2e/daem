@@ -1714,6 +1714,19 @@ make the observed outputs non-clean. `apply --dry-run` has no `check_clean`
 field. See the [status contract](../openspec/specs/inspection-cli/spec.md#requirement-report-status-and-check-cleanliness-independently)
 for the full predicate. Neither field authorizes an apply.
 
+Suppose Codex and Pi both request `AGENTS.md`, but you have run only
+`daem apply --target codex --yes`. If the file is current and there is no
+other work, `daem status --target codex --check` succeeds. The shared row
+lists both requests and shows that only Codex was recorded. For Pi,
+`daem status --target pi --check` exits 1: daem still needs to record Pi’s
+use of the file. It need not create the file again.
+
+If daem cannot read an installed instruction or skill, or cannot acquire
+its locked source, `status` can still show independent work. The affected
+path is blocked (`missing_live_observation`), not a missing output to create.
+`--check` exits 1. For example, if a locked Git commit is unavailable,
+daem cannot use the current branch tip in its place.
+
 If the selected Codex home or plugin configuration cannot be inspected, status
 can still report other targets. A retained plugin claim means daem kept its
 management record; when it cannot verify the selected plugin, `--check` exits
@@ -1855,6 +1868,14 @@ daem apply --target pi --only instruction/project --dry-run
 daem apply --only agent-config/preferences --key /tui/notifications --yes
 ```
 
+For a declared instruction or skill, `--only` counts both requested paths
+and paths where daem still records a selected target. Suppose you switch
+from Codex at `AGENTS.md` to Claude Code at `CLAUDE.md` and run `daem lock`.
+While both paths need work, `--only instruction/project` is ambiguous.
+Add `--target codex` to preview the departure alone, or omit `--only` to
+preview the whole transition. If a move requires both ends, selecting just
+one cannot authorize it.
+
 An explicit selection leaves other outputs and their management records in
 place, even for independently editable keys in the same settings file. If you
 select an entire key-owned configuration, the preview also lists removals
@@ -1873,6 +1894,12 @@ key does not by itself invalidate approval. A preview that is blocked or needs
 recovery cleanup does not issue a fingerprint. A blocked preview reports why
 the selected work cannot proceed. Named previews and write results identify the
 subset with `selection: "named"`; use `status` for diagnostics about other work.
+
+Approval also covers who shares a selected file or directory. If you preview
+`--only instruction/project --target codex` and then add Pi at the same
+`AGENTS.md` and relock, preview again. Adding a separate `GEMINI.md` alone
+does not invalidate that approval. Repeating or reordering the same target
+filters does not change the selection.
 
 In the default preview, rows name what daem will do and where. An extension
 install names the host that will run it. An ownership-record update explicitly
@@ -2027,6 +2054,22 @@ order only; Pi rows describe runtime precedence. A carrier install or removal
 that must settle first is reported as `conditional_after_carrier_change`
 instead of an executable order mutation.
 
+In plan v25 and apply result v31, an instruction or skill action lists
+`uses` by target. Read the flags independently: `selected` matches the
+target filter, `requested` means the target currently asks daem to manage
+this path, and `recorded` describes local management before the operation.
+A move can include `previous_uses` for its old path or `move_sources`
+linking a new path to separate departure actions.
+
+The schemas also cover management exclusions. This build does not yet
+accept `[[unmanaged]]` in a manifest. In `status`, `path_exclusions` lists
+selected declarations, even when no work remains. On a path, `exclusion`
+can identify a matching recipe (`here`), a recorded use (`recorded`), or
+a target whose destination is unknown (`possible`). If an existing match
+has `requires_explicit_adoption: true`, `--manage-existing` cannot take
+it over. A `release` action with reason `excluded` ends management without
+removing the file or directory.
+
 In `actions`, retiring an already absent managed path, Hook contribution or
 MCP entry uses `kind: "record"` and `reason: "removed_from_manifest"`. Managed
 agent configuration keys retain their `kind: "delete"` classification for
@@ -2098,9 +2141,18 @@ document success may survive later failure: no cross-document rollback is
 promised. Retry reobserves every selected sequence and continues idempotently.
 For errors while preparing JSON, see [Common CLI Failures](#common-cli-failures).
 
+For a planned release, read `path_release` in the write result before
+inferring what ran from `actions`. Its `outcome` is `not_attempted`,
+`unconfirmed`, or `settled`. `journal_retired` reports whether daem
+retired the recovery journal. `remainder_attempted` tells you whether
+execution of the remaining work began. A release can settle even if
+a later check prevents that work from starting.
+
 When apply leaves conflicts unresolved, plan and result JSON use
 `selection: "ready"` and report them in `deferred_outputs`, separate from
 `actions` and execution errors. Each row identifies the output and reason.
+A deferred instruction or skill keeps the same usage and move details as
+an action, including any requirement for explicit adoption.
 `late: true` marks a conflict deferred after the initial plan.
 
 Apply no longer returns the `mcp_environment_unavailable` preflight error used

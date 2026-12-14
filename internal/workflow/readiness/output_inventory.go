@@ -128,7 +128,7 @@ func AssessOutputInventory(
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, managedInputs.requests, native...)
+	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, managedInputs.requests, false, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
 	}

@@ -4,7 +4,7 @@ views {
     description '''
       Ordinary direct work with a current plan and no cleanup, metadata conversion or provider prerequisite.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
-      A qualified named preview can issue an approval fingerprint for the selected effects and write authority.
+      A named preview binds the selected effects, write authority and all users sharing each selected path.
       A blocked named preview reports the conflict without issuing approval.
       An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
       Rechecking may narrow the unstarted work; the retained writes and authority still match.
@@ -13,6 +13,7 @@ views {
     '''
     link ../internal/cli/apply.go 'Write planning, disclosure and authorization'
     link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
+    link ../internal/workflow/apply/managed_path_authority.go 'Path users and linked moves in the approval'
     link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'

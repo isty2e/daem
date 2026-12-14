@@ -19,6 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/diagnose"
 	"github.com/isty2e/daem/internal/findings"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
@@ -52,6 +53,8 @@ type CommandResult struct {
 	StatefilePath           string
 	LockfileMissing         bool
 	Reconciliation          reconcile.Result
+	PathReleases            []reconcile.PathRelease
+	PathExclusions          []desired.ManagementUnit
 	AgentConfigDeclarations []entity.ID // nil until a complete assessment is available
 	Diagnostics             []findings.Diagnostic
 	LockOnly                []readiness.UnsupportedProjection
@@ -63,6 +66,7 @@ type CommandResult struct {
 // It does not certify runtime readiness or permission to apply.
 func (result CommandResult) CheckClean() bool {
 	return result.PermissionProtection.KnownClear() && !result.LockfileMissing &&
+		len(result.PathReleases) == 0 &&
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
@@ -89,7 +93,7 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		loaded.SourceEpoch.MemberDigests = members
 	}
 	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
-	operation, err := nativeconfig.AssessRetained(ctx, readiness.Input{
+	assessmentInput := readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
 		Resolver:                resolver,
@@ -103,7 +107,22 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		Codecs:                  aggregatecodec.Catalog(),
 		HookContributionEncoder: hookcodec.CanonicalHookContribution,
 		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
-	})
+	}
+	for _, unit := range loaded.RuntimeEnvironment.Unmanaged().Units() {
+		if realization.HasDirectPathUses(unit.Resource()) && loaded.Selection.Includes(unit.Target()) {
+			result.PathExclusions = append(result.PathExclusions, unit)
+		}
+	}
+	release, err := readiness.PlanPathRelease(ctx, assessmentInput)
+	if err != nil {
+		return result, err
+	}
+	if release != nil {
+		result.PathReleases = release.Retiring
+		assessmentInput = release.RemainingInput(assessmentInput)
+	}
+
+	operation, err := nativeconfig.AssessRetained(ctx, assessmentInput)
 	if err != nil {
 		if readiness.IsRelationReconciliationError(err) {
 			return result, fmt.Errorf("inspect carrier relation status: %w", err)

@@ -115,6 +115,13 @@ source = { git = %q, path = "guide.md", ref = "main" }
 		if code != 1 {
 			t.Fatalf("%v: exit=%d stdout=%s stderr=%s", args, code, out, diagnostic)
 		}
+		if args[0] == "status" {
+			plan := clijson.DecodePlan(t, []byte(out))
+			if plan.CheckClean == nil || *plan.CheckClean || !plan.HasErrors || len(plan.Actions) != 1 || plan.Actions[0].Reason != "missing_live_observation" {
+				t.Fatalf("unavailable locked commit was not reported as blocked: %s", out)
+			}
+			continue
+		}
 		clijson.FailureText(t, out, diagnostic, args[0], "operation", true)
 	}
 	testkit.AssertPathMissing(t, filepath.Join(workspace, "AGENTS.md"))

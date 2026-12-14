@@ -79,50 +79,84 @@ func (kind ManagedPathDecisionKind) actionKind() ActionKind {
 	return kind.classification().actionKind
 }
 
+// PathUse describes one target at an instruction or copied skill placement.
+// Selection, active requests and the installed record are independent.
+type PathUse struct {
+	Target    target.Target
+	Selected  bool
+	Requested bool
+	Recorded  bool
+	Exclusion PathExclusion
+}
+
+type PathExclusion string
+
+const (
+	ExcludedHere     PathExclusion = "here"     // The excluded recipe resolves here.
+	ExcludedRecorded PathExclusion = "recorded" // Only the old association matches.
+	ExcludedPossible PathExclusion = "possible" // No recipe rules out this placement.
+)
+
+// PathRelease describes relinquishing a complete installation, never a host write.
+type PathRelease struct {
+	durable.ManagedPathState
+	uses []PathUse
+}
+
+func NewPathRelease(state durable.ManagedPathState, uses []PathUse) PathRelease {
+	return PathRelease{ManagedPathState: state, uses: slices.Clone(uses)}
+}
+
+func (release PathRelease) Uses() []PathUse { return slices.Clone(release.uses) }
+
 type managedPathDecisionFacts struct {
-	desiredMembers   artifact.TreeMembers
-	previousMembers  artifact.TreeMembers
-	subject          topology.SubjectID
-	consumerTargets  []target.Target
-	moveSources      []topology.SubjectID
-	scope            target.Scope
-	destination      output.Destination
-	desiredHash      artifact.ContentHash
-	liveHash         artifact.ContentHash
-	previousLiveHash artifact.ContentHash
-	contentKind      realization.PathProjectionContentKind
-	placementMode    realization.PathProjectionMode
-	permissionPolicy realization.PathPermissionPolicy
-	desiredFileMode  os.FileMode
-	liveFileMode     os.FileMode
-	previous         *durable.ManagedPathState
-	reason           ActionReason
-	detail           string
+	desiredMembers           artifact.TreeMembers
+	previousMembers          artifact.TreeMembers
+	subject                  topology.SubjectID
+	consumerTargets          []target.Target
+	moveSources              []topology.SubjectID
+	uses, previousUses       []PathUse
+	requiresExplicitAdoption bool
+	scope                    target.Scope
+	destination              output.Destination
+	desiredHash              artifact.ContentHash
+	liveHash                 artifact.ContentHash
+	previousLiveHash         artifact.ContentHash
+	contentKind              realization.PathProjectionContentKind
+	placementMode            realization.PathProjectionMode
+	permissionPolicy         realization.PathPermissionPolicy
+	desiredFileMode          os.FileMode
+	liveFileMode             os.FileMode
+	previous                 *durable.ManagedPathState
+	reason                   ActionReason
+	detail                   string
 }
 
 // ManagedPathDecisionInput carries the facts used to construct one managed-path
 // decision. Callers may assemble it incrementally; only successful construction
 // admits a canonical decision.
 type ManagedPathDecisionInput struct {
-	DesiredMembers        artifact.TreeMembers
-	Kind                  ManagedPathDecisionKind
-	Subject               topology.SubjectID
-	ConsumerTargets       []target.Target
-	MoveSources           []topology.SubjectID
-	Scope                 target.Scope
-	Destination           output.Destination
-	DesiredHash           artifact.ContentHash
-	LiveHash              artifact.ContentHash
-	ContentKind           realization.PathProjectionContentKind
-	PlacementMode         realization.PathProjectionMode
-	PermissionPolicy      realization.PathPermissionPolicy
-	DesiredFileMode       os.FileMode
-	LiveFileMode          os.FileMode
-	Previous              *durable.ManagedPathState
-	PreviousObservation   observe.ManagedPathEvidence
-	RetiresAbsentPrevious bool
-	Reason                ActionReason
-	Detail                string
+	DesiredMembers           artifact.TreeMembers
+	Kind                     ManagedPathDecisionKind
+	Subject                  topology.SubjectID
+	ConsumerTargets          []target.Target
+	MoveSources              []topology.SubjectID
+	Uses, PreviousUses       []PathUse
+	RequiresExplicitAdoption bool
+	Scope                    target.Scope
+	Destination              output.Destination
+	DesiredHash              artifact.ContentHash
+	LiveHash                 artifact.ContentHash
+	ContentKind              realization.PathProjectionContentKind
+	PlacementMode            realization.PathProjectionMode
+	PermissionPolicy         realization.PathPermissionPolicy
+	DesiredFileMode          os.FileMode
+	LiveFileMode             os.FileMode
+	Previous                 *durable.ManagedPathState
+	PreviousObservation      observe.ManagedPathEvidence
+	RetiresAbsentPrevious    bool
+	Reason                   ActionReason
+	Detail                   string
 }
 
 type (
@@ -178,24 +212,26 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		}
 	}
 	facts := managedPathDecisionFacts{
-		desiredMembers:   input.DesiredMembers,
-		previousMembers:  previousMembers,
-		subject:          input.Subject,
-		consumerTargets:  append([]target.Target(nil), input.ConsumerTargets...),
-		moveSources:      slices.Clone(input.MoveSources),
-		scope:            input.Scope,
-		destination:      input.Destination,
-		desiredHash:      input.DesiredHash,
-		liveHash:         input.LiveHash,
-		previousLiveHash: previousLiveHash,
-		contentKind:      input.ContentKind,
-		placementMode:    input.PlacementMode,
-		permissionPolicy: input.PermissionPolicy,
-		desiredFileMode:  input.DesiredFileMode,
-		liveFileMode:     input.LiveFileMode,
-		previous:         previous,
-		reason:           input.Reason,
-		detail:           input.Detail,
+		desiredMembers:  input.DesiredMembers,
+		previousMembers: previousMembers,
+		subject:         input.Subject,
+		consumerTargets: append([]target.Target(nil), input.ConsumerTargets...),
+		moveSources:     slices.Clone(input.MoveSources),
+		uses:            slices.Clone(input.Uses), previousUses: slices.Clone(input.PreviousUses),
+		requiresExplicitAdoption: input.RequiresExplicitAdoption && input.Reason == ReasonUnmanagedOutputExists,
+		scope:                    input.Scope,
+		destination:              input.Destination,
+		desiredHash:              input.DesiredHash,
+		liveHash:                 input.LiveHash,
+		previousLiveHash:         previousLiveHash,
+		contentKind:              input.ContentKind,
+		placementMode:            input.PlacementMode,
+		permissionPolicy:         input.PermissionPolicy,
+		desiredFileMode:          input.DesiredFileMode,
+		liveFileMode:             input.LiveFileMode,
+		previous:                 previous,
+		reason:                   input.Reason,
+		detail:                   input.Detail,
 	}
 
 	var decision ManagedPathDecision
@@ -300,6 +336,21 @@ func (decision ManagedPathDecision) Kind() ManagedPathDecisionKind {
 func (decision ManagedPathDecision) Subject() topology.SubjectID { return decision.facts().subject }
 func (decision ManagedPathDecision) ConsumerTargets() []target.Target {
 	return append([]target.Target(nil), decision.facts().consumerTargets...)
+}
+
+func (decision ManagedPathDecision) Uses() []PathUse { return slices.Clone(decision.facts().uses) }
+
+// PreviousUses is set only for a move that subsumes the previous placement.
+func (decision ManagedPathDecision) PreviousUses() []PathUse {
+	return slices.Clone(decision.facts().previousUses)
+}
+
+func (decision ManagedPathDecision) MoveSources() []topology.SubjectID {
+	return slices.Clone(decision.facts().moveSources)
+}
+
+func (decision ManagedPathDecision) RequiresExplicitAdoption() bool {
+	return decision.facts().requiresExplicitAdoption
 }
 
 // PlacementConsumers identifies the consumers of this placement even when

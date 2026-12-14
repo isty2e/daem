@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,6 +76,15 @@ func TestInstructionMoveDefersBothEndsButNotAnotherPlacement(t *testing.T) {
 				}
 				if row.Reason != want {
 					t.Fatalf("deferral = %+v, want %s", row, want)
+				}
+				if row.Destination == "AGENTS.md" {
+					wantUses := []clijson.PathUse{
+						{Target: "antigravity-cli", Selected: true, Recorded: tc.initial == "", Requested: tc.next == ""},
+						{Target: "codex", Recorded: true, Requested: true},
+					}
+					if !slices.Equal(row.Uses, wantUses) {
+						t.Fatalf("lost the shared path’s users on deferral: %+v", row)
+					}
 				}
 			}
 			testkit.AssertFileContent(t, filepath.Join(root, "CLAUDE.md"), "new\n")
@@ -165,6 +175,96 @@ func TestInstructionSplitRequiresBothPlacementsAndVacancy(t *testing.T) {
 	testkit.AssertFileContent(t, filepath.Join(root, "GEMINI.md"), "guide\n")
 }
 
+func TestNamedInstructionApprovalDistinguishesSharers(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	named := []string{"--only", "instruction/project", "--target", "codex"}
+	preview := func() string {
+		t.Helper()
+		cmd := []string{"apply", "--manifest", manifest, "--dry-run", "--json"}
+		out := nativefixture.RunLifecycleCommand(t, append(cmd, named...)...)
+		return clijson.DecodePlan(t, []byte(out)).Fingerprint
+	}
+	lockGuide(t, root, "'codex'", "", "guide\n")
+	first := preview()
+	if first == "" {
+		t.Fatal("missing named approval")
+	}
+
+	lockGuide(t, root, "'pi', 'codex'", "", "guide\n")
+	shared := preview()
+	if shared == first {
+		t.Fatal("new Pi request at the approved path did not invalidate approval")
+	}
+	cmd := []string{"apply", "--yes", "--manifest", manifest, "--expect-plan", first}
+	if code, out, errOut := testkit.RunCapturedCLI(append(cmd, named...)...); code == 0 {
+		t.Fatalf("accepted stale approval: %s %s", out, errOut)
+	}
+	testkit.AssertPathMissing(t, filepath.Join(root, "AGENTS.md"))
+
+	lockGuide(t, root, sharedGuide, separateGuide, "guide\n")
+	applyPlacements(t, root, append(named, "--expect-plan", first)...)
+	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "guide\n")
+	testkit.AssertPathMissing(t, filepath.Join(root, "GEMINI.md"))
+}
+
+func TestNamedInstructionCountsRecordedDeparture(t *testing.T) {
+	root := t.TempDir()
+	lockGuide(t, root, "'codex'", "", "guide\n")
+	applyPlacements(t, root)
+	lockGuide(t, root, "'claude-code'", "", "new\n")
+
+	refusal := requirePlacementRefusal(t, root, "--only", "instruction/project")
+	if !strings.Contains(refusal, "AGENTS.md") || !strings.Contains(refusal, "CLAUDE.md") {
+		t.Fatalf("missing ambiguous placements: %s", refusal)
+	}
+	applyPlacements(t, root, "--only", "instruction/project", "--target", "codex")
+	testkit.AssertPathMissing(t, filepath.Join(root, "AGENTS.md"))
+	testkit.AssertPathMissing(t, filepath.Join(root, "CLAUDE.md"))
+}
+
+func TestSharedInstructionSelectionAndRecordedUses(t *testing.T) {
+	root := t.TempDir()
+	lockGuide(t, root, "'pi','codex'", "", "guide\n")
+	manifest := filepath.Join(root, "daem.toml")
+	preview := func(targets ...string) clijson.Plan {
+		t.Helper()
+		args := []string{"apply", "--dry-run", "--json", "--manifest", manifest, "--only", "instruction/project"}
+		for _, target := range targets {
+			args = append(args, "--target", target)
+		}
+		return clijson.DecodePlan(t, []byte(nativefixture.RunLifecycleCommand(t, args...)))
+	}
+	both := preview("pi", "codex")
+	first := preview("codex")
+	if both.Fingerprint == "" || both.Fingerprint != preview("codex", "pi").Fingerprint || both.Fingerprint == first.Fingerprint {
+		t.Fatal("approval must distinguish the selected set, not target order")
+	}
+	want := []clijson.PathUse{
+		{Target: "codex", Selected: true, Requested: true},
+		{Target: "pi", Requested: true},
+	}
+	applied := applyPlacements(t, root, "--only", "instruction/project", "--target", "codex", "--expect-plan", first.Fingerprint)
+	if len(first.Actions) != 1 || !slices.Equal(first.Actions[0].Uses, want) ||
+		len(applied.Actions) != 1 || !slices.Equal(applied.Actions[0].Uses, want) {
+		t.Fatalf("first install: planned %+v, applied %+v", first.Actions, applied.Actions)
+	}
+
+	want[0].Recorded = true
+	for _, target := range []string{"codex", "pi"} {
+		want[0].Selected, want[1].Selected = target == "codex", target == "pi"
+		code, out, stderr := testkit.RunCapturedCLI("status", "--manifest", manifest, "--check", "--json", "--target", target)
+		plan := clijson.DecodePlan(t, []byte(out))
+		if len(plan.Actions) != 1 || !slices.Equal(plan.Actions[0].Uses, want) || plan.HasErrors {
+			t.Fatalf("%s: expected only Codex recorded, got %+v, %s", target, plan.Actions, stderr)
+		}
+		if target == "codex" && (code != 0 || !*plan.CheckClean) ||
+			target == "pi" && (code != 1 || *plan.CheckClean || plan.Actions[0].Kind != "record") {
+			t.Fatalf("%s: exit %d, check_clean %t, action %s", target, code, *plan.CheckClean, plan.Actions[0].Kind)
+		}
+	}
+}
+
 func TestInstructionLastRecordedUseWaitsForSuccessor(t *testing.T) {
 	root := t.TempDir()
 	lockGuide(t, root, "'codex', 'pi'", "", "guide\n")
@@ -175,6 +275,11 @@ func TestInstructionLastRecordedUseWaitsForSuccessor(t *testing.T) {
 		t.Fatal(err)
 	}
 	lockGuide(t, root, "'pi'", "", "guide\n")
+	code, out, _ := testkit.RunCapturedCLI("status", "--check", "--json", "--manifest", filepath.Join(root, "daem.toml"), "--target", "codex")
+	plan := clijson.DecodePlan(t, []byte(out))
+	if code != 1 || *plan.CheckClean || !plan.HasErrors || len(plan.Actions) != 1 || plan.Actions[0].Reason != "destination_conflict" || !strings.Contains(plan.Actions[0].Detail, "pi") {
+		t.Fatalf("missing successor should block the recorded departure: %s", out)
+	}
 	if refusal := requirePlacementRefusal(t, root, "--target", "codex"); !strings.Contains(refusal, "pi") || !strings.Contains(refusal, "AGENTS.md") {
 		t.Fatalf("missing successor: %s", refusal)
 	}

@@ -20,6 +20,7 @@ import (
 // ManagedPathReleaseInput keeps the full installed population separate from
 // the selection and its ownership evidence.
 type ManagedPathReleaseInput struct {
+	Context             reconcile.OperationContext
 	Before              durable.Snapshot
 	SelectedTargets     reconcile.SelectedTargets
 	SelectedProjections reconcile.SelectedProjections
@@ -30,7 +31,7 @@ type ManagedPathReleaseInput struct {
 // ManagedPathRelease separates State-only handoffs from protected paths
 // that must remain under ordinary reconciliation.
 type ManagedPathRelease struct {
-	Retiring    []durable.ManagedPathState
+	Retiring    []reconcile.PathRelease
 	Constraints ManagedPathConstraints
 	After       durable.Snapshot
 	Outputs     *ownership.OwnOutputRelease
@@ -52,8 +53,7 @@ func PlanManagedPathRelease(
 	conflicts := managedPathAddressConflicts(expectations, states)
 	holds := make(map[topology.SubjectID]pathHold)
 
-	var retiring []durable.ManagedPathState
-	var subjects []topology.SubjectID
+	var candidates []reconcile.PathRelease
 	for _, state := range states {
 		subject := state.Subject()
 		uses := excluded[subject]
@@ -86,37 +86,52 @@ func PlanManagedPathRelease(
 
 		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
 		if _, conflict := conflicts[address]; conflict {
-			return ManagedPathRelease{}, fmt.Errorf("cannot hand off %q to another resource", state.Destination())
+			err := fmt.Errorf("cannot hand off %q to another resource", state.Destination())
+			if input.Context != reconcile.ContextInspect {
+				return ManagedPathRelease{}, err
+			}
+			holds[subject] = pathHold{detail: err.Error()}
+			continue
 		}
 		if request.Scope == state.Scope() && request.Destination == state.Destination() {
 			if err := requirePathSuccessor(state, request, input.SelectedTargets); err != nil {
-				return ManagedPathRelease{}, err
+				if input.Context != reconcile.ContextInspect {
+					return ManagedPathRelease{}, err
+				}
+				holds[subject] = pathHold{detail: err.Error()}
 			}
 			continue
 		}
 
 		release, err := exclusions.canRelease(state, input.SelectedTargets)
-		if err != nil {
+		if err == nil && release && len(moves) != 0 {
+			err = fmt.Errorf("cannot release %q independently of a move", state.Destination())
+		}
+		if err != nil && input.Context != reconcile.ContextInspect {
 			return ManagedPathRelease{}, err
 		}
-		if !release {
+		if err != nil || !release {
 			hold := pathHold{destination: state.Destination(), excluded: mergeManagedPathConsumers(exclusions.recorded, exclusions.possible)}
+			if err != nil {
+				hold.detail = err.Error()
+			}
 			holds[subject] = hold
 			for _, arrival := range moves {
 				holds[arrival] = hold
 			}
 			continue
 		}
-		if len(moves) != 0 {
-			return ManagedPathRelease{}, fmt.Errorf("cannot release %q independently of a move", state.Destination())
-		}
-		retiring = append(retiring, state)
-		subjects = append(subjects, subject)
+		usesAtPath := exclusions.participation(nil, consumers, input.SelectedTargets)
+		candidates = append(candidates, reconcile.NewPathRelease(state, usesAtPath))
 	}
 
-	outputs, err := managedPathReleaseClaims(input, retiring)
+	retiring, outputs, err := qualifyPathReleases(input, candidates, holds)
 	if err != nil {
 		return ManagedPathRelease{}, err
+	}
+	subjects := make([]topology.SubjectID, len(retiring))
+	for i, path := range retiring {
+		subjects[i] = path.Subject()
 	}
 	after, err := input.Before.WithoutManagedProjections(subjects)
 	if err != nil {
@@ -128,32 +143,43 @@ func PlanManagedPathRelease(
 	}, nil
 }
 
-func managedPathReleaseClaims(input ManagedPathReleaseInput, retiring []durable.ManagedPathState) (*ownership.OwnOutputRelease, error) {
-	if !slices.ContainsFunc(retiring, func(state durable.ManagedPathState) bool { return state.Scope() == target.ScopeGlobal }) {
-		return nil, nil
+func qualifyPathReleases(input ManagedPathReleaseInput, candidates []reconcile.PathRelease, holds map[topology.SubjectID]pathHold) ([]reconcile.PathRelease, *ownership.OwnOutputRelease, error) {
+	if !slices.ContainsFunc(candidates, func(state reconcile.PathRelease) bool { return state.Scope() == target.ScopeGlobal }) {
+		return candidates, nil, nil
 	}
+
 	observations, conflicts, err := ownershipObservations(input.Ownership)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var claims []ownership.Claim
-	for _, state := range retiring {
+	var retiring []reconcile.PathRelease
+	for _, state := range candidates {
 		if state.Scope() != target.ScopeGlobal {
+			retiring = append(retiring, state)
 			continue
 		}
 		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
 		if reason, detail := managedPathPlacementOwnershipBlock(address, state.Subject(), true, input.Owner, observations, conflicts); reason != "" {
-			return nil, fmt.Errorf("cannot release %q: %s: %s", state.Destination(), reason, detail)
+			if input.Context != reconcile.ContextInspect {
+				return nil, nil, fmt.Errorf("cannot release %q: %s: %s", state.Destination(), reason, detail)
+			}
+			holds[state.Subject()] = pathHold{reason: reason, detail: detail}
+			continue
 		}
 		key := ownershipObservationKey{destination: state.Destination(), footprint: output.WholePathFootprint()}
 		claim, _ := observations[key].Claim().Get()
 		claims = append(claims, claim)
+		retiring = append(retiring, state)
 	}
 
+	if len(claims) == 0 {
+		return retiring, nil, nil
+	}
 	release, err := ownership.NewOwnOutputRelease(input.Owner, claims, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &release, nil
+	return retiring, &release, nil
 }
