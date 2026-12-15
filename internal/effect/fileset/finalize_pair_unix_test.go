@@ -63,6 +63,24 @@ func TestFinalizeCommittedPairPreservesSettledTargets(t *testing.T) {
 	}
 }
 
+func TestFinalizePairRefusesNewlyPresentRetainedLock(t *testing.T) {
+	stateDir, manifest, lockfile, marker := setupFinalizationPair(t, true, true)
+	publishFinalizationImages(t, marker, 2)
+	pair, err := ObserveCommittedPair(t.Context(), stateDir, manifest, lockfile)
+	if err != nil || pair == nil {
+		t.Fatalf("qualify pair: %v", err)
+	}
+	retired, err := pair.Retire(t.Context(), func(context.Context) error {
+		writeFixture(t, lockfile, "external", 0o600)
+		return nil
+	})
+	if retired || !errors.Is(err, mutation.StaleSnapshotError{}) {
+		t.Fatalf("retired = %t; error = %v", retired, err)
+	}
+	statFinalizationPath(t, markerPath(stateDir))
+	assertContent(t, lockfile, "external")
+}
+
 func TestFinalizeCommittedPairPreservesUnqualifiedEvidence(t *testing.T) {
 	for _, test := range []struct {
 		name       string

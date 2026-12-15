@@ -228,6 +228,10 @@ func (pair *CommittedPair) retire(ctx context.Context, revalidate func(context.C
 
 func (observation *pairObservation) confirmFinalImages(ctx context.Context, confirm func(context.Context, string, storagecommit.EntryIdentity) error) error {
 	for _, image := range observation.evidence.images {
+		// Retained absence has no write to sync. Recheck it before retirement.
+		if image.hash == "" {
+			continue
+		}
 		if err := confirm(ctx, image.path, image.identity); err != nil {
 			return fmt.Errorf("confirm settled file-set target: %w", err)
 		}
@@ -238,6 +242,14 @@ func (observation *pairObservation) confirmFinalImages(ctx context.Context, conf
 func (observation *pairObservation) validateFinalImages(ctx context.Context) error {
 	for _, image := range observation.evidence.images {
 		current, err := storagecommit.CaptureEntryIdentity(ctx, image.path)
+		if image.hash == "" {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err == nil {
+				return mutation.StaleSnapshotError{}
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -367,9 +379,7 @@ func matchesFinalizationPair(marker transactionMarker, replacedPath, companionPa
 				return false
 			}
 		case companionPath:
-			if !target.Write && !target.Before.Exists {
-				return false
-			}
+			// The companion can be replaced, created, or retained as-is.
 		default:
 			return false
 		}
@@ -383,11 +393,14 @@ func observePairImages(ctx context.Context, marker transactionMarker, budget *fe
 	for index, target := range marker.Targets {
 		snapshot, err := observeFinalizationFile(ctx, target.Path, maximumTargetBytes, budget)
 		if errors.Is(err, fs.ErrNotExist) {
-			if target.Before.Exists {
+			before, after := target.positions(false, "")
+			if !before {
 				return images, "", fmt.Errorf("%w: a recorded file is missing", ErrInterruptedFileSetTransaction)
 			}
 			images[index] = pairImage{path: target.Path}
-			settlement = RecoveryRollback
+			if !after {
+				settlement = RecoveryRollback
+			}
 			continue
 		}
 		if err != nil {
