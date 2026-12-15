@@ -81,7 +81,7 @@ func TestPiNativeMCPNamespaceAdmissionAcrossScopes(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				wire, err := encodeNativeLockDTO(fileDTO{Version: currentLockfileVersion, Locked: lockedSectionDTO{Subjects: dtos}})
+				wire, err := encodeNativeLockDTO(fileDTO{Version: currentLockfileVersion, Locked: lockedSectionDTO{Discovery: discoveryFromSnapshot(lockfileWithSubjects(t).Locked), Subjects: dtos}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -155,7 +155,7 @@ func TestPiNativeMCPRejectsInheritedAdapterRemovalMetadata(t *testing.T) {
 					slices.Sort(dto.Operations[index].Preconditions)
 				}
 			}
-			wire, err := encodeNativeLockDTO(fileDTO{Version: currentLockfileVersion, Locked: lockedSectionDTO{Subjects: []lockedSubjectDTO{dto}}})
+			wire, err := encodeNativeLockDTO(fileDTO{Version: currentLockfileVersion, Locked: lockedSectionDTO{Discovery: discoveryFromSnapshot(lockfileWithSubjects(t).Locked), Subjects: []lockedSubjectDTO{dto}}})
 			if err != nil {
 				t.Fatal(err)
 			}

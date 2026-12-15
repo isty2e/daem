@@ -38,6 +38,7 @@ func TestLockWriteAndOutdatedRefuseInterruptedMetadataTransaction(t *testing.T) 
 				return err
 			},
 		},
+		{name: "update", run: func() error { _, err := RunUpdate(t.Context(), LockInput{ManifestPath: manifestPath}, nil); return err }},
 		{
 			name: "outdated",
 			run: func() error {

@@ -38,7 +38,7 @@ func prepareLockInvocation(args []string, stdout io.Writer, stderr io.Writer, op
 		if plan.output == requestedJSON {
 			prepareResult = func(result workflowlock.Result) error {
 				var err error
-				preparedJSON, err = prepareLockResultJSON(result, *dryRun)
+				preparedJSON, err = prepareLockResultJSON("lock", result, *dryRun)
 				return err
 			}
 		}
@@ -139,6 +139,9 @@ func lockWorkflowGuidance(manifestPath string, err error) []clipresent.Guidance 
 	}
 	var commandError workflowlock.CommandError
 	if errors.As(err, &commandError) {
+		if errors.Is(err, workflowlock.ErrMissingUpdateLock) {
+			guidance = append(guidance, manifestCommandGuidance([]string{"lock"}, commandError.ManifestPath, manifestHintOptions(manifestPath, false), "--dry-run"))
+		}
 		if source, present := clipresent.MissingSourceGuidance(err); present {
 			guidance = append(
 				guidance,

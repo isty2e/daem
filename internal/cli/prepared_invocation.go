@@ -47,8 +47,8 @@ func prepareInvocation(args []string, stdout, stderr io.Writer, options commandO
 		return prepareStatusInvocation(args[1:], stdout, stderr, options)
 	case "lock":
 		return prepareLockInvocation(args[1:], stdout, stderr, options)
-	case "outdated":
-		return prepareOutdatedInvocation(args[1:], stdout, stderr, options)
+	case "update", "outdated":
+		return prepareSourceUpdateInvocation(args[0], args[1:], stdout, stderr, options)
 	case "init":
 		return prepareInitInvocation(args[1:], stdout, stderr, options)
 	case "doctor":

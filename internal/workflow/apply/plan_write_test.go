@@ -75,7 +75,7 @@ func TestPlanWriteUnsupportedReadinessReturnsPartialPlanResult(t *testing.T) {
 	manifestPath := filepath.Join(tempDir, "daem.toml")
 	lockfilePath := filepath.Join(tempDir, "daem.lock.toml")
 	writeApplyManifestFile(t, manifestPath)
-	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.CurrentVersion})
+	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.LegacyVersion})
 
 	result, err := PlanWrite(context.Background(), CommandInput{
 		ManifestPath: manifestPath,

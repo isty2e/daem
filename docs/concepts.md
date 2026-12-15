@@ -64,6 +64,11 @@ TOML or importing configuration, run `lock` explicitly. Removing a declaration
 removes its stale lock entry on the next successful lock; it does not delete
 the host output. That requires a separately reviewed apply.
 
+For example, if the `main` branch moved while you edited a local file,
+`lock` records the edit and keeps the previous commit. `outdated` checks
+the branch, and [`update`](cli.md#update) records the new commit. You can
+review and apply each change separately.
+
 ## Statefile
 
 The statefile records what daem last installed or explicitly registered, not

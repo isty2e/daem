@@ -20,7 +20,7 @@ type helpCase struct {
 
 func TestHelpContractCoversEveryRetainedCommandAtSupportedWidths(t *testing.T) {
 	cases := []helpCase{
-		{topic: nil, discoveryOnly: true, usage: "Usage: daem <command> [options]", lineBudget: 30, labels: []string{"init", "import", "add", "remove", "lock", "outdated", "list", "status", "version", "doctor", "probe", "refresh", "attach", "unmanage", "apply", "recover", "migrate"}, forbiddenFlags: []string{"--manifest", "--json"}},
+		{topic: nil, discoveryOnly: true, usage: "Usage: daem <command> [options]", lineBudget: 30, labels: []string{"init", "import", "add", "remove", "lock", "update", "outdated", "list", "status", "version", "doctor", "probe", "refresh", "attach", "unmanage", "apply", "recover", "migrate"}, forbiddenFlags: []string{"--manifest", "--json"}},
 		{topic: []string{"add"}, discoveryOnly: true, usage: "Usage: daem add <resource>", lineBudget: 32, labels: []string{"extension", "instruction", "hook", "mcp-server", "skill", "skill-group"}, forbiddenFlags: []string{"--member", "--timeout"}},
 		{topic: []string{"remove"}, discoveryOnly: true, usage: "Usage: daem remove <resource>", lineBudget: 32, labels: []string{"extension", "instruction", "hook", "mcp-server", "skill"}, forbiddenFlags: []string{"--scope"}},
 		{topic: []string{"attach"}, discoveryOnly: true, usage: "Usage: daem attach <resource>", lineBudget: 32, labels: []string{"extension"}, forbiddenFlags: []string{"--yes"}},
@@ -34,6 +34,7 @@ func TestHelpContractCoversEveryRetainedCommandAtSupportedWidths(t *testing.T) {
 		{topic: []string{"import"}, usage: "Usage: daem import --target <target>", lineBudget: 46, labels: []string{"--source-dir", "--merge", "--target"}, forbiddenFlags: []string{"--output", "--yes", "--lockfile"}},
 		{topic: []string{"lock"}, usage: "Usage: daem lock", lineBudget: 46, labels: []string{"--dry-run", "--verbose"}, forbiddenFlags: []string{"--lockfile", "--yes"}},
 		{topic: []string{"outdated"}, usage: "Usage: daem outdated", lineBudget: 46, labels: []string{"--check"}},
+		{topic: []string{"update"}, usage: "Usage: daem update", lineBudget: 46, labels: []string{"--dry-run", "--json"}, forbiddenFlags: []string{"--yes", "--check"}},
 		{topic: []string{"status"}, usage: "Usage: daem status", lineBudget: 46, labels: []string{"--check", "--target", "--json"}, forbiddenFlags: []string{"--inventory", "--scope"}},
 		{topic: []string{"version"}, usage: "Usage: daem version", lineBudget: 46, labels: []string{"--json"}},
 		{topic: []string{"apply"}, usage: "Usage: daem apply", lineBudget: 64, labels: []string{"--manage-existing", "--yes"}, forbiddenFlags: []string{"--attempt-delegates", "--adopt-existing", "--ensure-runtime", "--execute-mcp", "--lockfile"}},

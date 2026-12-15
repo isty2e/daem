@@ -46,14 +46,14 @@ func PrintUsage(output io.Writer, context UsageContext) {
 	lines := []string{
 		"daem - manage declarative agent environments",
 		"Usage: daem <command> [options]",
-		"Start",
+		"Start and edit",
 		"  init       Create a starter manifest.",
 		"  import     Build desired state from existing agent files.",
-		"Author",
 		"  add        Add a resource and refresh the lockfile.",
 		"  remove     Remove desired state and refresh the lockfile.",
 		"Resolve",
-		"  lock       Resolve the manifest into an exact lockfile.",
+		"  lock       Sync declarations and working inputs, keeping locked versions.",
+		"  update     Advance all or selected source versions.",
 		"  outdated   Check whether locked sources can advance.",
 		"Inspect and diagnose",
 		"  list       List declared resources or managed outputs.",
@@ -240,6 +240,11 @@ func helpPages(context UsageContext) map[string]helpPage {
 	diff := helpRow{"--diff", "Show content changes. Requires --dry-run and is mutually exclusive with --json."}
 	check := helpRow{"--check", "Return non-zero when the command's clean predicate fails; output is unchanged."}
 	yes := helpRow{"--yes", "Authorize non-interactive runtime effects after the same planning, stale-state, and authority checks."}
+	updateNotes := []helpRow{
+		{"", "Requires a lock matching the manifest. Use lock --dry-run to check working inputs."},
+		{"", "Omit the resource to follow all moving Git refs and versioned S3 objects. Select one with kind/id or kind id: skill, instruction, hook_asset or agent-config."},
+		{"", "A selected group member cannot move other members. Preview the whole update if the group changes together."},
+	}
 	pages := map[string]helpPage{
 		"add": groupPage("daem add", "add a resource and refresh the lockfile", []helpRow{
 			{"extension", "Host-native extension row."},
@@ -311,12 +316,15 @@ func helpPages(context UsageContext) map[string]helpPage {
 			[]helpRow{workspace, {"--update-source", "Update only existing declared source keys; missing values release keys."}, {"--target <target>", "One coding agent for initial capture."}, {"--scope <scope>", "Initial capture: a scope supported by the selected agent."}, {"--config-path <path>", "Initial file path relative to the agent's configuration root."}, {"--key <pointer>", "RFC 6901 selector; repeatable. Initial objects expand to atomic leaves."}, {"--ownership keys|document", "Initial keys (default) or explicit raw whole-document capture."}, {"--syntax <grammar>", "Initial profile-supported grammar override."}, {"--source-dir <path>", "Initial local source directory (default: manifest-name.d)."}, {"--merge", "Required for initial capture into an existing manifest."}, {"--source <path>", "Update into a new local source and switch reference; never overwrite a destination."}, dryRun, diff, jsonOutputWithDiff, verbose, {"--yes --expect-plan <fingerprint>", "Approve the named-file and plaintext-risk disclosure from the reviewed dry-run."}},
 			[]helpRow{{"", "Only source/declaration artifacts change; host files, lock, state and ownership records do not."}, {"", "In-place updates edit a named source file, including its other readers. Only known selected-manifest readers are listed."}, {"", "Pending capture publication is previewed/recovered instead of starting a new capture. Recovery is terminal; review another dry-run afterward."}},
 			[]string{"daem import agent-config pi-ui --target pi --scope global --config-path settings.json --key /quietStartup --merge --dry-run --diff", "daem import agent-config pi-ui --update-source --dry-run --json"}, cliDocumentReference),
-		"lock": leaf("daem lock", "daem lock [--manifest <path>] [--dry-run] [--json|--verbose]", "resolve the manifest into an exact lockfile", nil,
+		"lock": leaf("daem lock", "daem lock [--manifest <path>] [--dry-run] [--json|--verbose]", "synchronize the manifest and working inputs with the lockfile", nil,
 			[]helpRow{workspace, dryRun, jsonOutput, verbose},
-			[]helpRow{{"", "The lockfile is always daem.lock.toml beside the selected manifest."}, {"", "Writes by default; the same floating manifest may resolve differently over time."}, {"", "Preview uses the files as they stand without checking or clearing the workspace's local recovery records. A write checks recovery separately."}},
+			[]helpRow{{"", "The lockfile is always daem.lock.toml beside the selected manifest."}, {"", "Keep existing version choices for unchanged sources. Use update to advance them."}, {"", "Preview uses the files as they stand without checking or clearing the workspace's local recovery records. A write checks recovery separately."}},
 			[]string{"daem lock", "daem lock --dry-run --verbose"}, cliDocumentReference),
-		"outdated": leaf("daem outdated", "daem outdated [--manifest <path>] [--check] [--json|--verbose]", "check whether locked sources can advance", nil,
-			[]helpRow{workspace, check, jsonOutput, verbose}, nil,
+		"update": leaf("daem update", "daem update [<kind> <id>|<kind>/<id>] [--manifest <path>] [--dry-run] [--json|--verbose]", "write new source versions to the lockfile without applying them", nil,
+			[]helpRow{workspace, dryRun, jsonOutput, verbose}, updateNotes,
+			[]string{"daem update --dry-run", "daem update skill/review"}, cliDocumentReference),
+		"outdated": leaf("daem outdated", "daem outdated [<kind> <id>|<kind>/<id>] [--manifest <path>] [--check] [--json|--verbose]", "preview the same source choices as update --dry-run", nil,
+			[]helpRow{workspace, check, jsonOutput, verbose}, updateNotes,
 			[]string{"daem outdated --check"}, cliDocumentReference),
 		"status": leaf("daem status", "daem status [--manifest <path>] [--target <target> ...] [--check] [--diff] [--json|--verbose]", "compare desired, locked, managed, and live state", nil,
 			[]helpRow{workspace, target, check, {"--diff", "Show observed managed differences (human output only)."}, jsonOutput, verbose},

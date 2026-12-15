@@ -8,12 +8,27 @@ Record resolved input and realization contracts for later operations. The [lockf
 
 ### Requirement: Resolve a complete lock against the selected declaration
 
-`lock` SHALL normalize the whole manifest, resolve and validate lockable sources, expand groups, and compute authorized repairs. It writes the selected workspace's adjacent lock by default. `add` and `remove` use the same prospective generation and commit with the declaration as one authoring transaction. Direct TOML edits and ordinary import do not automatically regenerate a lock. A failed build preserves the prior lock. `--dry-run` and `outdated` use the same source resolution rules without writing a lock or persistent cache and remove temporary resolution data.
+`lock` SHALL normalize the whole manifest, resolve and validate lockable sources, expand groups, and compute authorized repairs. It writes the selected workspace's adjacent lock by default. `add` and `remove` use the same prospective generation and commit with the declaration as one authoring transaction. Preserve compatible Git and immutable S3 choices on regeneration. Resolve new or changed source requests and refresh working inputs. Direct TOML edits and ordinary import do not automatically regenerate a lock. A failed build preserves the prior lock. `lock --dry-run` uses the same synchronization rules without writing a lock or persistent cache and removes temporary resolution data.
 
 #### Scenario: A declaration is removed and the lock regenerated
 
 - **WHEN** a successful lock no longer includes a previously declared skill
 - **THEN** the stale lock entry is removed without inspecting or removing the installed output
+
+### Requirement: Advance only selected version choices
+
+`update` SHALL require a compatible lock. Follow moving Git refs and S3 selectors with a previously recorded immutable version and no declared version. Keep unselected inputs. On migration, verify retained legacy key sets against their exact source. Refuse differences. Never accept working edits, apply outputs or rewrite declarations. If the selection cannot be checked completely, refuse without publishing a candidate.
+
+#### Scenario: One source advances and another is unavailable
+
+- **WHEN** a named update advances an instruction and an unrelated source is unavailable
+- **THEN** keep that other locked input and report all affected placements of the instruction
+- **AND** a whole update that needs the unavailable source fails without a partial lock
+
+#### Scenario: An older lock lacks a floating group revision
+
+- **WHEN** the same moving Git group is still declared but the old lock has no root choice
+- **THEN** synchronization must ask for an explicit selection; a whole update can establish the new choice
 
 ### Requirement: Keep supply, output projections, and order facts distinct
 
@@ -30,7 +45,7 @@ Actively managed instructions and skills retain an exact source and the manifest
 
 For admitted order classes, daem SHALL lock the class's host-load identity contract, its runtime meaning, and the exact members in manifest order. Classes with fewer than two members are omitted. Class IDs sort independently of member order. Duplicate host identities, dangling or cross-class members, incomplete coverage and changed profile meanings are rejected. Pi runtime precedence and OpenCode config order are distinct contracts. They neither report current sequence nor grant authority to reorder unmanaged content.
 
-Current-lock consumers rederive the context-sensitive identities. If a relocation makes one stale, `status`, `apply`, `refresh` and `probe` refuse until relocking. `lock` and `outdated` can use the previous snapshot for comparison without treating its old path context as current authority.
+Current-lock consumers rederive the context-sensitive identities. If a relocation makes one stale, `status`, `apply`, `refresh` and `probe` refuse until relocking. `lock` can use the previous snapshot for comparison without treating its old path context as current authority.
 
 #### Scenario: Move a workspace with context-sensitive member identities
 
@@ -39,9 +54,9 @@ Current-lock consumers rederive the context-sensitive identities. If a relocatio
 
 ### Requirement: Preserve strict reading and bounded regeneration across schemas
 
-Daem SHALL write schema 8 for every new lock and read valid schema 6 and 7 plans without rewriting them. It translates schema 6 aggregate paths in memory and validates both older formats under current rules. Schema 7 remains comparable and cannot contain schema 8 membership rows. Invalid UTF-8, unknown keys or facets, invalid identities, missing required correlations or permission data, and unknown versions are not usable as plans. New incompatible wire grammar requires a new version.
+Daem SHALL write schema 9 for every newly generated lock and read valid schema 6, 7 and 8 plans without rewriting them. It translates schema 6 aggregate paths in memory and validates all three older formats under current rules. Schema 7 remains comparable and cannot contain schema 8 membership rows. Invalid UTF-8, unknown keys or facets, invalid identities, missing required correlations or permission data, and unknown versions are not usable as plans. New incompatible wire grammar requires a new version.
 
-Lock generation and admitted transactional authoring can replace schemas 3–6 without relying on their old body; schemas 3–5 are not plans. Unknown earlier or future schemas are preserved. Only standalone `lock` can rebuild a schema 7 or 8 lock with an intact version header and a malformed TOML body. It revalidates the checked destination and ownership of the write; unreadable files and valid TOML with unrecognized contents are not damaged-body rebuilds. `apply`, `status`, `outdated` and paired authoring do not rebuild such a lock.
+Lock generation and admitted transactional authoring can replace schemas 3–6 without requiring a readable body. Retain usable choices from a valid schema 6 plan even when reporting opaque replacement; schemas 3–5 are not plans. Unknown earlier or future schemas are preserved. Only standalone `lock` can rebuild a schema 7, 8 or 9 lock with an intact version header and a malformed TOML body. It revalidates the checked destination and ownership of the write; unreadable files and valid TOML with unrecognized contents are not damaged-body rebuilds. `apply`, `status`, `outdated`, `update` and paired authoring do not rebuild such a lock.
 
 #### Scenario: A current header survives a malformed body
 
@@ -51,7 +66,7 @@ Lock generation and admitted transactional authoring can replace schemas 3–6 w
 #### Scenario: Read a valid old plan and preview replacement
 
 - **WHEN** schema 6 contains a valid locked plan
-- **THEN** a current-lock consumer can read it without writing, and standalone lock can generate a replacement without comparing the old body
+- **THEN** a current-lock consumer can read it without writing, and standalone lock can generate a replacement without reporting a comparison against the old body
 
 #### Scenario: A schema 7 lock has an unfamiliar field
 
@@ -60,7 +75,7 @@ Lock generation and admitted transactional authoring can replace schemas 3–6 w
 
 ### Requirement: Retain selector membership separately from installation authority
 
-A schema 8 lock SHALL identify each expanded skill and its selector declaration exactly once. An active skill retains its correlation on the exact Supply subject. A fully inactive member carries only its skill identity and the declaration identity, with no Supply or output projection. Reconstructing the group checks the declaration, selector and direct declarations without listing the source. Membership alone cannot activate a skill.
+A schema 8 or 9 lock SHALL identify each expanded skill and its selector declaration exactly once. An active skill retains its correlation on the exact Supply subject. A fully inactive member carries only its skill identity and the declaration identity, with no Supply or output projection. Reconstructing the group checks the declaration, selector and direct declarations without listing the source. Membership alone cannot activate a skill. Schema 9 also records each root request, its selected revision and the discovery digest. Verify member correlation and key expansion when reading. Never infer a moving root revision from a legacy child.
 
 #### Scenario: All selected members are inactive
 

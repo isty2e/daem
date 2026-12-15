@@ -108,13 +108,13 @@ ownership = "keys"
 		t.Fatalf("ordinary lock: %v", err)
 	}
 	input.Discovery = &lockbuild.DiscoveryRequest{Previous: &existing}
-	staged, err := Build(t.Context(), input)
+	synced, err := Build(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := lockfile.DecodeForDiscovery(t.Context(), staged.Content())
-	if err != nil || decoded.Version != lock.DiscoveryVersion || lock.BuildDelta(existing, decoded).HasChanges() {
-		t.Fatalf("staging changed the locked input or projections: %v", err)
+	decoded, err := lockfile.DecodeForRelock(t.Context(), synced.Content())
+	if err != nil || decoded.Version != lock.CurrentVersion || lock.BuildDelta(existing, decoded).HasChanges() {
+		t.Fatalf("synchronization changed the locked input or projections: %v", err)
 	}
 }
 

@@ -110,7 +110,7 @@ func TestRunProjectsClaudeProjectMCPSubjectThroughWorkflow(t *testing.T) {
 	assertApplyMCPStateSubject(t, state, serverID, updateCanonical)
 
 	removeResources := applyEmptyEnvironment(t, targetpkg.TargetClaudeCode)
-	removeLocked := lock.File{Version: lock.CurrentVersion}
+	removeLocked := lock.File{Version: lock.LegacyVersion}
 	removeResult, err := run(
 		t,
 		context.Background(),

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -62,8 +63,8 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				wantCompact += "\n      source fingerprint: changed"
 			}
 			for _, args := range [][]string{
-				{"lock", "--dry-run"},
-				{"lock", "--dry-run", "--verbose"},
+				{"update", "instruction/project", "--dry-run"},
+				{"update", "instruction/project", "--dry-run", "--verbose"},
 				{"outdated"},
 				{"outdated", "--verbose"},
 			} {
@@ -85,7 +86,19 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				}
 			}
 
-			payload := clijson.DecodeLock(t, runLockReasonCLI(t, "lock", "--dry-run", "--json", "--manifest", manifest))
+			syncPreview := clijson.DecodeLock(t, runLockReasonCLI(t, "lock", "--dry-run", "--json", "--manifest", manifest))
+			if syncPreview.HasChanges == nil || *syncPreview.HasChanges {
+				t.Fatal("lock would move a pinned branch")
+			}
+			payload := clijson.DecodeLock(t, runLockReasonCLI(t, "update", "instruction", "project", "--dry-run", "--json", "--manifest", manifest))
+			code, out, stderr := testkit.RunCapturedCLI("outdated", "instruction/project", "--check", "--json", "--manifest", manifest)
+			if code != 1 || stderr != "" {
+				t.Fatalf("outdated --check: %d %s", code, stderr)
+			}
+			checked := clijson.DecodeLock(t, []byte(out))
+			if checked.Command != "outdated" || checked.Mode != "check" || payload.Command != "update" || payload.Mode != "dry-run" || !reflect.DeepEqual(checked.SubjectChanges, payload.SubjectChanges) {
+				t.Fatal("selected previews disagree")
+			}
 			if payload.ChangeCounts.Changed != 1 {
 				t.Fatalf("changed lock entries = %d, want 1", payload.ChangeCounts.Changed)
 			}
@@ -117,9 +130,13 @@ source = { git = %q, path = "AGENTS.md", ref = "main" }
 				t.Fatal("dry-run or outdated changed the lockfile")
 			}
 
-			written := runLockReasonCLI(t, "lock", "--manifest", manifest)
+			runLockReasonCLI(t, "lock", "--manifest", manifest)
+			if !bytes.Equal(before, testkit.ReadFile(t, lockPath)) {
+				t.Fatal("ordinary lock advanced the branch")
+			}
+			written := runLockReasonCLI(t, "update", "--manifest", manifest, "instruction/project")
 			if !bytes.Contains(written, []byte(wantCompact)) {
-				t.Fatalf("lock output = %s, want change reasons %q", written, wantCompact)
+				t.Fatalf("update output = %s, want change reasons %q", written, wantCompact)
 			}
 			plan := clijson.DecodePlan(t, runLockReasonCLI(t, "status", "--json", "--manifest", manifest))
 			if plan.HasErrors || len(plan.Actions) != 1 || plan.Actions[0].Kind != wantAction {
@@ -327,8 +344,6 @@ ownership = %q
 			}{
 				{args: []string{"lock", "--dry-run"}, compact: true},
 				{args: []string{"lock", "--dry-run", "--verbose"}},
-				{args: []string{"outdated"}, compact: true},
-				{args: []string{"outdated", "--verbose"}},
 			} {
 				output := string(runLockReasonCLI(t, append(view.args, "--manifest", manifest)...))
 				if view.compact {

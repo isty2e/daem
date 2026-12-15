@@ -2,14 +2,17 @@ package cli_test
 
 import (
 	"bytes"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
 func TestRunLockWritesGitSkillResolvedCommit(t *testing.T) {
@@ -283,4 +286,77 @@ targets = ["codex"]
 	if testkit.LockedSkills(t, locked)[0].ResolvedRef != commit {
 		t.Fatalf("ResolvedRef = %q, want %q", testkit.LockedSkills(t, locked)[0].ResolvedRef, commit)
 	}
+}
+
+func TestUpdateGroupChoiceIsIndependentOfOtherUsesOfTheBranch(t *testing.T) {
+	testkit.RequireGit(t)
+	root := t.TempDir()
+	repo := testkit.InitGitRepository(t, root)
+	manifest := filepath.Join(root, "custom.toml")
+	path := filepath.Join(root, "daem.lock.toml")
+	testkit.WriteFile(t, repo, "skills/one/SKILL.md", "---\nname: one\ndescription: one\n---\n")
+	testkit.WriteFile(t, repo, "guide", "before")
+	first := testkit.CommitRepository(t, repo, "initial")
+	testkit.WriteFile(t, root, "custom.toml", fmt.Sprintf("version=1\ntargets=['codex']\n[instructions.guide]\nsource={git=%[1]q,path='guide',ref='main'}\n[[skill_group]]\nsource={git=%[1]q,path='skills',ref='main'}\ninclude=['glob:*']\n", filepath.ToSlash(repo)))
+	run := func(args ...string) []byte {
+		t.Helper()
+		return runLockReasonCLI(t, append(args, "--manifest", manifest)...)
+	}
+	choices := func(guide, skills string, count int) {
+		t.Helper()
+		file, err := lockfile.Load(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes := testkit.LockedInstructions(t, file)
+		groups := file.Locked.SkillListings()
+		members := testkit.LockedSkills(t, file)
+		if len(notes) != 1 || notes[0].ResolvedRef != guide || len(groups) != 1 || string(groups[0].Revision) != skills || len(members) != count {
+			t.Fatalf("unexpected locked choices: %+v %+v %+v", notes, groups, members)
+		}
+	}
+	run("lock")
+	testkit.WriteFile(t, repo, "guide", "after")
+	second := testkit.CommitRepository(t, repo, "advance branch")
+	testkit.WriteFile(t, root, "local/SKILL.md", "---\nname: local\ndescription: working input\n---\n")
+	run("add", "skill", filepath.Join(root, "local"), "--target", "codex")
+	choices(first, first, 2)
+	run("remove", "skill", "local")
+	choices(first, first, 1)
+
+	before := testkit.ReadFile(t, path)
+	preview := clijson.DecodeLock(t, run("update", "skill", "one", "--dry-run", "--json"))
+	check := clijson.DecodeLock(t, run("outdated", "skill/one", "--json"))
+	if len(preview.SkillListingChanges) != 1 || !reflect.DeepEqual(check.SkillListingChanges, preview.SkillListingChanges) || !reflect.DeepEqual(check.SubjectChanges, preview.SubjectChanges) {
+		t.Fatalf("group previews: %+v %+v", preview, check)
+	}
+	if change := check.SkillListingChanges[0]; change.Before != first || change.After != second || change.Declaration == "" {
+		t.Fatalf("wrong group revision: %+v", change)
+	}
+	hint := testkit.ExpectedShellCommand(t, "daem", "update", "--manifest", manifest, "skill/one")
+	if out := string(run("outdated", "skill/one")); !strings.Contains(out, hint) || strings.Contains(out, repo) {
+		t.Fatalf("lost selected resource or leaked source: %s", out)
+	}
+	if !bytes.Equal(before, testkit.ReadFile(t, path)) {
+		t.Fatal("preview changed the lock")
+	}
+	written := clijson.DecodeLock(t, run("update", "skill/one", "--json"))
+	if written.Command != "update" || written.Mode != "write" || !reflect.DeepEqual(written.SubjectChanges, check.SubjectChanges) {
+		t.Fatal("write diverged from preview")
+	}
+	run("lock")
+	choices(first, second, 1)
+
+	testkit.WriteFile(t, repo, "skills/two/SKILL.md", "---\nname: two\ndescription: two\n---\n")
+	third := testkit.CommitRepository(t, repo, "add sibling")
+	before = testkit.ReadFile(t, path)
+	for _, args := range [][]string{{"outdated"}, {"update", "--dry-run"}, {"update"}} {
+		code, _, stderr := testkit.RunCapturedCLI(append(args, "skill/one", "--manifest", manifest)...)
+		if code != 1 || !strings.Contains(stderr, "two") || !bytes.Equal(before, testkit.ReadFile(t, path)) {
+			t.Fatalf("unannounced sibling for %v: exit %d %s", args, code, stderr)
+		}
+	}
+	run("update")
+	choices(third, third, 2)
+	testkit.AssertPathMissing(t, filepath.Join(root, "AGENTS.md"))
 }

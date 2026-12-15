@@ -154,10 +154,6 @@ func TestRunRejectsUpdateLifecycleAliases(t *testing.T) {
 		command string
 		args    []string
 	}{
-		{name: "lifecycle positional arguments", command: "update", args: []string{"update", "extension", "context7-global"}},
-		{name: "help does not reveal hidden route", command: "update", args: []string{"update", "--help"}},
-		{name: "json does not reveal hidden route", command: "update", args: []string{"update", "--json"}},
-		{name: "manifest flag does not reveal hidden route", command: "update", args: []string{"update", "--manifest", "/missing/daem.toml"}},
 		{name: "command matching remains case sensitive", command: "Update", args: []string{"Update", "extension", "context7-global"}},
 		{name: "upgrade is not an alias", command: "upgrade", args: []string{"upgrade", "extension", "context7-global"}},
 	}
@@ -178,6 +174,15 @@ func TestRunRejectsUpdateLifecycleAliases(t *testing.T) {
 				t.Fatalf("stderr = %q, want unknown %s command", stderr.String(), test.command)
 			}
 		})
+	}
+}
+
+func TestUpdateSelectionAndModeAreCheckedBeforeOpeningWorkspace(t *testing.T) {
+	for _, args := range [][]string{{"update", "skill"}, {"update", "hook/a"}, {"update", "--check"}, {"update", "--yes"}, {"outdated", "--dry-run"}, {"update", "instructions", "x"}, {"update", "a", "b", "c"}} {
+		var stdout, stderr bytes.Buffer
+		if code := runWithoutTerminal(append(args, "--json"), &stdout, &stderr); code != 2 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "usage") {
+			t.Fatalf("%v: exit %d; %s %s", args, code, &stdout, &stderr)
+		}
 	}
 }
 

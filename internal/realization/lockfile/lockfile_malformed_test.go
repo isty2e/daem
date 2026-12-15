@@ -24,14 +24,11 @@ func TestDiscoveryWireKeepsVersionBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := marshalLockfileForTest(t, staged)
-	if _, err := DecodeForDiscovery(t.Context(), []byte(text)); err != nil {
+	if _, err := DecodeForRelock(t.Context(), []byte(text)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadContent(t.Context(), []byte(text)); err == nil {
-		t.Fatal("ordinary plan read a staged lock")
-	}
-	if err := validateReplacementContent(t.Context(), []byte(text)); err == nil {
-		t.Fatal("ordinary writer may overwrite the staged format")
+	if previous, err := DecodeForReplacement(t.Context(), []byte(text)); err != nil || previous == nil || previous.Version != lock.CurrentVersion {
+		t.Fatalf("replacement refused current lock: %v", err)
 	}
 
 	for name, wire := range map[string]string{
@@ -43,7 +40,7 @@ func TestDiscoveryWireKeepsVersionBoundaries(t *testing.T) {
 		"missing source":        text + "\n[[locked.discovery.excluded_key]]\nentity_id = 'agent-config:unbound'\nkey = '/model'\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got, err := DecodeForDiscovery(t.Context(), []byte(wire)); err == nil || got.Version != 0 {
+			if got, err := DecodePlan(t.Context(), []byte(wire)); err == nil || got.Version != 0 {
 				t.Fatal("accepted unqualified evidence")
 			}
 		})
@@ -51,7 +48,7 @@ func TestDiscoveryWireKeepsVersionBoundaries(t *testing.T) {
 }
 
 func TestInactiveSkillWireRejectsAmbiguousMembership(t *testing.T) {
-	active := marshalLockfileForTest(t, lockfileWithSubjects(t, directSkillSubjectContract(t, "oracle")))
+	active := marshalLockfileForTest(t, legacyLockfileWithSubjects(t, directSkillSubjectContract(t, "oracle")))
 	member := func(id string) string {
 		return fmt.Sprintf(`
 [[locked.inactive_skill]]

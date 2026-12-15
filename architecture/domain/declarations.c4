@@ -27,7 +27,7 @@ model {
       description '''
         A `skill.SkillSet` selects direct children from supplied listing facts and expands to individual `Skill` values at lock time.
         `SkillSetDeclarationIdentity` correlates an expanded locked member with the normalized group; it does not replace the
-        member's `entity.ID`, `SubjectID`, or exact artifact identity. Explicit-name groups normalize to individual skills.
+        member\'s `entity.ID`, `SubjectID`, or exact artifact identity. Explicit-name groups normalize to individual skills.
       '''
       link ../../internal/desired/skill/set.go 'Selector-backed declaration'
       link ../../internal/desired/skill/set_identity.go 'Declaration correlation digest'
@@ -80,7 +80,7 @@ model {
   extend daem.owners.topology {
     graph = domainObject 'Structural graph' 'Validated subjects and typed edges.' {
       description '''
-        `topology.Graph` holds unique `SubjectID`s and typed `Edge`s. Endpoints must exist and match the edge's roles.
+        `topology.Graph` holds unique `SubjectID`s and typed `Edge`s. Endpoints must exist and match the edge\'s roles.
         `consumed_by` must be acyclic; a contribution has exactly one `provided_by` carrier. Family lowering uses the graph
         for related roles such as hook asset consumption or MCP providers and launch dependencies. A graph node need not
         have a lock row: an executable dependency and an environment-name reference are not managed assets.
@@ -114,8 +114,8 @@ model {
   extend daem.owners.supply {
     declaredSource = domainObject 'Declared source' 'Git, local, or S3 provenance before resolution.' {
       description '''
-        `source.Source` records a locator and options. A branch, tag or S3 object can resolve differently on a later
-        lock. `acquisition.LockedRead` pairs the declaration with the address to fetch. Two declarations can share
+        `source.Source` records a locator and options. A branch, tag or versioned S3 object can move independently
+        of its locked revision. `acquisition.LockedRead` pairs the declaration with the address to fetch. Two declarations can share
         a fetch at the same commit without sharing a source ID. A host installer or package is a carrier source,
         not an exact Supply artifact.
       '''
@@ -153,7 +153,7 @@ model {
         one row per `SubjectID` and potentially many per authored entity. It also validates cross-subject order constraints.
         For an active selector match the exact Supply subject identifies its group. A member with no managed target
         retains only its entity and group identity, so it cannot supply an installation without a new lock.
-        The internal discovery format keeps the revision used to list each group separately from its members.
+        Schema 9 keeps the revision used to list each group separately from its members.
         It also checks the recorded set of active configuration keys without rereading the source.
         The snapshot records neither installed state nor acquired ownership.
       '''
@@ -252,10 +252,19 @@ views 'Domain model' {
       A declaration is not a lock row, and a source version is not an installed baseline. Follow the two branches:
       topology names the structural subjects, while Supply resolves their content. The lock joins the relevant facts.
     '''
-    include daem.owners.desired.environment, daem.owners.desired.entityId, daem.owners.topology.graph,
-      daem.owners.topology.subjectId, daem.owners.topology.structuralEdges, daem.owners.supply.declaredSource,
-      daem.owners.supply.exactArtifact, daem.owners.supply.derivation, daem.owners.realization.lockSnapshot,
-      daem.owners.realization.lockedSubject, daem.owners.realization.realizationForm, daem.owners.realization.operationContract
+    include
+      daem.owners.desired.environment,
+      daem.owners.desired.entityId,
+      daem.owners.topology.graph,
+      daem.owners.topology.subjectId,
+      daem.owners.topology.structuralEdges,
+      daem.owners.supply.declaredSource,
+      daem.owners.supply.exactArtifact,
+      daem.owners.supply.derivation,
+      daem.owners.realization.lockSnapshot,
+      daem.owners.realization.lockedSubject,
+      daem.owners.realization.realizationForm,
+      daem.owners.realization.operationContract
     exclude * -> * where kind is not domainRelation
   }
 
@@ -269,9 +278,17 @@ views 'Domain model' {
     '''
     link ../../internal/realization/lock/build/skill_projection_test.go 'Shared skill placement witness'
     link ../../internal/realization/lock/build/hook_assets_test.go 'Exact-file use and asset materialization witnesses'
-    include daem.owners.desired.skillSet, daem.owners.desired.skill, daem.owners.desired.instructions, daem.owners.desired.hook,
-      daem.owners.desired.hookAsset, daem.owners.supply.declaredSource, daem.owners.supply.exactArtifact,
-      daem.owners.realization.lockedSubject, daem.owners.realization.realizationForm, daem.owners.realization.pathProjection,
+    include
+      daem.owners.desired.skillSet,
+      daem.owners.desired.skill,
+      daem.owners.desired.instructions,
+      daem.owners.desired.hook,
+      daem.owners.desired.hookAsset,
+      daem.owners.supply.declaredSource,
+      daem.owners.supply.exactArtifact,
+      daem.owners.realization.lockedSubject,
+      daem.owners.realization.realizationForm,
+      daem.owners.realization.pathProjection,
       daem.surface.surfaceKey
     exclude * -> * where kind is not domainRelation
   }

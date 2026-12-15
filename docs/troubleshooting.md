@@ -634,7 +634,7 @@ command and the record it left:
 | Already-retired journal with cleanup left (`journal_cleanup_incomplete`) | If you intend to apply, start with `daem apply --dry-run`. It shows cleanup if the records qualify. To clear only the journal, start with `daem recover --dry-run`. |
 | Interrupted `import agent-config` | Do not resend the approved write. Preview the same request with `--dry-run --json`. If it offers `operation: "recovery"`, review the files and direction and approve the new recovery fingerprint. See [Retrying `import agent-config`](cli.md#retrying-import-agent-config). |
 | Interrupted `add` or `remove` involving only the manifest and default lockfile | Run `daem recover --declarations --dry-run` with the same manifest selection. Keep `--declarations` when you [approve the current plan](#approving-a-recovery-plan) to settle the record without making a new edit. |
-| The selected manifest and default lockfile already match the completed update | `daem outdated` still refuses. To refresh the lockfile, `daem lock` can clear a verified completed record, then resolves sources again, so floating inputs can advance. A blocking retired journal is cleared first if both records qualify. If you intend to apply, `daem apply --dry-run` shows eligible cleanup without performing it. |
+| The selected manifest and default lockfile already match the completed update | `daem outdated` and `daem update` still refuse. `daem lock` can clear a verified completed record and synchronize the manifest while retaining matching versions. A blocking retired journal is cleared first if both records qualify. If you intend to apply, `daem apply --dry-run` shows eligible cleanup without performing it. |
 | Interrupted `unmanage` with a file-set record that includes State or a registry | Retry the write with the original workspace and resource selection only if you still want the release. The command checks the recorded files against its write scope, settles the record, then prepares the new release. Otherwise leave the record in place. |
 | Interrupted state migration | Use `daem migrate state --recover --dry-run`. |
 | Marker version 1 or 2 | Current daem preserves it. Finish recovery with the version that wrote it before upgrading. |
@@ -642,7 +642,7 @@ command and the record it left:
 | StateDir access/identity cannot be established | Restore it before recovery, even if a journal was observed. An accessible RecoveryDir child is insufficient. Do not retry a write as if a marker existed. |
 | Bounded census overflow with accessible StateDir | Journal recovery may proceed if RecoveryDir is readable, but the census fence remains. This is neither a marker nor named residue; do not infer a retry or prefix-deletion remedy. |
 
-After an interrupted `import agent-config`, `outdated` or a lock write can
+After an interrupted `import agent-config`, `outdated`, `update` or a lock write can
 reject the capture record as invalid evidence or say that marker version 4
 was written by a newer daem. The import command reads that format. Use its
 capture recovery preview before attempting an upgrade or manual repair.
@@ -682,10 +682,10 @@ daem lock --dry-run --verbose
 daem lock
 ```
 
-`add` and `remove` update the manifest and lockfile together. A floating source
-can resolve differently on a later lock; use `daem outdated` when you only want
-to inspect whether locked sources can advance and no file-set record is pending.
-If one is pending, see [Manifest Metadata Update Was Interrupted](#manifest-metadata-update-was-interrupted).
+`add` and `remove` update the manifest and lockfile together. If a branch
+moved but `lock` reports no change, it kept the recorded commit. Check
+`daem outdated`, then run [`daem update`](cli.md#update) to advance it.
+If daem reports a pending transaction, see [Manifest Metadata Update Was Interrupted](#manifest-metadata-update-was-interrupted).
 
 ## Lockfile Is Damaged
 
@@ -695,7 +695,7 @@ The previous lock could not be compared, and floating sources may resolve to
 different versions. Preview host changes with `daem apply --dry-run --diff`
 after rebuilding if you intend to apply the result.
 
-Rebuilding requires an intact current-version header and a damaged TOML body.
+Rebuilding requires an intact schema 7, 8 or 9 header and a damaged TOML body.
 If the version is unreadable or the contents are valid TOML but do not match
 the lock schema, restore a known-good lockfile instead. For a newer schema,
 use a daem version that reads it. If the lock destination overlaps an input,

@@ -17,11 +17,11 @@ Define which facts a query returns and what its result means. A declared item, a
 
 ### Requirement: Compare lock identities without confusing them with effects
 
-`lock` and `outdated` SHALL report comparable identity changes using their shared [lock-comparison family](../../../internal/cli/present/lock_json.go). Distinguish `comparable` from `missing` (an empty comparison baseline), `legacy` and `damaged` (new counts without comparison; comparison members are `null`). `outdated` uses only comparable or missing evidence and compares valid schema 6 without rewriting it. It follows the [local file-set admission rule](../interrupted-operations/spec.md#requirement-keep-declaration-transactions-and-journal-authority-separate). `--check` fails if the new exact identities would change. An old or damaged file's replacement is admitted only by the [lockfile rules](../lockfile/spec.md).
+`lock`, `update` and `outdated` SHALL report comparable identity changes using their shared [lock-comparison family](../../../internal/cli/present/lock_json.go). Distinguish `comparable` from `missing` (an empty comparison baseline), `legacy` and `damaged` (new counts without comparison; comparison members are `null`). `outdated` and `update --dry-run` compare the same selected upstream candidates, including revision changes without active outputs. Report changes to recorded group revisions in `skill_listing_changes`, with the declaration fingerprint and both revisions. A new format alone does not change `has_changes`. Both need a comparable lock, including valid schema 6, and use disposable caches. Use `lock --dry-run` for working edits. Each preview follows the [local file-set admission rule](../interrupted-operations/spec.md#requirement-keep-declaration-transactions-and-journal-authority-separate). `--check` fails if the new exact identities would change. An old or damaged file's replacement is admitted only by the [lockfile rules](../lockfile/spec.md).
 
 Identify named resource and placement without inventing a primary target for shared consumers or a target for exact source-only facts. Reasons distinguish exact source ID, resolved ref, content kind and hash in order, use broader exact Supply change when a facet cannot be decomposed, and retain separate derivation, environment, provider and other named contract changes.
 
-Default human `lock`, `lock --dry-run` and `outdated` SHALL use the same change list for the same comparable delta. The list uses labeled changes and before/after values where both values can be safely shown; otherwise it identifies the changed fact without exposing those values. `--verbose` keeps the detailed reason list. `--check` does not select a different human list.
+Default human `lock`, `lock --dry-run`, `update`, `update --dry-run` and `outdated` SHALL use the same change list for the same comparable delta. The list uses labeled changes and before/after values where both values can be safely shown; otherwise it identifies the changed fact without exposing those values. `--verbose` keeps the detailed reason list. `--check` does not select a different human list.
 
 In this default list, a changed entry SHALL report a change to its exact Supply without a duplicate derivation reason when the recorded derivation on each side is a direct resolution of that side's exact Supply. Omit the duplicate only when the entry displays the corresponding Supply change. Retain the separate derivation reason for other derivation changes.
 
@@ -37,7 +37,7 @@ Report changed order classes without sorting their members by declaration name. 
 #### Scenario: An agent configuration destination changes independently of its source
 
 - **WHEN** two comparable snapshots contain the resource entry for the same agent configuration declaration but record different destination paths
-- **THEN** the default and verbose human summaries of `lock` and `outdated` name the path change on that entry, whether or not the source also changed
+- **THEN** the default and verbose human summaries of `lock` and its preview name the path change on that entry, whether or not the source also changed
 - **AND** any named source changes remain visible, without implying that any host file has moved or been written
 
 #### Scenario: An agent configuration setting changes at the same destination
@@ -47,7 +47,7 @@ Report changed order classes without sorting their members by declaration name. 
 
 #### Scenario: Direct resolution repeats a source revision change
 
-- **WHEN** `lock` or `outdated` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
+- **WHEN** `lock`, `update` or `outdated` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
 - **THEN** the default summary names the revision change once instead of adding a separate derivation reason
 - **AND** the detailed reason list still reports both changes
 

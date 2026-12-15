@@ -221,6 +221,7 @@ func TestSkillGroupCountRejectsBeforeSourceTaskConstruction(t *testing.T) {
 	resources, _, err := expandLockableSkillSetsFromListings(
 		context.Background(),
 		sets,
+		nil,
 		resolver,
 		Options{Events: func(event Event) { events = append(events, event) }},
 	)

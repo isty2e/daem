@@ -162,24 +162,14 @@ include = ["glob:active"]
 targets = ["codex"]
 `)
 
-	var statusStdout bytes.Buffer
-	var statusStderr bytes.Buffer
-	statusExitCode := testkit.RunVerboseCLI([]string{"status", "--manifest", manifestPath}, &statusStdout, &statusStderr)
-	if statusExitCode != 1 {
-		t.Fatalf("status exitCode = %d, want 1; stdout = %q stderr = %q", statusExitCode, statusStdout.String(), statusStderr.String())
-	}
-	if statusStdout.Len() != 0 || !strings.Contains(statusStderr.String(), "belongs to a stale skill_group declaration") {
-		t.Fatalf("status stdout = %q stderr = %q, want stale selector declaration error", statusStdout.String(), statusStderr.String())
-	}
-
-	var applyStdout bytes.Buffer
-	var applyStderr bytes.Buffer
-	applyExitCode := testkit.RunVerboseCLI([]string{"apply", "--manifest", manifestPath, "--dry-run"}, &applyStdout, &applyStderr)
-	if applyExitCode != 1 {
-		t.Fatalf("apply exitCode = %d, want 1; stdout = %q stderr = %q", applyExitCode, applyStdout.String(), applyStderr.String())
-	}
-	if applyStdout.Len() != 0 || !strings.Contains(applyStderr.String(), "belongs to a stale skill_group declaration") {
-		t.Fatalf("apply stdout = %q stderr = %q, want stale selector declaration error", applyStdout.String(), applyStderr.String())
+	for _, args := range [][]string{
+		{"status", "--manifest", manifestPath},
+		{"apply", "--manifest", manifestPath, "--dry-run"},
+	} {
+		code, stdout, stderr := testkit.RunCapturedCLI(append(args, "--verbose")...)
+		if code != 1 || stdout != "" || !strings.Contains(stderr, "skill_group") || !strings.Contains(stderr, "daem lock") {
+			t.Fatalf("%s: want stale group refusal with relock guidance; exit=%d stdout=%q stderr=%q", args[0], code, stdout, stderr)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(tempDir, ".agents", "skills", "active")); !os.IsNotExist(err) {
 		t.Fatalf("old-lock selector apply wrote host output or stat failed: %v", err)

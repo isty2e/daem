@@ -32,7 +32,7 @@ func lockableSkills(
 		})
 	}
 
-	groupSkills, listings, err := expandLockableSkillSetsFromListings(ctx, environment.SkillSets(), resolver, options)
+	groupSkills, listings, err := expandLockableSkillSetsFromListings(ctx, environment.SkillSets(), nil, resolver, options)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -112,6 +112,7 @@ type skillDestination struct {
 func expandLockableSkillSetsFromListings(
 	ctx context.Context,
 	sets []skill.SkillSet,
+	update *sourceUpdate,
 	resolver acquisition.Resolver,
 	options Options,
 ) ([]lockableSkill, []lock.SkillListing, error) {
@@ -130,6 +131,12 @@ func expandLockableSkillSetsFromListings(
 	if err != nil {
 		return nil, nil, err
 	}
+	if update != nil {
+		// Filter requests, not declarations: progress and errors use the original group index.
+		tasks = slices.DeleteFunc(tasks, func(task sourceTask) bool {
+			return !update.groups[declarations[task.ordinal]]
+		})
+	}
 
 	results, err := sourceTaskResults(ctx, resolver, tasks, options)
 	if err != nil {
@@ -138,16 +145,17 @@ func expandLockableSkillSetsFromListings(
 	if err := firstSourceTaskError(ctx, results); err != nil {
 		return nil, nil, err
 	}
-	if len(results) != len(sets) {
-		return nil, nil, fmt.Errorf("skill group listing returned %d results for %d declarations", len(results), len(sets))
+	if len(results) != len(tasks) {
+		return nil, nil, fmt.Errorf("skill group listing returned %d results for %d declarations", len(results), len(tasks))
 	}
 
 	skills := make([]lockableSkill, 0)
 	var listings []lock.SkillListing
-	for index, result := range results {
+	for _, result := range results {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		index := result.task.ordinal
 		set := sets[index]
 		listing, err := result.declaredListing(set)
 		if err != nil {
@@ -164,9 +172,7 @@ func expandLockableSkillSetsFromListings(
 		event.Count = len(resources)
 		options.Events.Emit(event)
 		declarationIdentity := declarations[index]
-		if options.Discovery != nil {
-			listings = append(listings, lock.SkillListing{Declaration: declarationIdentity, SourceID: listing.SourceID(), Revision: listing.ResolvedRef()})
-		}
+		listings = append(listings, lock.SkillListing{Declaration: declarationIdentity, SourceID: listing.SourceID(), Revision: listing.ResolvedRef()})
 		skills = append(skills, lockableSkillGroupResources(resources, declarationIdentity)...)
 	}
 

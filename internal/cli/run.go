@@ -90,6 +90,7 @@ var commandRuntimeCatalog = map[string]commandWorkspacePreflight{
 	"lock":     {scope: workspacePreflightWholeCommand},
 	"migrate":  {scope: workspacePreflightWholeCommand},
 	"outdated": {scope: workspacePreflightWholeCommand},
+	"update":   {scope: workspacePreflightWholeCommand},
 	"probe":    {},
 	"recover":  {scope: workspacePreflightWholeCommand},
 	"refresh":  {scope: workspacePreflightWholeCommand},

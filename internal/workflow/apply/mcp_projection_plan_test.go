@@ -97,7 +97,7 @@ func TestPlanDryRunSelectsStateOnlyMCPSubjectForRemoval(t *testing.T) {
 	writeApplyFile(t, paths.ManifestPath, `version = 1
 targets = ["claude-code"]
 `)
-	writeApplyLockfile(t, paths.LockfilePath, lock.File{Version: lock.CurrentVersion})
+	writeApplyLockfile(t, paths.LockfilePath, lock.File{Version: lock.LegacyVersion})
 	canonical := canonicalApplyMCPEntry(t, "context7", "npx", nil)
 	writeApplyFile(t, filepath.Join(tempDir, aggregate.ClaudeProjectMCPConfigPath), `{
   "mcpServers": {

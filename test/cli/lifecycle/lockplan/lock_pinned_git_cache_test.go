@@ -67,14 +67,18 @@ targets = ["codex"]
 		t.Fatal("warm lock contacted the origin or changed the lockfile")
 	}
 
-	for _, args := range [][]string{{"lock", "--dry-run"}, {"outdated"}} {
-		before := transport.Contacts(t)
-		code, _, stderr := testkit.RunCapturedCLI(append(args, "--manifest", manifest)...)
-		if code == 0 || transport.Contacts(t) == before {
-			t.Fatalf("%v did not report the unavailable origin from a cold preview cache: exit=%d, stderr=%s", args, code, stderr)
+	for _, args := range [][]string{{"outdated", "--check"}, {"update", "--dry-run"}} {
+		if code, _, stderr := testkit.RunCapturedCLI(append(args, "--manifest", manifest)...); code != 0 || transport.Contacts(t) != before {
+			t.Fatalf("%v consulted a fixed origin: %d %s", args, code, stderr)
 		}
-		if !bytes.Equal(testkit.ReadFile(t, lockPath), cold) {
-			t.Fatalf("%v changed the lockfile after source resolution failed", args)
-		}
+	}
+	args := []string{"lock", "--dry-run"}
+	before = transport.Contacts(t)
+	code, _, stderr := testkit.RunCapturedCLI(append(args, "--manifest", manifest)...)
+	if code == 0 || transport.Contacts(t) == before {
+		t.Fatalf("%v did not report the unavailable origin from a cold preview cache: exit=%d, stderr=%s", args, code, stderr)
+	}
+	if !bytes.Equal(testkit.ReadFile(t, lockPath), cold) {
+		t.Fatalf("%v changed the lockfile after source resolution failed", args)
 	}
 }

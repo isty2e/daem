@@ -90,7 +90,7 @@ func Section(t testing.TB, subjects ...lock.LockedSubjectContract) lock.LockedSe
 func File(t testing.TB, subjects ...lock.LockedSubjectContract) lock.File {
 	t.Helper()
 	return lock.File{
-		Version: lock.CurrentVersion,
+		Version: lock.LegacyVersion,
 		Locked:  Section(t, subjects...),
 	}
 }

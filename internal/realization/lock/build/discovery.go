@@ -11,15 +11,14 @@ import (
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 )
 
-// DiscoveryRequest opts a candidate into the successor format. A nil Previous
-// is a first selection. Advance follows the selectors for the entire candidate.
+// DiscoveryRequest synchronizes with Previous unless Update selects an explicit advance.
 type DiscoveryRequest struct {
 	Previous *lock.File
-	Advance  bool
+	Update   *UpdateSelection
 }
 
 func (request *DiscoveryRequest) retainedListings() lock.File {
-	if request == nil || request.Previous == nil || request.Advance {
+	if request == nil || request.Previous == nil || request.Update != nil {
 		return lock.File{}
 	}
 	return *request.Previous
@@ -41,7 +40,7 @@ func listingTasks(sets []skill.SkillSet, previous lock.File) ([]sourceTask, []sk
 	}
 
 	legacy := make(map[skill.SkillSetDeclarationIdentity]bool)
-	if previous.Version == lock.CurrentVersion {
+	if previous.Version == lock.LegacyVersion {
 		for _, row := range prior.Subjects() {
 			if link, ok := row.SkillSetMemberCorrelation(); ok {
 				legacy[link.DeclarationIdentity()] = true
@@ -81,7 +80,7 @@ func listingTasks(sets []skill.SkillSet, previous lock.File) ([]sourceTask, []sk
 			}
 			revision = exact.Revision
 		} else if ambiguous[id] || legacy[declarations[i]] || unmatched > 0 {
-			return nil, nil, fmt.Errorf("skill_group[%d]: cannot establish the previous listing revision; explicitly select a version", i)
+			return nil, nil, fmt.Errorf("skill_group[%d]: cannot establish the previous listing revision; preview daem update --dry-run with the matching manifest or declare a fixed commit", i)
 		}
 		if found {
 			pinned, err := set.Source().AtRevision(id, revision)
@@ -141,7 +140,7 @@ func resolveInputs(ctx context.Context, resolver acquisition.Resolver, tasks []s
 			task.sourceSpec.Kind() == source.SourceKindS3 && !source.IsImmutableS3Version(string(expected.ResolvedRef())) {
 			continue
 		}
-		if !request.Advance {
+		if request.Update == nil {
 			tasks[i].sourceSpec = read.Requested()
 		}
 		retained[i] = retainedInput{read: read, expected: expected}
@@ -157,7 +156,7 @@ func resolveInputs(ctx context.Context, resolver acquisition.Resolver, tasks []s
 		if !ok || result.err != nil {
 			continue
 		}
-		if !request.Advance {
+		if request.Update == nil {
 			result.task.sourceSpec = input.read.Declared()
 			result.resolution, err = input.read.Correlate(result.resolution)
 			if err != nil {
@@ -165,6 +164,9 @@ func resolveInputs(ctx context.Context, resolver acquisition.Resolver, tasks []s
 			}
 		}
 		observed := result.resolution.Identity()
+		if request.Update != nil && result.task.sourceSpec.Kind() == source.SourceKindS3 && !source.IsImmutableS3Version(string(observed.ResolvedRef())) {
+			return nil, result.task.wrapSourceError(fmt.Errorf("S3 no longer returned an immutable version; cannot advance this source"))
+		}
 		if observed.ResolvedRef() == input.expected.ResolvedRef() && !observed.Equal(input.expected) {
 			return nil, result.task.wrapSourceError(fmt.Errorf("source differs from the recorded immutable input"))
 		}
@@ -173,7 +175,7 @@ func resolveInputs(ctx context.Context, resolver acquisition.Resolver, tasks []s
 }
 
 func withPathEdits(prior lock.File, section lock.LockedSection) (lock.File, error) {
-	if prior.Version == lock.DiscoveryVersion {
+	if prior.Version == lock.CurrentVersion {
 		return lock.NewDiscoveryFile(section, prior.Locked.SkillListings(), prior.Locked.ExcludedKeys())
 	}
 	return lock.File{Version: prior.Version, Locked: section}, nil

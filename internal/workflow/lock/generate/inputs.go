@@ -3,6 +3,8 @@ package generate
 import (
 	"sort"
 
+	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/backend/localfs"
 )
@@ -27,14 +29,27 @@ func ConsumedLocalPaths(input Input) ([]string, error) {
 		return nil
 	}
 
-	for _, spec := range input.Environment.EntityArtifactSources() {
-		if err := addResolvedSource(spec); err != nil {
-			return nil, err
+	if discovery := input.Discovery; discovery != nil && discovery.Update != nil {
+		if discovery.Previous != nil && discovery.Previous.Version == lock.CurrentVersion {
+			return nil, nil
 		}
-	}
-	for _, set := range input.Environment.SkillSets() {
-		if err := addResolvedSource(set.Source()); err != nil {
-			return nil, err
+		for _, config := range input.Environment.AgentConfigs() {
+			if config.Ownership() == agentconfig.OwnershipKeys {
+				if err := addResolvedSource(config.Source()); err != nil {
+					return nil, err
+				}
+			}
+		}
+	} else {
+		for _, spec := range input.Environment.EntityArtifactSources() {
+			if err := addResolvedSource(spec); err != nil {
+				return nil, err
+			}
+		}
+		for _, set := range input.Environment.SkillSets() {
+			if err := addResolvedSource(set.Source()); err != nil {
+				return nil, err
+			}
 		}
 	}
 	result := make([]string, 0, len(paths))

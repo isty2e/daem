@@ -36,12 +36,12 @@ Symbolic names exclude leading or trailing `/`, `//`, `..`, `@{`, whitespace, `~
 
 #### Scenario: A floating declaration advances
 
-- **WHEN** the same admitted branch selector resolves to a new commit on a later lock
+- **WHEN** the same admitted branch selector resolves to a new commit during an explicit update
 - **THEN** the source identity stays the same while `resolved_ref` records the new commit
 
 ### Requirement: Reuse a qualified cache for a pinned Git commit
 
-For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Try the declared remote when cache data is missing. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly when choosing a version. `lock --dry-run` and `outdated` use temporary caches.
+For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Try the declared remote when cache data is missing. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly when choosing a version. `lock --dry-run`, `update --dry-run` and `outdated` use temporary caches.
 
 #### Scenario: A cached exact remote pin is available with no network
 
@@ -61,7 +61,7 @@ For a full remote commit pin, daem SHALL try the qualified cache for the declare
 #### Scenario: A moving Git selector still has a compatible lock
 
 - **WHEN** the lock records commit A for the declared repository, path and selector, and the branch or tag has moved to B
-- **THEN** `status`, `apply` and their rechecks request A and verify the locked input and any derived output against the original declaration
+- **THEN** `lock`, `status`, `apply` and their rechecks request A and verify the locked input and any derived output against the original declaration
 - **AND** if A is unavailable or fails verification, daem reports the failure without substituting B
 
 ### Requirement: Observe Git format at the declared source
@@ -81,7 +81,7 @@ Current source resolution refuses a symlink as the selected artifact or inside i
 
 An S3 URI `s3://bucket/key` selects one object, not a prefix or bucket. Reject query strings, fragments, embedded credentials, empty keys and keys ending in `/`. The source can request `version_id` and override `region`; otherwise region and credentials come from the AWS SDK configuration. Formats are `file` (default), `tar`, and `tar.gz` (`tgz` is an alias). Do not mix values from different source kinds; unused empty fields that the decoder treats as absent do not select another kind.
 
-`resolved_ref` records the returned VersionId, or the requested ID if none is returned. Always record the materialized content hash. When choosing a version without a `version_id`, fetch the current object. When consuming a matching lock, request its recorded immutable version, even if the declaration omitted `version_id`. A verified hit for that exact request permits reuse without AWS configuration, credentials or network access. Without an immutable version, refetch and compare the observed identity. An ETag alone is not a version, and S3 can overwrite the `null` version.
+`resolved_ref` records the returned VersionId, or the requested ID if none is returned. Always record the materialized content hash. When choosing a version without a `version_id`, fetch the current object. When synchronizing or consuming a matching lock, request its recorded immutable version, even if the declaration omitted `version_id`. A verified hit for that exact request permits reuse without AWS configuration, credentials or network access. Without an immutable version, refetch and compare the observed identity. An ETag alone is not a version, and S3 can overwrite the `null` version.
 
 #### Scenario: A versioned object has a verified exact cache hit
 

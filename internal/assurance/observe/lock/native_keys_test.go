@@ -83,8 +83,10 @@ func TestNativeKeyEpochRejectsIncompleteOrAlteredProjectionMeaning(t *testing.T)
 			if err != nil {
 				t.Fatal("fixture must pass static correlation so the source check is exercised", err)
 			}
-			tampered := fixture.locked
-			tampered.Locked = section
+			tampered, err := lockmodel.NewDiscoveryFile(section, nil, fixture.environment.Unmanaged())
+			if err != nil {
+				t.Fatal(err)
+			}
 			epoch, err := ResolveNativeDocumentSourceEpoch(t.Context(), fixture.paths, fixture.environment, tampered, fixture.selection, nativeKeyObservationLimits())
 			if err != nil {
 				t.Fatal(err)

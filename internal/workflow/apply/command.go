@@ -1126,13 +1126,7 @@ func loadCommandInputsAtPaths(
 	}
 	locked, lockfileErr := lockfile.Load(ctx, result.LockfilePath)
 	if lockfileErr == nil && input.nativeReplacement != nil {
-		var selected []lock.LockedSubjectContract
-		for _, contract := range locked.Locked.Subjects() {
-			if contract.EntityID() == input.nativeReplacement.Declaration() {
-				selected = append(selected, contract)
-			}
-		}
-		locked.Locked, err = lock.NewLockedSection(selected, nil)
+		locked, err = locked.AgentConfigOnly(input.nativeReplacement.Declaration())
 		if err != nil {
 			return commandContext{}, result, err
 		}

@@ -123,6 +123,7 @@ func TestControlBearingManifestPathComposesAcrossWorkspaceCommands(t *testing.T)
 		{name: "list", args: []string{"list", "resources", "--manifest", manifestPath, "--verbose"}},
 		{name: "status", args: []string{"status", "--manifest", manifestPath, "--verbose"}},
 		{name: "outdated", args: []string{"outdated", "--manifest", manifestPath, "--verbose"}},
+		{name: "update", args: []string{"update", "--manifest", manifestPath, "--dry-run"}},
 		{name: "apply dry-run", args: []string{"apply", "--manifest", manifestPath, "--dry-run", "--verbose"}},
 	}
 	for _, command := range commands {

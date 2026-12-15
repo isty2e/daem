@@ -58,7 +58,7 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Resolve selector-backed membership at lock comparison
 
-`lock` and `outdated` SHALL list direct child directories of the selected roots and apply the [selector grammar](../../../internal/desired/skill/selector.go). Record provenance by declaration, not position. Order results deterministically by resource name and source identity. `status` and `apply` SHALL use locked membership and check local groups when removal depends on a skill still being absent.
+`lock` SHALL list direct child directories at the selected roots. `outdated` and `update` list only selected moving Git groups. For each listing, inspect direct child directories and apply the [selector grammar](../../../internal/desired/skill/selector.go). If a named update would reselect other members, identify the wider impact and require a whole update. Record provenance by declaration, not position. Order results deterministically by resource name and source identity. `status` and `apply` SHALL use locked membership and check local groups when removal depends on a skill still being absent.
 
 #### Scenario: Select directory names
 
@@ -78,7 +78,7 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 - **WHEN** a new independent skill directory appears below a selector root after lock generation
 - **THEN** `status` and `apply` use recorded membership without scanning for additions and require the declaration identity to match
-- **AND** a new lock comparison can see the addition
+- **AND** `lock --dry-run` can see the addition in a local directory, and `outdated` can see it on a moving Git ref
 - **AND** `doctor` shares one local listing view for its checks and does not expand remote groups
 
 #### Scenario: A skill returns under another matching local group

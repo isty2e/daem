@@ -317,7 +317,8 @@ func TestPrintJSONWritesStableLockProjection(t *testing.T) {
       }
     }
   ],
-  "order_constraint_changes": []
+  "order_constraint_changes": [],
+  "skill_listing_changes": []
 }
 `, contractversion.LockComparisonJSON)
 	if stdout.String() != want {

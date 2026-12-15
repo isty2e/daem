@@ -10,7 +10,7 @@ import (
 )
 
 func snapshotFromDTO(dto fileDTO) (lock.File, error) {
-	if dto.Version != int64(lock.CurrentVersion) && dto.Version != lock.DiscoveryVersion {
+	if dto.Version != int64(lock.CurrentVersion) && dto.Version != lock.LegacyVersion {
 		return lock.File{}, UnsupportedVersionError{
 			Found:     dto.Version,
 			Supported: int64(lock.CurrentVersion),
@@ -42,14 +42,14 @@ func snapshotFromDTO(dto fileDTO) (lock.File, error) {
 	if err != nil {
 		return lock.File{}, err
 	}
-	if dto.Version == lock.DiscoveryVersion {
+	if dto.Version == lock.CurrentVersion {
 		return snapshotWithDiscovery(locked, dto.Locked.Discovery)
 	}
 	if dto.Locked.Discovery != nil {
 		return lock.File{}, fmt.Errorf("legacy lock cannot contain discovery evidence")
 	}
 	return lock.File{
-		Version: lock.CurrentVersion,
+		Version: lock.LegacyVersion,
 		Locked:  locked,
 	}, nil
 }

@@ -142,11 +142,15 @@ source = { host_source = "./plugins/second.mjs" }
 	}
 
 	t.Setenv("XDG_CONFIG_HOME", secondConfigRoot)
-	preview, err := RunOutdated(context.Background(), OutdatedInput{
+	if _, err := RunOutdated(t.Context(), OutdatedInput{ManifestPath: manifestPath}); err == nil {
+		t.Fatal("outdated accepted a changed order identity")
+	}
+	preview, err := RunLock(t.Context(), LockInput{
+		DryRun:       true,
 		ManifestPath: manifestPath,
 	})
 	if err != nil {
-		t.Fatalf("RunOutdated rejected repairable config-root drift: %v", err)
+		t.Fatalf("lock preview rejected repairable config-root drift: %v", err)
 	}
 	if got := requireComparison(t, preview).OrderCounts(); got.Changed != 1 {
 		t.Fatalf("order counts = %#v, want one changed constraint", got)
@@ -203,9 +207,12 @@ func TestRunLockRegeneratesContextuallyInvalidPriorOrderIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	preview, err := RunOutdated(context.Background(), OutdatedInput{ManifestPath: manifestPath})
+	if _, err := RunOutdated(t.Context(), OutdatedInput{ManifestPath: manifestPath}); err == nil {
+		t.Fatal("outdated accepted a changed order identity")
+	}
+	preview, err := RunLock(t.Context(), LockInput{DryRun: true, ManifestPath: manifestPath})
 	if err != nil {
-		t.Fatalf("RunOutdated rejected regenerable prior identity: %v", err)
+		t.Fatalf("lock preview rejected regenerable prior identity: %v", err)
 	}
 	if got := requireComparison(t, preview).OrderCounts(); got.Changed != 1 {
 		t.Fatalf("order counts = %#v, want one changed constraint", got)

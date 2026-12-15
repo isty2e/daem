@@ -21,6 +21,7 @@ import (
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
+	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/recoverygate"
 	lockgenerate "github.com/isty2e/daem/internal/workflow/lock/generate"
@@ -101,7 +102,7 @@ func buildLockfileChange(ctx context.Context, input LockfileChangeInput, replaci
 	if err != nil {
 		return LockfileChange{}, fmt.Errorf("select lockfile: %w", err)
 	}
-	current, currentErr := lockfile.ReadReplacementContent(ctx, outputPath)
+	current, prior, currentErr := lockfile.ReadReplacementContent(ctx, outputPath)
 	if currentErr != nil && !os.IsNotExist(currentErr) {
 		return LockfileChange{}, fmt.Errorf("read lockfile: %w", currentErr)
 	}
@@ -123,6 +124,7 @@ func buildLockfileChange(ctx context.Context, input LockfileChangeInput, replaci
 		return LockfileChange{}, fmt.Errorf("invalid prospective manifest: %w", err)
 	}
 	snapshot, err := lockgenerate.Build(ctx, lockgenerate.Input{
+		Discovery:              &lockbuild.DiscoveryRequest{Previous: prior},
 		Paths:                  paths,
 		Environment:            environment,
 		UsePersistentCache:     input.UsePersistentCache,

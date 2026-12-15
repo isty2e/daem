@@ -220,11 +220,15 @@ func TestNativeDocumentSourceEpochSelectionMissingLockAndDefaultIsolation(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	empty, err := lockmodel.NewDiscoveryFile(section, nil, fixture.environment.Unmanaged())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, input := range []struct {
 		locked    lockmodel.File
 		selection targetselection.Selection
 	}{
-		{fixture.locked, otherSelection}, {lockmodel.File{Version: lockmodel.CurrentVersion, Locked: section}, fixture.selection},
+		{fixture.locked, otherSelection}, {empty, fixture.selection},
 	} {
 		epoch, err := ResolveNativeDocumentSourceEpoch(t.Context(), fixture.paths, fixture.environment, input.locked, input.selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})
 		if err != nil {

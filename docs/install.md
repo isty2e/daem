@@ -106,13 +106,20 @@ Upgrading the executable does not rewrite manifests, lockfiles, statefiles,
 host configuration, recovery state, or managed output. Normal daem commands
 may migrate or reject persisted formats according to their own contracts.
 
-### Lockfile Schema 8
+### Lockfile Schema 9
 
-This version writes every new lockfile in schema 8. `status`, `apply`, and
-`outdated` can use valid schema 6 and 7 lockfiles without rewriting them or
-changing their pins. If you share a lockfile, upgrade all readers before
-committing a new one. Older daem versions cannot read schema 8, even when
-the locked entries have not changed.
+New lockfiles use schema 9. It records the revision used to list each skill
+group and checks which configuration keys belong in the lock. `status` and
+`apply` still read valid schemas 6–8 without rewriting them. Upgrade everyone
+who reads a shared lockfile before committing a new one. Keep the old lock
+if you may need to roll back the executable.
+
+Older locks do not record a separate revision for an `include` group. If
+`lock` cannot determine which Git commit to keep, use the matching manifest
+to review `daem update --dry-run`. Run `daem update` if you want those
+versions, or set `ref` to a full commit ID and run `daem lock`. When upgrading
+a lock with key-managed configurations, `update` may need their original
+sources to verify the keys it would retain.
 
 If your lockfile is schema 3–5, or daem reports that the schema 6 contents
 cannot be used as a locked plan, preview and regenerate it explicitly:
@@ -124,18 +131,18 @@ daem status
 daem apply --dry-run --diff
 ```
 
-Relocking resolves the current manifest sources again without changing host
-configuration. `outdated` can compare both older formats. `lock --dry-run`
-compares a valid schema 7 lock but previews a schema 6 replacement without
-comparing it. Review the new lock and the apply preview before applying.
-Rolling back only the executable does not restore lockfile compatibility.
+`lock --dry-run` compares valid schema 7 and 8 locks. For schema 6, `lock`
+preserves usable version choices but reports a replacement without a
+comparison. If the old contents are unusable, daem resolves the manifest
+afresh. Review the new lock and the apply preview before applying.
 
 Other unsupported schemas remain refusals; these commands do not grant a generic
 lockfile migration or downgrade path.
 
-If you automate `lock` or `outdated`, update your decoder for
-[lock comparison JSON v6](cli.md#outdated). It reports `previous_status` and
-uses `null` for comparisons it could not perform.
+For automation, `outdated` now checks for upstream updates against an existing
+lock. Use `lock --dry-run` to check working changes. Update your decoder for
+[lock comparison JSON v7](cli.md#lock-comparison-json), including
+`skill_listing_changes` and `null` for unavailable comparisons.
 
 ## Roll Back The Executable
 

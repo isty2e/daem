@@ -46,7 +46,7 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 		if err := ctx.Err(); err != nil {
 			return lock.File{}, err
 		}
-		if options.Discovery != nil && environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
+		if environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
 			continue
 		}
 		placement, err := nativePlacement(config)

@@ -3,8 +3,11 @@ package build
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/desired"
+	"github.com/isty2e/daem/internal/desired/hookasset"
+	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/realization/aggregate/hook"
 	"github.com/isty2e/daem/internal/realization/lock"
@@ -55,7 +58,12 @@ func resolutionSession(resolver acquisition.Resolver) (acquisition.Resolver, err
 func buildResolved(ctx context.Context, environment desired.Environment, resolver acquisition.Resolver, options Options,
 	documents []nativeDocumentInput, limits configdocument.Limits,
 ) (lock.File, error) {
-	if request := options.Discovery; request != nil && request.Previous != nil {
+	request := options.Discovery
+	if request != nil && request.Update != nil {
+		if request.Previous == nil {
+			return lock.File{}, fmt.Errorf("update requires an existing lock; run daem lock")
+		}
+	} else if request != nil && request.Previous != nil {
 		if err := lock.Validate(*request.Previous); err != nil {
 			return lock.File{}, fmt.Errorf("previous lock: %w", err)
 		}
@@ -65,16 +73,34 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 		return lock.File{}, err
 	}
 
-	skills, inactive, listings, err := lockableSkills(ctx, environment, resolver, options)
-	if err != nil {
-		return lock.File{}, err
-	}
 	instructionResources, err := environment.ManagedInstructions()
 	if err != nil {
 		return lock.File{}, err
 	}
 	hookAssets := environment.HookAssets()
 	hookTopology, err := topologyhook.Lower(hookAssets, environment.Hooks())
+	if err != nil {
+		return lock.File{}, err
+	}
+	var skills []lockableSkill
+	var inactive []lock.InactiveSkill
+	var listings []lock.SkillListing
+	var update *sourceUpdate
+	if request != nil && request.Update != nil {
+		update, err = request.Update.qualify(environment, *request.Previous, documents, hookTopology)
+		if err != nil {
+			return lock.File{}, err
+		}
+		if err := update.verifyLegacyKeys(ctx, documents, resolver, options, limits); err != nil {
+			return lock.File{}, err
+		}
+		hookAssets = slices.DeleteFunc(hookAssets, func(asset hookasset.HookAsset) bool { return !update.selected[asset.ID()] })
+		instructionResources = slices.DeleteFunc(instructionResources, func(value instructions.Instructions) bool { return !update.selected[value.ID()] })
+		documents = slices.DeleteFunc(documents, func(doc nativeDocumentInput) bool { return !update.selected[doc.config.ID()] })
+		skills, inactive, listings, err = update.skills(ctx, environment, resolver, options)
+	} else {
+		skills, inactive, listings, err = lockableSkills(ctx, environment, resolver, options)
+	}
 	if err != nil {
 		return lock.File{}, err
 	}
@@ -122,7 +148,10 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	if err != nil {
 		return lock.File{}, err
 	}
-	lockedHookAssetPaths, err := refine.HookAssetPathProjections(hookAssets, hookTopology, lockedHookAssets)
+	if update != nil {
+		lockedHookAssets = append(lockedHookAssets, update.assets...)
+	}
+	lockedHookAssetPaths, err := refine.HookAssetPathProjections(environment.HookAssets(), hookTopology, lockedHookAssets)
 	if err != nil {
 		return lock.File{}, err
 	}
@@ -174,26 +203,43 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 		return lock.File{}, err
 	}
 	lockedSubjects = append(lockedSubjects, lockedDocuments...)
+	if update != nil {
+		lockedSubjects = append(lockedSubjects, update.retained...)
+	}
 	lockedSection, err := lock.NewLockedSection(lockedSubjects, lockedExtensionOrder, inactive...)
 	if err != nil {
 		emitSnapshotValidationFailed(options.Events, err)
 		return lock.File{}, err
 	}
 
-	file := lock.File{
-		Version: lock.CurrentVersion,
-		Locked:  lockedSection,
-	}
-	if options.Discovery != nil {
-		file, err = lock.NewDiscoveryFile(lockedSection, listings, environment.Unmanaged())
-		if err != nil {
-			emitSnapshotValidationFailed(options.Events, err)
-			return lock.File{}, err
-		}
+	file, err := lock.NewDiscoveryFile(lockedSection, listings, environment.Unmanaged())
+	if err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
 	}
 	if err := lock.Validate(file); err != nil {
 		emitSnapshotValidationFailed(options.Events, err)
 		return lock.File{}, err
+	}
+	if update != nil {
+		delta := lock.BuildDelta(*request.Previous, file)
+		for _, entry := range delta.Entries() {
+			if entry.Status == lock.DeltaStatusUnchanged {
+				continue
+			}
+			row := entry.After
+			if entry.Status == lock.DeltaStatusRemoved {
+				row = entry.Before
+			}
+			if !update.selected[row.EntityID()] || !request.Update.includes(row.EntityID()) {
+				return lock.File{}, fmt.Errorf("manifest changed outside the update selection; run daem lock")
+			}
+		}
+		for _, entry := range delta.OrderEntries() {
+			if entry.Status != lock.DeltaStatusUnchanged {
+				return lock.File{}, fmt.Errorf("extension order changed; run daem lock")
+			}
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return lock.File{}, err

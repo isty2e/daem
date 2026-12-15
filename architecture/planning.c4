@@ -34,17 +34,17 @@ views {
   dynamic view lockPreview {
     title 'Lockfile comparison without publication'
     description '''
-      Standalone lock preview checks legacy user state and shared metadata, then uses the selected manifest and lockfile
-      as they stand. It resolves sources in a temporary cache. It does not qualify local recovery or grant write authority;
-      a later lock write checks its own file-set fence and publication scope.
+      Lock preview reads the selected files as they stand and keeps matching versions. Update preview and outdated
+      require a clear file set and a matching lock. They select movable versions before acquisition. All three use
+      a temporary cache. A later write checks its own file-set fence and publication scope.
     '''
     link ../internal/workflow/lock/lock.go 'Preview selection and shared lock generation'
     link ../internal/workflow/lock/mutation.go 'Separate publication authority'
 
-    daem.cli.run -> daem.commands.lock 'Request a standalone lock preview'
-    daem.commands.lock -> daem.barrier 'Check legacy user state and shared metadata'
+    daem.cli.run -> daem.commands.lock 'Request a lock or source update preview'
+    daem.commands.lock -> daem.barrier 'Check legacy user state and shared metadata; also require a clear file set for updates'
     daem.commands.lock -> daem.io.declaration 'Read the selected manifest and current lockfile'
-    daem.commands.lock -> daem.services.generate 'Resolve inputs without the persistent cache'
+    daem.commands.lock -> daem.services.generate 'Resolve requested inputs without the persistent cache'
     daem.commands.lock -> daem.cli.run 'Return the candidate and any available comparison'
   }
 
@@ -54,7 +54,7 @@ views {
       An add or remove write may settle an interrupted transaction within its own declaration write scope. It builds
       the newly requested edit against the settled files, not from recorded arguments. It commits the edited manifest
       with the lock built under the write leases; an unchanged lock remains a retained target.
-      Standalone lock and outdated share generation, not this publication.
+      Standalone lock, update and outdated share generation, not this publication.
     '''
     link ../internal/workflow/authoring/mutation.go 'Prospective generation and write'
     link ../internal/workflow/lock/generate/generate.go 'Shared resolver, lock builder and encoder'
@@ -68,7 +68,7 @@ views {
     daem.commands.author -> daem.io.leases 'Acquire the write and source domains'
     daem.commands.author -> daem.io.fileset 'Settle any admitted interrupted write before reloading the candidate'
     daem.commands.author -> daem.barrier 'Revalidate and supply a guard for any persistent cache write'
-    daem.commands.author -> daem.services.generate 'Request the prospective locked snapshot'
+    daem.commands.author -> daem.services.generate 'Build against the selected lock after any recovery'
     daem.services.generate -> daem.owners.realization 'Assemble the locked realization contracts'
     daem.owners.realization -> daem.io.source 'Resolve required artifacts through the supplied resolver'
     daem.services.generate -> daem.io.declaration 'Encode the validated lockfile'

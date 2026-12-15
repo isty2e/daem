@@ -5,7 +5,7 @@ package contractversion
 // Manifest and lockfile schemas evolve independently.
 const (
 	ManifestSchema = 1
-	LockfileSchema = 8
+	LockfileSchema = 9
 )
 
 // MetadataTransaction identifies bounded file-set recovery evidence.
@@ -31,7 +31,7 @@ const (
 	ManifestAuthoringJSON      = 7
 	AgentConfigCaptureJSON     = 3
 	AgentConfigReplacementJSON = 2
-	LockComparisonJSON         = 6
+	LockComparisonJSON         = 7
 	ResourceInventoryJSON      = 4
 	OutputInventoryJSON        = 8
 	PathInventoryJSON          = 2

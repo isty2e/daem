@@ -81,6 +81,7 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 	}
 
 	t.Run("legacy child pins do not prove the listing revision", func(t *testing.T) {
+		first := legacySnapshot(t, first)
 		alpha := mustEntityID(t, entity.KindSkill, "alpha")
 		lift := pathExclusions(t, target.TargetClaudeCode, alpha)
 		active := lockEnvironment(t, input)
@@ -107,7 +108,7 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		candidate := lock.File{Version: lock.CurrentVersion, Locked: mixed}
+		candidate := lock.File{Version: lock.LegacyVersion, Locked: mixed}
 		restored, err := lockfile.DecodeForRelock(t.Context(), encodePathLock(t, candidate))
 		if err != nil {
 			t.Fatal(err)
@@ -125,7 +126,7 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 				t.Fatal("inferred an unavailable listing choice from legacy members")
 			}
 		}
-		advanced, err := buildWithTestOptions(t.Context(), active, resolver, Options{Discovery: &DiscoveryRequest{Previous: &restored, Advance: true}})
+		advanced, err := buildWithTestOptions(t.Context(), active, resolver, Options{Discovery: &DiscoveryRequest{Previous: &restored, Update: &UpdateSelection{}}})
 		if err != nil || lock.BuildDelta(second, advanced).HasChanges() {
 			t.Fatalf("explicit reselection at B: %v", err)
 		}

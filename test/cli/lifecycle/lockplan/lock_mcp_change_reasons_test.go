@@ -37,17 +37,11 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			beforeBytes := testkit.ReadFile(t, lockPath)
 
 			writePiMCPDependencyManifest(t, root, test.afterVersion, test.afterEnv)
-			compact := [][]byte{
-				runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest),
-				runLockReasonCLI(t, "outdated", "--manifest", manifest),
+			if code, _, stderr := testkit.RunCapturedCLI("outdated", "--manifest", manifest); code != 1 || !strings.Contains(stderr, "daem lock") {
+				t.Fatalf("outdated accepted an MCP edit: %d %s", code, stderr)
 			}
-			var outputs [][]byte
-			for _, args := range [][]string{
-				{"lock", "--dry-run", "--verbose"},
-				{"outdated", "--verbose"},
-			} {
-				outputs = append(outputs, runLockReasonCLI(t, append(args, "--manifest", manifest)...))
-			}
+			compact := [][]byte{runLockReasonCLI(t, "lock", "--dry-run", "--manifest", manifest)}
+			verbose := runLockReasonCLI(t, "lock", "--dry-run", "--verbose", "--manifest", manifest)
 			if !bytes.Equal(beforeBytes, testkit.ReadFile(t, lockPath)) {
 				t.Fatal("lock preview or outdated rewrote the lockfile")
 			}
@@ -86,32 +80,30 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 				}
 			}
 
-			for _, output := range outputs {
-				var row string
-				for line := range strings.SplitSeq(string(output), "\n") {
-					if strings.HasPrefix(line, `  - resource="mcp-server/ctx"`) {
-						row = line
-						break
-					}
+			var row string
+			for line := range strings.SplitSeq(string(verbose), "\n") {
+				if strings.HasPrefix(line, `  - resource="mcp-server/ctx"`) {
+					row = line
+					break
 				}
-				_, reasons, found := strings.Cut(row, " changed=")
-				if !found || reasons == "" {
-					t.Fatalf("changed MCP entry has no reason: %q\n%s", row, output)
-				}
-				names := strings.Split(reasons, ",")
-				if !slices.Contains(names, test.wantReason) {
-					t.Fatalf("MCP reasons = %q, want %q", names, test.wantReason)
-				}
-				if providerOnly && !slices.Equal(names, []string{test.wantReason}) {
-					t.Fatalf("provider-only reasons = %q, want just %q", names, test.wantReason)
-				}
-				if slices.Contains(names, "realization") != !beforeRealization.Equal(afterRealization) {
-					t.Fatalf("MCP realization reason disagrees with the locked change: %q", names)
-				}
-				for _, source := range []string{"DAEM_TEST_CTX_OLD", "DAEM_TEST_CTX_NEW"} {
-					if strings.Contains(row, source) {
-						t.Fatalf("change reason exposes environment source name %q: %q", source, row)
-					}
+			}
+			_, reasons, found := strings.Cut(row, " changed=")
+			if !found || reasons == "" {
+				t.Fatalf("changed MCP entry has no reason: %q\n%s", row, verbose)
+			}
+			names := strings.Split(reasons, ",")
+			if !slices.Contains(names, test.wantReason) {
+				t.Fatalf("MCP reasons = %q, want %q", names, test.wantReason)
+			}
+			if providerOnly && !slices.Equal(names, []string{test.wantReason}) {
+				t.Fatalf("provider-only reasons = %q, want just %q", names, test.wantReason)
+			}
+			if slices.Contains(names, "realization") != !beforeRealization.Equal(afterRealization) {
+				t.Fatalf("MCP realization reason disagrees with the locked change: %q", names)
+			}
+			for _, source := range []string{"DAEM_TEST_CTX_OLD", "DAEM_TEST_CTX_NEW"} {
+				if strings.Contains(row, source) {
+					t.Fatalf("change reason exposes environment source name %q: %q", source, row)
 				}
 			}
 

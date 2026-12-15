@@ -50,7 +50,7 @@ func TestDiscoveryKeySetReadbackAndOfflineEdits(t *testing.T) {
 				t.Fatal(err)
 			}
 			wire := bytes.Replace(encodePathLock(t, substituted), []byte(substituted.Locked.DiscoveryDigest()), []byte(original.Locked.DiscoveryDigest()), 1)
-			if bad, err := lockfile.DecodeForDiscovery(t.Context(), wire); err == nil || bad.Version != 0 {
+			if bad, err := lockfile.DecodeForRelock(t.Context(), wire); err == nil || bad.Version != 0 {
 				t.Fatal("accepted a different projection set for the recorded expansion")
 			}
 		})
@@ -64,7 +64,7 @@ func TestDiscoveryKeySetReadbackAndOfflineEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := lockfile.DecodeForDiscovery(t.Context(), encodePathLock(t, empty))
+	decoded, err := lockfile.DecodeForRelock(t.Context(), encodePathLock(t, empty))
 	if err != nil || decoded.Locked.Len() != 1 || !decoded.Locked.ExcludedKeys().Equal(model) {
 		t.Fatalf("offline readback lost evidence of an empty projection set: %v", err)
 	}

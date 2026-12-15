@@ -41,8 +41,8 @@ func TestReleasedV6LockPreservesMCPOrderAndSkillSelection(t *testing.T) {
 func TestV6LockPreservesGitRepairAndS3Version(t *testing.T) {
 	git := repairedSkillSubjectContract(t)
 	local := directSkillSubjectContract(t, "remote")
-	canonical := marshalLockfileForTest(t, lockfileWithSubjects(t, git, local))
-	legacy := replaceLockfileStringOnce(t, canonical, currentLockfileVersionEnvelope(), "version = 6")
+	canonical := marshalLockfileForTest(t, legacyLockfileWithSubjects(t, git, local))
+	legacy := replaceLockfileStringOnce(t, canonical, "version = 8", "version = 6")
 	// Exact supply and its derivation both name the same versioned S3 object.
 	const localSupply = `source_id = "local:skills/remote?mode=vendor"`
 	if strings.Count(legacy, localSupply) != 2 {
@@ -95,8 +95,8 @@ func TestV6TranslationEnforcesLegacyAggregatePathGrammar(t *testing.T) {
 }
 
 func TestV6LockRejectsMixedAndNoncanonicalContents(t *testing.T) {
-	canonical := marshalLockfileForTest(t, lockfileWithSubjects(t, claudeProjectMCPSubjectContract(t)))
-	legacy := replaceLockfileStringOnce(t, canonical, currentLockfileVersionEnvelope(), "version = 6")
+	canonical := marshalLockfileForTest(t, legacyLockfileWithSubjects(t, claudeProjectMCPSubjectContract(t)))
+	legacy := replaceLockfileStringOnce(t, canonical, "version = 8", "version = 6")
 	legacy = replaceLockfileStringOnce(t, legacy, `key_path = "/mcpServers/context7"`, `content_path = "/mcpServers/context7"`)
 	baseline, err := loadContent(t.Context(), []byte(legacy))
 	if err != nil || baseline.Locked.Len() != 1 {
@@ -133,11 +133,11 @@ func TestV6AdmissionPreservesLimitsAndCancellation(t *testing.T) {
 	}
 }
 
-func TestV6CompatibilityIsOnlyForLockedPlanReaders(t *testing.T) {
+func TestV6PreservesChoicesForReplacementWithoutPromotingTheWire(t *testing.T) {
 	const legacy = "version = 6\n\n[locked]\n"
 	path := writeLockfileText(t, legacy)
 	file, err := Load(t.Context(), path)
-	if err != nil || file.Version != lock.CurrentVersion {
+	if err != nil || file.Version != lock.LegacyVersion {
 		t.Fatalf("regular v6 reader returned %+v, %v", file, err)
 	}
 	contributions, err := currentContributions(t.Context())
@@ -160,8 +160,8 @@ func TestV6CompatibilityIsOnlyForLockedPlanReaders(t *testing.T) {
 			}
 		})
 	}
-	replacement, err := ReadReplacementContent(t.Context(), path)
-	if err != nil || !bytes.Equal(replacement, []byte(legacy)) {
+	replacement, prior, err := ReadReplacementContent(t.Context(), path)
+	if err != nil || prior == nil || prior.Version != lock.LegacyVersion || !bytes.Equal(replacement, []byte(legacy)) {
 		t.Fatalf("replacement read changed the original bytes: %v", err)
 	}
 }

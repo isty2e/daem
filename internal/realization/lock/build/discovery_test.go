@@ -2,7 +2,6 @@ package build
 
 import (
 	"bytes"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +37,15 @@ func excludeDiscoveryKey(t *testing.T, config agentconfig.Config, path string) d
 	return policy
 }
 
+func legacySnapshot(t *testing.T, current lock.File) lock.File {
+	t.Helper()
+	section, err := lock.NewLockedSection(current.Locked.Subjects(), current.Locked.OrderConstraints(), current.Locked.InactiveSkills()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lock.File{Version: lock.LegacyVersion, Locked: section}
+}
+
 func discoveryCandidate(t *testing.T, spec desired.Spec, resolver acquisition.Resolver, request DiscoveryRequest) lock.File {
 	t.Helper()
 	file, err := BuildNativeDocumentsWithOptions(t.Context(), lockEnvironment(t, spec), resolver, Options{Discovery: &request, MaxParallelSourceOps: 4}, nativeDocumentLimits())
@@ -45,8 +53,8 @@ func discoveryCandidate(t *testing.T, spec desired.Spec, resolver acquisition.Re
 		t.Fatal(err)
 	}
 	wire := encodePathLock(t, file)
-	decoded, err := lockfile.DecodeForDiscovery(t.Context(), wire)
-	if err != nil || decoded.Version != lock.DiscoveryVersion || !bytes.Equal(wire, encodePathLock(t, decoded)) {
+	decoded, err := lockfile.DecodeForRelock(t.Context(), wire)
+	if err != nil || decoded.Version != lock.CurrentVersion || !bytes.Equal(wire, encodePathLock(t, decoded)) {
 		t.Fatalf("discovery readback: version=%d err=%v", decoded.Version, err)
 	}
 	return decoded
@@ -84,10 +92,6 @@ func TestDiscoveryAtZeroKeepsGitChoicesAcrossPolicyEdits(t *testing.T) {
 	if len(listing) != 1 || string(listing[0].Revision) != a || len(zero.Locked.InactiveSkills()) != 1 || zero.Locked.Len() != 1 ||
 		string(mustExactSupply(t, mustLockedSubject(t, zero, entity.KindAgentConfig, "prefs")).ResolvedRef()) != a || bytes.Contains(wire, []byte("model-at-A")) {
 		t.Fatal("zero active items must keep both choices without an installation or excluded key value")
-	}
-	var unsupported lockfile.UnsupportedVersionError
-	if _, err := lockfile.DecodeForRelock(t.Context(), wire); !errors.As(err, &unsupported) || unsupported.Found != lock.DiscoveryVersion {
-		t.Fatalf("ordinary relock accepted the staged wire format: %v", err)
 	}
 
 	writeSkillContent(t, repo, "skills/alpha", "---\nname: alpha\ndescription: Alpha two.\n---\n")
@@ -134,8 +138,11 @@ func TestDiscoveryAtZeroKeepsGitChoicesAcrossPolicyEdits(t *testing.T) {
 	if _, err := zero.Locked.SkillSetChildren(nil, active.SkillSets, desired.UnmanagedSet{}); err == nil {
 		t.Fatal("membership alone authorized a skill without supply")
 	}
+	if got, err := BuildNativeDocumentsWithOptions(t.Context(), lockEnvironment(t, excluded), resolver, Options{Discovery: &DiscoveryRequest{Previous: &zero, Update: &UpdateSelection{Only: &alpha}}}, nativeDocumentLimits()); err == nil || got.Version != 0 || !strings.Contains(err.Error(), "beta") {
+		t.Fatalf("new sibling was not reported before widening the update: %v", err)
+	}
 
-	atB := discoveryCandidate(t, excluded, resolver, DiscoveryRequest{Previous: &zero, Advance: true})
+	atB := discoveryCandidate(t, excluded, resolver, DiscoveryRequest{Previous: &zero, Update: &UpdateSelection{}})
 	updates := lock.BuildDelta(zero, atB).SkillListingChanges()
 	beta := mustLockedSubject(t, atB, entity.KindSkill, "beta")
 	if len(updates) != 1 || updates[0].Before != listing[0] || string(updates[0].After.Revision) != b || string(mustExactSupply(t, beta).ResolvedRef()) != b ||
@@ -200,6 +207,7 @@ func TestDiscoveryKeepsVersionedS3ChoicesButNotWorkingObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	legacy = legacySnapshot(t, legacy)
 	if _, err := ContractKeyLock(lockEnvironment(t, spec), legacy, excludeDiscoveryKey(t, config, "/model")); err == nil {
 		t.Fatal("offline contraction treated a legacy source as proof of an empty key set")
 	}
@@ -209,10 +217,19 @@ func TestDiscoveryKeepsVersionedS3ChoicesButNotWorkingObjects(t *testing.T) {
 	if kept.Locked.Len() != 1 || lock.BuildDelta(legacy, kept).HasChanges() {
 		t.Fatal("upgrading an empty configuration advanced the source")
 	}
+	id := config.ID()
+	advanced := discoveryCandidate(t, spec, resolver, DiscoveryRequest{Previous: &kept, Update: &UpdateSelection{Only: &id}})
+	if advanced.Locked.Len() != 2 || mustExactSupply(t, mustLockedSubject(t, advanced, entity.KindAgentConfig, "prefs")).ResolvedRef() != "v2" {
+		t.Fatal("did not advance the selected versioned configuration")
+	}
+
 	resolver.artifacts[mustSourceID(t, specFor("v1"))] = resolutionFixture{ContentPath: added, ResolvedRef: "v1"}
 	resolver.artifacts[mustSourceID(t, current)] = resolutionFixture{ContentPath: added, ResolvedRef: "v1"}
 	for _, advance := range []bool{false, true} {
-		opts := Options{Discovery: &DiscoveryRequest{Previous: &kept, Advance: advance}}
+		opts := Options{Discovery: &DiscoveryRequest{Previous: &kept}}
+		if advance {
+			opts.Discovery.Update = &UpdateSelection{}
+		}
 		if got, err := BuildNativeDocumentsWithOptions(t.Context(), lockEnvironment(t, spec), resolver, opts, nativeDocumentLimits()); err == nil || got.Version != 0 {
 			t.Fatalf("accepted different content under the same immutable version (advance=%t)", advance)
 		}
@@ -227,6 +244,13 @@ func TestDiscoveryKeepsVersionedS3ChoicesButNotWorkingObjects(t *testing.T) {
 	resolver.artifacts[mustSourceID(t, current)] = resolutionFixture{ContentPath: empty, ResolvedRef: "null"}
 	working := discoveryCandidate(t, spec, resolver, DiscoveryRequest{Previous: &suppressed})
 	resolver.artifacts[mustSourceID(t, current)] = resolutionFixture{ContentPath: added, ResolvedRef: "null"}
+	if got, err := BuildNativeDocumentsWithOptions(t.Context(), lockEnvironment(t, spec), resolver, Options{Discovery: &DiscoveryRequest{Previous: &kept, Update: &UpdateSelection{}}}, nativeDocumentLimits()); err == nil || got.Version != 0 {
+		t.Fatal("replaced an immutable version with a mutable object")
+	}
+	unchanged := discoveryCandidate(t, spec, stubResolver{}, DiscoveryRequest{Previous: &working, Update: &UpdateSelection{}})
+	if lock.BuildDelta(working, unchanged).HasChanges() {
+		t.Fatal("updated a working S3 object")
+	}
 	next := discoveryCandidate(t, spec, resolver, DiscoveryRequest{Previous: &working})
 	if next.Locked.Len() != 2 {
 		t.Fatal("treated a mutable object as a versioned source")
@@ -243,14 +267,14 @@ func TestDiscoveryRevisionOnlyChangeAtZero(t *testing.T) {
 		return &rootListingResolver{root: mustRootListing(t, root, artifact.ResolvedRef(strings.Repeat(rev, 40)), artifact.ArtifactKindDirectory, []string{"alpha"})}
 	}
 	first := discoveryCandidate(t, spec, list("a"), DiscoveryRequest{})
-	next := discoveryCandidate(t, spec, list("b"), DiscoveryRequest{Previous: &first, Advance: true})
+	next := discoveryCandidate(t, spec, list("b"), DiscoveryRequest{Previous: &first, Update: &UpdateSelection{}})
 	delta := lock.BuildDelta(first, next)
 	if len(delta.Entries()) != 0 || !delta.HasChanges() || len(delta.SkillListingChanges()) != 1 {
 		t.Fatal("invisible advance or fabricated installation")
 	}
 	edited := spec
 	edited.SkillSets = []skill.SkillSet{projectCopySkillSet(t, root, []skill.Selector{desiredtest.Selector(t, "glob:a*")}, []target.Target{target.TargetCodex}, false)}
-	advanced := discoveryCandidate(t, edited, list("b"), DiscoveryRequest{Previous: &first, Advance: true})
+	advanced := discoveryCandidate(t, edited, list("b"), DiscoveryRequest{})
 	if len(lock.BuildDelta(first, advanced).SkillListingChanges()) != 1 || len(lock.BuildDelta(next, advanced).SkillListingChanges()) != 0 {
 		t.Fatal("filter change hid or invented a revision change")
 	}
@@ -264,7 +288,7 @@ func TestDiscoveryRevisionOnlyChangeAtZero(t *testing.T) {
 	a := []byte(first.Locked.SkillListings()[0].Revision)
 	for _, replacement := range []string{"", strings.Repeat("b", 40)} {
 		changed := bytes.Replace(wire, a, []byte(replacement), 1)
-		if got, err := lockfile.DecodeForDiscovery(t.Context(), changed); err == nil || got.Version != 0 {
+		if got, err := lockfile.DecodeForRelock(t.Context(), changed); err == nil || got.Version != 0 {
 			t.Fatal("accepted a missing or substituted listing revision")
 		}
 	}

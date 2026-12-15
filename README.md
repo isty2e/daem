@@ -67,7 +67,9 @@ ref. [Sources](docs/manifest.md#sources) describes local, Git, and S3 options.
 You can edit TOML directly or use `daem add` and `daem remove`. Those commands
 write the manifest and lockfile together; `--dry-run` previews the change.
 After a manual edit or import, run `daem lock --dry-run`, then `daem lock`.
-Neither authoring nor locking changes agent files.
+`lock` keeps existing source versions when the declarations still match.
+To follow upstream changes, check `daem outdated` and use
+[`daem update`](docs/cli.md#update). Neither command changes agent files.
 
 Inspect the plan before applying it:
 

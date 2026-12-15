@@ -12,16 +12,25 @@ Daem SHALL support scoped help from the root, group, or leaf without selecting a
 
 Selectors use one value per token, not comma lists. Repeated `--target`, `--scope`, and skill-group `--member` values collapse after validation. Ordered MCP `--arg` values are data, not a selection set. Execution filters the effective declared targets; it does not add authorization or broaden the declaration. A `--` separator allows an admitted literal operand without treating it as an option.
 
-The current CLI has no top-level `update`, `plan`, `diff`, `install`, `uninstall`, `prune`, `snapshot`, `restore`, or `run` command. The supported routes are lock/outdated for source comparison, refresh for one host carrier, apply preview for plans and diffs, manifest/add/remove plus apply for desired presence, and recover for interrupted work. Daem does not wrap the agent runtime.
+The current CLI has no top-level `plan`, `diff`, `install`, `uninstall`, `prune`, `snapshot`, `restore`, or `run` command. The supported routes are lock for synchronization, outdated/update for versioned sources, refresh for one host carrier, apply preview for plans and diffs, manifest/add/remove plus apply for desired presence, and recover for interrupted work. Daem does not wrap the agent runtime.
 
 #### Scenario: Seek help without a workspace
 
 - **WHEN** the caller requests `daem help apply` without a manifest
 - **THEN** scoped human help succeeds without resolving workspace state
 
+### Requirement: Select the source to advance
+
+`update` and `outdated` SHALL take either no selection (all eligible choices), one public `kind/id`, or one `kind id` pair. Use `instruction`, `skill`, `hook_asset` or `agent-config`. Reject an unknown or ineligible named choice. Of these two commands, only `outdated` accepts `--check`.
+
+#### Scenario: The selected source is a working file
+
+- **WHEN** the user names a local file for update
+- **THEN** refuse that selection and direct working edits to `lock`
+
 ### Requirement: Require the mode appropriate to the effect
 
-The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage` and `lock` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and `replace agent-config` require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
+The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage`, `lock` and `update` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and `replace agent-config` require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
 
 For interactive authorization, stdin, stdout and stderr must all be terminals. Finish the disclosure to stdout before printing the prompt to stderr. Accept `y` or `yes` after trimming whitespace and folding case; EOF, interruption and output failure cannot approve. JSON does not share an interactive prompt. An empty host/runtime plan or an already completed state migration can skip the prompt. Command admission still applies: even a bare completed migration repeat requires the three terminals, or an explicit noninteractive mode.
 
@@ -83,7 +92,7 @@ The current families correspond to their [version constants](../../../internal/c
 | --- | ---: |
 | `version`; `init` (independent) | 1 each |
 | `add`, `remove`, ordinary `import`, both `unmanage` leaves | 7 |
-| `lock`, `outdated` | 6 |
+| `lock`, `outdated`, `update` | 7 |
 | List resources; outputs; paths | 4; 8; 2 |
 | Reconciliation plan (`status`, apply preview); apply result | 25; 31 |
 | `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |

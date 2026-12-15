@@ -17,7 +17,7 @@ To capture existing settings, start with [Use An Existing Environment](migration
   [`import agent-config`](#import-agent-config),
   [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
   [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
-  [`lock`](#lock), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
+  [`lock`](#lock), [`update`](#update), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
   [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
   [`migrate metadata`](#migrate-metadata), [`doctor`](#doctor),
@@ -35,7 +35,8 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Author | `add` | Add or extend one desired resource and refresh its lock result. |
 | Author | `remove` | Narrow or remove one desired resource and refresh its lock result. |
 | Author | `unmanage` | Release management of a selected extension or native configuration without removing host content. |
-| Resolve | `lock` | Resolve the manifest into the exact adjacent lockfile. |
+| Resolve | `lock` | Sync manifest and working changes while keeping matching locked versions. |
+| Resolve | `update` | Advance one or all of the locked source versions. |
 | Resolve | `outdated` | Check whether locked source identities can advance. |
 | Inspect | `list` | Enumerate declarations or managed-output ownership. |
 | Inspect | `status` | Compare desired, locked, managed, and live state. |
@@ -195,7 +196,7 @@ normalized effective target set already includes the selected target.
 
 ## Execution Modes
 
-Use `--dry-run` to inspect a change before making it. For example, `daem lock`
+Use `--dry-run` to inspect a change before making it. For example, `daem lock` or `daem update`
 writes the lock immediately, while `daem apply` normally shows a plan and
 asks first. Do not pipe `yes` into an interactive command: confirmation needs
 terminal stdin, stdout and stderr. Use the command's noninteractive mode only
@@ -331,6 +332,7 @@ flags.
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
+| `update` | `--dry-run`, `--json`, `--manifest`, `--verbose` |
 | `version` | `--json` |
 
 ### JSON Schema Contract
@@ -1343,7 +1345,16 @@ daem lock [--manifest <path>] [--dry-run] [--json|--verbose]
 Lock parses and normalizes the whole manifest, resolves and validates lockable
 sources, expands skill-group selectors, computes replayable skill repairs when
 authorized, and writes `daem.lock.toml` beside the selected manifest by default.
-It writes schema 8 even if the locked entries and order are unchanged.
+New locks use [schema 9](install.md#lockfile-schema-9).
+
+`lock` reads local files and mutable S3 objects again. It keeps the recorded
+Git commit or immutable S3 version for a resource whose source still matches.
+If that version is unavailable, the command fails rather than switching to
+the latest one. A new source needs a new resolution. The same rules apply
+when `add` or `remove` regenerates the lockfile.
+
+To move to a newer version of a branch, tag or versioned object, use
+[`update`](#update).
 A lock write can reuse [a cached full Git commit pin](manifest.md#sources)
 without contacting the remote.
 
@@ -1352,8 +1363,8 @@ lockfile as it stands when a comparison is available. It does not check or
 clear the selected workspace's local recovery records. Source resolution uses
 a temporary cache and leaves the persistent cache and lockfile unchanged.
 Legacy user-state and shared metadata checks still apply. A successful preview
-does not mean `daem lock` can write. A floating source may also resolve
-differently when you run the write later.
+does not mean `daem lock` can write. Working files and sources that need a
+new resolution can change between preview and write.
 
 Before writing, `lock` can clear an interrupted update's recovery record if the
 record covers only the selected manifest and its default lockfile and both
@@ -1365,13 +1376,13 @@ manifest/lockfile update leaves journal recovery alone.
 See [interrupted manifest updates](troubleshooting.md#manifest-metadata-update-was-interrupted)
 if the recorded files do not match or an active journal blocks cleanup.
 
-If the first non-comment, nonblank line identifies lockfile schema 7 or 8
+If the first non-comment, nonblank line identifies lockfile schema 7, 8 or 9
 but the TOML body is damaged, `lock` can rebuild the entire file from the
 current manifest and sources. Preview the rebuild with `--dry-run`. The file
 must remain the one that was checked, and its destination must not overlap the
 manifest or a local source. Unknown or newer versions, unreadable files, and
 valid TOML with unrecognized lock contents are preserved. `apply`, `status`,
-`outdated`, and commands that edit the manifest and lock together do not rebuild
+`outdated`, `update`, and commands that edit the manifest and lock together do not rebuild
 a damaged lock.
 
 Default output says that no changes were applied to agents before it lists
@@ -1419,43 +1430,79 @@ agent configuration destination is `agent_config_destination` in this list.
 If no named reason applies to a changed entry, the reason is `locked_contract`
 (`locked contract` in the default view).
 
+## `update`
+
+```bash
+daem update [<kind> <id> | <kind>/<id>] [--manifest <path>] [--dry-run] [--json|--verbose]
+```
+
+Use `update` to follow Git branches and tags or to fetch the latest version
+of an S3 object with no declared `version_id` and an immutable version in the
+lockfile. With no argument it checks all such sources. It leaves local files,
+mutable objects and explicitly pinned versions out of the update. To change a
+fixed version, edit the manifest and run [`lock`](#lock).
+
+For example, if `skill/notes` and `instruction/project` both follow `main`,
+these commands update only the skill, then show the proposed host changes:
+
+```bash
+daem update skill/notes --dry-run
+daem update skill notes
+daem apply --dry-run
+```
+
+You can select a `skill`, `instruction`, `hook_asset` or `agent-config` by ID.
+A skill selected by `include` shares a revision with the other matches in its
+group. If moving it would also select another member, including a new one,
+daem names the other skill and stops. Run `daem update --dry-run` to review
+the full update before deciding whether to update all sources.
+
+`update` requires a readable lockfile that matches the manifest. If you edited
+the manifest, synchronize it first. `update` writes the lockfile without
+prompting and leaves agent files alone. It resolves the selected sources
+again at write time, so a branch can move after your preview.
+
 ## `outdated`
 
 ```bash
-daem outdated [--manifest <path>] [--check] [--json|--verbose]
+daem outdated [<kind> <id> | <kind>/<id>] [--manifest <path>] [--check] [--json|--verbose]
 ```
 
-`outdated` shares source resolution with `lock` and compares the candidate
-identities with the current lockfile without writing anything persistent. It
-requires a clear local file set before reading the manifest, even when a
-`lock` write could clear a verified completed declaration record. See
-[Manifest Metadata Update Was Interrupted](troubleshooting.md#manifest-metadata-update-was-interrupted).
-A valid schema 6 or 7 lockfile works as a baseline for `outdated`.
-`lock --dry-run` also compares schema 7 but previews a schema 6 replacement
-without a comparison. A format change alone does not count as an identity change.
-Default current output is count-only. When the lock is stale, `outdated` uses
-the same change list as `lock --dry-run` and tells you how to refresh it.
-`--verbose` keeps the detailed `changed=` reasons, checked current identities
-and bounded refs. `--check` keeps the same human output and exits `1` when any
-lock identity would change. Operation errors also exit `1`; with `--json`,
-check for `cli_error` before treating that status as a comparison with changes.
+`outdated` previews the same versions as `update --dry-run`. For example,
+`daem outdated skill/notes` checks the branch or tag for that skill. Use
+`daem lock --dry-run` instead to check local file or manifest changes.
+Both source update previews use temporary caches. Neither preview nor an
+update write clears [interrupted declaration updates](troubleshooting.md#manifest-metadata-update-was-interrupted).
+Resolve those first, even if the files already match the completed edit.
 
-Lock and outdated JSON schema version is `6`. It includes command and mode,
-manifest and derived lockfile paths, and `entry_counts` for the newly resolved
-subjects and order constraints. `previous_status` replaces `previous_found`:
+`--check` preserves the output and exits `1` if a selected version would
+change. An operation error also exits `1`; with `--json`, check for
+`cli_error` before treating the result as a comparison.
+
+### Lock comparison JSON
+
+`lock`, `update` and `outdated` use JSON schema version `7`. The result includes
+command and mode, the manifest and lockfile paths, and `entry_counts` for
+the candidate subjects and order constraints. `previous_status` tells you
+whether the old lock was comparable:
 
 | `previous_status` | Meaning |
 | --- | --- |
 | `comparable` | The previous lock was read and compared. |
 | `missing` | There was no previous lockfile; the comparison uses an empty baseline. |
-| `legacy` | `lock` resolves a replacement for a supported older schema without reading its contents. |
-| `damaged` | `lock` resolves a replacement for a schema 7 or 8 file with damaged TOML. |
+| `legacy` | `lock` can replace a schema 3–6 lock without reporting a comparison. |
+| `damaged` | `lock` can rebuild a schema 7, 8 or 9 lock with damaged TOML. |
 
-For `legacy` and `damaged`, `has_changes`, `change_counts`,
-`order_change_counts`, `subject_changes`, and `order_constraint_changes` are
-all `null`. For `comparable` and `missing`, those fields report the comparison,
-including before/after extension order for changed classes. `outdated` only
-reports `comparable` or `missing` and its `--check` exits are unchanged.
+For `legacy` and `damaged`, `has_changes`, `change_counts`, `order_change_counts`,
+`subject_changes`, `order_constraint_changes` and `skill_listing_changes` are
+`null`. `update` and `outdated` require `comparable` and can compare a valid
+schema 6 lock. A format upgrade alone does not set `has_changes`.
+
+For comparable locks, `order_constraint_changes` includes the old and new
+extension order for each changed class. Each `skill_listing_changes` entry
+identifies a group by its `declaration` fingerprint and gives the `before`
+and `after` revisions. A group revision can change even when no active
+resource changes, so use `has_changes` rather than counting changed subjects.
 
 Carrier-derived subject names, source namespaces, relation keys, managed
 instance keys, and host-load identities are emitted unchanged only when the
@@ -2868,7 +2915,7 @@ Progress is automatic only for human output when stderr is a TTY and the
 workflow exposes a meaningful long-running phase. It is suppressed for JSON,
 non-TTY stderr, help, CLI misuse, and before interactive confirmation.
 
-Progress covers lock/outdated source resolution, apply execution, import
+Progress covers lock, update and outdated source resolution, apply execution, import
 discovery and `refresh extension` host processing. Import writes also report
 freshness revalidation/publication. At most one ephemeral stderr line is shown,
 with escaped labels and clearing before stable output/diagnostics. Refresh
@@ -2899,11 +2946,11 @@ cover signal codes, cancellation, and delivery failures.
 
 ## Deferred Command Names
 
-There is no top-level `update`, `plan`, `diff`, `install`, `uninstall`,
+There is no top-level `plan`, `diff`, `install`, `uninstall`,
 `prune`, `snapshot`, `restore`, or `run` command. Use:
 
-- `lock` to resolve current exact source identities and `outdated` to compare
-  them without writing;
+- `lock` to synchronize working changes, `outdated` to check upstream versions,
+  and `update` to write those versions to the lockfile;
 - `refresh extension` for one explicitly selected supported host-carrier
   refresh;
 - `apply --dry-run` for a reconciliation plan and optional diff;

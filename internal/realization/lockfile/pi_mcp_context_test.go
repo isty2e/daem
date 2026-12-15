@@ -101,7 +101,7 @@ func TestPiMCPContextAdmissionAcrossProducersAndStoredCollections(t *testing.T) 
 					if err != nil {
 						t.Fatal(err)
 					}
-					wire, err := encodeNativeLockDTO(fileDTO{Version: currentLockfileVersion, Locked: lockedSectionDTO{Subjects: dtos, OrderConstraints: orderDTOs}})
+					wire, err := encodeNativeLockDTO(fileDTO{Version: currentLockfileVersion, Locked: lockedSectionDTO{Discovery: discoveryFromSnapshot(lockfileWithSubjects(t).Locked), Subjects: dtos, OrderConstraints: orderDTOs}})
 					if err != nil {
 						t.Fatal(err)
 					}

@@ -15,9 +15,6 @@ import (
 	"github.com/isty2e/daem/internal/supply/source"
 )
 
-// DiscoveryVersion is the staged schema. Public commands still use CurrentVersion.
-const DiscoveryVersion = 9
-
 // SkillListing belongs to the original root request, not to a child installation.
 type SkillListing struct {
 	Declaration skill.SkillSetDeclarationIdentity
@@ -51,7 +48,7 @@ func NewDiscoveryFile(section LockedSection, groups []SkillListing, policy desir
 	if err != nil {
 		return File{}, err
 	}
-	return File{Version: DiscoveryVersion, Locked: section}, nil
+	return File{Version: CurrentVersion, Locked: section}, nil
 }
 
 func (section LockedSection) SkillListings() []SkillListing {

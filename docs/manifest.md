@@ -174,14 +174,15 @@ source = { git = "https://github.com/owner/repo.git", path = "skills/oracle", re
 ```
 
 Use `refs/heads/main` when the name `main` identifies both a branch and a tag.
-`daem lock` and `daem outdated` resolve branch and tag names afresh. Use a
-full commit ID to keep the same version across lock runs. With either form,
-`daem status` and `daem apply` use the commit recorded in the lockfile as
-long as the repository, path and selector still match.
+The first `daem lock` resolves a branch or tag to a commit. Later `lock`,
+`status` and `apply` runs use that commit for the same resource, repository,
+path and selector. Check for changes with `daem outdated` and move to the
+current commit with [`daem update`](cli.md#update). Use a full commit ID
+to fix the version in the manifest itself.
 
 When daem already knows the commit ID, it can skip remote access if it can
 verify the requested content in the repository's persistent cache.
-`daem lock --dry-run` and `daem outdated` use temporary caches instead.
+`daem lock --dry-run`, `daem update --dry-run` and `daem outdated` use temporary caches instead.
 
 A cache miss still requires access to the remote. If daem already has the
 commit but needs to retrieve missing objects, that fetch requires Git with
@@ -224,10 +225,11 @@ source = { s3 = "s3://daem/skills/oracle.tar.gz", format = "tar.gz", version_id 
 ```
 
 Use a single object, not a directory prefix. Configure credentials outside the
-manifest. Set `version_id` to an immutable version to keep the same object
-across lock runs. Even if you omit it, `status` and `apply` request the version
-recorded by `lock` when S3 returns an immutable version ID. Downloading that
-version requires `s3:GetObjectVersion`. See
+manifest. A declared immutable `version_id` fixes the object version. If you
+omit it and S3 returns an immutable version ID, `lock`, `status` and `apply`
+reuse the recorded version. `update` can advance it. If there is no immutable
+ID, use `lock` to refresh the object. Downloading a recorded version requires
+`s3:GetObjectVersion`. See
 [S3 source acquisition](../openspec/specs/source-acquisition/spec.md#requirement-resolve-local-and-s3-inputs-without-mixing-source-kinds)
 for accepted options, version identity, and cache behavior.
 
@@ -421,9 +423,10 @@ installation plan and ownership if the IDs, locked content, targets, scope,
 paths and policies are the same. Grouping uses each child's name as its ID,
 so converting a skill with a different `id` changes which skill daem manages.
 
-Run `daem lock` after regrouping. If the source tracks a Git branch, the
-new lock can also pick up changes to other skills. Set `ref` to a full
-commit ID to keep the version fixed.
+Run `daem lock` after regrouping. An `include` group records one commit for
+the directory listing and all of its members. Explicit `names` are independent
+skills. Converting them to a new `include` group can therefore select a new
+commit. Set `ref` to a full commit ID if the conversion must use that version.
 
 ```toml
 [[skill_group]]
@@ -528,10 +531,11 @@ choose a narrower source directory or explicit names. An `exclude` rule does
 not refund the work already spent finding a match. See
 [skill-group troubleshooting](troubleshooting.md#lock-or-doctor-exceeded-the-skill-group-expansion-limit).
 
-`daem status` and `daem apply` use the locked membership. If a new directory
-`gamma` matches `glob:*`, `daem outdated` can report it, but only a new lock
-adds it to the group. If you edit the selectors, run `daem lock` again
-before applying the change.
+`daem status` and `daem apply` use the locked membership. Suppose a new
+directory `gamma` matches `glob:*`. For a local directory, preview the new
+member with `daem lock --dry-run`, then run `daem lock`. For a Git branch,
+use `daem outdated`, then `daem update` to take the new revision. If you
+edit the selectors, run `daem lock` to apply them to the recorded revision.
 
 If you drop a skill from `names` or filter it out with `include` or `exclude`,
 the group stops supplying it. After you relock, `daem apply` may **delete
@@ -1611,13 +1615,18 @@ Current lock behavior:
   enforced byte, depth, event, group, and handler bounds; rendered aggregate
   content is tracked separately.
 - Instruction sources are locked as file sources and must resolve to regular files.
-- Selector-backed `[[skill_group]]` entries are expanded during lock. The
-  generated dry-run delta reports selected child additions, removals, and
-  content changes as ordinary per-skill lockfile entry changes.
+- `lock` expands selector-backed `[[skill_group]]` entries at the retained
+  revision when one exists. `update` expands selected Git groups at the
+  newly resolved revision. Both previews show additions, removals and
+  content changes per skill.
+- Schema 9 stores each selector group’s source and any resolved commit in
+  `[[locked.discovery.skill_group]]`. The `locked.discovery.digest` lets
+  readers check group membership and the set of locked configuration keys
+  without discovering new skills or keys in working files.
 - Daem orders `[[locked.subject]]` rows by `entity_id` then `subject_id`.
   For a selector-backed skill, `skill_set_member.declaration_identity` on the
   source row identifies the group. Direct skills have no group identity.
-  Schema 8 can also record a group member without an active target in
+  Schemas 8 and 9 can also record a member with no active target in
   `[[locked.inactive_skill]]`. Its `entity_id` and `declaration_identity`
   record membership only. Installing it requires a new lock with a source
   and a placement.
@@ -1638,9 +1647,8 @@ Current lock behavior:
 - Commands that consume a lock as current authority rederive every persisted
   host-load identity from the locked carrier source and the selected manifest
   context. A mismatch blocks `status`, `apply`, `refresh`, and `probe` until
-  `daem lock` regenerates the snapshot. `lock` and `outdated` deliberately
-  treat the previous snapshot as comparison input, so they can repair stale
-  path context rather than being blocked by it.
+  `daem lock` regenerates the snapshot. `outdated` and `update` require
+  a matching snapshot and cannot repair stale path context.
 - Active skills lock one exact-Supply subject and one managed-path projection per
   physical placement. Shared placements coalesce with canonical
   `consumer_targets`, scope, portable destination, content kind, placement mode,
@@ -1658,20 +1666,21 @@ Current lock behavior:
   property is `/`, while `/a~1b` identifies the literal property `a/b`. The field
   records canonical key identity, not permission to mutate that key. The old
   `content_path` wire field is not accepted in the current schema.
-- Daem writes schema 8. Commands that use a lock as a plan can also read
-  schemas 6 and 7. They translate schema 6 aggregate paths to `key_path` in
-  memory and validate both formats under the current lock rules. This
-  preserves source identities and leaves the lockfile untouched.
+- Daem writes [schema 9](install.md#lockfile-schema-9). Plan readers also
+  accept valid locks in schemas 6–8. They translate schema 6 aggregate paths
+  to `key_path` in memory, preserving source identities and leaving the
+  lockfile untouched.
   Lock readers reject unsupported versions, invalid UTF-8, unknown
   keys and shapes, duplicate or zero-facet subjects, unknown realizations,
   invalid correlations, unsupported exact-Supply forms, malformed identities
   or contracts, missing `exact_permission_mode` for exact projections, and
   noncanonical values. `daem lock` and transactional authoring that regenerate
-  the lock may atomically replace schemas 3–6 without reading their contents.
+  the lock may atomically replace schemas 3–6 even without a readable plan.
+  They keep compatible versions from a valid schema 6 plan.
   Schemas 3–5 must be regenerated before use as plans. Schema 3 was published by
   daem v0.1.0; earlier unknown and future schemas cannot be replaced, and
   future schemas require newer daem.
-- Standalone `daem lock` can replace a file with an intact schema 7 or 8
+- Standalone `daem lock` can replace a file with an intact schema 7, 8 or 9
   header and malformed TOML. The rebuild does not relax what lock readers
   accept. Valid TOML with unrecognized lock contents is kept. Incompatible
   changes to a released lockfile's grammar or schema require a new version.
@@ -1855,7 +1864,7 @@ about the documented interpretation difference. `status` and `apply`, including
 `extension.pi_source.bare_scp`. The warning
 identifies the extension and spelling category without repeating its source.
 It does not run Pi, test whether a local path exists, or change the source;
-`lock` and `outdated` remain unchanged. It is guidance, not a check of the
+`lock`, `update` and `outdated` remain unchanged. It is guidance, not a check of the
 installed Pi version's parser or proof that installation will fail.
 
 Lock stores a `host_relation` subject with route identity and operation

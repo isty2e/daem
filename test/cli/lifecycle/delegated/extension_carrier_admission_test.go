@@ -470,8 +470,8 @@ func TestRunUpdateCommandIsNotCarrierLifecycleAlias(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Fatalf("stdout = %q, want empty", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), `unknown command "update"`) {
-		t.Fatalf("stderr = %q, want unknown update command", stderr.String())
+	if !strings.Contains(stderr.String(), "agent-config source") {
+		t.Fatalf("expected an unsupported source kind, got %s", &stderr)
 	}
 	assertNoClaudePluginUpdateClaims(t, stderr.String())
 	testkit.AssertPathMissing(t, lockfilePath)

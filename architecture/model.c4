@@ -145,8 +145,8 @@ model {
         description 'Publishes one starter manifest under file-set-only admission.'
         link ../internal/workflow/init 'Initialization'
       }
-      lock = component 'Lock and outdated' {
-        description 'Shares lock generation between comparison and write paths. Lock writes can retire only qualified completed evidence.'
+      lock = component 'Lock, update and outdated' {
+        description 'Lock synchronizes working inputs. Update advances selected versions. Outdated previews the same update. Only lock writes can retire qualified completed records.'
         link ../internal/workflow/lock 'Lock and comparison workflow'
       }
       status = component 'Status' {
@@ -211,7 +211,8 @@ model {
         link ../internal/workflow/readiness/output_inventory.go 'Output inventory'
       }
       generate = component 'Prospective lock generation' {
-        description 'Resolves supply, builds the lock snapshot and encodes it. It does not publish the caller’s declaration or lock.'
+        description 'Builds and encodes the candidate from the requested selection and prior snapshot. The caller controls publication.'
+        link ../internal/realization/lock/build/update.go 'Select version choices before acquisition'
         link ../internal/workflow/lock/generate/generate.go 'Lock generation'
       }
       cleanup = component 'Completed-record cleanup' {
@@ -388,9 +389,9 @@ model {
       }
       source = component 'Source acquisition' {
         description '''
-          Backends open rooted artifact views and own cache policy. Lock generation resolves symbolic selectors.
-          Observation and payload preparation request the recorded commit or immutable S3 version for a matching
-          declaration. A qualified Git snapshot or export can satisfy a remote pin without a fetch.
+          Backends open rooted artifact views and own cache policy. New sources and explicit updates resolve
+          symbolic selectors. Synchronization, observation and payload preparation request the recorded commit
+          or immutable S3 version for a matching declaration. A qualified Git snapshot or export can satisfy a remote pin without a fetch.
         '''
         link ../internal/supply/source/resolution 'Source resolver'
         link ../internal/assurance/observe/lock/source_epoch.go 'Batched observation of locked inputs'

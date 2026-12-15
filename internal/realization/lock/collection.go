@@ -15,6 +15,9 @@ import (
 // CurrentVersion is the supported canonical lock snapshot schema version.
 const CurrentVersion = contractversion.LockfileSchema
 
+// LegacyVersion represents plans read from schemas 6–8 without discovery evidence.
+const LegacyVersion = 8
+
 // File is the canonical reproducible lock snapshot.
 type File struct {
 	Version int
@@ -142,7 +145,7 @@ func (section LockedSection) OrderLen() int { return len(section.orderConstraint
 
 // Validate rejects malformed or non-canonical lock snapshots.
 func Validate(file File) error {
-	if file.Version != CurrentVersion && file.Version != DiscoveryVersion {
+	if file.Version != CurrentVersion && file.Version != LegacyVersion {
 		return fmt.Errorf("unsupported lockfile version %d", file.Version)
 	}
 	canonical, err := NewLockedSection(
@@ -153,7 +156,7 @@ func Validate(file File) error {
 	if err != nil {
 		return err
 	}
-	if file.Version == DiscoveryVersion {
+	if file.Version == CurrentVersion {
 		if file.Locked.discovery == nil {
 			return fmt.Errorf("missing lock discovery evidence")
 		}
@@ -261,7 +264,7 @@ func BuildDelta(before File, after File) Delta {
 		entries:        entries,
 		orderEntries:   buildOrderDelta(before, after),
 		listingChanges: compareSkillListings(before.Locked, after.Locked),
-		membershipChanged: before.Version == DiscoveryVersion && after.Version == DiscoveryVersion &&
+		membershipChanged: before.Version == CurrentVersion && after.Version == CurrentVersion &&
 			(!slices.Equal(before.Locked.inactiveSkills, after.Locked.inactiveSkills) ||
 				!before.Locked.ExcludedKeys().Equal(after.Locked.ExcludedKeys())),
 	}
