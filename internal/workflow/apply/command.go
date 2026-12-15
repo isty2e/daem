@@ -488,6 +488,7 @@ type CommandInput struct {
 	conflictDiscovery      conflictDiscovery
 	approvedHookAssets     reconcile.HookAssetSettlements
 	selectedProjections    reconcile.SelectedProjections
+	setting                *settingHandoff
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
 	nativeReplacement      topologyprojection.ReplacementSelection
@@ -545,6 +546,7 @@ type commandContext struct {
 	Selection                    targetselection.Selection
 	NamedSelection               NamedSelection
 	SelectedProjections          reconcile.SelectedProjections
+	setting                      *settingHandoff
 	SourceEpoch                  lockobserve.SourceEpoch
 	PersistenceEpoch             readiness.PersistenceEpoch
 	physicalBudget               *physicalwork.Budget
@@ -720,7 +722,7 @@ func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile
 	if err != nil {
 		return qualified, err
 	}
-	declarations, err := captureDeclarationRevisions(ctx, paths.ManifestPath, lockfilePath)
+	declarations, err := captureDeclarationRevisions(ctx, input.setting.declarations(paths.ManifestPath, lockfilePath)...)
 	if err != nil {
 		if barrierErr := barrier.Validate(ctx); barrierErr != nil {
 			return qualified, errors.Join(err, barrierErr)
@@ -899,11 +901,18 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		HookContributionEncoder: hookcodec.CanonicalHookContribution,
 		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
 	}
-	release, err := readiness.PlanPathRelease(ctx, assessmentInput)
+	var release *readiness.PathRelease
+	var err error
+	switch {
+	case input.setting.releaseOnly():
+		release, err = readiness.PlanSettingRelease(ctx, assessmentInput)
+	case input.setting == nil:
+		release, err = readiness.PlanPathRelease(ctx, assessmentInput)
+	}
 	if err != nil {
 		return planned, err
 	}
-	if release != nil {
+	if release != nil && len(release.Retiring) != 0 {
 		planned.pathRelease, err = preparePathRelease(ctx, loaded, release)
 		if err != nil {
 			return planned, err
@@ -918,6 +927,20 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		result.PathReleases = release.Retiring
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
+	if input.setting.releaseOnly() {
+		// There is no ordinary assessment or remainder. The release record
+		// binds the full before and after snapshots, including retained keys.
+		result.Reconciliation, err = reconcile.NewResult(reconcile.ResultInput{Context: operationContext})
+		if err != nil {
+			return planned, err
+		}
+		result.ReconciliationReady, result.NamedWorkOnly = true, true
+		planned.result = result
+		planned.assessment = readiness.Assessment{
+			StatePath: loaded.Paths.StatefilePath, Owner: release.Owner, Reconciliation: result.Reconciliation,
+		}
+		return planned, nil
+	}
 
 	planning, observation, err := assessor(ctx, assessmentInput)
 	planned.nativeOperation = observation
@@ -926,6 +949,11 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			err = namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
 		}
 		return planned, err
+	}
+	if input.setting != nil {
+		if err := input.setting.requireAdoption(planning); err != nil {
+			return planned, err
+		}
 	}
 
 	deferred := input.deferredOutputs
@@ -956,8 +984,10 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
-	retained := diagnose.RetainedSkillDiscoveryDiagnostics(ctx, loaded.Paths, loaded.RuntimeEnvironment.Skills(), loaded.Selection, planning.Reconciliation)
-	result.Diagnostics = append(result.Diagnostics, loaded.NamedSelection.diagnostics(retained)...)
+	if input.setting == nil {
+		retained := diagnose.RetainedSkillDiscoveryDiagnostics(ctx, loaded.Paths, loaded.RuntimeEnvironment.Skills(), loaded.Selection, planning.Reconciliation)
+		result.Diagnostics = append(result.Diagnostics, loaded.NamedSelection.diagnostics(retained)...)
+	}
 	if err := ctx.Err(); err != nil {
 		planned.result = result
 		planned.assessment = planning
@@ -1124,7 +1154,11 @@ func loadCommandInputsAtPaths(
 		}
 		input.TargetValues = []string{string(environment.AgentConfigs()[0].Target())}
 	}
-	locked, lockfileErr := lockfile.Load(ctx, result.LockfilePath)
+	var locked lock.File
+	var lockfileErr error
+	if !input.setting.releaseOnly() {
+		locked, lockfileErr = lockfile.Load(ctx, result.LockfilePath)
+	}
 	if lockfileErr == nil && input.nativeReplacement != nil {
 		locked, err = locked.AgentConfigOnly(input.nativeReplacement.Declaration())
 		if err != nil {
@@ -1137,12 +1171,14 @@ func loadCommandInputsAtPaths(
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
 		}
 		lockfileMissing = true
-	} else if err := validateSelectedExtensionOrder(
-		environment.Extensions(),
-		locked,
-		aggregatecodec.ExtensionOrderIdentityResolver(paths),
-	); err != nil {
-		return commandContext{}, result, err
+	} else if input.setting == nil {
+		if err := validateSelectedExtensionOrder(
+			environment.Extensions(),
+			locked,
+			aggregatecodec.ExtensionOrderIdentityResolver(paths),
+		); err != nil {
+			return commandContext{}, result, err
+		}
 	}
 
 	// Each planning pass owns one persistence epoch. Execute performs a new pass
@@ -1173,6 +1209,11 @@ func loadCommandInputsAtPaths(
 	if err != nil {
 		return commandContext{}, result, err
 	}
+	if input.setting != nil {
+		if err := input.setting.requirePolicy(environment, currentState); err != nil {
+			return commandContext{}, result, err
+		}
+	}
 	availableTargets, err := readiness.FromManifestLockAndState(
 		environment,
 		locked,
@@ -1189,6 +1230,36 @@ func loadCommandInputsAtPaths(
 
 	if lockfileMissing {
 		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
+	}
+	if input.setting != nil {
+		loaded := commandContext{
+			Paths: paths, RuntimeEnvironment: environment, Lockfile: locked, Selection: selection,
+			SelectedProjections: input.selectedProjections, setting: input.setting,
+			PersistenceEpoch: persistenceEpoch, physicalBudget: physicalBudget,
+			ManageUnmanagedMatches: input.ManageUnmanagedMatches,
+		}
+		if input.setting.releaseOnly() {
+			return loaded, result, nil
+		}
+		if _, ok := locked.Locked.Subject(input.setting.subject); !ok {
+			return commandContext{}, result, fmt.Errorf("setting %q is not active in the lock", input.setting.subject)
+		}
+		sources := lockobserve.OnlySources(nil)
+		if input.setting.unit.Resource().Kind() == entity.KindAgentConfig {
+			sources, err = lockobserve.OnlyKeySource(input.setting.subject)
+			if err != nil {
+				return commandContext{}, result, err
+			}
+		}
+		loaded.SourceEpoch, err = lockobserve.ResolveSelectedSourceEpoch(
+			ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
+			environment, locked, selection, nativeconfig.DocumentLimits(),
+			sources,
+		)
+		if err != nil {
+			return commandContext{}, result, fmt.Errorf("resolve selected setting source: %w", err)
+		}
+		return loaded, result, nil
 	}
 
 	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())

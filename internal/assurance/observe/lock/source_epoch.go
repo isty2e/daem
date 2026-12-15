@@ -18,6 +18,8 @@ import (
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
+	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 const defaultMaxParallelSourceObservations = 4
@@ -32,6 +34,7 @@ type sourceObservationFact struct {
 // value admits all target-selected sources. A named release can need none.
 type SourceScope struct {
 	only map[entity.ID]struct{}
+	key  *topology.SubjectID
 }
 
 func OnlySources(ids []entity.ID) SourceScope {
@@ -40,6 +43,18 @@ func OnlySources(ids []entity.ID) SourceScope {
 		scope.only[id] = struct{}{}
 	}
 	return scope
+}
+
+// OnlyKeySource requests evidence for one atomic projection, not a
+// comparison of the complete source file.
+func OnlyKeySource(subject topology.SubjectID) (SourceScope, error) {
+	id, _, ok := topologyprojection.AgentConfigKeyIdentity(subject)
+	if !ok {
+		return SourceScope{}, fmt.Errorf("key source selection requires a native key projection")
+	}
+	scope := OnlySources([]entity.ID{id})
+	scope.key = &subject
+	return scope, nil
 }
 
 func (scope SourceScope) includes(id entity.ID) bool {
@@ -367,7 +382,7 @@ func (epoch SourceEpoch) Observations(ctx context.Context) (ObservationSet, erro
 	if err != nil {
 		return ObservationSet{}, err
 	}
-	nativeDocuments, err := nativeDocumentLockObservations(ctx, epoch, epoch.nativeDocuments)
+	nativeDocuments, err := epoch.nativeDocumentLockObservations(ctx)
 	if err != nil {
 		return ObservationSet{}, err
 	}

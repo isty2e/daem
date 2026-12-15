@@ -27,9 +27,8 @@ type NativeSourceStaleError struct {
 func (failure NativeSourceStaleError) Error() string { return ErrNativeSourceStale.Error() }
 func (failure NativeSourceStaleError) Unwrap() error { return ErrNativeSourceStale }
 
-// NativeSourceObservation retains one positively matched source and its complete
-// projections, including an empty key source. It is not a freshness lease or an
-// execution grant.
+// NativeSourceObservation retains the locked source and verified projections.
+// An exact key selection qualifies only that key, not the other source bytes.
 type NativeSourceObservation struct {
 	source      lock.LockedSubjectContract
 	projections []lock.LockedSubjectContract
@@ -130,16 +129,22 @@ func (epoch SourceEpoch) NativeSource(ctx context.Context, resource agentconfig.
 		if candidate.resource.Source() != resource.Source() || candidate.placement != placement {
 			return NativeSourceObservation{}, fmt.Errorf("native source request differs from the selected declaration")
 		}
-		observations, err := nativeDocumentLockObservations(ctx, epoch, []nativeDocumentObservationCandidate{candidate})
+		matched, err := candidate.matches(ctx, epoch, epoch.scope.key)
 		if err != nil {
 			return NativeSourceObservation{}, err
 		}
-		if observations[0].Stale() {
+		if !matched {
 			return NativeSourceObservation{}, NativeSourceStaleError{DeclarationID: resource.ID()}
 		}
 
 		projections := make([]lock.LockedSubjectContract, 0, len(candidate.keys))
-		if placement.Ownership() == agentconfig.OwnershipKeys {
+		if key := epoch.scope.key; key != nil {
+			contract, present := candidate.keys[*key]
+			if !present {
+				return NativeSourceObservation{}, NativeSourceStaleError{DeclarationID: resource.ID()}
+			}
+			projections = append(projections, contract)
+		} else if placement.Ownership() == agentconfig.OwnershipKeys {
 			for _, contract := range candidate.keys {
 				projections = append(projections, contract)
 			}

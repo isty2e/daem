@@ -281,21 +281,21 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	var mcpContracts []lock.LockedSubjectContract
-	if !projections.Restricted() {
-		selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
-		if err != nil {
-			return Assessment{}, err
-		}
-		selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
-			return projections.Excludes(contract.SubjectID())
-		})
-		mcpContracts, err = observationCoveredMCPProjectionContracts(
-			selectedMCPContracts, aggregateInputs.evidence, aggregateInputs.failures,
-		)
-		if err != nil {
-			return Assessment{}, err
-		}
+	selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
+	if err != nil {
+		return Assessment{}, err
+	}
+	selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
+		return !projections.Includes(contract.SubjectID())
+	})
+	mcpContracts, err := observationCoveredMCPProjectionContracts(
+		selectedMCPContracts, aggregateInputs.evidence, aggregateInputs.failures,
+	)
+	if err != nil {
+		return Assessment{}, err
+	}
+	if projections.Restricted() && len(mcpContracts) != len(selectedMCPContracts) {
+		return Assessment{}, fmt.Errorf("selected MCP setting lacks matching observation evidence")
 	}
 	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
 	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, operationContext == reconcile.ContextInspect, native...)
@@ -346,7 +346,22 @@ func buildAssessment(
 	if len(native) != 0 {
 		planInput.nativeSources = native[0].sources
 	}
+	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
+	if err != nil {
+		return Assessment{}, err
+	}
+	if !projections.Restricted() || len(mcpContracts) != 0 {
+		planInput.mcpEffective, err = observeProviderEffectiveMCP(
+			ctx, paths, resolver, mcpContracts, currentState, selection, codecs, configReader, projections.Restricted(),
+		)
+		if err != nil {
+			return Assessment{}, err
+		}
+	}
 	if projections.Restricted() {
+		if err := requireCurrentMCPProviders(ctx, paths, locked, mcpContracts); err != nil {
+			return Assessment{}, err
+		}
 		assessment, err := assembleAssessment(ctx, planInput)
 		if err != nil {
 			return Assessment{}, err
@@ -358,23 +373,6 @@ func buildAssessment(
 		return assessment, nil
 	}
 
-	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
-	if err != nil {
-		return Assessment{}, err
-	}
-	mcpEffective, err := observeProviderEffectiveMCP(
-		ctx,
-		paths,
-		resolver,
-		mcpContracts,
-		currentState,
-		selection,
-		codecs,
-		configReader,
-	)
-	if err != nil {
-		return Assessment{}, err
-	}
 	var declaredCodex []desiredextension.Extension
 	for _, declaration := range environment.Extensions() {
 		if declaration.Target() == target.TargetCodex && selection.Includes(target.TargetCodex) {
@@ -415,7 +413,7 @@ func buildAssessment(
 	}
 
 	planInput.carrierIntents = carrierIntents
-	planInput.mcpEffective = mcpEffective
+
 	planInput.relationObservations = relationObservations
 	planInput.providerObservations = providerObservations
 	planInput.extensionOrderFacts = extensionOrderFacts

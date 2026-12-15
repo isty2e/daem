@@ -26,6 +26,7 @@ import (
 // facts. Pi dispatch consumes recorded codecs rather than inferring a backend from provider presence.
 type Input struct {
 	Context            context.Context
+	PassiveOnly        bool
 	Contracts          []lock.LockedSubjectContract
 	Previous           []aggregate.SubjectContribution
 	Retiring           []aggregate.SubjectContribution
@@ -139,6 +140,9 @@ func Observe(input Input) (ObservationSet, error) {
 					return mcpeffective.Observation{}, err
 				}
 				if !retiring {
+					if input.PassiveOnly {
+						return mcpeffective.Observation{}, fmt.Errorf("qualifying %q requires a Pi version command; use ordinary apply", subject)
+					}
 					if err := input.Context.Err(); err != nil {
 						return mcpeffective.Observation{}, err
 					}

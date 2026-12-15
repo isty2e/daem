@@ -27,17 +27,23 @@ func observeProviderEffectiveMCP(
 	selection targetselection.Selection,
 	codecs aggregate.CodecCatalog,
 	readFile func(context.Context, string, int64) ([]byte, bool, error),
+	passiveOnly bool,
 ) (mcpeffectivehost.ObservationSet, error) {
 	previous, err := managedMCPProjections(currentState, selection)
 	if err != nil {
 		return mcpeffectivehost.ObservationSet{}, err
 	}
 
+	var retiring []aggregate.SubjectContribution
+	if !passiveOnly {
+		retiring = retiringMCPProjections(contracts, previous)
+	}
 	return mcpeffectivehost.Observe(mcpeffectivehost.Input{
+		PassiveOnly:        passiveOnly,
 		Context:            ctx,
 		Contracts:          contracts,
 		Previous:           previous,
-		Retiring:           retiringMCPProjections(contracts, previous),
+		Retiring:           retiring,
 		Codecs:             codecs,
 		WorkDir:            paths.ManifestRoot,
 		ResolveDestination: resolver,

@@ -23,12 +23,13 @@ import (
 )
 
 type nativeDocumentObservationCandidate struct {
-	policy    desired.UnmanagedSet
-	resource  agentconfig.Config
-	locked    lock.LockedSubjectContract
-	placement configuration.Placement
-	limits    configdocument.Limits
-	keys      map[topology.SubjectID]lock.LockedSubjectContract
+	policy       desired.UnmanagedSet
+	resource     agentconfig.Config
+	locked       lock.LockedSubjectContract
+	placement    configuration.Placement
+	limits       configdocument.Limits
+	keys         map[topology.SubjectID]lock.LockedSubjectContract
+	hasDiscovery bool
 }
 
 // ResolveNativeDocumentSourceEpoch observes native and ordinary sources in one selected epoch.
@@ -102,43 +103,23 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, environment de
 		if err != nil {
 			return nil, err
 		}
-		candidates = append(candidates, nativeDocumentObservationCandidate{policy: environment.Unmanaged(), resource: resource, locked: contract, placement: placement, limits: limits, keys: keys[resource.ID()]})
+		candidates = append(candidates, nativeDocumentObservationCandidate{
+			policy: environment.Unmanaged(), resource: resource, locked: contract,
+			placement: placement, limits: limits, keys: keys[resource.ID()],
+			hasDiscovery: locked.Locked.DiscoveryDigest() != "",
+		})
 	}
 	return candidates, nil
 }
 
-func nativeDocumentLockObservations(ctx context.Context, epoch SourceEpoch, candidates []nativeDocumentObservationCandidate) ([]observe.ExactSupplyObservation, error) {
-	observations := make([]observe.ExactSupplyObservation, 0, len(candidates))
-	for _, candidate := range candidates {
-		if ctx == nil {
-			return nil, fmt.Errorf("native source observation context is required")
-		}
-		if err := ctx.Err(); err != nil {
+func (epoch SourceEpoch) nativeDocumentLockObservations(ctx context.Context) ([]observe.ExactSupplyObservation, error) {
+	observations := make([]observe.ExactSupplyObservation, 0, len(epoch.nativeDocuments))
+	for _, candidate := range epoch.nativeDocuments {
+		matched, err := candidate.matches(ctx, epoch, nil)
+		if err != nil {
 			return nil, err
 		}
-		resolution, err := epoch.sourceResolution(candidate.resource.ID(), candidate.resource.Source())
-		if err != nil {
-			return nil, fmt.Errorf("native document %q source: %w", candidate.resource.ID(), err)
-		}
-		identity := resolution.Identity()
-		if identity.Kind() != artifact.ArtifactKindFile {
-			return nil, fmt.Errorf("native document %q: expected a file source", candidate.resource.ID())
-		}
-		lockedIdentity, hasIdentity := candidate.locked.ExactSupply()
-		lockedPlacement, hasPlacement := candidate.locked.AgentConfigPlacement()
-		stale := !hasIdentity || !lockedIdentity.Equal(identity) || !hasPlacement || lockedPlacement != candidate.placement
-		if !stale {
-			if candidate.placement.Ownership() == agentconfig.OwnershipKeys {
-				matched, err := candidate.matchesKeyProjections(ctx, resolution)
-				if err != nil {
-					return nil, fmt.Errorf("native keys %q verify source: %w", candidate.resource.ID(), err)
-				}
-				stale = !matched
-			} else if err := resolution.View().Verify(ctx, identity); err != nil {
-				return nil, fmt.Errorf("native document %q verify source: %w", candidate.resource.ID(), err)
-			}
-		}
-		observation, err := observe.NewExactSupplyObservation(candidate.locked.SubjectID(), stale)
+		observation, err := observe.NewExactSupplyObservation(candidate.locked.SubjectID(), !matched)
 		if err != nil {
 			return nil, err
 		}
@@ -147,7 +128,51 @@ func nativeDocumentLockObservations(ctx context.Context, epoch SourceEpoch, cand
 	return observations, nil
 }
 
-func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx context.Context, resolution acquisition.Resolution) (bool, error) {
+func (candidate nativeDocumentObservationCandidate) matches(ctx context.Context, epoch SourceEpoch, key *topology.SubjectID) (bool, error) {
+	if ctx == nil {
+		return false, fmt.Errorf("native source observation context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	resolution, err := epoch.sourceResolution(candidate.resource.ID(), candidate.resource.Source())
+	if err != nil {
+		return false, fmt.Errorf("native document %q source: %w", candidate.resource.ID(), err)
+	}
+	identity := resolution.Identity()
+	if identity.Kind() != artifact.ArtifactKindFile {
+		return false, fmt.Errorf("native document %q: expected a file source", candidate.resource.ID())
+	}
+	lockedIdentity, hasIdentity := candidate.locked.ExactSupply()
+	lockedPlacement, hasPlacement := candidate.locked.AgentConfigPlacement()
+	if !hasIdentity || !hasPlacement || lockedPlacement != candidate.placement {
+		return false, nil
+	}
+	changes := lockedIdentity.Changes(identity)
+	// Only a validated discovery set can distinguish a new sibling from
+	// an omitted lock row. Legacy and immutable inputs keep exact checks.
+	if key != nil && candidate.hasDiscovery && candidate.placement.UsesKeyOwnership() && candidate.resource.Source().IsWorkingAt(lockedIdentity.ResolvedRef()) {
+		changes.ContentHash = false
+	} else {
+		key = nil
+	}
+	if changes != (artifact.ExactIdentityChanges{}) {
+		return false, nil
+	}
+	if candidate.placement.UsesKeyOwnership() {
+		matched, err := candidate.matchesKeyProjections(ctx, resolution, key)
+		if err != nil {
+			return false, fmt.Errorf("native keys %q verify source: %w", candidate.resource.ID(), err)
+		}
+		return matched, nil
+	}
+	if err := resolution.View().Verify(ctx, identity); err != nil {
+		return false, fmt.Errorf("native document %q verify source: %w", candidate.resource.ID(), err)
+	}
+	return true, nil
+}
+
+func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx context.Context, resolution acquisition.Resolution, key *topology.SubjectID) (bool, error) {
 	content, err := directfile.ReadExact(ctx, resolution.View(), resolution.Identity())
 	if err != nil {
 		return false, err
@@ -156,12 +181,15 @@ func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx co
 	if err != nil {
 		return false, err
 	}
-	if len(items) != len(candidate.keys) {
+	if key == nil && len(items) != len(candidate.keys) {
 		return false, nil
 	}
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return false, err
+		}
+		if key != nil && item.SubjectID() != *key {
+			continue
 		}
 		expected, err := lock.NewAgentConfigKeySubjectContract(candidate.resource.ID(), item.SubjectID(), item.Contribution(), candidate.placement)
 		if err != nil {
@@ -171,6 +199,9 @@ func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx co
 		if !present || !actual.Equal(expected) {
 			return false, nil
 		}
+		if key != nil {
+			return true, ctx.Err()
+		}
 	}
-	return true, ctx.Err()
+	return key == nil, ctx.Err()
 }

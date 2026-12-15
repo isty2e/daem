@@ -21,11 +21,23 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
+func (loaded commandContext) localSourcePaths() ([]string, error) {
+	env := loaded.RuntimeEnvironment
+	if handoff := loaded.setting; handoff != nil {
+		if handoff.release || handoff.unit.Key().IsRoot() {
+			return nil, nil
+		}
+		var err error
+		env, err = env.AgentConfigOnly(handoff.unit.Resource())
+		if err != nil {
+			return nil, err
+		}
+	}
+	return localEntityArtifactSourceAuthorityPaths(loaded.Paths, env)
+}
+
 func rejectLocalSourceMutationOverlap(planned commandPlan) error {
-	authorityPaths, err := localEntityArtifactSourceAuthorityPaths(
-		planned.context.Paths,
-		planned.context.RuntimeEnvironment,
-	)
+	authorityPaths, err := planned.context.localSourcePaths()
 	if err != nil {
 		return err
 	}

@@ -47,11 +47,8 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return applyAuthorityEvidence{}, err
 	}
 	result := planned.result
-	builder := operationplan.NewBuilder(
-		operationplan.RevisionsFirstEffect,
-		[]string{result.ManifestPath, result.LockfilePath},
-		0,
-	)
+	declarations := planned.context.setting.declarations(result.ManifestPath, result.LockfilePath)
+	builder := operationplan.NewBuilder(operationplan.RevisionsFirstEffect, declarations, 0)
 	physicalOccupancies := make(physicalOccupancyIndex)
 	nativeActors := make(map[aggregate.DocumentAddress]aggregate.DocumentAddress)
 	if planned.nativePlan != nil {
@@ -63,11 +60,10 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	}
 	registryAccess := mutation.AccessShared
 	requiresRegistry := planned.nativePlan != nil
-	if err := builder.AddLogicalPair(result.ManifestPath, mutation.AccessShared, mutation.AccessShared); err != nil {
-		return applyAuthorityEvidence{}, err
-	}
-	if err := builder.AddLogicalPair(result.LockfilePath, mutation.AccessShared, mutation.AccessShared); err != nil {
-		return applyAuthorityEvidence{}, err
+	for _, path := range declarations {
+		if err := builder.AddLogicalPair(path, mutation.AccessShared, mutation.AccessShared); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
 	}
 	stateReferentAccess := mutation.AccessShared
 	if planned.pathRelease != nil || planned.nativePlan != nil && planned.nativePlan.opaque {
@@ -129,10 +125,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		requiresRegistry, registryAccess = true, mutation.AccessExclusive
 		break
 	}
-	localSources, err := localEntityArtifactSourceAuthorityPaths(
-		planned.context.Paths,
-		planned.context.RuntimeEnvironment,
-	)
+	localSources, err := planned.context.localSourcePaths()
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}

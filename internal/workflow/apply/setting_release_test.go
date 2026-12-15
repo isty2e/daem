@@ -23,7 +23,8 @@ import (
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
 
-func TestReleasePiMCPSettingKeepsSiblingAndProvider(t *testing.T) {
+func managedPiServerPair(t *testing.T) (string, daempaths.Paths) {
+	t.Helper()
 	root, manifest := writePiProviderMCPFixtureWithServers(t, `
 [[mcp_server]]
 name = "context7"
@@ -46,6 +47,12 @@ command = "other"
 	if err != nil {
 		t.Fatal(err)
 	}
+	return root, paths
+}
+
+func TestReleasePiMCPSettingKeepsSiblingAndProvider(t *testing.T) {
+	root, paths := managedPiServerPair(t)
+	manifest := paths.ManifestPath
 	before := loadApplyStatefile(t, paths.StatefilePath)
 	subject, err := topologymcp.ProjectionSubject(target.TargetPi, target.ScopeProject, "context7")
 	if err != nil {

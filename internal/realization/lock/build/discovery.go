@@ -136,8 +136,7 @@ func resolveInputs(ctx context.Context, resolver acquisition.Resolver, tasks []s
 		if err != nil {
 			return nil, task.wrapSourceError(err)
 		}
-		if task.sourceSpec.Kind() == source.SourceKindLocal ||
-			task.sourceSpec.Kind() == source.SourceKindS3 && !source.IsImmutableS3Version(string(expected.ResolvedRef())) {
+		if task.sourceSpec.IsWorkingAt(expected.ResolvedRef()) {
 			continue
 		}
 		if request.Update == nil {

@@ -3,8 +3,8 @@ package authoring
 import (
 	"fmt"
 
-	"github.com/isty2e/daem/internal/declaration"
 	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
+	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	declarationnormalize "github.com/isty2e/daem/internal/declaration/normalize"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
@@ -20,28 +20,8 @@ type policyDeclaration struct {
 	environment desired.Environment
 }
 
-// The ordinary manifest reader still rejects exclusions. Only the policy
-// editor separates those blocks and validates them together with the recipes.
 func readPolicyDeclaration(content []byte) (policyDeclaration, error) {
-	blocks, err := declarationcodec.ScanUnmanagedBlocks(content)
-	if err != nil {
-		return policyDeclaration{}, err
-	}
-	recipes := content
-	if len(blocks) != 0 {
-		recipes, err = declarationcodec.RewriteUnmanaged(content, blocks, desired.UnmanagedSet{})
-		if err != nil {
-			return policyDeclaration{}, err
-		}
-	}
-	raw, err := declaration.DecodeManifest(recipes)
-	if err != nil {
-		return policyDeclaration{}, err
-	}
-	for _, block := range blocks {
-		raw.Unmanaged = append(raw.Unmanaged, block.Rows...)
-	}
-	env, err := declarationnormalize.Manifest(raw)
+	env, blocks, err := declarationmanifest.DecodePolicy(content)
 	if err != nil {
 		return policyDeclaration{}, err
 	}

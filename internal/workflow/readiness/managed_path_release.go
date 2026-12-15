@@ -29,6 +29,19 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	if input.Environment.Unmanaged().Empty() {
 		return nil, nil
 	}
+	return planRelease(ctx, input, false)
+}
+
+// PlanSettingRelease uses recorded authority without constructing an ordinary
+// remainder. An empty transition still identifies the owner checked on retry.
+func PlanSettingRelease(ctx context.Context, input Input) (*PathRelease, error) {
+	if len(input.SelectedProjections.Subjects()) != 1 || input.Environment.Unmanaged().Empty() {
+		return nil, fmt.Errorf("setting release requires one selected projection and an exclusion")
+	}
+	return planRelease(ctx, input, true)
+}
+
+func planRelease(ctx context.Context, input Input, settingOnly bool) (*PathRelease, error) {
 	if input.PersistenceEpoch == nil {
 		return nil, fmt.Errorf("management release requires selected State")
 	}
@@ -40,9 +53,9 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	if err != nil {
 		return nil, err
 	}
-	expectations, err := managedPathExpectations(input.Environment, input.Lockfile.Locked)
-	if err != nil {
-		return nil, err
+	paths := before.ManagedPaths()
+	if settingOnly {
+		paths = nil
 	}
 
 	// Resolve ownership by address, without reading a retiring file or tree.
@@ -52,11 +65,11 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	}
 	ordinary := slices.DeleteFunc(before.ManagedAggregates(), func(row durable.ManagedAggregateState) bool {
 		_, _, native := topologyprojection.AgentConfigKeyIdentity(row.Subject())
-		return native
+		return native || settingOnly && !input.SelectedProjections.Includes(row.Subject())
 	})
 	own, err := ownershipobserve.Build(ownershipobserve.Input{
 		Paths: input.Paths, Resolver: ownershipobserve.DestinationResolver(input.Resolver),
-		StatePaths: before.ManagedPaths(), StateAggregates: ordinary,
+		StatePaths: paths, StateAggregates: ordinary,
 		Selection: input.Selection, Registry: registry,
 	})
 	if err != nil {
@@ -74,11 +87,18 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 		Context: input.Context,
 		Before:  before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Owner: own.Owner, Ownership: observations,
 	}
-	plan, err := planPathRelease(input.Environment, input.Lockfile.Locked, selected, expectations)
-	if err != nil {
-		return nil, err
+	plan := reconcileprojection.ManagedPathRelease{After: before}
+	if !settingOnly {
+		expectations, err := managedPathExpectations(input.Environment, input.Lockfile.Locked)
+		if err != nil {
+			return nil, err
+		}
+		plan, err = planPathRelease(input.Environment, input.Lockfile.Locked, selected, expectations)
+		if err != nil {
+			return nil, err
+		}
 	}
-	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil || len(plan.Retiring) == 0 {
+	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil || !settingOnly && len(plan.Retiring) == 0 {
 		return nil, err
 	}
 	if !input.PersistenceEpoch.owner.ExactEqual(own.Owner) {

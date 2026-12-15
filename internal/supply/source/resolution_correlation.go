@@ -13,6 +13,11 @@ func IsImmutableS3Version(versionID string) bool {
 	return versionID != "" && versionID != "null"
 }
 
+// IsWorkingAt reports whether the correlated revision can change in place.
+func (s Source) IsWorkingAt(ref artifact.ResolvedRef) bool {
+	return s.Kind() == SourceKindLocal || s.Kind() == SourceKindS3 && !IsImmutableS3Version(string(ref))
+}
+
 // AtRevision returns the retrieval address for a previously resolved source.
 // Working inputs have no immutable address and must be read again.
 func (s Source) AtRevision(id artifact.SourceID, ref artifact.ResolvedRef) (Source, error) {

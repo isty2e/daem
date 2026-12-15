@@ -89,11 +89,7 @@ func buildManagedAggregatePlanningInputs(
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected Hook contributions: %w", err)
 	}
-	servers, err := environment.ManagedMCPServers()
-	if err != nil {
-		return managedAggregatePlanningInputs{}, err
-	}
-	mcpExpected, err := lockrefine.MCPSubjects(servers, environment.Extensions(), mcpEncoder)
+	mcpExpected, err := lockrefine.ManagedMCPSubjects(environment, mcpEncoder)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected MCP contributions: %w", err)
 	}

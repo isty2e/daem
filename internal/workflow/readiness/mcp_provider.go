@@ -103,6 +103,25 @@ func observeMCPProviders(
 	})
 }
 
+// A setting may depend on a provider without taking over its carrier. Do
+// not authorize an installation or replay to satisfy a local handoff.
+func requireCurrentMCPProviders(ctx context.Context, paths daempaths.Paths, locked lock.File, contracts []lock.LockedSubjectContract) error {
+	observations, err := observeMCPProviders(ctx, paths, locked, contracts)
+	if err != nil {
+		return err
+	}
+	for _, observation := range observations {
+		required, err := providerRequiredCodec(locked.Locked, observation)
+		if err != nil {
+			return err
+		}
+		if observation.State() != mcpprovider.StateCurrent || observation.MappedCodec() != required {
+			return fmt.Errorf("MCP setting needs an installed, compatible provider; use ordinary apply")
+		}
+	}
+	return nil
+}
+
 func planMCPProviderPrerequisites(
 	locked lock.File,
 	observations []mcpprovider.Observation,

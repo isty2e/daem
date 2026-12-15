@@ -90,6 +90,38 @@ func TestPiNativeSourceContextRetainsDistinctDirectoryEntries(t *testing.T) {
 	}
 }
 
+func TestPiNativePassiveObservationRefusesBeforeVersionCommand(t *testing.T) {
+	workDir, bin := t.TempDir(), t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	t.Setenv("PATH", bin)
+	trace := filepath.Join(bin, "observed")
+	t.Setenv("DAEM_VERSION_TRACE", trace)
+	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte(`#!/bin/sh
+echo called >> "$DAEM_VERSION_TRACE"
+echo 1.0.2
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resolver := hostpath.NewResolver(workDir).WithDestinationOverride(pihostpath.DestinationOverride(workDir))
+	input := Input{
+		Context: t.Context(), Codecs: aggregatecodec.Catalog(), WorkDir: workDir, ResolveDestination: resolver.Resolve,
+		Contracts: nativeCatalogContracts(t, target.ScopeProject, "one"), PassiveOnly: true,
+	}
+	if _, err := Observe(input); err == nil {
+		t.Fatal("passive qualification accepted a command-dependent contract")
+	}
+	if _, err := os.Stat(trace); !os.IsNotExist(err) {
+		t.Fatalf("unexpected version query: %v", err)
+	}
+	input.PassiveOnly = false
+	if _, err := Observe(input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trace); err != nil {
+		t.Fatalf("ordinary observation did not reach version probe: %v", err)
+	}
+}
+
 func TestPiNativeQualificationLifetimeIsOperationAndScopeLocal(t *testing.T) {
 	workDir, agentRoot := t.TempDir(), t.TempDir()
 	queryLog := installNativeQueryCanary(t)

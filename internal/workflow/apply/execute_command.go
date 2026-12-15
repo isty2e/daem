@@ -187,7 +187,9 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		metadataErr = attemptMetadataConversion(ctx, planned)
+		if execution.request.setting == nil {
+			metadataErr = attemptMetadataConversion(ctx, planned)
+		}
 	}
 	if recoverygate.IsCancellation(metadataErr) {
 		return disclose(planned), metadataErr
@@ -273,6 +275,24 @@ func executeWithDependencies(
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
 
+	settleRelease := func() error {
+		progress, err := executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests)
+		releaseProgress = progress
+		uncompensatedEffectsAttempted = uncompensatedEffectsAttempted || progress.Attempted()
+		return err
+	}
+	if currentInput.setting != nil {
+		if currentInput.setting.release {
+			if current.pathRelease != nil {
+				err = settleRelease()
+			}
+			return disclose(current), err
+		}
+		if len(current.assessment.Reconciliation.MutatingDecisions()) == 0 {
+			return disclose(current), nil
+		}
+	}
+
 	providerActions, err := prepareMCPProviderPrerequisiteActions(
 		current,
 		dependencies.recoveryProvenancePreflight,
@@ -354,10 +374,7 @@ func executeWithDependencies(
 		if matches, err := leases.DomainsMatchCurrent(ctx); err != nil || !matches {
 			return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		releaseProgress, err = executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests)
-		if releaseProgress.Attempted() {
-			uncompensatedEffectsAttempted = true
-		}
+		err = settleRelease()
 		if err != nil || !mixed {
 			return disclose(current), err
 		}
@@ -1067,14 +1084,12 @@ func newApplyExecutionGuard(
 
 func captureDeclarationRevisions(
 	ctx context.Context,
-	manifestPath string,
-	lockfilePath string,
+	paths ...string,
 ) (mutation.RevisionSet, error) {
 	return mutation.CaptureBoundedFileRevisionSet(
 		ctx,
 		declarationartifact.MaximumBytes,
-		manifestPath,
-		lockfilePath,
+		paths...,
 	)
 }
 
