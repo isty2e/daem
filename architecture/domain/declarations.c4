@@ -153,9 +153,12 @@ model {
         one row per `SubjectID` and potentially many per authored entity. It also validates cross-subject order constraints.
         For an active selector match the exact Supply subject identifies its group. A member with no managed target
         retains only its entity and group identity, so it cannot supply an installation without a new lock.
+        The internal discovery format keeps the revision used to list each group separately from its members.
+        It also checks the recorded set of active configuration keys without rereading the source.
         The snapshot records neither installed state nor acquired ownership.
       '''
-      link ../../internal/realization/lock/collection.go 'Subject and entity indexes'
+      link ../../internal/realization/lock/collection.go 'Subject index and snapshot comparison'
+      link ../../internal/realization/lock/discovery.go 'Group revisions and complete key sets'
       link ../../internal/realization/lock/skill_set_contract.go 'Selector membership and reactivation'
       link ../../internal/realization/lock/build/build.go 'Lock assembly across families'
     }

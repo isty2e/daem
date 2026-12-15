@@ -23,7 +23,7 @@ func lockableSkills(
 	environment desired.Environment,
 	resolver acquisition.Resolver,
 	options Options,
-) ([]lockableSkill, []lock.InactiveSkill, error) {
+) ([]lockableSkill, []lock.InactiveSkill, []lock.SkillListing, error) {
 	direct := environment.Skills()
 	skills := make([]lockableSkill, 0, len(direct))
 	for _, resource := range direct {
@@ -32,17 +32,21 @@ func lockableSkills(
 		})
 	}
 
-	groupSkills, err := expandLockableSkillSets(ctx, environment.SkillSets(), resolver, options)
+	groupSkills, listings, err := expandLockableSkillSetsFromListings(ctx, environment.SkillSets(), resolver, options)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	skills = append(skills, groupSkills...)
 
 	if err := validateLockableSkillResources(lockableSkillResources(skills)); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
-	return activeLockableSkills(skills, environment.Unmanaged())
+	active, inactive, err := activeLockableSkills(skills, environment.Unmanaged())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return active, inactive, listings, nil
 }
 
 func activeLockableSkills(skills []lockableSkill, exclusions desired.UnmanagedSet) ([]lockableSkill, []lock.InactiveSkill, error) {
@@ -105,73 +109,68 @@ type skillDestination struct {
 	installName string
 }
 
-func expandLockableSkillSets(
-	ctx context.Context,
-	sets []skill.SkillSet,
-	resolver acquisition.Resolver,
-	options Options,
-) ([]lockableSkill, error) {
-	if len(sets) == 0 {
-		return nil, nil
-	}
-
-	return expandLockableSkillSetsFromListings(ctx, sets, resolver, options)
-}
-
 func expandLockableSkillSetsFromListings(
 	ctx context.Context,
 	sets []skill.SkillSet,
 	resolver acquisition.Resolver,
 	options Options,
-) ([]lockableSkill, error) {
+) ([]lockableSkill, []lock.SkillListing, error) {
+	if len(sets) == 0 {
+		return nil, nil, nil
+	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	expansionBudget := skill.NewExpansionBudget()
 	if err := expansionBudget.CheckGroupCount(len(sets)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	tasks := make([]sourceTask, 0, len(sets))
-	for index, set := range sets {
-		tasks = append(tasks, newSkillGroupListTask(index, set))
+	tasks, declarations, err := listingTasks(sets, options.Discovery.retainedListings())
+	if err != nil {
+		return nil, nil, err
 	}
 
 	results, err := sourceTaskResults(ctx, resolver, tasks, options)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := firstSourceTaskError(ctx, results); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(results) != len(sets) {
-		return nil, fmt.Errorf("skill group listing returned %d results for %d declarations", len(results), len(sets))
+		return nil, nil, fmt.Errorf("skill group listing returned %d results for %d declarations", len(results), len(sets))
 	}
 
 	skills := make([]lockableSkill, 0)
+	var listings []lock.SkillListing
 	for index, result := range results {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		set := sets[index]
-		resources, err := set.ExpandWithBudget(ctx, result.listing, expansionBudget)
+		listing, err := result.declaredListing(set)
 		if err != nil {
-			return nil, fmt.Errorf("skill_group[%d]: %w", index, err)
+			return nil, nil, fmt.Errorf("skill_group[%d]: %w", index, err)
+		}
+		resources, err := set.ExpandWithBudget(ctx, listing, expansionBudget)
+		if err != nil {
+			return nil, nil, fmt.Errorf("skill_group[%d]: %w", index, err)
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		event := result.task.event(EventSkillGroupExpanded, nil)
 		event.Count = len(resources)
 		options.Events.Emit(event)
-		declarationIdentity, err := set.DeclarationIdentity()
-		if err != nil {
-			return nil, fmt.Errorf("skill_group[%d] declaration identity: %w", index, err)
+		declarationIdentity := declarations[index]
+		if options.Discovery != nil {
+			listings = append(listings, lock.SkillListing{Declaration: declarationIdentity, SourceID: listing.SourceID(), Revision: listing.ResolvedRef()})
 		}
 		skills = append(skills, lockableSkillGroupResources(resources, declarationIdentity)...)
 	}
 
-	return skills, nil
+	return skills, listings, nil
 }
 
 func lockableSkillGroupResources(

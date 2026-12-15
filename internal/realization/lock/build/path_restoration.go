@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/isty2e/daem/internal/desired"
@@ -56,6 +57,9 @@ func RestorePathLock(
 		if changed[value.ID()] {
 			entry := lockableSkill{Resource: value}
 			if declaration, ok := members[value.ID()]; ok {
+				if git, ok := value.Source().Git(); ok && !git.Ref().IsCommit() {
+					return lock.File{}, fmt.Errorf("skill %q has no recorded group listing revision; explicitly select a version", value.ID().Name())
+				}
 				entry.SkillSetDeclaration = &declaration
 			}
 			skills = append(skills, entry)
@@ -78,6 +82,7 @@ func RestorePathLock(
 		notes = append(notes, active)
 	}
 
+	options.Discovery = &DiscoveryRequest{Previous: &prior}
 	rows, err := restorePathSubjects(ctx, prior.Locked, skills, notes, resolver, options)
 	if err != nil {
 		return lock.File{}, err
@@ -93,7 +98,7 @@ func RestorePathLock(
 	if err := ctx.Err(); err != nil {
 		return lock.File{}, err
 	}
-	return lock.File{Version: lock.CurrentVersion, Locked: section}, nil
+	return withPathEdits(prior, section)
 }
 
 func restorePathSubjects(
@@ -116,39 +121,12 @@ func restorePathSubjects(
 		tasks = append(tasks, newInstructionsResolveTask(i, value))
 	}
 
-	reads := make(map[entity.ID]acquisition.LockedRead)
-	for i, task := range tasks {
-		if supply, ok := prior.ExactSupplySubject(task.entityID); ok {
-			identity, _ := supply.ExactSupply()
-			read, err := acquisition.ReadForComparison(task.sourceSpec, identity)
-			if err != nil {
-				return nil, err
-			}
-			reads[task.entityID] = read
-			tasks[i].sourceSpec = read.Requested()
-		}
-	}
-
-	results, err := sourceTaskResults(ctx, resolver, tasks, options)
+	results, err := resolveInputs(ctx, resolver, tasks, options)
 	if err != nil {
 		return nil, err
 	}
 	if err := firstSourceTaskError(ctx, results); err != nil {
 		return nil, err
-	}
-	for i := range results {
-		result := &results[i]
-		if read, retained := reads[result.task.entityID]; retained {
-			result.task.sourceSpec = read.Declared()
-			result.resolution, err = read.Correlate(result.resolution)
-		} else if i < len(skills) && skills[i].SkillSetDeclaration != nil {
-			// A previously inactive member has a name, not a pinned child
-			// address. Pin just this child without rediscovering the group.
-			result.task.sourceSpec, result.resolution, err = result.resolution.AtRevision(result.task.sourceSpec)
-		}
-		if err != nil {
-			return nil, result.task.wrapSourceError(err)
-		}
 	}
 
 	skillInputs, err := newSkillLockAssemblyInputs(skills, results[:len(skills)])

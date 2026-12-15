@@ -6,12 +6,49 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 )
+
+func TestDiscoveryWireKeepsVersionBoundaries(t *testing.T) {
+	section, err := lock.NewLockedSection(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := lock.NewDiscoveryFile(section, nil, desired.UnmanagedSet{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := marshalLockfileForTest(t, staged)
+	if _, err := DecodeForDiscovery(t.Context(), []byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadContent(t.Context(), []byte(text)); err == nil {
+		t.Fatal("ordinary plan read a staged lock")
+	}
+	if err := validateReplacementContent(t.Context(), []byte(text)); err == nil {
+		t.Fatal("ordinary writer may overwrite the staged format")
+	}
+
+	for name, wire := range map[string]string{
+		"missing evidence":      "version = 9\n[locked]\n",
+		"legacy header":         replaceLockfileStringOnce(t, text, "version = 9", "version = 8"),
+		"empty legacy evidence": "version = 8\n[locked.discovery]\n",
+		"unknown field":         text + "\nunknown = 1\n",
+		"wrong shape":           text + "\nskill_group = []\n",
+		"missing source":        text + "\n[[locked.discovery.excluded_key]]\nentity_id = 'agent-config:unbound'\nkey = '/model'\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := DecodeForDiscovery(t.Context(), []byte(wire)); err == nil || got.Version != 0 {
+				t.Fatal("accepted unqualified evidence")
+			}
+		})
+	}
+}
 
 func TestInactiveSkillWireRejectsAmbiguousMembership(t *testing.T) {
 	active := marshalLockfileForTest(t, lockfileWithSubjects(t, directSkillSubjectContract(t, "oracle")))

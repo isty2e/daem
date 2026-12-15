@@ -46,9 +46,10 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 		if err := ctx.Err(); err != nil {
 			return lock.File{}, err
 		}
-		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
-			Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax(),
-		})
+		if options.Discovery != nil && environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
+			continue
+		}
+		placement, err := nativePlacement(config)
 		if err != nil {
 			return lock.File{}, err
 		}
@@ -65,6 +66,12 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 		documents = append(documents, nativeDocumentInput{policy: environment.Unmanaged(), config: config, placement: placement})
 	}
 	return buildResolved(ctx, environment, resolver, options, documents, limits)
+}
+
+func nativePlacement(config agentconfig.Config) (configuration.Placement, error) {
+	return profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
+		Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax(),
+	})
 }
 
 func lockResolvedNativeDocuments(ctx context.Context, documents []nativeDocumentInput, results []sourceTaskResult, limits configdocument.Limits, options Options) ([]lock.LockedSubjectContract, error) {

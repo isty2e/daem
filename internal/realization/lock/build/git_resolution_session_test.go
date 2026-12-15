@@ -80,7 +80,7 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 		t.Fatalf("alpha ContentHash did not change across fresh resolution sessions: %q", firstAlpha.ContentHash())
 	}
 
-	t.Run("reactivate only alpha after its last use", func(t *testing.T) {
+	t.Run("legacy child pins do not prove the listing revision", func(t *testing.T) {
 		alpha := mustEntityID(t, entity.KindSkill, "alpha")
 		lift := pathExclusions(t, target.TargetClaudeCode, alpha)
 		active := lockEnvironment(t, input)
@@ -91,10 +91,23 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 		spec := input
 		spec.Unmanaged = lift
 		before := lockEnvironment(t, spec)
-		candidate, err := RestorePathLock(t.Context(), before, inactive, lift, resolver, Options{MaxParallelSourceOps: 4})
+		if candidate, err := RestorePathLock(t.Context(), before, inactive, lift, resolver, Options{}); err == nil || candidate.Version != 0 {
+			t.Fatal("silently selected a new revision for a legacy inactive member")
+		}
+
+		// A schema 8 writer could restore alpha at B and leave beta at A.
+		// It remains readable and can still be contracted without a fetch.
+		rows := first.Locked.Subjects()
+		for i, row := range rows {
+			if row.EntityID() == alpha {
+				rows[i], _ = second.Locked.Subject(row.SubjectID())
+			}
+		}
+		mixed, err := lock.NewLockedSection(rows, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
+		candidate := lock.File{Version: lock.CurrentVersion, Locked: mixed}
 		restored, err := lockfile.DecodeForRelock(t.Context(), encodePathLock(t, candidate))
 		if err != nil {
 			t.Fatal(err)
@@ -104,6 +117,20 @@ func TestBuildGitSkillGroupSharesRepositorySnapshotAndRefreshesNextBuild(t *test
 		}
 		if !mustLockedSubject(t, restored, entity.KindSkill, "beta").Equal(mustLockedSubject(t, first, entity.KindSkill, "beta")) {
 			t.Fatal("restoring alpha moved beta off its original commit")
+		}
+
+		for _, old := range []lock.File{first, restored, inactive} {
+			got, err := buildWithTestOptions(t.Context(), active, resolver, Options{Discovery: &DiscoveryRequest{Previous: &old}})
+			if err == nil || got.Version != 0 {
+				t.Fatal("inferred an unavailable listing choice from legacy members")
+			}
+		}
+		advanced, err := buildWithTestOptions(t.Context(), active, resolver, Options{Discovery: &DiscoveryRequest{Previous: &restored, Advance: true}})
+		if err != nil || lock.BuildDelta(second, advanced).HasChanges() {
+			t.Fatalf("explicit reselection at B: %v", err)
+		}
+		if _, err := lock.NewDiscoveryFile(mixed, advanced.Locked.SkillListings(), desired.UnmanagedSet{}); err == nil {
+			t.Fatal("mixed child revisions became a qualified group")
 		}
 
 		again, err := ContractPathLock(active, restored, lift)

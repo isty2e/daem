@@ -45,18 +45,6 @@ func (read LockedRead) Correlate(result Resolution) (Resolution, error) {
 	return result.forSource(read.declared)
 }
 
-// AtRevision pins a freshly resolved selector child to the revision actually
-// read, just as if the group listing had supplied that revision up front.
-func (result Resolution) AtRevision(declared source.Source) (source.Source, Resolution, error) {
-	actual := result.Identity()
-	pinned, err := declared.AtRevision(actual.SourceID(), actual.ResolvedRef())
-	if err != nil {
-		return source.Source{}, Resolution{}, err
-	}
-	resolved, err := result.forSource(pinned)
-	return pinned, resolved, err
-}
-
 func (result Resolution) forSource(spec source.Source) (Resolution, error) {
 	id, err := source.SourceIDFor(spec)
 	if err != nil {

@@ -101,8 +101,8 @@ func TestLockfileVersionRejectsIntegerOutsideWireDomain(t *testing.T) {
 	}
 }
 
-func TestSnapshotFromDTORequiresExactCurrentWireVersion(t *testing.T) {
-	future := int64(lock.CurrentVersion + 1)
+func TestSnapshotFromDTORejectsUnknownWireVersion(t *testing.T) {
+	future := int64(lock.DiscoveryVersion + 1)
 	_, err := snapshotFromDTO(fileDTO{Version: future})
 	var versionErr UnsupportedVersionError
 	if !errors.As(err, &versionErr) || versionErr.Found != future {

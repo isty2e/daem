@@ -31,5 +31,12 @@ func (file File) WithoutAgentConfig(id entity.ID) (File, bool, error) {
 	if err != nil {
 		return File{}, false, err
 	}
+	if file.Version == DiscoveryVersion {
+		next, err := NewDiscoveryFile(locked, file.Locked.SkillListings(), file.Locked.ExcludedKeys())
+		if err != nil {
+			return File{}, false, err
+		}
+		return next, true, nil
+	}
 	return File{Version: file.Version, Locked: locked}, true, nil
 }

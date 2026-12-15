@@ -21,6 +21,7 @@ import (
 // Input carries canonical desired facts and source-boundary options for one
 // prospective lock generation.
 type Input struct {
+	Discovery              *lockbuild.DiscoveryRequest
 	Paths                  daempaths.Paths
 	Environment            desired.Environment
 	UsePersistentCache     bool
@@ -81,6 +82,7 @@ func Build(ctx context.Context, input Input) (Result, error) {
 	}
 
 	options := lockbuild.Options{
+		Discovery:               input.Discovery,
 		MaxParallelSourceOps:    input.MaxParallelSourceOps,
 		Events:                  input.Events,
 		SourceEvents:            input.SourceEvents,

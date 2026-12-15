@@ -13,7 +13,9 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
+	"github.com/isty2e/daem/internal/realization/lock"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
+	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 )
 
@@ -99,6 +101,20 @@ ownership = "keys"
 	}
 	if !generated.Snapshot().ContainsAgentConfig() {
 		t.Fatal("lock snapshot omitted the native configuration")
+	}
+
+	existing, err := lockfile.DecodeForRelock(t.Context(), generated.Content())
+	if err != nil || existing.Version != lock.CurrentVersion {
+		t.Fatalf("ordinary lock: %v", err)
+	}
+	input.Discovery = &lockbuild.DiscoveryRequest{Previous: &existing}
+	staged, err := Build(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := lockfile.DecodeForDiscovery(t.Context(), staged.Content())
+	if err != nil || decoded.Version != lock.DiscoveryVersion || lock.BuildDelta(existing, decoded).HasChanges() {
+		t.Fatalf("staging changed the locked input or projections: %v", err)
 	}
 }
 

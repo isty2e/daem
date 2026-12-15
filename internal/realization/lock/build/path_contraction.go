@@ -82,7 +82,7 @@ func ContractPathLock(before desired.Environment, prior lock.File, exclude desir
 	if err != nil {
 		return lock.File{}, err
 	}
-	return lock.File{Version: lock.CurrentVersion, Locked: section}, nil
+	return withPathEdits(prior, section)
 }
 
 // Both directions must account for every old path before replacing any of them.

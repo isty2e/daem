@@ -116,6 +116,12 @@ func DecodeForRelock(ctx context.Context, content []byte) (lock.File, error) {
 	return decodeContent(ctx, content, readForRelock)
 }
 
+// DecodeForDiscovery reads an input for the staged generator. Ordinary plan,
+// replacement and relock readers retain their existing version policy.
+func DecodeForDiscovery(ctx context.Context, content []byte) (lock.File, error) {
+	return decodeContent(ctx, content, readForDiscovery)
+}
+
 func loadContentWithCatalog(ctx context.Context, content []byte, contributions aggregate.ContributionCatalog) (lock.File, error) {
 	version, err := lockfileVersion(ctx, content)
 	if err != nil {
@@ -168,6 +174,7 @@ type lockfileReadPurpose uint8
 const (
 	readLockedPlan lockfileReadPurpose = iota
 	readForRelock
+	readForDiscovery
 )
 
 func decodeContent(ctx context.Context, content []byte, purpose lockfileReadPurpose) (lock.File, error) {
@@ -179,10 +186,10 @@ func decodeContent(ctx context.Context, content []byte, purpose lockfileReadPurp
 		return lock.File{}, err
 	}
 	// Schema 6 translates through the schema 7 subject and order grammar.
-	if version == lockfileVersion6 && readsV7Grammar && purpose == readLockedPlan {
+	if version == lockfileVersion6 && readsV7Grammar && purpose != readForRelock {
 		return loadV6Content(ctx, content)
 	}
-	if !usesSnapshotGrammar(version) {
+	if !usesSnapshotGrammar(version) && !(purpose == readForDiscovery && version == lock.DiscoveryVersion) {
 		return lock.File{}, UnsupportedVersionError{
 			Found:     version,
 			Supported: currentLockfileVersion,

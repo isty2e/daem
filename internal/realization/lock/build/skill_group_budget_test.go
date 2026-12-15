@@ -218,7 +218,7 @@ func TestSkillGroupCountRejectsBeforeSourceTaskConstruction(t *testing.T) {
 	resolver := &rootListingResolver{}
 	events := make([]Event, 0)
 
-	resources, err := expandLockableSkillSetsFromListings(
+	resources, _, err := expandLockableSkillSetsFromListings(
 		context.Background(),
 		sets,
 		resolver,

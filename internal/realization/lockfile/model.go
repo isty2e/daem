@@ -13,6 +13,24 @@ type lockedSectionDTO struct {
 	Subjects         []lockedSubjectDTO         `toml:"subject,omitempty"`
 	OrderConstraints []lockedOrderConstraintDTO `toml:"order_constraint,omitempty"`
 	InactiveSkills   []inactiveSkillDTO         `toml:"inactive_skill,omitempty"`
+	Discovery        *discoveryDTO              `toml:"discovery,omitempty"`
+}
+
+type discoveryDTO struct {
+	Digest   string            `toml:"digest"`
+	Groups   []skillListingDTO `toml:"skill_group,omitempty"`
+	Excluded []excludedKeyDTO  `toml:"excluded_key,omitempty"`
+}
+
+type skillListingDTO struct {
+	Declaration string `toml:"declaration_identity"`
+	SourceID    string `toml:"source_id"`
+	Revision    string `toml:"resolved_ref,omitempty"`
+}
+
+type excludedKeyDTO struct {
+	EntityID string `toml:"entity_id"`
+	Key      string `toml:"key"`
 }
 
 type inactiveSkillDTO struct {

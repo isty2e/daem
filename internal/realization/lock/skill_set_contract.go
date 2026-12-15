@@ -17,7 +17,7 @@ type InactiveSkill struct {
 	Declaration skill.SkillSetDeclarationIdentity
 }
 
-func canonicalInactiveSkills(members []InactiveSkill, active map[entity.ID][]int) ([]InactiveSkill, error) {
+func canonicalInactiveSkills(members []InactiveSkill, active map[entity.ID]LockedSubjectContract) ([]InactiveSkill, error) {
 	result := slices.Clone(members)
 	slices.SortFunc(result, func(a, b InactiveSkill) int { return entity.Compare(a.ID, b.ID) })
 	for i, member := range result {
@@ -55,6 +55,10 @@ func (section LockedSection) SkillSetChildren(
 		explicitIDs[explicitSkill.ID()] = struct{}{}
 	}
 
+	listings := make(map[skill.SkillSetDeclarationIdentity]SkillListing)
+	for _, listing := range section.SkillListings() {
+		listings[listing.Declaration] = listing
+	}
 	setByIdentity := make(map[skill.SkillSetDeclarationIdentity]int, len(skillSets))
 	for index, set := range skillSets {
 		identity, err := set.DeclarationIdentity()
@@ -63,6 +67,12 @@ func (section LockedSection) SkillSetChildren(
 		}
 		if previous, exists := setByIdentity[identity]; exists {
 			return nil, fmt.Errorf("skill_group[%d] duplicates declaration identity of skill_group[%d]", index, previous)
+		}
+		if section.discovery != nil {
+			root, err := source.SourceIDFor(set.Source())
+			if err != nil || listings[identity].SourceID != root {
+				return nil, fmt.Errorf("skill_group[%d]: missing or stale listing; run daem lock", index)
+			}
 		}
 		setByIdentity[identity] = index
 	}
@@ -83,7 +93,9 @@ func (section LockedSection) SkillSetChildren(
 		set := skillSets[setIndex]
 		var childSource source.Source
 		var err error
-		if pin == nil {
+		if listing, ok := listings[declaration]; ok {
+			childSource, err = set.Source().ResolvedChild(id.Name(), listing.Revision)
+		} else if pin == nil {
 			childSource, err = set.Source().Child(id.Name())
 		} else {
 			childSource, err = lockedSkillSetChildSource(set.Source(), id.Name(), *pin)

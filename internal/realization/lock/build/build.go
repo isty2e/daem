@@ -15,6 +15,7 @@ import (
 
 // Options controls lock/build source execution policy.
 type Options struct {
+	Discovery               *DiscoveryRequest
 	MaxParallelSourceOps    int
 	Events                  EventSink
 	SourceEvents            acquisition.EventSink
@@ -54,12 +55,17 @@ func resolutionSession(resolver acquisition.Resolver) (acquisition.Resolver, err
 func buildResolved(ctx context.Context, environment desired.Environment, resolver acquisition.Resolver, options Options,
 	documents []nativeDocumentInput, limits configdocument.Limits,
 ) (lock.File, error) {
+	if request := options.Discovery; request != nil && request.Previous != nil {
+		if err := lock.Validate(*request.Previous); err != nil {
+			return lock.File{}, fmt.Errorf("previous lock: %w", err)
+		}
+	}
 	resolver, err := resolutionSession(resolver)
 	if err != nil {
 		return lock.File{}, err
 	}
 
-	skills, inactive, err := lockableSkills(ctx, environment, resolver, options)
+	skills, inactive, listings, err := lockableSkills(ctx, environment, resolver, options)
 	if err != nil {
 		return lock.File{}, err
 	}
@@ -177,6 +183,13 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	file := lock.File{
 		Version: lock.CurrentVersion,
 		Locked:  lockedSection,
+	}
+	if options.Discovery != nil {
+		file, err = lock.NewDiscoveryFile(lockedSection, listings, environment.Unmanaged())
+		if err != nil {
+			emitSnapshotValidationFailed(options.Events, err)
+			return lock.File{}, err
+		}
 	}
 	if err := lock.Validate(file); err != nil {
 		emitSnapshotValidationFailed(options.Events, err)
