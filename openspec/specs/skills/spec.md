@@ -58,14 +58,47 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Resolve selector-backed membership at lock comparison
 
-`lock` and `outdated` SHALL list direct child directories of the selected roots and apply the [selector grammar](../../../internal/desired/skill/selector.go). `glob:` uses Go's `path.Match` including character classes and brackets for literal metacharacters; `/` and `\` are not admitted in glob patterns. `regex:` uses Go regular expressions, with anchoring available for full-name matches. Selectors address names, not paths; `name:` and `[[skill_set]]` are not alternate public forms. During lock generation, every include must match and the final set after exclusion must be nonempty; excludes may match nothing. Daem checks all selected IDs and destinations for conflicts, but validates skill contents only for children with a managed target. [Inactive membership](../lockfile/spec.md#requirement-retain-selector-membership-separately-from-installation-authority) does not pin a source. Results are deterministic by resource name and source identity.
+`lock` and `outdated` SHALL list direct child directories of the selected roots and apply the [selector grammar](../../../internal/desired/skill/selector.go). Record provenance by declaration, not position. Order results deterministically by resource name and source identity. `status` and `apply` SHALL use locked membership and check local groups when removal depends on a skill still being absent.
 
-Each child's locked provenance is correlated with the group declaration, not its array position. `apply` and `status` use that recorded membership and require the declaration identity to still match. They do not relist roots for new children. Changing a selector that owns locked membership can make the lock stale; normal removal follows relocking and state-owned reconciliation. `doctor` shares one local listing view for its checks and does not expand remote groups.
+#### Scenario: Select directory names
+
+- **WHEN** a user writes selectors for a group
+- **THEN** `glob:` uses Go's `path.Match`, including character classes and brackets for literal metacharacters, and forbids `/` and `\`
+- **AND** `regex:` uses Go regular expressions with anchoring available for full-name matches
+- **AND** selectors address names, not paths, and neither `name:` nor `[[skill_set]]` is an alternate public form
+
+#### Scenario: Apply group filters before management exclusions
+
+- **WHEN** daem expands a group, even if every installation will be unmanaged
+- **THEN** lock generation still requires every `include` to match and the set after the group’s `exclude` filters to be nonempty, though an `exclude` need not match
+- **AND** daem checks all selected IDs and destinations for conflicts but validates contents only for children with a managed target
+- **AND** [inactive membership](../lockfile/spec.md#requirement-retain-selector-membership-separately-from-installation-authority) does not pin a source
 
 #### Scenario: An upstream child starts matching after the lock
 
-- **WHEN** a new skill directory appears below a selector root after lock generation
-- **THEN** ordinary status and apply do not add it, while a new lock comparison can see it
+- **WHEN** a new independent skill directory appears below a selector root after lock generation
+- **THEN** `status` and `apply` use recorded membership without scanning for additions and require the declaration identity to match
+- **AND** a new lock comparison can see the addition
+- **AND** `doctor` shares one local listing view for its checks and does not expand remote groups
+
+#### Scenario: A skill returns under another matching local group
+
+- **WHEN** the user locks the departure of `beta` from one group, then restores it in another local `include` group that would supply the same installation
+- **THEN** `status` and `apply` report the return and require relocking before removal, even if the first root still lacks `beta`
+- **AND** a group whose filters or placements rule out that installation needs no listing for this check
+- **AND** checking the direct child names does not select other new skills or fetch their contents
+
+#### Scenario: Check a pending removal
+
+- **WHEN** the last use of an installed skill ends without a locked successor
+- **THEN** daem checks the direct child directory names of every local `include` group that could supply the departing use or the directory to be deleted
+- **AND** if any required listing is unavailable, daem blocks removal
+- **AND** neither a move to a locked successor nor retirement of an already absent directory requires this check
+
+#### Scenario: A recipe disappears or its selector changes
+
+- **WHEN** a removed recipe or a changed selector invalidates the locked provenance
+- **THEN** the lock is stale and relocking can lead to ordinary removal under the rules for [managed outputs](../managed-output/spec.md)
 
 ### Requirement: Preserve management across skill declaration forms
 

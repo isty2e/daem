@@ -147,8 +147,9 @@ independent. `install_to` selects a cataloged root, not an arbitrary path.
 Only copy placement can execute; apply refuses symlink/hardlink modes before
 host, state or journal mutation.
 
-Groups share a source root/settings and lock each child separately. Selectors
-expand at lock time; status/apply use locked members, not upstream rediscovery.
+A group shares a source root and settings. The lock records its members.
+`status` and `apply` check whether a local skill has returned before deleting
+its installation. They leave new, unrelated skills for the next lock.
 See [Skills](manifest.md#skills) and [Skill Groups](manifest.md#skill-groups).
 
 ### Hooks

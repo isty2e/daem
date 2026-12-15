@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -56,7 +57,7 @@ type assessmentPlanInput struct {
 	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
 
-func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
+func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, removals skillRemovalChecks, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
 	effectiveConstraints, err := mcpPublicationConstraints(input.mcpEffective)
 	if err != nil {
 		return assessmentDecisionPlan{}, err
@@ -111,6 +112,9 @@ func planAssessmentDecisions(input assessmentPlanInput, carrier carrierPlanningF
 		nativeWholeAdoptions:    input.nativeWholeAdoptions,
 	})
 	if err != nil {
+		return assessmentDecisionPlan{}, err
+	}
+	if err := removals.qualify(ctx, input, managedPaths); err != nil {
 		return assessmentDecisionPlan{}, err
 	}
 	if input.selectedProjections.Restricted() {

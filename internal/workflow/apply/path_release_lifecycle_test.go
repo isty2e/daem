@@ -140,6 +140,63 @@ func TestSkillReleaseAfterRegrouping(t *testing.T) {
 	}
 }
 
+func TestSkillRemovalRecheckedAfterRelease(t *testing.T) {
+	ctx := t.Context()
+	paths := documentProtectionCommandFixture(t, false)
+	root := filepath.Join(paths.ManifestRoot, "skills")
+	installed := filepath.Join(paths.ManifestRoot, ".agents", "skills")
+	const alpha = "---\nname: alpha\ndescription: Alpha\n---\n"
+	const beta = "---\nname: beta\ndescription: Beta\n---\n"
+	writeApplyFile(t, filepath.Join(root, "alpha", "SKILL.md"), alpha)
+	writeApplyFile(t, filepath.Join(root, "beta", "SKILL.md"), beta)
+	writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n[[skill_group]]\nsource={path='skills',mode='vendor'}\ninclude=['glob:*']\n")
+	relockPaths(t, paths)
+	applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+
+	// The group has no active members after locking beta's departure
+	// and excluding alpha. Only deletion needs a listing.
+	remove := func(name string) {
+		t.Helper()
+		if err := os.RemoveAll(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove(filepath.Join(root, "beta"))
+	release := excludeCodexPath(t, entity.KindSkill, "alpha", target.ScopeProject)
+	contractPaths(t, paths, release)
+	input := pathReleaseInput(t, paths, release)
+	input.ConflictPolicy = IgnoreConflicts
+	plan, err := PlanWrite(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := releaseInterruption{recoveryDir: paths.RecoveryDir, afterSettlement: func() error {
+		writeApplyFile(t, filepath.Join(root, "beta", "SKILL.md"), beta)
+		return nil
+	}}
+	result, err := ExecuteWithOptions(ctx, plan, ExecuteOptions{NativeFilesystem: &store})
+	if err == nil || !result.PathReleaseProgress.Retired() || result.RemainderAttempted || len(result.PathReleases) != 1 {
+		t.Fatalf("expected only alpha's release to settle: %+v, %v", result.PathReleaseProgress, err)
+	}
+	assertApplyFileContent(t, filepath.Join(installed, "alpha", "SKILL.md"), alpha)
+	assertApplyFileContent(t, filepath.Join(installed, "beta", "SKILL.md"), beta)
+	kept := loadApplyStatefile(t, paths.StatefilePath).ManagedPaths()
+	if len(kept) != 1 || kept[0].Destination().String() != ".agents/skills/beta" {
+		t.Fatal("beta must remain managed")
+	}
+
+	remove(root)
+	requirePathLockRefusal(t, input)
+	assertApplyFileContent(t, filepath.Join(installed, "beta", "SKILL.md"), beta)
+
+	writeApplyFile(t, filepath.Join(root, "independent", "invalid"), "not a skill")
+	applyPaths(t, input)
+	if _, err := os.Stat(filepath.Join(installed, "beta")); !os.IsNotExist(err) {
+		t.Fatalf("confirmed departure did not remove beta: %v", err)
+	}
+	assertApplyFileContent(t, filepath.Join(installed, "alpha", "SKILL.md"), alpha)
+}
+
 func TestInstructionAdoptionReleaseAndReentry(t *testing.T) {
 	paths := documentProtectionCommandFixture(t, false)
 	const header = "version=1\ntargets=['codex']\n"

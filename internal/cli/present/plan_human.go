@@ -426,6 +426,10 @@ func managedPathLabel(decision reconcile.ManagedPathDecision) string {
 
 func managedPathBlockReason(decision reconcile.ManagedPathDecision) string {
 	switch decision.Reason() {
+	case reconcile.ReasonStaleLock:
+		if len(decision.ConsumerTargets()) == 0 && decision.Detail() != "" {
+			return Escape(decision.Detail())
+		}
 	case reconcile.ReasonHookAssetInUse, reconcile.ReasonUnmanagedOutputExists, reconcile.ReasonDestinationConflict, reconcile.ReasonMissingLiveObservation:
 		if decision.Detail() != "" {
 			return Escape(decision.Detail())

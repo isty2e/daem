@@ -342,7 +342,7 @@ func buildAssessment(
 		planInput.nativeSources = native[0].sources
 	}
 	if projections.Restricted() {
-		assessment, err := assembleAssessment(planInput)
+		assessment, err := assembleAssessment(ctx, planInput)
 		if err != nil {
 			return Assessment{}, err
 		}
@@ -415,7 +415,7 @@ func buildAssessment(
 	planInput.providerObservations = providerObservations
 	planInput.extensionOrderFacts = extensionOrderFacts
 	planInput.mcpContracts = mcpContracts
-	assessment, err := assembleAssessment(planInput)
+	assessment, err := assembleAssessment(ctx, planInput)
 	if err != nil {
 		return Assessment{}, err
 	}

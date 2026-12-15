@@ -538,6 +538,12 @@ the group stops supplying it. After you relock, `daem apply` may **delete
 the previously managed directory**, including any extra files. Review
 `daem apply --dry-run` first.
 
+Suppose you remove `beta` from a local source directory and run `daem lock`.
+If `beta` returns before `daem apply`, even under another local `include`
+group that would supply it, daem keeps the installation and asks you to
+run `daem lock` again. If daem cannot read a group it needs to check,
+restore access before retrying. `daem status` reports both cases.
+
 `daem add skill-group` writes only explicit `names` groups from repeated
 command-line `--member` values. Selector-backed groups are hand-authored TOML.
 

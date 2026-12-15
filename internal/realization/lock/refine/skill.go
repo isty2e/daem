@@ -14,18 +14,19 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
+// SkillPlacements applies the same target defaults and overrides to
+// individual skills and candidate members of a group.
+func SkillPlacements(scope target.Scope, targets []target.Target, placements map[target.Target]skill.TargetPlacement) ([]profile.SelectedManagedPathPlacement, error) {
+	requestedRoots := make(map[target.Target]string, len(placements))
+	for consumer, placement := range placements {
+		requestedRoots[consumer] = placement.InstallTo()
+	}
+	return profile.ManagedPathPlacementsForSelections(entity.KindSkill, scope, targets, requestedRoots)
+}
+
 // SkillPathProjections refines one Skill through the static placement profile.
 func SkillPathProjections(value skill.Skill) ([]lock.LockedSubjectContract, error) {
-	requestedRoots := make(map[target.Target]string)
-	for selectedTarget, placement := range value.TargetPlacements() {
-		requestedRoots[selectedTarget] = placement.InstallTo()
-	}
-	placements, err := profile.ManagedPathPlacementsForSelections(
-		entity.KindSkill,
-		value.Scope(),
-		value.Targets(),
-		requestedRoots,
-	)
+	placements, err := SkillPlacements(value.Scope(), value.Targets(), value.TargetPlacements())
 	if err != nil {
 		return nil, fmt.Errorf("select skill %q placements: %w", value.ID().Name(), err)
 	}

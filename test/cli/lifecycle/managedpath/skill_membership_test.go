@@ -14,6 +14,127 @@ import (
 	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
+func TestSkillGroupRemovalRechecksMatchingRoots(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	testkit.WriteFile(t, root, "daem.toml", `version=1
+targets=["codex"]
+[[skill_group]]
+source={path="first",mode="vendor"}
+include=["glob:*"]
+[[skill_group]]
+source={path="second",mode="vendor"}
+include=["glob:*"]
+`)
+	write := func(group, name string) {
+		testkit.WriteFile(t, root, group+"/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: example\n---\n")
+	}
+	write("first", "alpha")
+	write("first", "beta")
+	write("second", "gamma")
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	assertManagedSkillCLI(t, 0, "apply", "--yes", "--manifest", manifest)
+	installed := filepath.Join(root, ".agents/skills/beta")
+	state := filepath.Join(root, ".daem/state.json")
+	before := string(testkit.ReadFile(t, state))
+	baseline := string(testkit.ReadFile(t, filepath.Join(installed, "SKILL.md")))
+	remove := func(relative string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(root, relative)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove("first/beta")
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	// Unrelated additions are neither validated nor installed.
+	testkit.WriteFile(t, root, "second/independent/invalid", "no skill here")
+	var out bytes.Buffer
+	confirmed := false
+	code := cli.RunWithOptions([]string{"apply", "--manifest", manifest}, cli.RunOptions{
+		Context: t.Context(), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &out,
+		StdinIsTerminal: true, StdoutIsTerminal: true, StderrIsTerminal: true,
+		ReadConfirmationLine: func(context.Context, io.Reader, int) (string, error) {
+			confirmed = true
+			write("second", "beta")
+			return "yes", nil
+		},
+	})
+	if !confirmed || code == 0 {
+		t.Fatalf("expected the return after approval to stop deletion: %d %s", code, &out)
+	}
+	check := func(reason string) {
+		t.Helper()
+		status, stderr, code := runManagedSkillCLI("status", "--json", "--check", "--manifest", manifest)
+		plan := clijson.DecodePlan(t, []byte(status))
+		found := false
+		for _, action := range plan.Actions {
+			if action.Destination == ".agents/skills/beta" && action.Reason == reason {
+				found = true
+			}
+		}
+		if code == 0 || !found {
+			t.Fatalf("wanted %s for beta: %d %s %s", reason, code, status, stderr)
+		}
+		if _, _, code := runManagedSkillCLI("apply", "--yes", "--manifest", manifest); code == 0 {
+			t.Fatalf("allowed deletion with %s", reason)
+		}
+		testkit.AssertFileContent(t, state, before)
+		testkit.AssertFileContent(t, filepath.Join(installed, "SKILL.md"), baseline)
+	}
+	check("stale_lock")
+	remove("second/beta")
+	write("first", "beta")
+	check("stale_lock")
+	remove("first/beta")
+	remove("second")
+	check("missing_live_observation")
+	write("second", "gamma")
+	write("second", "beta")
+
+	// Only absent-host retirement remains, even though beta has returned.
+	remove(".agents/skills/beta")
+	assertManagedSkillCLI(t, 0, "apply", "--yes", "--manifest", manifest)
+	if _, err := os.Stat(installed); !os.IsNotExist(err) {
+		t.Fatalf("reinstalled an unlocked skill: %v", err)
+	}
+	assertManagedSkillCLI(t, 0, "status", "--check", "--manifest", manifest)
+}
+
+func TestSkillGroupRemovalChecksTheInstalledNameAcrossTargets(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	const header = "version=1\ntargets=['codex','pi']\n"
+	const group = "[[skill_group]]\ntargets=['pi']\nsource={path='skills',mode='vendor'}\ninclude=['glob:*']\n"
+	const shared = "[skill_group.target.pi]\ninstall_to='.agents/skills'\n"
+	const content = "---\nname: beta\ndescription: beta\n---\n"
+	testkit.WriteFile(t, root, "old/SKILL.md", content)
+	testkit.WriteFile(t, root, "daem.toml", header+
+		"[[skill]]\nid='separate'\nname='beta'\ntargets=['codex']\nsource={path='old',mode='vendor'}\n")
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	assertManagedSkillCLI(t, 0, "apply", "--yes", "--manifest", manifest)
+	beta := filepath.Join(root, ".agents/skills/beta")
+	testkit.WriteFile(t, root, "skills/alpha/SKILL.md", "---\nname: alpha\ndescription: alpha\n---\n")
+	testkit.WriteFile(t, root, "daem.toml", header+group+shared)
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	testkit.WriteFile(t, root, "skills/beta/SKILL.md", content)
+	if _, stderr, code := runManagedSkillCLI("apply", "--yes", "--ignore", "--manifest", manifest); code != 1 || !strings.Contains(stderr, "stale_lock") {
+		t.Fatalf("expected a stale lock at the shared path, got %d %s", code, stderr)
+	}
+	testkit.AssertFileContent(t, filepath.Join(beta, "SKILL.md"), content)
+	testkit.AssertPathMissing(t, filepath.Join(root, ".agents/skills/alpha"))
+
+	// The same child at Pi's default placement is independent of Codex.
+	if err := os.RemoveAll(filepath.Join(root, "skills/beta")); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, root, "daem.toml", header+group)
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	testkit.WriteFile(t, root, "skills/beta/SKILL.md", content)
+	assertManagedSkillCLI(t, 0, "apply", "--yes", "--manifest", manifest)
+	testkit.AssertPathMissing(t, beta)
+	testkit.AssertPathMissing(t, filepath.Join(root, ".pi/skills/beta"))
+}
+
 func TestHashOnlySkillBaselineUsesAuthenticatedReleasePaths(t *testing.T) {
 	targets := []string{"codex"}
 	root, manifest, state, legacy := prepareManagedSkillProject(t, targets)

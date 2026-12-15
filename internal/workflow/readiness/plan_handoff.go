@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"context"
 	"fmt"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -54,9 +55,10 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 
 // assembleAssessment publishes only current facts. The after-plan has no
 // Snapshot/Registry authority and is sealed as prospective before publication.
-func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
+func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessment, error) {
+	removals := make(skillRemovalChecks)
 	if input.selectedProjections.Restricted() {
-		current, err := planAssessmentDecisions(input, carrierPlanningFacts{}, nil)
+		current, err := planAssessmentDecisions(ctx, input, removals, carrierPlanningFacts{}, nil)
 		if err != nil {
 			return Assessment{}, err
 		}
@@ -81,7 +83,7 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 	if err != nil {
 		return Assessment{}, err
 	}
-	current, err := planAssessmentDecisions(input, actual, orders)
+	current, err := planAssessmentDecisions(ctx, input, removals, actual, orders)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -95,7 +97,7 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 		if err != nil {
 			return Assessment{}, err
 		}
-		after, err := planAssessmentDecisions(input, projected, afterOrders)
+		after, err := planAssessmentDecisions(ctx, input, removals, projected, afterOrders)
 		if err != nil {
 			return Assessment{}, err
 		}
