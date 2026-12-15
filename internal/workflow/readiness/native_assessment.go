@@ -44,6 +44,7 @@ type NativeAssessmentInput struct {
 type nativeAssessmentSources struct {
 	input       *NativeAssessmentInput
 	sources     []lockobserve.NativeSourceObservation
+	removals    *keyRemovalChecks
 	preparation *NativeSourcePreparation
 	// Inventory uses frozen lock contributions, never fabricated fresh sources.
 	lockedInventory []lock.LockedSubjectContract
@@ -116,6 +117,9 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
 	}
 	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection}
+	if epoch.ChecksKeyRemovals() && before.ContainsAgentConfig() {
+		facts.removals = &keyRemovalChecks{epoch: epoch, host: input.Native, observed: make(keyMemberships)}
+	}
 	if input.Native != nil && input.Native.Documents != nil {
 		if err := requireNativeSourcePermissions(facts.sources, input.Native.Documents, before); err != nil {
 			return nativeAssessmentSources{}, err

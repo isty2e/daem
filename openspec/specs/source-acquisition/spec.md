@@ -96,12 +96,22 @@ An S3 URI `s3://bucket/key` selects one object, not a prefix or bucket. Reject q
 #### Scenario: A versionless declaration selected an immutable S3 version
 
 - **WHEN** the lock records version A and the current object is now version B
-- **THEN** `status` and `apply` use A or report that A could not be obtained or verified; they do not fall back to B
+- **THEN** if `lock`, `status` or `apply` needs the object, daem uses A or reports that A could not be obtained or verified; it never substitutes B
 
 #### Scenario: An S3 null version changes in place
 
-- **WHEN** an object with version ID `null` is overwritten with different content under the same version ID
+- **WHEN** a selected whole-file input with version ID `null` is overwritten with different content under the same version ID
 - **THEN** daem reads the object again and detects that the content no longer matches the lock
+
+### Requirement: Read working inputs only for required checks
+
+`status` and ordinary `apply` SHALL request source contents only for required checks and effects. Read working inputs afresh, including S3 objects without an immutable version. Distinguish changes to [required keys](../native-document-lifecycle/spec.md#requirement-verify-the-keys-needed-by-the-selected-operation) from changes to the whole object. An unavailable or invalid required source cannot establish absence.
+
+#### Scenario: No operation depends on an unversioned object
+
+- **WHEN** a valid lock records zero active keys and no selected effect or check depends on the working object
+- **THEN** `status` and `apply` do not fetch it to look for new keys
+- **AND** if deletion of a live managed key instead depends on its absence from that object, daem must check the current contents even with zero active keys
 
 ### Requirement: Enforce source budgets on data, not just reported sizes
 

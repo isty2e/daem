@@ -198,7 +198,7 @@ func (environment Environment) validateFamilies() error {
 			return err
 		}
 		if value.Ownership() == agentconfig.OwnershipDocument {
-			for _, unit := range environment.unmanaged.forConfig(value).units {
+			for _, unit := range environment.unmanaged.ForConfig(value).units {
 				if !unit.key.IsRoot() {
 					return fmt.Errorf("agent_config %q: unmanaged keys require key ownership", value.ID().Name())
 				}
@@ -328,7 +328,7 @@ func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error
 		if config.ID() == id {
 			return New(Spec{
 				Targets: []target.Target{config.Target()}, CodexHome: environment.codexHome, Defaults: environment.defaults,
-				AgentConfigs: []agentconfig.Config{config}, Unmanaged: environment.unmanaged.forConfig(config),
+				AgentConfigs: []agentconfig.Config{config}, Unmanaged: environment.unmanaged.ForConfig(config),
 			})
 		}
 	}

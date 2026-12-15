@@ -22,6 +22,22 @@ When removing managed keys, retain the containing file and structural parents, i
 - **WHEN** a managed nested key is blocked by a host value at its ancestor and apply defers that conflict
 - **THEN** apply leaves the ancestor and the blocked key's management unchanged while applying independent keys in the same document
 
+### Requirement: Verify the keys needed by the selected operation
+
+For `ownership = "keys"`, `status` and ordinary `apply` SHALL parse required working sources in the declared grammar. Require a new lock if a required atomic path or normalized value changes or disappears. With a [verified lock](../lockfile/spec.md#requirement-distinguish-a-complete-locked-key-set-from-a-partial-one), an independent addition alone neither blocks work nor invalidates approval against that lock. Whole documents and immutable inputs retain exact checks.
+
+#### Scenario: A sibling arrives after a named preview
+
+- **WHEN** `/timeout` appears beside an unchanged selected `/model` after preview and changes no other fact the plan needs
+- **THEN** the approved update of `/model` can proceed without taking over `/timeout`, even though the working file hash changed
+- **AND** a missing or changed `/model` instead blocks the update until relocking
+
+#### Scenario: An atomic parent replaces a key marked for removal
+
+- **WHEN** `apply --only agent-config/preferences` would remove `/ui/model` and the working source now supplies an atomic `/ui`
+- **THEN** the overlapping parent blocks deletion just as a restored `/ui/model` would
+- **AND** the return check gives no authority to write the parent or select an unlocked key with `--key`
+
 ### Requirement: Retire or move dedicated documents without writing a drifted old path
 
 Daem SHALL delete a removed dedicated document only when its live content matches the recorded baseline. A removed native key or dedicated file that is already absent follows the [managed output retirement rule](../managed-output/spec.md#requirement-retire-management-after-confirming-absence). Dropping a selection does not authorize deletion of a changed value. Host-preserving `unmanage` releases a declaration as a whole; it is not a per-key removal command.

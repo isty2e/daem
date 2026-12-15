@@ -428,6 +428,9 @@ func executeWithDependencies(
 			if _, err := current.context.SourceEpoch.NativeSources(ctx, current.context.RuntimeEnvironment.AgentConfigs(), current.context.Selection); err != nil {
 				return err
 			}
+			if err := current.assessment.RecheckKeyRemovals(ctx); err != nil {
+				return err
+			}
 		}
 		if !revisionsValidated {
 			matches, err := firstEffectRevisions.MatchesCurrent(ctx)

@@ -142,6 +142,19 @@ When selected Codex work shares a configuration document that cannot be read or 
 
 If a required configuration source cannot be acquired, status SHALL report the affected locked or previously managed outputs as blocked and preserve independent results. A failed check does not establish that a key is absent. Distinguish an unavailable source (`missing_live_observation`) from a confirmed lock mismatch (`stale_lock`), including when the previous installation is pending removal.
 
+Check the [selected values](../native-document-lifecycle/spec.md#requirement-verify-the-keys-needed-by-the-selected-operation) and the [reason for each live removal](../effect-commands/spec.md#requirement-recheck-the-reason-for-a-removal). If only one key differs from the lock, distinguish that key from its siblings blocked by the shared document (`aggregate_lock_blocked`). Leave independent additions for `lock` to discover.
+
+#### Scenario: An independent key or skill appears after locking
+
+- **WHEN** a working source gains an independent key or a new matching skill and the selected installation is otherwise clean
+- **THEN** `status --check` succeeds whether the verified set of active items for that source is empty or not
+- **AND** `lock --dry-run` can show the addition, but `status` does not enroll it
+
+#### Scenario: A pending deletion no longer has a confirmed basis
+
+- **WHEN** `status` finds that a key or skill slated for deletion has returned, or cannot check the required source
+- **THEN** it distinguishes the need to relock from an unavailable check, keeps independent results visible and reports `check_clean: false` under `--check --json`
+
 #### Scenario: An independent instruction and a setting pending removal
 
 - **WHEN** the lock no longer includes a managed setting and status cannot verify its source

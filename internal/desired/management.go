@@ -127,7 +127,8 @@ func (set UnmanagedSet) forAgentConfigs() UnmanagedSet {
 	return UnmanagedSet{units: native}
 }
 
-func (set UnmanagedSet) forConfig(config agentconfig.Config) UnmanagedSet {
+// ForConfig selects exclusions at this declaration's placement.
+func (set UnmanagedSet) ForConfig(config agentconfig.Config) UnmanagedSet {
 	placement := ManagementUnit{resource: config.ID(), scope: config.Scope(), target: config.Target()}
 	start, _ := slices.BinarySearchFunc(set.units, placement, compareManagementUnits)
 	end := start

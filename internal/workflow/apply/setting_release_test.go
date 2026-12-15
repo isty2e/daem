@@ -318,6 +318,40 @@ func TestReleaseNativeKeyAndUpdateSibling(t *testing.T) {
 	}
 }
 
+func TestReleaseRechecksKeyRemoval(t *testing.T) {
+	paths := documentProtectionCommandFixture(t, true)
+	source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+	writeApplyFile(t, source, "model='old'\nkeep=1\n")
+	relockPaths(t, paths)
+	applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+	live := filepath.Join(paths.ManifestRoot, ".codex", "config.toml")
+	unchanged := keepSettingFile(t, live)
+
+	writeApplyFile(t, source, "keep=1\n")
+	input := settingReleaseInput(t, paths, entity.KindAgentConfig, "preferences", target.TargetCodex, target.ScopeProject, "/keep")
+	plan, err := PlanWrite(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	intervened := false
+	result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{
+		PlanWasDisclosed: true,
+		NativeFilesystem: &releaseInterruption{recoveryDir: paths.RecoveryDir, afterSettlement: func() error {
+			intervened = true
+			return os.WriteFile(source, []byte("keep=1\nmodel='returned'\n"), 0o600)
+		}},
+	})
+	if !intervened || err == nil || !result.PathReleaseProgress.Retired() || result.RemainderAttempted {
+		t.Fatalf("release must settle but a returned key must stop the remainder: %+v, %v", result.PathReleaseProgress, err)
+	}
+	unchanged()
+	rows := loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()
+	if len(rows) != 1 || rows[0].Contribution().Address().KeyPath().String() != "/model" {
+		t.Fatal("release lost the pending key or retained its sibling")
+	}
+}
+
 func TestReleaseNativeLastKeyByName(t *testing.T) {
 	paths := documentProtectionCommandFixture(t, true)
 	relockPaths(t, paths)

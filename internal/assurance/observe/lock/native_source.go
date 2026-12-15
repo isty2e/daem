@@ -22,13 +22,21 @@ var ErrNativeSourceStale = errors.New("native source differs from its locked int
 // longer matches its locked intent without exposing source details.
 type NativeSourceStaleError struct {
 	DeclarationID entity.ID
+	staleKeys     map[topology.SubjectID]struct{}
+}
+
+// AffectsKey reports whether this key failed its own check. A mismatch
+// of the source itself invalidates all of its keys.
+func (failure NativeSourceStaleError) AffectsKey(subject topology.SubjectID) bool {
+	_, stale := failure.staleKeys[subject]
+	return failure.staleKeys == nil || stale
 }
 
 func (failure NativeSourceStaleError) Error() string { return ErrNativeSourceStale.Error() }
 func (failure NativeSourceStaleError) Unwrap() error { return ErrNativeSourceStale }
 
 // NativeSourceObservation retains the locked source and verified projections.
-// An exact key selection qualifies only that key, not the other source bytes.
+// A working key source proves the required values, not the other source bytes.
 type NativeSourceObservation struct {
 	source      lock.LockedSubjectContract
 	projections []lock.LockedSubjectContract
@@ -129,7 +137,7 @@ func (epoch SourceEpoch) NativeSource(ctx context.Context, resource agentconfig.
 		if candidate.resource.Source() != resource.Source() || candidate.placement != placement {
 			return NativeSourceObservation{}, fmt.Errorf("native source request differs from the selected declaration")
 		}
-		matched, err := candidate.matches(ctx, epoch, epoch.scope.key)
+		matched, err := candidate.matches(ctx, epoch, epoch.scope)
 		if err != nil {
 			return NativeSourceObservation{}, err
 		}
@@ -138,15 +146,14 @@ func (epoch SourceEpoch) NativeSource(ctx context.Context, resource agentconfig.
 		}
 
 		projections := make([]lock.LockedSubjectContract, 0, len(candidate.keys))
-		if key := epoch.scope.key; key != nil {
-			contract, present := candidate.keys[*key]
-			if !present {
-				return NativeSourceObservation{}, NativeSourceStaleError{DeclarationID: resource.ID()}
+		if placement.Ownership() == agentconfig.OwnershipKeys {
+			for subject, contract := range candidate.keys {
+				if epoch.scope.includesKey(subject) {
+					projections = append(projections, contract)
+				}
 			}
-			projections = append(projections, contract)
-		} else if placement.Ownership() == agentconfig.OwnershipKeys {
-			for _, contract := range candidate.keys {
-				projections = append(projections, contract)
+			if epoch.scope.keys != nil && (len(projections) == 0 || len(projections) != len(epoch.scope.keys)) {
+				return NativeSourceObservation{}, NativeSourceStaleError{DeclarationID: resource.ID()}
 			}
 			slices.SortFunc(projections, func(left, right lock.LockedSubjectContract) int {
 				return topology.CompareSubjectID(left.SubjectID(), right.SubjectID())

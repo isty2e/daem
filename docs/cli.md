@@ -1665,6 +1665,14 @@ pass: it checks the installation against the locked commit. `daem apply` uses
 that same commit. Neither switches to the tip of `main` if the commit is
 unavailable. Use [`daem outdated`](#outdated) to see if the branch has moved.
 
+With a [schema 9 lock](install.md#lockfile-schema-9) and `ownership = "keys"`,
+`status` and ordinary `apply` check the values they need from a local file
+or an S3 object without an immutable version. Suppose you lock `model` and
+then add `timeout` to the source. If `model` still has the same value,
+`status --check` can pass and `apply` leaves `timeout` alone. Use
+`daem lock --dry-run` to see new keys, even if the last lock selected none.
+Older locks still require an exact source match.
+
 Default status rows name the resource, target and scope, then show the observed
 state or pending work. For example, `instruction/project  codex (project)` may
 show `output: pending (missing output)`. `apply` uses the same resource and

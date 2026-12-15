@@ -1292,10 +1292,14 @@ func loadCommandInputsAtPaths(
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
+	var scope lockobserve.SourceScope
+	if input.nativeReplacement == nil {
+		scope = input.NamedSelection.sourceScope(locked.Locked, selectedProjections)
+	}
 	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
 		ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
 		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(),
-		input.NamedSelection.sourceScope(locked.Locked, selectedProjections),
+		scope,
 	)
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)

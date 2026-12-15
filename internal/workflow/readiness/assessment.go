@@ -60,6 +60,7 @@ type Assessment struct {
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
 	NativeApproval         []journalobservation.ApprovalEvidence
+	removalSources         keyMemberships
 	nativeRegistry         ownership.Registry
 	forecastProviders      []MCPProviderPrerequisite
 	hooks                  topologyhook.Model
@@ -161,7 +162,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	}
 
 	supplies := lockObservations.ExactSupplies()
-	inspection, err := inspectNativeSources(input, currentState, supplies)
+	inspection, err := inspectNativeSources(ctx, input, *sourceEpoch, currentState, supplies)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -197,6 +198,14 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	}
 	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
 		return Assessment{}, NativeAssessmentError(err)
+	}
+	if native.removals != nil {
+		assessment.removalSources = native.removals.observed
+		if !assessment.Reconciliation.HasErrors() {
+			if err := assessment.RecheckKeyRemovals(ctx); err != nil {
+				return Assessment{}, NativeAssessmentError(err)
+			}
+		}
 	}
 	return assessment, nil
 }
@@ -345,6 +354,7 @@ func buildAssessment(
 	}
 	if len(native) != 0 {
 		planInput.nativeSources = native[0].sources
+		planInput.keyRemovals = native[0].removals
 	}
 	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
 	if err != nil {

@@ -73,6 +73,16 @@ Lock generation and admitted transactional authoring can replace schemas 3–6 w
 - **WHEN** a schema 7 file contains valid TOML with an unknown field
 - **THEN** neither standalone lock nor paired authoring replaces it as an opaque legacy file
 
+### Requirement: Distinguish a complete locked key set from a partial one
+
+For new locks, daem SHALL verify the complete set of active key projections for the declared source, grammar, placement and exclusions independently of later working edits. Validate the prior set before contracting it offline. Preserve the existing exact checks where older locks need them. If older evidence cannot distinguish a lost projection from a new addition, require relocking for the affected work.
+
+#### Scenario: A projection is missing from the lock
+
+- **WHEN** a key was active at lock time but its projection is missing on read
+- **THEN** daem refuses the inconsistent lock rather than treating that key as a later addition
+- **AND** a verified empty set remains usable without reading the source solely to prove it is empty
+
 ### Requirement: Retain selector membership separately from installation authority
 
 A schema 8 or 9 lock SHALL identify each expanded skill and its selector declaration exactly once. An active skill retains its correlation on the exact Supply subject. A fully inactive member carries only its skill identity and the declaration identity, with no Supply or output projection. Reconstructing the group checks the declaration, selector and direct declarations without listing the source. Membership alone cannot activate a skill. Schema 9 also records each root request, its selected revision and the discovery digest. Verify member correlation and key expansion when reading. Never infer a moving root revision from a legacy child.

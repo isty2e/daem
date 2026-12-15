@@ -100,7 +100,7 @@ ownership = "keys"
 }
 
 func TestNativeKeyCLIPlanningEmptyAndChangedSources(t *testing.T) {
-	for _, fault := range []string{"empty", "stale", "missing"} {
+	for _, fault := range []string{"empty", "added", "missing"} {
 		t.Run(fault, func(t *testing.T) {
 			root := t.TempDir()
 			t.Setenv("HOME", filepath.Join(root, "home"))
@@ -129,7 +129,7 @@ ownership = "keys"
 			if code, stdout, stderr := testkit.RunCapturedCLI("lock", "--manifest", manifest); code != 0 {
 				t.Fatalf("lock failed: %d %s %s", code, stdout, stderr)
 			}
-			if fault == "stale" {
+			if fault == "added" {
 				testkit.WriteFile(t, workspace, "second.toml", "changed = true\n")
 			} else if fault == "missing" {
 				if err := os.Remove(filepath.Join(workspace, "second.toml")); err != nil {
@@ -141,16 +141,17 @@ ownership = "keys"
 				{"apply", "--manifest", manifest, "--dry-run", "--json"},
 			} {
 				code, stdout, stderr := testkit.RunCapturedCLI(args...)
+				if code != 0 {
+					t.Fatalf("%s with an empty second lock set: %d %s %s", args[0], code, stdout, stderr)
+				}
+				plan := clijson.DecodePlan(t, []byte(stdout))
+				want := 1
 				if fault == "empty" {
-					if code != 0 {
-						t.Fatalf("empty positive sources failed: %d %s %s", code, stdout, stderr)
-					}
-					plan := clijson.DecodePlan(t, []byte(stdout))
-					if plan.HasErrors || plan.ActionCount != 0 || len(plan.Actions) != 0 {
-						t.Fatalf("empty native intent invented key work: %s", stdout)
-					}
-				} else if code == 0 || strings.Contains(stdout, `"actions"`) {
-					t.Fatalf("source failure exposed usable prefix: %d %s %s", code, stdout, stderr)
+					want = 0
+				}
+				if plan.HasErrors || plan.ActionCount != want || len(plan.Actions) != want ||
+					(want == 1 && (plan.Actions[0].Resource.Name != "first" || plan.Actions[0].Kind != "create")) {
+					t.Fatalf("unexpected work for a source without locked keys: %s", stdout)
 				}
 			}
 			if fault == "empty" {

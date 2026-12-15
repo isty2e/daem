@@ -10,11 +10,13 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/nativefragment"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	"github.com/isty2e/daem/internal/supply/source/directfile"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
@@ -23,13 +25,14 @@ import (
 )
 
 type nativeDocumentObservationCandidate struct {
-	policy       desired.UnmanagedSet
-	resource     agentconfig.Config
-	locked       lock.LockedSubjectContract
-	placement    configuration.Placement
-	limits       configdocument.Limits
-	keys         map[topology.SubjectID]lock.LockedSubjectContract
-	hasDiscovery bool
+	policy           desired.UnmanagedSet
+	resource         agentconfig.Config
+	locked           lock.LockedSubjectContract
+	placement        configuration.Placement
+	limits           configdocument.Limits
+	keys             map[topology.SubjectID]lock.LockedSubjectContract
+	hasDiscovery     bool
+	lockedExclusions desired.UnmanagedSet
 }
 
 // ResolveNativeDocumentSourceEpoch observes native and ordinary sources in one selected epoch.
@@ -54,14 +57,14 @@ func resolveNativeDocumentSourceEpoch(ctx context.Context, resolver acquisition.
 	if err := lock.Validate(locked); err != nil {
 		return SourceEpoch{}, err
 	}
-	candidates, err := nativeDocumentLockObservationCandidates(ctx, environment, locked, selection, limits)
+	candidates, err := nativeDocumentLockObservationCandidates(ctx, environment, locked, limits)
 	if err != nil {
 		return SourceEpoch{}, err
 	}
 	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, candidates, scope)
 }
 
-func nativeDocumentLockObservationCandidates(ctx context.Context, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) ([]nativeDocumentObservationCandidate, error) {
+func nativeDocumentLockObservationCandidates(ctx context.Context, environment desired.Environment, locked lock.File, limits configdocument.Limits) ([]nativeDocumentObservationCandidate, error) {
 	keys := make(map[entity.ID]map[topology.SubjectID]lock.LockedSubjectContract)
 	for _, contract := range locked.Locked.Subjects() {
 		if err := ctx.Err(); err != nil {
@@ -90,12 +93,9 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, environment de
 		if !present {
 			continue
 		}
-		lockedPlacement, placed := contract.AgentConfigPlacement()
+		_, placed := contract.AgentConfigPlacement()
 		if !placed {
 			return nil, fmt.Errorf("native source has no locked placement")
-		}
-		if !selection.Includes(lockedPlacement.Target()) {
-			continue
 		}
 		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
 			Target: resource.Target(), Scope: resource.Scope(), Path: resource.Path(), Ownership: resource.Ownership(), Syntax: resource.Syntax(),
@@ -106,7 +106,8 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, environment de
 		candidates = append(candidates, nativeDocumentObservationCandidate{
 			policy: environment.Unmanaged(), resource: resource, locked: contract,
 			placement: placement, limits: limits, keys: keys[resource.ID()],
-			hasDiscovery: locked.Locked.DiscoveryDigest() != "",
+			hasDiscovery:     locked.Locked.DiscoveryDigest() != "",
+			lockedExclusions: locked.Locked.ExcludedKeys(),
 		})
 	}
 	return candidates, nil
@@ -115,7 +116,11 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, environment de
 func (epoch SourceEpoch) nativeDocumentLockObservations(ctx context.Context) ([]observe.ExactSupplyObservation, error) {
 	observations := make([]observe.ExactSupplyObservation, 0, len(epoch.nativeDocuments))
 	for _, candidate := range epoch.nativeDocuments {
-		matched, err := candidate.matches(ctx, epoch, nil)
+		if epoch.scope.reconciling && candidate.placement.UsesKeyOwnership() {
+			// These projections are qualified separately by NativeSource.
+			continue
+		}
+		matched, err := candidate.matches(ctx, epoch, SourceScope{})
 		if err != nil {
 			return nil, err
 		}
@@ -128,13 +133,35 @@ func (epoch SourceEpoch) nativeDocumentLockObservations(ctx context.Context) ([]
 	return observations, nil
 }
 
-func (candidate nativeDocumentObservationCandidate) matches(ctx context.Context, epoch SourceEpoch, key *topology.SubjectID) (bool, error) {
+func (candidate nativeDocumentObservationCandidate) emptySelection(scope SourceScope) bool {
+	return scope.reconciling && candidate.hasDiscovery && candidate.placement.UsesKeyOwnership() && len(candidate.keys) == 0
+}
+
+func (candidate nativeDocumentObservationCandidate) matchesDeclaration() bool {
+	identity, supplied := candidate.locked.ExactSupply()
+	placement, placed := candidate.locked.AgentConfigPlacement()
+	if !supplied || !placed || placement != candidate.placement ||
+		source.ValidateResolutionCorrelation(candidate.resource.Source(), identity.SourceID(), identity.ResolvedRef()) != nil {
+		return false
+	}
+	return !candidate.hasDiscovery || !placement.UsesKeyOwnership() ||
+		candidate.lockedExclusions.ForConfig(candidate.resource).Equal(candidate.policy.ForConfig(candidate.resource))
+}
+
+func (candidate nativeDocumentObservationCandidate) matches(ctx context.Context, epoch SourceEpoch, scope SourceScope) (bool, error) {
 	if ctx == nil {
 		return false, fmt.Errorf("native source observation context is required")
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	if !candidate.matchesDeclaration() {
+		return false, nil
+	}
+	if candidate.emptySelection(scope) {
+		return true, nil
+	}
+
 	resolution, err := epoch.sourceResolution(candidate.resource.ID(), candidate.resource.Source())
 	if err != nil {
 		return false, fmt.Errorf("native document %q source: %w", candidate.resource.ID(), err)
@@ -143,28 +170,23 @@ func (candidate nativeDocumentObservationCandidate) matches(ctx context.Context,
 	if identity.Kind() != artifact.ArtifactKindFile {
 		return false, fmt.Errorf("native document %q: expected a file source", candidate.resource.ID())
 	}
-	lockedIdentity, hasIdentity := candidate.locked.ExactSupply()
-	lockedPlacement, hasPlacement := candidate.locked.AgentConfigPlacement()
-	if !hasIdentity || !hasPlacement || lockedPlacement != candidate.placement {
-		return false, nil
-	}
-	changes := lockedIdentity.Changes(identity)
-	// Only a validated discovery set can distinguish a new sibling from
-	// an omitted lock row. Legacy and immutable inputs keep exact checks.
-	if key != nil && candidate.hasDiscovery && candidate.placement.UsesKeyOwnership() && candidate.resource.Source().IsWorkingAt(lockedIdentity.ResolvedRef()) {
-		changes.ContentHash = false
-	} else {
-		key = nil
-	}
-	if changes != (artifact.ExactIdentityChanges{}) {
-		return false, nil
-	}
+	lockedIdentity, _ := candidate.locked.ExactSupply()
 	if candidate.placement.UsesKeyOwnership() {
-		matched, err := candidate.matchesKeyProjections(ctx, resolution, key)
+		// Only a validated working set can distinguish an independent
+		// addition from an omitted lock row.
+		selective := (scope.reconciling || scope.keys != nil) && candidate.hasDiscovery &&
+			candidate.resource.Source().IsWorkingAt(lockedIdentity.ResolvedRef())
+		items, current, err := candidate.readKeys(ctx, resolution, selective)
 		if err != nil {
 			return false, fmt.Errorf("native keys %q verify source: %w", candidate.resource.ID(), err)
 		}
-		return matched, nil
+		if !current {
+			return false, nil
+		}
+		return candidate.matchesKeyProjections(ctx, items, scope, selective)
+	}
+	if lockedIdentity.Changes(identity) != (artifact.ExactIdentityChanges{}) {
+		return false, nil
 	}
 	if err := resolution.View().Verify(ctx, identity); err != nil {
 		return false, fmt.Errorf("native document %q verify source: %w", candidate.resource.ID(), err)
@@ -172,36 +194,57 @@ func (candidate nativeDocumentObservationCandidate) matches(ctx context.Context,
 	return true, nil
 }
 
-func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx context.Context, resolution acquisition.Resolution, key *topology.SubjectID) (bool, error) {
+func (candidate nativeDocumentObservationCandidate) readKeys(ctx context.Context, resolution acquisition.Resolution, selective bool) ([]aggregate.SubjectContribution, bool, error) {
+	locked, _ := candidate.locked.ExactSupply()
+	changes := locked.Changes(resolution.Identity())
+	if selective {
+		changes.ContentHash = false
+	}
+	if changes != (artifact.ExactIdentityChanges{}) {
+		return nil, false, nil
+	}
 	content, err := directfile.ReadExact(ctx, resolution.View(), resolution.Identity())
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	items, err := nativefragment.ManagedAgentConfigKeyContributions(ctx, candidate.resource, content.Bytes(), candidate.limits, candidate.policy)
-	if err != nil {
-		return false, err
-	}
-	if key == nil && len(items) != len(candidate.keys) {
+	return items, err == nil, err
+}
+
+func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx context.Context, items []aggregate.SubjectContribution, scope SourceScope, selective bool) (bool, error) {
+	if !selective && len(items) != len(candidate.keys) {
 		return false, nil
+	}
+	// Keep the unmatched paths so inspection can distinguish a stale key
+	// from a sibling that cannot be written while its document is blocked.
+	unmatched := make(map[topology.SubjectID]struct{})
+	if selective {
+		for subject := range candidate.keys {
+			if scope.includesKey(subject) {
+				unmatched[subject] = struct{}{}
+			}
+		}
 	}
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if key != nil && item.SubjectID() != *key {
+		actual, locked := candidate.keys[item.SubjectID()]
+		if selective && (!locked || !scope.includesKey(item.SubjectID())) {
 			continue
 		}
 		expected, err := lock.NewAgentConfigKeySubjectContract(candidate.resource.ID(), item.SubjectID(), item.Contribution(), candidate.placement)
 		if err != nil {
 			return false, err
 		}
-		actual, present := candidate.keys[item.SubjectID()]
-		if !present || !actual.Equal(expected) {
+		if locked && actual.Equal(expected) {
+			delete(unmatched, item.SubjectID())
+		} else if !selective {
 			return false, nil
 		}
-		if key != nil {
-			return true, ctx.Err()
-		}
 	}
-	return key == nil, ctx.Err()
+	if len(unmatched) != 0 {
+		return false, NativeSourceStaleError{DeclarationID: candidate.resource.ID(), staleKeys: unmatched}
+	}
+	return true, ctx.Err()
 }

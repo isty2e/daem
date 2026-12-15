@@ -90,6 +90,27 @@ For a named request, apply SHALL check the selected resources and the authority 
 - **WHEN** a named update would overwrite the local source of an unselected configuration
 - **THEN** apply refuses the write even though it does not need that configuration’s contents to detect the overlap
 
+### Requirement: Recheck the reason for a removal
+
+When deleting a managed key or skill depends on its absence from a working source, apply SHALL check that absence against all applicable current declarations. Check in preview and preflight, then recheck the approved work under the write leases. If the item returns or a new value overlaps it, require relocking. If the check fails, block the requested plan. Do not skip the removal silently or add the item to the plan.
+
+#### Scenario: The item returns after approval
+
+- **WHEN** a key or skill returns before the initial execution recheck of an approved removal
+- **THEN** apply refuses before effects, even with `--expect-plan` where supported
+- **AND** if a return is first found when rechecking the remainder after a committed release, keep the release and stop the remainder
+
+#### Scenario: The working root cannot be checked
+
+- **WHEN** a selected deletion depends on a local group that could still supply the skill but its root is unreadable at preflight
+- **THEN** apply refuses the selected plan before effects, even with `--ignore`
+- **AND** removing the group declaration and relocking eliminates the need to check that former root
+
+#### Scenario: No host deletion is needed
+
+- **WHEN** the operation only releases management or retires a record after confirming the output is already absent
+- **THEN** it requires no source read to check for a return and never installs the item
+
 ### Requirement: Keep preview-bound approval at a fixed selection
 
 A named plan and its write result identify their scope with `selection: "named"`. A qualified named JSON preview that needs no recovery cleanup supplies a `fingerprint`. A write with `--yes --only … --expect-plan` SHALL match the approved selection, effects and relevant authority before performing the approved host writes. Approval grants no new overwrite, adoption or recovery authority.

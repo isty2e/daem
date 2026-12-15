@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/output"
 	lockmodel "github.com/isty2e/daem/internal/realization/lock"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -62,8 +64,8 @@ func (object settingObject) ResolveBatch(ctx context.Context, requests []acquisi
 	return results, nil
 }
 
-func TestNativeKeyEpochSelectedS3Value(t *testing.T) {
-	ctx := t.Context()
+func settingS3Config(t *testing.T) agentconfig.Config {
+	t.Helper()
 	resource, err := agentconfig.New(agentconfig.Spec{
 		Name: "settings", Target: target.TargetCodex, Scope: target.ScopeProject, Path: "custom.json", Ownership: agentconfig.OwnershipKeys, Syntax: agentconfig.SyntaxJSON,
 		Source: sourcetest.S3(t, "s3://bucket/settings.json", "", "", source.S3ObjectFormatFile),
@@ -71,6 +73,74 @@ func TestNativeKeyEpochSelectedS3Value(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return resource
+}
+
+func TestNativeKeyEpochRemovalDemand(t *testing.T) {
+	resource := settingS3Config(t)
+	env := nativeObservationEnvironment(t, []agentconfig.Config{resource}, nil)
+	selection := testSelection(t, "codex")
+	scope := SourceScope{}.ForReconciliation(nil)
+	key, err := output.NewKeyPath("ui", "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []artifact.ResolvedRef{"", "null", "v1"} {
+		t.Run("version="+string(version), func(t *testing.T) {
+			ctx := t.Context()
+			root := t.TempDir()
+			writeTestFile(t, root, "object", "{}")
+			object := settingObject{filepath.Join(root, "object"), version}
+			locked, err := lockbuild.BuildNativeDocumentsWithOptions(ctx, env, object, lockbuild.Options{}, nativeKeyObservationLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder := newReadPathCountingResolver(object)
+			epoch, err := ResolveSelectedSourceEpoch(ctx, recorder, env, locked, selection, nativeKeyObservationLimits(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if observed, err := epoch.NativeSource(ctx, resource); err != nil || len(observed.Projections()) != 0 || recorder.requestCount != 0 {
+				t.Fatalf("empty set: reads=%d err=%v", recorder.requestCount, err)
+			}
+
+			writeTestFile(t, root, "object", `{"ui":1}`)
+			members, err := epoch.ObserveKeyMembership(ctx, []entity.ID{resource.ID()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = members[resource.ID()].CheckAbsence(key)
+			if version == "v1" {
+				if err != nil || recorder.requestCount != 0 {
+					t.Fatalf("immutable lock: reads=%d err=%v", recorder.requestCount, err)
+				}
+			} else if !errors.Is(err, ErrNativeSourceStale) || recorder.requestCount != 1 {
+				t.Fatalf("working object: reads=%d err=%v", recorder.requestCount, err)
+			}
+		})
+	}
+}
+
+func TestNativeKeyEpochLegacySet(t *testing.T) {
+	fixture := newNativeKeyObservationFixture(t, `{"model":1}`)
+	section, err := lockmodel.NewLockedSection(fixture.locked.Locked.Subjects(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := lockmodel.File{Version: lockmodel.LegacyVersion, Locked: section}
+	writeTestFile(t, fixture.root, "source.json", `{"model":1,"extra":2}`)
+	epoch, err := ResolveSelectedSourceEpoch(t.Context(), sourceresolution.NewObservationBatch(fixture.paths, nil), fixture.environment, legacy, fixture.selection, nativeKeyObservationLimits(), SourceScope{}.ForReconciliation(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epoch.NativeSource(t.Context(), fixture.resource); !errors.Is(err, ErrNativeSourceStale) {
+		t.Fatalf("legacy evidence cannot qualify independent additions: %v", err)
+	}
+}
+
+func TestNativeKeyEpochSelectedS3Value(t *testing.T) {
+	ctx := t.Context()
+	resource := settingS3Config(t)
 	env := nativeObservationEnvironment(t, []agentconfig.Config{resource}, nil)
 	for _, version := range []artifact.ResolvedRef{"", "null", "v1"} {
 		t.Run("version="+string(version), func(t *testing.T) {

@@ -839,6 +839,13 @@ and `daem apply`. When the removed key or dedicated file is already absent at
 its recorded destination, apply drops the management records without writing
 the configuration.
 
+If `status` reports `stale_lock` for a key you planned to remove, check the
+sources that feed the same file. For example, after you drop `ui.model` and
+relock, restoring `ui.model` or setting `ui` to a string blocks deletion.
+Review `daem lock --dry-run` and relock the values you want. If the check
+reports `missing_live_observation` for the source, restore access and make
+sure the source parses, even if the lock lists no keys for it.
+
 When a key has changed since daem last applied it, dropping the key from its
 source or removing the declaration does not let apply delete the changed value.
 If you want the key gone, save any changes you need, remove only that key from

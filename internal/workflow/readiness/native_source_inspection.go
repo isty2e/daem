@@ -1,10 +1,13 @@
 package readiness
 
 import (
+	"context"
+	"errors"
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
+	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -32,7 +35,7 @@ func (inspection nativeSourceInspection) verifiable(configs []agentconfig.Config
 	})
 }
 
-func inspectNativeSources(input Input, before durable.Snapshot, supplies []observe.ExactSupplyObservation) (nativeSourceInspection, error) {
+func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.SourceEpoch, before durable.Snapshot, supplies []observe.ExactSupplyObservation) (nativeSourceInspection, error) {
 	var inspection nativeSourceInspection
 	if input.Context != reconcile.ContextInspect || !input.Lockfile.ContainsAgentConfig() {
 		return inspection, nil
@@ -44,10 +47,25 @@ func inspectNativeSources(input Input, before durable.Snapshot, supplies []obser
 	}
 
 	failures := make(map[entity.ID]reconcile.ActionReason)
+	staleKeys := make(map[entity.ID]lockobserve.NativeSourceStaleError)
 	for _, config := range input.Environment.AgentConfigs() {
 		source, locked := input.Lockfile.Locked.ExactSupplySubject(config.ID())
 		placement, placed := source.AgentConfigPlacement()
 		if !locked || !placed || placement.Target() != config.Target() || !input.Selection.Includes(config.Target()) {
+			continue
+		}
+		if placement.UsesKeyOwnership() {
+			_, err := epoch.NativeSource(ctx, config)
+			var stale lockobserve.NativeSourceStaleError
+			switch {
+			case ctx.Err() != nil:
+				return nativeSourceInspection{}, ctx.Err()
+			case errors.As(err, &stale):
+				staleKeys[config.ID()] = stale
+				failures[config.ID()] = reconcile.ReasonStaleLock
+			case err != nil:
+				failures[config.ID()] = reconcile.ReasonMissingLiveObservation
+			}
 			continue
 		}
 		if fact, ok := observed[source.SubjectID()]; !ok {
@@ -84,6 +102,9 @@ func inspectNativeSources(input Input, before durable.Snapshot, supplies []obser
 	}
 
 	for subject, id := range subjects {
+		if stale, ok := staleKeys[id]; ok && !stale.AffectsKey(subject) {
+			continue
+		}
 		reason := failures[id]
 		detail := "cannot verify the configuration source"
 		if reason == reconcile.ReasonStaleLock {

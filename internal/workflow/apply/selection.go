@@ -257,18 +257,23 @@ func (request NamedSelection) includeRecordedConfigWork(
 
 func (request NamedSelection) sourceScope(locked lock.LockedSection, selected reconcile.SelectedProjections) lockobserve.SourceScope {
 	if len(request.resources) == 0 {
-		return lockobserve.SourceScope{}
+		return lockobserve.SourceScope{}.ForReconciliation(nil)
 	}
 	// An exact key is selectable without a locked projection only for
 	// release of its own recorded setting. A whole declaration may still
 	// need to check a pending removal even when it has no locked keys.
-	if len(request.keys) != 0 && !slices.ContainsFunc(selected.Subjects(), func(subject topology.SubjectID) bool {
-		_, present := locked.Subject(subject)
-		return present
-	}) {
-		return lockobserve.OnlySources(nil)
+	var keys []topology.SubjectID
+	if len(request.keys) != 0 {
+		for _, subject := range selected.Subjects() {
+			if _, present := locked.Subject(subject); present {
+				keys = append(keys, subject)
+			}
+		}
+		if len(keys) == 0 {
+			return lockobserve.OnlySources(nil)
+		}
 	}
-	return lockobserve.OnlySources(request.resources)
+	return lockobserve.OnlySources(request.resources).ForReconciliation(keys)
 }
 
 func (request NamedSelection) includesResource(id entity.ID) bool {

@@ -53,6 +53,7 @@ type assessmentPlanInput struct {
 	extensionOrderFacts    []extensionOrderObservation
 	mcpContracts           []lock.LockedSubjectContract
 	nativeSources          []lockobserve.NativeSourceObservation
+	keyRemovals            *keyRemovalChecks
 	nativeNarrowings       []reconcile.NativeNarrowingAction
 	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
@@ -85,7 +86,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.hookAssetConstraints...)
 	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.nativeSourceConstraints...)
 
-	managedPaths, aggregates, err := buildProjectionDecisions(projectionPlanningInput{
+	projections := projectionPlanningInput{
 		operationContext:        input.operationContext,
 		environment:             input.environment,
 		locked:                  input.locked.Locked,
@@ -111,9 +112,21 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		codecs:                  input.codecs,
 		nativeNarrowings:        input.nativeNarrowings,
 		nativeWholeAdoptions:    input.nativeWholeAdoptions,
-	})
+	}
+	managedPaths, aggregates, err := buildProjectionDecisions(projections)
 	if err != nil {
 		return assessmentDecisionPlan{}, err
+	}
+	blocked, err := input.keyRemovals.constraints(ctx, input, aggregates)
+	if err != nil {
+		return assessmentDecisionPlan{}, err
+	}
+	if len(blocked) != 0 {
+		projections.aggregateConstraints = append(projections.aggregateConstraints, blocked...)
+		managedPaths, aggregates, err = buildProjectionDecisions(projections)
+		if err != nil {
+			return assessmentDecisionPlan{}, err
+		}
 	}
 	if err := removals.qualify(ctx, input, managedPaths); err != nil {
 		return assessmentDecisionPlan{}, err
