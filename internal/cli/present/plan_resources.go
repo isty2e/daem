@@ -272,18 +272,24 @@ func printCompletedManagedPathEffect(output io.Writer, decision reconcile.Manage
 	case reconcile.ManagedPathCreate:
 		fmt.Fprintln(output, "    output: created")
 	case reconcile.ManagedPathReplace:
-		if !decision.RetiresAbsentPrevious() {
+		if !decision.RetiresAbsentPrevious() && !decision.HandsOffPrevious() {
 			fmt.Fprintln(output, "    output: updated")
 			return
 		}
 		fmt.Fprintln(output, "    output: created at new location")
-		fmt.Fprintln(output, "    previous record: retired (output already absent)")
+		if decision.HandsOffPrevious() {
+			fmt.Fprintln(output, "    previous script: left in place, no longer managed")
+		} else {
+			fmt.Fprintln(output, "    previous record: retired (output already absent)")
+		}
 		if previous, present := decision.PreviousState(); present && previous.Scope() != decision.Scope() {
 			location := changeLocation(previous.ConsumerTargets(), previous.Scope())
 			fmt.Fprintf(output, "    previous location: %s\n", Escape(location))
 		}
 	case reconcile.ManagedPathRemove:
 		fmt.Fprintln(output, "    output: removed")
+	case reconcile.ManagedPathHandoff:
+		fmt.Fprintln(output, "    script: left in place, no longer managed")
 	case reconcile.ManagedPathRetireAbsent:
 		fmt.Fprintln(output, "    record: retired (output already absent)")
 	case reconcile.ManagedPathRecord:

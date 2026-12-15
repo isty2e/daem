@@ -77,12 +77,17 @@ func buildManagedAggregatePlanningInputs(
 	projections reconcile.SelectedProjections,
 	native ...nativeAssessmentSources,
 ) (managedAggregatePlanningInputs, error) {
-	lowered, err := topologyhook.Lower(environment.HookAssets(), environment.Hooks())
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return managedAggregatePlanningInputs{}, err
+	}
+	assets := environment.ManagedHookAssets()
+	lowered, err := topologyhook.Lower(assets, hooks)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower Hook topology: %w", err)
 	}
 	expected, err := lockrefine.HookContributions(
-		environment.Hooks(),
+		hooks,
 		lowered,
 		hookEncoder,
 	)
@@ -94,7 +99,7 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected MCP contributions: %w", err)
 	}
 	expected = append(expected, mcpExpected...)
-	expectedAssetPaths, err := lockrefine.ExpectedHookAssetPaths(environment.HookAssets(), lowered, locked)
+	expectedAssetPaths, err := lockrefine.ExpectedHookAssetPaths(assets, lowered, locked)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected HookAsset paths: %w", err)
 	}
@@ -107,7 +112,7 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, err
 	}
 	desiredContributions, err := commandhook.ContributionsWithAvailablePaths(
-		environment.Hooks(),
+		hooks,
 		lowered,
 		assetPaths.available,
 		hookEncoder,

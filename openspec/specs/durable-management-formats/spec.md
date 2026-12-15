@@ -14,11 +14,14 @@ The current writer selects its encoding by the facts recorded, not by the latest
 
 | Statefile contents, in precedence order | Without recorded statefile location | With recorded statefile location |
 | --- | --- | --- |
+| A hook asset retained for a released handler | v20 | v21 |
 | Recorded ordinary Codex output home, plugin claim home, or pending operation home | v18 | v19 |
 | Copied-skill shipped path membership | v16 | v17 |
 | Installed-content digest without membership | v14 | v15 |
 | Legacy baselines with selected Claude global hook settings path | v12 | v13 |
 | Other state using legacy baselines | v10 | v11 |
+
+Statefile v20 and v21 require at least one managed hook asset with `retain_installation: true`. When the last managed hook leaves that path, daem gives up management without deleting the file. A replacement at another path does not inherit this flag. Earlier formats cannot represent it.
 
 One snapshot may include both installed and older digests. Statefile v10 introduced RFC 6901 `key_path` for aggregate contributions. V8 and v9 remain readable without a rewrite; the v8 reader translates the old combined process/working-directory reason. A recorded lookup location is distinct from the filesystem comparison identity. Existing usable legacy files may keep their encoding; files may have different versions, but one registry uses one encoding.
 
@@ -28,6 +31,12 @@ The optional `native_document_commit` advances only on a real native file mutati
 
 - **WHEN** the host file needs a real mutation but state would otherwise compare equal
 - **THEN** the committed state carries a new native document commit distinguishable from the before-state
+
+#### Scenario: A shared script outlives its last managed hook
+
+- **WHEN** one handler leaves management while another managed handler still uses the same script
+- **THEN** the statefile records retention on that installation and keeps the remaining consumer
+- **AND** once no installation needs retention, the next write selects the encoding for the remaining facts
 
 ### Requirement: Keep registry versions and reference roles independent
 
@@ -109,6 +118,11 @@ The reader SHALL require exactly one owned `0600` witness in `local/`, named `re
 
 - **WHEN** an active v28 or v29 journal contains a phase file with a different fingerprint
 - **THEN** the journal cannot select a local phase or authorize a registry reduction
+
+#### Scenario: A release precedes adoption of an independent output
+
+- **WHEN** the internal `apply` writer publishes the release record before the proposed adoption
+- **THEN** its scope covers only the release; recovery cannot infer approval for adoption from the record or a new lock
 
 ### Requirement: Resume cleanup of a settled management-release file-set
 

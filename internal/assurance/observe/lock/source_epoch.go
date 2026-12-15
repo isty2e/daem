@@ -161,9 +161,12 @@ func resolveSourceEpochCandidates(
 
 	instructionCandidates := instructionLockObservationCandidates(instructions, locked, selection, environment.Unmanaged())
 	skillCandidates := skillLockObservationCandidates(skills, locked, selection, environment.Unmanaged())
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return SourceEpoch{}, err
+	}
 	hookAssetCandidates, err := hookAssetLockObservationCandidates(
-		environment.HookAssets(),
-		environment.Hooks(),
+		environment.ManagedHookAssets(), hooks,
 		locked,
 		selection,
 	)

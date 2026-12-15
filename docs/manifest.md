@@ -1084,17 +1084,19 @@ target share one physical aggregate document, but each entry keeps its canonical
 There is no synthetic target/scope aggregate resource id. One physical document
 read or write may therefore produce several subject-level status rows.
 
-State ownership for supported hook aggregates is partial and subject-owned.
-Each managed Hook row records its lossless aggregate contribution contract,
-including the physical document address, `key_path = "/hooks"`, codec, and
-canonical contribution. Current convergence always comes from a fresh codec
-snapshot of `/hooks`, never from state alone or a whole-file hash. `apply`
-preserves unrelated top-level keys; edits to those unrelated keys do not count
-as managed hook drift. Existing unmanaged `hooks` entries conflict unless they
-exactly match the rendered desired Hook set and the user runs
-`apply --manage-existing`. Removing one Hook removes only that contribution;
-removing the final managed contribution removes `/hooks`, and the now-empty host
-file is removed only when no unrelated settings remain.
+Daem records each managed handler under `/hooks` and checks the current file
+before making changes. If you add a handler yourself and then declare it in
+the manifest, use `apply --manage-existing` to let daem take it over. This
+applies even if daem already manages another handler in that file. The entire
+`hooks` value must match what daem would write, and daem must be able to
+identify the handler without guessing between duplicates. Renaming a declaration
+without changing its uniquely identified handler needs no new consent.
+
+When you change or remove a managed hook, daem preserves other settings and
+the relative order of handlers it does not manage. Reordering managed handlers
+within an event counts as drift. Removing the last managed handler removes
+`/hooks` only if no handlers remain. Daem deletes the file only if no other
+settings remain.
 
 Codex hook reconciliation manages `key_path = "/hooks"` inside `hooks.json`
 and rejects same-layer inline `[hooks]` in `config.toml` as unmanaged hook
@@ -1171,10 +1173,11 @@ Current validation rules:
 - `status` and `apply` materialize only hook assets referenced by selected
   supported hook commands. An unreferenced hook asset may remain declared and
   locked without creating a host output.
-- Removing a hook leaves the asset in place if another managed hook still uses
-  it, even if that hook is on a target you did not select. Daem retires the old
-  file under the ordinary managed-output rules once no installed hook uses it.
-  Keep the declaration while any hook still refers to it in the manifest.
+- Keep the asset declaration while a hook in the manifest refers to it.
+  Removing one hook leaves its script in place if another managed hook still
+  uses it, even on a target you did not select. Once the last managed hook
+  stops using the script, ordinary removal rules apply. Daem checks recorded
+  hook references; it does not search for other programs that use the file.
 - To update an asset shared by Codex and Claude Code, apply the update to both
   targets. If you apply to Codex alone while Claude Code still uses the old
   file, daem reports the conflict. `apply --ignore` leaves the asset and the

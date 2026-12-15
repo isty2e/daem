@@ -48,7 +48,7 @@ func (operation *Operation) verifyManagedPathRecord(ctx context.Context, effect 
 	if err != nil {
 		return err
 	}
-	expectPresent := effect.Kind() == effectpreparation.ManagedPathEffectRecord
+	expectPresent := effect.Kind() != effectpreparation.ManagedPathEffectRetireAbsent
 	return operation.verifyInstalledPath(ctx, destination, expectPresent, effect.LiveHash(), effect.ContentKind())
 }
 
@@ -114,6 +114,12 @@ func (operation *Operation) retireManagedPathRelocation(ctx context.Context, eff
 	destination, err := operation.destinations.Resolve(previous.Scope(), previous.Destination())
 	if err != nil {
 		return EffectNotStarted, err
+	}
+	if previous.RetainsInstallation() {
+		if err := operation.verifyInstalledPath(ctx, destination, true, effect.PreviousLiveHash(), previous.ContentKind()); err != nil {
+			return EffectNotStarted, err
+		}
+		return EffectExpectedAfter, nil
 	}
 	precondition, err := operation.CapturePath(ctx, destination, true, effect.PreviousLiveHash(), previous.ContentKind(), nil)
 	if err != nil {

@@ -27,7 +27,7 @@ func classifyAggregateProjection(
 		}
 	}
 	sameProjection := projection.before.SameManagedProjection(projection.expected)
-	if replacement == nil && projection.hasManagedBaseline &&
+	if replacement == nil && projection.hasManagedBaseline && !projection.handlersQualified &&
 		projection.before.DeclaredProjection() != projection.managedBaseline &&
 		!sameProjection {
 		return blockAggregateProjection(
@@ -36,7 +36,8 @@ func classifyAggregateProjection(
 			"managed aggregate projection differs from statefile baseline",
 		), nil
 	}
-	if replacement == nil && len(previous) == 0 && projection.before.Present() {
+	var entering aggregate.ContributionOccupancySet
+	if replacement == nil && (len(previous) == 0 || projection.unowned != nil) && projection.before.Present() {
 		if projection.desired == nil {
 			return blockAggregateProjection(
 				projection,
@@ -44,7 +45,11 @@ func classifyAggregateProjection(
 				"unmanaged aggregate projection has no desired contribution",
 			), nil
 		}
-		occupancy, err := codec.ClassifyContributionOccupancy(projection.before, *projection.desired)
+		candidates := projection.unowned
+		if candidates == nil {
+			candidates = projection.desired
+		}
+		occupancy, err := codec.ClassifyContributionOccupancy(projection.before, *candidates)
 		if err != nil {
 			return aggregateProjectionDecision{}, fmt.Errorf(
 				"observe aggregate subject occupancy: %w",
@@ -54,8 +59,12 @@ func classifyAggregateProjection(
 		if !manageUnmanagedMatches || !sameProjection {
 			return blockUnmanagedAggregateProjection(projection, occupancy), nil
 		}
-		for _, item := range projection.desired.Contributions() {
+		entering = occupancy
+		for _, item := range candidates.Contributions() {
 			state, covered := occupancy.State(item.SubjectID())
+			if covered && state == aggregate.ContributionAmbiguous {
+				return blockUnmanagedAggregateProjection(projection, occupancy), nil
+			}
 			if !covered || state != aggregate.ContributionPresent {
 				return blockAggregateProjection(
 					projection,
@@ -75,14 +84,14 @@ func classifyAggregateProjection(
 			subject: subject, contract: projection.contract,
 			previous: before, hasPrevious: hadBefore,
 		}
+		_, enteringPresent := entering.State(subject)
 		switch {
 		case replacement != nil && hasAfter && !sameProjection:
 			delta.kind, delta.reason = reconcile.AggregateReplace, reconcile.ReasonContentChanged
 			if !projection.before.Present() {
 				delta.kind, delta.reason = reconcile.AggregateCreate, reconcile.ReasonMissingOutput
 			}
-		case len(previous) == 0 && !hadBefore && hasAfter &&
-			projection.before.Present() && sameProjection:
+		case hasAfter && sameProjection && enteringPresent:
 			delta.kind, delta.reason = reconcile.AggregateRecord, reconcile.ReasonManagedExisting
 		case !hadBefore && hasAfter:
 			delta.kind, delta.reason = reconcile.AggregateCreate, reconcile.ReasonMissingOutput
@@ -107,6 +116,9 @@ func classifyAggregateProjection(
 	}
 	projection.deltas = deltas
 	projection.kind, projection.reason = classifyProjectionTransition(projection, sameProjection)
+	if projection.unowned != nil && projection.kind == reconcile.AggregateRecord {
+		projection.reason = reconcile.ReasonManagedExisting
+	}
 	return projection, nil
 }
 
@@ -130,6 +142,8 @@ func blockUnmanagedAggregateProjection(
 		state, covered := occupancy.State(subject)
 		if covered {
 			delta.occupancy = state
+		} else if projection.unowned != nil {
+			delta.detail = "another hook in this settings file requires adoption"
 		}
 		projection.deltas = append(projection.deltas, delta)
 	}

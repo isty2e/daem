@@ -32,6 +32,14 @@ func (operation ManagedPathOperation) MutationIndex() int { return operation.mut
 
 func (operation ManagedPathOperation) Relocates() bool { return operation.relocation }
 
+func (operation ManagedPathOperation) mutatesHost() bool {
+	if operation.relocation && operation.phase == ManagedPathRetirePhase {
+		previous, _ := operation.effect.PreviousState()
+		return !previous.RetainsInstallation()
+	}
+	return operation.effect.MutatesHost()
+}
+
 func (operation ManagedPathOperation) ScheduleReference() string {
 	prefix := "apply/managed-publish"
 	if operation.phase == ManagedPathRetirePhase {
@@ -70,7 +78,7 @@ func PlanManagedPaths(effects []effectpreparation.ManagedPathEffect) (ManagedPat
 				continue
 			}
 		}
-		if effect.Kind() == effectpreparation.ManagedPathEffectRemove {
+		if effect.Kind() == effectpreparation.ManagedPathEffectHandoff || effect.Kind() == effectpreparation.ManagedPathEffectRemove {
 			operation.phase = ManagedPathRetirePhase
 			schedule.retire = append(schedule.retire, operation)
 		} else {
@@ -104,7 +112,7 @@ func (schedule ManagedPathSchedule) WriteCount() int {
 	count := 0
 	for _, phase := range []ManagedPathPhase{ManagedPathPublishPhase, ManagedPathRetirePhase} {
 		for operation := range schedule.Operations(phase) {
-			if operation.effect.MutatesHost() {
+			if operation.mutatesHost() {
 				count++
 			}
 		}

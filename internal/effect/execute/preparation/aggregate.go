@@ -272,7 +272,9 @@ func (projection AggregateProjectionEffect) validate(
 		!aggregateProjectionStatesEqual(projection.expected, expected) {
 		return fmt.Errorf("aggregate projection effect differs from document snapshot")
 	}
-	if !projection.RetiresAbsentProjection() && projection.expected.Present() != (projection.desired != nil) {
+	_, hook := aggregate.HookPlacementForCodec(projection.contract.CodecContractID())
+	remainder := hook && projection.kind == AggregateEffectReplace && projection.desired == nil && len(projection.previous) > 0
+	if !remainder && !projection.RetiresAbsentProjection() && projection.expected.Present() != (projection.desired != nil) {
 		return fmt.Errorf("aggregate projection desired presence differs from expected state")
 	}
 	if _, native := aggregate.AgentConfigSyntaxForCodec(projection.contract.CodecContractID()); native {
@@ -475,6 +477,12 @@ func (subject AggregateSubjectEffect) Contract() aggregate.ProjectionContract {
 }
 
 func (projection AggregateProjectionEffect) Kind() AggregateEffectKind { return projection.kind }
+
+// DropsManagement also covers the last managed handler leaving a nonempty container.
+func (projection AggregateProjectionEffect) DropsManagement() bool {
+	return projection.desired == nil && len(projection.previous) > 0
+}
+
 func (projection AggregateProjectionEffect) Contract() aggregate.ProjectionContract {
 	return projection.contract.Clone()
 }

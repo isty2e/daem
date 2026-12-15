@@ -10,20 +10,22 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 // ManagedPathState is the durable baseline for one subject-owned path.
 type ManagedPathState struct {
-	subject          topology.SubjectID
-	consumerTargets  []target.Target
-	scope            target.Scope
-	destination      output.Destination
-	contentHash      artifact.ContentHash
-	members          artifact.TreeMembers
-	contentKind      realization.PathProjectionContentKind
-	permissionPolicy realization.PathPermissionPolicy
-	fileMode         os.FileMode
+	subject            topology.SubjectID
+	consumerTargets    []target.Target
+	scope              target.Scope
+	destination        output.Destination
+	contentHash        artifact.ContentHash
+	members            artifact.TreeMembers
+	contentKind        realization.PathProjectionContentKind
+	permissionPolicy   realization.PathPermissionPolicy
+	fileMode           os.FileMode
+	retainInstallation bool
 }
 
 // NewManagedPathState constructs one validated managed-path baseline.
@@ -57,6 +59,24 @@ func NewManagedPathState(
 	return state, nil
 }
 
+// RetainInstallation relinquishes deletion of this exact script when its
+// last managed consumer leaves. A replacement has its own lifetime.
+func (state ManagedPathState) RetainInstallation(consumers []target.Target) (ManagedPathState, error) {
+	targets, err := target.CanonicalSet(consumers)
+	if err != nil {
+		return ManagedPathState{}, err
+	}
+	state.consumerTargets = targets
+	state.retainInstallation = true
+	return state, state.validate()
+}
+
+func (state ManagedPathState) RetainsInstallation() bool { return state.retainInstallation }
+
+func (snapshot Snapshot) HasRetainedInstallations() bool {
+	return slices.ContainsFunc(snapshot.managedPaths, ManagedPathState.RetainsInstallation)
+}
+
 func (state ManagedPathState) validate() error {
 	if err := state.subject.Validate(); err != nil {
 		return fmt.Errorf("managed path state subject: %w", err)
@@ -64,9 +84,15 @@ func (state ManagedPathState) validate() error {
 	if state.subject.Kind() != topology.SubjectProjection {
 		return fmt.Errorf("managed path state requires projection subject")
 	}
-	_, entityBacked := topologyprojection.EntityID(state.subject)
+	id, entityBacked := topologyprojection.EntityID(state.subject)
 	if !entityBacked {
 		return fmt.Errorf("managed path state requires entity-backed projection subject identity")
+	}
+	if state.retainInstallation {
+		asset, err := topologyhook.AssetSubjectID(id, state.scope)
+		if err != nil || asset != state.subject || state.contentKind != realization.PathProjectionFile {
+			return fmt.Errorf("only installed hook assets can be retained after release")
+		}
 	}
 	if len(state.consumerTargets) == 0 {
 		return fmt.Errorf("managed path state requires at least one consumer target")
@@ -191,6 +217,7 @@ func (state ManagedPathState) Equal(other ManagedPathState) bool {
 	if state.subject != other.subject ||
 		state.scope != other.scope ||
 		state.destination != other.destination ||
+		state.retainInstallation != other.retainInstallation ||
 		state.contentHash != other.contentHash ||
 		!state.members.Equal(other.members) ||
 		state.contentKind != other.contentKind ||

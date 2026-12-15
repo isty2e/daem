@@ -401,6 +401,24 @@ func prepareAggregateProjection(
 			intent, err := aggregate.NewAbsentProjectionRetirement(current)
 			return projection, intent, err
 		}
+		if _, hook := aggregate.HookPlacementForCodec(group.contract.CodecContractID()); hook && len(projection.absentSubjects) == 0 {
+			merger, ok := codec.(interface {
+				MergeHandlers(aggregate.ProjectionIntent, aggregate.ContributionSet) (aggregate.ProjectionIntent, *aggregate.ContributionSet, error)
+			})
+			if !ok {
+				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, fmt.Errorf("hook codec cannot reconcile handlers")
+			}
+			intent, err := aggregate.NewProjectionIntent(current, desired)
+			if err != nil {
+				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+			}
+			intent, projection.unowned, err = merger.MergeHandlers(intent, *previous)
+			if err != nil {
+				return blockAggregateProjection(projection, reconcile.ReasonDriftedOutput, "managed hook cannot be independently identified"), aggregate.ProjectionIntent{}, nil
+			}
+			projection.handlersQualified = true
+			return projection, intent, nil
+		}
 	}
 	intent, err := aggregate.NewProjectionIntent(current, desired)
 	if err != nil {

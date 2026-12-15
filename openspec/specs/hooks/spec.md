@@ -19,22 +19,80 @@ On admitted Codex and Claude Code rows, daem locks a canonical `/hooks` contribu
 
 ### Requirement: Keep each managed hook distinct in a shared settings file
 
-Daem SHALL track each hook as its own `hook/<name>` subject even when several hooks use one physical `/hooks` aggregate. Observation uses the current [hook codec](../../../internal/realization/aggregate/codec/hook), not a whole-document hash. Unrelated top-level values are preserved. Existing unmanaged hooks block unless the selected aggregate exactly matches and the caller requests adoption. Removal addresses the owned contribution; after the last one it removes `/hooks` and removes the containing file only when no unrelated settings remain. A same-layer inline Codex `[hooks]` in `config.toml` blocks reconciliation of `hooks.json`.
+Daem SHALL track each hook as its own `hook/<name>` subject even when several hooks share `/hooks`. The [hook codec](../../../internal/realization/aggregate/codec/hook) compares the event, matcher and command handler, including its options. Managed handlers must still occur in their recorded order within each event. If an edit cannot distinguish a managed occurrence from another handler, daem SHALL refuse the edit. Preserve the relative order of unmanaged handlers, their matchers and unrelated settings.
 
-Codex writes `.codex/hooks.json` for the project and `hooks.json` in the selected Codex home for global hooks. Claude Code writes `.claude/settings.json` for the project and the selected profile's `settings.json` for global hooks.
+Release ends management without removing the handler. The release scenarios below describe the internal workflow. Public manifests cannot yet request a release.
 
-The first admitted global Claude Code installation selects `CLAUDE_CONFIG_DIR` or `~/.claude` and records the selected settings file, including the directory target of a profile symlink. Preview shows the file; output inventory identifies the resolved path. Later changes follow the recorded profile, including legacy installations at the default location, until the last hook is removed. Combined global native-key and hook changes require the same physical settings file and refuse with both paths when they differ.
+#### Scenario: Adopt an unowned aggregate
+
+- **WHEN** daem first adopts an unowned aggregate
+- **THEN** it requires an exact match and explicit consent
+
+#### Scenario: Remove a managed handler
+
+- **WHEN** daem removes a managed handler
+- **THEN** it removes `/hooks` only if no handlers remain, and the containing file only if no unrelated settings remain
+
+#### Scenario: Select the settings file for a hook
+
+- **WHEN** daem reconciles project or global hooks
+- **THEN** Codex writes `.codex/hooks.json` for the project and `hooks.json` in the selected Codex home for global hooks
+- **AND** a same-layer inline Codex `[hooks]` in `config.toml` blocks reconciliation of `hooks.json`
+- **AND** Claude Code writes `.claude/settings.json` for the project and the selected profile's `settings.json` for global hooks
+
+#### Scenario: Select a global Claude Code profile
+
+- **WHEN** daem admits the first global Claude Code hook installation
+- **THEN** it selects `CLAUDE_CONFIG_DIR` or `~/.claude` and records the selected settings file, including the directory target of a profile symlink
+- **AND** preview shows the file and output inventory identifies the resolved path
+- **AND** later changes follow the recorded profile until the last managed hook leaves management, including for legacy installations at the default location
+
+#### Scenario: Change global Claude Code keys and hooks together
+
+- **WHEN** global native-key and hook changes would write different physical settings files
+- **THEN** daem refuses the combined change and reports both paths
 
 #### Scenario: A different shell selects another Claude profile
 
 - **WHEN** a manifest with already-managed global hooks runs under a different `CLAUDE_CONFIG_DIR`
 - **THEN** ordinary hook changes keep the recorded file, and daem does not silently combine the hook transaction with keys in the other file
 
+#### Scenario: Two managed handlers have changed order
+
+- **WHEN** a user reverses the order of two managed handlers in one event
+- **THEN** daem reports drift even if both commands still match
+- **AND** an unrelated handler between two managed handlers does not by itself count as drift
+
+#### Scenario: One of two managed handlers is released
+
+- **WHEN** the workflow releases one handler, then changes or removes the other handler under the same `/hooks` container
+- **THEN** the released handler stays in place and an independently identifiable managed handler can still be reconciled
+
 ### Requirement: Manage only selected explicit regular-file assets
 
-A `[hook_asset.<name>]` SHALL describe one regular `kind = "file"` source: an admitted local string or structured `vendor`/`link` path, a regular file at a Git path and resolved commit, or an S3 regular-file object. A supported hook can refer to a selected asset in the same effective scope with `{hook_file:<name>}`. A missing, cross-scope, malformed or unsupported reference fails before mutation. Directory assets, invented entrypoints, implicit path rewriting, and bundled hook installation are outside this form. Import does not infer an asset from a host command.
+A `[hook_asset.<name>]` SHALL describe one regular `kind = "file"` source: an admitted local string or structured `vendor`/`link` path, a regular file at a Git path and resolved commit, or an S3 regular-file object. Directory assets, invented entrypoints, implicit path rewriting, and bundled hook installation are outside this form. Import does not infer an asset from a host command. Status and apply select only assets referenced by selected supported hooks.
 
-The [hook asset profile](../../../internal/realization/profile/hook_asset_placement.go) determines placement and creation mode. `executable` defaults to false; initial modes are `0600` or `0700` when true. Changing that flag selects a different asset path; an existing file keeps its current permissions. Status and apply select only assets referenced by selected supported hooks. Removing the last reference leaves normal managed-output removal authority; a remaining reference to a deleted declaration is not allowed. Exact-byte adoption needs `--manage-existing` and keeps permissions.
+#### Scenario: A hook references an asset
+
+- **WHEN** a hook command refers to an asset
+- **THEN** a supported hook can use `{hook_file:<name>}` to select an asset in the same effective scope
+- **AND** a missing, cross-scope, malformed or unsupported reference fails before mutation, including a reference to a deleted declaration
+
+#### Scenario: Create an asset or change its executable flag
+
+- **WHEN** daem creates an asset file
+- **THEN** the [hook asset profile](../../../internal/realization/profile/hook_asset_placement.go) determines placement and creation mode: `0600` by default (`executable` is false) or `0700` when true
+- **AND** changing the flag selects a different asset path and leaves the existing file's permissions intact
+
+#### Scenario: Adopt an existing asset
+
+- **WHEN** an existing file matches the asset bytes exactly
+- **THEN** adoption requires `--manage-existing` and keeps the file's permissions
+
+#### Scenario: Remove the last reference
+
+- **WHEN** no hook references the asset anymore
+- **THEN** ordinary managed-output removal authority remains unless release retained the installation
 
 #### Scenario: A declaration is locked but no selected hook refers to it
 
@@ -48,6 +106,17 @@ A deferred asset SHALL defer hook writes that need it. An asset used only by a p
 Apply SHALL retain a managed asset as long as a recorded hook uses its installed path. Target filtering and deferring a hook leave its reference intact. Removing one hook does not require removing the others.
 
 Apply SHALL record a new consumer of an unchanged asset path only when a recorded or newly applied hook references that path.
+
+#### Scenario: Release a hook that still uses an asset
+
+- **WHEN** a released hook still uses a recorded asset path
+- **THEN** if no managed hook still uses that path, the same release ends management of the script without deleting it
+- **AND** otherwise daem [records retention](../durable-management-formats/spec.md#requirement-select-the-statefile-encoding-from-the-facts-it-must-retain) so the last managed hook can later leave without deleting the script
+
+#### Scenario: Release just the asset
+
+- **WHEN** the workflow selects only the asset for release
+- **THEN** release requires that no remaining managed hook needs daem to provision the asset
 
 #### Scenario: A hook cannot switch to its replacement asset
 
@@ -63,7 +132,13 @@ Apply SHALL record a new consumer of an unchanged asset path only when a recorde
 #### Scenario: The last installed hook stops using the asset
 
 - **WHEN** the last recorded hook switches to a different path or is removed, including in the current apply
-- **THEN** apply can retire the previous asset under the ordinary managed-output rules
+- **THEN** apply can retire the previous asset under the ordinary managed-output rules, without removing an installation retained by release
+
+#### Scenario: A released hook still uses an old script
+
+- **WHEN** a released hook refers to the recorded script and the last managed hook switches to a new script path
+- **THEN** the old file stays in place and only the new installation remains managed
+- **AND** later managing the hook again does not by itself grant ownership of the old script
 
 #### Scenario: A deferred hook leaves a new target with no use of the asset
 
@@ -85,3 +160,18 @@ Apply SHALL NOT replace a shared asset's installed path unless every managed hoo
 
 - **WHEN** a recorded hook uses a quoted filename such as `asset backup`, next to a managed entry named `asset`
 - **THEN** it does not keep the `asset` entry in use merely because the names share a prefix
+
+### Requirement: Qualify hook entry independently of a sibling's management
+
+When a requested handler is already present but unowned, apply SHALL require explicit adoption and an unambiguous exact aggregate match even if daem manages another handler in the same container. Apply the same rule whether the user supplied that handler or a previous release left it in place. Do not duplicate or overwrite it to establish management.
+
+#### Scenario: The user adds B beside managed A and later declares B
+
+- **WHEN** the installed `/hooks` already matches the newly requested A+B and only A is managed
+- **THEN** ordinary apply cannot register B as a missing handler or a refresh of A
+- **AND** eligible `--manage-existing` adoption can record B without a host write
+
+#### Scenario: The subject name changes without adding an unowned handler
+
+- **WHEN** a uniquely identified managed handler changes declaration name without changing the installed contribution or releasing it
+- **THEN** daem can update the recorded membership without a host write or a new adoption

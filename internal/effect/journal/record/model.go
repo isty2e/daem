@@ -82,6 +82,7 @@ type recoveryEntry struct {
 	Aggregate              *recoveryAggregateContract `json:"aggregate,omitempty"`
 	StateIndependent       bool                       `json:"state_independent,omitempty"`
 	RetiresAbsentAggregate bool                       `json:"retires_absent_aggregate,omitempty"`
+	releasesHookClaim      bool                       // Derived from both State images for claim coverage only.
 }
 
 type recoveryManagedMembership struct {

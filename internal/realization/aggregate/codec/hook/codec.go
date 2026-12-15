@@ -67,16 +67,6 @@ type hookHandler struct {
 	StatusMessage string `json:"statusMessage,omitempty"`
 }
 
-type hookOccupancyGroupKey struct {
-	event   string
-	matcher string
-}
-
-type hookOccupancyContributionKey struct {
-	group   hookOccupancyGroupKey
-	handler hookHandler
-}
-
 // CanonicalHookContribution renders one validated subject contribution.
 func CanonicalHookContribution(input commandhook.ContributionInput) (string, error) {
 	contribution := canonicalHookContribution{
@@ -308,23 +298,10 @@ func (codec hookJSONCodec) ClassifyContributionOccupancy(
 	if err != nil {
 		return aggregate.ContributionOccupancySet{}, err
 	}
-	subjectsByContribution := make(
-		map[hookOccupancyContributionKey][]topology.SubjectID,
-		len(items),
-	)
+	subjectsByContribution := make(map[handlerKey][]topology.SubjectID, len(items))
 	for index, item := range items {
-		contribution := validated[index]
-		key := hookOccupancyContributionKey{
-			group: hookOccupancyGroupKey{
-				event:   contribution.Event,
-				matcher: contribution.Group.Matcher,
-			},
-			handler: contribution.Group.Hooks[0],
-		}
-		subjectsByContribution[key] = append(
-			subjectsByContribution[key],
-			item.SubjectID(),
-		)
+		key := contributionKey(validated[index])
+		subjectsByContribution[key] = append(subjectsByContribution[key], item.SubjectID())
 	}
 	if !state.Present() {
 		return aggregate.NewUniformContributionOccupancySet(
@@ -337,20 +314,8 @@ func (codec hookJSONCodec) ClassifyContributionOccupancy(
 	if err != nil {
 		return aggregate.ContributionOccupancySet{}, err
 	}
-	observedCounts := make(map[hookOccupancyGroupKey]map[hookHandler]int)
-	for event, groups := range hooks {
-		for _, group := range groups {
-			groupKey := hookOccupancyGroupKey{event: event, matcher: group.Matcher}
-			handlerCounts := observedCounts[groupKey]
-			if handlerCounts == nil {
-				handlerCounts = make(map[hookHandler]int, len(group.Hooks))
-				observedCounts[groupKey] = handlerCounts
-			}
-			for _, handler := range group.Hooks {
-				handlerCounts[handler]++
-			}
-		}
-	}
+
+	observedCounts := handlerCounts(hooks)
 
 	occupancy := make(
 		map[topology.SubjectID]aggregate.ContributionOccupancyState,
@@ -358,8 +323,8 @@ func (codec hookJSONCodec) ClassifyContributionOccupancy(
 	)
 	for key, subjects := range subjectsByContribution {
 		state := aggregate.ContributionAbsent
-		switch count := observedCounts[key.group][key.handler]; {
-		case count >= len(subjects):
+		switch count := observedCounts[key]; {
+		case count == 1 && len(subjects) == 1:
 			state = aggregate.ContributionPresent
 		case count != 0:
 			state = aggregate.ContributionAmbiguous
@@ -397,12 +362,19 @@ func (codec hookJSONCodec) Render(document aggregate.Document, plan aggregate.Pl
 		return rendered, nil
 	}
 	desired, desiredPresent := intent.Desired()
-	canonicalProjection := ""
-	if desiredPresent {
+	canonicalProjection := intent.MergedHooks()
+	if canonicalProjection != "" {
+		if _, err := decodeCanonicalHookProjection(canonicalProjection); err != nil {
+			return aggregate.RenderedDocument{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
+		}
+		desiredPresent = true
+	} else if desiredPresent {
 		canonicalProjection, err = codec.foldHookContributions(desired)
 		if err != nil {
 			return aggregate.RenderedDocument{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
 		}
+	}
+	if desiredPresent {
 		settings["hooks"] = json.RawMessage(canonicalProjection)
 	} else {
 		delete(settings, "hooks")

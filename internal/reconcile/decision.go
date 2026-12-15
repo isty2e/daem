@@ -227,7 +227,7 @@ func decisionKey(decision Decision) decisionOrderKey {
 		entityID, _ := topologyprojection.EntityID(managedPath.Subject())
 		operation := string(managedPath.Kind().actionKind())
 		phaseRank := 0
-		if managedPath.Kind() == ManagedPathRemove || managedPath.Kind() == ManagedPathRetireAbsent {
+		if managedPath.Kind() == ManagedPathHandoff || managedPath.Kind() == ManagedPathRemove || managedPath.Kind() == ManagedPathRetireAbsent {
 			phaseRank = 3
 		}
 		return decisionOrderKey{

@@ -30,6 +30,12 @@ func AfterManagedPaths(snapshot durable.Snapshot, effects []ManagedPathEffect) (
 		if err != nil {
 			return durable.Snapshot{}, fmt.Errorf("managed path effect[%d] state: %w", index, err)
 		}
+		if previous, ok := effect.PreviousState(); ok && previous.RetainsInstallation() && previous.Scope() == state.Scope() && previous.Destination() == state.Destination() {
+			state, err = state.RetainInstallation(state.ConsumerTargets())
+			if err != nil {
+				return durable.Snapshot{}, err
+			}
+		}
 		state, err = state.WithTreeMembers(effect.facts().desiredMembers)
 		if err != nil {
 			return durable.Snapshot{}, err

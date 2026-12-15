@@ -28,13 +28,14 @@ type managedPathFingerprintFacts struct {
 }
 
 type managedPathPreviousFingerprintFacts struct {
-	ObservedTreeHash string `json:",omitempty"`
-	Subject          string
-	Consumers        []string
-	Scope            string
-	Destination      string
-	ContentHash      string
-	ContentKind      realization.PathProjectionContentKind
+	ObservedTreeHash   string `json:",omitempty"`
+	RetainInstallation bool   `json:",omitempty"`
+	Subject            string
+	Consumers          []string
+	Scope              string
+	Destination        string
+	ContentHash        string
+	ContentKind        realization.PathProjectionContentKind
 }
 
 func managedPathFingerprintRows(decisions []reconcile.ManagedPathDecision) []managedPathFingerprintFacts {
@@ -55,7 +56,8 @@ func managedPathFingerprintRows(decisions []reconcile.ManagedPathDecision) []man
 		}
 		if previous, present := decision.PreviousState(); present {
 			row.Previous = &managedPathPreviousFingerprintFacts{
-				Subject: previous.Subject().String(), Consumers: targetValues(previous.ConsumerTargets()),
+				RetainInstallation: previous.RetainsInstallation(),
+				Subject:            previous.Subject().String(), Consumers: targetValues(previous.ConsumerTargets()),
 				Scope: string(previous.Scope()), Destination: previous.Destination().String(),
 				ContentHash: string(previous.ContentHash()), ContentKind: previous.ContentKind(),
 			}

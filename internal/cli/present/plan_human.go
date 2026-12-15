@@ -281,7 +281,7 @@ func printVerboseManagedPathRows(output io.Writer, decisions []reconcile.Managed
 		}
 		if decision.PermissionPolicy() != "" {
 			fmt.Fprintf(output, " permission_policy=%s", decision.PermissionPolicy())
-			if decision.PermissionPolicy() != "none" && decision.Kind() != reconcile.ManagedPathRetireAbsent {
+			if decision.PermissionPolicy() != "none" && decision.Kind() != reconcile.ManagedPathRetireAbsent && decision.Kind() != reconcile.ManagedPathHandoff {
 				fmt.Fprintf(
 					output,
 					" desired_file_mode=%04o live_file_mode=%04o",
@@ -351,7 +351,7 @@ func managedPathPublicKind(decision reconcile.ManagedPathDecision) string {
 		return "update"
 	case reconcile.ManagedPathRemove:
 		return "delete"
-	case reconcile.ManagedPathRetireAbsent:
+	case reconcile.ManagedPathRetireAbsent, reconcile.ManagedPathHandoff:
 		return "record"
 	default:
 		return string(decision.Kind())
@@ -393,6 +393,9 @@ func managedPathDescription(decision reconcile.ManagedPathDecision) string {
 }
 
 func managedPathLabel(decision reconcile.ManagedPathDecision) string {
+	if decision.Kind() == reconcile.ManagedPathReplace && decision.HandsOffPrevious() {
+		return "install new script and leave previous script in place"
+	}
 	if decision.RetiresAbsentPrevious() {
 		return absentRelocationLabel
 	}
@@ -411,6 +414,8 @@ func managedPathLabel(decision reconcile.ManagedPathDecision) string {
 		return "update managed output"
 	case reconcile.ManagedPathRemove:
 		return "remove managed output"
+	case reconcile.ManagedPathHandoff:
+		return "stop managing installed script"
 	case reconcile.ManagedPathRetireAbsent:
 		return absentRetirementLabel
 	case reconcile.ManagedPathRecord:

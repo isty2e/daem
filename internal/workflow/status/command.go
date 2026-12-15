@@ -258,7 +258,11 @@ func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceres
 			return commandInputs{}, result, fmt.Errorf("build runtime desired environment: %w", err)
 		}
 	}
-	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, environment.Hooks(), selection, budget)
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return commandInputs{}, result, err
+	}
+	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, hooks, selection, budget)
 	if err != nil {
 		return commandInputs{}, result, err
 	}
@@ -289,7 +293,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceres
 	if err != nil {
 		return commandInputs{}, result, err
 	}
-	diagnostics := diagnose.HookCommandDiagnostics(environment.Hooks(), selection)
+	diagnostics := diagnose.HookCommandDiagnostics(hooks, selection)
 	diagnostics = append(diagnostics, hookLocation...)
 	diagnostics = append(diagnostics, piDiagnostics...)
 	diagnostics = append(diagnostics, skillDiagnostics...)

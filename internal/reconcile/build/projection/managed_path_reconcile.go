@@ -69,6 +69,9 @@ func reconcileManagedPathDesired(
 			return newManagedPathReplace(input, reconcile.ReasonContentChanged, "previous managed destination is absent")
 		}
 		input.PreviousObservation = previousEvidence
+		if state.RetainsInstallation() {
+			return newManagedPathReplace(input, reconcile.ReasonContentChanged, "leave previous script in place for released hooks")
+		}
 		return newManagedPathReplace(input, reconcile.ReasonContentChanged, "managed destination changed")
 	}
 

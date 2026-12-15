@@ -139,7 +139,7 @@ func hostMutationPaths(planned commandPlan) ([]string, error) {
 			return nil, err
 		}
 		paths = append(paths, path)
-		if previous, present := decision.PreviousState(); present && previous.Destination() != decision.Destination() {
+		if previous, present := decision.PreviousState(); present && !decision.HandsOffPrevious() && previous.Destination() != decision.Destination() {
 			path, err := resolveManagedMutationPath(planned, previous.Subject(), previous.Destination())
 			if err != nil {
 				return nil, err

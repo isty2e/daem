@@ -36,6 +36,8 @@ type aggregateProjectionDecision struct {
 	desired            *aggregate.ContributionSet
 	previous           []durable.ManagedAggregateState
 	managedBaseline    string
+	handlersQualified  bool
+	unowned            *aggregate.ContributionSet
 	hasManagedBaseline bool
 	absentSubjects     map[topology.SubjectID]struct{}
 	before             aggregate.ProjectionState

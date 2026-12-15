@@ -1286,7 +1286,11 @@ func loadCommandInputsAtPaths(
 		}
 	}
 
-	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, environment.Hooks(), selection, physicalBudget)
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return commandContext{}, result, err
+	}
+	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, hooks, selection, physicalBudget)
 	if err != nil {
 		return commandContext{}, result, err
 	}
@@ -1336,7 +1340,7 @@ func loadCommandInputsAtPaths(
 	if err != nil {
 		return commandContext{}, result, err
 	}
-	result.Diagnostics = diagnose.HookCommandDiagnostics(environment.Hooks(), selection)
+	result.Diagnostics = diagnose.HookCommandDiagnostics(hooks, selection)
 	result.Diagnostics = append(result.Diagnostics, hookLocation...)
 	result.Diagnostics = append(result.Diagnostics, piDiagnostics...)
 	result.Diagnostics = append(result.Diagnostics, skillDiagnostics...)

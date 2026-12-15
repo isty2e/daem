@@ -35,7 +35,7 @@ func (result Result) hookAssetSettlements(installed, planned HookAssetUses) Hook
 		}
 		references, asset := installed[previous.Subject()]
 		record := path.recordsOnlyConsumers()
-		retire := path.RetiresLivePath() || path.Kind() == ManagedPathRetireAbsent
+		retire := path.RetiresLivePath() || path.HandsOffPrevious() || path.Kind() == ManagedPathRetireAbsent
 		if !asset || !record && !retire {
 			continue
 		}

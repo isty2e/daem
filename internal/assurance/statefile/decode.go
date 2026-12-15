@@ -34,7 +34,8 @@ import (
 
 func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec snapshotCodec) (durable.Snapshot, error) {
 	var hookSettings durable.ClaudeHookSettings
-	withCodexHome := version == codexHomeSnapshotVersion
+	withRetention := version == retainedAssetSnapshotVersion
+	withCodexHome := version == codexHomeSnapshotVersion || withRetention
 	withMembers := version == treeMembersSnapshotVersion || withCodexHome
 	installed := version == installedSnapshotVersion || withMembers
 	if installed {
@@ -90,7 +91,14 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 			return durable.Snapshot{}, fmt.Errorf("native document commit: %w", err)
 		}
 	}
+	retained := false
 	for index, row := range persisted.ManagedPaths {
+		if row.RetainInstallation != nil {
+			if !withRetention || string(row.RetainInstallation) != "true" {
+				return durable.Snapshot{}, fmt.Errorf("invalid managed_paths[%d] installation retention for statefile v%d", index, persisted.Version)
+			}
+			retained = true
+		}
 		if row.TreeMembers != nil && !withMembers {
 			return durable.Snapshot{}, fmt.Errorf("statefile v%d cannot carry installed tree members", persisted.Version)
 		}
@@ -102,6 +110,9 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 			return durable.Snapshot{}, fmt.Errorf("managed_paths[%d]: %w", index, err)
 		}
 		input.ManagedPaths = append(input.ManagedPaths, state)
+	}
+	if withRetention && !retained {
+		return durable.Snapshot{}, fmt.Errorf("statefile v%d requires a retained installation", persisted.Version)
 	}
 	for index, row := range persisted.ManagedAggregateBaselines {
 		state, err := row.canonical()
@@ -215,6 +226,12 @@ func (persisted managedPathDTO) canonical() (durable.ManagedPathState, error) {
 	)
 	if err != nil {
 		return durable.ManagedPathState{}, err
+	}
+	if persisted.RetainInstallation != nil {
+		state, err = state.RetainInstallation(state.ConsumerTargets())
+		if err != nil {
+			return durable.ManagedPathState{}, err
+		}
 	}
 	members, err := artifact.NewTreeMembers(persisted.TreeMembers)
 	if err != nil {

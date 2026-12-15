@@ -78,7 +78,11 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 	if err != nil {
 		return result, err
 	}
-	settings, _, err := nativeconfig.SelectClaudeHookSettings(paths, before, environment.Hooks(), selection, budget)
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return result, err
+	}
+	settings, _, err := nativeconfig.SelectClaudeHookSettings(paths, before, hooks, selection, budget)
 	if err != nil {
 		return result, err
 	}

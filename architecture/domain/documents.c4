@@ -53,9 +53,12 @@ model {
         `aggregate.ContributionSet` requires distinct subject IDs and identical static contracts at the same complete
         address. An exclusive projection accepts exactly one subject. A shared-set projection can accept several,
         such as hook commands within a merge unit. This is cardinality within a projection; claims on a physical
-        document still obey Registry overlap rules.
+        document still obey Registry overlap rules. The hook codec matches the managed handlers in order
+        within each event. Its merged projection includes the other handlers for rendering and recovery;
+        only the desired contributions enter State.
       '''
       link ../../internal/realization/aggregate/contribution_set.go 'Partitioning, uniqueness, and equality rules'
+      link ../../internal/realization/aggregate/codec/hook/merge.go 'Merge managed changes without taking ownership of neighboring handlers'
     }
     codecSnapshot = domainObject 'Codec snapshot' 'One selection, document presence, and selected projection states.' {
       description '''

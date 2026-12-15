@@ -76,7 +76,7 @@ func planJSONManagedPathAction(decision reconcile.ManagedPathDecision) planJSONA
 		row.MoveSources = append(row.MoveSources, planJSONSubjectFor(source))
 	}
 	if decision.ContentKind() == realization.PathProjectionFile && decision.PermissionPolicy() != realization.PathPermissionsNone &&
-		decision.Kind() != reconcile.ManagedPathRetireAbsent {
+		decision.Kind() != reconcile.ManagedPathRetireAbsent && decision.Kind() != reconcile.ManagedPathHandoff {
 		row.DesiredFileMode = fileModeJSONPointer(decision.DesiredFileMode())
 	}
 	if decision.ContentKind() == realization.PathProjectionFile && decision.LiveHash() != "" {

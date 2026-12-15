@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	pathreferencecodec "github.com/isty2e/daem/internal/encoding/pathreference"
 	"github.com/isty2e/daem/internal/realization"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
@@ -32,11 +33,54 @@ func TestMixedInstalledTreeBaselinesUseVersionedStateImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireVersionedStateImages(t, mixed, "14", "15", "10", "11")
+}
+
+func TestRetainedHookAssetStateImages(t *testing.T) {
+	legacy := testV9Snapshot(t)
+	targets := []target.Target{target.TargetCodex}
+	placement, err := profile.HookAssetPlacementFor(target.ScopeProject, targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := artifact.HashFileContent([]byte("script"))
+	destination, err := placement.Destination("guard", digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := testV9ProjectionSubject(t, entity.KindHookAsset, "guard", placement.ID())
+	row, err := durable.NewManagedPathState(subject, targets, target.ScopeProject, destination, digest, realization.PathProjectionFile, realization.PathPermissionsExact, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, err := row.RetainInstallation(targets)
+	if err != nil || retained.Equal(row) {
+		t.Fatalf("retention must distinguish deletion authority: %v", err)
+	}
+	mixed, err := legacy.WithManagedPaths(append(legacy.ManagedPaths(), retained))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireVersionedStateImages(t, mixed, "20", "21", "18", "19")
 	plain, err := Marshal(mixed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := pathauthority.NewReference(legacy.PendingCarrierInstalls()[0].Owner().StatefileAuthority(), filepath.Join(t.TempDir(), "state.json"))
+	for _, bad := range []string{"false", "null", "1"} {
+		edited := bytes.Replace(plain, []byte(`"retain_installation": true`), []byte(`"retain_installation": `+bad), 1)
+		if _, err := Decode(edited); err == nil {
+			t.Fatalf("accepted invalid retention %s", bad)
+		}
+	}
+}
+
+func requireVersionedStateImages(t *testing.T, mixed durable.Snapshot, plainVersion, locatedVersion, olderPlain, olderLocated string) {
+	t.Helper()
+	plain, err := Marshal(mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := pathauthority.NewReference(mixed.PendingCarrierInstalls()[0].Owner().StatefileAuthority(), filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +95,7 @@ func TestMixedInstalledTreeBaselinesUseVersionedStateImages(t *testing.T) {
 	for _, tc := range []struct {
 		data               []byte
 		version, downgrade string
-	}{{plain, "14", "10"}, {located, "15", "11"}} {
+	}{{plain, plainVersion, olderPlain}, {located, locatedVersion, olderLocated}} {
 		persisted, _, err := DecodePersisted(t.Context(), tc.data)
 		if err != nil || !persisted.Equal(mixed) {
 			t.Fatalf("mixed state did not round trip: %v", err)
@@ -69,7 +113,7 @@ func TestMixedInstalledTreeBaselinesUseVersionedStateImages(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, _, err := DecodePersisted(t.Context(), older); err == nil {
-			t.Fatal("old grammar accepted the new installed hash")
+			t.Fatal("old grammar accepted new state facts")
 		}
 	}
 }

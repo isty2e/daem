@@ -24,6 +24,7 @@ const (
 	ManagedPathCreate       ManagedPathDecisionKind = "create"
 	ManagedPathReplace      ManagedPathDecisionKind = "replace"
 	ManagedPathRemove       ManagedPathDecisionKind = "remove"
+	ManagedPathHandoff      ManagedPathDecisionKind = "handoff"
 	ManagedPathRetireAbsent ManagedPathDecisionKind = "retire_absent"
 	ManagedPathRecord       ManagedPathDecisionKind = "record"
 	ManagedPathNoOp         ManagedPathDecisionKind = "noop"
@@ -50,7 +51,7 @@ func (kind ManagedPathDecisionKind) classification() managedPathDecisionClassifi
 		return managedPathDecisionClassification{
 			actionKind: ActionKindDelete, mutatesHost: true, mutatesState: true,
 		}
-	case ManagedPathRecord, ManagedPathRetireAbsent:
+	case ManagedPathHandoff, ManagedPathRecord, ManagedPathRetireAbsent:
 		return managedPathDecisionClassification{
 			actionKind: ActionKindRecord, mutatesState: true,
 		}
@@ -206,6 +207,7 @@ type (
 		retiresAbsentPrevious bool
 	}
 	managedPathRemoveDecision       struct{ facts managedPathDecisionFacts }
+	managedPathHandoffDecision      struct{ facts managedPathDecisionFacts }
 	managedPathRetireAbsentDecision struct{ facts managedPathDecisionFacts }
 	managedPathRecordDecision       struct{ facts managedPathDecisionFacts }
 	managedPathNoOpDecision         struct{ facts managedPathDecisionFacts }
@@ -217,6 +219,7 @@ type ManagedPathDecision struct {
 	create       *managedPathCreateDecision
 	replace      *managedPathReplaceDecision
 	remove       *managedPathRemoveDecision
+	handoff      *managedPathHandoffDecision
 	retireAbsent *managedPathRetireAbsentDecision
 	record       *managedPathRecordDecision
 	noOp         *managedPathNoOpDecision
@@ -285,6 +288,8 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		decision = ManagedPathDecision{replace: &managedPathReplaceDecision{facts: facts, retiresAbsentPrevious: input.RetiresAbsentPrevious}}
 	case ManagedPathRemove:
 		decision = ManagedPathDecision{remove: &managedPathRemoveDecision{facts: facts}}
+	case ManagedPathHandoff:
+		decision = ManagedPathDecision{handoff: &managedPathHandoffDecision{facts: facts}}
 	case ManagedPathRetireAbsent:
 		decision = ManagedPathDecision{retireAbsent: &managedPathRetireAbsentDecision{facts: facts}}
 	case ManagedPathRecord:
@@ -357,6 +362,8 @@ func (decision ManagedPathDecision) facts() managedPathDecisionFacts {
 		return decision.replace.facts
 	case decision.remove != nil:
 		return decision.remove.facts
+	case decision.handoff != nil:
+		return decision.handoff.facts
 	case decision.retireAbsent != nil:
 		return decision.retireAbsent.facts
 	case decision.record != nil:
@@ -378,6 +385,8 @@ func (decision ManagedPathDecision) Kind() ManagedPathDecisionKind {
 		return ManagedPathReplace
 	case decision.remove != nil:
 		return ManagedPathRemove
+	case decision.handoff != nil:
+		return ManagedPathHandoff
 	case decision.retireAbsent != nil:
 		return ManagedPathRetireAbsent
 	case decision.record != nil:
@@ -489,6 +498,16 @@ func (decision ManagedPathDecision) recordsOnlyConsumers() bool {
 		facts.desiredMembers.Equal(previous.TreeMembers()) && !slices.Equal(facts.consumerTargets, previous.ConsumerTargets())
 }
 
+// HandsOffPrevious is a non-deleting departure, including a move to a new script.
+func (decision ManagedPathDecision) HandsOffPrevious() bool {
+	if decision.Kind() == ManagedPathHandoff {
+		return true
+	}
+	previous, ok := decision.PreviousState()
+	return decision.Kind() == ManagedPathReplace && ok && previous.RetainsInstallation() &&
+		(previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination())
+}
+
 // RetiresLivePath reports when a managed destination will be removed, including
 // the old side of a relocation. An absent retirement changes only the record.
 func (decision ManagedPathDecision) RetiresLivePath() bool {
@@ -497,7 +516,7 @@ func (decision ManagedPathDecision) RetiresLivePath() bool {
 		return true
 	case ManagedPathReplace:
 		previous, present := decision.PreviousState()
-		return present && !decision.RetiresAbsentPrevious() &&
+		return present && !previous.RetainsInstallation() && !decision.RetiresAbsentPrevious() &&
 			(previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination())
 	default:
 		return false
@@ -540,6 +559,7 @@ func validateManagedPathDecision(decision ManagedPathDecision) error {
 		decision.create != nil,
 		decision.replace != nil,
 		decision.remove != nil,
+		decision.handoff != nil,
 		decision.retireAbsent != nil,
 		decision.record != nil,
 		decision.noOp != nil,
@@ -609,6 +629,16 @@ func validateManagedPathDecision(decision ManagedPathDecision) error {
 			facts.liveHash != "" || facts.liveFileMode != 0 {
 			return fmt.Errorf("absent previous destination requires moving a dedicated agent configuration file to an absent destination")
 		}
+	}
+	if decision.Kind() == ManagedPathHandoff {
+		previous := facts.previous
+		if previous == nil || !previous.RetainsInstallation() || previous.Scope() != facts.scope || previous.Destination() != facts.destination ||
+			len(facts.consumerTargets) != 0 || facts.liveHash != facts.previousLiveHash || facts.contentKind != previous.ContentKind() {
+			return fmt.Errorf("handoff requires a retained installation losing its last managed use")
+		}
+	}
+	if decision.Kind() == ManagedPathRemove && facts.previous != nil && facts.previous.RetainsInstallation() {
+		return fmt.Errorf("cannot remove a retained installation")
 	}
 	if decision.Kind() == ManagedPathRetireAbsent {
 		previous := facts.previous

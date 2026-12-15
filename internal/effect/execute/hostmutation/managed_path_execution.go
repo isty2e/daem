@@ -34,7 +34,7 @@ func (host *Operation) ApplyManagedPathPhase(
 			return err
 		}
 		var err error
-		mutatesHost := effect.MutatesHost()
+		mutatesHost := operation.mutatesHost()
 		prefix := operation.ScheduleReference()
 		if !mutatesHost {
 			err = execution.Observe(prefix+"/record", applyprogram.FailureGuardedRecovery, applyStep)

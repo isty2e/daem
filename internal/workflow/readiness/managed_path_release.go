@@ -15,6 +15,8 @@ import (
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/topology"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -98,13 +100,56 @@ func planRelease(ctx context.Context, input Input, settingOnly bool) (*PathRelea
 			return nil, err
 		}
 	}
-	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil || !settingOnly && len(plan.Retiring) == 0 {
+	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil {
 		return nil, err
+	}
+	if !settingOnly {
+		if err := includeHookAssetReleases(input, selected, &plan); err != nil {
+			return nil, err
+		}
+	}
+	if plan.Outputs != nil {
+		if err := plan.Outputs.RequireBefore(registry); err != nil {
+			return nil, err
+		}
+	}
+	if !settingOnly && len(plan.Retiring) == 0 {
+		return nil, nil
 	}
 	if !input.PersistenceEpoch.owner.ExactEqual(own.Owner) {
 		return nil, fmt.Errorf("management owner changed since State was read")
 	}
 	return &PathRelease{ManagedPathRelease: plan, Owner: own.Owner}, nil
+}
+
+func includeHookAssetReleases(input Input, selected reconcileprojection.ManagedPathReleaseInput, plan *reconcileprojection.ManagedPathRelease) error {
+	excluded := make(map[topology.SubjectID]bool)
+	for _, unit := range input.Environment.Unmanaged().Units() {
+		if unit.Resource().Kind() != entity.KindHookAsset {
+			continue
+		}
+		subject, err := topologyhook.AssetSubjectID(unit.Resource(), unit.Scope())
+		if err != nil {
+			return err
+		}
+		excluded[subject] = true
+	}
+	if len(excluded) == 0 && !slices.ContainsFunc(plan.Retiring, func(row reconcile.PathRelease) bool {
+		id, _ := topologyprojection.EntityID(row.Subject())
+		return id.Kind() == entity.KindHook
+	}) {
+		return nil
+	}
+
+	assets, err := recordedHookAssets(selected.Before.ManagedPaths(), input.Resolver)
+	if err != nil {
+		return err
+	}
+	installed, err := assets.installedUses(selected.Before.ManagedAggregates(), input.Codecs)
+	if err != nil {
+		return err
+	}
+	return plan.IncludeHookAssetReleases(selected, excluded, installed)
 }
 
 func (release PathRelease) RemainingInput(input Input) Input {

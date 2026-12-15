@@ -58,6 +58,9 @@ model {
         recorded managed paths at the same root or an alias of that root. Readiness observes both the desired
         and recorded placement of selected paths. Reconciliation derives consumers of an unchanged path from
         installed references and admitted hook changes. Apply retains the installed path while a hook uses it.
+        Releasing a handler ends management of a script used only by released hooks. If a managed hook
+        still uses it, State records that this installation must survive its last managed use.
+        A move then releases the old path without deleting it. The new path has its own baseline.
         Status inspects paths still used by selected installed hooks. Output inventory uses the same recorded
         references to report complete consumers and checks ownership at recorded and prospective paths separately.
         Readiness matches each selected hook asset path against the lock before expanding hook commands. A missing
@@ -109,7 +112,8 @@ model {
         The projection decisions keep observed/expected evidence and subject-specific membership changes. For
         example, a known absent hook member can retire from State without editing the document. Other members
         keep their ownership, and an empty Hooks container is preserved. Distinct codec decisions can be composed
-        after physical placement is qualified.
+        after physical placement is qualified. A shared claim on /hooks survives until its last managed
+        handler leaves. A handler already present outside management still needs exact, explicit adoption.
       '''
       link ../../internal/reconcile/managed_aggregate.go 'Aggregate decision and subject deltas'
       link ../../internal/realization/aggregate/compose/document.go 'Shared document composition'

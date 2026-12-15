@@ -33,15 +33,16 @@ type subjectDTO struct {
 }
 
 type managedPathDTO struct {
-	Subject          subjectDTO `json:"subject"`
-	ConsumerTargets  []string   `json:"consumer_targets"`
-	Scope            string     `json:"scope"`
-	Destination      string     `json:"destination"`
-	ContentHash      string     `json:"content_hash"`
-	TreeMembers      []string   `json:"tree_members,omitzero"`
-	ContentKind      string     `json:"content_kind"`
-	PermissionPolicy string     `json:"permission_policy"`
-	FileMode         *uint32    `json:"file_mode,omitempty"`
+	Subject            subjectDTO      `json:"subject"`
+	ConsumerTargets    []string        `json:"consumer_targets"`
+	Scope              string          `json:"scope"`
+	Destination        string          `json:"destination"`
+	RetainInstallation json.RawMessage `json:"retain_installation,omitempty"`
+	ContentHash        string          `json:"content_hash"`
+	TreeMembers        []string        `json:"tree_members,omitzero"`
+	ContentKind        string          `json:"content_kind"`
+	PermissionPolicy   string          `json:"permission_policy"`
+	FileMode           *uint32         `json:"file_mode,omitempty"`
 }
 
 type legacyManagedAggregateDTO struct {

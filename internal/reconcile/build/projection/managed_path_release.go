@@ -37,6 +37,94 @@ type ManagedPathRelease struct {
 	Outputs     *ownership.OwnOutputRelease
 }
 
+// IncludeHookAssetReleases partitions recorded references before collapsing
+// them to targets: two hooks on one target can leave at different times.
+func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleaseInput, excluded map[topology.SubjectID]bool, installed reconcile.HookAssetUses) error {
+	if len(installed) == 0 {
+		return nil
+	}
+	observations, conflicts, err := ownershipObservations(input.Ownership)
+	if err != nil {
+		return err
+	}
+
+	released := make(map[topology.SubjectID]bool)
+	for _, row := range plan.Retiring {
+		released[row.Subject()] = true
+	}
+	survivors := make(reconcile.HookAssetUses)
+	var claims []ownership.Claim
+	var retiring []reconcile.PathRelease
+	paths := plan.After.ManagedPaths()
+	kept := paths[:0]
+	for _, state := range paths {
+		subject := state.Subject()
+		uses, asset := installed[subject]
+		if !asset {
+			kept = append(kept, state)
+			continue
+		}
+		explicit := excluded[subject] &&
+			input.SelectedProjections.Includes(subject) && slices.ContainsFunc(state.ConsumerTargets(), input.SelectedTargets.Contains)
+		affected := false
+		for _, use := range uses {
+			if released[use.Hook] {
+				affected = true
+			} else {
+				survivors[subject] = append(survivors[subject], use)
+			}
+		}
+		if !affected && !explicit {
+			kept = append(kept, state)
+			continue
+		}
+		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
+		if reason, detail := managedPathPlacementOwnershipBlock(address, subject, true, input.Owner, observations, conflicts); reason != "" {
+			return fmt.Errorf("cannot change management of %q: %s: %s", state.Destination(), reason, detail)
+		}
+
+		if len(survivors[subject]) == 0 {
+			if state.Scope() == target.ScopeGlobal {
+				key := ownershipObservationKey{destination: state.Destination(), footprint: output.WholePathFootprint()}
+				claim, _ := observations[key].Claim().Get()
+				claims = append(claims, claim)
+			}
+			participation := pathExclusions{}.participation(nil, state.ConsumerTargets(), input.SelectedTargets)
+			retiring = append(retiring, reconcile.NewPathRelease(state, participation))
+			continue
+		}
+		if explicit {
+			return fmt.Errorf("cannot release %q while managed hook %q still uses it", state.Destination(), survivors[subject][0].Hook)
+		}
+		consumers, _ := survivors.Consumers(subject)
+		retained, err := state.RetainInstallation(consumers)
+		if err != nil {
+			return err
+		}
+		kept = append(kept, retained)
+	}
+
+	after, err := plan.After.WithManagedPaths(kept)
+	if err != nil {
+		return err
+	}
+	if len(claims) > 0 {
+		var documents []ownership.OwnDocumentRelease
+		if plan.Outputs != nil {
+			claims = append(plan.Outputs.UnboundClaims(), claims...)
+			documents = plan.Outputs.Documents()
+		}
+		combined, err := ownership.NewOwnOutputRelease(input.Owner, claims, documents)
+		if err != nil {
+			return err
+		}
+		plan.Outputs = &combined
+	}
+	plan.After = after
+	plan.Retiring = append(plan.Retiring, retiring...)
+	return nil
+}
+
 // PlanManagedPathRelease considers the entire installation before any
 // selected consumer can be detached. Omission alone never requests handoff.
 func PlanManagedPathRelease(

@@ -17,6 +17,9 @@ import (
 )
 
 func persistedSnapshot(snapshot durable.Snapshot) snapshotDTO {
+	if snapshot.HasRetainedInstallations() {
+		return persistedSnapshotAtVersion(snapshot, retainedAssetSnapshotVersion)
+	}
 	if snapshot.HasRecordedCodexHome() {
 		return persistedSnapshotAtVersion(snapshot, codexHomeSnapshotVersion)
 	}
@@ -63,16 +66,21 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 		for _, consumer := range state.ConsumerTargets() {
 			consumerTargets = append(consumerTargets, string(consumer))
 		}
+		var retain json.RawMessage
+		if state.RetainsInstallation() {
+			retain = json.RawMessage("true")
+		}
 		persisted.ManagedPaths = append(persisted.ManagedPaths, managedPathDTO{
-			Subject:          persistedSubject(state.Subject()),
-			ConsumerTargets:  consumerTargets,
-			Scope:            string(state.Scope()),
-			Destination:      state.Destination().String(),
-			ContentHash:      string(state.ContentHash()),
-			TreeMembers:      state.TreeMembers().Entries(),
-			ContentKind:      string(state.ContentKind()),
-			PermissionPolicy: string(state.PermissionPolicy()),
-			FileMode:         fileMode,
+			RetainInstallation: retain,
+			Subject:            persistedSubject(state.Subject()),
+			ConsumerTargets:    consumerTargets,
+			Scope:              string(state.Scope()),
+			Destination:        state.Destination().String(),
+			ContentHash:        string(state.ContentHash()),
+			TreeMembers:        state.TreeMembers().Entries(),
+			ContentKind:        string(state.ContentKind()),
+			PermissionPolicy:   string(state.PermissionPolicy()),
+			FileMode:           fileMode,
 		})
 	}
 	for _, state := range snapshot.ManagedAggregates() {

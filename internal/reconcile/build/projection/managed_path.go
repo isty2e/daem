@@ -541,6 +541,9 @@ func buildManagedPathDecisions(
 			decision = newManagedPathNoOp(facts, reconcile.ReasonAlreadyCurrent)
 		case len(remaining) != 0:
 			decision = newManagedPathRecord(facts, reconcile.ReasonStateStale, "selected consumer removed from shared ownership")
+		case state.RetainsInstallation():
+			facts.ConsumerTargets = nil
+			decision = newManagedPathDecision(facts, reconcile.ManagedPathHandoff, reconcile.ReasonRemovedFromManifest, "leave installed script for released hooks")
 		default:
 			decision = newManagedPathRemove(facts, reconcile.ReasonRemovedFromManifest)
 		}

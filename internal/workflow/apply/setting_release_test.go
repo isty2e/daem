@@ -14,6 +14,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
+	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -482,7 +483,8 @@ func releaseSettings(t *testing.T, paths daempaths.Paths, units ...desired.Manag
 	}
 	generated, err := lockgenerate.Build(t.Context(), lockgenerate.Input{
 		Paths: paths, Environment: env, MaxParallelSourceOps: 1,
-		MCPEncoder: mcpcodec.CanonicalMCPBindingContribution, NativeDocumentLimits: nativeconfig.DocumentLimits(),
+		HookEncoder: hookcodec.CanonicalHookContribution,
+		MCPEncoder:  mcpcodec.CanonicalMCPBindingContribution, NativeDocumentLimits: nativeconfig.DocumentLimits(),
 		ExtensionOrderIdentity: aggregatecodec.ExtensionOrderIdentityResolver(paths),
 	})
 	if err != nil {

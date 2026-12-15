@@ -28,7 +28,8 @@ func excludedSetting(policy desired.UnmanagedSet, state durable.ManagedAggregate
 	if id, key, ok := topologyprojection.AgentConfigKeyIdentity(state.Subject()); ok {
 		return policy.ExcludesKey(id, value.Scope(), value.Target(), key)
 	}
-	return false
+	id, ok := topologyprojection.EntityID(state.Subject())
+	return ok && id.Kind() == entity.KindHook && policy.ExcludesResource(id, value.Scope(), value.Target())
 }
 
 // Select from recorded contributions, not the remaining lock. Partition
@@ -40,7 +41,12 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 		removed     []ownership.ManagedAddress
 	}
 	groups := make(map[pathauthority.Exact]documentGroup)
-	for _, state := range selected.Before.ManagedAggregates() {
+	rows := selected.Before.ManagedAggregates()
+	remaining := make(map[aggregate.ProjectionAddress]int)
+	for _, state := range rows {
+		remaining[state.Contribution().Address()]++
+	}
+	for _, state := range rows {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -70,6 +76,10 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 			claim, err := settingClaim(selected, state)
 			if err != nil {
 				return err
+			}
+			remaining[value.Address()]--
+			if remaining[value.Address()] != 0 {
+				continue
 			}
 			address = claim.Address()
 		} else {
@@ -119,9 +129,6 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 	}
 	release, err := ownership.NewOwnOutputRelease(selected.Owner, claims, documents)
 	if err != nil {
-		return err
-	}
-	if err := release.RequireBefore(registry); err != nil {
 		return err
 	}
 	plan.Outputs = &release

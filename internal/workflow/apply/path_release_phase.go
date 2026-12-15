@@ -210,7 +210,10 @@ func (path preservedReleasePath) allowsSiblingEdit(plan commandPlan) bool {
 			continue
 		}
 		if setting.Footprint().Overlaps(part.Footprint()) {
-			return false
+			_, hook := aggregate.HookPlacementForCodec(part.Contract().CodecContractID())
+			if !hook || setting != part.Contract().Address() || part.Subject() == path.release.Subject() || part.Reason() == reconcile.ReasonManagedExisting {
+				return false
+			}
 		}
 		sibling = true
 	}

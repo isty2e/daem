@@ -299,12 +299,12 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			consumers = previous.ConsumerTargets()
 		}
 		native := aggregate.IsAgentConfigDocumentSubject(decision.Subject())
-		write := decision.Kind() != reconcile.ManagedPathRetireAbsent
+		write := decision.Kind() != reconcile.ManagedPathHandoff && decision.Kind() != reconcile.ManagedPathRetireAbsent
 		if err := addWholePath(decision.Scope(), decision.Destination(), consumers, native, write); err != nil {
 			return applyAuthorityEvidence{}, err
 		}
 		if hasPrevious && (previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination()) {
-			if err := addWholePath(previous.Scope(), previous.Destination(), previous.ConsumerTargets(), native, write && !decision.RetiresAbsentPrevious()); err != nil {
+			if err := addWholePath(previous.Scope(), previous.Destination(), previous.ConsumerTargets(), native, write && !decision.RetiresAbsentPrevious() && !previous.RetainsInstallation()); err != nil {
 				return applyAuthorityEvidence{}, err
 			}
 		}

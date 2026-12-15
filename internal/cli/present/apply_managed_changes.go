@@ -109,7 +109,7 @@ func printCompactManagedChanges(output io.Writer, decisions []reconcile.Decision
 }
 
 func compactManagedVerb(decision reconcile.ManagedPathDecision, completed bool) string {
-	if _, known := topologyprojection.EntityID(decision.Subject()); !known || decision.RetiresAbsentPrevious() {
+	if _, known := topologyprojection.EntityID(decision.Subject()); !known || decision.RetiresAbsentPrevious() || decision.HandsOffPrevious() {
 		return ""
 	}
 	switch decision.Kind() {

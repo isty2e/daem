@@ -231,7 +231,7 @@ func (draft *OrdinaryDraft) BeginClaimCoverage(transitions []ownershipmutation.C
 		return draft.reject(fmt.Errorf("record capture cannot begin claim coverage before removal evidence"))
 	}
 	sortRecoveryEntries(draft.entries)
-	coverage, err := newClaimCoverageSession(draft.entries, transitions, intents)
+	coverage, err := newClaimCoverageSession(entriesForClaimCoverage(draft.entries, draft.input.before, draft.input.after), transitions, intents)
 	if err != nil {
 		return draft.reject(err)
 	}

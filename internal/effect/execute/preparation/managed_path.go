@@ -25,6 +25,7 @@ const (
 	ManagedPathEffectCreate       ManagedPathEffectKind = "create"
 	ManagedPathEffectReplace      ManagedPathEffectKind = "replace"
 	ManagedPathEffectRemove       ManagedPathEffectKind = "remove"
+	ManagedPathEffectHandoff      ManagedPathEffectKind = "handoff"
 	ManagedPathEffectRetireAbsent ManagedPathEffectKind = "retire_absent"
 	ManagedPathEffectRecord       ManagedPathEffectKind = "record"
 )
@@ -53,6 +54,7 @@ type (
 		retiresAbsentPrevious bool
 	}
 	managedPathRemoveEffect       struct{ facts managedPathEffectFacts }
+	managedPathHandoffEffect      struct{ facts managedPathEffectFacts }
 	managedPathRetireAbsentEffect struct{ facts managedPathEffectFacts }
 	managedPathRecordEffect       struct{ facts managedPathEffectFacts }
 )
@@ -63,6 +65,7 @@ type ManagedPathEffect struct {
 	create       *managedPathCreateEffect
 	replace      *managedPathReplaceEffect
 	remove       *managedPathRemoveEffect
+	handoff      *managedPathHandoffEffect
 	retireAbsent *managedPathRetireAbsentEffect
 	record       *managedPathRecordEffect
 }
@@ -125,6 +128,8 @@ func ManagedPathEffects(decisions []reconcile.ManagedPathDecision) ([]ManagedPat
 			effect.replace = &managedPathReplaceEffect{facts: facts, retiresAbsentPrevious: decision.RetiresAbsentPrevious()}
 		case reconcile.ManagedPathRemove:
 			effect.remove = &managedPathRemoveEffect{facts: facts}
+		case reconcile.ManagedPathHandoff:
+			effect.handoff = &managedPathHandoffEffect{facts: facts}
 		case reconcile.ManagedPathRetireAbsent:
 			effect.retireAbsent = &managedPathRetireAbsentEffect{facts: facts}
 		case reconcile.ManagedPathRecord:
@@ -192,7 +197,11 @@ func (effect ManagedPathEffect) Validate() error {
 			return fmt.Errorf("previous managed state subject does not match effect relocation")
 		}
 	}
-	if effect.Kind() == ManagedPathEffectRemove {
+	if effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectHandoff {
+		if facts.previous != nil && (facts.previous.RetainsInstallation() != (effect.Kind() == ManagedPathEffectHandoff) ||
+			facts.previous.Scope() != facts.scope || facts.previous.Destination() != facts.destination) {
+			return fmt.Errorf("departure does not match previous installation or its deletion authority")
+		}
 		if len(facts.consumerTargets) != 0 {
 			return fmt.Errorf("remove effect must not retain consumers")
 		}
@@ -276,6 +285,8 @@ func (effect ManagedPathEffect) facts() managedPathEffectFacts {
 		return effect.replace.facts
 	case effect.remove != nil:
 		return effect.remove.facts
+	case effect.handoff != nil:
+		return effect.handoff.facts
 	case effect.retireAbsent != nil:
 		return effect.retireAbsent.facts
 	case effect.record != nil:
@@ -293,6 +304,8 @@ func (effect ManagedPathEffect) Kind() ManagedPathEffectKind {
 		return ManagedPathEffectReplace
 	case effect.remove != nil:
 		return ManagedPathEffectRemove
+	case effect.handoff != nil:
+		return ManagedPathEffectHandoff
 	case effect.retireAbsent != nil:
 		return ManagedPathEffectRetireAbsent
 	case effect.record != nil:
@@ -303,7 +316,7 @@ func (effect ManagedPathEffect) Kind() ManagedPathEffectKind {
 }
 
 func (effect ManagedPathEffect) DropsManagedState() bool {
-	return effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectRetireAbsent
+	return effect.Kind() == ManagedPathEffectHandoff || effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectRetireAbsent
 }
 
 func (effect ManagedPathEffect) MutatesHost() bool {
@@ -411,11 +424,11 @@ func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.M
 				if createErr != nil {
 					return nil, fmt.Errorf("managed path effect[%d] relocation creation: %w", index, createErr)
 				}
-				remove, removeErr := journalrecord.NewManagedPathRemoveMutation(previous, effect.PreviousLiveHash())
-				if removeErr != nil {
-					return nil, fmt.Errorf("managed path effect[%d] relocation removal: %w", index, removeErr)
+				departure, departureErr := journalrecord.NewManagedPathDeparture(previous, effect.PreviousLiveHash())
+				if departureErr != nil {
+					return nil, fmt.Errorf("managed path effect[%d] relocation departure: %w", index, departureErr)
 				}
-				mutations = append(mutations, create, remove)
+				mutations = append(mutations, create, departure)
 				continue
 			}
 			expectedMode := effect.DesiredFileMode()
@@ -426,11 +439,11 @@ func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.M
 				effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(),
 				effect.DesiredHash(), effect.LiveHash(), effect.ContentKind(), expectedMode, previous,
 			)
-		case ManagedPathEffectRemove:
+		case ManagedPathEffectRemove, ManagedPathEffectHandoff:
 			if !hasPrevious {
 				return nil, fmt.Errorf("managed path effect[%d] remove lacks previous state", index)
 			}
-			mutation, err = journalrecord.NewManagedPathRemoveMutation(previous, effect.LiveHash())
+			mutation, err = journalrecord.NewManagedPathDeparture(previous, effect.LiveHash())
 		case ManagedPathEffectRetireAbsent:
 			if aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
 				return nil, fmt.Errorf("absent native document retirement requires native publication")
