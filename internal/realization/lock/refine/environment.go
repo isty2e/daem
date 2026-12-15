@@ -11,6 +11,16 @@ import (
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 )
 
+// ManagedMCPSubjects selects providers only from extensions that remain
+// managed. Provider eligibility does not depend on having a previous lock.
+func ManagedMCPSubjects(environment desired.Environment, encoder MCPContributionEncoder) ([]lock.LockedSubjectContract, error) {
+	servers, err := environment.ManagedMCPServers()
+	if err != nil {
+		return nil, err
+	}
+	return MCPSubjects(servers, environment.ManagedExtensions(), encoder)
+}
+
 // ExpectedManagedPaths refines manifest-derived path intent for lock-readiness comparison.
 func ExpectedManagedPaths(
 	environment desired.Environment,
@@ -21,7 +31,7 @@ func ExpectedManagedPaths(
 	}
 	contracts := make([]lock.LockedSubjectContract, 0)
 	for _, config := range environment.AgentConfigs() {
-		if config.Ownership() != agentconfig.OwnershipDocument {
+		if config.Ownership() != agentconfig.OwnershipDocument || environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
 			continue
 		}
 		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax()})
@@ -56,11 +66,16 @@ func ExpectedManagedPaths(
 		}
 		contracts = append(contracts, projections...)
 	}
-	hookTopology, err := topologyhook.Lower(environment.HookAssets(), environment.Hooks())
+	hooks, err := environment.ManagedHooks()
 	if err != nil {
 		return nil, err
 	}
-	hookAssetProjections, err := ExpectedHookAssetPaths(environment.HookAssets(), hookTopology, locked)
+	assets := environment.ManagedHookAssets()
+	hookTopology, err := topologyhook.Lower(assets, hooks)
+	if err != nil {
+		return nil, err
+	}
+	hookAssetProjections, err := ExpectedHookAssetPaths(assets, hookTopology, locked)
 	if err != nil {
 		return nil, err
 	}

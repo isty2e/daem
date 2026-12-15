@@ -9,7 +9,6 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/topology/projection"
@@ -61,17 +60,14 @@ func (before policyDeclaration) exclude(selected desired.UnmanagedSet) (policyDe
 // declaration. Supply key contributions before filtering out exclusions.
 type policyEvidence struct {
 	membership *lock.LockedSection
-	sourceKeys []aggregate.SubjectContribution
+	sourceKeys map[topology.SubjectID]bool
 }
 
 func (before policyDeclaration) manage(selected desired.UnmanagedSet, evidence policyEvidence) (policyDeclaration, error) {
 	env := before.environment
 	if evidence.membership != nil {
-		children, err := evidence.membership.SkillSetChildren(env.Skills(), env.SkillSets(), env.Unmanaged())
-		if err != nil {
-			return policyDeclaration{}, err
-		}
-		env, err = env.WithGeneratedSkills(children)
+		var err error
+		env, err = evidence.membership.ExpandSkills(env)
 		if err != nil {
 			return policyDeclaration{}, err
 		}
@@ -98,10 +94,6 @@ func (evidence policyEvidence) suppliedKeys(env desired.Environment, selected de
 			configs[config.ID()] = config
 		}
 	}
-	keys := make(map[topology.SubjectID]bool, len(evidence.sourceKeys))
-	for _, item := range evidence.sourceKeys {
-		keys[item.SubjectID()] = true
-	}
 
 	var supplied []desired.ManagementUnit
 	for _, unit := range selected.Units() {
@@ -113,7 +105,7 @@ func (evidence policyEvidence) suppliedKeys(env desired.Environment, selected de
 		if err != nil {
 			return nil, err
 		}
-		if keys[subject] {
+		if evidence.sourceKeys[subject] {
 			supplied = append(supplied, unit)
 		}
 	}

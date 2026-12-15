@@ -7,6 +7,7 @@ import (
 
 	"github.com/isty2e/daem/internal/declarationartifact"
 	"github.com/isty2e/daem/internal/effect/fileset"
+	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 )
 
 // TransactionInput is the declaration-owned manifest and lockfile projection
@@ -63,16 +64,18 @@ func AuthorityPath(stateDir string) (string, error) {
 	return fileset.FileSetAuthorityPath(stateDir)
 }
 
-// RecoverInterruptedTransaction recovers only exact current targets while their caller-owned leases are held.
+// RecoverInterruptedTransaction accepts only the leased declaration targets.
+// Resolve links and check the current lease domains before passing them here.
 func RecoverInterruptedTransaction(
-	ctx context.Context,
-	stateDir string,
-	manifestPath string,
-	lockfilePath string,
+	ctx context.Context, stateDir string, targets declarationartifact.RecoveryTargets,
+	controls []string, budget rootedpath.PhysicalTraversalBudget,
 ) error {
-	targets, err := declarationartifact.CaptureRecoveryTargets(ctx, manifestPath, lockfilePath)
-	if err != nil {
+	referents := targets.Paths()
+	if len(referents) != 2 {
+		return fileset.ErrDifferentFinalizationPair
+	}
+	if err := requireDisjointControls([2]string(referents), controls, budget); err != nil {
 		return err
 	}
-	return targets.WrapError(fileset.RecoverFileSet(ctx, stateDir, targets.Paths()))
+	return targets.WrapError(fileset.RecoverFileSet(ctx, stateDir, referents))
 }

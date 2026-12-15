@@ -40,32 +40,40 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 	if err := limits.Validate(); err != nil {
 		return lock.File{}, err
 	}
+	documents, err := nativeDocumentInputs(ctx, environment)
+	if err != nil {
+		return lock.File{}, err
+	}
+	return buildResolved(ctx, environment, resolver, options, documents, limits)
+}
+
+func nativeDocumentInputs(ctx context.Context, environment desired.Environment) ([]nativeDocumentInput, error) {
 	documents := make([]nativeDocumentInput, 0, len(environment.AgentConfigs()))
 	destinations := make(map[aggregate.DocumentAddress]entity.ID, len(environment.AgentConfigs()))
 	for _, config := range environment.AgentConfigs() {
 		if err := ctx.Err(); err != nil {
-			return lock.File{}, err
+			return nil, err
 		}
 		if environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
 			continue
 		}
 		placement, err := nativePlacement(config)
 		if err != nil {
-			return lock.File{}, err
+			return nil, err
 		}
 		address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
 		if err != nil {
-			return lock.File{}, err
+			return nil, err
 		}
 		if config.Ownership() == agentconfig.OwnershipDocument {
 			if existing, duplicate := destinations[address]; duplicate {
-				return lock.File{}, fmt.Errorf("host configurations %q and %q target the same scope %q destination %q", existing, config.ID(), placement.Scope(), placement.Destination())
+				return nil, fmt.Errorf("host configurations %q and %q target the same scope %q destination %q", existing, config.ID(), placement.Scope(), placement.Destination())
 			}
 			destinations[address] = config.ID()
 		}
 		documents = append(documents, nativeDocumentInput{policy: environment.Unmanaged(), config: config, placement: placement})
 	}
-	return buildResolved(ctx, environment, resolver, options, documents, limits)
+	return documents, nil
 }
 
 func nativePlacement(config agentconfig.Config) (configuration.Placement, error) {

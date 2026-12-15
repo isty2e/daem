@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/nativefragment"
+	"github.com/isty2e/daem/internal/topology"
 )
 
 func readPolicy(t *testing.T, manifest string) policyDeclaration {
@@ -196,7 +197,10 @@ source = "prefs.toml"
 	if err != nil {
 		t.Fatal(err)
 	}
-	supplied := policyEvidence{sourceKeys: contributions}
+	supplied := policyEvidence{sourceKeys: make(map[topology.SubjectID]bool)}
+	for _, key := range contributions {
+		supplied.sourceKeys[key.SubjectID()] = true
+	}
 	excluded, err := doc.exclude(whole)
 	if err != nil {
 		t.Fatal(err)

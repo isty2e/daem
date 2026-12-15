@@ -236,6 +236,13 @@ func (environment Environment) validateHookAssetReferences() error {
 			if asset.Scope() != selectedHook.Scope() {
 				return fmt.Errorf("hook %q: hook asset %q scope %q does not match hook scope %q", selectedHook.ID().Name(), asset.ID().Name(), asset.Scope(), selectedHook.Scope())
 			}
+			if environment.unmanaged.ExcludesResource(asset.ID(), asset.Scope(), "") {
+				for _, consumer := range selectedHook.Targets() {
+					if !environment.unmanaged.ExcludesResource(selectedHook.ID(), selectedHook.Scope(), consumer) {
+						return fmt.Errorf("hook %q on %s requires unmanaged %s hook asset %q", selectedHook.ID().Name(), consumer, asset.Scope(), reference.ID())
+					}
+				}
+			}
 		}
 	}
 	return nil
@@ -297,6 +304,13 @@ func (environment Environment) spec() Spec {
 func (environment Environment) WithGeneratedSkills(values []skill.Skill) (Environment, error) {
 	spec := environment.spec()
 	spec.Skills = append(append([]skill.Skill(nil), spec.Skills...), values...)
+	return New(spec)
+}
+
+// WithUnmanaged replaces the portable policy without changing any recipe.
+func (environment Environment) WithUnmanaged(policy UnmanagedSet) (Environment, error) {
+	spec := environment.spec()
+	spec.Unmanaged = policy
 	return New(spec)
 }
 
@@ -368,18 +382,39 @@ func (environment Environment) Instructions() []instructions.Instructions {
 // source-backed entities. Selector roots and non-artifact relations are not
 // entity artifact inputs.
 func (environment Environment) EntityArtifactSources() []source.Source {
-	result := make([]source.Source, 0, len(environment.skills)+len(environment.hookAssets)+len(environment.instructions)+len(environment.agentConfigs))
+	return environment.entityArtifactSources(nil)
+}
+
+// ReturningArtifactSources identifies the inputs needed to lift exact
+// exclusions, including members expanded from the recorded listing.
+func (environment Environment) ReturningArtifactSources(selected UnmanagedSet) []source.Source {
+	returning := make(map[entity.ID]bool)
+	for _, unit := range selected.units {
+		if environment.unmanaged.contains(unit) {
+			returning[unit.Resource()] = true
+		}
+	}
+	return environment.entityArtifactSources(returning)
+}
+
+func (environment Environment) entityArtifactSources(selected map[entity.ID]bool) []source.Source {
+	var result []source.Source
+	add := func(id entity.ID, input source.Source) {
+		if selected == nil || selected[id] {
+			result = append(result, input)
+		}
+	}
 	for _, value := range environment.skills {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	for _, value := range environment.hookAssets {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	for _, value := range environment.instructions {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	for _, value := range environment.agentConfigs {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	return result
 }

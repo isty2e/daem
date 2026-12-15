@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	"github.com/isty2e/daem/internal/declaration/transaction"
@@ -14,6 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	tomlsyntax "github.com/isty2e/daem/internal/encoding/toml"
 	"github.com/isty2e/daem/internal/operationplan"
@@ -33,7 +35,7 @@ type LockfileStatus string
 const (
 	// LockfileStatusWouldWrite reports that a dry-run would write a new lockfile.
 	LockfileStatusWouldWrite LockfileStatus = "would_write"
-	// LockfileStatusUnchanged reports that the generated lockfile matches the current lockfile.
+	// LockfileStatusUnchanged means no write, even if synchronization is still needed.
 	LockfileStatusUnchanged LockfileStatus = "unchanged"
 	// LockfileStatusWritten reports that the lockfile was written by an authoring transaction.
 	LockfileStatusWritten LockfileStatus = "written"
@@ -56,6 +58,16 @@ type LockfileChange struct {
 	status   LockfileStatus
 	stateDir string
 	target   declarationartifact.MutationTarget
+}
+
+func authoringLockInput(paths daempaths.Paths) lockgenerate.Input {
+	return lockgenerate.Input{
+		Paths:                  paths,
+		HookEncoder:            hookcodec.CanonicalHookContribution,
+		MCPEncoder:             mcpcodec.CanonicalMCPBindingContribution,
+		ExtensionOrderIdentity: aggregatecodec.ExtensionOrderIdentityResolver(paths),
+		NativeDocumentLimits:   nativeAuthoringDocumentLimits(),
+	}
 }
 
 func nativeAuthoringDocumentLimits() configdocument.Limits {
@@ -123,17 +135,12 @@ func buildLockfileChange(ctx context.Context, input LockfileChangeInput, replaci
 	if err != nil {
 		return LockfileChange{}, fmt.Errorf("invalid prospective manifest: %w", err)
 	}
-	snapshot, err := lockgenerate.Build(ctx, lockgenerate.Input{
-		Discovery:              &lockbuild.DiscoveryRequest{Previous: prior},
-		Paths:                  paths,
-		Environment:            environment,
-		UsePersistentCache:     input.UsePersistentCache,
-		PreparePersistentCache: input.PreparePersistentCache,
-		HookEncoder:            hookcodec.CanonicalHookContribution,
-		MCPEncoder:             mcpcodec.CanonicalMCPBindingContribution,
-		ExtensionOrderIdentity: aggregatecodec.ExtensionOrderIdentityResolver(paths),
-		NativeDocumentLimits:   nativeAuthoringDocumentLimits(),
-	})
+	generation := authoringLockInput(paths)
+	generation.Discovery = &lockbuild.DiscoveryRequest{Previous: prior}
+	generation.Environment = environment
+	generation.UsePersistentCache = input.UsePersistentCache
+	generation.PreparePersistentCache = input.PreparePersistentCache
+	snapshot, err := lockgenerate.Build(ctx, generation)
 	if err != nil {
 		return LockfileChange{}, err
 	}
@@ -273,67 +280,17 @@ func executeAuthoringMutation(
 	if lockfilePath == "" {
 		lockfilePath = optimistic.document.Paths.LockfilePath
 	}
-	markerPath, err := transaction.AuthorityPath(optimistic.document.Paths.StateDir)
+	lease, err := beginAuthoringMutation(ctx, optimistic.document.Paths, lockfilePath, optimistic.localPaths, optimistic.barrier)
 	if err != nil {
 		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
 	}
-	program := compileAuthoringOperationProgram(
-		optimistic.change.ManifestPath,
-		lockfilePath,
-		markerPath,
-		optimistic.localPaths,
-		optimistic.barrier,
-	)
-	domains, err := recoverygate.LowerLogicalDomainSteps(program.DomainSteps())
-	if err != nil {
-		return OperationResult{}, OperationError{
-			Phase: OperationPhaseCommit,
-			Err:   fmt.Errorf("build authoring mutation domain: %w", err),
-		}
-	}
-	store, err := mutation.NewStore(optimistic.document.Paths.DataDir)
-	if err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	leases, err := store.Acquire(ctx, domains...)
-	if err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	defer func() {
-		if err := leases.Release(); err != nil {
-			returnErr = errors.Join(returnErr, err)
-		}
-	}()
-	if matches, err := leases.DomainsMatchCurrent(ctx); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	} else if !matches {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: mutation.StaleSnapshotError{}}
-	}
-	if err := optimistic.barrier.ValidateFileSetRecovery(ctx); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
+	defer lease.release(&returnErr)
 
-	if err := transaction.RecoverInterruptedTransaction(
-		ctx,
-		optimistic.document.Paths.StateDir,
-		optimistic.change.ManifestPath,
-		lockfilePath,
-	); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	revisionRequests, err := program.RevisionRequests()
-	if err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	revisions, err := mutation.CaptureRevisionSet(ctx, revisionRequests...)
-	if err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
 	current, err := reloadAuthoringCandidate(ctx, build, optimistic.document.Paths, optimistic.barrier)
 	if err != nil {
 		return OperationResult{}, err
 	}
-	if !equalAuthoringPathLists(optimistic.localPaths, current.localPaths) ||
+	if !slices.Equal(optimistic.localPaths, current.localPaths) ||
 		!optimistic.barrier.Equal(current.barrier) {
 		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: mutation.StaleSnapshotError{}}
 	}
@@ -341,14 +298,12 @@ func executeAuthoringMutation(
 		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
 	}
 	lockfile, err := buildLockfileChange(ctx, LockfileChangeInput{
-		ManifestPath:       current.change.ManifestPath,
-		Paths:              current.document.Paths,
-		LockfilePath:       options.LockfilePath,
-		ManifestBytes:      current.change.Content,
-		UsePersistentCache: usePersistentCache,
-		PreparePersistentCache: func(ctx context.Context) error {
-			return ensureStateDirForAuthoringEffect(ctx, optimistic.barrier, revisions, leases)
-		},
+		ManifestPath:           current.change.ManifestPath,
+		Paths:                  current.document.Paths,
+		LockfilePath:           options.LockfilePath,
+		ManifestBytes:          current.change.Content,
+		UsePersistentCache:     usePersistentCache,
+		PreparePersistentCache: lease.prepare,
 	}, &current.document.target)
 	if err != nil {
 		return OperationResult{}, OperationError{Phase: OperationPhaseBuildLockfile, Err: err}
@@ -356,29 +311,94 @@ func executeAuthoringMutation(
 	if err := lockfile.requireDisjointInputs(ctx, current.document, current.change.Content); err != nil {
 		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
 	}
-	if err := ensureStateDirForAuthoringEffect(ctx, optimistic.barrier, revisions, leases); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	matches, err := revisions.MatchesCurrent(ctx)
-	if err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	if !matches {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: mutation.StaleSnapshotError{}}
-	}
-	if matches, err := leases.DomainsMatchCurrent(ctx); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	} else if !matches {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: mutation.StaleSnapshotError{}}
-	}
-	if err := optimistic.barrier.Validate(ctx); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	lockfile, err = commitManifestAndLockfile(ctx, current.document.target, current.change.Content, lockfile)
+	lockfile, err = lease.commit(ctx, current.document.target, current.change.Content, lockfile)
 	if err != nil {
 		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
 	}
 	return operationResultFromChange(current.change, lockfile, options.Mode), nil
+}
+
+type authoringLease struct {
+	leases    *mutation.LeaseSet
+	revisions mutation.RevisionSet
+	barrier   recoverygate.EffectAuthority
+}
+
+// Capture revisions after recovering the declaration pair, then rebuild the
+// edit under these leases. Recovery may have changed either input.
+func beginAuthoringMutation(ctx context.Context, paths daempaths.Paths, lockfilePath string, localPaths []string, barrier recoverygate.EffectAuthority) (_ authoringLease, returnErr error) {
+	markerPath, err := transaction.AuthorityPath(paths.StateDir)
+	if err != nil {
+		return authoringLease{}, err
+	}
+	program := compileAuthoringOperationProgram(
+		paths.ManifestPath,
+		lockfilePath,
+		markerPath,
+		localPaths,
+		barrier,
+	)
+	domains, err := recoverygate.LowerLogicalDomainSteps(program.DomainSteps())
+	if err != nil {
+		return authoringLease{}, fmt.Errorf("build authoring mutation domain: %w", err)
+	}
+	store, err := mutation.NewStore(paths.DataDir)
+	if err != nil {
+		return authoringLease{}, err
+	}
+	leases, err := store.Acquire(ctx, domains...)
+	if err != nil {
+		return authoringLease{}, err
+	}
+	defer func() {
+		if returnErr != nil {
+			returnErr = errors.Join(returnErr, leases.Release())
+		}
+	}()
+	if err := recoverLeasedDeclarations(ctx, paths, lockfilePath, markerPath, barrier, leases); err != nil {
+		return authoringLease{}, err
+	}
+	revisionRequests, err := program.RevisionRequests()
+	if err != nil {
+		return authoringLease{}, err
+	}
+	revisions, err := mutation.CaptureRevisionSet(ctx, revisionRequests...)
+	if err != nil {
+		return authoringLease{}, err
+	}
+	return authoringLease{leases: leases, revisions: revisions, barrier: barrier}, nil
+}
+
+func (lease authoringLease) release(returnErr *error) {
+	if err := lease.leases.Release(); err != nil {
+		*returnErr = errors.Join(*returnErr, err)
+	}
+}
+
+func (lease authoringLease) prepare(ctx context.Context) error {
+	return ensureStateDirForAuthoringEffect(ctx, lease.barrier, lease.revisions, lease.leases)
+}
+
+func (lease authoringLease) commit(ctx context.Context, manifest declarationartifact.MutationTarget, content []byte, lockfile LockfileChange) (LockfileChange, error) {
+	if err := lease.prepare(ctx); err != nil {
+		return LockfileChange{}, err
+	}
+	matches, err := lease.revisions.MatchesCurrent(ctx)
+	if err != nil {
+		return LockfileChange{}, err
+	}
+	if !matches {
+		return LockfileChange{}, mutation.StaleSnapshotError{}
+	}
+	if matches, err := lease.leases.DomainsMatchCurrent(ctx); err != nil {
+		return LockfileChange{}, err
+	} else if !matches {
+		return LockfileChange{}, mutation.StaleSnapshotError{}
+	}
+	if err := lease.barrier.Validate(ctx); err != nil {
+		return LockfileChange{}, err
+	}
+	return commitManifestAndLockfile(ctx, manifest, content, lockfile)
 }
 
 func (change LockfileChange) requireDisjointInputs(ctx context.Context, manifest ManifestDocument, prospective []byte) error {
@@ -446,7 +466,7 @@ func compileAuthoringOperationProgram(
 func recoverMetadataFileSetBeforeRead(
 	ctx context.Context,
 	paths daempaths.Paths,
-	targetPaths []string,
+	lockfilePath string,
 	barrier recoverygate.EffectAuthority,
 ) (returnErr error) {
 	observationErr := barrier.Validate(ctx)
@@ -464,7 +484,7 @@ func recoverMetadataFileSetBeforeRead(
 	}
 	domains, err := recoverygate.LowerLogicalDomainSteps(operationplan.CompileMetadataDomains(
 		operationplan.MetadataDomainInput{
-			TargetPaths:     targetPaths,
+			TargetPaths:     []string{paths.ManifestPath, lockfilePath},
 			MarkerPath:      markerPath,
 			TrailingDomains: barrier.Domains(),
 		},
@@ -485,6 +505,13 @@ func recoverMetadataFileSetBeforeRead(
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
+	if err := recoverLeasedDeclarations(ctx, paths, lockfilePath, markerPath, barrier, leases); err != nil {
+		return err
+	}
+	return barrier.Validate(ctx)
+}
+
+func recoverLeasedDeclarations(ctx context.Context, paths daempaths.Paths, lockfilePath, markerPath string, barrier recoverygate.EffectAuthority, leases *mutation.LeaseSet) error {
 	if matches, err := leases.DomainsMatchCurrent(ctx); err != nil {
 		return err
 	} else if !matches {
@@ -493,7 +520,7 @@ func recoverMetadataFileSetBeforeRead(
 	if err := barrier.ValidateFileSetRecovery(ctx); err != nil {
 		return err
 	}
-	targets, err := declarationartifact.CaptureRecoveryTargets(ctx, targetPaths...)
+	targets, err := declarationartifact.CaptureRecoveryTargets(ctx, paths.ManifestPath, lockfilePath)
 	if err != nil {
 		return err
 	}
@@ -502,20 +529,6 @@ func recoverMetadataFileSetBeforeRead(
 	} else if !matches {
 		return mutation.StaleSnapshotError{}
 	}
-	if err := fileset.RecoverFileSet(ctx, paths.StateDir, targets.Paths()); err != nil {
-		return targets.WrapError(err)
-	}
-	return barrier.Validate(ctx)
-}
-
-func equalAuthoringPathLists(left []string, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
+	controls := transaction.DeclarationPairControls(paths, markerPath)
+	return transaction.RecoverInterruptedTransaction(ctx, paths.StateDir, targets, controls, physicalwork.NewPathBudget())
 }

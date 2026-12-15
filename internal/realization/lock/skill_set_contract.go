@@ -43,6 +43,16 @@ func (section LockedSection) InactiveSkills() []InactiveSkill {
 	return slices.Clone(section.inactiveSkills)
 }
 
+// ExpandSkills qualifies selector membership independently of other families
+// and checks the generated recipes against the current direct declarations.
+func (section LockedSection) ExpandSkills(env desired.Environment) (desired.Environment, error) {
+	children, err := section.SkillSetChildren(env.Skills(), env.SkillSets(), env.Unmanaged())
+	if err != nil {
+		return desired.Environment{}, err
+	}
+	return env.WithGeneratedSkills(children)
+}
+
 // SkillSetChildren reconstructs all selector-backed recipes without listing a source.
 // Membership alone is sufficient only while every consumer is excluded.
 func (section LockedSection) SkillSetChildren(

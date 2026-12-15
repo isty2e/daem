@@ -41,61 +41,19 @@ func (selection UpdateSelection) includes(id entity.ID) bool {
 // Match recipes before following any selector. Unselected artifacts need not
 // be available, and must not be replaced by newer working copies.
 func (selection UpdateSelection) qualify(env desired.Environment, prior lock.File, documents []nativeDocumentInput, hooks topologyhook.Model) (*sourceUpdate, error) {
-	expanded, err := matchedPathRecipes(env, prior)
-	if err != nil {
-		return nil, fmt.Errorf("lock does not match the manifest; run daem lock: %w", err)
-	}
-	section := prior.Locked
-	if prior.Version == lock.CurrentVersion {
-		if err := section.CheckKeyExclusions(env.Unmanaged()); err != nil {
-			return nil, err
-		}
-	}
-	for _, doc := range documents {
-		row, err := matchPathSupply(section, doc.config.ID(), doc.config.Source(), nil)
-		if err != nil {
-			return nil, fmt.Errorf("run daem lock: %w", err)
-		}
-		if placement, ok := row.AgentConfigPlacement(); !ok || placement != doc.placement {
-			return nil, fmt.Errorf("configuration %q changed; run daem lock", doc.config.ID())
-		}
-	}
-	for _, asset := range env.HookAssets() {
-		row, err := matchPathSupply(section, asset.ID(), asset.Source(), nil)
-		if err != nil {
-			return nil, fmt.Errorf("run daem lock: %w", err)
-		}
-		if use, ok := row.ExactFileUse(); !ok || use.Scope() != asset.Scope() || use.Executable() != asset.Executable() {
-			return nil, fmt.Errorf("hook asset %q changed; run daem lock", asset.ID())
-		}
-	}
-	paths, err := refine.ExpectedHookAssetPaths(env.HookAssets(), hooks, section)
+	expanded, err := matchSourceRecipes(env, prior, documents, hooks)
 	if err != nil {
 		return nil, err
 	}
-	for _, path := range paths {
-		if old, ok := section.Subject(path.SubjectID()); !ok || !old.Equal(path) {
-			return nil, fmt.Errorf("hook asset placement changed; run daem lock")
-		}
-	}
+	section := prior.Locked
 
 	update := &sourceUpdate{selected: make(map[entity.ID]bool), members: make(map[entity.ID]skill.SkillSetDeclarationIdentity), expanded: expanded}
 	rows := section.Subjects()
-	assetPaths, assets, configs := 0, 0, 0
 	for _, row := range rows {
 		id := row.EntityID()
 		pin, exact := row.ExactSupply()
 		if !exact {
-			if id.Kind() == entity.KindHookAsset {
-				assetPaths++
-			}
 			continue
-		}
-		switch id.Kind() {
-		case entity.KindAgentConfig:
-			configs++
-		case entity.KindHookAsset:
-			assets++
 		}
 		if link, ok := row.SkillSetMemberCorrelation(); ok {
 			update.members[id] = link.DeclarationIdentity()
@@ -114,9 +72,6 @@ func (selection UpdateSelection) qualify(env desired.Environment, prior lock.Fil
 		if s3, ok := declared.S3(); ok && s3.VersionID() == "" && source.IsImmutableS3Version(string(pin.ResolvedRef())) {
 			update.selected[id] = true
 		}
-	}
-	if configs != len(documents) || assets != len(env.HookAssets()) || assetPaths != len(paths) {
-		return nil, fmt.Errorf("lock contains obsolete configurations or hook assets; run daem lock")
 	}
 	for _, member := range section.InactiveSkills() {
 		update.members[member.ID] = member.Declaration
@@ -147,6 +102,68 @@ func (selection UpdateSelection) qualify(env desired.Environment, prior lock.Fil
 		}
 	}
 	return update, nil
+}
+
+func matchSourceRecipes(env desired.Environment, prior lock.File, documents []nativeDocumentInput, hooks topologyhook.Model) (desired.Environment, error) {
+	expanded, err := matchedPathRecipes(env, prior)
+	if err != nil {
+		return desired.Environment{}, fmt.Errorf("lock does not match the manifest; run daem lock: %w", err)
+	}
+	section := prior.Locked
+	if prior.Version == lock.CurrentVersion {
+		if err := section.CheckKeyExclusions(env.Unmanaged()); err != nil {
+			return desired.Environment{}, err
+		}
+	}
+	for _, doc := range documents {
+		row, err := matchPathSupply(section, doc.config.ID(), doc.config.Source(), nil)
+		if err != nil {
+			return desired.Environment{}, fmt.Errorf("run daem lock: %w", err)
+		}
+		if placement, ok := row.AgentConfigPlacement(); !ok || placement != doc.placement {
+			return desired.Environment{}, fmt.Errorf("configuration %q changed; run daem lock", doc.config.ID())
+		}
+	}
+	assets := env.ManagedHookAssets()
+	for _, asset := range assets {
+		row, err := matchPathSupply(section, asset.ID(), asset.Source(), nil)
+		if err != nil {
+			return desired.Environment{}, fmt.Errorf("run daem lock: %w", err)
+		}
+		if use, ok := row.ExactFileUse(); !ok || use.Scope() != asset.Scope() || use.Executable() != asset.Executable() {
+			return desired.Environment{}, fmt.Errorf("hook asset %q changed; run daem lock", asset.ID())
+		}
+	}
+	paths, err := refine.ExpectedHookAssetPaths(assets, hooks, section)
+	if err != nil {
+		return desired.Environment{}, err
+	}
+	for _, path := range paths {
+		if old, ok := section.Subject(path.SubjectID()); !ok || !old.Equal(path) {
+			return desired.Environment{}, fmt.Errorf("hook asset placement changed; run daem lock")
+		}
+	}
+
+	assetPaths, assetSources, configs := 0, 0, 0
+	for _, row := range section.Subjects() {
+		_, exact := row.ExactSupply()
+		switch row.EntityID().Kind() {
+		case entity.KindAgentConfig:
+			if exact {
+				configs++
+			}
+		case entity.KindHookAsset:
+			if exact {
+				assetSources++
+			} else {
+				assetPaths++
+			}
+		}
+	}
+	if configs != len(documents) || assetSources != len(assets) || assetPaths != len(paths) {
+		return desired.Environment{}, fmt.Errorf("lock contains obsolete configurations or hook assets; run daem lock")
+	}
+	return expanded, nil
 }
 
 func (update *sourceUpdate) selectGroups(selection UpdateSelection, sets []skill.SkillSet, prior lock.LockedSection) error {

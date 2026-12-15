@@ -92,11 +92,7 @@ func matchedPathRecipes(before desired.Environment, prior lock.File) (desired.En
 		return desired.Environment{}, err
 	}
 
-	children, err := prior.Locked.SkillSetChildren(before.Skills(), before.SkillSets(), before.Unmanaged())
-	if err != nil {
-		return desired.Environment{}, err
-	}
-	expanded, err := before.WithGeneratedSkills(children)
+	expanded, err := prior.Locked.ExpandSkills(before)
 	if err != nil {
 		return desired.Environment{}, err
 	}

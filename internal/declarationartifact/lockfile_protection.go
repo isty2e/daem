@@ -25,20 +25,34 @@ var ErrLockfileInputOverlap = errors.New("destination overlaps the selected mani
 // selected manifest and sources declared before or after the prospective edit.
 // It observes names, not source contents, and grants no write authority.
 func RequireDisjointLockfile(ctx context.Context, destination string, workspace paths.Paths, environments ...desired.Environment) error {
+	return requireDisjointInputs(ctx, destination, workspace.ManifestRoot, workspace.ManifestPath, environments...)
+}
+
+// RequireDisjointManifest protects local sources when editing policy without
+// replacing their recipes or requiring their contents to be available.
+func RequireDisjointManifest(ctx context.Context, destination string, workspace paths.Paths, env desired.Environment) error {
+	err := requireDisjointInputs(ctx, destination, workspace.ManifestRoot, workspace.LockfilePath, env)
+	if errors.Is(err, ErrLockfileInputOverlap) {
+		return fmt.Errorf("the manifest overlaps the default lockfile or a local source")
+	}
+	return err
+}
+
+func requireDisjointInputs(ctx context.Context, destination, root, companion string, environments ...desired.Environment) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	depth := physicalwork.MaximumPhysicalPathDepth
 	budget := physicalwork.NewPathBudget()
-	lock, err := mutation.ObserveDirectoryEntryAuthorityBounded(destination, depth, budget)
+	entry, err := mutation.ObserveDirectoryEntryAuthorityBounded(destination, depth, budget)
 	if err != nil {
 		return err
 	}
-	if reference, present := lock.Reference(); present {
+	if reference, present := entry.Reference(); present {
 		destination = reference.Locator()
 	}
 	observe := mutation.NewFutureReferentAuthorityObserverBounded(depth, budget)
-	resolver, err := localfs.NewResolver(workspace.ManifestRoot)
+	resolver, err := localfs.NewResolver(root)
 	if err != nil {
 		return err
 	}
@@ -56,7 +70,7 @@ func RequireDisjointLockfile(ctx context.Context, destination string, workspace 
 			}
 			return err
 		}
-		if !lock.MayOverlap(observed) {
+		if !entry.MayOverlap(observed) {
 			return nil
 		}
 		if _, err := os.Lstat(physical); errors.Is(err, fs.ErrNotExist) {
@@ -66,7 +80,7 @@ func RequireDisjointLockfile(ctx context.Context, destination string, workspace 
 		}
 		return ErrLockfileInputOverlap
 	}
-	if err := checkArtifact(workspace.ManifestPath); err != nil {
+	if err := checkArtifact(companion); err != nil {
 		return err
 	}
 	for _, environment := range environments {
@@ -134,7 +148,7 @@ func checkSelectedGroupChild(root, destination string, group skill.SkillSet) err
 	}
 
 	// The root is only listed. Only real direct child directories can become
-	// sources, and the lock can be inside at most one of them for this group.
+	// sources, and the destination can be inside at most one of them for this group.
 	info, err := os.Lstat(filepath.Join(root, child))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

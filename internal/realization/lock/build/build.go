@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/desired"
+	desiredhook "github.com/isty2e/daem/internal/desired/hook"
 	"github.com/isty2e/daem/internal/desired/hookasset"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
@@ -77,17 +78,17 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	if err != nil {
 		return lock.File{}, err
 	}
-	hookAssets := environment.HookAssets()
-	hookTopology, err := topologyhook.Lower(hookAssets, environment.Hooks())
+	hooks, err := lowerManagedHooks(environment)
 	if err != nil {
 		return lock.File{}, err
 	}
+	hookAssets := slices.Clone(hooks.assets)
 	var skills []lockableSkill
 	var inactive []lock.InactiveSkill
 	var listings []lock.SkillListing
 	var update *sourceUpdate
 	if request != nil && request.Update != nil {
-		update, err = request.Update.qualify(environment, *request.Previous, documents, hookTopology)
+		update, err = request.Update.qualify(environment, *request.Previous, documents, hooks.topology)
 		if err != nil {
 			return lock.File{}, err
 		}
@@ -151,74 +152,17 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	if update != nil {
 		lockedHookAssets = append(lockedHookAssets, update.assets...)
 	}
-	lockedHookAssetPaths, err := refine.HookAssetPathProjections(environment.HookAssets(), hookTopology, lockedHookAssets)
-	if err != nil {
-		return lock.File{}, err
-	}
-	lockedHooks, err := refine.HookContributions(
-		environment.Hooks(),
-		hookTopology,
-		options.HookContributionEncoder,
-	)
-	if err != nil {
-		return lock.File{}, err
-	}
-
-	servers, err := environment.ManagedMCPServers()
-	if err != nil {
-		return lock.File{}, err
-	}
-	lockedMCPSubjects, err := refine.MCPSubjects(servers, environment.Extensions(), options.MCPContributionEncoder)
-	if err != nil {
-		emitSnapshotValidationFailed(options.Events, err)
-		return lock.File{}, err
-	}
-	lockedExtensionSubjects, err := refine.Extensions(environment.Extensions())
-	if err != nil {
-		emitSnapshotValidationFailed(options.Events, err)
-		return lock.File{}, err
-	}
-	lockedExtensionOrder, err := refine.ExtensionOrderConstraints(
-		environment.Extensions(),
-		options.ExtensionOrderIdentity,
-	)
-	if err != nil {
-		emitSnapshotValidationFailed(options.Events, err)
-		return lock.File{}, err
-	}
-	lockedSubjects := make(
-		[]lock.LockedSubjectContract, 0,
-		len(lockedSkills)+len(lockedInstructions)+len(lockedHookAssets)+len(lockedHookAssetPaths)+len(lockedHooks)+
-			len(lockedMCPSubjects)+len(lockedExtensionSubjects),
-	)
-	lockedSubjects = append(lockedSubjects, lockedSkills...)
-	lockedSubjects = append(lockedSubjects, lockedInstructions...)
-	lockedSubjects = append(lockedSubjects, lockedHookAssets...)
-	lockedSubjects = append(lockedSubjects, lockedHookAssetPaths...)
-	lockedSubjects = append(lockedSubjects, lockedHooks...)
-	lockedSubjects = append(lockedSubjects, lockedMCPSubjects...)
-	lockedSubjects = append(lockedSubjects, lockedExtensionSubjects...)
 	lockedDocuments, err := lockResolvedNativeDocuments(ctx, documents, concreteSources.documents, limits, options)
 	if err != nil {
 		return lock.File{}, err
 	}
+	lockedSubjects := append(lockedSkills, lockedInstructions...)
 	lockedSubjects = append(lockedSubjects, lockedDocuments...)
 	if update != nil {
 		lockedSubjects = append(lockedSubjects, update.retained...)
 	}
-	lockedSection, err := lock.NewLockedSection(lockedSubjects, lockedExtensionOrder, inactive...)
+	file, err := assembleSnapshot(environment, hooks, lockedSubjects, lockedHookAssets, inactive, listings, options)
 	if err != nil {
-		emitSnapshotValidationFailed(options.Events, err)
-		return lock.File{}, err
-	}
-
-	file, err := lock.NewDiscoveryFile(lockedSection, listings, environment.Unmanaged())
-	if err != nil {
-		emitSnapshotValidationFailed(options.Events, err)
-		return lock.File{}, err
-	}
-	if err := lock.Validate(file); err != nil {
-		emitSnapshotValidationFailed(options.Events, err)
 		return lock.File{}, err
 	}
 	if update != nil {
@@ -248,9 +192,88 @@ func buildResolved(ctx context.Context, environment desired.Environment, resolve
 	options.Events.Emit(Event{
 		Kind:  EventSnapshotValidated,
 		Stage: EventStageSnapshot,
-		Count: lockedSection.Len(),
+		Count: file.Locked.Len(),
 	})
 
+	return file, nil
+}
+
+type managedHooks struct {
+	recipes  []desiredhook.Hook
+	assets   []hookasset.HookAsset
+	topology topologyhook.Model
+}
+
+func lowerManagedHooks(env desired.Environment) (managedHooks, error) {
+	recipes, err := env.ManagedHooks()
+	if err != nil {
+		return managedHooks{}, err
+	}
+	assets := env.ManagedHookAssets()
+	graph, err := topologyhook.Lower(assets, recipes)
+	if err != nil {
+		return managedHooks{}, err
+	}
+	return managedHooks{recipes: recipes, assets: assets, topology: graph}, nil
+}
+
+// Derive every relation from active recipes, regardless of whether the
+// concrete source rows were just resolved or retained from an earlier lock.
+func assembleSnapshot(environment desired.Environment, hooks managedHooks, lockedSubjects, lockedHookAssets []lock.LockedSubjectContract,
+	inactive []lock.InactiveSkill, listings []lock.SkillListing, options Options,
+) (lock.File, error) {
+	lockedHookAssetPaths, err := refine.HookAssetPathProjections(hooks.assets, hooks.topology, lockedHookAssets)
+	if err != nil {
+		return lock.File{}, err
+	}
+	lockedHooks, err := refine.HookContributions(
+		hooks.recipes,
+		hooks.topology,
+		options.HookContributionEncoder,
+	)
+	if err != nil {
+		return lock.File{}, err
+	}
+
+	lockedMCPSubjects, err := refine.ManagedMCPSubjects(environment, options.MCPContributionEncoder)
+	if err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
+	}
+	extensions := environment.ManagedExtensions()
+	lockedExtensionSubjects, err := refine.Extensions(extensions)
+	if err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
+	}
+	lockedExtensionOrder, err := refine.ExtensionOrderConstraints(
+		extensions,
+		options.ExtensionOrderIdentity,
+	)
+	if err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
+	}
+	lockedSubjects = append(lockedSubjects, lockedHookAssets...)
+	lockedSubjects = append(lockedSubjects, lockedHookAssetPaths...)
+	lockedSubjects = append(lockedSubjects, lockedHooks...)
+	lockedSubjects = append(lockedSubjects, lockedMCPSubjects...)
+	lockedSubjects = append(lockedSubjects, lockedExtensionSubjects...)
+	lockedSection, err := lock.NewLockedSection(lockedSubjects, lockedExtensionOrder, inactive...)
+	if err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
+	}
+
+	file, err := lock.NewDiscoveryFile(lockedSection, listings, environment.Unmanaged())
+	if err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
+	}
+	if err := lock.Validate(file); err != nil {
+		emitSnapshotValidationFailed(options.Events, err)
+		return lock.File{}, err
+	}
 	return file, nil
 }
 

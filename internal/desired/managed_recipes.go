@@ -4,6 +4,9 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/desired/hook"
+	"github.com/isty2e/daem/internal/desired/hookasset"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/desired/skill"
@@ -53,6 +56,40 @@ func (environment Environment) RecipeUnits() []ManagementUnit {
 		units = append(units, ManagementUnit{resource: config.ID(), scope: config.Scope(), target: config.Target()})
 	}
 	return units
+}
+
+// ManagedHooks narrows a handler independently of the assets it references.
+func (environment Environment) ManagedHooks() ([]hook.Hook, error) {
+	if environment.unmanaged.Empty() {
+		return environment.Hooks(), nil
+	}
+	var hooks []hook.Hook
+	for _, value := range environment.hooks {
+		consumers := environment.unmanaged.managedTargets(value.ID(), value.Scope(), value.Targets())
+		if len(consumers) == 0 {
+			continue
+		}
+		active, err := value.RestrictTargets(consumers)
+		if err != nil {
+			return nil, err
+		}
+		hooks = append(hooks, active)
+	}
+	return hooks, nil
+}
+
+// ManagedHookAssets selects targetless asset recipes, not their path projections.
+func (environment Environment) ManagedHookAssets() []hookasset.HookAsset {
+	return slices.DeleteFunc(environment.HookAssets(), func(asset hookasset.HookAsset) bool {
+		return environment.unmanaged.ExcludesResource(asset.ID(), asset.Scope(), "")
+	})
+}
+
+// ManagedExtensions preserves the relative order of surviving declarations.
+func (environment Environment) ManagedExtensions() []extension.Extension {
+	return slices.DeleteFunc(environment.Extensions(), func(value extension.Extension) bool {
+		return environment.unmanaged.ExcludesResource(value.ID(), value.Scope(), value.Target())
+	})
 }
 
 // ManagedMCPServers keeps each active binding's own transport and backend.

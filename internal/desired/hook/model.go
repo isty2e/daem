@@ -247,6 +247,26 @@ func (hook Hook) Validate() error {
 	return nil
 }
 
+// RestrictTargets keeps only declared consumers and their matching overrides.
+func (hook Hook) RestrictTargets(consumers []target.Target) (Hook, error) {
+	selected, err := target.NewSet(consumers)
+	if err != nil {
+		return Hook{}, err
+	}
+	overrides := make(map[target.Target]TargetOverride)
+	for _, consumer := range consumers {
+		if !hook.targets.Contains(consumer) {
+			return Hook{}, fmt.Errorf("hook %q does not target %s", hook.id.Name(), consumer)
+		}
+		if override, ok := hook.targetOverrides[consumer]; ok {
+			overrides[consumer] = override
+		}
+	}
+	hook.targets = selected
+	hook.targetOverrides = overrides
+	return hook, nil
+}
+
 func (hook Hook) ID() entity.ID            { return hook.id }
 func (hook Hook) Event() string            { return hook.event }
 func (hook Hook) Matcher() string          { return hook.matcher }
