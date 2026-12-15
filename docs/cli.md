@@ -15,8 +15,8 @@ To capture existing settings, start with [Use An Existing Environment](migration
 - [Output flags, flag inventory, and JSON versions](#presentation-flags)
 - Commands: [`version`](#version), [`init`](#init), [`import`](#import),
   [`import agent-config`](#import-agent-config),
-  [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
-  [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
+  [`add`](#add), [`remove`](#remove), [`unmanage`](#unmanage), [`manage`](#manage),
+  [`attach extension`](#attach-extension), [`adopt`](#adopt), [`release`](#release),
   [`lock`](#lock), [`update`](#update), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
   [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
@@ -34,7 +34,8 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Start | `import` | Build desired state from existing agent files. |
 | Author | `add` | Add or extend one desired resource and refresh its lock result. |
 | Author | `remove` | Narrow or remove one desired resource and refresh its lock result. |
-| Author | `unmanage` | Release management of a selected extension or native configuration without removing host content. |
+| Author | `unmanage` | Exclude selected resources or a key from management without removing the recipe. |
+| Author | `manage` | Clear exclusions for resources the recipe supplies. |
 | Resolve | `lock` | Sync manifest and working changes while keeping matching locked versions. |
 | Resolve | `update` | Advance one or all of the locked source versions. |
 | Resolve | `outdated` | Check whether locked source identities can advance. |
@@ -46,6 +47,8 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Operate | `refresh` | Refresh one exact declared and locked host extension relation. |
 | Reconcile | `apply` | Reconcile the locked environment. |
 | Reconcile | `recover` | Recover one operation or finish its retained journal cleanup. |
+| Management authority | `adopt` | Take over selected existing matches without installing anything. |
+| Management authority | `release` | Give up local management and keep installed content. |
 | Management authority | `attach extension` | Record the original home of selected Codex plugins. |
 | Management authority | `migrate state` | Move the default user manifest's legacy state authority or recover that migration. |
 | Management metadata | `migrate metadata` | Convert recorded management formats or recover that conversion without reinstalling outputs. |
@@ -306,6 +309,7 @@ flags.
 | `add mcp-server` | `--arg`, `--diff`, `--dry-run`, `--env-from`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `add skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--name`, `--path`, `--ref`, `--scope`, `--target`, `--verbose` |
 | `add skill-group` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--member`, `--path`, `--ref`, `--scope`, `--target`, `--verbose` |
+| `adopt` | `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose`, `--yes` |
 | `apply` | `--diff`, `--dry-run`, `--expect-plan`, `--ignore`, `--json`, `--key`, `--manage-existing`, `--manifest`, `--only`, `--target`, `--verbose`, `--yes` |
 | `doctor` | `--all-targets`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `import` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--merge`, `--scope`, `--source-dir`, `--target`, `--verbose` |
@@ -315,6 +319,7 @@ flags.
 | `list paths` | `--json`, `--manifest`, `--target`, `--verbose` |
 | `list resources` | `--json`, `--manifest`, `--target`, `--verbose` |
 | `lock` | `--dry-run`, `--json`, `--manifest`, `--verbose` |
+| `manage` | `--diff`, `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `outdated` | `--check`, `--json`, `--manifest`, `--verbose` |
 | `probe mcp-server` | `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--timeout`, `--verbose`, `--yes` |
 | `recover` | `--baseline-tree`, `--declarations`, `--dry-run`, `--json`, `--legacy-user-state`, `--manifest`, `--release-output-ownership`, `--verbose`, `--yes` |
@@ -322,6 +327,7 @@ flags.
 | `migrate metadata` | `--baseline-tree`, `--dry-run`, `--json`, `--manifest`, `--recover`, `--reference`, `--yes` |
 | `attach extension` | `--dry-run`, `--json`, `--manifest`, `--original-home` |
 | `refresh extension` | `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--timeout`, `--verbose`, `--yes` |
+| `release` | `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose`, `--yes` |
 | `remove extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove hook` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -330,8 +336,7 @@ flags.
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
-| `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
-| `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
+| `unmanage` | `--diff`, `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `update` | `--dry-run`, `--json`, `--manifest`, `--verbose` |
 | `version` | `--json` |
 
@@ -1094,7 +1099,7 @@ managed dedicated file.
 If [drift blocks cleanup](troubleshooting.md#agent-configuration-removal-is-blocked),
 inspect the changed keys or file before deleting anything. To keep the host
 values or file and release management, use
-[`unmanage agent-config`](#unmanage-agent-config) instead of applying the removal.
+[`unmanage`](#unmanage) followed by [`release`](#release) instead of applying the removal.
 
 Removing a Pi MCP row retains any explicit provider extension. A later apply
 uses the stored Native or Adapter codec to remove only its config contribution,
@@ -1126,57 +1131,76 @@ source content. Partial removal retains recovery state for a later fresh
 verification and does not authorize unrelated package, cache, trust, session,
 or local-source deletion.
 
-## `unmanage agent-config`
+## `unmanage`
 
-Stop managing a complete declaration while keeping the agent's current
-configuration file intact:
+Use `unmanage` when the installation should stay but daem should stop managing
+it. The command writes an [exclusion](manifest.md#management-exclusions) and
+keeps the recipe. **It does not give up any local claim.** Use
+[`release`](#release) to do that here, or review `daem apply --dry-run` to
+reconcile the whole workspace. Other workspaces using the same manifest
+keep their records until they act on the change.
 
-```bash
-daem unmanage agent-config <id> [--manifest <path>] [--target <target>]
-                           [--scope <scope>] [--dry-run] [--diff]
-                           [--json|--verbose]
+For example, to take over the `model` setting yourself while leaving the
+other keys under management:
+
+```sh
+daem unmanage agent-config preferences --key /model --dry-run --diff
+daem unmanage agent-config preferences --key /model
+daem release agent-config preferences --key /model --dry-run
+daem release agent-config preferences --key /model --yes
 ```
 
-The command removes the declaration when present, removes its source and output
-subjects from the default lockfile when present, and releases its retained
-Snapshot rows and own ownership claims. A document binding is retained when
-other managed members still need it. Other declarations and foreign ownership
-records are preserved. `ownership = "keys"` is released as a whole declaration,
-not one key at a time; `--target` and `--scope` are safety filters, not partial
-release selectors. Ambiguous retained placements and a current declaration that
-conflicts with the retained placement are refused.
+**Upgrading from v0.7.2:** `unmanage extension` used to combine a declaration
+edit and a local release. To keep an extension installed, use
+`daem unmanage extension docs` followed by `daem release extension docs`.
+Update scripts that depended on the old exit status or JSON before running them.
+See [interrupted transactions](troubleshooting.md#manifest-metadata-update-was-interrupted)
+if a previous write did not finish.
 
-Automatic declaration edits operate on `[[agent_config]]` blocks. A declaration
-written in an inline array still works with `lock` and `apply`, but cannot be
-removed automatically: convert it to array-table blocks, or remove the selected
-declaration manually and rerun `unmanage agent-config`. The command refuses before
-releasing management if its declaration edit cannot select that entry.
+### Selecting resources
 
-The original source, declaration, or default lockfile may be missing. The command
-does not read source contents, recreate missing inputs, relock other resources,
-or require the host file to match its last managed value. It does not accept a
-custom lockfile. `--dry-run` previews metadata changes; `--diff` additionally
-shows the declaration edit and requires `--dry-run`. No subsequent `apply` is
-needed to complete a successful management release.
+All four commands accept `<kind> <id>...` or a single `kind/id` reference.
+Kinds are `instruction`, `skill`, `hook`, `hook_asset`, `mcp-server`,
+`extension` and `agent-config`. Use the names of individual skills, including
+members of a group. IDs are literal: `daem unmanage skill hook lint` selects
+two skills. Put options before `--` for an ID starting with a dash.
 
-An interrupted management release retains a journal for `daem recover`. Recovery
-settles the local file transaction before choosing whether to retain or finish
-releasing own metadata; it never reapplies host content or takes a new owner's
-claims. Once that transaction is settled, recovery leaves later manifest and
-default-lockfile edits untouched, even if the declaration has been added again.
-It still requires the recorded State and original control-file locations,
-including symlink targets;
-retargeted control-file symlinks must be restored before retrying recovery.
+Use `--manifest` to select a workspace and `--scope` or repeated `--target`
+to narrow the selection. Hook assets have no target. Specify one `--key`
+with one key-owned agent configuration to select an exact non-root JSON
+Pointer. Without it, the selection covers the resource, not just the keys
+that happen to exist today. If a placement is ambiguous, narrow it before
+retrying. Daem checks the entire selection before offering a change.
 
-If only an unapplied declaration was being removed, rerun the original
-`unmanage agent-config` command to settle its authoring transaction. If that
-transaction had already committed its declaration edit, this retry can report
-that the ID is no longer present after clearing the transaction evidence.
+If Codex and Pi share a skill tree, excluding Pi alone still lets daem
+create, adopt with consent, or update it for Codex. Pi can see those changes.
+Exclude both targets to give up that tree, or use separate supported locations.
 
-JSON output uses the manifest-authoring schema and reports `management`, its
-State and Registry changes, and `host.state = "retained"`. Pending protection
-and conflicting State/manifest authority remain refusal conditions, including
-when no own claim is present.
+`unmanage` can narrow a matching lock without fetching sources. If the recipe
+is already gone, give the exact scope and target, for example
+`daem unmanage extension docs --target codex --scope global`. If the command
+leaves a missing or stale lock alone, run `daem lock` before applying.
+Local release does not require that step.
+
+## `manage`
+
+Clear an exclusion when you want to manage the resource again. Daem needs
+a matching lock and a recipe that supplies the selection. It restores the
+active lock entries using retained version choices where available. It does
+not capture local values. Like `unmanage`, it writes by default. Use
+`--dry-run` to preview and add `--diff` to see the manifest edit.
+
+```sh
+daem manage agent-config preferences --key /model --dry-run
+daem manage agent-config preferences --key /model
+daem adopt agent-config preferences --key /model --dry-run
+```
+
+If you never released the installation, its management can continue.
+Otherwise, [adopt](#adopt) an eligible match or review the ordinary apply
+plan. To lift a whole-configuration exclusion, omit `--key`. This keeps
+separate key exclusions. Lifting a single key under a whole exclusion would
+also expose other keys, so daem refuses it.
 
 ## `attach extension`
 
@@ -1208,7 +1232,7 @@ once. If every record is already attached at that home, there is nothing to
 confirm. Recording a home lets future apply runs manage or remove those
 plugins when that home is selected. The command does not run Codex or change
 plugin files, the manifest, the lockfile, or pending work. To give up
-management instead, use [`unmanage extension`](#unmanage-extension).
+management instead, [exclude the extension](#unmanage) and [release it](#release).
 
 `--dry-run --json` emits attachment schema version `1`. The report includes
 `original_home`, `observed_home` when resolved, and a `records` array with
@@ -1217,69 +1241,70 @@ the extension IDs, exact plugin names, and a per-record `observation` and
 `unfinished_work`, or `no_exact_evidence`. An ineligible selection returns
 `eligible: false` and exits `1`.
 
-## `unmanage extension`
+## `adopt`
 
-Use `unmanage extension` to release daem's exact management authority while
-retaining the host relation and host-owned state:
+Bring existing matches under local management. The [resource selection](#selecting-resources)
+must resolve to one installation per ID. The command needs an active recipe,
+a current lock and an exact, eligible match. It checks the selected resources
+and required dependencies without running host commands. It cannot install
+missing content, replace a different value, or change the scope of ownership.
 
-```bash
-daem unmanage extension <id> [--manifest <path>] [--target <target>]
-  [--scope <scope>] [--dry-run] [--diff] [--json|--verbose]
+For example, after an import and lock, you can adopt just two of the existing
+skills. Other matching skills stay unmanaged:
+
+```sh
+daem adopt skill oracle lint --dry-run --json
+daem adopt skill oracle lint --yes --json
 ```
 
-Unmanage is a desired/derived-state write, not a host/runtime effect. It accepts
-the same selection and presentation rules as `remove extension`, does not
-accept `--yes`, and never invokes a host removal route. It removes the selected
-declaration when present, its current lock entry, and the exact daem managed
-claim or pending management fact while retaining host state. It may release
-those retained facts after manual manifest omission. A subject with neither a
-declaration nor a management fact is not found; ambiguous or stale identity
-fails without partial writes.
+Naming a resource consents to adoption. You still need to approve the change.
+An unowned hook handler needs that consent even if daem already manages a
+sibling in the same file. To create or update content, add a consumer to an
+already managed installation or change ownership from keys to a whole file,
+review [`apply`](#apply) instead.
 
-When release updates State or shared claims, it uses the opportunistic format
-maintenance described under [apply](#apply). A manifest/lock-only release does
-not start conversion.
+## `release`
 
-The default human result must always include `host: retained` plus manifest,
-lockfile, and management-state outcomes. Verbose output may add the exact
-claim and route identities but may not imply current host usability.
+Give up local management without removing the installation. First
+[exclude the selection](#unmanage). Removing the recipe alone requests
+removal, not release. Daem checks its own records and claims even if the
+source is gone, the lock is stale or the installed value has changed.
+If the manifest itself is absent, only a whole `agent-config` can be
+released from retained records. An unreadable manifest still blocks release.
 
-Structured output uses the [manifest-authoring JSON family](#json-schema-contract);
-its unmanage rows retain their existing shape:
+```sh
+daem release extension docs --dry-run
+daem release extension docs --yes
+```
 
-- `command` and `operation` are `unmanage`;
-- the single change has manifest `change_kind =
-  "would_remove"|"removed"|"unchanged"` and management `status =
-  "would_release"|"released"|"not_present"`;
-- top-level `management` contains the same status plus exact `statefile` and
-  shared `registry` path/status objects;
-- top-level `host.state` is always `retained`; global rows additionally report
-  `host.ambient_consumers = "unobservable"`.
+Use ordinary apply to drop just one user of an installation that stays
+managed. Releasing a hook leaves its handler and the scripts it uses in
+place. Releasing an extension cannot cancel a pending Pi pin change.
 
-Dry-run emits `would_release` when a claim exists. Write emits `released` only
-after every affected manifest/lock/state/registry owner commits. `not_present`
-is a successful claim no-op only when a selected declaration was removed in
-the same transaction; if both declaration and claim are absent, no result
-envelope is created and the command exits `1`.
+### Approval and results
 
-`unmanage extension` refuses both dry-run and write before reading selected
-metadata while apply recovery or incomplete journal cleanup remains. Run `daem
-recover --dry-run` first when it can produce a plan; markerless residue and
-published metadata-transaction markers remain afterward. If the state directory
-cannot be inspected, restore access before recovery.
+Neither local command edits the manifest, lock or installed content. Both
+accept the same [selectors](#selecting-resources). Preview with `--dry-run`.
+For writes, confirm in a terminal or use `--yes`. With `--json`, specify
+either `--dry-run` or `--yes`. **`--yes` approves the current request**, not
+an earlier preview. Neither command accepts `--expect-plan`, `--only`,
+`--manage-existing` or `--ignore`. Daem rechecks the selection and the
+direction of the change under the write leases.
 
-An interrupted `unmanage extension` can leave a record covering the manifest,
-lockfile, State and carrier claims. The record blocks commands that require a
-clear file set, including `unmanage extension --dry-run`. To settle it, retry
-the write with the original workspace and resource selection. The command
-checks that the files are within its write scope, settles the record, then
-prepares the requested release. If you do not want the release, leave the
-record in place and stop. The record is outside the scope of
-[declaration-only recovery](#recovering-an-interrupted-declaration-edit).
+JSON previews use reconciliation plan version `26` and writes use apply
+result version `32`. The `command` field identifies the operation. The `handoff`
+object lists the requested `resources`, any `targets`, `scope` or `key` you
+specified, and `change_required`. An `adopt` preview reports the selected
+`lockfile`. A `release` preview omits it because release does not read the lock.
+
+A retry may have no work left. Check the write outcome before assuming that
+management changed. If the release outcome is uncertain, inspect
+`daem recover --dry-run` in the original workspace before retrying.
+Recovery does not start later work.
 
 ## Authoring JSON
 
-Init uses schema `1`. Add, remove, import, and unmanage share the
+Init uses schema `1`. Add, remove, import, manage and unmanage share version `8` of the
 [manifest-authoring JSON family](#json-schema-contract) with these common fields:
 
 | Field | Meaning |
@@ -1290,7 +1315,7 @@ Init uses schema `1`. Add, remove, import, and unmanage share the
 | `resource_count`, `change_count`, `changes` | addressed resources, change-row count, and typed change rows |
 | add `unchanged` | optional array of already-satisfied `{kind, name}` resource identities |
 | `has_errors`, optional `warnings` | result classification |
-| unmanage `management`, `host` | exact management-state outcome and retained-host projection |
+| `manage` and `unmanage` | `policy` (`proposed`, `written` or `unchanged`), `selected`, optional `placements`, `needs_lock` and `next_step`. Both `management` and `host` are `unchanged`. |
 | import `summary`, `scans`, `skipped`, `merge_results` | exhaustive observation and merge rows |
 
 For an already-satisfied add, `resource_count` is `1`, `change_count` is `0`,
@@ -1298,9 +1323,15 @@ For an already-satisfied add, `resource_count` is `1`, `change_count` is `0`,
 prospective manifest block and does not generate a duplicate warning. Its
 `lockfile.status` independently reports `would_write`, `written`, or
 `unchanged`. If add must insert a missing Pi MCP provider, that insertion is
-still a change even when the requested server is already declared. Changed
-add/remove, import, and unmanage retain their row shapes; resource names and
-references follow [Resource Names And Identifiers](#resource-names-and-identifiers).
+still a change even when the requested server is already declared.
+
+For policy edits, `selected` lists the addressed units, including any exact
+`key` pointer. `changes` lists the edits, and `change_count` is its length.
+A lock can be `unchanged` while `needs_lock` is true. For shared paths,
+`placements` distinguishes all declared `consumers` from the targets still
+`managed` by the recipe. These are not claims about the local installation.
+Resource names and references follow
+[Resource Names And Identifiers](#resource-names-and-identifiers).
 Consumers must explicitly accept the current manifest-authoring version in the
 [version table](#json-schema-contract).
 

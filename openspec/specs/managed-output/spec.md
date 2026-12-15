@@ -94,3 +94,171 @@ Daem SHALL keep global Codex outputs at their qualified location. A change to or
 
 - **WHEN** the new home would use a claim from another output, even one with identical content
 - **THEN** the selected plan cannot change that output or the recorded Codex placement
+
+### Requirement: Resolve shared uses before changing an indivisible output
+
+For each instruction file or copied skill tree, ordinary apply SHALL propose the unselected and deferred recorded uses plus selected active uses requesting that output. An excluded peer does not prevent creation, explicit adoption or a qualified update for an active use. Apply the [entry checks](#requirement-qualify-management-entry-from-current-authority) afresh after release. Preserve unselected uses in place. Never delete an output still requested or retained.
+
+#### Scenario: The last recorded target leaves before its successor has applied
+
+- **WHEN** the user applied a shared `AGENTS.md` only for Codex, then removed Codex from the recipe, kept Pi and ran `apply --target codex`
+- **THEN** daem reports that the transition needs both targets and leaves the file and its management intact
+- **AND** if the file matches its baseline and the current recipe, applying both targets records Pi in place of Codex without deleting or recreating the file
+
+#### Scenario: Pi leaves and Codex still needs the shared file
+
+- **WHEN** Codex and Pi share a managed `AGENTS.md`, the user excludes Pi, and a newer locked version is ready for Codex
+- **THEN** ordinary `apply --target pi` can drop Pi’s use without changing the file or releasing it
+- **AND** an approved `apply --target codex` can update the file before or after that departure, without changing Pi’s membership
+
+#### Scenario: Create or adopt a shared skill for the active target
+
+- **WHEN** a recipe places a skill at the same project path for Codex and Pi, only Pi is excluded and this workspace has no management of the tree
+- **THEN** an approved ordinary apply for Codex can create the tree at a qualified vacant destination
+- **AND** taking over an existing unowned tree requires `adopt` for Codex and an eligible whole-tree match, including after an earlier release
+- **AND** either operation records only Codex and leaves Pi excluded
+
+#### Scenario: The excluded use was never recorded here
+
+- **WHEN** only Codex managed the project instruction, Codex is now omitted, and the manifest excludes Pi while its recipe still points to that same `AGENTS.md`
+- **THEN** an approved full apply releases the qualified old management and preserves the file, as it would if both uses had been recorded
+- **AND** selecting only Pi cannot release Codex, and selecting only Codex cannot ignore Pi’s exclusion and delete the file
+
+### Requirement: Keep one baseline while the same installation stays managed
+
+While the same owner continues to manage the same instruction or copied skill at the same qualified placement and destination, daem SHALL use one installed baseline. Adding, dropping or replacing consumers is ordinary reconciliation. Apply the existing live checks for membership changes. An update for a selected active use advances the shared baseline without enrolling, relocating or dropping an unselected user.
+
+#### Scenario: Pi joins a file already managed for Codex
+
+- **WHEN** both request the same project instruction and only Codex is recorded at the matching file
+- **THEN** ordinary apply for Pi records Pi beside Codex without adoption consent, a new claim or a file write
+- **AND** after a later approved shared update for Codex, Pi compares against the updated baseline
+
+#### Scenario: The resource changes at the same address
+
+- **WHEN** a different instruction ID requests the file while its old management still belongs to the previous resource
+- **THEN** matching bytes and `--manage-existing` do not permit a change of identity or a takeover
+
+### Requirement: Follow the same use across changes of destination
+
+Daem SHALL qualify both ends of a selected instruction or copied skill move, even when the other consumers differ. Check departure against the old baseline or qualify retirement of an absent output. Join a destination only if this workspace already manages it for the same resource. Otherwise require vacancy. Keep one installation per resource and admitted placement. A scope change does not transfer an exclusion or ownership between scopes.
+
+#### Scenario: A split would adopt an occupied file
+
+- **WHEN** Antigravity CLI moves out of a shared `AGENTS.md` to an unowned `GEMINI.md` that already matches
+- **THEN** even `--manage-existing` cannot adopt the destination as part of the move or drop the old use
+
+#### Scenario: A merge joins an existing managed destination
+
+- **WHEN** Antigravity CLI moves from `GEMINI.md` to the same instruction’s managed Codex destination `AGENTS.md`, both files match their baselines and no other use needs `GEMINI.md`
+- **THEN** approved ordinary apply for Antigravity CLI can join and update `AGENTS.md` for both users and retire `GEMINI.md` without adoption
+
+#### Scenario: A shared skill keeps its ID but changes install name
+
+- **WHEN** Codex and Pi are both recorded at `.agents/skills/oracle` and the same `skill/oracle` now installs as `.agents/skills/review`
+- **THEN** selecting only Codex cannot move the shared installation, leave a second installation at that placement or change Pi’s recorded path
+- **AND** if only Codex was recorded before the rename, an approved, qualified Codex move can proceed without enrolling Pi
+
+### Requirement: Decide the last use of a shared output
+
+When no active use needs a managed instruction or copied skill here, daem SHALL assess the resource in this scope. Release if an excluded recipe covers this exact installation or all recorded uses here are excluded. Otherwise hold if any recorded use here is excluded or an excluded target without a recipe could install here. Report the conflict, keeping the output and records together. Only remaining cases qualify for removal checks. Never detach a subset first.
+
+#### Scenario: A workspace skipped an intermediate change
+
+- **WHEN** Codex and Pi are recorded at `AGENTS.md`, the instruction recipe is gone and only Pi is excluded
+- **THEN** full apply reports the conflict and keeps the file and both records
+- **AND** selecting just Codex or just Pi cannot detach that use to change the next decision
+- **AND** excluding both targets allows a qualified handoff of the whole installation
+
+#### Scenario: Only the excluded use remains on record
+
+- **WHEN** a workspace dropped Codex while Pi was active, then received a declaration with no instruction recipe and only Pi excluded
+- **THEN** a qualified release keeps the file and ends management because Pi is the sole recorded use
+
+#### Scenario: A move would vacate a protected address
+
+- **WHEN** an instruction would move from `AGENTS.md` to `GEMINI.md` and Pi is excluded without a recipe or record
+- **THEN** a hold on `AGENTS.md` blocks both ends, just as it blocks deleting the file
+- **AND** a skill rename that vacates a held directory is blocked even if reported as an update
+- **AND** if an active use remains at the old address, that use can still request an ordinary in-place update
+
+### Requirement: Relinquish own management without removing the output
+
+Relinquishing management SHALL change only selected own authority, never the installed result. Keep claims and bindings needed by surviving members. For a shared instruction or copied skill, require all recorded departures and the exclusion authorizing [release](#requirement-decide-the-last-use-of-a-shared-output) in the selection. No partial handoff. Neither matching bytes nor a lock row grants authority.
+
+#### Scenario: A surviving consumer is outside the release selection
+
+- **WHEN** two targets share an indivisible managed file and one remains managed or outside the selected work
+- **THEN** daem does not commit a partial handoff or delete the shared file
+
+#### Scenario: An excluded use changed its destination before this workspace applied
+
+- **WHEN** Antigravity CLI is still recorded at `AGENTS.md` but its excluded recipe now points to `GEMINI.md`
+- **THEN** with only Antigravity CLI recorded and nobody requesting `AGENTS.md`, release the old file without installing `GEMINI.md`
+- **AND** with omitted Codex also recorded there, hold the file and both records instead
+- **AND** ordinary apply can drop the old association after checking the baseline only if another target still requests `AGENTS.md` and will be recorded there after apply
+
+#### Scenario: A removed recipe leaves no placement for an exclusion
+
+- **WHEN** the recipe for a project instruction has been removed, Pi has no recorded use, and only Pi is excluded
+- **THEN** if `AGENTS.md` is present and recorded only for Codex, daem reports the conflict and keeps the file and its management
+- **AND** Pi’s ability to discover `CLAUDE.md` cannot prevent ordinary retirement of that separate file
+- **AND** [proved absence](#requirement-retire-management-after-confirming-absence) still permits qualified record-only retirement
+
+#### Scenario: Release one contribution in a shared document
+
+- **WHEN** the selected contribution can be independently managed
+- **THEN** the contribution and document are left intact, and the management, claims and bindings needed by surviving members stay in effect
+
+### Requirement: Retain an installation used by a released dependent
+
+A handoff SHALL preserve an exact installed dependency that the released consumer will still use if daem would otherwise retire it as fallout from changes in managed use. Without surviving managed use, release it in the same transition. Otherwise keep that installation when its last managed use later leaves, without withholding management of a replacement. An independently declared dependency keeps its own management state. Do not infer arbitrary host dependents.
+
+#### Scenario: A remaining managed consumer moves to a replacement
+
+- **WHEN** the installed dependency was shared with a consumer released earlier and the last managed consumer switches to a new installation
+- **THEN** the old installation stays in place without an own management claim, and only the new installation is managed for the remaining consumer
+
+### Requirement: Qualify management entry from current authority
+
+Daem SHALL decide entry for the same unit and placement it can release. When management has ended, apply the [ordinary entry checks](#requirement-compare-desired-output-installed-baseline-and-live-evidence-separately) afresh. A recipe, a prior release, equal contents or a sibling claim cannot restore permission. Unknown, foreign or unsettled authority is not vacancy. Existing route limits on adoption and moves still apply.
+
+#### Scenario: An excluded peer could use the same installation
+
+- **WHEN** daem considers an existing unowned instruction or copied skill
+- **THEN** daem SHALL require [explicit adoption](../effect-commands/spec.md#requirement-use-explicit-consent-for-the-selected-operation) if a peer’s exclusion covers the same installation or the excluded peer has no recipe and could install the resource here in this scope
+- **AND** a recipe that places the peer elsewhere does not restrict entry here
+
+#### Scenario: An excluded target can install at either location
+
+- **WHEN** Codex requests a matching unowned `AGENTS.md` and the same project instruction excludes Antigravity CLI without specifying a recipe for it
+- **THEN** `apply --manage-existing` cannot adopt the file because Antigravity CLI could install there
+- **AND** if its excluded recipe instead identifies `GEMINI.md`, ordinary adoption of `AGENTS.md` can proceed under the usual checks
+
+#### Scenario: Two workspaces end with the same recipe and matching file
+
+- **WHEN** both initially managed their own `AGENTS.md`, only one applied an intervening exclusion, and both now select the same active recipe and current lock with no exclusions
+- **THEN** the workspace that skipped the exclusion continues with its own baseline
+- **AND** the workspace that released its copy needs fresh adoption consent through `adopt` or ordinary `apply --manage-existing`; a matching file alone is insufficient
+
+#### Scenario: Exact adoption followed by release
+
+- **WHEN** a workspace adopts an eligible unowned file and then releases it without any intervening edit or change of owner
+- **THEN** the same file remains, and the workspace again has neither management of it nor a claim acquired for it
+- **AND** subsequent omission cannot delete it on the strength of the former adoption
+
+#### Scenario: A workspace skips the release before the recipe disappears
+
+- **WHEN** both the recipe and its exclusion are now gone, but this workspace never applied the exclusion
+- **THEN** its still-managed installation is subject to ordinary retirement checks, including possible removal
+- **AND** a workspace that already released its copy leaves that copy alone
+
+#### Scenario: A user edits the file before handing it back to daem
+
+- **WHEN** an instruction differs from the recipe, is explicitly released, and is later requested again with the same recipe
+- **THEN** release keeps the edit and later apply refuses to take over the differing file even with `--manage-existing`
+
+#### Scenario: A released file is no longer present
+
+- **WHEN** the user deletes a released file while all uses are excluded and later reactivates one use
+- **THEN** it stays absent until an active use requests it; ordinary apply can then create it after approval and the usual checks, never by adopting old contents

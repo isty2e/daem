@@ -8,11 +8,19 @@ Define where daem commands and release assets are supported. The [platform model
 
 ### Requirement: Separate platform admission from buildability
 
-Daem SHALL support the documented workflows on Apple silicon with macOS 26 or later and on `linux/amd64`, subject to each workflow's prerequisites. The product matrix lists `darwin/amd64`, `linux/arm64`, `linux/386`, and `windows/amd64` as compile-only and other non-release pairs as unverified. That matrix reports support and verification coverage; neither a successful compile nor a working adapter extends the supported targets or selects new release assets. Release claims still require native checks, CLI smoke, and artifact reproducibility evidence for the supported target.
+Daem SHALL support the documented workflows on Apple silicon with macOS 26 or later and on `linux/amd64`, subject to workflow prerequisites. Treat `darwin/amd64`, `linux/arm64`, `linux/386` and `windows/amd64` as compile-only and other non-release pairs as unverified. Release claims require native checks, CLI smoke and artifact reproducibility evidence for the supported target.
 
-Do not refuse a workflow just because its build is outside the supported matrix. Allow the ordinary workflow without a support guarantee when its runtime and implementation are available. If a required implementation is missing or a required check cannot be satisfied, report that reason before the affected effects. Platform preflight does not grant filesystem authority or waive trust, durability, or recovery checks.
+#### Scenario: An unsupported build has a working adapter
 
-The [shared workspace preflight](../../../internal/cli/run.go) covers apply, import, init, lock, migrate, outdated, recover, refresh and update, and implemented authoring subjects of add, remove, replace and unmanage. These workflows and their previews require the workspace implementation for their protocol, not an isolated storage adapter. It is available on Linux and macOS builds; on macOS it requires an observed version of at least 26.0, including on Intel builds. Older versions and unavailable version evidence refuse at preflight. Other builds lack the full workspace implementation. Help and offline version remain available. List, status and explicit probe rely on their own checks rather than this preflight.
+- **WHEN** the build is outside the supported matrix
+- **THEN** allow work if the runtime, implementation and checks are available. Report any unmet prerequisite before the affected effects.
+- **AND** a compile or working adapter grants neither product support nor a new release asset. Preflight grants no filesystem authority and waives no trust, durability or recovery checks.
+
+#### Scenario: Check workspace operations and their previews
+
+- **WHEN** the [workspace preflight](../../../internal/cli/run.go) selects adopt, apply, import, init, lock, manage, migrate, outdated, recover, refresh, release, unmanage, update or an implemented subject of add, remove or replace
+- **THEN** require the workspace implementation, available on Linux and macOS builds. On macOS including Intel, require an observed version of 26.0 or later. Refuse older or unknown versions.
+- **AND** other builds lack this implementation. Keep help and offline version available. List, status and explicit probe have their own checks.
 
 #### Scenario: Try to preview metadata recovery on Windows
 

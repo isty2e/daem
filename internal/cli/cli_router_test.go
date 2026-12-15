@@ -65,7 +65,7 @@ func TestRunHelpIncludesPublicCommands(t *testing.T) {
 }
 
 func TestRunMissingSubcommandReportsMisuseOnStderr(t *testing.T) {
-	for _, group := range []string{"add", "list", "probe", "refresh", "remove", "unmanage"} {
+	for _, group := range []string{"add", "list", "probe", "refresh", "remove"} {
 		t.Run(group, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			exitCode := runWithoutTerminal([]string{group}, &stdout, &stderr)
@@ -228,7 +228,7 @@ func TestRunRejectsPluginInventoryAndReadinessAliases(t *testing.T) {
 		want string
 	}{
 		{name: "inventory command", args: []string{"inventory", "extension", "context7-global"}, want: `unknown command "inventory"`},
-		{name: "adopt command", args: []string{"adopt", "extension", "context7-global"}, want: `unknown command "adopt"`},
+
 		{name: "readiness command", args: []string{"readiness", "extension", "context7-global"}, want: `unknown command "readiness"`},
 		{name: "verify command", args: []string{"verify", "extension", "context7-global"}, want: `unknown command "verify"`},
 		{name: "trust command", args: []string{"trust", "extension", "context7-global"}, want: `unknown command "trust"`},

@@ -56,7 +56,7 @@ require a `PLUGIN@MARKETPLACE` source. Before confirming native effects, review
 [refresh scope](host-integrations.md#explicit-carrier-refresh),
 [what removal leaves behind](host-integrations.md#managed-carrier-absence), and
 [what happens when a source changes](host-integrations.md#managed-source-handoffs).
-Use `unmanage extension` if the installation should stay in place.
+To keep the installation, [exclude the extension and release local management](cli.md#unmanage).
 
 ## Detailed References
 

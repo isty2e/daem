@@ -59,9 +59,12 @@ views {
       An add or remove write may settle an interrupted transaction within its own declaration write scope. It builds
       the newly requested edit against the settled files, not from recorded arguments. It commits the edited manifest
       with the lock built under the write leases; an unchanged lock remains a retained target.
+      Policy edits share the transaction. Unmanage narrows a matching lock offline or retains the entry for later
+      synchronization. Manage checks the returning recipe against the lock before clearing an exclusion.
       Standalone lock, update and outdated share generation, not this publication.
     '''
     link ../internal/workflow/authoring/mutation.go 'Prospective generation and write'
+    link ../internal/workflow/authoring/management_edit.go 'Exclusion edits under declaration leases'
     link ../internal/workflow/lock/generate/generate.go 'Shared resolver, lock builder and encoder'
     link ../internal/declaration/transaction/transaction.go 'Manifest and default lockfile transaction'
 

@@ -30,12 +30,12 @@ func TestRunUnmanageExtensionDryRunDiffIsHostPreservingAndNonMutating(t *testing
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
 	for _, want := range []string{
-		"unmanage: extension/context7",
-		"manifest: would remove",
-		"management: not present",
-		"host: retained",
+		"unmanage: policy proposed",
+		"extension/context7 (project, claude-code)",
+		"Local management and installed content are unchanged.",
+		"daem lock",
 		"manifest diff:",
-		"-[[extension]]",
+		"+[[unmanaged]]",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("stdout = %q, want %q", stdout.String(), want)
@@ -48,7 +48,7 @@ func TestRunUnmanageExtensionDryRunDiffIsHostPreservingAndNonMutating(t *testing
 	}
 }
 
-func TestRunUnmanageExtensionJSONUsesAuthoringEnvelopeAndGlobalCaveat(t *testing.T) {
+func TestRunUnmanageExtensionJSONUsesAuthoringEnvelopeAndSeparateLocalOutcome(t *testing.T) {
 	_, manifestPath, manifestBefore, _, _ := writeCLIUnmanageFixture(t, "global")
 
 	var stdout bytes.Buffer
@@ -72,18 +72,12 @@ func TestRunUnmanageExtensionJSONUsesAuthoringEnvelopeAndGlobalCaveat(t *testing
 		SchemaVersion int `json:"schema_version"`
 		Changes       []struct {
 			ResourceID string `json:"resource_id"`
-			ChangeKind string `json:"change_kind"`
-			Status     string `json:"status"`
-			Target     string `json:"target"`
-			Scope      string `json:"scope"`
+
+			Target string `json:"target"`
+			Scope  string `json:"scope"`
 		} `json:"changes"`
-		Management struct {
-			Status string `json:"status"`
-		} `json:"management"`
-		Host struct {
-			State            string `json:"state"`
-			AmbientConsumers string `json:"ambient_consumers"`
-		} `json:"host"`
+		Management, Host, Policy string
+		NeedsLock                bool `json:"needs_lock"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
 		t.Fatalf("Unmarshal: %v; output = %q", err, stdout.String())
@@ -91,19 +85,16 @@ func TestRunUnmanageExtensionJSONUsesAuthoringEnvelopeAndGlobalCaveat(t *testing
 	if payload.SchemaVersion != contractversion.ManifestAuthoringJSON ||
 		len(payload.Changes) != 1 ||
 		payload.Changes[0].ResourceID != "extension/context7" ||
-		payload.Changes[0].ChangeKind != "would_remove" ||
-		payload.Changes[0].Status != "not_present" ||
+		payload.Policy != "proposed" || !payload.NeedsLock ||
 		payload.Changes[0].Target != "claude-code" ||
 		payload.Changes[0].Scope != "global" ||
-		payload.Management.Status != "not_present" ||
-		payload.Host.State != "retained" ||
-		payload.Host.AmbientConsumers != "unobservable" {
+		payload.Management != "unchanged" || payload.Host != "unchanged" {
 		t.Fatalf("payload = %#v, want exact global unmanage disclosure", payload)
 	}
 	assertCLIUnmanageFile(t, manifestPath, manifestBefore)
 }
 
-func TestRunUnmanageExtensionWriteRemovesMetadataAndRetainsHostInventory(t *testing.T) {
+func TestRunUnmanageExtensionWriteRetainsRecipeAndInventoryUntilSeparateHandoff(t *testing.T) {
 	root, manifestPath, _, hostPath, hostBefore := writeCLIUnmanageFixture(t, "project")
 
 	var stdout bytes.Buffer
@@ -116,27 +107,17 @@ func TestRunUnmanageExtensionWriteRemovesMetadataAndRetainsHostInventory(t *test
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
-	if strings.Contains(string(readCLIUnmanageFile(t, manifestPath)), "[[extension]]") {
-		t.Fatal("write retained extension declaration")
-	}
-	if _, err := os.Stat(filepath.Join(root, "project", "daem.lock.toml")); err != nil {
-		t.Fatalf("lockfile stat error = %v, want present", err)
-	}
-	assertCLIUnmanageFile(t, hostPath, hostBefore)
-	for _, want := range []string{
-		"manifest: removed",
-		"management: not present",
-		"host: retained",
-		"daem management ended",
-	} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Fatalf("stdout = %q, want %q", stdout.String(), want)
-		}
-	}
-
 	manifestAfter := readCLIUnmanageFile(t, manifestPath)
+	if !bytes.Contains(manifestAfter, []byte("[[extension]]")) || !bytes.Contains(manifestAfter, []byte("[[unmanaged]]")) {
+		t.Fatal("write did not preserve recipe and add exclusion")
+	}
 	lockPath := filepath.Join(root, "project", "daem.lock.toml")
-	lockAfter := readCLIUnmanageFile(t, lockPath)
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("policy created a missing lock: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "policy written") {
+		t.Fatalf("missing write result: %s", stdout.String())
+	}
 	stdout.Reset()
 	stderr.Reset()
 	exitCode = runWithoutTerminal(
@@ -144,11 +125,13 @@ func TestRunUnmanageExtensionWriteRemovesMetadataAndRetainsHostInventory(t *test
 		&stdout,
 		&stderr,
 	)
-	if exitCode != 1 || !strings.Contains(stderr.String(), "extension management not found") {
-		t.Fatalf("second exitCode = %d, stderr = %q, want already-absent failure", exitCode, stderr.String())
+	if exitCode != 0 || !strings.Contains(stdout.String(), "policy unchanged") {
+		t.Fatalf("retry exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
 	assertCLIUnmanageFile(t, manifestPath, manifestAfter)
-	assertCLIUnmanageFile(t, lockPath, lockAfter)
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("retry created a missing lock: %v", err)
+	}
 	assertCLIUnmanageFile(t, hostPath, hostBefore)
 }
 
@@ -164,19 +147,19 @@ func TestRunUnmanageExtensionSelectorsAreSafetyFilters(t *testing.T) {
 			name:     "mismatched target does not redirect",
 			args:     []string{"--target", "codex", "--dry-run"},
 			exitCode: 1,
-			want:     "extension management not found",
+			want:     "cannot infer scope",
 		},
 		{
 			name:     "mismatched scope does not redirect",
 			args:     []string{"--scope", "global", "--dry-run"},
 			exitCode: 1,
-			want:     "extension management not found",
+			want:     "no qualified recipe",
 		},
 		{
-			name:     "two targets are not a bulk selector",
+			name:     "unresolved second target refuses whole request",
 			args:     []string{"--target", "claude-code", "--target", "codex", "--dry-run"},
-			exitCode: 2,
-			want:     "--target accepts at most one distinct target",
+			exitCode: 1,
+			want:     "cannot infer scope",
 		},
 		{
 			name:     "host authorization flag is absent",

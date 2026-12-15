@@ -43,6 +43,7 @@ type PlanJSONInput struct {
 	PermissionProtection ownershipobserve.ProtectionObservation
 	RecoveryCleanup      []applyworkflow.RecoveryCleanupStep
 	Command              string
+	Handoff              *HandoffJSON
 	Mode                 string
 	NamedWorkOnly        bool
 	DeferredOutputs      []applyworkflow.DeferredOutput
@@ -63,11 +64,12 @@ type PlanJSONInput struct {
 type planJSONOutput struct {
 	SchemaVersion        int                         `json:"schema_version"`
 	Command              string                      `json:"command"`
+	Handoff              *HandoffJSON                `json:"handoff,omitempty"`
 	Mode                 string                      `json:"mode"`
 	Selection            string                      `json:"selection,omitempty"`
 	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
 	Fingerprint          string                      `json:"fingerprint,omitempty"`
-	Lockfile             planJSONLockfile            `json:"lockfile"`
+	Lockfile             *planJSONLockfile           `json:"lockfile,omitempty"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
 	ActionCount          int                         `json:"action_count"`
 	HasErrors            bool                        `json:"has_errors"`
@@ -222,16 +224,13 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		RecoveryCleanup:      recoveryCleanupJSONRows(input.RecoveryCleanup, false),
 		SchemaVersion:        contractversion.ReconciliationPlanJSON,
 		Command:              input.Command,
+		Handoff:              input.Handoff,
 		Mode:                 input.Mode,
 		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
 		DeferredOutputs:      deferred,
 		Fingerprint:          input.Fingerprint,
-		Lockfile: planJSONLockfile{
-			Path:    input.LockfilePath,
-			Missing: input.LockfileMissing,
-		},
-		LockOnly:    input.LockOnly,
-		ActionCount: len(actions),
+		LockOnly:             input.LockOnly,
+		ActionCount:          len(actions),
 		HasErrors: input.LockfileMissing ||
 			reconciliation.HasErrors() ||
 			hasErrorDiagnostics(input.Diagnostics),
@@ -248,6 +247,9 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		HostRouteAttempts: hostRouteAttempts,
 		Diagnostics:       planJSONDiagnostics(input.Diagnostics),
 		MCPStatuses:       input.MCPStatuses,
+	}
+	if input.Command != "release" {
+		payload.Lockfile = &planJSONLockfile{Path: input.LockfilePath, Missing: input.LockfileMissing}
 	}
 
 	encoder := json.NewEncoder(output)

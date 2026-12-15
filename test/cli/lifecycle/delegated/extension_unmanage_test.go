@@ -16,7 +16,7 @@ import (
 	"github.com/isty2e/daem/test/testkit/execcheck"
 )
 
-func TestRunUnmanageExtensionReleasesExactGlobalClaimAndRetainsHostState(t *testing.T) {
+func TestRunUnmanageThenReleaseExtensionGivesUpExactGlobalClaimAndRetainsHostState(t *testing.T) {
 	fixture := writeCLIClaudeGlobalExtensionCarrierLockFixture(t)
 	writeCLIClaudeGlobalManagedCarrierState(t, fixture)
 	hostRoot, retainedFiles := writeCLIUnmanageHostInventory(t)
@@ -44,14 +44,7 @@ func TestRunUnmanageExtensionReleasesExactGlobalClaimAndRetainsHostState(t *test
 		t.Fatalf("dry-run exitCode=%d stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
 	dryRun := clijson.DecodeManifestAuthoring(t, stdout.Bytes())
-	assertCLIUnmanageJSON(
-		t,
-		dryRun,
-		"dry-run",
-		"would_remove",
-		"would_release",
-		"would_write",
-	)
+	assertCLIUnmanageJSON(t, dryRun, "dry-run", "proposed", "would_write")
 	testkit.AssertFileContent(t, fixture.manifestPath, string(manifestBefore))
 	testkit.AssertFileContent(t, fixture.lockfilePath, string(lockfileBefore))
 	testkit.AssertFileContent(t, statefilePath, string(stateBefore))
@@ -74,13 +67,13 @@ func TestRunUnmanageExtensionReleasesExactGlobalClaimAndRetainsHostState(t *test
 		t.Fatalf("write exitCode=%d stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
 	written := clijson.DecodeManifestAuthoring(t, stdout.Bytes())
-	assertCLIUnmanageJSON(t, written, "write", "removed", "released", "written")
+	assertCLIUnmanageJSON(t, written, "write", "written", "written")
 	normalized, err := declarationmanifest.Decode(testkit.ReadFile(t, fixture.manifestPath))
 	if err != nil {
 		t.Fatalf("decode manifest after unmanage: %v", err)
 	}
-	if len(normalized.Extensions()) != 0 {
-		t.Fatalf("extensions after unmanage = %#v, want none", normalized.Extensions())
+	if len(normalized.Extensions()) != 1 || len(normalized.ManagedExtensions()) != 0 {
+		t.Fatal("exclusion did not preserve the inactive extension")
 	}
 	locked, err := lockfile.Load(t.Context(), fixture.lockfilePath)
 	if err != nil {
@@ -90,6 +83,7 @@ func TestRunUnmanageExtensionReleasesExactGlobalClaimAndRetainsHostState(t *test
 		t.Fatalf("locked subjects after unmanage = %#v, want none", locked.Locked.Subjects())
 	}
 	assertUnmanageSnapshotUnchanged(t, statefilePath, stateBefore)
+	releaseGlobalExtension(t, fixture.manifestPath)
 	if claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath); len(claims) != 0 {
 		t.Fatalf("claims after unmanage = %#v, want none", claims)
 	}
@@ -125,8 +119,11 @@ func TestRunUnmanageExtensionReleasesClaimAfterManualManifestOmission(t *testing
 		t.Fatalf("write exitCode=%d stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
 	written := clijson.DecodeManifestAuthoring(t, stdout.Bytes())
-	assertCLIUnmanageJSON(t, written, "write", "unchanged", "released", "written")
-	testkit.AssertFileContent(t, fixture.manifestPath, string(manifestBefore))
+	assertCLIUnmanageJSON(t, written, "write", "written", "unchanged")
+	if bytes.Equal(testkit.ReadFile(t, fixture.manifestPath), manifestBefore) {
+		t.Fatal("did not record explicit exclusion")
+	}
+	releaseGlobalExtension(t, fixture.manifestPath)
 	testkit.AssertFileContent(t, fixture.lockfilePath, string(lockfileBefore))
 	assertUnmanageSnapshotUnchanged(t, statefilePath, stateBefore)
 	if claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath); len(claims) != 0 {
@@ -152,9 +149,7 @@ func assertCLIUnmanageJSON(
 	t *testing.T,
 	payload clipresent.ManifestAuthoringJSONOutput,
 	mode string,
-	manifestStatus string,
-	managementStatus string,
-	registryStatus string,
+	policy, lockStatus string,
 ) {
 	t.Helper()
 	if payload.Command != "unmanage" ||
@@ -167,24 +162,28 @@ func assertCLIUnmanageJSON(
 	if change.ResourceID != "extension/context7-global" ||
 		change.Resource.Kind != "extension" ||
 		change.Resource.Name != "context7-global" ||
-		change.ChangeKind != manifestStatus ||
-		change.Status != managementStatus ||
+
 		change.Target != "claude-code" ||
 		change.Scope != "global" {
 		t.Fatalf("change = %#v, want exact global unmanage result", change)
 	}
-	if payload.Management == nil ||
-		payload.Management.Status != managementStatus ||
-		payload.Management.Statefile.Status != "unchanged" ||
-		payload.Management.Registry.Status != registryStatus ||
-		payload.Host == nil ||
-		payload.Host.State != "retained" ||
-		payload.Host.AmbientConsumers != "unobservable" {
-		t.Fatalf(
-			"management/host = %#v %#v, want host-retaining exact claim release",
-			payload.Management,
-			payload.Host,
-		)
+	if payload.Management != "unchanged" || payload.Host != "unchanged" || payload.Policy != policy || payload.Lockfile == nil || payload.Lockfile.Status != lockStatus {
+		t.Fatalf("policy changed local management or misreported declarations: %+v", payload)
+	}
+}
+
+func releaseGlobalExtension(t *testing.T, manifest string) {
+	t.Helper()
+	before := testkit.ReadFile(t, manifest)
+	for _, flag := range []string{"--dry-run", "--yes"} {
+		if len(loadCLIGlobalCarrierClaims(t, manifest)) != 1 {
+			t.Fatal("lost the claim before approval")
+		}
+		code, out, errOut := testkit.RunCapturedCLI("release", "extension", "context7-global", "--manifest", manifest, flag, "--json")
+		if code != 0 || errOut != "" || !strings.Contains(out, "context7-global") {
+			t.Fatalf("release %s: %d %s %s", flag, code, out, errOut)
+		}
+		testkit.AssertFileContent(t, manifest, string(before))
 	}
 }
 
@@ -225,16 +224,18 @@ func TestRunUnmanageExtensionAlreadyAbsentLeavesAllOwnersUnchanged(t *testing.T)
 		"--target", "claude-code",
 		"--scope", "global",
 	}, &stdout, &stderr)
-	if exitCode != 1 ||
-		!strings.Contains(stderr.String(), "extension management not found") {
-		t.Fatalf(
-			"exitCode=%d stdout=%q stderr=%q, want already-absent failure",
-			exitCode,
-			stdout.String(),
-			stderr.String(),
-		)
+	if exitCode != 0 || !strings.Contains(stdout.String(), "policy written") {
+		t.Fatalf("explicit exclusion refused: %d %s", exitCode, stderr.String())
 	}
-	testkit.AssertFileContent(t, fixture.manifestPath, string(manifestBefore))
+	after := testkit.ReadFile(t, fixture.manifestPath)
+	if bytes.Equal(manifestBefore, after) {
+		t.Fatal("missing policy")
+	}
+	code, message, problem := testkit.RunCapturedCLI("release", "extension/context7-global", "--manifest", fixture.manifestPath, "--yes")
+	if code != 0 || !strings.Contains(message, "No local management changes needed") {
+		t.Fatalf("no-op release: %d %s %s", code, message, problem)
+	}
+	testkit.AssertFileContent(t, fixture.manifestPath, string(after))
 	testkit.AssertFileContent(t, fixture.lockfilePath, string(lockfileBefore))
 	if claims := loadCLIGlobalCarrierClaims(t, fixture.manifestPath); len(claims) != 0 {
 		t.Fatalf("claims after already-absent unmanage = %#v, want none", claims)

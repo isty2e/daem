@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -109,14 +108,14 @@ source=%q
 				if !strings.Contains(failure.Error.Message, selectedName) || !strings.Contains(failure.Error.Message, reason) {
 					t.Fatalf("the refusal did not explain why the selected path cannot be removed: %s", failure.Error.Message)
 				}
-				if len(failure.Guidance) != 1 || !slices.Equal(failure.Guidance[0].Argv, []string{"daem", "unmanage", "agent-config", "old", "--dry-run"}) {
+				if len(failure.Guidance) != 1 || !strings.Contains(failure.Guidance[0].Message, "unmanage") || !strings.Contains(failure.Guidance[0].Message, "release") {
 					t.Fatalf("the refusal did not offer to release ownership without deleting: %+v", failure.Guidance)
 				}
 				code, stdout, stderr = testkit.RunCapturedCLI("apply", "--yes", "--manifest", manifest)
 				if code != 1 || !strings.Contains(stderr, reason) {
 					t.Fatalf("write apply did not refuse for the same reason: %d\n%s%s", code, stdout, stderr)
 				}
-				nativefixture.RunLifecycleCommand(t, "unmanage", "agent-config", "old", "--dry-run", "--manifest", manifest)
+				nativefixture.RunLifecycleCommand(t, "unmanage", "agent-config", "old", "--target", "codex", "--scope", scope, "--dry-run", "--manifest", manifest)
 				if !maps.Equal(before, nativefixture.SnapshotRecoveryPaths(t, old, next, paths.StatefilePath, paths.OwnershipRegistryPath)) {
 					t.Fatal("refused removal changed the files or their ownership")
 				}

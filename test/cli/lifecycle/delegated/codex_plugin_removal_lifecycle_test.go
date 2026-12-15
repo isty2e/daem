@@ -389,7 +389,7 @@ func TestCodexLegacyRefreshGuidance(t *testing.T) {
 		testkit.WriteFile(t, filepath.Dir(paths.StatefilePath), filepath.Base(paths.StatefilePath), string(content))
 
 		hint := fixture.refresh(t, "documents", 1)
-		if strings.Contains(hint, "attach extension") || !strings.Contains(hint, "unmanage extension") {
+		if strings.Contains(hint, "attach extension") || !strings.Contains(hint, "unmanage") || !strings.Contains(hint, "release") {
 			t.Fatalf("misleading guidance for unfinished work: %s", hint)
 		}
 	})
@@ -711,11 +711,25 @@ func TestCodexPluginUnmanageRetainsHostRelationAndCache(t *testing.T) {
 	if exitCode != 0 || stderr.Len() != 0 {
 		t.Fatalf("unmanage exitCode=%d stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
+	fixture.assertClaimCount(t, 1)
+	code, out, problem := testkit.RunCapturedCLI("release", "extension", "documents", "--manifest", fixture.manifestPath, "--yes")
+	if code != 0 {
+		t.Fatalf("release: %d %s %s", code, out, problem)
+	}
 	fixture.assertClaimCount(t, 0)
 	fixture.assertPendingRemovalCount(t, 0)
 	fixture.assertSelectedPresent(t)
 	fixture.assertRetainedCanaries(t)
-	execcheck.AssertClean(t, canary, "Codex unmanage")
+	for _, args := range [][]string{{"lock"}, {"manage", "extension", "documents"}, {"adopt", "extension", "documents", "--yes", "--json"}} {
+		code, data, diagnostic := testkit.RunCapturedCLI(append(args, "--manifest", fixture.manifestPath)...)
+		if code != 0 {
+			t.Fatalf("re-entry %v: %d %s %s", args, code, data, diagnostic)
+		}
+	}
+	fixture.assertClaimCount(t, 1)
+	fixture.assertSelectedPresent(t)
+	fixture.assertRetainedCanaries(t)
+	execcheck.AssertClean(t, canary, "Codex release and re-entry")
 }
 
 type codexRemovalLifecycleFixture struct {

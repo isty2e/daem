@@ -65,13 +65,25 @@ After semantic retirement, best-effort garbage collection can fail and leave pri
 
 Daem SHALL distinguish a published file-set transaction, markerless residue, census overflow, invalid evidence, and unprovable StateDir access. Ordinary Apply recovery may proceed beside a separate valid transaction, residue or overflow without clearing that fence. Invalid evidence or unprovable StateDir access blocks active recovery. Retired-journal cleanup does not require a StateDir census. Preserve known evidence when the other axis is unknown and honor cancellation during replan.
 
-Use `recover` with the original workspace selection for an Apply journal left by key or whole-document `replace agent-config`. The separate [selected file and skill journal formats](../durable-management-formats/spec.md#requirement-verify-selected-file-and-skill-journals) have no active `recover` route. For interrupted `import agent-config`, use its separately approved [capture recovery plan](../native-value-commands/spec.md#requirement-recover-a-selected-capture-transaction-independently-of-new-capture) to settle the source and declaration files. Legacy user relocation and shared metadata conversion each have their own [migration recovery](../metadata-migration/spec.md).
+#### Scenario: Select the recovery command
 
-Where recovery uses a command-specific retry, the original selection identifies the files the command may settle. [File-set checks](../durable-management-formats/spec.md#requirement-bind-interrupted-file-set-transactions-to-the-recorded-variant) apply to the recorded targets and evidence. An unmanage retry does not inspect or repair its file set while conflicting journal authority remains. Local markerless `.daem-tmp-*`, `.metadata-stage-*`, `.daem-tombstone-*` and `.daem-cleanup-*` residue does not have a supported automatic cleanup route. A name is not evidence from which to infer retry or disposal.
+- **WHEN** a key or whole-document `replace agent-config` leaves an Apply journal
+- **THEN** use `recover` in the original workspace. The separate [selected file and skill journals](../durable-management-formats/spec.md#requirement-verify-selected-file-and-skill-journals) have no active `recover` route.
+- **AND** interrupted `import agent-config` requires its own approved [capture recovery](../native-value-commands/spec.md#requirement-recover-a-selected-capture-transaction-independently-of-new-capture) for source and declaration files. User relocation and metadata conversion each have their own [migration recovery](../metadata-migration/spec.md).
 
-Confirmed apply may clear an exactly verified retired journal or completed selected manifest and default lockfile transaction. If both must clear, verify both before clearing either, retire journal evidence first and recheck the approved plan after cleanup. Retain each completed cleanup if later work stops. Apply dry-run reports it without changing it. An ordinary `lock` write can clear the same verified selected completed transaction and a verified retired journal blocking that cleanup. Lock synchronizes against the settled files, preserving compatible choices. These routes cannot finish an interrupted declaration write or restore its files. [Lock preview](../lockfile/spec.md#requirement-preview-the-lock-from-the-selected-files-without-settling-recovery) does not select cleanup.
+#### Scenario: Retry an interrupted edit
 
-Each of `outdated` and `update` (including preview) requires the local file-set fence to be clear, even when the corresponding `lock` write could clear a verified completed declaration record.
+- **WHEN** the owning command admits retry
+- **THEN** restrict it to files identified by the original selection and [check the recorded targets and evidence](../durable-management-formats/spec.md#requirement-bind-interrupted-file-set-transactions-to-the-recorded-variant)
+- **AND** policy edits cannot repair a legacy transaction covering State or a registry. Without a matching release journal, preserve it for the original writer.
+- **AND** local markerless `.daem-tmp-*`, `.metadata-stage-*`, `.daem-tombstone-*` and `.daem-cleanup-*` residue has no automatic recovery. A name cannot authorize retry or disposal.
+
+#### Scenario: A verified transaction has already completed
+
+- **WHEN** confirmed apply finds a retired journal or a completed selected manifest and default lockfile transaction
+- **THEN** it can clear verified evidence. If both need cleanup, verify both first, retire journal evidence first and recheck the approved plan. Keep completed cleanup if later work stops. Preview only reports it.
+- **AND** a `lock` write can clear that verified completed transaction and a verified retired journal blocking it. Synchronize the settled files with compatible choices. [Lock preview](../lockfile/spec.md#requirement-preview-the-lock-from-the-selected-files-without-settling-recovery) does not select cleanup.
+- **AND** neither command finishes an interrupted declaration write or restores its files. `outdated` and `update`, including preview, require a clear local file-set fence even when `lock` could clear a completed record.
 
 #### Scenario: Both retired journal cleanup and completed declaration cleanup are selected
 
@@ -91,9 +103,13 @@ Preview reports whether an authorized call would restore the recorded before-sta
 
 ### Requirement: Recover native management release without replaying host changes
 
-For an interrupted `unmanage agent-config` management release, `recover` SHALL settle the journal's exact file-set for the manifest, default lockfile and State before deciding whether to keep or finish releasing management. This exception covers the published transaction belonging to that release, not a separate declaration fence. Require the recorded State and original control-file locations, including selected symlink referents. Pending protection for the selected release scope or a control file the transaction may restore blocks the release recovery.
+For a legacy `unmanage agent-config` journal, `recover` SHALL settle the release’s own manifest, default lock and State transaction before deciding whether to finish release. It cannot settle an independent declaration fence, alter host content or take a new owner’s claims. Keep later manifest and lock edits, including re-added declarations.
 
-After the local transaction is settled, leave later manifest and default-lockfile edits alone, including a re-added declaration. Do not write host content or take a new owner's claims. If the operation removed only an unapplied declaration, retry the original `unmanage agent-config` to settle its file-set, which also records State. A committed edit can leave the ID absent after that retry clears the evidence.
+#### Scenario: Verify a legacy combined release
+
+- **WHEN** a workspace presents a native release journal
+- **THEN** require the recorded State and original control-file locations, including selected symlink referents. Pending protection for the release scope or a control file the transaction could restore blocks recovery.
+- **AND** a file-set record covering State without the journal needs the [original writer](#requirement-keep-declaration-transactions-and-journal-authority-separate). Current `unmanage` writes policy, not a release journal.
 
 #### Scenario: The declaration was added again after the release's file-set settled
 
@@ -189,3 +205,24 @@ Daem SHALL recover interrupted Codex work only using its recorded destination au
 
 - **WHEN** an interrupted operation has a recorded Codex destination and the current selection differs
 - **THEN** recovery uses the recorded authority subject to its qualification requirements
+
+### Requirement: Recover the handoff without granting new management
+
+[Release recovery](#requirement-recover-a-common-management-release-without-replaying-host-changes) SHALL settle only the recorded handoff. It cannot adopt, remove or update installed outputs, replay completed work, or start the remainder of an interrupted apply. Preserve the evidence needed to distinguish an unsettled effect from a refused one. Requalify any new management request in a separate invocation.
+
+#### Scenario: The recipe is active again before recovery
+
+- **WHEN** the local release committed, a registry still needs settlement, and the user now requests management again
+- **THEN** recovery finishes only the original reductions, preserving later declaration edits and unrelated claims
+- **AND** a subsequent apply checks the current eligibility for entry, without using the old claim
+
+#### Scenario: An apply stopped before the skill update
+
+- **WHEN** recovery confirms the instruction was released but the approved skill update had not started
+- **THEN** it keeps the release and does not update the skill; a new apply must qualify and authorize that work
+
+#### Scenario: A control rename may have reached the server
+
+- **WHEN** a filesystem such as [NFS](../host-mutation/spec.md#requirement-preserve-the-supported-nfsv3-single-client-boundary) reports an ambiguous rename and the release outcome cannot be proved
+- **THEN** stop before any follow-on work and retain candidate recovery material
+- **AND** neither the error nor an unverified absence permits cleanup, re-entry or an assumption that the write did not happen

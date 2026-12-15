@@ -61,7 +61,7 @@ For a full remote commit pin, daem SHALL try the qualified cache for the declare
 #### Scenario: A moving Git selector still has a compatible lock
 
 - **WHEN** the lock records commit A for the declared repository, path and selector, and the branch or tag has moved to B
-- **THEN** `lock`, `status`, `apply` and their rechecks request A and verify the locked input and any derived output against the original declaration
+- **THEN** when `lock`, `status`, `apply` or their rechecks need that input, they request A and verify the locked input and any derived output against the original declaration
 - **AND** if A is unavailable or fails verification, daem reports the failure without substituting B
 
 ### Requirement: Observe Git format at the declared source

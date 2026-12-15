@@ -118,7 +118,7 @@ agent_config = [{ id = "retained", path = "config.toml", source = "retained.toml
 
 	added := clijson.DecodeManifestAuthoring(t, []byte(nativefixture.RunLifecycleCommand(t, append(slices.Clone(add), "--json")...)))
 	if added.Operation != "add" || added.Lockfile == nil || added.Lockfile.Status != "written" || len(added.Changes) != 1 ||
-		added.Changes[0].Resource.Kind != "agent-config" || added.Changes[0].ResourceID != "agent-config/preferences" || added.Host != nil ||
+		added.Changes[0].Resource.Kind != "agent-config" || added.Changes[0].ResourceID != "agent-config/preferences" || added.Host != "" ||
 		!strings.HasPrefix(added.Changes[0].ManifestBlock, "{") {
 		t.Fatalf("unexpected add result: %+v", added)
 	}
@@ -166,7 +166,7 @@ agent_config = [{ id = "retained", path = "config.toml", source = "retained.toml
 	testkit.WriteFile(t, workspace, "retained.toml", retained)
 	removed := clijson.DecodeManifestAuthoring(t, []byte(nativefixture.RunLifecycleCommand(t, remove...)))
 	if removed.Operation != "remove" || len(removed.Changes) != 1 || removed.Changes[0].ResourceID != "agent-config/preferences" ||
-		removed.Changes[0].ChangeKind != "remove selected-keys agent-config declaration" || removed.Management != nil || removed.Host != nil {
+		removed.Changes[0].ChangeKind != "remove selected-keys agent-config declaration" || removed.Management != "" || removed.Host != "" {
 		t.Fatalf("remove did not report an authoring-only change: %+v", removed)
 	}
 	for path, expected := range map[string][]byte{destination: drifted, project.StatefilePath: state, project.OwnershipRegistryPath: registry} {
@@ -252,7 +252,7 @@ func TestAgentConfigDeclarationAuthoringWholeLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--dry-run", "--manifest", manifest, "--target", "codex")
-	if code != 1 || !strings.Contains(stdout+stderr, "daem unmanage agent-config dedicated") {
+	if code != 1 || !strings.Contains(stdout+stderr, "daem unmanage agent-config dedicated") || !strings.Contains(stdout+stderr, "daem release agent-config dedicated") {
 		t.Fatalf("drifted whole-file removal must point to management release: %d\n%s%s", code, stdout, stderr)
 	}
 	nativefixture.RunLifecycleCommand(t, "unmanage", "agent-config", "dedicated", "--manifest", manifest, "--target", "codex", "--scope", "project", "--dry-run")

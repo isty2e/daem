@@ -35,14 +35,8 @@ func prepareInvocation(args []string, stdout, stderr io.Writer, options commandO
 			return prepareReplaceAgentConfigInvocation(args[2:], stdout, stderr, options)
 		}
 		return nil
-	case "unmanage":
-		if len(args) > 1 && args[1] == agentConfigSubject {
-			return prepareUnmanageAgentConfigInvocation(options.context, args[2:], stdout, stderr)
-		}
-		if len(args) > 1 && args[1] == "extension" {
-			return prepareUnmanageExtensionInvocation(options.context, args[2:], stdout, stderr)
-		}
-		return nil
+	case "manage", "unmanage", "adopt", "release":
+		return prepareManagementInvocation(args[0], args[1:], stdout, stderr, options)
 	case "status":
 		return prepareStatusInvocation(args[1:], stdout, stderr, options)
 	case "lock":

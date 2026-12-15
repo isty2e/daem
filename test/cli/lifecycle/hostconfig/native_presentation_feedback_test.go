@@ -153,9 +153,13 @@ func TestNativeRemovedDeclarationOffersManagementRelease(t *testing.T) {
 		t.Fatalf("want a structured refusal: %d\n%s%s", code, stdout, stderr)
 	}
 	failure := clijson.DecodeFailure(t, stdout, "apply", "operation")
-	var preview []string
+	var preview, release []string
 	for _, guidance := range failure.Guidance {
 		if len(guidance.Argv) < 3 || guidance.Argv[2] != "agent-config" {
+			continue
+		}
+		if guidance.Argv[1] == "release" && slices.Contains(guidance.Argv, "--dry-run") {
+			release = guidance.Argv[1:]
 			continue
 		}
 		if guidance.Argv[1] != "unmanage" || preview != nil || !slices.Contains(guidance.Argv, "--dry-run") {
@@ -163,7 +167,7 @@ func TestNativeRemovedDeclarationOffersManagementRelease(t *testing.T) {
 		}
 		preview = guidance.Argv[1:]
 	}
-	if preview == nil {
+	if preview == nil || release == nil || !slices.Equal(preview[1:], release[1:]) {
 		t.Fatal("no release preview in the structured refusal")
 	}
 	nativefixture.RunLifecycleCommand(t, preview...)

@@ -10,12 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/statefile"
-	"github.com/isty2e/daem/internal/desired/entity"
-	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
+	"github.com/pelletier/go-toml/v2"
+
 	daempaths "github.com/isty2e/daem/internal/paths"
-	"github.com/isty2e/daem/internal/realization/lockfile"
-	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
 
 func prepareAgentConfigUnmanageCLI(t *testing.T) (daempaths.Paths, string, string) {
@@ -66,274 +63,230 @@ func TestCLIUnmanageAgentConfigKeepsItsDiagnosticPrefixWhenJSONDeliveryFails(t *
 	}
 }
 
-func TestCLIUnmanageAgentConfigKeepsDriftWithoutSourceDeclarationOrLock(t *testing.T) {
-	for _, scenario := range []struct {
-		name              string
-		removeDeclaration bool
-		keepLock          bool
-	}{
-		{name: "missing-source-and-lock"},
-		{name: "missing-declaration-source-and-lock", removeDeclaration: true},
-		{name: "locked-subjects-with-missing-source", keepLock: true},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			paths, source, host := prepareAgentConfigUnmanageCLI(t)
-			for _, args := range [][]string{{"lock", "--manifest", paths.ManifestPath}, {"apply", "--manifest", paths.ManifestPath, "--yes"}} {
-				if code, _ := runAgentConfigUnmanageCLI(t, args...); code != 0 {
-					t.Fatal("fixture could not establish real native management")
-				}
-			}
-			if err := os.Remove(source); err != nil {
-				t.Fatal(err)
-			}
-			if !scenario.keepLock {
-				if err := os.Remove(paths.LockfilePath); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if scenario.removeDeclaration {
-				if err := os.Remove(paths.ManifestPath); err != nil {
-					t.Fatal(err)
-				}
-			}
-			drift := []byte("model='user-drift'\n# keep this comment\nunmanaged=true\n")
-			if err := os.WriteFile(host, drift, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			for _, preview := range []bool{true, false} {
-				args := []string{"unmanage", "agent-config", "preferences", "--manifest", paths.ManifestPath, "--json"}
-				if preview {
-					args = append(args, "--dry-run")
-				}
-				code, content := runAgentConfigUnmanageCLI(t, args...)
-				if code != 0 {
-					t.Fatal("native unmanage CLI failed")
-				}
-				var result struct {
-					Command    string `json:"command"`
-					Management struct {
-						Status string `json:"status"`
-					} `json:"management"`
-					Host struct {
-						State string `json:"state"`
-					} `json:"host"`
-					Changes []struct {
-						Resource struct {
-							Kind string `json:"kind"`
-						} `json:"resource"`
-					} `json:"changes"`
-				}
-				want := "released"
-				if preview {
-					want = "would_release"
-				}
-				if err := json.Unmarshal(content, &result); err != nil || result.Command != "unmanage" || result.Management.Status != want || result.Host.State != "retained" || len(result.Changes) != 1 || result.Changes[0].Resource.Kind != "agent-config" {
-					t.Fatal("unmanage lost its structured outcome", string(content), err)
-				}
-				current, err := os.ReadFile(host)
-				if err != nil || !bytes.Equal(current, drift) {
-					t.Fatal("unmanage altered current host bytes", err)
-				}
-			}
-			state, err := statefile.LoadOptional(t.Context(), paths.StatefilePath)
-			if err != nil || state.ContainsAgentConfig() {
-				t.Fatal("unmanage retained native management", err)
-			}
-			store, err := ownershipstore.New(paths.OwnershipRegistryPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			registry, err := store.LoadProtectionRegistry(t.Context())
-			if err != nil || len(registry.Claims()) != 0 || len(registry.DocumentBindings()) != 0 {
-				t.Fatal("unmanage retained own metadata", err)
-			}
-			absent := []string{source}
-			if !scenario.keepLock {
-				absent = append(absent, paths.LockfilePath)
-			}
-			for _, path := range absent {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Fatal("unmanage recreated a missing artifact", path, err)
-				}
-			}
-			if scenario.keepLock {
-				codecs, err := nativeconfig.Codecs(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
-				codec, err := lockfile.NewCodec(codecs.Contributions())
-				if err != nil {
-					t.Fatal(err)
-				}
-				locked, err := codec.Load(t.Context(), paths.LockfilePath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				id, _ := entity.New(entity.KindAgentConfig, "preferences")
-				if _, present := locked.Locked.ExactSupplySubject(id); present {
-					t.Fatal("release retained its default-lock subjects")
-				}
-			}
-			if scenario.removeDeclaration {
-				if _, err := os.Stat(paths.ManifestPath); !os.IsNotExist(err) {
-					t.Fatal("unmanage recreated a missing declaration", err)
-				}
-			}
-		})
-	}
-}
-
-func TestCLIUnmanageUnappliedAgentConfigDoesNotCreateManagement(t *testing.T) {
+func TestCLIManagementRoundTrip(t *testing.T) {
 	paths, source, host := prepareAgentConfigUnmanageCLI(t)
+	run := func(want int, args ...string) []byte {
+		t.Helper()
+		got, data := runAgentConfigUnmanageCLI(t, append(args, "--manifest", paths.ManifestPath)...)
+		if got != want {
+			t.Fatalf("%q: exit %d, want %d; %s", args, got, want, data)
+		}
+		return data
+	}
+	run(0, "lock")
+	run(0, "apply", "--yes")
+	state := readCLIUnmanageFile(t, paths.StatefilePath)
+	original := readCLIUnmanageFile(t, paths.ManifestPath)
+	locked := readCLIUnmanageFile(t, paths.LockfilePath)
+	drift := []byte("model='mine'\nforeign=true\n")
+	writeCLIUnmanageFile(t, host, drift)
+
+	policy := func(command, mode, status string) {
+		t.Helper()
+		args := []string{command, "agent-config", "--key", "/model", "preferences", "--json"}
+		if mode == "dry-run" {
+			args = append(args, "--dry-run")
+		}
+		data := run(0, args...)
+		var reply struct {
+			Command, Mode, Policy, Management, Host string
+			NextStep                                string `json:"next_step"`
+			Changes                                 []struct{ Key string }
+			Lockfile                                struct{ Status string }
+			Selected                                []struct{ Key, Scope, Target string }
+		}
+		if err := json.Unmarshal(data, &reply); err != nil || reply.Command != command || reply.Mode != mode || reply.Policy != status || reply.Management != "unchanged" || reply.Host != "unchanged" || reply.NextStep == "" || len(reply.Selected) != 1 || reply.Selected[0].Key != "/model" || reply.Selected[0].Target != "codex" || reply.Selected[0].Scope != "global" {
+			t.Fatalf("policy response: %s (%v)", data, err)
+		}
+		if status == "unchanged" {
+			if len(reply.Changes) != 0 || reply.Lockfile.Status != "unchanged" {
+				t.Fatal(string(data))
+			}
+		} else if len(reply.Changes) != 1 || reply.Changes[0].Key != "/model" || reply.Lockfile.Status == "unchanged" {
+			t.Fatal(string(data))
+		}
+	}
+
+	policy("unmanage", "dry-run", "proposed")
+	assertCLIUnmanageFile(t, paths.ManifestPath, original)
+	assertCLIUnmanageFile(t, paths.LockfilePath, locked)
+	policy("unmanage", "write", "written")
+	policy("unmanage", "write", "unchanged")
+	assertCLIUnmanageFile(t, paths.StatefilePath, state)
+	assertCLIUnmanageFile(t, host, drift)
+	excluded := readCLIUnmanageFile(t, paths.ManifestPath)
+	contracted := readCLIUnmanageFile(t, paths.LockfilePath)
 	if err := os.Remove(source); err != nil {
 		t.Fatal(err)
 	}
-	code, content := runAgentConfigUnmanageCLI(t, "unmanage", "agent-config", "preferences", "--manifest", paths.ManifestPath)
-	if code != 0 || !bytes.Contains(content, []byte("host: retained")) {
-		t.Fatal("declaration-only unmanage failed", string(content))
+	if err := os.Remove(paths.LockfilePath); err != nil {
+		t.Fatal(err)
 	}
-	for _, path := range []string{host, paths.StatefilePath, paths.LockfilePath, paths.OwnershipRegistryPath} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatal("authoring-only unmanage manufactured management or a host output", path, err)
+
+	handoff := func(command, flag string) []byte {
+		t.Helper()
+		data := run(0, command, "agent-config/preferences", "--key", "/model", flag, "--json")
+		var reply struct {
+			Command, Mode string
+			Actions       []json.RawMessage
+			Lockfile      *struct {
+				Path    string
+				Missing bool
+			}
+			LockOnly struct{ Skills, Hooks []json.RawMessage } `json:"lock_only"`
+			Handoff  struct {
+				Key            string
+				ChangeRequired bool `json:"change_required"`
+			}
+		}
+		if err := json.Unmarshal(data, &reply); err != nil || reply.Command != command || reply.Mode != map[string]string{"--yes": "write", "--dry-run": "dry-run"}[flag] || len(reply.Actions) == 0 {
+			t.Fatalf("%s: %s (%v)", command, data, err)
+		}
+		if flag == "--dry-run" && command == "adopt" {
+			if reply.Lockfile == nil || reply.Lockfile.Path != paths.LockfilePath || reply.Lockfile.Missing {
+				t.Fatalf("adoption preview lost the selected lock: %s", data)
+			}
+		} else if reply.Lockfile != nil {
+			t.Fatalf("unexpected lock observation: %s", data)
+		}
+		if reply.Handoff.Key != "/model" || !reply.Handoff.ChangeRequired || reply.LockOnly.Skills == nil || reply.LockOnly.Hooks == nil {
+			t.Fatalf("invalid handoff selection or lock-only arrays: %s", data)
+		}
+		return data
+	}
+	handoff("release", "--dry-run")
+	run(1, "release", "agent-config", "preferences", "--key", "/model")
+	assertCLIUnmanageFile(t, paths.StatefilePath, state)
+	data := handoff("release", "--yes")
+	if !bytes.Contains(data, []byte("settled")) {
+		t.Fatal(string(data))
+	}
+	released := readCLIUnmanageFile(t, paths.StatefilePath)
+	if bytes.Equal(released, state) {
+		t.Fatal("did not give up management")
+	}
+	run(0, "release", "agent-config", "preferences", "--key", "/model", "--yes")
+	assertCLIUnmanageFile(t, paths.StatefilePath, released)
+	assertCLIUnmanageFile(t, paths.ManifestPath, excluded)
+	assertCLIUnmanageFile(t, host, drift)
+	if _, err := os.Stat(paths.LockfilePath); !os.IsNotExist(err) {
+		t.Fatal("release recreated lock")
+	}
+	writeCLIUnmanageFile(t, source, []byte("model='declared'\n"))
+	writeCLIUnmanageFile(t, paths.LockfilePath, contracted)
+	policy("manage", "write", "written")
+	run(1, "adopt", "agent-config", "preferences", "--key", "/model", "--yes")
+	assertCLIUnmanageFile(t, paths.StatefilePath, released)
+	assertCLIUnmanageFile(t, host, drift)
+	exact := []byte("model='declared'\nforeign=true\n")
+	writeCLIUnmanageFile(t, host, exact)
+	handoff("adopt", "--dry-run")
+	run(1, "adopt", "agent-config", "preferences", "--key", "/model")
+	assertCLIUnmanageFile(t, paths.StatefilePath, released)
+	handoff("adopt", "--yes")
+	if bytes.Equal(released, readCLIUnmanageFile(t, paths.StatefilePath)) {
+		t.Fatal("did not adopt")
+	}
+	assertCLIUnmanageFile(t, host, exact)
+}
+
+func managementCommands(t *testing.T, manifest string) func(...string) {
+	t.Helper()
+	return func(args ...string) {
+		t.Helper()
+		if code, _ := runAgentConfigUnmanageCLI(t, append(args, "--manifest", manifest)...); code != 0 {
+			t.Fatal(args, code)
 		}
 	}
 }
 
-func TestCLIUnmanageAgentConfigRefusesAnUneditableDeclarationBeforeReleasingState(t *testing.T) {
+func TestReleasedKeyStaysUnmanagedAcrossRelockAndApply(t *testing.T) {
 	paths, source, host := prepareAgentConfigUnmanageCLI(t)
-	for _, args := range [][]string{{"lock", "--manifest", paths.ManifestPath}, {"apply", "--manifest", paths.ManifestPath, "--yes"}} {
-		if code, _ := runAgentConfigUnmanageCLI(t, args...); code != 0 {
-			t.Fatal("fixture could not establish management")
-		}
+	run := managementCommands(t, paths.ManifestPath)
+	initial := []byte("model='declared'\nscale=1\n")
+	writeCLIUnmanageFile(t, source, initial)
+	run("lock")
+	run("apply", "--yes")
+	installed := readCLIUnmanageFile(t, host)
+
+	run("unmanage", "agent-config", "preferences", "--key", "/model")
+	run("release", "agent-config", "preferences", "--key", "/model", "--yes")
+	assertCLIUnmanageFile(t, source, initial)
+	assertCLIUnmanageFile(t, host, installed)
+	released := readCLIUnmanageFile(t, paths.StatefilePath)
+
+	run("lock")
+	run("apply", "--manage-existing", "--yes")
+	assertCLIUnmanageFile(t, paths.StatefilePath, released)
+	assertCLIUnmanageFile(t, host, installed)
+
+	writeCLIUnmanageFile(t, host, []byte("model='mine'\nscale=1\n"))
+	updated := []byte("model='upstream'\nscale=2\n")
+	writeCLIUnmanageFile(t, source, updated)
+	run("lock")
+	run("apply", "--yes")
+	run("status", "--check")
+	assertCLIUnmanageFile(t, source, updated)
+	var config struct {
+		Model string
+		Scale int
 	}
-	inline := fmt.Sprintf("version=1\ntargets=['codex']\nagent_config=[{id='preferences',scope='global',path='config.toml',source=%q,ownership='keys'}]\n", filepath.ToSlash(source))
-	if err := os.WriteFile(paths.ManifestPath, []byte(inline), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before := make(map[string][]byte)
-	for _, path := range []string{paths.ManifestPath, paths.LockfilePath, paths.StatefilePath, paths.OwnershipRegistryPath, host} {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[path] = content
-	}
-	if code, _ := runAgentConfigUnmanageCLI(t, "unmanage", "agent-config", "preferences", "--manifest", paths.ManifestPath); code != 1 {
-		t.Fatal("unselectable source edit did not refuse")
-	}
-	for path, expected := range before {
-		if content, err := os.ReadFile(path); err != nil || !bytes.Equal(content, expected) {
-			t.Fatal("unselectable declaration released or changed data", path, err)
-		}
-	}
-	if err := os.WriteFile(paths.ManifestPath, []byte("version=1\ntargets=['codex']\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(source); err != nil {
-		t.Fatal(err)
-	}
-	if code, _ := runAgentConfigUnmanageCLI(t, "unmanage", "agent-config", "preferences", "--manifest", paths.ManifestPath); code != 0 {
-		t.Fatal("retained management could not be released after manual declaration removal")
-	}
-	if content, err := os.ReadFile(host); err != nil || !bytes.Equal(content, before[host]) {
-		t.Fatal("release after manual removal changed host data", err)
+	data := readCLIUnmanageFile(t, host)
+	if err := toml.Unmarshal(data, &config); err != nil || config.Model != "mine" || config.Scale != 2 {
+		t.Fatalf("expected local model and updated sibling, got %s (%v)", data, err)
 	}
 }
 
-func TestCLIUnmanageAgentConfigWholeDocumentUsesTheSelectedNativeRoot(t *testing.T) {
-	paths, _, _ := prepareAgentConfigUnmanageCLI(t)
-	root := filepath.Join(filepath.Dir(paths.ManifestPath), "selected-opencode")
-	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("OPENCODE_CONFIG_DIR", filepath.Join(filepath.Dir(paths.ManifestPath), "additional-opencode"))
-	source := filepath.Join(filepath.Dir(paths.ManifestPath), "preferences.jsonc")
-	if err := os.WriteFile(source, []byte("{\"theme\":\"declared\"}\n"), 0o600); err != nil {
-		t.Fatal(err)
+func TestLocalReleaseRechecksExclusionAfterPrompt(t *testing.T) {
+	paths, _, host := prepareAgentConfigUnmanageCLI(t)
+	run := managementCommands(t, paths.ManifestPath)
+	run("lock")
+	run("apply", "--yes")
+	before := readCLIUnmanageFile(t, paths.StatefilePath)
+	contents := readCLIUnmanageFile(t, host)
+	run("unmanage", "agent-config", "preferences", "--key", "/model")
+
+	var stdout, stderr bytes.Buffer
+	args := []string{"release", "agent-config", "preferences", "--key", "/model", "--manifest", paths.ManifestPath}
+	input := &beforeReadApplyConfirmation{
+		reader: strings.NewReader("yes\n"),
+		beforeRead: func() error {
+			assertCLIUnmanageFile(t, paths.StatefilePath, before)
+			if !strings.Contains(stdout.String(), "/model") {
+				t.Errorf("missing key in preview: %s", &stdout)
+			}
+			run("manage", "agent-config", "preferences", "--key", "/model")
+			return nil
+		},
 	}
-	manifest := fmt.Sprintf("version=1\ntargets=['opencode']\n[[agent_config]]\nid='preferences'\nscope='global'\npath='preferences.jsonc'\nsource=%q\nownership='document'\n", filepath.ToSlash(source))
-	if err := os.WriteFile(paths.ManifestPath, []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
+	if code := RunWithOptions(args, interactiveRunOptions(input, &stdout, &stderr)); code != 1 || !input.read {
+		t.Fatalf("release exit=%d prompted=%t stdout=%s stderr=%s", code, input.read, &stdout, &stderr)
 	}
-	for _, args := range [][]string{{"lock", "--manifest", paths.ManifestPath}, {"apply", "--manifest", paths.ManifestPath, "--yes"}} {
-		if code, _ := runAgentConfigUnmanageCLI(t, args...); code != 0 {
-			t.Fatal("whole-document fixture could not establish management")
-		}
-	}
-	host := filepath.Join(root, "opencode", "preferences.jsonc")
-	if _, err := os.Stat(host); err != nil {
-		t.Fatal("apply did not use the overridden native root", err)
-	}
-	drift := []byte("// user document\n{\"theme\":\"changed\",\"unmanaged\":true}\n")
-	if err := os.WriteFile(host, drift, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(source); err != nil {
-		t.Fatal(err)
-	}
-	if code, _ := runAgentConfigUnmanageCLI(t, "unmanage", "agent-config", "preferences", "--manifest", paths.ManifestPath); code != 0 {
-		t.Fatal("whole-document release failed")
-	}
-	if content, err := os.ReadFile(host); err != nil || !bytes.Equal(content, drift) {
-		t.Fatal("whole-document release changed user content", err)
-	}
-	snapshot, err := statefile.LoadOptional(t.Context(), paths.StatefilePath)
-	if err != nil || snapshot.ContainsAgentConfig() {
-		t.Fatal("whole-document release retained management", err)
-	}
+	assertCLIUnmanageFile(t, paths.StatefilePath, before)
+	assertCLIUnmanageFile(t, host, contents)
+	run("status", "--check")
 }
 
-func TestCLIUnmanageAgentConfigKeepsLinkedControlFilesAndTheOriginalOwner(t *testing.T) {
-	paths, source, host := prepareAgentConfigUnmanageCLI(t)
-	for _, args := range [][]string{{"lock", "--manifest", paths.ManifestPath}, {"apply", "--manifest", paths.ManifestPath, "--yes"}} {
-		if code, _ := runAgentConfigUnmanageCLI(t, args...); code != 0 {
-			t.Fatal("fixture could not establish management")
+func TestCLIManagementArguments(t *testing.T) {
+	for _, command := range []string{"manage", "unmanage", "adopt", "release"} {
+		bad := [][]string{nil, {"skill"}, {"skill", "my", "--key", "/x"}, {"agent-config", "a", "b", "--key", "/x"}, {"agent-config", "a", "--key="}, {"agent-config", "a", "--key", "/x", "--key", "/y"}}
+		if command == "manage" || command == "unmanage" {
+			bad = append(bad, []string{"extension", "example", "--yes"}, []string{"skill", "my", "--diff"})
+		} else {
+			for _, flag := range []string{"--only=skill/oracle", "--ignore", "--manage-existing", "--expect-plan=abc", "--dry-run"} {
+				bad = append(bad, []string{"skill", "my", "--yes", flag})
+			}
+			bad = append(bad, []string{"extension", "example"})
 		}
-	}
-	referents := t.TempDir()
-	for _, selected := range []string{paths.ManifestPath, paths.LockfilePath} {
-		referent := filepath.Join(referents, filepath.Base(selected))
-		if err := os.Rename(selected, referent); err != nil {
-			t.Fatal(err)
+		for _, args := range bad {
+			code, data := runAgentConfigUnmanageCLI(t, append(append([]string{command}, args...), "--json")...)
+			var failure struct {
+				Command string
+				Error   json.RawMessage
+			}
+			if code != 2 || json.Unmarshal(data, &failure) != nil || failure.Command != command || len(failure.Error) == 0 {
+				t.Fatalf("%q %q: exit %d %s", command, args, code, data)
+			}
 		}
-		if err := os.Symlink(referent, selected); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Remove(source); err != nil {
-		t.Fatal(err)
-	}
-	hostBefore, err := os.ReadFile(host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code, _ := runAgentConfigUnmanageCLI(t, "unmanage", "agent-config", "preferences", "--manifest", paths.ManifestPath); code != 0 {
-		t.Fatal("linked metadata release failed")
-	}
-	for _, selected := range []string{paths.ManifestPath, paths.LockfilePath} {
-		if info, err := os.Lstat(selected); err != nil || info.Mode()&os.ModeSymlink == 0 {
-			t.Fatal("release replaced a selected control link", err)
-		}
-	}
-	snapshot, err := statefile.LoadOptional(t.Context(), paths.StatefilePath)
-	if err != nil || snapshot.ContainsAgentConfig() {
-		t.Fatal("release lost the original manifest-root State", err)
-	}
-	codecs, err := nativeconfig.Codecs(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	codec, err := lockfile.NewCodec(codecs.Contributions())
-	if err != nil {
-		t.Fatal(err)
-	}
-	locked, err := codec.Load(t.Context(), paths.LockfilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, _ := entity.New(entity.KindAgentConfig, "preferences")
-	if _, present := locked.Locked.ExactSupplySubject(id); present {
-		t.Fatal("linked lock retained released subjects")
-	}
-	if content, err := os.ReadFile(host); err != nil || !bytes.Equal(content, hostBefore) {
-		t.Fatal("linked metadata release changed the host", err)
 	}
 }

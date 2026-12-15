@@ -201,6 +201,22 @@ func (builder *editorSchemaBuilder) field(owner reflect.Type, field reflect.Stru
 	case manifest && field.Name == "CodexHome":
 		property.MinLength = 1
 		property.Description = "Global Codex home. ~ and ~/ refer to the user home; other relative paths start at the manifest directory. Variables are literal."
+	case owner == reflect.TypeFor[Unmanaged]():
+		switch field.Name {
+		case "Resources":
+			property.Description = "Literal kind/id references. List targetless hook assets separately."
+		case "Targets":
+			property.Items.Enum = editorSchemaTargetEnum()
+			property.Description = "Explicit coding agents. Omit only for hook assets."
+		case "Scope":
+			var values []string
+			for _, scope := range target.SupportedScopes() {
+				values = append(values, string(scope))
+			}
+			property.Enum = editorSchemaStringEnum(values...)
+		case "Keys":
+			property.Description = "Non-root JSON Pointers for one agent-config at one target."
+		}
 	case (manifest || resource) && field.Name == "Targets":
 		property.Items.Enum = editorSchemaTargetEnum()
 		if !manifest {
@@ -256,6 +272,8 @@ func editorSchemaRequired(typ reflect.Type) []string {
 	switch typ {
 	case reflect.TypeFor[Manifest]():
 		return []string{"version", "targets"}
+	case reflect.TypeFor[Unmanaged]():
+		return []string{"resources", "scope"}
 	case reflect.TypeFor[Skill]():
 		return []string{"name", "source"}
 	case reflect.TypeFor[SkillGroup](), reflect.TypeFor[Instructions]():

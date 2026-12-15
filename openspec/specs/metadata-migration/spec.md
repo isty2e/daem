@@ -54,11 +54,14 @@ With no active record, the command can disclose a distinct `cleanup` action for 
 
 ### Requirement: Keep opportunistic conversion separate from the requested effects
 
-Apply, refresh and unmanage SHALL retain their existing effect and consent boundaries when format conversion is eligible. Apply may convert before a non-no-op write, but not during read-only planning, a no-op, or an invocation that first clears qualifying recovery records. Unmanage can convert when writing State or shared claims, not for a declaration/lock-only release. Refresh can convert before the route and rebuild its physical plan; verify the same authorized operation, logical state, declaration, lock and applicable host evidence before execution.
+`manage`, `unmanage` and local handoffs SHALL NOT start metadata conversion. Ordinary apply may convert before a non-no-op write, never during read-only planning, a no-op or an invocation that first clears recovery records. Refresh may convert before its route and rebuild the physical plan. Preserve each operation’s consent and effects. Verify the same authorized work, logical state, declaration, lock and applicable host evidence before execution.
 
-Failure to qualify optional conversion can leave the operation using its eligible existing format. An active conversion fence still requires recovery. A completed conversion can remain if the requested operation later refuses; conversion does not establish a host effect or authorize a changed plan.
+#### Scenario: An operation can use its existing format
+
+- **WHEN** optional conversion cannot qualify, or a local handoff limits work to the requested management change
+- **THEN** the operation can proceed in its eligible existing format, but an active conversion fence still requires recovery
 
 #### Scenario: Format preparation succeeds but a refreshed observation has changed
 
 - **WHEN** conversion committed but the authorized operation no longer qualifies
-- **THEN** daem retains the conversion and stops rather than treating it as permission to run the changed operation
+- **THEN** daem retains the conversion and stops rather than treating it as permission to run the changed operation or proof of a host effect

@@ -558,7 +558,7 @@ func applyFailureDiagnostic(
 		diagnostic = diagnostic.WithGuidance(applyRecoverGuidance(result.ManifestPath, requestedManifestPath, "to finish journal cleanup; the file-set fence remains afterward"))
 	case applyworkflow.FailureReasonInterruptedFileSetTransaction:
 		if !missingState {
-			instruction = "retry the interrupted authoring or unmanage operation before apply"
+			instruction = "retry the interrupted declaration edit before apply; for an older extension handoff, use the originating version"
 		}
 	case applyworkflow.FailureReasonFileSetEvidenceInvalid:
 		instruction = "preserve and repair the invalid file-set evidence before apply or recover"

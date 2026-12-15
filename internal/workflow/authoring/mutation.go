@@ -308,10 +308,7 @@ func executeAuthoringMutation(
 	if err != nil {
 		return OperationResult{}, OperationError{Phase: OperationPhaseBuildLockfile, Err: err}
 	}
-	if err := lockfile.requireDisjointInputs(ctx, current.document, current.change.Content); err != nil {
-		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
-	}
-	lockfile, err = lease.commit(ctx, current.document.target, current.change.Content, lockfile)
+	lockfile, err = lease.commit(ctx, current.document, current.change.Content, lockfile)
 	if err != nil {
 		return OperationResult{}, OperationError{Phase: OperationPhaseCommit, Err: err}
 	}
@@ -379,7 +376,10 @@ func (lease authoringLease) prepare(ctx context.Context) error {
 	return ensureStateDirForAuthoringEffect(ctx, lease.barrier, lease.revisions, lease.leases)
 }
 
-func (lease authoringLease) commit(ctx context.Context, manifest declarationartifact.MutationTarget, content []byte, lockfile LockfileChange) (LockfileChange, error) {
+func (lease authoringLease) commit(ctx context.Context, manifest ManifestDocument, content []byte, lockfile LockfileChange) (LockfileChange, error) {
+	if err := lockfile.requireDisjointInputs(ctx, manifest, content); err != nil {
+		return LockfileChange{}, err
+	}
 	if err := lease.prepare(ctx); err != nil {
 		return LockfileChange{}, err
 	}
@@ -398,7 +398,7 @@ func (lease authoringLease) commit(ctx context.Context, manifest declarationarti
 	if err := lease.barrier.Validate(ctx); err != nil {
 		return LockfileChange{}, err
 	}
-	return commitManifestAndLockfile(ctx, manifest, content, lockfile)
+	return commitManifestAndLockfile(ctx, manifest.target, content, lockfile)
 }
 
 func (change LockfileChange) requireDisjointInputs(ctx context.Context, manifest ManifestDocument, prospective []byte) error {

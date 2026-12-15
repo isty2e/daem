@@ -35,32 +35,14 @@ func DecodePolicy(content []byte) (desired.Environment, []declarationcodec.Unman
 	if err != nil {
 		return desired.Environment{}, nil, err
 	}
-	recipes := content
-	if len(blocks) != 0 {
-		recipes, err = declarationcodec.RewriteUnmanaged(content, blocks, desired.UnmanagedSet{})
-		if err != nil {
-			return desired.Environment{}, nil, err
-		}
-	}
-	raw, err := declaration.DecodeManifest(recipes)
-	if err != nil {
-		return desired.Environment{}, nil, err
-	}
-	for _, block := range blocks {
-		raw.Unmanaged = append(raw.Unmanaged, block.Rows...)
-	}
-	env, err := declarationnormalize.Manifest(raw)
+	env, err := Decode(content)
 	return env, blocks, err
 }
 
-// LoadSettingPolicy loads the policy for a local setting handoff. No carrier
-// source participates in this operation.
-func LoadSettingPolicy(ctx context.Context, paths daempaths.Paths) (desired.Environment, daempaths.Paths, error) {
-	content, err := declarationartifact.Read(ctx, paths.ManifestPath)
-	if err != nil {
-		return desired.Environment{}, daempaths.Paths{}, selectedInputError{cause: err}
-	}
-	env, _, err := DecodePolicy(content)
+// LoadHandoffPolicy validates placement without resolving carrier sources.
+// A local handoff can inspect an installation, but cannot run its provider.
+func LoadHandoffPolicy(ctx context.Context, paths daempaths.Paths) (desired.Environment, daempaths.Paths, error) {
+	env, err := Load(ctx, paths.ManifestPath)
 	if err == nil {
 		err = ValidatePlacement(paths, env)
 	}

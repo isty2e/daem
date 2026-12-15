@@ -55,14 +55,7 @@ func TestAuthoringPreviewsRefuseInterruptedMetadataTransaction(t *testing.T) {
 		{
 			name: "unmanage",
 			run: func() error {
-				_, err := UnmanageExtension(
-					context.Background(),
-					UnmanageExtensionRequest{
-						ManifestPath: paths.ManifestPath,
-						ID:           "context7",
-						Mode:         UnmanageModeDryRun,
-					},
-				)
+				_, err := EditManagement(t.Context(), ExecutionOptions{ManifestPath: paths.ManifestPath, Mode: AuthoringModeDryRun}, Unmanage, PolicyRequest{Operands: []string{"extension", "context7"}})
 				return err
 			},
 		},
@@ -99,11 +92,7 @@ func TestAuthoringWritesRecoverMatchingEvidenceBeforeReading(t *testing.T) {
 		{
 			name: "unmanage",
 			run: func(ctx context.Context, paths daempaths.Paths) error {
-				_, err := UnmanageExtension(ctx, UnmanageExtensionRequest{
-					ManifestPath: paths.ManifestPath,
-					ID:           "context7",
-					Mode:         UnmanageModeWrite,
-				})
+				_, err := EditManagement(ctx, ExecutionOptions{ManifestPath: paths.ManifestPath, Mode: AuthoringModeWrite}, Unmanage, PolicyRequest{Operands: []string{"extension", "context7"}})
 				return err
 			},
 		},

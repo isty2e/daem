@@ -39,9 +39,19 @@ Pi local identities are normalized lexically in the selected context (project-re
 
 ### Requirement: Keep exact declaration separate from host invocation and authority
 
-Manual and CLI-authored declarations SHALL use the same locked relation and route facts. `add extension` interprets one opaque source operand using the selected row, and may omit the target only if the selection is unambiguous. `remove extension` selects the declaration ID; an optional target or scope is a safety filter rather than an add default. These commands update declaration and lock, not a running host. Removing a declaration expresses desired absence. `unmanage` instead drops selected management while retaining host state.
+Manual and CLI-authored declarations SHALL use the same locked relation and route facts. `add extension` takes one opaque source operand under the selected row and may omit the target only if unambiguous. `remove extension` selects the ID, with optional target and scope as safety filters, not defaults. Both edit the declaration and lock without invoking the host. [Carrier lifecycle](../carrier-lifecycle/spec.md) governs adoption, invocation, removal and refresh.
 
-Import can declare exact supported Codex, Claude Code, OpenCode and Pi source rows, preserving their source spelling and relative order without installing, locking or adopting. Antigravity CLI evidence without exact source yields a provenance skip. Provider-owned hooks, skills, MCP and other contributions do not become standalone declarations. [Carrier lifecycle](../carrier-lifecycle/spec.md) owns the evidence and authority for adoption, invocation, removal and refresh.
+#### Scenario: Remove a recipe or exclude its relation
+
+- **WHEN** the user removes the declaration with no covering exclusion
+- **THEN** omission requests absence on apply
+- **AND** `unmanage extension` instead keeps the recipe and requests release on apply; neither command releases a claim
+
+#### Scenario: Import identifies exact carrier sources
+
+- **WHEN** import declares supported exact Codex, Claude Code, OpenCode or Pi source rows
+- **THEN** it preserves source spelling and relative order without installing, locking or adopting
+- **AND** provider-owned hooks, skills, MCP and other contributions do not become standalone declarations
 
 #### Scenario: Host inventory shows a plugin without its source
 

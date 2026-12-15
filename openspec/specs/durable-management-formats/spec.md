@@ -102,15 +102,15 @@ The publisher SHALL reopen the exact committed directory, match the record finge
 
 ### Requirement: Bind a common management-release record to its phase file
 
-New common management releases SHALL use v29. The record binds the operation, its State owner and namespace, the State transition and the selected old registry facts. The manifest and lock are inputs only. The v28 reader keeps its original local file-set and registry contract. Neither version grants authority to change installed outputs.
+New common management releases SHALL use v29. The record binds one operation, its State owner and namespace, the State transition and the selected old registry facts. The manifest and lock are inputs only. The v28 reader keeps its original local file-set and registry contract. Neither version grants authority to change installed outputs.
 Carrier claims SHALL use the fixed carrier registry v5 row encoding.
 Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
 The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
-`recover` SHALL use the recorded version to settle only this release. A v29 release has no separate file-set transaction or cleanup seal. Public manifests cannot yet request this release.
+`recover` SHALL use the recorded version to settle only this release. A v29 release has no separate file-set transaction or cleanup seal.
 
 #### Scenario: Stop managing installed paths without other work
 
-- **WHEN** the internal `apply` writer runs an approved release of instructions or copied skills with no other effects
+- **WHEN** `apply` runs an approved release of instructions or copied skills with no other effects
 - **THEN** the v29 record binds the State replacement and any selected global claims to that approval
 - **AND** installation paths and their contents stay unchanged
 
@@ -121,7 +121,7 @@ The reader SHALL require exactly one owned `0600` witness in `local/`, named `re
 
 #### Scenario: A release precedes adoption of an independent output
 
-- **WHEN** the internal `apply` writer publishes the release record before the proposed adoption
+- **WHEN** apply publishes the release record before the proposed adoption
 - **THEN** its scope covers only the release; recovery cannot infer approval for adoption from the record or a new lock
 
 ### Requirement: Resume cleanup of a settled management-release file-set
@@ -183,21 +183,32 @@ The active reader SHALL verify the exact layout, original authority, phase file 
 
 ### Requirement: Bind interrupted file-set transactions to the recorded variant
 
-A recovery route SHALL use the reader for its file-set format and match the evidence applicable to that route:
+A recovery route SHALL use the reader for its recorded file-set format. Match paths and recorded evidence, not the original command line. Preserve formats 1 and 2 for the corresponding writer. Do not interpret them as format 3.
+
+#### Scenario: Select a recovery binding
+
+- **WHEN** the record identifies a current variant
+- **THEN** require its evidence:
 
 | Format | Recovery binding |
 | --- | --- |
-| 3 | The record retains before-images and after-state evidence. Ordinary authoring and unmanage retries require every recorded target to belong to the caller's allowed paths. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and v28 common management releases match the journal's target and image evidence. |
+| 3 | The record retains before-images and after-state evidence. Ordinary authoring retries require every recorded target to belong to the caller’s allowed paths. Policy edits cannot settle a legacy combined release covering State or a registry. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and v28 common management releases match the journal's target and image evidence. |
 | 4 | Capture recovery matches the complete selected target set. Where required, the record retains one sized and hashed commit-point after-image bound to its target. |
 | 5 | Shared metadata conversion recovery matches the qualified publication intent and marker revision. The marker binds the intent by size and hash; the intent records the before/after target facts. |
 
-These checks match paths and recorded evidence, not the original command line. Preserve formats 1 and 2 for their corresponding writer; do not interpret them as format 3.
+#### Scenario: Qualify restoration
 
-Compare each target's recognized before/after content. Permissions alone do not make a manifest/lock pair a third version. Any unrecognized target value, wrong namespace, invalid image or out-of-authority path leaves the files and evidence in place. Verify restore inputs, including type, size and hash, before writing; do not restore a target already at its verified before-state.
+- **WHEN** a recovery may need to restore targets
+- **THEN** compare each target's recognized before/after content. Permissions alone do not make a manifest/lock pair a third version. Leave files and evidence intact on an unrecognized value, wrong namespace, invalid image or out-of-authority path.
+- **AND** verify type, size and hash of restore inputs before writing. Do not restore a target already at its verified before-state.
 
-When a containing intent relies on a format-3 commit point for later effects, it SHALL settle its exact file-set before deciding the phase. Compare the independently selected commit-point entry with the distinct Before and After images by presence, digest and permissions. The last write may create a new `0600` file outside the disposable file-set evidence. In that case only absence under its verified immediate parent is Before. Marker absence alone does not establish either phase.
+#### Scenario: Decide the phase of a containing operation
 
-A containing intent that moves an existing commit-point file SHALL qualify both selected sibling names and the one exact owned image before acting. Restore the earlier name when rolling back; do not delete that image. Before clearing an interrupted marker, confirm the selected name is durable. A foreign image, both names, or neither name does not select a phase.
+- **WHEN** later effects depend on a format-3 commit point
+- **THEN** settle the exact file-set first. Compare the independently selected entry with distinct Before and After images by presence, digest and permissions. Marker absence alone proves neither phase.
+- **AND** if the last write creates a new `0600` file outside the disposable evidence, Before requires absence under its verified immediate parent
+- **AND** if the operation moves an existing commit-point file, qualify both selected sibling names and the one exact owned image first. A foreign image, both names or neither name does not select a phase.
+- **AND** on rollback restore the earlier name without deleting that image. Confirm the selected name is durable before clearing the marker.
 
 #### Scenario: One declaration file contains a third version
 

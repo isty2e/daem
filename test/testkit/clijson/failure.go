@@ -110,7 +110,7 @@ func FailureText(t testing.TB, stdout, stderr, command, kind string, commonJSON 
 // CommandName is an expected leaf identity for test calls, not an argv parser.
 func CommandName(args []string) string {
 	switch args[0] {
-	case "add", "remove", "unmanage", "list", "probe", "refresh", "migrate":
+	case "add", "remove", "list", "probe", "refresh", "migrate":
 		return strings.Join(args[:2], " ")
 	default:
 		return args[0]

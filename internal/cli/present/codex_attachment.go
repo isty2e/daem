@@ -84,7 +84,7 @@ func FormatCodexAttachment(plan attach.Disclosure, asJSON bool) (string, error) 
 			fmt.Fprintf(&report, "    Already recorded at %s; attachment cannot move it.\n", Quote(row.RecordedHome))
 		case attach.UnfinishedWork:
 			fmt.Fprintln(&report, "    Unfinished work cannot be attached.")
-			fmt.Fprintln(&report, "    Use daem unmanage extension only if you intend to abandon management.")
+			fmt.Fprintln(&report, "    To give up management, exclude the extension with unmanage and then use release.")
 		case attach.NoExactEvidence:
 			if row.Observation == relationobserve.StateMissing {
 				fmt.Fprintln(&report, "    Select the original home where this exact plugin is present.")

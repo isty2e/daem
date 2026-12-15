@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/declaration"
+	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	declarationnormalize "github.com/isty2e/daem/internal/declaration/normalize"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
@@ -131,8 +132,9 @@ source = { path = "skills/oracle", mode = "vendor" }
 	if got, err := excluded.manage(batch, policyEvidence{}); err == nil || got.content != nil {
 		t.Fatalf("lifted without a second recipe: %v\n%s", err, got.content)
 	}
-	if _, err := declaration.DecodeManifest(excluded.content); err == nil {
-		t.Fatal("ordinary manifest reader admitted policy before cutover")
+	loaded, err := declarationmanifest.Decode(excluded.content)
+	if err != nil || !loaded.Unmanaged().Equal(batch) {
+		t.Fatal("ordinary reader did not preserve exact exclusions", err)
 	}
 }
 

@@ -280,7 +280,15 @@ func TestAttachExtensionRejectsUnattendedConsentAndRetainsExplicitRelease(t *tes
 	fixture.assertUnchanged(t, true)
 
 	var stdout, stderr bytes.Buffer
-	args := []string{"unmanage", "extension", "figures", "--manifest", fixture.paths.ManifestPath}
+	args := []string{"extension", "figures", "--target", "codex", "--scope", "global", "--manifest", fixture.paths.ManifestPath}
+	if exit := runWithoutTerminal(append([]string{"unmanage"}, args...), &stdout, &stderr); exit != 0 {
+		t.Fatalf("exclude: %d %s", exit, stderr.String())
+	}
+	kept, err := fixture.store.Load(t.Context())
+	if err != nil || !slices.EqualFunc(kept.Claims(), fixture.claims.Claims(), durablecarrier.ManagedCarrierClaim.ExactEqual) {
+		t.Fatal("policy edit changed claims", err)
+	}
+	args = append(append([]string{"release"}, args...), "--yes")
 	if exit := runWithoutTerminal(args, &stdout, &stderr); exit != 0 {
 		t.Fatalf("release exit=%d stdout=%s stderr=%s", exit, &stdout, &stderr)
 	}

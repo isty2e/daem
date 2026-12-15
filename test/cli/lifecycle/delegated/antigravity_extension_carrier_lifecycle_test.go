@@ -163,4 +163,25 @@ func TestAntigravityCarrierPublicCLIApplyConvergesFromHostPair(t *testing.T) {
 	if len(retryPayload.HostRouteAttempts) != 0 {
 		t.Fatalf("repeat apply attempts = %#v, want none", retryPayload.HostRouteAttempts)
 	}
+
+	for _, step := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"unmanage", "extension", "guidance-managed"}, 0},
+		{[]string{"release", "extension", "guidance-managed", "--yes"}, 0},
+		{[]string{"manage", "extension", "guidance-managed"}, 0},
+		{[]string{"lock"}, 0},
+		{[]string{"adopt", "extension", "guidance-managed", "--yes"}, 1},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		code := testkit.RunVerboseCLIWithOptions(append(step.args, "--manifest", manifestPath), clipkg.RunOptions{Stdout: &stdout, Stderr: &stderr, ApplyExecuteOptions: applyworkflow.ExecuteOptions{HostRouteExecutor: executor}})
+		if code != step.want || len(requests) != 1 {
+			t.Fatalf("%v: exit=%d requests=%d stdout=%s stderr=%s", step.args, code, len(requests), &stdout, &stderr)
+		}
+	}
+	if claims := loadCLIGlobalCarrierClaims(t, manifestPath); len(claims) != 0 {
+		t.Fatal("name-only observation acquired management")
+	}
 }

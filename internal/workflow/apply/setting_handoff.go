@@ -44,7 +44,7 @@ func handoffInput(manifest string, request desired.ManagementRequest, release bo
 		return CommandInput{}, err
 	}
 	handoff := &localHandoff{ManagementSelection: selection, release: release}
-	input := CommandInput{ManifestPath: manifest, loadSelected: declarationmanifest.LoadSettingPolicy, handoff: handoff, ManageUnmanagedMatches: !release}
+	input := CommandInput{ManifestPath: manifest, loadSelected: declarationmanifest.LoadHandoffPolicy, handoff: handoff, ManageUnmanagedMatches: !release}
 	input.NamedSelection.resources = selection.Resources
 	if !selection.Key.IsRoot() {
 		input.NamedSelection.keys = []output.KeyPath{selection.Key}

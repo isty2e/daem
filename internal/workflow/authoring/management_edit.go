@@ -44,17 +44,18 @@ type PolicyChoice struct {
 // PolicyResult reports the two declarations independently. A retained lock
 // can still need synchronization after an independently qualified exclusion.
 type PolicyResult struct {
-	Operation       PolicyOperation
-	Mode            AuthoringMode
-	ManifestPath    string
-	LockfilePath    string
-	Selected        []desired.ManagementUnit
-	Changed         []desired.ManagementUnit
-	Placements      []PolicyPlacement
-	SelectorMembers []entity.ID
-	Choices         []PolicyChoice
-	Lockfile        LockfileStatus
-	NeedsLock       bool
+	Operation         PolicyOperation
+	Mode              AuthoringMode
+	ManifestPath      string
+	Original, Content []byte
+	LockfilePath      string
+	Selected          []desired.ManagementUnit
+	Changed           []desired.ManagementUnit
+	Placements        []PolicyPlacement
+	SelectorMembers   []entity.ID
+	Choices           []PolicyChoice
+	Lockfile          LockfileStatus
+	NeedsLock         bool
 }
 
 type policyCandidate struct {
@@ -146,7 +147,7 @@ func EditManagement(ctx context.Context, options ExecutionOptions, operation Pol
 	if !write || len(result.Changed) == 0 {
 		return result, nil
 	}
-	written, err := lease.commit(ctx, candidate.manifest.target, after.content, candidate.lockfile)
+	written, err := lease.commit(ctx, candidate.manifest, after.content, candidate.lockfile)
 	if err != nil {
 		return PolicyResult{}, err
 	}
@@ -292,9 +293,6 @@ func (candidate *policyCandidate) plan(ctx context.Context, operation PolicyOper
 	if bytes.Equal(before.content, after.content) {
 		return policyDeclaration{}, nil, fmt.Errorf("unchanged policy would change the lock; run daem lock")
 	}
-	if err := declarationartifact.RequireDisjointLockfile(ctx, candidate.lockfile.target.Path(), candidate.manifest.Paths, before.environment, after.environment); err != nil {
-		return policyDeclaration{}, nil, err
-	}
 	if operation == Unmanage {
 		candidate.lockfile.content, err = lockfile.MarshalContext(ctx, *next)
 		if err != nil {
@@ -310,6 +308,7 @@ func (candidate policyCandidate) report(operation PolicyOperation, mode Authorin
 	policy := after.environment.Unmanaged()
 	result := PolicyResult{
 		Operation: operation, Mode: mode, ManifestPath: candidate.manifest.Path, LockfilePath: candidate.lockfile.Path(),
+		Original: candidate.manifest.Content, Content: after.content,
 		Selected: candidate.selection.units.Units(), Placements: candidate.selection.placements,
 		Lockfile: candidate.lockfile.Status(), NeedsLock: next == nil,
 	}

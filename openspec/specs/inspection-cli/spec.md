@@ -274,3 +274,59 @@ Body disclosure SHALL be opt-in and limited to the qualified subject and bounded
 
 - **WHEN** the normal status result is available but the extra read changes underfoot or exceeds its work budget
 - **THEN** preserve the row and check result with the cause of unavailable or omitted detail, without retrying via a less qualified source
+
+### Requirement: Distinguish declared intent from local management
+
+`status` SHALL distinguish a selected exclusion from a pending local release, and a request to manage from established ownership. A pending or blocked transition is not clean under `--check`. A qualified exclusion with no local work is not itself a blocker. Keep independent rows visible when an observation is unavailable. Inventory of a recipe, an exclusion or an installed output alone does not prove a transfer.
+
+#### Scenario: The configuration source is unavailable but the instruction is independent
+
+- **WHEN** `status` can assess a Codex project instruction but cannot obtain the required source for a selected setting in the same project
+- **THEN** it reports the instruction and identifies the affected setting and why it could not be checked
+- **AND** `status --check --json` reports `check_clean: false` without treating the setting as absent or removed
+
+#### Scenario: An independent key or skill appears after locking
+
+- **WHEN** a working source gains an independent key or a new matching skill and the selected installation is otherwise clean
+- **THEN** `status --check` succeeds whether the verified set of active items for that source is empty or not
+- **AND** `lock --dry-run` can show the addition, but `status` does not enroll it
+
+#### Scenario: A pending deletion no longer has a confirmed basis
+
+- **WHEN** `status` finds that a key or skill slated for deletion has returned, or cannot check the required source
+- **THEN** it distinguishes the need to relock from an unavailable check, keeps independent results visible and reports `check_clean: false` under `--check --json`
+
+#### Scenario: Two workspaces read one exclusion
+
+- **WHEN** one workspace has released its instruction and the other still manages its copy
+- **THEN** only the latter reports a pending release, even if the two files have identical contents
+- **AND** neither `status` nor `list` changes either copy or its management
+
+#### Scenario: A recipe is active again
+
+- **WHEN** the declaration and lock select a previously released instruction that still exists without an owner
+- **THEN** status distinguishes an occupied unowned path from a current managed file or a missing file to create
+- **AND** an inability to establish ownership or observe the required content is not evidence of absence
+
+#### Scenario: A shared file still needs an update for the remaining target
+
+- **WHEN** a targeted apply drops the Codex use of `AGENTS.md` but leaves the older content in place for Pi
+- **THEN** `status --target pi` shows the pending update against the newer locked source
+
+#### Scenario: A declared peer is not yet recorded
+
+- **WHEN** both Codex and Pi request a shared current file but only Codex has applied
+- **THEN** `status --target codex` shows Pi’s declared use separately from the recorded Codex use, without counting Pi’s pending join as Codex work
+- **AND** `status --target pi --check` reports the pending join, not a missing file or an adoption
+
+#### Scenario: An excluded peer shares the requested destination
+
+- **WHEN** Codex requests a skill tree and Pi is explicitly excluded at the [same destination](../managed-output/spec.md#requirement-resolve-shared-uses-before-changing-an-indivisible-output)
+- **THEN** `status --target codex --check` identifies both targets and reports a pending update if the tree is already managed for Codex and qualifies for that update
+- **AND** if the workspace has no management of the tree, status distinguishes a missing tree eligible for creation, an existing match requiring `adopt` rather than `--manage-existing` and a conflict that prevents entry
+
+#### Scenario: The last use is unresolved
+
+- **WHEN** the project instruction recipe is gone, only Pi is excluded and both Codex and Pi are still recorded at `AGENTS.md`
+- **THEN** `status --check` reports a [hold](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output), names the conflicting uses and explains how to request release
+- **AND** it does not report a pending deletion or a completed handoff

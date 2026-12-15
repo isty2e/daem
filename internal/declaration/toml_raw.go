@@ -19,9 +19,7 @@ type Manifest struct {
 	MCPServers   []MCPServer             `toml:"mcp_server"`
 	Extensions   []Extension             `toml:"extension"`
 	AgentConfigs []AgentConfig           `toml:"agent_config"`
-
-	// Keep the wire field unknown until reconciliation distinguishes release from removal.
-	Unmanaged []Unmanaged `toml:"-"`
+	Unmanaged    []Unmanaged             `toml:"unmanaged"`
 }
 
 type Defaults struct {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/contractversion"
+
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/workflow/authoring"
 )
@@ -61,7 +63,7 @@ func TestCuratedInventoryResourceNamesAreAcceptedByRemove(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.SchemaVersion != 7 || len(result.Changes) != 1 || result.Changes[0].ResourceID != test.kind+"/mcp_server" || result.Changes[0].Resource.Kind != test.kind || result.Changes[0].Resource.Name != row.Key {
+			if result.SchemaVersion != contractversion.ManifestAuthoringJSON || len(result.Changes) != 1 || result.Changes[0].ResourceID != test.kind+"/mcp_server" || result.Changes[0].Resource.Kind != test.kind || result.Changes[0].Resource.Name != row.Key {
 				t.Fatalf("remove changed listed identity: %+v", result)
 			}
 			if !reflect.DeepEqual(before, snapshotApplyInputFiles(t, root)) {

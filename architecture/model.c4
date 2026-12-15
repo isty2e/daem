@@ -126,8 +126,8 @@ model {
       link ../internal/archguard/workflow_imports.go 'Direct workflow import policy'
 
       author = component 'Manifest authoring' {
-        description 'Validates prospective edits and lock generation; publishes admitted declaration or ownership changes.'
-        link ../internal/workflow/authoring 'Add, remove and unmanage'
+        description 'Publishes recipe and exclusion edits with a qualified lock update or a retained lockfile entry.'
+        link ../internal/workflow/authoring 'Add, remove, manage and unmanage'
       }
       attach = component 'Attach retained Codex plugins' {
         description 'Qualifies selected records at the original home supplied by the operator and commits only the confirmed registry changes.'
@@ -162,8 +162,9 @@ model {
         link ../internal/workflow/diagnose 'Doctor workflow'
         link ../internal/workflow/help 'Help catalog'
       }
-      apply = component 'Apply' {
+      apply = component 'Apply and local management' {
         description '''
+          Adopt and release restrict the complete plan to one management direction before approval and under leases.
           Plans read-only and executes an authorized effect schedule. It retains distinct full, provider-stable and remaining
           plan identities. The provider phase owns its exact matching pending completion; core and final promotion settle only
           the rest. Those phases use observed claims and relations, including no-op relation facts. A predicted completion does

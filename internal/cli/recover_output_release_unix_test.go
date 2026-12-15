@@ -131,7 +131,8 @@ func TestStateLossStopsUnrelatedApplyAndRefresh(t *testing.T) {
 	if err := os.Rename(paths.StatefilePath, filepath.Join(t.TempDir(), "state.json")); err != nil {
 		t.Fatal(err)
 	}
-	assertLossReleaseGuidance(t, runStateLossCommand(t, paths.ManifestPath, 1, "unmanage", "agent-config", "preferences", "--dry-run", "--json"), paths.ManifestPath)
+	runStateLossCommand(t, paths.ManifestPath, 0, "unmanage", "agent-config", "preferences", "--json")
+	assertLossReleaseGuidance(t, runStateLossCommand(t, paths.ManifestPath, 1, "release", "agent-config", "preferences", "--dry-run", "--json"), paths.ManifestPath)
 	writeApplyConfirmationFile(t, paths.ManifestRoot, "instruction.md", "wanted instructions\n")
 	writeApplyConfirmationFile(t, paths.ManifestRoot, filepath.Base(paths.ManifestPath), `version = 1
 targets = ["codex"]

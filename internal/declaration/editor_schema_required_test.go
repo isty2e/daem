@@ -154,8 +154,9 @@ path = "settings.json"
 source = "/missing/settings.json"
 `
 	witnesses := map[string][]editorOmissionWitness{
-		"$":          {{content: codex}},
-		"$.skill[*]": {{content: skill, indices: []int{0}}},
+		"$":              {{content: codex}},
+		"$.unmanaged[*]": {{content: codex + "[[unmanaged]]\nresources=['skill/sample']\nscope='project'\ntargets=['codex']\n", indices: []int{0}}},
+		"$.skill[*]":     {{content: skill, indices: []int{0}}},
 		"$.skill_group[*]": {
 			{content: group + "names = ['review']\n", indices: []int{0}},
 			{content: group + "include = ['glob:*']\n", indices: []int{0}},

@@ -532,7 +532,7 @@ func journalAndFileSetRefusal(result CommandResult, err error) (plan, error) {
 				result,
 				ReasonInterruptedFileSetTransaction,
 				err,
-				"retry the interrupted authoring or unmanage operation before refreshing a carrier",
+				"retry the interrupted declaration edit before refresh; for an older extension handoff, use the originating version",
 			)
 		case fileset.FileSetFenceAbandonedResidue:
 			return refusedPlan(

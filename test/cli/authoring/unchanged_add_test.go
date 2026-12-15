@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	clipresent "github.com/isty2e/daem/internal/cli/present"
+	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/test/testkit"
 	"github.com/isty2e/daem/test/testkit/clijson"
 )
@@ -153,7 +154,7 @@ func runAuthoringJSON(t *testing.T, args []string) clipresent.ManifestAuthoringJ
 
 func assertUnchangedAdd(t *testing.T, result clipresent.ManifestAuthoringJSONOutput, kind string, lockStatus string) {
 	t.Helper()
-	if result.SchemaVersion != 7 || result.ResourceCount != 1 || result.ChangeCount != 0 || result.Changes == nil || len(result.Changes) != 0 || result.HasErrors || len(result.Unchanged) != 1 || result.Unchanged[0].Kind != kind || result.Unchanged[0].Name == "" || result.Lockfile == nil || result.Lockfile.Status != lockStatus {
+	if result.SchemaVersion != contractversion.ManifestAuthoringJSON || result.ResourceCount != 1 || result.ChangeCount != 0 || result.Changes == nil || len(result.Changes) != 0 || result.HasErrors || len(result.Unchanged) != 1 || result.Unchanged[0].Kind != kind || result.Unchanged[0].Name == "" || result.Lockfile == nil || result.Lockfile.Status != lockStatus {
 		t.Fatalf("unchanged result = %#v, want kind=%s lock=%s", result, kind, lockStatus)
 	}
 }

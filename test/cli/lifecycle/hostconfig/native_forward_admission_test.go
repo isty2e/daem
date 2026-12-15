@@ -93,8 +93,9 @@ source='source.toml'
 					if action == "--dry-run" {
 						failure := clijson.DecodeFailure(t, stdout, "apply", "operation")
 						message = failure.Error.Message
-						unmanage := []string{"daem", "unmanage", "agent-config", "preferences", "--dry-run"}
-						if !slices.ContainsFunc(failure.Guidance, func(guidance clijson.FailureGuidance) bool { return slices.Equal(unmanage, guidance.Argv) }) {
+						if !slices.ContainsFunc(failure.Guidance, func(guidance clijson.FailureGuidance) bool {
+							return strings.Contains(guidance.Message, "unmanage") && strings.Contains(guidance.Message, "release")
+						}) {
 							t.Fatal("refusal did not explain how to preserve the shared file")
 						}
 					} else {
@@ -114,7 +115,8 @@ source='source.toml'
 						t.Fatal("refusal changed the MCP route", err)
 					}
 				}
-				run("unmanage", "agent-config", "preferences")
+				run("unmanage", "agent-config", "preferences", "--target", "codex", "--scope", "project")
+				run("release", "agent-config", "preferences", "--yes")
 			} else {
 				run("apply", "--yes")
 				nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, managed), source, false)

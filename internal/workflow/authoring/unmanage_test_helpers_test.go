@@ -5,14 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	"github.com/isty2e/daem/internal/assurance/statefile"
+
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/effect/storage/carrierclaim"
+
 	daempaths "github.com/isty2e/daem/internal/paths"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -167,28 +166,6 @@ func unmanageTestClaimWithProvenance(
 		t.Fatal(err)
 	}
 	return claim
-}
-
-func writeUnmanageState(t *testing.T, path string, snapshot durable.Snapshot) {
-	t.Helper()
-	content, err := statefile.Marshal(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeUnmanageFile(t, path, content)
-}
-
-func writeUnmanageRegistry(
-	t *testing.T,
-	path string,
-	registry durablecarrier.GlobalCarrierClaims,
-) {
-	t.Helper()
-	content, err := carrierclaim.Marshal(registry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeUnmanageFile(t, path, content)
 }
 
 func writeUnmanageFile(t *testing.T, path string, content []byte) {

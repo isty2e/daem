@@ -30,9 +30,21 @@ The current CLI has no top-level `plan`, `diff`, `install`, `uninstall`, `prune`
 
 ### Requirement: Require the mode appropriate to the effect
 
-The read-only `list`, `outdated`, `status`, `doctor`, and `version` commands SHALL reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `unmanage`, `lock` and `update` leaves default to writing, allow preview, and reject `--yes`. Host/runtime and migration effects use explicit preview, authorized terminal execution or admitted `--yes`. `import agent-config` and `replace agent-config` require the reviewed `--expect-plan` for noninteractive writes; `--yes` alone is not enough. Mode permission is specific to the selected leaf.
+Daem SHALL select authorization by command leaf. Read-only `list`, `outdated`, `status`, `doctor` and `version` reject `--dry-run` and `--yes`. Ordinary `init`, `import`, `add`, `remove`, `manage`, `unmanage`, `lock` and `update` default to writing, allow preview and reject `--yes`. Host, runtime and migration effects require explicit preview, terminal approval or an admitted noninteractive mode.
 
-For interactive authorization, stdin, stdout and stderr must all be terminals. Finish the disclosure to stdout before printing the prompt to stderr. Accept `y` or `yes` after trimming whitespace and folding case; EOF, interruption and output failure cannot approve. JSON does not share an interactive prompt. An empty host/runtime plan or an already completed state migration can skip the prompt. Command admission still applies: even a bare completed migration repeat requires the three terminals, or an explicit noninteractive mode.
+#### Scenario: Choose how to authorize a local operation
+
+- **WHEN** the command is `adopt` or `release`
+- **THEN** allow preview with `--dry-run` or execution with terminal approval or `--yes`
+- **AND** reject `--expect-plan` and require `--dry-run` or `--yes` for JSON
+- **AND** for noninteractive `import agent-config` or `replace agent-config` writes, require the reviewed `--expect-plan` instead of accepting `--yes` alone
+
+#### Scenario: Confirm an effect interactively
+
+- **WHEN** a command requests interactive approval
+- **THEN** require terminal stdin, stdout and stderr and finish the disclosure on stdout before prompting on stderr
+- **AND** accept only `y` or `yes` after trimming whitespace and folding case; EOF, interruption and output failure do not approve
+- **AND** never prompt in JSON mode. An empty host/runtime plan or a completed state migration can skip the prompt. A bare completed migration repeat still needs three terminals or an explicit noninteractive mode.
 
 #### Scenario: Redirect stdout on a bare effect command
 
@@ -86,15 +98,18 @@ Native `key_path` arrays contain literal property names, unlike aggregate `conte
 
 The complete JSON response SHALL be one document on stdout: the ordinary result or, for an applicable pre-result failure, `cli_error`. Read it with the exit code. Inspect `result_type: "cli_error"` first; otherwise use the selected command's result family and check `schema_version`. Versions are independent across families. An ordinary result can have valid nonzero status and need not identify itself with `result_type` or `command`.
 
-The current families correspond to their [version constants](../../../internal/contractversion/current.go) and [result presenters](../../../internal/cli/present):
+#### Scenario: Select the version for an ordinary result
+
+- **WHEN** a client chooses a reader for the selected command
+- **THEN** match the [version constants](../../../internal/contractversion/current.go) and [result presenters](../../../internal/cli/present) by family:
 
 | Surface | Version |
 | --- | ---: |
 | `version`; `init` (independent) | 1 each |
-| `add`, `remove`, ordinary `import`, both `unmanage` leaves | 7 |
+| `add`, `remove`, ordinary `import`, `manage`, `unmanage` | 8 |
 | `lock`, `outdated`, `update` | 7 |
 | List resources; outputs; paths | 4; 8; 2 |
-| Reconciliation plan (`status`, apply preview); apply result | 25; 31 |
+| Reconciliation plan (`status`, `apply`, `adopt` and `release` previews); `apply`, `adopt` and `release` results | 26; 32 |
 | `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
 | Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 14 |
@@ -103,7 +118,12 @@ The current families correspond to their [version constants](../../../internal/c
 | `attach extension --dry-run` | 1 |
 | Common pre-result error | 2 |
 
-Each binary emits one current version of a family. A consumer-visible field, type, nullability or semantic change requires a new version before release; a same-version correction restores the documented contract. Diagnostic codes can be added without a version bump when structure and existing meanings are unchanged; consume an unknown code using severity without inferring cleanliness. Unsupported versions, unfamiliar operation variants or partial delivery do not authorize a subsequent write.
+#### Scenario: A result changes between releases
+
+- **WHEN** the type, nullability, presence or meaning of a consumer-visible field changes
+- **THEN** advance that family’s version before release. Each binary emits only its current version. Same-version corrections restore the documented contract.
+- **AND** new diagnostic codes with unchanged structure and meanings need no bump. Interpret unfamiliar codes by severity without assuming cleanliness.
+- **AND** unsupported versions, unfamiliar operations and partial deliveries do not authorize a later write
 
 #### Scenario: A dirty but otherwise valid status plan is checked
 

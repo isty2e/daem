@@ -27,7 +27,8 @@ func TestLockPublicationPreservesLinkedSource(t *testing.T) {
 		{"retained source after remove", empty + instruction + skill, []string{"remove", "skill", "demo"}},
 		{"removed source", empty + instruction, []string{"remove", "instruction", "guide"}},
 		{"retained source after unmanage", empty + instruction + extension, []string{"unmanage", "extension", "tools"}},
-		{"retained source after agent-config release", empty + instruction + config, []string{"unmanage", "agent-config", "preferences"}},
+		{"retained source after agent-config exclusion", empty + instruction + config, []string{"unmanage", "agent-config", "preferences"}},
+		{"restored extension", empty + instruction + extension + "\n[[unmanaged]]\nresources=['extension/tools']\ntargets=['pi']\nscope='project'\n", []string{"manage", "extension", "tools"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()

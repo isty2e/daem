@@ -98,12 +98,12 @@ var commandRuntimeCatalog = map[string]commandWorkspacePreflight{
 		scope:    workspacePreflightSelectedSubject,
 		subjects: []string{"extension", "instruction", "hook", agentConfigSubject, "mcp-server", "skill"},
 	},
-	"status": {},
-	"unmanage": {
-		scope:    workspacePreflightSelectedSubject,
-		subjects: []string{"extension", agentConfigSubject},
-	},
-	"version": {},
+	"status":   {},
+	"adopt":    {scope: workspacePreflightWholeCommand},
+	"manage":   {scope: workspacePreflightWholeCommand},
+	"release":  {scope: workspacePreflightWholeCommand},
+	"unmanage": {scope: workspacePreflightWholeCommand},
+	"version":  {},
 }
 
 type stableOutputWriter struct {
@@ -249,8 +249,7 @@ func runCommand(args []string, stdout io.Writer, stderr io.Writer, options RunOp
 		fmt.Fprintln(stderr, "replace requires the agent-config subject and one declaration id")
 		printCommandHelpHint(stderr, []string{"replace"})
 		return 2
-	case "unmanage":
-		return runUnmanage(commandInvocation.context, args[1:], stdout, stderr)
+
 	case "version":
 		return runVersion(args[1:], stdout, stderr, options, commandInvocation)
 	case "--version":

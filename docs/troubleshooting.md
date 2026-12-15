@@ -236,16 +236,17 @@ two can keep apply blocked. To consolidate into the previously configured
 `CODEX_HOME`, start with no interrupted work and leave plugin declarations
 unchanged:
 
-1. Select the home that contains the managed `agent_config` files and save their
-   declarations. Preview `daem unmanage agent-config <id> --dry-run` for each,
-   then run it without `--dry-run`. It releases management without editing the
-   Codex files.
+1. Select the home that contains the managed `agent_config` files. For each,
+   preview `daem unmanage agent-config <id> --dry-run`, then run it without
+   `--dry-run`. Confirm `daem release agent-config <id>` to release local
+   management without editing the Codex files. Keep the recipes.
 2. Select the original `~/.codex` location. Save and remove the declarations
    for the global instructions, MCP entries, or hooks managed there. Run
    `daem lock` and preview `daem apply --target codex --dry-run` before applying
    their removal.
 3. Select the destination home, restore the saved declarations, and run
-   `daem lock`. Preview `daem apply --target codex --manage-existing --dry-run`
+   `daem lock`. Clear each exclusion with `daem manage agent-config <id>`.
+   Preview `daem apply --target codex --manage-existing --dry-run`
    and confirm the plan if it shows the expected new outputs and matching settings.
 
 ## Same Skill Name At Multiple Agent Paths
@@ -620,7 +621,7 @@ is unchanged.
 
 ## Manifest Metadata Update Was Interrupted
 
-An interrupted `add`, `remove`, `unmanage` or `import agent-config` can leave a
+An interrupted `add`, `remove`, `manage`, `unmanage` or `import agent-config` can leave a
 published metadata marker. A command that requires a settled file set can stop
 with `interrupted file-set transaction`. `daem lock --dry-run` can still
 compare the files as they stand; its success does not clear the marker or
@@ -630,12 +631,12 @@ command and the record it left:
 | Evidence | Action |
 | --- | --- |
 | Active Apply journal (`interrupted_apply`), including after `replace agent-config` | Start with `daem recover --dry-run` using the original manifest selection. Finish journal recovery before retrying a write; it leaves independent declaration transactions alone. |
-| Interrupted `unmanage agent-config` with a management-release journal | Preview `daem recover` with `--dry-run` under the original selection. It settles the release's own file-set and then its management records without changing host content. |
+| Interrupted legacy `unmanage agent-config` with a management-release journal | Preview `daem recover` with `--dry-run` under the original selection. It settles the release's own file-set and then its management records without changing host content. |
 | Already-retired journal with cleanup left (`journal_cleanup_incomplete`) | If you intend to apply, start with `daem apply --dry-run`. It shows cleanup if the records qualify. To clear only the journal, start with `daem recover --dry-run`. |
 | Interrupted `import agent-config` | Do not resend the approved write. Preview the same request with `--dry-run --json`. If it offers `operation: "recovery"`, review the files and direction and approve the new recovery fingerprint. See [Retrying `import agent-config`](cli.md#retrying-import-agent-config). |
-| Interrupted `add` or `remove` involving only the manifest and default lockfile | Run `daem recover --declarations --dry-run` with the same manifest selection. Keep `--declarations` when you [approve the current plan](#approving-a-recovery-plan) to settle the record without making a new edit. |
+| Interrupted `add`, `remove`, `manage` or `unmanage` involving only the manifest and default lockfile | Run `daem recover --declarations --dry-run` with the same manifest selection. Keep `--declarations` when you [approve the current plan](#approving-a-recovery-plan) to settle the record without making a new edit. |
 | The selected manifest and default lockfile already match the completed update | `daem outdated` and `daem update` still refuse. `daem lock` can clear a verified completed record and synchronize the manifest while retaining matching versions. A blocking retired journal is cleared first if both records qualify. If you intend to apply, `daem apply --dry-run` shows eligible cleanup without performing it. |
-| Interrupted `unmanage` with a file-set record that includes State or a registry | Retry the write with the original workspace and resource selection only if you still want the release. The command checks the recorded files against its write scope, settles the record, then prepares the new release. Otherwise leave the record in place. |
+| Older `unmanage extension` record covering State or a registry | Preserve the record. Use the version that wrote it with the original workspace and selection to finish the release. The new policy commands and `recover --declarations` cannot settle it. |
 | Interrupted state migration | Use `daem migrate state --recover --dry-run`. |
 | Marker version 1 or 2 | Current daem preserves it. Finish recovery with the version that wrote it before upgrading. |
 | Invalid/incomplete evidence, out-of-authority target or unclassifiable before/after image | Preserve diagnostics/state for manual inspection; repair before journal recovery. Never edit recorded files independently or delete the marker. |
@@ -661,7 +662,7 @@ recorded-target diagnostic helps identify the mismatch; do not delete the
 marker or treat its paths alone as permission to modify another file.
 
 Markerless `.daem-tmp-*`, legacy `.metadata-stage-*`, `.daem-tombstone-*` or
-`.daem-cleanup-*` residue is a separate fence. Authoring/unmanage retry, refresh
+`.daem-cleanup-*` residue is a separate fence. Authoring retries, refresh
 and recover do not remove it. Preserve it; never delete, rename or empty by
 prefix. `recover` reporting `no recoverable journal operation` does not mean the
 state directory is clear: any observed continuing file-set fence still blocks
@@ -670,8 +671,7 @@ Preserve the residue, selected manifest/lock, state/registry records, and error
 output for manual analysis of its origin and any retained backup data; the name
 alone cannot establish safe disposal. If a recoverable journal exists, resolve
 it first, then follow the table for any remaining marker. Leftover siblings
-still block until independently resolved. `unmanage` does not inspect or repair
-metadata transactions while journal authority remains.
+still block until independently resolved.
 
 ## Lockfile Is Missing Or Stale
 
@@ -749,7 +749,7 @@ pin, not the previously managed pin.
    show the target. Confirm the resulting management with a fresh status.
 
 `recover` handles daem journals, not native Pi rollback. Removal, refresh,
-adoption and unmanage cannot abandon a pending pin change. If the original
+adoption and release cannot abandon a pending pin change. If the original
 pending target or exact scoped evidence cannot be restored, there is no
 supported automatic cancel or rollback; preserve evidence for manual analysis.
 See [Pi pin transitions](../openspec/specs/carrier-lifecycle/spec.md#requirement-keep-a-managed-pi-git-pin-transition-exact-and-resumable).
@@ -775,8 +775,8 @@ daem apply --dry-run --verbose
 - Global removal proves only that no other daem manifest claims the same
   carrier. It cannot detect arbitrary external projects that still use it.
 
-Use `unmanage extension` instead when the intended outcome is to retain the Pi
-relation and release only daem's management authority.
+To keep the Pi relation, exclude it with `unmanage extension` and then
+use `release extension` to give up local management.
 
 ## A Managed Output Drifted
 
@@ -812,13 +812,10 @@ Choose the intended direction before changing files:
   general automatic baseline-restore or force-overwrite command. If the baseline
   is unavailable or uncertain, stop for manual analysis rather than deleting
   state or replacing the output speculatively.
-- **Release ownership:** removing a declaration and applying is a removal path,
-  not a way to leave the output in place. For an agent configuration declaration,
-  [`unmanage agent-config`](cli.md#unmanage-agent-config) keeps the current file
-  contents and releases the whole declaration's management. It can also
-  release retained management after you remove the declaration. For an
-  eligible extension, [`unmanage extension`](cli.md#unmanage-extension) keeps
-  the host relation; it cannot release a pending Pi pin change.
+- **Release ownership:** removing a declaration and applying requests removal.
+  To keep the output, [exclude it](cli.md#unmanage) and [release it](cli.md#release).
+  If the declaration is already gone, specify its original scope and target
+  when excluding it. A pending Pi pin change still blocks release.
 
 If the reason is `wrong_output_kind`, the recorded file or directory has been
 replaced by another kind of entry, such as a symlink. Daem leaves it alone.
@@ -849,15 +846,15 @@ sure the source parses, even if the lock lists no keys for it.
 When a key has changed since daem last applied it, dropping the key from its
 source or removing the declaration does not let apply delete the changed value.
 If you want the key gone, save any changes you need, remove only that key from
-the host file, and preview apply again. If the declaration still manages other
-keys, `unmanage agent-config` would also release their management. To keep managing
+the host file, and preview apply again. To keep the key but stop managing
+it, pass the same `--key` pointer to [`unmanage` and `release`](cli.md#unmanage).
+Omitting `--key` selects the entire configuration. To keep managing
 the current value, add that value back to the source, run `daem lock`, and
 preview apply again.
 
-For a dedicated file that has changed, apply leaves it in place. After removing
-the declaration, use `unmanage agent-config` to release management and keep the
-file. If you want the file gone, save any changes you need, delete the file, and
-preview apply again.
+For a dedicated file that has changed, apply leaves it in place. To keep the
+file, exclude the configuration and release it. If you want it gone, save
+any changes you need, delete the file, and preview apply again.
 
 ## NFS-Backed Home Or Workspace
 

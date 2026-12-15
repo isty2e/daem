@@ -190,7 +190,8 @@ fresh checks. See [MCP Servers](manifest.md#mcp-servers).
 Extensions declare host plugin/package relations, not package-store ownership.
 Add/remove edit manifest and lock; apply may install or remove. Removal requires
 exact authority, fresh evidence and no remaining daem-known shared consumer.
-Refresh is separate; unmanage retains host state; prune is unsupported.
+To keep an installation, [exclude it and release management](cli.md#unmanage).
+Refresh is separate. Daem does not prune the package store.
 Relation convergence does not prove exact version, enablement, trust, bundled
 contributions or readiness. See [Host Integrations](host-integrations.md).
 

@@ -58,12 +58,23 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Resolve selector-backed membership at lock comparison
 
-`lock` SHALL list direct child directories at the selected roots. `outdated` and `update` list only selected moving Git groups. For each listing, inspect direct child directories and apply the [selector grammar](../../../internal/desired/skill/selector.go). If a named update would reselect other members, identify the wider impact and require a whole update. Record provenance by declaration, not position. Order results deterministically by resource name and source identity. `status` and `apply` SHALL use locked membership and check local groups when removal depends on a skill still being absent.
+`lock` SHALL list direct child directories at the selected roots. Use the [retained version](../lockfile/spec.md#requirement-keep-the-version-used-to-discover-keys-and-skills) for synchronization. For each listing, apply the [selector grammar](../../../internal/desired/skill/selector.go) to direct child directory names. Record provenance by declaration, not position. Order results deterministically by resource name and source identity.
+
+#### Scenario: Compare or update a moving source
+
+- **WHEN** a user runs `outdated` or `update`
+- **THEN** daem lists only selected moving Git groups
+- **AND** if a named update would reselect other members, daem identifies the wider impact and requires a whole update
+
+#### Scenario: Check an installation against locked membership
+
+- **WHEN** a user runs `status` or `apply`
+- **THEN** daem SHALL use locked membership and check local groups when removal depends on a skill still being absent
 
 #### Scenario: Select directory names
 
 - **WHEN** a user writes selectors for a group
-- **THEN** `glob:` uses Go's `path.Match`, including character classes and brackets for literal metacharacters, and forbids `/` and `\`
+- **THEN** `glob:` uses Go’s `path.Match`, including character classes and brackets for literal metacharacters, and forbids `/` and `\`
 - **AND** `regex:` uses Go regular expressions with anchoring available for full-name matches
 - **AND** selectors address names, not paths, and neither `name:` nor `[[skill_set]]` is an alternate public form
 
@@ -72,13 +83,13 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 - **WHEN** daem expands a group, even if every installation will be unmanaged
 - **THEN** lock generation still requires every `include` to match and the set after the group’s `exclude` filters to be nonempty, though an `exclude` need not match
 - **AND** daem checks all selected IDs and destinations for conflicts but validates contents only for children with a managed target
-- **AND** [inactive membership](../lockfile/spec.md#requirement-retain-selector-membership-separately-from-installation-authority) does not pin a source
+- **AND** the group retains any immutable listing version without an installation input for inactive members
 
 #### Scenario: An upstream child starts matching after the lock
 
 - **WHEN** a new independent skill directory appears below a selector root after lock generation
-- **THEN** `status` and `apply` use recorded membership without scanning for additions and require the declaration identity to match
-- **AND** `lock --dry-run` can see the addition in a local directory, and `outdated` can see it on a moving Git ref
+- **THEN** `status` and `apply` use recorded membership without relisting for discovery and require the declaration identity to match
+- **AND** `lock --dry-run` can see the addition in a local directory, and `outdated` can see it on a moving Git ref; synchronizing at the old commit cannot add it
 - **AND** `doctor` shares one local listing view for its checks and does not expand remote groups
 
 #### Scenario: A skill returns under another matching local group
@@ -102,9 +113,7 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Preserve management across skill declaration forms
 
-Given the same host, management records and command selection, daem SHALL produce the same host actions and ownership changes for equivalent skills declared directly, by `names` or by a locked `include`. Compare the expanded skill IDs, installed names, resolved content, targets, scope, placements, policies and management selections. The lock ties each selected child to its group for membership checks. That link is not part of the installation's identity. Regrouping alone does not transfer ownership.
-
-An explicit management exclusion selects an installation by skill ID, target and scope. Removing a recipe or changing a group selector can instead lead to ordinary removal. The [management release](../durable-management-formats/spec.md#requirement-bind-a-common-management-release-record-to-its-phase-file) scenarios below apply to the internal plan. Public manifests cannot yet request a release.
+Given the same host, management records and command selection, daem SHALL produce the same host actions and ownership changes for equivalent direct, `names` and `include` skills. Compare expanded IDs, installed names, resolved content, targets, scope, placements, policies and management selections. Exclusions identify an installation by skill ID, target and scope. Neither group provenance nor the listing version is part of that identity. Regrouping alone does not transfer ownership.
 
 #### Scenario: Rewrite a group before another workspace relinquishes management
 

@@ -15,6 +15,7 @@ For setup steps, use [Getting Started](getting-started.md) or
 - [Top-Level Fields](#top-level-fields)
   - [Codex Home](#codex-home)
 - [Defaults](#defaults)
+- [Management Exclusions](#management-exclusions)
 - [Editor Support](#editor-support)
 - [Sources](#sources)
 - [Skills](#skills)
@@ -46,6 +47,7 @@ targets = ["codex"]
 | `codex_home` | string | no | Selects the global [Codex home](#codex-home) for this manifest. |
 | `defaults` | table | no | Default resource scope and install mode. |
 | `instructions` | table of tables | no | Instruction resources keyed by instruction name. |
+| `unmanaged` | array of tables | no | [Management exclusions](#management-exclusions) by resource, scope, target and optional key. |
 | `skill` | array of tables | no | Skill resources. |
 | `skill_group` | array of tables | no | Explicit or selector-backed skill groups under one source root. |
 | `hook` | array of tables | no | Hook resources. |
@@ -110,6 +112,48 @@ Supported `install_mode` values:
 - `copy`
 - `symlink`
 - `hardlink`
+
+## Management Exclusions
+
+To leave something installed but stop managing it, keep the recipe and
+add an exclusion. For example, these rows exclude two project skills on
+Codex and one setting of the `codex-preferences` configuration:
+
+```toml
+[[unmanaged]]
+resources = ["skill/debug", "skill/lint"]
+scope = "project"
+targets = ["codex"]
+
+[[unmanaged]]
+resources = ["agent-config/codex-preferences"]
+scope = "project"
+targets = ["codex"]
+keys = ["/tui/notifications"]
+```
+
+- List at least one [resource reference](cli.md#resource-names-and-identifiers).
+  Only the first slash separates kind from name. Select skill group members
+  by skill name, not by group. Use `hook_asset/name` for a script.
+- Write the scope explicitly. List targets explicitly too, except for
+  targetless hook assets, which go in a separate row without `targets`.
+  Changes to defaults never expand an exclusion.
+- Omit `keys` to cover the entire resource, including future keys. Otherwise
+  list one or more exact, non-root JSON Pointers for **one** key-owned
+  configuration and **one** target. Use `/a~1b` for the literal key `a/b`,
+  `/a/b` for a nested key, and `~0` for a literal tilde.
+
+A grouped row has the same effect as separate rows. Duplicates count once.
+A whole-resource exclusion can overlap a key exclusion. Clearing the whole
+exclusion leaves the individual one in force. Exclusions survive removing
+and re-adding the recipe. If the recipe is missing, deleting the exclusion
+can request removal of the installed copy.
+
+After editing by hand, run `daem lock` and review `daem apply --dry-run`.
+An exclusion keeps the installed content when daem releases management.
+A file shared with a still-managed target can still change for that target.
+To change just the policy or just this workspace's management records, see
+[`unmanage` and `manage`](cli.md#unmanage) and [`adopt` and `release`](cli.md#adopt).
 
 ## Editor Support
 
@@ -1363,7 +1407,8 @@ update or remove individual managed values. To remove the complete declaration
 and refresh the lock, use `daem remove agent-config codex-preferences`. Preview
 and apply to remove the managed values; unrelated settings remain. To leave the
 host values in place and release management, use
-`daem unmanage agent-config codex-preferences` instead.
+`daem unmanage agent-config codex-preferences` followed by
+`daem release agent-config codex-preferences` instead.
 
 For Pi, use `targets = ["pi"]` and a JSON fragment such as
 `{"retry":{"enabled":true}}` with `path = "settings.json"`; project placement
@@ -1430,8 +1475,8 @@ declarations reach the file through different paths.
 Daem refuses an edit that would overwrite or remove another managed output,
 even when that output uses a different path to the same file or belongs to a
 target outside `--target`. If removing a declaration would remove another
-managed value, use [`unmanage agent-config`](cli.md#unmanage-agent-config) to
-release the declaration without editing the file.
+managed value, [exclude the selection](cli.md#unmanage) and
+[release it](cli.md#release) without editing the file.
 
 Selected-value drift is not silently overwritten. To take over a different
 existing value or replace a changed managed value, use
@@ -1903,7 +1948,7 @@ forms remain unsupported, not missing, and apply retries. Explicit
 relation provenance, not artifact/version/cache convergence, enablement, trust,
 readiness or contributions. Complete leases serialize shared routes/destinations
 across manifests; plans rebuild and revalidate before any effect. Refresh,
-removal, host-preserving unmanage, unsupported prune, probes and
+removal, local release, unsupported prune, probes and
 bundled-contribution import are separate operations. See
 [carrier claim settlement](../openspec/specs/carrier-lifecycle/spec.md#requirement-establish-claims-from-qualified-selected-scope-evidence)
 for how pending installs become durable claims.
@@ -1958,11 +2003,11 @@ project. Remove selects the globally unique declaration id; optional target and
 scope are safety filters and do not inherit add defaults. These helpers update
 manifest and lockfile only. Removing a row expresses desired absence; manual
 TOML omission followed by `lock` expresses the same state. Authoring never
-invokes a host extension command. A later mutating `apply` may invoke only an
+invokes a host extension command. A later mutating `apply` may invoke only a
 supported install/create or managed-relation removal route backed by durable
-exact management authority and fresh route evidence. The explicit
-`daem unmanage extension <id>` operation releases daem management while
-retaining host state. Neither desired absence nor unmanage grants prune,
+exact management authority and fresh route evidence. To keep the installation,
+run `daem unmanage extension <id>`, then `daem release extension <id>`.
+Neither desired absence nor release grants prune,
 credential, trust, session, data, or contribution authority. Plugin-bundled
 contributions remain provider-scoped facts, not standalone `[[mcp_server]]`,
 `[[skill]]`, `[[hook]]`, instruction, command, rule, or app declarations.
@@ -1984,7 +2029,7 @@ still not adoption authority.
 
 Directly authored and CLI-authored extension rows lower to identical lock,
 status, and apply facts. Authoring support alone does not admit a host removal
-route: generic managed-absence planning and host-preserving unmanage are
+route: generic managed-absence planning and local release are
 current; Codex plugin rows additionally admit exact explicit-global managed
 removal, Claude Code and Pi package rows admit exact project/global host-route
 removal, and OpenCode plugin rows admit exact project/global direct

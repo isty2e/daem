@@ -375,8 +375,9 @@ tools or future skip authority. Other rows remain deferred.
 
 `[[extension]]` describes a plugin/package relation, not its store.
 `add`/`remove extension` edit manifest and lock only. Omission means desired
-relation absence; `unmanage extension` instead releases management and retains
-host state. There is no extension `on_absent` field.
+relation absence. [`unmanage extension`](cli.md#unmanage) keeps the recipe but
+excludes the relation. [`release extension`](cli.md#release) then gives up local
+management without changing the installation. There is no extension `on_absent` field.
 
 ### Passive Carrier Observation
 
@@ -444,7 +445,8 @@ Pi and OpenCode still use the ordinary fresh-order and renewed-consent rules.
 Deleting one extension ID and adding another that acquires its retiring carrier
 also uses remove-then-install, rather than silently transferring the claim. To
 retain the host installation instead, explicitly
-[unmanage the old declaration](cli.md#unmanage-extension), declare the new ID and
+[exclude and release the old relation](cli.md#unmanage), remove its recipe,
+declare the new ID and
 use `apply --manage-existing` where adoption is supported. Handoffs do not grant
 cross-owner, target, scope or carrier migration authority, clear pending Pi pin
 transitions, or relax shared-consumer checks.

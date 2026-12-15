@@ -60,9 +60,9 @@ func qualifyCodexRefresh(
 			manifestHint = fmt.Sprintf("use --manifest %q for this record; ", record.Owner().ManifestPath())
 		}
 		if state.UnfinishedCodexPlugins(owner).Overlaps(identity) {
-			return manifestHint + "unfinished plugin work prevents recording the original home; use daem unmanage extension only to give up management without removing the plugin", cause
+			return manifestHint + "unfinished plugin work prevents recording the original home; to give up management without removing the plugin, exclude it with unmanage and then use release", cause
 		}
-		return manifestHint + "preview daem attach extension <id> --original-home <path> --dry-run, then rerun without --dry-run to confirm. To give up management instead, use daem unmanage extension", cause
+		return manifestHint + "preview daem attach extension <id> --original-home <path> --dry-run, then rerun without --dry-run to confirm. To give up management instead, exclude the extension with unmanage and then use release", cause
 	}
 	for _, claim := range registry.ClaimsForOwner(owner) {
 		if hint, err := checkSelected(claim); err != nil {
@@ -89,7 +89,7 @@ func qualifyCodexRefresh(
 		}
 		sibling, ok := claim.Identity().Carrier().Source().MarketplaceSelector()
 		if ok && sibling.Marketplace() == marketplace.Marketplace() {
-			return "leave the plugin to be removed undeclared and run daem apply at its recorded home, or use daem unmanage extension to give up management without removing it", fmt.Errorf("Codex marketplace %q has an unfinished removal at %q (%s)", marketplace.Marketplace(), home.Locator(), claim.Identity().RelationSubject())
+			return "leave the plugin to be removed undeclared and run daem apply at its recorded home, or exclude it with unmanage and then use release to keep it installed", fmt.Errorf("Codex marketplace %q has an unfinished removal at %q (%s)", marketplace.Marketplace(), home.Locator(), claim.Identity().RelationSubject())
 		}
 	}
 	return "", nil

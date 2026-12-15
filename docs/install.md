@@ -106,6 +106,21 @@ Upgrading the executable does not rewrite manifests, lockfiles, statefiles,
 host configuration, recovery state, or managed output. Normal daem commands
 may migrate or reject persisted formats according to their own contracts.
 
+### Keeping installed content
+
+Upgrade all readers of a shared manifest before adding
+[`[[unmanaged]]`](manifest.md#management-exclusions). Older readers reject
+the field. Do not delete exclusions to force a downgrade: that can bring
+resources back under management or request their removal. Settle interrupted
+operations with a compatible version first.
+
+In v0.7.2, `unmanage extension` also released local management. Now
+[`unmanage`](cli.md#unmanage) keeps the recipe and records the exclusion.
+Follow it with [`release`](cli.md#release) for a local handoff. Update scripts
+that parse [authoring and reconciliation JSON](cli.md#json-schema-contract).
+For hooks, an existing unowned handler needs explicit adoption even if daem
+already manages other handlers in that file.
+
 ### Lockfile Schema 9
 
 New lockfiles use schema 9. It records the revision used to list each skill

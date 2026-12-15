@@ -21,8 +21,6 @@ On admitted Codex and Claude Code rows, daem locks a canonical `/hooks` contribu
 
 Daem SHALL track each hook as its own `hook/<name>` subject even when several hooks share `/hooks`. The [hook codec](../../../internal/realization/aggregate/codec/hook) compares the event, matcher and command handler, including its options. Managed handlers must still occur in their recorded order within each event. If an edit cannot distinguish a managed occurrence from another handler, daem SHALL refuse the edit. Preserve the relative order of unmanaged handlers, their matchers and unrelated settings.
 
-Release ends management without removing the handler. The release scenarios below describe the internal workflow. Public manifests cannot yet request a release.
-
 #### Scenario: Adopt an unowned aggregate
 
 - **WHEN** daem first adopts an unowned aggregate
@@ -65,7 +63,7 @@ Release ends management without removing the handler. The release scenarios belo
 
 #### Scenario: One of two managed handlers is released
 
-- **WHEN** the workflow releases one handler, then changes or removes the other handler under the same `/hooks` container
+- **WHEN** a user releases one handler, then changes or removes the other handler under the same `/hooks` container
 - **THEN** the released handler stays in place and an independently identifiable managed handler can still be reconciled
 
 ### Requirement: Manage only selected explicit regular-file assets
@@ -115,7 +113,7 @@ Apply SHALL record a new consumer of an unchanged asset path only when a recorde
 
 #### Scenario: Release just the asset
 
-- **WHEN** the workflow selects only the asset for release
+- **WHEN** a user requests asset-only release
 - **THEN** release requires that no remaining managed hook needs daem to provision the asset
 
 #### Scenario: A hook cannot switch to its replacement asset

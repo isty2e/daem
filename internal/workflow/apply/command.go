@@ -1092,7 +1092,7 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 			case selected.IsZero():
 				return fmt.Errorf("%w: cannot verify selected Codex home for %q", ErrCarrierAbsenceBlock, action.Subject().Key())
 			case recorded.IsZero():
-				hint := "unmanage releases management without removing the plugin"
+				hint := "to keep the plugin, exclude it with unmanage and then give up management with release"
 				if _, pending := action.PendingRemoval(); !pending && observed.Result.State() != relationobserve.StateUnavailableEvidence {
 					hint += "; to keep managing it, see daem help attach extension and select the original home"
 				}

@@ -48,3 +48,47 @@ Daem SHALL determine admission from runtime decoding and the operation's checks,
 
 - **WHEN** editor validation does not catch an invalid target-specific placement or cross-resource reference
 - **THEN** the normal daem command still checks that placement or reference before relying on it
+
+### Requirement: Declare the desired management state
+
+For each exact unit, the manifest SHALL retain its recipe and explicit exclusions independently. A covering exclusion means unmanaged, regardless of the recipe. Otherwise a supplied unit requests management and an unsupplied unit is omitted. Omission retains its [ordinary retirement meaning](../managed-output/spec.md). None of these declarations establishes current ownership or host presence.
+
+#### Scenario: A whole unit is declared unmanaged
+
+- **WHEN** its identity is valid and it has no source or recipe
+- **THEN** daem accepts the unmanaged declaration without resolving a source, creating an output, or asserting that the output exists
+
+#### Scenario: An explicitly unmanaged member comes back from the source
+
+- **WHEN** the recipe again supplies the same independently manageable member
+- **THEN** the existing unmanaged declaration still applies to that member and does not change sibling management
+
+#### Scenario: The unmanaged and managed parts overlap
+
+- **WHEN** a managed parent value would cover an unmanaged child or a managed child would write part of an unmanaged parent value
+- **THEN** daem refuses the conflicting selection rather than using source shape or declaration order to decide which state wins
+
+#### Scenario: An exact recipe is kept for possible re-selection
+
+- **WHEN** an exclusion covers the entire recipe, rather than just the keys or skills discovered so far, and nothing else needs that input
+- **THEN** the recipe contributes no pin, install, provider prerequisite or order effect, and recipe edits do not change that unit's unmanaged state
+
+#### Scenario: Remove the last covering exclusion
+
+- **WHEN** two units were both excluded and the user clears their exclusions, but only one still has a recipe
+- **THEN** only that unit requests management; the other is omitted
+- **AND** restoring a recipe alone while an exclusion remains cannot reactivate the unit
+
+#### Scenario: A whole configuration and a specific key are excluded
+
+- **WHEN** the user drops just the whole-configuration exclusion and the key-owned recipe still supplies two keys
+- **THEN** the specifically excluded key stays unmanaged and the other key requests management
+
+### Requirement: Address unmanaged units without recipe-specific syntax
+
+Each `[[unmanaged]]` row SHALL list exact public references in `resources`, with explicit `scope` and `targets` for target-bound resources. Targetless resources use a separate row. Valid selections combine as a set. `keys` selects non-root JSON Pointers of one key-owned agent configuration at one target. Reject empty lists and invalid selectors.
+
+#### Scenario: Several resources share an unmanaged scope
+
+- **WHEN** a manifest lists multiple resource references in one row instead of separate rows at the same scope and targets
+- **THEN** the rows resolve to the same unmanaged set, preserve literal names, and do not extend the selection to additional targets

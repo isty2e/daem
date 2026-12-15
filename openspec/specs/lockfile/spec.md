@@ -85,7 +85,19 @@ For new locks, daem SHALL verify the complete set of active key projections for 
 
 ### Requirement: Retain selector membership separately from installation authority
 
-A schema 8 or 9 lock SHALL identify each expanded skill and its selector declaration exactly once. An active skill retains its correlation on the exact Supply subject. A fully inactive member carries only its skill identity and the declaration identity, with no Supply or output projection. Reconstructing the group checks the declaration, selector and direct declarations without listing the source. Membership alone cannot activate a skill. Schema 9 also records each root request, its selected revision and the discovery digest. Verify member correlation and key expansion when reading. Never infer a moving root revision from a legacy child.
+A schema 8 or 9 lock SHALL identify each expanded skill and its selector declaration exactly once. An active skill retains its correlation on the exact Supply subject. A fully inactive member carries only its skill identity and the declaration identity, with no Supply or output projection. Neither membership nor the [group version](#requirement-keep-the-version-used-to-discover-keys-and-skills) authorizes installation.
+
+#### Scenario: Reconstruct a locked group
+
+- **WHEN** daem reconstructs a group from the lock
+- **THEN** it checks the declaration, selector and direct declarations without listing the source
+- **AND** it never infers a moving root revision from a legacy child
+
+#### Scenario: Record and read discovery evidence
+
+- **WHEN** daem writes a schema 9 lock
+- **THEN** it also records each root request, its selected revision and the discovery digest
+- **AND** reading the lock requires verification of member correlation and key expansion
 
 #### Scenario: All selected members are inactive
 
@@ -114,3 +126,79 @@ The lock SHALL describe resolved inputs and admitted projections, not current ou
 
 - **WHEN** an apply mutation would edit a consumed local source or its containing tree
 - **THEN** daem refuses it instead of relying on the already captured source identity
+
+### Requirement: Lock active management projections
+
+A unit declared unmanaged SHALL contribute no active projection or exclusive Supply. Retain Supply needed elsewhere and enough expansion evidence to distinguish no active projections from missing or stale expansion. `unmanage` never reads sources. Contract the lock only with qualified prior correlation and unchanged surviving contracts. Otherwise leave the lock absent or unchanged and disclose the need to relock. Never refresh unrelated pins.
+
+#### Scenario: Exclude a member with a current selector group lock
+
+- **WHEN** `unmanage` excludes one projection with qualified prior membership and unchanged surviving contracts
+- **THEN** the declaration edit contracts the default lock, retaining sibling pins and membership without releasing local management
+- **AND** `release` later relinquishes eligible management without editing either file
+
+#### Scenario: A group source was edited before exclusion
+
+- **WHEN** the preceding group declaration no longer matches its locked provenance
+- **THEN** an independently qualified policy edit leaves the lock stale rather than relabeling the old membership as current
+
+#### Scenario: An inactive member becomes active again
+
+- **WHEN** the user removes its last exclusion but the lock has [selector membership](#requirement-retain-selector-membership-separately-from-installation-authority) without an active input for that member
+- **THEN** require a current active projection and its Supply before installing or adopting the skill
+- **AND** regenerating the lock alone neither adopts an existing installation nor restores the former claim
+
+### Requirement: Keep the version used to discover keys and skills
+
+For a key-owned configuration or `include` group, the lock SHALL record and keep the selected immutable version while discovery is active, even with no active items. Exclusions, reactivation and ordinary synchronization preserve a compatible choice. Derive membership and active inputs from the same version. Only a changed source request or an explicit advance can replace it. A working file, local directory or unversioned object has no such choice.
+
+#### Scenario: No item is active at first selection
+
+- **WHEN** the first lock selects A for a configuration with no keys or a group whose matching skills are all unmanaged
+- **THEN** it records A even though there is no active key or installation
+- **AND** comparing a candidate B with the same names and contents shows the different version without reporting an installation change
+
+#### Scenario: All known keys are excluded
+
+- **WHEN** `main` moves from A to B, adding `/timeout` after the user excluded the only key `/model` at A
+- **THEN** locking an unrelated edit keeps A and does not enroll `/timeout`
+- **AND** `manage` for `/model` selects its value at A without taking ownership of the live key
+
+#### Scenario: A group has no active installations
+
+- **WHEN** `include` matched `alpha` at A and the user excludes its last target before `main` adds `beta` at B
+- **THEN** the lock retains the listing revision A and membership of `alpha` without an installation input for it
+- **AND** restoring `alpha` requires its input at A even if no sibling remains active
+- **AND** if daem cannot obtain that input, it leaves the exclusion and lock unchanged
+
+#### Scenario: The user advances the source deliberately
+
+- **WHEN** the user selects B for a group listed at A
+- **THEN** daem evaluates membership and active inputs together at B and keeps the individual exclusions
+- **AND** a narrower request cannot silently advance a sibling or mix A and B in that group
+
+#### Scenario: Discovery ends
+
+- **WHEN** the user excludes the whole configuration or removes the discovery declaration
+- **THEN** the next successful lock drops the choice unless another use still needs it
+
+#### Scenario: A legacy lock cannot establish the listing revision
+
+- **WHEN** a write needs the group version and the older lock has only inactive membership or conflicting child revisions with no independent proof of that version
+- **THEN** report the need for an explicit choice without replacing the lock or treating the current branch tip as the old selection
+- **AND** an independently valid offline exclusion can still proceed without rewriting the lock
+
+### Requirement: Restore active choices when lifting an exclusion
+
+`manage` SHALL restore required projections and publish policy and lock together. Preserve compatible choices, including discovery versions and unrelated pins. If an entire recipe was suppressed and no choice survives, resolve it and disclose the new choice. A failed resolution leaves the exclusion and prior lock intact. Restoring a projection does not restore local authority.
+
+#### Scenario: A remaining target kept the pin
+
+- **WHEN** Pi is re-enabled and Codex still uses the same instruction pinned to commit A while the declared branch now points to B
+- **THEN** `manage` restores Pi’s projection at A without advancing Codex or installing anything
+
+#### Scenario: No target kept a direct instruction’s pin
+
+- **WHEN** `manage` lifts the exclusion on a direct instruction and the same branch name now resolves to B with no surviving pin
+- **THEN** the preview identifies B as a new selection and the write rechecks and reports its selection without adopting the existing file
+- **AND** if the source cannot be resolved at write time, neither the manifest nor the lock changes

@@ -66,6 +66,8 @@ func recoveryBarrierJSONFor(state recoverygate.State) *recoveryBarrierJSON {
 }
 
 type ApplyResultJSONInput struct {
+	Command                string
+	Handoff                *HandoffJSON
 	ClaudeHookSettings     durable.ClaudeHookSettings
 	CarrierHandoffProgress *applyworkflow.CarrierHandoffProgress
 	RecoveryCleanup        []applyworkflow.RecoveryCleanupStep
@@ -93,6 +95,7 @@ type ApplyResultJSONInput struct {
 type applyResultJSONOutput struct {
 	SchemaVersion        int                         `json:"schema_version"`
 	Command              string                      `json:"command"`
+	Handoff              *HandoffJSON                `json:"handoff,omitempty"`
 	Mode                 string                      `json:"mode"`
 	Selection            string                      `json:"selection,omitempty"`
 	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
@@ -149,6 +152,9 @@ func (input ApplyResultJSONInput) pathReleaseResult() *pathReleaseResultJSON {
 }
 
 func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
+	if input.Command == "" {
+		input.Command = "apply"
+	}
 	blocked := input.Reconciliation.HasBlockedRelations() ||
 		input.Reconciliation.HasBlockedRelationOrders() ||
 		input.Reconciliation.HasBlockedCarrierAdoptions() ||
@@ -175,7 +181,8 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 		PermissionProtection: permissionProtectionJSONFor(input.PermissionProtection),
 		RecoveryCleanup:      recoveryCleanupJSONRows(input.RecoveryCleanup, true),
 		SchemaVersion:        contractversion.ApplyResultJSON,
-		Command:              "apply",
+		Command:              input.Command,
+		Handoff:              input.Handoff,
 		Mode:                 "write",
 		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
 		DeferredOutputs:      deferred,

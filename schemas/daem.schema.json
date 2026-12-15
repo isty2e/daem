@@ -511,6 +511,12 @@
             ]
           }
         },
+        "unmanaged": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Unmanaged"
+          }
+        },
         "version": {
           "type": "integer",
           "enum": [
@@ -734,6 +740,51 @@
         }
       },
       "additionalProperties": false
+    },
+    "Unmanaged": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Non-root JSON Pointers for one agent-config at one target."
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Literal kind/id references. List targetless hook assets separately."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "global",
+            "project"
+          ]
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "claude-code",
+              "opencode",
+              "pi",
+              "antigravity-cli"
+            ]
+          },
+          "description": "Explicit coding agents. Omit only for hook assets."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "resources",
+        "scope"
+      ]
     }
   }
 }

@@ -135,14 +135,14 @@ views {
   }
 
   dynamic view nativeReleaseRecovery {
-    title 'Recovery of native configuration management release'
+    title 'Recovery of a legacy native configuration management release'
     description '''
-      This journal is for an interrupted management release, not Apply or an unrelated declaration edit. Its own
+      Older commands could couple declaration edits to management release in one journal. Its own
       file-set settles before the State file can establish the local commit phase. Recovery checks the exact
       State file and Snapshot before deciding whether to finish the release. Later declaration and lock edits
       stay intact, and recovery never rewrites host content.
     '''
-    link ../internal/workflow/authoring/agent_config_release_execute.go 'Management-release journal creation'
+    link ../internal/workflow/authoring/agent_config_release_recovery_test.go 'Compatibility with the old transaction'
     link ../internal/workflow/recover/native_release.go 'Release-specific recovery identity and domains'
     link ../internal/effect/execute/nativeoperation/release.go 'Intent-matched file-set then ownership settlement'
     link ../internal/cli/unmanage_agent_config_recovery_test.go 'Public recovery path'
