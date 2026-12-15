@@ -47,6 +47,7 @@ type nativeAssessmentSources struct {
 	preparation *NativeSourcePreparation
 	// Inventory uses frozen lock contributions, never fabricated fresh sources.
 	lockedInventory []lock.LockedSubjectContract
+	inspection      nativeSourceInspection
 }
 
 func (input NativeAssessmentInput) validatePersistenceEpoch(ctx context.Context, epoch *PersistenceEpoch, before durable.Snapshot) error {
@@ -106,15 +107,15 @@ func requireOrdinaryNativeSourceAgreement(ctx context.Context, resolver liveDest
 	return fmt.Errorf("ordinary document %q has no retained native namespace", logical)
 }
 
-func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch) (nativeAssessmentSources, error) {
-	sources, err := epoch.NativeSources(ctx, input.Environment.AgentConfigs(), input.Selection)
+func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) (nativeAssessmentSources, error) {
+	sources, err := epoch.NativeSources(ctx, inspection.verifiable(input.Environment.AgentConfigs()), input.Selection)
 	if err != nil {
 		return nativeAssessmentSources{}, err
 	}
 	if len(sources) != 0 && (input.Native == nil || input.Native.Documents == nil) {
 		return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
 	}
-	facts := nativeAssessmentSources{input: input.Native, sources: sources}
+	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection}
 	if input.Native != nil && input.Native.Documents != nil {
 		if err := requireNativeSourcePermissions(facts.sources, input.Native.Documents, before); err != nil {
 			return nativeAssessmentSources{}, err
@@ -159,6 +160,7 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	if input.Native != nil && input.Native.Documents != nil {
 		prepared, err := PrepareNativeSources(ctx, NativeSourcePreparationInput{
 			Environment: input.Environment, Selection: input.Selection, SourceEpoch: epoch,
+			inspection:          inspection,
 			SelectedProjections: input.SelectedProjections,
 			Documents:           *input.Native.Documents,
 			Codecs:              input.Codecs, ManageUnmanagedMatches: input.ManageUnmanagedMatches,

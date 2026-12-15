@@ -30,6 +30,7 @@ type NativeSourcePreparationInput struct {
 	Documents              journalpublication.NativeDocumentObservationBatch
 	Codecs                 aggregate.CodecCatalog
 	ManageUnmanagedMatches bool
+	inspection             nativeSourceInspection
 }
 
 // NativeSourcePreparation partitions declaration-mode transitions before generic
@@ -86,7 +87,7 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		return NativeSourcePreparation{}, err
 	}
 
-	sources, err := input.SourceEpoch.NativeSources(ctx, input.Environment.AgentConfigs(), input.Selection)
+	sources, err := input.SourceEpoch.NativeSources(ctx, input.inspection.verifiable(input.Environment.AgentConfigs()), input.Selection)
 	if err != nil {
 		return NativeSourcePreparation{}, err
 	}

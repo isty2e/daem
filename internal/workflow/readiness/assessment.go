@@ -160,7 +160,12 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		return Assessment{}, fmt.Errorf("native configuration history requires its containing observation operation")
 	}
 
-	native, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch)
+	supplies := lockObservations.ExactSupplies()
+	inspection, err := inspectNativeSources(input, currentState, supplies)
+	if err != nil {
+		return Assessment{}, err
+	}
+	native, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection)
 	if err != nil {
 		return Assessment{}, NativeAssessmentError(err)
 	}
@@ -172,7 +177,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.Lockfile,
 		input.Selection,
 		selectedTargets,
-		lockObservations.ExactSupplies(),
+		supplies,
 		currentState,
 		globalCarrierClaims,
 		input.ManageUnmanagedMatches,
@@ -190,7 +195,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if err != nil {
 		return Assessment{}, err
 	}
-	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch); err != nil {
+	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
 		return Assessment{}, NativeAssessmentError(err)
 	}
 	return assessment, nil

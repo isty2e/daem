@@ -334,7 +334,7 @@ func (epoch SourceEpoch) SkillResolution(
 }
 
 // InspectionObservations keeps independent checks available if acquisition
-// failed for a selected instruction or skill. The missing evidence blocks
+// failed for an instruction, skill or configuration. Missing evidence blocks
 // each dependent placement; validation and replay errors still fail the batch.
 func (epoch SourceEpoch) InspectionObservations(ctx context.Context) (ObservationSet, error) {
 	epoch.instructions = slices.DeleteFunc(slices.Clone(epoch.instructions), func(candidate instructionObservationCandidate) bool {
@@ -342,6 +342,10 @@ func (epoch SourceEpoch) InspectionObservations(ctx context.Context) (Observatio
 	})
 	epoch.skills = slices.DeleteFunc(slices.Clone(epoch.skills), func(candidate skillObservationCandidate) bool {
 		return epoch.byEntity[candidate.resource.ID()].err != nil
+	})
+	epoch.nativeDocuments = slices.DeleteFunc(slices.Clone(epoch.nativeDocuments), func(candidate nativeDocumentObservationCandidate) bool {
+		fact, present := epoch.byEntity[candidate.resource.ID()]
+		return present && (fact.err != nil || fact.resolution.Identity().Kind() != artifact.ArtifactKindFile)
 	})
 	return epoch.Observations(ctx)
 }

@@ -83,6 +83,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 	}
 	aggregateConstraints := append(effectiveConstraints, providerConstraints...)
 	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.hookAssetConstraints...)
+	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.nativeSourceConstraints...)
 
 	managedPaths, aggregates, err := buildProjectionDecisions(projectionPlanningInput{
 		operationContext:        input.operationContext,

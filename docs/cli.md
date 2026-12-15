@@ -1624,6 +1624,13 @@ show `output: pending (missing output)`. `apply` uses the same resource and
 location notation to show what it would do or what completed. `--check` changes
 the exit status, not the report. Use `--verbose` for per-subject evidence.
 
+If daem cannot read the source for a managed setting, `status` marks the
+setting as blocked and still reports independent work, such as the project
+instruction. This also applies to a setting you removed from the source and
+relocked but have not yet removed from the host. Restore access to the source
+and check again. If the setting has returned, use `daem lock --dry-run` to
+review the change before relocking.
+
 Use `daem status --diff` to compare the host with the current lock, even when
 drift blocks apply. The installed baseline tells you whether the host changed,
 the desired output changed, both changed, or no installation was recorded.

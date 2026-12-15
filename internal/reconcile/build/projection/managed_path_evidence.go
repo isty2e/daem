@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -150,6 +151,21 @@ func managedPathAddressConflicts(
 		add(managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}, state.Subject())
 	}
 	return conflicts
+}
+
+func (input ManagedPathInput) checkPathSupply(supply lock.LockedSubjectContract, evidence map[topology.SubjectID]observe.ExactSupplyObservation) (observe.ExactSupplyObservation, pathHold) {
+	observation, present := evidence[supply.SubjectID()]
+	if !present {
+		_, native := supply.AgentConfigPlacement()
+		if input.Context == reconcile.ContextInspect && (native || realization.HasDirectPathUses(supply.EntityID())) {
+			return observation, pathHold{reason: reconcile.ReasonMissingLiveObservation, detail: "cannot verify the locked source"}
+		}
+		return observation, pathHold{reason: reconcile.ReasonMissingLock, detail: "fresh exact-Supply lock observation is required"}
+	}
+	if observation.Stale() {
+		return observation, pathHold{reason: reconcile.ReasonStaleLock, detail: "exact-Supply lock observation is stale"}
+	}
+	return observation, pathHold{}
 }
 
 func managedPathSupplyObservationIndex(values []observe.ExactSupplyObservation) (map[topology.SubjectID]observe.ExactSupplyObservation, error) {

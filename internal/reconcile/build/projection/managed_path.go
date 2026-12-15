@@ -288,17 +288,9 @@ func buildManagedPathDecisions(
 		}
 		lockedHash := facts.DesiredHash
 		if requireFreshSupply {
-			lockObservation, observed := lockEvidence[supply.SubjectID()]
-			if !observed {
-				if input.Context == reconcile.ContextInspect && realization.HasDirectPathUses(contract.EntityID()) {
-					decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "cannot verify the locked source"))
-					continue
-				}
-				decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLock, "fresh exact-Supply lock observation is required"))
-				continue
-			}
-			if lockObservation.Stale() {
-				decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonStaleLock, "exact-Supply lock observation is stale"))
+			lockObservation, hold := input.checkPathSupply(supply, lockEvidence)
+			if hold.reason != "" {
+				decisions = append(decisions, hold.block(facts))
 				continue
 			}
 			if hash := lockObservation.InstalledHash(); hash != "" {
@@ -476,6 +468,19 @@ func buildManagedPathDecisions(
 			DesiredFileMode:  state.FileMode(),
 			Previous:         &state,
 		}
+
+		// A failed ownership change cannot authorize retirement of the old file.
+		if input.Context == reconcile.ContextInspect && aggregate.IsAgentConfigDocumentSubject(subject) {
+			id, _ := topologyprojection.EntityID(subject)
+			source, present := input.Locked.ExactSupplySubject(id)
+			if placement, native := source.AgentConfigPlacement(); present && native && input.SelectedTargets.Contains(placement.Target()) {
+				if _, hold := input.checkPathSupply(source, lockEvidence); hold.reason != "" {
+					decisions = append(decisions, hold.block(facts))
+					continue
+				}
+			}
+		}
+
 		address := managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}
 		if _, conflict := addressConflicts[address]; conflict {
 			decisions = append(decisions, newManagedPathBlocked(

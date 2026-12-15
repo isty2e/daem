@@ -29,11 +29,12 @@ import (
 )
 
 type managedAggregatePlanningInputs struct {
-	expected             []lock.LockedSubjectContract
-	desired              []aggregate.SubjectContribution
-	states               []durable.ManagedAggregateState
-	hooks                topologyhook.Model
-	hookAssetConstraints []reconcileprojection.AggregateSubjectConstraint
+	expected                []lock.LockedSubjectContract
+	desired                 []aggregate.SubjectContribution
+	states                  []durable.ManagedAggregateState
+	hooks                   topologyhook.Model
+	hookAssetConstraints    []reconcileprojection.AggregateSubjectConstraint
+	nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
 	aggregateDocumentObservations
 }
 
@@ -123,16 +124,22 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, fmt.Errorf("refine desired MCP contributions: %w", err)
 	}
 	desiredContributions = append(desiredContributions, mcpDesired...)
+	var nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
 	if len(native) != 0 {
-		if len(native[0].sources) != 0 && len(native[0].lockedInventory) != 0 {
-			return managedAggregatePlanningInputs{}, fmt.Errorf("native observation cannot mix fresh sources and frozen inventory contributions")
+		if len(native[0].lockedInventory) != 0 && (len(native[0].sources) != 0 || len(native[0].inspection.blocked) != 0) {
+			return managedAggregatePlanningInputs{}, fmt.Errorf("native observation cannot mix source checks and frozen inventory contributions")
 		}
-		inventory, err := aggregateContributionsFromContracts(native[0].lockedInventory)
+		frozen := native[0].lockedInventory
+		if len(native[0].inspection.keys) != 0 {
+			frozen = native[0].inspection.keys
+		}
+		nativeSourceConstraints = native[0].inspection.constraints
+		contributions, err := aggregateContributionsFromContracts(frozen)
 		if err != nil {
 			return managedAggregatePlanningInputs{}, err
 		}
-		expected = append(expected, native[0].lockedInventory...)
-		desiredContributions = append(desiredContributions, inventory...)
+		expected = append(expected, frozen...)
+		desiredContributions = append(desiredContributions, contributions...)
 		for _, source := range native[0].sources {
 			placement, _ := source.SourceContract().AgentConfigPlacement()
 			if placement.Ownership() != agentconfig.OwnershipKeys {
@@ -205,6 +212,7 @@ func buildManagedAggregatePlanningInputs(
 	return managedAggregatePlanningInputs{
 		expected: expected, desired: desiredContributions, states: states, hooks: lowered,
 		hookAssetConstraints:          hookAssetConstraints,
+		nativeSourceConstraints:       nativeSourceConstraints,
 		aggregateDocumentObservations: observations,
 	}, nil
 }

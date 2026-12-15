@@ -140,6 +140,13 @@ If the selected Codex plugin home cannot be verified, or its inventory cannot be
 
 When selected Codex work shares a configuration document that cannot be read or parsed, report its dependent checks as unavailable, not absent. Preserve independently observed rows; an unavailable check on selected work makes `--check` nonclean.
 
+If a required configuration source cannot be acquired, status SHALL report the affected locked or previously managed outputs as blocked and preserve independent results. A failed check does not establish that a key is absent. Distinguish an unavailable source (`missing_live_observation`) from a confirmed lock mismatch (`stale_lock`), including when the previous installation is pending removal.
+
+#### Scenario: An independent instruction and a setting pending removal
+
+- **WHEN** the lock no longer includes a managed setting and status cannot verify its source
+- **THEN** the setting is blocked rather than scheduled for deletion, the independent instruction still has a result, and `--check --json` reports `check_clean: false`
+
 #### Scenario: A plan is pending but has no errors
 
 - **WHEN** a valid status report has one pending output, with no error-grade diagnostics

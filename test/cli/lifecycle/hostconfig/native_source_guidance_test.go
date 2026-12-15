@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,118 @@ import (
 	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
+
+func TestStatusPreservesIndependentSourceChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name, unavailable, blocked, reason string
+		retire, returned                   bool
+	}{
+		{"instruction", "guide.md", "project", "missing_live_observation", false, false},
+		{"setting", "preferences.toml", "preferences", "missing_live_observation", false, false},
+		{"before deletion", "preferences.toml", "preferences", "missing_live_observation", true, false},
+		{"returned before deletion", "preferences.toml", "preferences", "stale_lock", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, manifest := namedSourcePair(t, "preferences.toml")
+			nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")
+			if tc.retire {
+				testkit.WriteFile(t, root, "preferences.toml", "# No managed settings\n")
+				nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+			}
+			if tc.returned {
+				testkit.WriteFile(t, root, "preferences.toml", "model='returned'\n")
+			} else if err := os.Remove(filepath.Join(root, tc.unavailable)); err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.blocked == "preferences" && !tc.retire {
+				report := nativefixture.RunLifecycleCommand(t, "status", "--manifest", manifest, "--diff")
+				if !strings.Contains(report, "key: model") || !strings.Contains(report, "configuration source") {
+					t.Fatalf("missing source was not identified on the affected key: %s", report)
+				}
+			}
+
+			for _, check := range []bool{false, true} {
+				args := []string{"status", "--manifest", manifest, "--json"}
+				wantExit := 0
+				if check {
+					args = append(args, "--check", "--target", "codex")
+					wantExit = 1
+				}
+				code, stdout, stderr := testkit.RunCapturedCLI(args...)
+				if code != wantExit || stderr != "" {
+					t.Fatalf("status exit %d: %s%s", code, stdout, stderr)
+				}
+				plan := clijson.DecodePlan(t, []byte(stdout))
+				if *plan.CheckClean || len(plan.Actions) != 2 {
+					t.Fatalf("expected a nonclean report covering both sources: %s", stdout)
+				}
+
+				want := map[string]string{"project": "noop", "preferences": "noop"}
+				want[tc.blocked] = "error"
+				for _, row := range plan.Actions {
+					name := row.Resource.Name
+					if row.Kind != want[name] || (name == tc.blocked && row.Reason != tc.reason) ||
+						(name == "preferences" && !slices.Equal(row.KeyPath, []string{"model"})) {
+						t.Fatalf("unexpected source check for %s: %s", name, stdout)
+					}
+					delete(want, name)
+				}
+			}
+		})
+	}
+}
+
+func TestStatusBlocksOnlyTheUnverifiedOwnershipChange(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"document", "keys"},
+		{"keys", "document"},
+	} {
+		t.Run(tc.before+" to "+tc.after, func(t *testing.T) {
+			root := t.TempDir()
+			nativefixture.SetRecoveryEnvironment(t, root)
+			workspace := filepath.Join(root, "workspace")
+			manifest := filepath.Join(workspace, "daem.toml")
+			lock := func(mode string) {
+				t.Helper()
+				testkit.WriteFile(t, workspace, "daem.toml", "version=1\ntargets=['codex','claude-code']\n"+
+					"[[agent_config]]\nid='preferences'\ntargets=['codex']\npath='extension/preferences.toml'\nsource='prefs.toml'\nownership='"+mode+"'\n"+
+					"[[agent_config]]\nid='other'\ntargets=['claude-code']\npath='prefs.json'\nsource='other.json'\nownership='keys'\n")
+				nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+			}
+			testkit.WriteFile(t, workspace, "prefs.toml", "model='selected'\n")
+			testkit.WriteFile(t, workspace, "other.json", "{\"theme\":\"blue\"}\n")
+			lock(tc.before)
+			nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")
+			lock(tc.after)
+			if err := os.Remove(filepath.Join(workspace, "prefs.toml")); err != nil {
+				t.Fatal(err)
+			}
+
+			nativefixture.RunLifecycleCommand(t, "status", "--check", "--manifest", manifest, "--target", "claude-code")
+			out := nativefixture.RunLifecycleCommand(t, "status", "--manifest", manifest, "--json")
+			report := clijson.DecodePlan(t, []byte(out))
+			if *report.CheckClean || len(report.NativeNarrowings) != 0 || len(report.Actions) != 3 {
+				t.Fatalf("source failure lost an ownership participant: %s", out)
+			}
+			var other, file, key bool
+			for _, row := range report.Actions {
+				if row.Resource.Name == "other" && row.Kind == "noop" {
+					other = true
+					continue
+				}
+				if row.Resource.Name != "preferences" || row.Kind != "error" || row.Reason != "missing_live_observation" {
+					t.Fatalf("unexpected ownership change with unavailable source: %s", out)
+				}
+				file = file || len(row.KeyPath) == 0
+				key = key || slices.Equal(row.KeyPath, []string{"model"})
+			}
+			if !other || !file || !key {
+				t.Fatalf("missing independent result, whole file or key: %s", out)
+			}
+		})
+	}
+}
 
 func TestApplyExplainsStaleAgentConfigSourceForSelectedManifest(t *testing.T) {
 	root := t.TempDir()

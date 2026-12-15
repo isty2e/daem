@@ -62,7 +62,11 @@ func printNativeGroupKey(output io.Writer, decision reconcile.AggregateSubjectDe
 	_, key, _ := topologyprojection.AgentConfigKeyIdentity(decision.Subject())
 	fmt.Fprintf(output, "    key: %s: %s", nativeKeyDisplay(key), label)
 	if decision.IsBlocked() {
-		fmt.Fprintf(output, " (%s)", actionReasonLabel(decision.Reason()))
+		reason := actionReasonLabel(decision.Reason())
+		if decision.Reason() == reconcile.ReasonMissingLiveObservation && decision.Detail() != "" {
+			reason = Escape(decision.Detail())
+		}
+		fmt.Fprintf(output, " (%s)", reason)
 	}
 	fmt.Fprintln(output)
 	if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentOutput() && decision.Detail() != "" {
