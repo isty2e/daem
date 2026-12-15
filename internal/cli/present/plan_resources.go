@@ -79,11 +79,11 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 				break
 			}
 		}
-		if !hasOutputWork && len(input.Reconciliation.NativeNarrowings()) == 0 && len(input.PathReleases) == 0 {
+		if !hasOutputWork && len(input.Reconciliation.NativeNarrowings()) == 0 && len(input.PathReleases)+len(input.CarrierReleases) == 0 {
 			fmt.Fprintln(output, "  No managed output changes.")
 		}
 	} else {
-		current, pending, blocked := 0, len(input.PathReleases), 0
+		current, pending, blocked := 0, len(input.PathReleases)+len(input.CarrierReleases), 0
 		for _, decision := range decisions {
 			switch {
 			case decision.IsNoOp():
@@ -95,7 +95,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 			}
 		}
 		fmt.Fprintf(output, "%s: %s (current=%d pending=%d blocked=%d)\n", label,
-			CountLabel(input.Reconciliation.ProjectionDecisionCount()+len(input.PathReleases), "output entry", "output entries"),
+			CountLabel(input.Reconciliation.ProjectionDecisionCount()+len(input.PathReleases)+len(input.CarrierReleases), "output entry", "output entries"),
 			current, pending, blocked)
 	}
 
@@ -103,7 +103,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 		id := unit.Resource()
 		fmt.Fprintf(output, "  Excluded by declaration: %s  %s (%s)\n", Escape(ResourceReference(id.Kind(), id.Name())), unit.Target(), unit.Scope())
 	}
-	printPathReleases(output, input.PathReleases, "Stop managing")
+	printReleases(output, input.PathReleases, input.CarrierReleases, "Stop managing")
 	facts := resourcePlanFactsFrom(input)
 	var ambiguous map[topology.SubjectID]bool
 	if !options.Verbose {

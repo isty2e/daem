@@ -369,6 +369,14 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		}
 	}
 	carrierRegistryAdded := false
+	if planned.pathRelease != nil {
+		if _, selected := planned.pathRelease.record.Carriers(); selected {
+			if err := builder.AddLogicalPair(planned.context.Paths.CarrierClaimRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
+				return applyAuthorityEvidence{}, err
+			}
+			carrierRegistryAdded = true
+		}
+	}
 	for _, action := range planned.assessment.Reconciliation.Relations() {
 		if action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry && !carrierRegistryAdded {
 			if err := builder.AddLogicalPair(

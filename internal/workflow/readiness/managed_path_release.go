@@ -6,11 +6,13 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -24,7 +26,10 @@ import (
 // ordinary assessment sees the projected epoch; the writer needs the original.
 type PathRelease struct {
 	reconcileprojection.ManagedPathRelease
-	Owner stateauthority.Authority
+	Owner           stateauthority.Authority
+	Carriers        []durablecarrier.ManagedCarrierIdentity
+	GlobalClaims    *durablecarrier.OwnRelease
+	remainingClaims durablecarrier.GlobalCarrierClaims
 }
 
 func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
@@ -55,7 +60,9 @@ func planRelease(ctx context.Context, input Input, settingOnly bool) (*PathRelea
 	if err != nil {
 		return nil, err
 	}
-	paths := before.ManagedPaths()
+	paths := slices.DeleteFunc(before.ManagedPaths(), func(row durable.ManagedPathState) bool {
+		return aggregate.IsAgentConfigDocumentSubject(row.Subject())
+	})
 	if settingOnly {
 		paths = nil
 	}
@@ -113,13 +120,19 @@ func planRelease(ctx context.Context, input Input, settingOnly bool) (*PathRelea
 			return nil, err
 		}
 	}
-	if !settingOnly && len(plan.Retiring) == 0 {
+	release := &PathRelease{ManagedPathRelease: plan, Owner: own.Owner}
+	if !settingOnly && !input.SelectedProjections.Restricted() {
+		if err := release.includeCarriers(ctx, input, input.Environment.Unmanaged()); err != nil {
+			return nil, err
+		}
+	}
+	if !settingOnly && len(release.Retiring) == 0 && len(release.Carriers) == 0 {
 		return nil, nil
 	}
 	if !input.PersistenceEpoch.owner.ExactEqual(own.Owner) {
 		return nil, fmt.Errorf("management owner changed since State was read")
 	}
-	return &PathRelease{ManagedPathRelease: plan, Owner: own.Owner}, nil
+	return release, nil
 }
 
 func includeHookAssetReleases(input Input, selected reconcileprojection.ManagedPathReleaseInput, plan *reconcileprojection.ManagedPathRelease) error {
@@ -156,6 +169,9 @@ func (release PathRelease) RemainingInput(input Input) Input {
 	projected := *input.PersistenceEpoch
 	projected.currentState = release.After
 	projected.releasing = release.Outputs
+	if release.GlobalClaims != nil {
+		projected.globalCarrierClaims = release.remainingClaims
+	}
 	input.PersistenceEpoch = &projected
 	return input
 }

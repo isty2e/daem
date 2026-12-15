@@ -87,7 +87,7 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		return NativeSourcePreparation{}, err
 	}
 
-	sources, err := input.SourceEpoch.NativeSources(ctx, input.inspection.verifiable(input.Environment.AgentConfigs()), input.Selection)
+	sources, err := input.SourceEpoch.NativeSources(ctx, input.inspection.verifiable(input.Environment.ManagedAgentConfigs()), input.Selection)
 	if err != nil {
 		return NativeSourcePreparation{}, err
 	}

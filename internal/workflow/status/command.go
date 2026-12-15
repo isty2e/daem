@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
@@ -55,6 +56,7 @@ type CommandResult struct {
 	LockfileMissing         bool
 	Reconciliation          reconcile.Result
 	PathReleases            []reconcile.PathRelease
+	CarrierReleases         []durablecarrier.ManagedCarrierIdentity
 	PathExclusions          []desired.ManagementUnit
 	AgentConfigDeclarations []entity.ID // nil until a complete assessment is available
 	Diagnostics             []findings.Diagnostic
@@ -68,6 +70,7 @@ type CommandResult struct {
 func (result CommandResult) CheckClean() bool {
 	return result.PermissionProtection.KnownClear() && !result.LockfileMissing &&
 		len(result.PathReleases) == 0 &&
+		len(result.CarrierReleases) == 0 &&
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
@@ -127,6 +130,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	}
 	if release != nil {
 		result.PathReleases = release.Retiring
+		result.CarrierReleases = release.Carriers
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
 
@@ -209,7 +213,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceres
 	result.LockfileMissing = lockfileMissing
 	if !lockfileMissing {
 		if err := lockrefine.ValidateCurrentExtensionOrder(
-			environment.Extensions(),
+			environment.ManagedExtensions(),
 			locked,
 			aggregatecodec.ExtensionOrderIdentityResolver(paths),
 		); err != nil {
@@ -289,7 +293,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceres
 	if err := ctx.Err(); err != nil {
 		return commandInputs{}, result, err
 	}
-	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.Extensions(), selection)
+	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.ManagedExtensions(), selection)
 	if err != nil {
 		return commandInputs{}, result, err
 	}

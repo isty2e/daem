@@ -99,15 +99,18 @@ func executeWithDependencies(
 	}
 	var releaseProgress managementrelease.Progress
 	approvedReleases := planned.result.PathReleases
+	approvedCarriers := planned.result.CarrierReleases
 	remainderAttempted := false
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
 		result.PathReleaseProgress = releaseProgress
 		result.PathReleases = nil
+		result.CarrierReleases = nil
 		if releaseProgress.Settled() {
 			result.PathReleases = slices.Clone(approvedReleases)
-			result.ActionCount += len(approvedReleases)
+			result.CarrierReleases = slices.Clone(approvedCarriers)
+			result.ActionCount += len(approvedReleases) + len(approvedCarriers)
 		}
 		if continuationConflicts != nil && len(continuationConflicts.approved) > len(result.DeferredOutputs) {
 			result.DeferredOutputs = slices.Clone(continuationConflicts.approved)
@@ -425,7 +428,7 @@ func executeWithDependencies(
 			return err
 		}
 		if current.nativePlan != nil {
-			if _, err := current.context.SourceEpoch.NativeSources(ctx, current.context.RuntimeEnvironment.AgentConfigs(), current.context.Selection); err != nil {
+			if _, err := current.context.SourceEpoch.NativeSources(ctx, current.context.RuntimeEnvironment.ManagedAgentConfigs(), current.context.Selection); err != nil {
 				return err
 			}
 			if err := current.assessment.RecheckKeyRemovals(ctx); err != nil {

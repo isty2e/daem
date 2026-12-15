@@ -135,7 +135,7 @@ func resolveSourceEpochWithResolver(
 }
 
 func admitOrdinarySourceEpoch(environment desired.Environment) error {
-	if len(environment.AgentConfigs()) != 0 {
+	if len(environment.ManagedAgentConfigs()) != 0 {
 		return fmt.Errorf("native source observation requires explicit native selection")
 	}
 	return nil

@@ -83,7 +83,7 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, environment de
 			}
 		}
 	}
-	resources := environment.AgentConfigs()
+	resources := environment.ManagedAgentConfigs()
 	candidates := make([]nativeDocumentObservationCandidate, 0, len(resources))
 	for _, resource := range resources {
 		if err := ctx.Err(); err != nil {

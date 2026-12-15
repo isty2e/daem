@@ -48,14 +48,12 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 }
 
 func nativeDocumentInputs(ctx context.Context, environment desired.Environment) ([]nativeDocumentInput, error) {
-	documents := make([]nativeDocumentInput, 0, len(environment.AgentConfigs()))
-	destinations := make(map[aggregate.DocumentAddress]entity.ID, len(environment.AgentConfigs()))
-	for _, config := range environment.AgentConfigs() {
+	configs := environment.ManagedAgentConfigs()
+	documents := make([]nativeDocumentInput, 0, len(configs))
+	destinations := make(map[aggregate.DocumentAddress]entity.ID, len(configs))
+	for _, config := range configs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
-			continue
 		}
 		placement, err := nativePlacement(config)
 		if err != nil {

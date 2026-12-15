@@ -48,24 +48,44 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	if err != nil {
 		return nil, err
 	}
-	_, _, codec, err := nativePersistenceCodecs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	physical, raw, err := statefile.LoadPhysicalFileWithOptions(ctx, path, statefile.ReadOptions{
-		Codec: codec, PhysicalPathBudget: work,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if !before.Equal(physical.Snapshot()) {
-		return nil, fmt.Errorf("management release State changed during planning")
+	control := journalrecord.ReleaseControl{Role: journalrecord.ReleaseState, Namespace: release.Owner.StatefileAuthority()}
+	images := make(map[string][]byte)
+	if missing := loaded.PersistenceEpoch.MissingState(); missing.Path() != "" {
+		current, err := statefile.ObserveMissingState(ctx, missing.Path(), work)
+		if err != nil {
+			return nil, err
+		}
+		if !current.Equal(missing) || !before.Equal(release.After) {
+			return nil, fmt.Errorf("management release requires unchanged absent State")
+		}
+	} else {
+		_, _, codec, err := nativePersistenceCodecs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		physical, raw, err := statefile.LoadPhysicalFileWithOptions(ctx, path, statefile.ReadOptions{
+			Codec: codec, PhysicalPathBudget: work,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !before.Equal(physical.Snapshot()) {
+			return nil, fmt.Errorf("management release State changed during planning")
+		}
+		original := raw.Content()
+		images[journalrecord.StateBeforeName] = original
+		control.BeforeSHA256 = journalrecord.Fingerprint(original)
+		control.BeforeMode = raw.Mode().Perm()
+		if !before.Equal(release.After) {
+			content, err := physical.Codec().EncodeState(release.After)
+			if err != nil {
+				return nil, err
+			}
+			images[journalrecord.StateAfterName] = content
+			control.AfterSHA256 = journalrecord.Fingerprint(content)
+		}
 	}
 
-	content, err := physical.Codec().EncodeState(release.After)
-	if err != nil {
-		return nil, err
-	}
 	parent, err := rootedpath.CaptureCanonicalRootNoFollowBounded(filepath.Dir(path), physicalwork.MaximumPhysicalPathDepth, work)
 	if err != nil {
 		return nil, err
@@ -79,17 +99,14 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 		return nil, err
 	}
 
-	original := raw.Content()
 	input := journalrecord.ManagementReleaseInput{
 		OperationID: journalpublication.PlanningOperationID(),
 		Owner:       release.Owner,
-		Controls: []journalrecord.ReleaseControl{{
-			Role: journalrecord.ReleaseState, Namespace: release.Owner.StatefileAuthority(),
-			BeforeSHA256: journalrecord.Fingerprint(original), BeforeMode: raw.Mode().Perm(),
-			AfterSHA256: journalrecord.Fingerprint(content),
-		}},
+		Controls:    []journalrecord.ReleaseControl{control},
 		Storage: &journalrecord.StateStorage{
-			Parent: provenance, BeforeBytes: int64(len(original)), AfterBytes: int64(len(content)),
+			Parent:      provenance,
+			BeforeBytes: int64(len(images[journalrecord.StateBeforeName])),
+			AfterBytes:  int64(len(images[journalrecord.StateAfterName])),
 		},
 	}
 	if release.Outputs != nil {
@@ -98,6 +115,13 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 			return nil, err
 		}
 		input.Outputs = &journalrecord.ReleaseOutputs{Registry: registry.Exact(), Selected: *release.Outputs}
+	}
+	if release.GlobalClaims != nil {
+		registry, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(loaded.Paths.CarrierClaimRegistryPath, physicalwork.MaximumPhysicalPathDepth, work)
+		if err != nil {
+			return nil, err
+		}
+		input.Carriers = &journalrecord.ReleaseCarriers{Registry: registry.Exact(), Selected: *release.GlobalClaims}
 	}
 	record, err := journalrecord.NewManagementRelease(input)
 	if err != nil {
@@ -125,7 +149,7 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	return &managedPathRelease{
 		approval: journalrecord.Fingerprint(approval),
 		record:   record, statePath: path,
-		images: map[string][]byte{journalrecord.StateBeforeName: original, journalrecord.StateAfterName: content},
+		images: images,
 	}, nil
 }
 
@@ -171,7 +195,7 @@ func (guard applyExecutionGuard) executePathRelease(
 
 	return managementrelease.ExecuteFresh(ctx, managementrelease.FreshRelease{
 		Record: record, JournalEntry: entry, Images: release.images,
-		Paths: managementrelease.Paths{State: paths.StatefilePath, RecoveryDir: paths.RecoveryDir, OutputRegistry: paths.OwnershipRegistryPath},
+		Paths: managementrelease.Paths{State: paths.StatefilePath, RecoveryDir: paths.RecoveryDir, OutputRegistry: paths.OwnershipRegistryPath, CarrierRegistry: paths.CarrierClaimRegistryPath},
 	}, managementrelease.Options{
 		Filesystem: filesystem, Work: work,
 		RequireControlsWritable: func(ctx context.Context, controls []pathauthority.Exact) error {

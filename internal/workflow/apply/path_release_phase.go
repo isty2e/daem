@@ -120,7 +120,7 @@ func (path preservedReleasePath) overlaps(entry mutation.DirectoryEntryAuthority
 // A native release protects the recorded document, even if the current
 // profile now selects a different root. A binding is not a lookup path.
 func preserveReleasePath(loaded commandContext, plan *readiness.PathRelease, release reconcile.PathRelease) (preservedReleasePath, error) {
-	if _, _, native := topologyprojection.AgentConfigKeyIdentity(release.Subject()); !native {
+	if _, _, native := topologyprojection.AgentConfigKeyIdentity(release.Subject()); !native && !aggregate.IsAgentConfigDocumentSubject(release.Subject()) {
 		return observeReleasePath(loaded, release)
 	}
 	if plan.Outputs != nil {

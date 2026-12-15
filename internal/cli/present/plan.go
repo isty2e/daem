@@ -7,6 +7,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/internal/desired"
@@ -24,6 +25,7 @@ type HumanPlanInput struct {
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result
 	PathReleases       []reconcile.PathRelease
+	CarrierReleases    []durablecarrier.ManagedCarrierIdentity
 	PathExclusions     []desired.ManagementUnit
 	MCPStatuses        []MCPStatus
 }
@@ -51,6 +53,7 @@ type PlanJSONInput struct {
 	LockOnly             LockOnlyResources
 	Reconciliation       reconcile.Result
 	PathReleases         []reconcile.PathRelease
+	CarrierReleases      []durablecarrier.ManagedCarrierIdentity
 	PathExclusions       []desired.ManagementUnit
 	HostRouteAttempts    []durableattempt.HostRouteAttempt
 	Diagnostics          []findings.Diagnostic
@@ -206,7 +209,7 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	reconciliation := input.Reconciliation
-	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings, input.DeferredOutputs, input.PathReleases)
+	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings, input.DeferredOutputs, input.PathReleases, input.CarrierReleases)
 	if err != nil {
 		return err
 	}
@@ -271,8 +274,14 @@ func pathExclusionRows(units []desired.ManagementUnit) []planJSONPathExclusion {
 	return rows
 }
 
-func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput, releases []reconcile.PathRelease) ([]planJSONAction, error) {
-	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount()+len(releases))
+func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput, releases []reconcile.PathRelease, carriers []durablecarrier.ManagedCarrierIdentity) ([]planJSONAction, error) {
+	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount()+len(releases)+len(carriers))
+	for _, identity := range carriers {
+		result = append(result, planJSONAction{
+			Kind: "release", Reason: "excluded", Subject: carrierIdentityDisclosureFor(identity).relationSubject,
+			Target: string(identity.Target()), Scope: string(identity.Scope()),
+		})
+	}
 	for _, release := range releases {
 		resourceID, resource := planJSONEntityResource(release.Subject())
 		row := planJSONAction{

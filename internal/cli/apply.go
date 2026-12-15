@@ -159,9 +159,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					LockfilePath:         planning.LockfilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(planning.LockOnly),
 					Reconciliation:       planning.Reconciliation,
-					PathReleases:         planning.PathReleases,
-					Diagnostics:          planning.Diagnostics,
-					MCPStatuses:          mcpStatuses,
+					PathReleases:         planning.PathReleases, CarrierReleases: planning.CarrierReleases,
+					Diagnostics: planning.Diagnostics,
+					MCPStatuses: mcpStatuses,
 				}
 				exitCode := 0
 				if planning.Reconciliation.HasErrors() {
@@ -232,10 +232,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					StatefilePath:        readinessPlanning.StatefilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(readinessPlanning.LockOnly),
 					Reconciliation:       readinessPlanning.Reconciliation,
-					PathReleases:         readinessPlanning.PathReleases,
-					MCPStatuses:          mcpStatuses,
-					Diagnostics:          readinessPlanning.Diagnostics,
-					Failure:              &failure,
+					PathReleases:         readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+					MCPStatuses: mcpStatuses,
+					Diagnostics: readinessPlanning.Diagnostics,
+					Failure:     &failure,
 				}
 				return finishPreparedApplyJSON(response, 1, func(output io.Writer) error {
 					return renderJSON.result(output, jsonInput)
@@ -256,7 +256,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				clipresent.PrintActionPlanWithOptions(
 					stderr,
 					"apply",
-					clipresent.HumanPlanInput{Reconciliation: readinessPlanning.Reconciliation, ClaudeHookSettings: readinessPlanning.ClaudeHookSettings, PathReleases: readinessPlanning.PathReleases},
+					clipresent.HumanPlanInput{Reconciliation: readinessPlanning.Reconciliation, ClaudeHookSettings: readinessPlanning.ClaudeHookSettings, PathReleases: readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases},
 					clipresent.HumanOptions{Verbose: *verbose},
 				)
 				clipresent.PrintCarrierReconciliationWithOptions(stderr, readinessPlanning.Reconciliation, clipresent.HumanOptions{Verbose: *verbose})
@@ -281,8 +281,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				PermissionProtection: readinessPlanning.PermissionProtection,
 				RecoveryCleanup:      readinessPlanning.RecoveryCleanup,
 				Reconciliation:       readinessPlanning.Reconciliation,
-				PathReleases:         readinessPlanning.PathReleases,
-				DeferredOutputs:      readinessPlanning.DeferredOutputs,
+				PathReleases:         readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+				DeferredOutputs: readinessPlanning.DeferredOutputs,
 			}); err != nil {
 				return failApplyProjection(response, err, false)
 			}
@@ -304,8 +304,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			clipresent.PrintApplyChangesWithOptions(stdout, clipresent.HumanPlanInput{
 				ClaudeHookSettings: readinessPlanning.ClaudeHookSettings,
 				Reconciliation:     readinessPlanning.Reconciliation,
-				PathReleases:       readinessPlanning.PathReleases,
-				MCPStatuses:        mcpStatuses,
+				PathReleases:       readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+				MCPStatuses: mcpStatuses,
 			}, humanOptions)
 			clipresent.PrintDiagnosticsWithOptions(stdout, readinessPlanning.Diagnostics, humanOptions)
 			clipresent.PrintApplyDeferrals(stdout, "Conflicts to leave unchanged", readinessPlanning.DeferredOutputs)
@@ -376,7 +376,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					StatefilePath:          result.StatefilePath,
 					LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
 					Reconciliation:         result.Reconciliation,
-					PathReleases:           readinessPlanning.PathReleases,
+					PathReleases:           readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
 					PathReleaseProgress:    result.PathReleaseProgress,
 					RemainderAttempted:     result.RemainderAttempted,
 					ClaudeHookSettings:     result.ClaudeHookSettings,
@@ -396,7 +396,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			}
 			clipresent.PrintApplyDeferrals(stderr, "Conflicts left unchanged", result.DeferredOutputs)
 			clipresent.PrintRecoveryCleanup(stderr, result.RecoveryCleanup)
-			clipresent.PrintReleasedPaths(stderr, result.PathReleases)
+			clipresent.PrintReleases(stderr, result)
 			if progress := result.PathReleaseProgress; progress.Attempted() && !progress.Settled() {
 				fmt.Fprintln(stderr, "Management release not confirmed. Check daem recover --dry-run before retrying.")
 			} else if progress.Settled() && !result.RemainderAttempted && len(readinessPlanning.Reconciliation.MutatingDecisions()) != 0 {
@@ -438,7 +438,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				StatefilePath:          result.StatefilePath,
 				LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
 				Reconciliation:         result.Reconciliation,
-				PathReleases:           readinessPlanning.PathReleases,
+				PathReleases:           readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
 				PathReleaseProgress:    result.PathReleaseProgress,
 				RemainderAttempted:     result.RemainderAttempted,
 				ClaudeHookSettings:     result.ClaudeHookSettings,
@@ -475,7 +475,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		var presentErr error
 		if *verbose {
 			clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
-			clipresent.PrintReleasedPaths(stdout, result.PathReleases)
+			clipresent.PrintReleases(stdout, result)
 			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions, result.DeferredOutputs)
 			presentErr = clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions)
 		} else {
@@ -710,7 +710,7 @@ func newRelationOrderRiskAuthorizer(
 }
 
 func applyConfirmationRequired(planning applyworkflow.CommandResult) bool {
-	if len(planning.PathReleases) != 0 || len(planning.RecoveryCleanup) != 0 || len(planning.Reconciliation.NativeNarrowings()) != 0 || len(planning.Reconciliation.MutatingDecisions()) != 0 {
+	if len(planning.PathReleases)+len(planning.CarrierReleases) != 0 || len(planning.RecoveryCleanup) != 0 || len(planning.Reconciliation.NativeNarrowings()) != 0 || len(planning.Reconciliation.MutatingDecisions()) != 0 {
 		return true
 	}
 	for _, action := range planning.Reconciliation.Relations() {

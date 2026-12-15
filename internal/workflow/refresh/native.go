@@ -44,7 +44,7 @@ type nativeRefreshObservation struct {
 }
 
 func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, before durable.Snapshot) (result *nativeRefreshObservation, returnErr error) {
-	if len(environment.AgentConfigs()) == 0 && !locked.ContainsAgentConfig() && !before.ContainsAgentConfig() {
+	if len(environment.ManagedAgentConfigs()) == 0 && !locked.ContainsAgentConfig() && !before.ContainsAgentConfig() {
 		return nil, nil
 	}
 	selection, err := targetselection.ForDiagnostics(nil)
@@ -60,7 +60,7 @@ func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environmen
 		return nil, err
 	}
 	var sources []lockobserve.NativeSourceObservation
-	for _, config := range nativeOnly.AgentConfigs() {
+	for _, config := range nativeOnly.ManagedAgentConfigs() {
 		source, err := epoch.NativeSource(ctx, config)
 		if err != nil {
 			return nil, err

@@ -30,8 +30,8 @@ func ExpectedManagedPaths(
 		return nil, fmt.Errorf("desired environment: %w", err)
 	}
 	contracts := make([]lock.LockedSubjectContract, 0)
-	for _, config := range environment.AgentConfigs() {
-		if config.Ownership() != agentconfig.OwnershipDocument || environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
+	for _, config := range environment.ManagedAgentConfigs() {
+		if config.Ownership() != agentconfig.OwnershipDocument {
 			continue
 		}
 		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax()})

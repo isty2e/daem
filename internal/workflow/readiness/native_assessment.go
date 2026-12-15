@@ -109,7 +109,7 @@ func requireOrdinaryNativeSourceAgreement(ctx context.Context, resolver liveDest
 }
 
 func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) (nativeAssessmentSources, error) {
-	sources, err := epoch.NativeSources(ctx, inspection.verifiable(input.Environment.AgentConfigs()), input.Selection)
+	sources, err := epoch.NativeSources(ctx, inspection.verifiable(input.Environment.ManagedAgentConfigs()), input.Selection)
 	if err != nil {
 		return nativeAssessmentSources{}, err
 	}

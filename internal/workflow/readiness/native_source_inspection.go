@@ -48,7 +48,7 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 
 	failures := make(map[entity.ID]reconcile.ActionReason)
 	staleKeys := make(map[entity.ID]lockobserve.NativeSourceStaleError)
-	for _, config := range input.Environment.AgentConfigs() {
+	for _, config := range input.Environment.ManagedAgentConfigs() {
 		source, locked := input.Lockfile.Locked.ExactSupplySubject(config.ID())
 		placement, placed := source.AgentConfigPlacement()
 		if !locked || !placed || placement.Target() != config.Target() || !input.Selection.Includes(config.Target()) {

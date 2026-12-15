@@ -3,6 +3,7 @@ package desired
 import (
 	"slices"
 
+	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/desired/hook"
@@ -82,6 +83,13 @@ func (environment Environment) ManagedHooks() ([]hook.Hook, error) {
 func (environment Environment) ManagedHookAssets() []hookasset.HookAsset {
 	return slices.DeleteFunc(environment.HookAssets(), func(asset hookasset.HookAsset) bool {
 		return environment.unmanaged.ExcludesResource(asset.ID(), asset.Scope(), "")
+	})
+}
+
+// ManagedAgentConfigs keeps key-owned sources even when no keys remain active.
+func (environment Environment) ManagedAgentConfigs() []agentconfig.Config {
+	return slices.DeleteFunc(environment.AgentConfigs(), func(value agentconfig.Config) bool {
+		return environment.unmanaged.ExcludesResource(value.ID(), value.Scope(), value.Target())
 	})
 }
 

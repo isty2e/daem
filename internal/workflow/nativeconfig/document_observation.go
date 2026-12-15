@@ -88,7 +88,7 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, r
 			aliases[address] = struct{}{}
 		}
 	}
-	for _, config := range input.Environment.AgentConfigs() {
+	for _, config := range input.Environment.ManagedAgentConfigs() {
 		if !input.Selection.Includes(config.Target()) {
 			continue
 		}

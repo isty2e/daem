@@ -136,8 +136,8 @@ func (checks *keyRemovalChecks) sources(ctx context.Context, input assessmentPla
 	recipes := make(map[aggregate.DocumentAddress][]entity.ID)
 	needed := make(map[entity.ID][]departingKey)
 	var outside []aggregate.DocumentAddress
-	for _, config := range input.environment.AgentConfigs() {
-		if config.Ownership() != agentconfig.OwnershipKeys || input.environment.Unmanaged().ExcludesResource(config.ID(), config.Scope(), config.Target()) {
+	for _, config := range input.environment.ManagedAgentConfigs() {
+		if config.Ownership() != agentconfig.OwnershipKeys {
 			continue
 		}
 		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{

@@ -75,6 +75,7 @@ type ApplyResultJSONInput struct {
 	LockOnly               LockOnlyResources
 	Reconciliation         reconcile.Result
 	PathReleases           []reconcile.PathRelease
+	CarrierReleases        []durablecarrier.ManagedCarrierIdentity
 	PathReleaseProgress    managementrelease.Progress
 	RemainderAttempted     bool
 	ExecutionAttempted     bool
@@ -133,7 +134,7 @@ type pathReleaseResultJSON struct {
 }
 
 func (input ApplyResultJSONInput) pathReleaseResult() *pathReleaseResultJSON {
-	if len(input.PathReleases) == 0 {
+	if len(input.PathReleases)+len(input.CarrierReleases) == 0 {
 		return nil
 	}
 	progress := input.PathReleaseProgress
@@ -157,7 +158,7 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 	}
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	relations := input.Reconciliation.Relations()
-	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings, input.DeferredOutputs, input.PathReleases)
+	actions, err := planJSONActionsForPlan(input.Reconciliation, input.ClaudeHookSettings, input.DeferredOutputs, input.PathReleases, input.CarrierReleases)
 	if err != nil {
 		return err
 	}

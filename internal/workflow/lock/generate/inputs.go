@@ -17,7 +17,7 @@ func ConsumedLocalPaths(input Input) ([]string, error) {
 		if discovery.Previous != nil && discovery.Previous.Version == lock.CurrentVersion {
 			return nil, nil
 		}
-		for _, config := range input.Environment.AgentConfigs() {
+		for _, config := range input.Environment.ManagedAgentConfigs() {
 			if config.Ownership() == agentconfig.OwnershipKeys {
 				sources = append(sources, config.Source())
 			}

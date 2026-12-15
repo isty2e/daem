@@ -32,6 +32,14 @@ func excludedSetting(policy desired.UnmanagedSet, state durable.ManagedAggregate
 	return ok && id.Kind() == entity.KindHook && policy.ExcludesResource(id, value.Scope(), value.Target())
 }
 
+func nativeReleaseAddress(registry ownership.Registry, selected reconcileprojection.ManagedPathReleaseInput, subject topology.SubjectID, destination output.Destination, footprint output.Footprint) (ownership.ManagedAddress, error) {
+	binding, found := registry.DocumentBinding(selected.Owner.Key(), destination)
+	if !found {
+		return ownership.ManagedAddress{}, fmt.Errorf("cannot release %q without its document binding", subject)
+	}
+	return ownership.NewManagedAddress(binding.PathAuthority(), footprint)
+}
+
 // Select from recorded contributions, not the remaining lock. Partition
 // claims only after all selected departures from a document are known.
 func includeSettingReleases(ctx context.Context, input Input, selected reconcileprojection.ManagedPathReleaseInput, registry ownership.Registry, plan *reconcileprojection.ManagedPathRelease) error {
@@ -41,6 +49,35 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 		removed     []ownership.ManagedAddress
 	}
 	groups := make(map[pathauthority.Exact]documentGroup)
+	for _, state := range selected.Before.ManagedPaths() {
+		subject := state.Subject()
+		if !aggregate.IsAgentConfigDocumentSubject(subject) || !selected.SelectedProjections.Includes(subject) {
+			continue
+		}
+		consumers := state.ConsumerTargets()
+		if len(consumers) != 1 {
+			return fmt.Errorf("dedicated configuration %q requires one recorded target", subject)
+		}
+		id, _ := topologyprojection.EntityID(subject)
+		if !selected.SelectedTargets.Contains(consumers[0]) || !input.Environment.Unmanaged().ExcludesResource(id, state.Scope(), consumers[0]) {
+			continue
+		}
+		if _, present := input.Lockfile.Locked.Subject(subject); present {
+			return fmt.Errorf("excluded document %q is still active in the lock; run daem lock", subject)
+		}
+
+		address, err := nativeReleaseAddress(registry, selected, subject, state.Destination(), output.WholePathFootprint())
+		if err != nil {
+			return err
+		}
+		if _, overlap := groups[address.PathAuthority()]; overlap {
+			return fmt.Errorf("dedicated configuration %q overlaps another document", subject)
+		}
+		groups[address.PathAuthority()] = documentGroup{destination: state.Destination(), removed: []ownership.ManagedAddress{address}}
+		plan.Retiring = append(plan.Retiring, reconcile.NewPathRelease(state, nil))
+		subjects = append(subjects, subject)
+	}
+
 	rows := selected.Before.ManagedAggregates()
 	remaining := make(map[aggregate.ProjectionAddress]int)
 	for _, state := range rows {
@@ -63,12 +100,8 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 		var address ownership.ManagedAddress
 		_, native := aggregate.AgentConfigSyntaxForCodec(value.CodecContractID())
 		if native {
-			binding, found := registry.DocumentBinding(selected.Owner.Key(), destination)
-			if !found {
-				return fmt.Errorf("cannot release %q without its document binding", state.Subject())
-			}
 			var err error
-			address, err = ownership.NewManagedAddress(binding.PathAuthority(), value.Footprint())
+			address, err = nativeReleaseAddress(registry, selected, state.Subject(), destination, value.Footprint())
 			if err != nil {
 				return err
 			}
@@ -89,6 +122,9 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 		// Codex MCP and native keys can address one file through distinct
 		// logical roots. Settle its claims once, using the native binding.
 		group := groups[address.PathAuthority()]
+		if len(group.removed) != 0 && group.removed[0].Footprint() == output.WholePathFootprint() {
+			return fmt.Errorf("setting %q overlaps a dedicated configuration", state.Subject())
+		}
 		if len(group.removed) != 0 && group.destination != destination && native {
 			if _, bound := registry.DocumentBinding(selected.Owner.Key(), group.destination); bound {
 				return fmt.Errorf("release would combine distinct bindings at one document")

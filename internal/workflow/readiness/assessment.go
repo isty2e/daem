@@ -384,7 +384,7 @@ func buildAssessment(
 	}
 
 	var declaredCodex []desiredextension.Extension
-	for _, declaration := range environment.Extensions() {
+	for _, declaration := range environment.ManagedExtensions() {
 		if declaration.Target() == target.TargetCodex && selection.Includes(target.TargetCodex) {
 			declaredCodex = append(declaredCodex, declaration)
 		}

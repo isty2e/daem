@@ -21,6 +21,11 @@ type projectRootFingerprintFacts struct {
 }
 
 func requiresProjectRootAuthority(planned commandPlan) bool {
+	for _, identity := range planned.result.CarrierReleases {
+		if identity.Scope() == target.ScopeProject {
+			return true
+		}
+	}
 	for _, state := range planned.result.PathReleases {
 		if state.Scope() == target.ScopeProject {
 			return true

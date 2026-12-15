@@ -510,6 +510,7 @@ type CommandResult struct {
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
 	PathReleases             []reconcile.PathRelease
+	CarrierReleases          []durablecarrier.ManagedCarrierIdentity
 	PathReleaseProgress      managementrelease.Progress
 	RemainderAttempted       bool
 	NamedWorkOnly            bool
@@ -912,7 +913,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	if err != nil {
 		return planned, err
 	}
-	if release != nil && len(release.Retiring) != 0 {
+	if release != nil && (len(release.Retiring) != 0 || len(release.Carriers) != 0) {
 		planned.pathRelease, err = preparePathRelease(ctx, loaded, release)
 		if err != nil {
 			return planned, err
@@ -925,6 +926,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			planned.preserved = append(planned.preserved, kept)
 		}
 		result.PathReleases = release.Retiring
+		result.CarrierReleases = release.Carriers
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
 	if input.setting.releaseOnly() {
@@ -1173,7 +1175,7 @@ func loadCommandInputsAtPaths(
 		lockfileMissing = true
 	} else if input.setting == nil {
 		if err := validateSelectedExtensionOrder(
-			environment.Extensions(),
+			environment.ManagedExtensions(),
 			locked,
 			aggregatecodec.ExtensionOrderIdentityResolver(paths),
 		); err != nil {
@@ -1336,7 +1338,7 @@ func loadCommandInputsAtPaths(
 	if err := ctx.Err(); err != nil {
 		return commandContext{}, result, err
 	}
-	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.Extensions(), selection)
+	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.ManagedExtensions(), selection)
 	if err != nil {
 		return commandContext{}, result, err
 	}
