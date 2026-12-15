@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/execute"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
@@ -18,6 +19,8 @@ import (
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 // The remaining assessment already uses projected State and ownership. Drop
@@ -87,10 +90,47 @@ func preflightReleaseWork(ctx context.Context, current commandPlan, providers []
 type preservedReleasePath struct {
 	release reconcile.PathRelease
 	entry   mutation.DirectoryEntryAuthorityObservation
+	bound   pathauthority.Exact
 }
 
 func (path preservedReleasePath) equal(other preservedReleasePath) bool {
-	return path.release.Subject() == other.release.Subject() && path.release.Destination() == other.release.Destination() && path.entry.Equal(other.entry)
+	if path.release.Subject() != other.release.Subject() || path.release.Destination() != other.release.Destination() {
+		return false
+	}
+	if !path.bound.IsZero() {
+		return path.bound.Equal(other.bound)
+	}
+	return path.entry.Equal(other.entry)
+}
+
+func (path preservedReleasePath) sameEntry(entry mutation.DirectoryEntryAuthorityObservation) bool {
+	if !path.bound.IsZero() {
+		return entry.MatchesRetainedExact(path.bound)
+	}
+	return path.entry.Equal(entry)
+}
+
+func (path preservedReleasePath) overlaps(entry mutation.DirectoryEntryAuthorityObservation) bool {
+	if !path.bound.IsZero() {
+		return entry.MayOverlapExact(path.bound)
+	}
+	return path.entry.MayOverlap(entry)
+}
+
+// A native release protects the recorded document, even if the current
+// profile now selects a different root. A binding is not a lookup path.
+func preserveReleasePath(loaded commandContext, plan *readiness.PathRelease, release reconcile.PathRelease) (preservedReleasePath, error) {
+	if _, _, native := topologyprojection.AgentConfigKeyIdentity(release.Subject()); !native {
+		return observeReleasePath(loaded, release)
+	}
+	if plan.Outputs != nil {
+		for _, document := range plan.Outputs.Documents() {
+			if binding, ok := document.BindingBefore().Get(); ok && binding.Destination() == release.Destination() {
+				return preservedReleasePath{release: release, bound: binding.PathAuthority()}, nil
+			}
+		}
+	}
+	return preservedReleasePath{}, fmt.Errorf("release lacks a native binding for %q", release.Destination())
 }
 
 func observeReleasePath(loaded commandContext, release reconcile.PathRelease) (preservedReleasePath, error) {
@@ -99,7 +139,7 @@ func observeReleasePath(loaded commandContext, release reconcile.PathRelease) (p
 		return preservedReleasePath{}, err
 	}
 	entry, err := mutation.ObserveDirectoryEntryAuthorityBounded(path, physicalwork.MaximumPhysicalPathDepth, loaded.physicalBudget)
-	return preservedReleasePath{release, entry}, err
+	return preservedReleasePath{release: release, entry: entry}, err
 }
 
 // Include record-only adoptions: they can reclaim a preserved installation
@@ -120,16 +160,18 @@ func requireReleaseDisjoint(planned commandPlan, writes mutation.PhysicalAuthori
 		entries = append(entries, entry)
 	}
 	for _, kept := range planned.preserved {
-		current, err := observeReleasePath(planned.context, kept.release)
-		if err != nil {
-			return err
-		}
-		if !kept.equal(current) {
-			return fmt.Errorf("destination %q selected for release has changed", kept.release.Destination())
+		if kept.bound.IsZero() {
+			current, err := observeReleasePath(planned.context, kept.release)
+			if err != nil {
+				return err
+			}
+			if !kept.equal(current) {
+				return fmt.Errorf("destination %q selected for release has changed", kept.release.Destination())
+			}
 		}
 		siblingEdit := kept.allowsSiblingEdit(planned)
 		for _, entry := range entries {
-			if kept.entry.MayOverlap(entry) && !(siblingEdit && kept.entry.Equal(entry)) {
+			if kept.overlaps(entry) && !(siblingEdit && kept.sameEntry(entry)) {
 				return fmt.Errorf("apply work overlaps destination %q selected for release", kept.release.Destination())
 			}
 		}
@@ -149,7 +191,7 @@ func (path preservedReleasePath) allowsSiblingEdit(plan commandPlan) bool {
 			return true
 		}
 		for _, group := range plan.assessment.NativeApproval {
-			if group.Authority.Equal(path.entry) && slices.Contains(group.Aliases, document) {
+			if path.sameEntry(group.Authority) && slices.Contains(group.Aliases, document) {
 				return true
 			}
 		}

@@ -3,7 +3,9 @@ package readiness
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
@@ -48,9 +50,13 @@ func PlanPathRelease(ctx context.Context, input Input) (*PathRelease, error) {
 	if err != nil {
 		return nil, err
 	}
+	ordinary := slices.DeleteFunc(before.ManagedAggregates(), func(row durable.ManagedAggregateState) bool {
+		_, _, native := topologyprojection.AgentConfigKeyIdentity(row.Subject())
+		return native
+	})
 	own, err := ownershipobserve.Build(ownershipobserve.Input{
 		Paths: input.Paths, Resolver: ownershipobserve.DestinationResolver(input.Resolver),
-		StatePaths: before.ManagedPaths(), StateAggregates: before.ManagedAggregates(),
+		StatePaths: before.ManagedPaths(), StateAggregates: ordinary,
 		Selection: input.Selection, Registry: registry,
 	})
 	if err != nil {

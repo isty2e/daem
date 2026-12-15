@@ -16,6 +16,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 func excludedSetting(policy desired.UnmanagedSet, state durable.ManagedAggregateState) bool {
@@ -24,6 +25,9 @@ func excludedSetting(policy desired.UnmanagedSet, state durable.ManagedAggregate
 		id, err := entity.New(entity.KindMCPServer, name)
 		return err == nil && policy.ExcludesResource(id, value.Scope(), value.Target())
 	}
+	if id, key, ok := topologyprojection.AgentConfigKeyIdentity(state.Subject()); ok {
+		return policy.ExcludesKey(id, value.Scope(), value.Target(), key)
+	}
 	return false
 }
 
@@ -31,7 +35,11 @@ func excludedSetting(policy desired.UnmanagedSet, state durable.ManagedAggregate
 // claims only after all selected departures from a document are known.
 func includeSettingReleases(ctx context.Context, input Input, selected reconcileprojection.ManagedPathReleaseInput, registry ownership.Registry, plan *reconcileprojection.ManagedPathRelease) error {
 	var subjects []topology.SubjectID
-	groups := make(map[output.Destination][]ownership.ManagedAddress)
+	type documentGroup struct {
+		destination output.Destination
+		removed     []ownership.ManagedAddress
+	}
+	groups := make(map[pathauthority.Exact]documentGroup)
 	for _, state := range selected.Before.ManagedAggregates() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -45,13 +53,42 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 		}
 		plan.Retiring = append(plan.Retiring, reconcile.NewSettingRelease(state))
 		subjects = append(subjects, state.Subject())
-		if value.Scope() == target.ScopeGlobal {
+		destination := value.AggregateRoot()
+		var address ownership.ManagedAddress
+		_, native := aggregate.AgentConfigSyntaxForCodec(value.CodecContractID())
+		if native {
+			binding, found := registry.DocumentBinding(selected.Owner.Key(), destination)
+			if !found {
+				return fmt.Errorf("cannot release %q without its document binding", state.Subject())
+			}
+			var err error
+			address, err = ownership.NewManagedAddress(binding.PathAuthority(), value.Footprint())
+			if err != nil {
+				return err
+			}
+		} else if value.Scope() == target.ScopeGlobal {
 			claim, err := settingClaim(selected, state)
 			if err != nil {
 				return err
 			}
-			groups[value.AggregateRoot()] = append(groups[value.AggregateRoot()], claim.Address())
+			address = claim.Address()
+		} else {
+			continue
 		}
+
+		// Codex MCP and native keys can address one file through distinct
+		// logical roots. Settle its claims once, using the native binding.
+		group := groups[address.PathAuthority()]
+		if len(group.removed) != 0 && group.destination != destination && native {
+			if _, bound := registry.DocumentBinding(selected.Owner.Key(), group.destination); bound {
+				return fmt.Errorf("release would combine distinct bindings at one document")
+			}
+		}
+		if len(group.removed) == 0 || native {
+			group.destination = destination
+		}
+		group.removed = append(group.removed, address)
+		groups[address.PathAuthority()] = group
 	}
 	if len(subjects) == 0 {
 		return nil
@@ -67,11 +104,11 @@ func includeSettingReleases(ctx context.Context, input Input, selected reconcile
 		claims = plan.Outputs.UnboundClaims()
 	}
 	var documents []ownership.OwnDocumentRelease
-	for destination, removed := range groups {
+	for _, group := range groups {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		document, err := settingDocumentRelease(registry, destination, selected, after, removed)
+		document, err := settingDocumentRelease(registry, group.destination, selected, after, group.removed)
 		if err != nil {
 			return err
 		}

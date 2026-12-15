@@ -909,7 +909,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			return planned, err
 		}
 		for _, state := range release.Retiring {
-			kept, err := observeReleasePath(loaded, state)
+			kept, err := preserveReleasePath(loaded, release, state)
 			if err != nil {
 				return planned, err
 			}

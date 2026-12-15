@@ -175,7 +175,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 		}
 	}
 
-	if err := request.includeRecordedConfigWork(placements, before, subjects); err != nil {
+	if err := request.includeRecordedConfigWork(placements, before, environment.Unmanaged(), subjects, matchedKeys); err != nil {
 		return reconcile.SelectedProjections{}, err
 	}
 	for _, key := range request.keys {
@@ -185,8 +185,8 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	}
 	for _, id := range request.resources {
 		placement, native := placements[id]
-		emptyKeySelection := native && placement.Ownership() == agentconfig.OwnershipKeys && len(request.keys) == 0
-		if matches[id] == 0 && !emptyKeySelection && !exact[id] {
+		keySelection := native && placement.Ownership() == agentconfig.OwnershipKeys
+		if matches[id] == 0 && !keySelection && !exact[id] {
 			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only does not match a managed output in the selected lock and targets")
 		}
 		if id.Kind() != entity.KindAgentConfig && matches[id] > 1 {
@@ -204,14 +204,16 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 func (request NamedSelection) includeRecordedConfigWork(
 	placements map[entity.ID]configuration.Placement,
 	before durable.Snapshot,
+	policy desired.UnmanagedSet,
 	subjects map[topology.SubjectID]struct{},
+	matchedKeys map[output.KeyPath]struct{},
 ) error {
 	if len(placements) == 0 {
 		return nil
 	}
 	for _, state := range before.ManagedAggregates() {
-		id, _, key := topologyprojection.AgentConfigKeyIdentity(state.Subject())
-		if !key {
+		id, key, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
+		if !native {
 			continue
 		}
 		placement, selected := placements[id]
@@ -227,6 +229,10 @@ func (request NamedSelection) includeRecordedConfigWork(
 		}
 		if len(request.keys) == 0 {
 			subjects[state.Subject()] = struct{}{}
+		} else if slices.Contains(request.keys, key) && policy.ExcludesExactKey(id, document.Scope(), document.Target(), key) {
+			// Omission alone must not turn --key into permission to remove an old value.
+			subjects[state.Subject()] = struct{}{}
+			matchedKeys[key] = struct{}{}
 		}
 	}
 	for _, state := range before.ManagedPaths() {

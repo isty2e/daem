@@ -20,6 +20,7 @@ import (
 )
 
 type nativeDocumentInput struct {
+	policy    desired.UnmanagedSet
 	config    agentconfig.Config
 	placement configuration.Placement
 }
@@ -61,7 +62,7 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 			}
 			destinations[address] = config.ID()
 		}
-		documents = append(documents, nativeDocumentInput{config: config, placement: placement})
+		documents = append(documents, nativeDocumentInput{policy: environment.Unmanaged(), config: config, placement: placement})
 	}
 	return buildResolved(ctx, environment, resolver, options, documents, limits)
 }
@@ -103,7 +104,7 @@ func lockResolvedNativeDocument(ctx context.Context, document nativeDocumentInpu
 	bytes := content.Bytes()
 	var keys []aggregate.SubjectContribution
 	if document.config.Ownership() == agentconfig.OwnershipKeys {
-		keys, err = nativefragment.AgentConfigKeyContributions(ctx, document.config, bytes, limits)
+		keys, err = nativefragment.ManagedAgentConfigKeyContributions(ctx, document.config, bytes, limits, document.policy)
 		if err != nil {
 			return nil, err
 		}

@@ -7,6 +7,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/keypath"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -82,6 +83,18 @@ func (environment Environment) ManagedMCPServers() ([]mcp.Server, error) {
 func (set UnmanagedSet) ExcludesResource(id entity.ID, scope target.Scope, consumer target.Target) bool {
 	unit := ManagementUnit{resource: id, scope: scope, target: consumer}
 	return set.Resolve(unit, true) == ManagementUnmanaged
+}
+
+// ExcludesKey matches an atomic key or its entire configuration.
+func (set UnmanagedSet) ExcludesKey(id entity.ID, scope target.Scope, consumer target.Target, key keypath.KeyPath) bool {
+	unit := ManagementUnit{resource: id, scope: scope, target: consumer, key: key}
+	return set.Resolve(unit, true) == ManagementUnmanaged
+}
+
+// ExcludesExactKey distinguishes an explicit key selection from an inherited
+// whole-configuration exclusion when resolving a named release.
+func (set UnmanagedSet) ExcludesExactKey(id entity.ID, scope target.Scope, consumer target.Target, key keypath.KeyPath) bool {
+	return !key.IsRoot() && set.contains(ManagementUnit{resource: id, scope: scope, target: consumer, key: key})
 }
 
 // managedTargets narrows a copy of the recipe's targets, never the declaration.

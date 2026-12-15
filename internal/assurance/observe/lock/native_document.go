@@ -23,6 +23,7 @@ import (
 )
 
 type nativeDocumentObservationCandidate struct {
+	policy    desired.UnmanagedSet
 	resource  agentconfig.Config
 	locked    lock.LockedSubjectContract
 	placement configuration.Placement
@@ -52,14 +53,14 @@ func resolveNativeDocumentSourceEpoch(ctx context.Context, resolver acquisition.
 	if err := lock.Validate(locked); err != nil {
 		return SourceEpoch{}, err
 	}
-	candidates, err := nativeDocumentLockObservationCandidates(ctx, environment.AgentConfigs(), locked, selection, limits)
+	candidates, err := nativeDocumentLockObservationCandidates(ctx, environment, locked, selection, limits)
 	if err != nil {
 		return SourceEpoch{}, err
 	}
 	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, candidates)
 }
 
-func nativeDocumentLockObservationCandidates(ctx context.Context, resources []agentconfig.Config, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) ([]nativeDocumentObservationCandidate, error) {
+func nativeDocumentLockObservationCandidates(ctx context.Context, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) ([]nativeDocumentObservationCandidate, error) {
 	keys := make(map[entity.ID]map[topology.SubjectID]lock.LockedSubjectContract)
 	for _, contract := range locked.Locked.Subjects() {
 		if err := ctx.Err(); err != nil {
@@ -78,6 +79,7 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, resources []ag
 			}
 		}
 	}
+	resources := environment.AgentConfigs()
 	candidates := make([]nativeDocumentObservationCandidate, 0, len(resources))
 	for _, resource := range resources {
 		if err := ctx.Err(); err != nil {
@@ -100,7 +102,7 @@ func nativeDocumentLockObservationCandidates(ctx context.Context, resources []ag
 		if err != nil {
 			return nil, err
 		}
-		candidates = append(candidates, nativeDocumentObservationCandidate{resource: resource, locked: contract, placement: placement, limits: limits, keys: keys[resource.ID()]})
+		candidates = append(candidates, nativeDocumentObservationCandidate{policy: environment.Unmanaged(), resource: resource, locked: contract, placement: placement, limits: limits, keys: keys[resource.ID()]})
 	}
 	return candidates, nil
 }
@@ -150,7 +152,7 @@ func (candidate nativeDocumentObservationCandidate) matchesKeyProjections(ctx co
 	if err != nil {
 		return false, err
 	}
-	items, err := nativefragment.AgentConfigKeyContributions(ctx, candidate.resource, content.Bytes(), candidate.limits)
+	items, err := nativefragment.ManagedAgentConfigKeyContributions(ctx, candidate.resource, content.Bytes(), candidate.limits, candidate.policy)
 	if err != nil {
 		return false, err
 	}

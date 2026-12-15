@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/desired"
 	desiredagentconfig "github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
@@ -16,6 +17,12 @@ import (
 // AgentConfigKeyContributions refines loaded source data, not source locators or
 // host observations. Limits belong to the calling operation's admission policy.
 func AgentConfigKeyContributions(ctx context.Context, config desiredagentconfig.Config, content []byte, limits configdocument.Limits) ([]aggregate.SubjectContribution, error) {
+	return ManagedAgentConfigKeyContributions(ctx, config, content, limits, desired.UnmanagedSet{})
+}
+
+// ManagedAgentConfigKeyContributions applies exclusions to validated atomic paths,
+// leaving the full recipe available for later reactivation.
+func ManagedAgentConfigKeyContributions(ctx context.Context, config desiredagentconfig.Config, content []byte, limits configdocument.Limits, policy desired.UnmanagedSet) ([]aggregate.SubjectContribution, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("configuration refinement context is required")
 	}
@@ -60,6 +67,9 @@ func AgentConfigKeyContributions(ctx context.Context, config desiredagentconfig.
 		contract, err := profile.AgentConfigProjectionContract(placement, footprint)
 		if err != nil {
 			return nil, err
+		}
+		if policy.ExcludesKey(config.ID(), config.Scope(), config.Target(), leaf.Path) {
+			continue
 		}
 		subject, err := topologyprojection.AgentConfigKeySubject(config.ID(), config.Target(), config.Scope(), leaf.Path)
 		if err != nil {

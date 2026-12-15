@@ -249,9 +249,162 @@ ownership='keys'
 	}
 }
 
+func TestReleaseNativeKeyAndUpdateSibling(t *testing.T) {
+	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
+		t.Run(string(scope), func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, false)
+			source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+			writeApplyFile(t, paths.ManifestPath, nativeReleaseManifest(scope, source))
+			writeApplyFile(t, source, "model='old'\n'ui/scale'=3\n")
+			relockPaths(t, paths)
+			ordinary := CommandInput{ManifestPath: paths.ManifestPath}
+			applyPaths(t, ordinary)
+
+			directory := filepath.Join(paths.ManifestRoot, ".codex")
+			if scope == target.ScopeGlobal {
+				directory = os.Getenv("CODEX_HOME")
+			}
+			path := filepath.Join(directory, "config.toml")
+			writeApplyFile(t, path, "model='old'\n'ui/scale'=7\n")
+			writeApplyFile(t, source, "model='new'\n'ui/scale'=3\n")
+			input := settingReleaseInput(t, paths, entity.KindAgentConfig, "preferences", target.TargetCodex, scope, "/ui~1scale")
+			result := applyPaths(t, input)
+			if !result.PathReleaseProgress.Retired() || len(result.PathReleases) != 1 {
+				t.Fatal("expected one setting release")
+			}
+			content, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(content), "new") || !strings.Contains(string(content), "7") {
+				t.Fatalf("lost sibling edit or local value: %s, %v", content, err)
+			}
+			store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, err := store.Load(t.Context())
+			rows := loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()
+			if err != nil || len(registry.DocumentBindings()) != 1 || len(registry.Claims()) != 1 || len(rows) != 1 ||
+				registry.Claims()[0].Address().Footprint() != rows[0].Contribution().Footprint() || rows[0].Subject() == result.PathReleases[0].Subject() {
+				t.Fatalf("expected only the sibling's binding and claim: %v", err)
+			}
+			if retry := applyPaths(t, input); retry.ActionCount != 0 {
+				t.Fatalf("repeat release: %d actions", retry.ActionCount)
+			}
+
+			relockPaths(t, paths)
+			ordinary.ManageUnmanagedMatches = true
+			refused, err := PlanWrite(t.Context(), ordinary)
+			if err == nil {
+				refused.Close()
+				t.Fatal("changed key could be enrolled on re-entry")
+			}
+			blocked := false
+			for _, decision := range refused.Reconciliation.Decisions() {
+				if part, ok := decision.Aggregate(); ok && part.Subject() == result.PathReleases[0].Subject() && part.Reason() == reconcile.ReasonUnmanagedOutputExists {
+					blocked = true
+				}
+			}
+			if !blocked {
+				t.Fatalf("expected refusal for the changed key: %v", err)
+			}
+			assertApplyFileContent(t, path, string(content))
+		})
+	}
+}
+
+func TestReleaseNativeLastKeyByName(t *testing.T) {
+	paths := documentProtectionCommandFixture(t, true)
+	relockPaths(t, paths)
+	ordinary := CommandInput{ManifestPath: paths.ManifestPath}
+	applyPaths(t, ordinary)
+	before := loadApplyStatefile(t, paths.StatefilePath)
+	path := filepath.Join(paths.ManifestRoot, ".codex", "config.toml")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := settingReleaseInput(t, paths, entity.KindAgentConfig, "preferences", target.TargetCodex, target.ScopeProject, "/model")
+	input.NamedSelection, err = ParseNamedSelection([]string{"agent-config/preferences"}, []string{"/model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := applyPaths(t, input)
+	if !result.PathReleaseProgress.Retired() || len(result.PathReleases) != 1 || len(loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()) != 0 {
+		t.Fatal("expected only the selected key to leave management")
+	}
+	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := store.Load(t.Context())
+	if err != nil || len(registry.DocumentBindings()) != 0 || len(registry.Claims()) != 0 {
+		t.Fatalf("last key kept its binding or claim: %v", err)
+	}
+	assertApplyFileContent(t, path, string(content))
+	relockPaths(t, paths)
+	ordinary.ManageUnmanagedMatches = true
+	applyPaths(t, ordinary)
+	if !before.Equal(loadApplyStatefile(t, paths.StatefilePath)) {
+		t.Fatal("explicit adoption did not restore the key")
+	}
+}
+
+func TestReleaseNativeAndMCPInOneDocument(t *testing.T) {
+	paths := documentProtectionCommandFixture(t, false)
+	source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+	writeApplyFile(t, paths.ManifestPath, nativeReleaseManifest(target.ScopeGlobal, source)+`
+[[mcp_server]]
+name='test'
+scope='global'
+transport='stdio'
+command='example'
+`)
+	relockPaths(t, paths)
+	applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+	path := filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := releaseSettings(
+		t, paths,
+		excludedUnit(t, entity.KindAgentConfig, "preferences", target.TargetCodex, target.ScopeGlobal, "/model"),
+		excludedUnit(t, entity.KindMCPServer, "test", target.TargetCodex, target.ScopeGlobal, ""),
+	)
+	result := applyPaths(t, input)
+	if !result.PathReleaseProgress.Retired() || len(result.PathReleases) != 2 || len(loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()) != 0 {
+		t.Fatal("expected both settings to leave management")
+	}
+	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := store.Load(t.Context())
+	if err != nil || len(registry.DocumentBindings()) != 0 || len(registry.Claims()) != 0 {
+		t.Fatalf("shared file kept stale ownership: %v", err)
+	}
+	assertApplyFileContent(t, path, string(content))
+}
+
+func nativeReleaseManifest(scope target.Scope, source string) string {
+	return fmt.Sprintf(`version=1
+targets=['codex']
+[[agent_config]]
+id='preferences'
+scope='%s'
+path='config.toml'
+source='%s'
+ownership='keys'
+`, scope, source)
+}
+
 // Supply the policy at the normalized declaration boundary until the public
 // reader admits all resource kinds. Generation and apply see the same intent.
 func settingReleaseInput(t *testing.T, paths daempaths.Paths, kind entity.Kind, name string, consumer target.Target, scope target.Scope, pointer string) CommandInput {
+	t.Helper()
+	return releaseSettings(t, paths, excludedUnit(t, kind, name, consumer, scope, pointer))
+}
+
+func excludedUnit(t *testing.T, kind entity.Kind, name string, consumer target.Target, scope target.Scope, pointer string) desired.ManagementUnit {
 	t.Helper()
 	id, err := entity.New(kind, name)
 	if err != nil {
@@ -265,7 +418,12 @@ func settingReleaseInput(t *testing.T, paths daempaths.Paths, kind entity.Kind, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	excluded, err := desired.NewUnmanagedSet([]desired.ManagementUnit{unit})
+	return unit
+}
+
+func releaseSettings(t *testing.T, paths daempaths.Paths, units ...desired.ManagementUnit) CommandInput {
+	t.Helper()
+	excluded, err := desired.NewUnmanagedSet(units)
 	if err != nil {
 		t.Fatal(err)
 	}

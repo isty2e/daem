@@ -161,7 +161,7 @@ func TestNativeDocumentSourceEpochSharesBatchAndRetainsRawSiblingWithoutPartialO
 		t.Fatal(err)
 	}
 	recorder := &recordingSourceBatchResolver{inner: resolver}
-	candidates, err := nativeDocumentLockObservationCandidates(t.Context(), fixture.environment.AgentConfigs(), fixture.locked, fixture.selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})
+	candidates, err := nativeDocumentLockObservationCandidates(t.Context(), fixture.environment, fixture.locked, fixture.selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})
 	if err != nil {
 		t.Fatal(err)
 	}
