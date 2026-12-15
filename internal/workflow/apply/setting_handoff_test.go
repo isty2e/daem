@@ -16,6 +16,23 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
+func settingRequest(unit desired.ManagementUnit) desired.ManagementRequest {
+	request := desired.ManagementRequest{Operands: []string{unit.Resource().Kind().PublicName(), unit.Resource().Name()}, Scope: unit.Scope(), Targets: []target.Target{unit.Target()}}
+	if !unit.Key().IsRoot() {
+		pointer := unit.Key().String()
+		request.Key = &pointer
+	}
+	return request
+}
+
+func PlanSettingAdoption(ctx context.Context, path string, unit desired.ManagementUnit) (*PreparedWrite, error) {
+	return PlanAdoption(ctx, path, settingRequest(unit))
+}
+
+func PlanSettingRelease(ctx context.Context, path string, unit desired.ManagementUnit) (*PreparedWrite, error) {
+	return PlanRelease(ctx, path, settingRequest(unit))
+}
+
 type settingPlanner func(context.Context, string, desired.ManagementUnit) (*PreparedWrite, error)
 
 func prepareSetting(t *testing.T, plan settingPlanner, manifest string, unit desired.ManagementUnit) *PreparedWrite {

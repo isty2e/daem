@@ -178,6 +178,28 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 		}
 		group.desired = append(group.desired, contribution)
 	}
+	// A handler is independently selectable, but its container claim and
+	// ordering also depend on recorded siblings. Carry their exact baselines
+	// through the merge, never their unselected recipes.
+	for _, state := range input.States {
+		if input.SelectedProjections.Includes(state.Subject()) {
+			continue
+		}
+		c := state.Contribution()
+		group := groups[c.Address()]
+		if group == nil || !input.SelectedProjections.Adopts(group.desired[0].SubjectID()) {
+			continue
+		}
+		if _, hook := aggregate.HookPlacementForCodec(c.CodecContractID()); !hook {
+			continue
+		}
+		item, err := aggregate.NewSubjectContribution(state.Subject(), c)
+		if err != nil {
+			return nil, err
+		}
+		group.previous = append(group.previous, state)
+		group.desired = append(group.desired, item)
+	}
 	relocating := relocatingAggregateSubjects(input.Desired, input.States)
 	for subject, state := range states {
 		prior := state.Contribution().Contract()

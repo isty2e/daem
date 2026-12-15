@@ -190,7 +190,7 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		if execution.request.setting == nil {
+		if execution.request.handoff == nil {
 			metadataErr = attemptMetadataConversion(ctx, planned)
 		}
 	}
@@ -284,14 +284,18 @@ func executeWithDependencies(
 		uncompensatedEffectsAttempted = uncompensatedEffectsAttempted || progress.Attempted()
 		return err
 	}
-	if currentInput.setting != nil {
-		if currentInput.setting.release {
+	if currentInput.handoff != nil {
+		if currentInput.handoff.release {
 			if current.pathRelease != nil {
 				err = settleRelease()
 			}
 			return disclose(current), err
 		}
-		if len(current.assessment.Reconciliation.MutatingDecisions()) == 0 {
+		changed := len(current.assessment.Reconciliation.MutatingDecisions()) != 0
+		for _, action := range current.assessment.Reconciliation.CarrierAdoptions() {
+			changed = changed || action.StateOnly()
+		}
+		if !changed {
 			return disclose(current), nil
 		}
 	}

@@ -51,6 +51,25 @@ func NewCarrierIntents(locked lock.File, codex []lock.LockedSubjectContract) (Ca
 	return intents, nil
 }
 
+func NewAdoptionIntents(locked lock.File, expected []lock.LockedSubjectContract) (CarrierIntents, error) {
+	var intents CarrierIntents
+	for _, contract := range expected {
+		current, present := locked.Locked.Subject(contract.SubjectID())
+		if !present || !current.Equal(contract) {
+			return CarrierIntents{}, fmt.Errorf("extension %q requires a current lock; run daem lock", contract.EntityID())
+		}
+		record, ok, err := newCarrierRelationRecord(current)
+		if err != nil {
+			return CarrierIntents{}, err
+		}
+		if !ok {
+			return CarrierIntents{}, fmt.Errorf("extension %q has no carrier relation", contract.EntityID())
+		}
+		intents.records = append(intents.records, record)
+	}
+	return intents, nil
+}
+
 func newCarrierRelationRecord(contract lock.LockedSubjectContract) (carrierRelationRecord, bool, error) {
 	_, ok, err := lock.DelegatedRelationCarrier(contract)
 	if err != nil || !ok {

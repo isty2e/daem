@@ -25,7 +25,7 @@ type assessmentDecisionPlan struct {
 	projections []mcpobserve.LockedProjectionObservation
 }
 
-func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
+func buildCarrierEntryFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
 	relations, err := reconcilehostroute.BuildRelationActions(reconcilehostroute.RelationInput{
 		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, PendingInstalls: input.currentState.PendingCarrierInstalls(),
@@ -42,6 +42,14 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 	if err != nil {
 		return carrierPlanningFacts{}, newRelationReconciliationError(err)
 	}
+	return carrierPlanningFacts{relations: relations, adoptions: adoptions}, nil
+}
+
+func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
+	facts, err := buildCarrierEntryFacts(input, claims, pending, observations)
+	if err != nil {
+		return carrierPlanningFacts{}, err
+	}
 	absences, err := reconcilehostroute.BuildCarrierAbsenceActions(reconcilehostroute.CarrierAbsenceInput{
 		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, AllClaims: claims, PendingRemovals: pending,
@@ -50,7 +58,8 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 	if err != nil {
 		return carrierPlanningFacts{}, fmt.Errorf("plan carrier retirements: %w", err)
 	}
-	return carrierPlanningFacts{relations: relations, adoptions: adoptions, absences: absences}, nil
+	facts.absences = absences
+	return facts, nil
 }
 
 // assembleAssessment publishes only current facts. The after-plan has no

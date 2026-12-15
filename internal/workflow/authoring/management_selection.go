@@ -6,79 +6,17 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
-	"github.com/isty2e/daem/internal/keypath"
+
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/target"
 )
 
-// PolicyRequest addresses portable recipe uses. An omitted key selects a
-// resource; an explicit root pointer must not turn into a whole-resource edit.
-type PolicyRequest struct {
-	Operands []string
-	Scope    target.Scope
-	Targets  []target.Target
-	Key      *string
-}
-
-type policySelector struct {
-	ids     []entity.ID
-	scope   target.Scope
-	targets []target.Target
-	key     keypath.KeyPath
-}
-
-func (request PolicyRequest) selector() (policySelector, error) {
-	if len(request.Operands) == 0 {
-		return policySelector{}, fmt.Errorf("specify a resource kind and one or more IDs")
-	}
-	selector := policySelector{scope: request.Scope}
-	if request.Scope != "" {
-		if _, err := target.ParseScope(string(request.Scope)); err != nil {
-			return policySelector{}, err
-		}
-	}
-	var err error
-	selector.targets, err = target.CanonicalSet(request.Targets)
-	if err != nil {
-		return policySelector{}, err
-	}
-	if len(request.Operands) == 1 {
-		id, err := entity.ParsePublicReference(request.Operands[0])
-		if err != nil {
-			return policySelector{}, err
-		}
-		selector.ids = []entity.ID{id}
-	} else {
-		kind, err := entity.ParsePublicKind(request.Operands[0])
-		if err != nil {
-			return policySelector{}, err
-		}
-		for _, name := range request.Operands[1:] {
-			id, err := entity.New(kind, name)
-			if err != nil {
-				return policySelector{}, err
-			}
-			selector.ids = append(selector.ids, id)
-		}
-	}
-	if request.Key != nil {
-		if len(selector.ids) != 1 || selector.ids[0].Kind() != entity.KindAgentConfig {
-			return policySelector{}, fmt.Errorf("--key requires one agent-config ID")
-		}
-		selector.key, err = keypath.ParseKeyPath(*request.Key)
-		if err != nil {
-			return policySelector{}, err
-		}
-		if selector.key.IsRoot() {
-			return policySelector{}, fmt.Errorf("--key requires a non-root JSON Pointer")
-		}
-	}
-	slices.SortFunc(selector.ids, entity.Compare)
-	selector.ids = slices.Compact(selector.ids)
-	return selector, nil
-}
+type (
+	PolicyRequest  = desired.ManagementRequest
+	policySelector desired.ManagementSelection
+)
 
 // PolicyPlacement distinguishes who can read this destination from the
 // consumers for whom daem would still manage it after the edit.
@@ -98,24 +36,21 @@ type policySelection struct {
 func (selector policySelector) resolve(env desired.Environment) (policySelection, error) {
 	recipes := make(map[entity.ID][]desired.ManagementUnit)
 	for _, unit := range env.RecipeUnits() {
-		if selector.scope == "" || selector.scope == unit.Scope() {
+		if selector.Scope == "" || selector.Scope == unit.Scope() {
 			recipes[unit.Resource()] = append(recipes[unit.Resource()], unit)
 		}
 	}
-	paths, err := selectedRecipePaths(env, selector.ids)
+	paths, err := selectedRecipePaths(env, selector.Resources)
 	if err != nil {
 		return policySelection{}, err
 	}
 
 	var selection policySelection
 	var units []desired.ManagementUnit
-	for _, id := range selector.ids {
+	for _, id := range selector.Resources {
 		uses := recipes[id]
-		consumers := selector.targets
+		consumers := selector.Targets
 		if id.Kind() == entity.KindHookAsset {
-			if len(consumers) != 0 {
-				return policySelection{}, fmt.Errorf("hook assets do not accept --target")
-			}
 			consumers = []target.Target{""}
 		} else if len(consumers) == 0 {
 			if len(uses) == 0 {
@@ -130,7 +65,7 @@ func (selector policySelector) resolve(env desired.Environment) (policySelection
 		}
 
 		for _, consumer := range consumers {
-			scope := selector.scope
+			scope := selector.Scope
 			if scope == "" {
 				for _, use := range uses {
 					if use.Target() != consumer {
@@ -145,14 +80,14 @@ func (selector policySelector) resolve(env desired.Environment) (policySelection
 					return policySelection{}, fmt.Errorf("cannot infer scope for %q at target %q; specify --scope", id, consumer)
 				}
 			}
-			unit, err := desired.NewManagementUnit(id, scope, consumer, selector.key)
+			unit, err := desired.NewManagementUnit(id, scope, consumer, selector.Key)
 			if err != nil {
 				return policySelection{}, err
 			}
 			units = append(units, unit)
 		}
 		for _, placement := range paths[id] {
-			if selector.scope != "" && placement.Scope() != selector.scope {
+			if selector.Scope != "" && placement.Scope() != selector.Scope {
 				continue
 			}
 			peers := placement.ConsumerTargets()

@@ -77,7 +77,8 @@ func EditManagement(ctx context.Context, options ExecutionOptions, operation Pol
 	if err != nil {
 		return PolicyResult{}, err
 	}
-	selector, err := request.selector()
+	selection, err := request.Resolve()
+	selector := policySelector(selection)
 	if err != nil {
 		return PolicyResult{}, err
 	}
@@ -208,7 +209,7 @@ func (selector policySelector) load(ctx context.Context, paths daempaths.Paths, 
 		if err == nil {
 			candidate.prior, candidate.matched = prior, &base
 			env = base.Recipes()
-		} else if operation == Unmanage && selector.ids[0].Kind() == entity.KindSkill && len(env.SkillSets()) != 0 {
+		} else if operation == Unmanage && selector.Resources[0].Kind() == entity.KindSkill && len(env.SkillSets()) != 0 {
 			// An unrelated stale recipe prevents contraction but need not
 			// invalidate the selector's own evidence.
 			if expanded, expandErr := prior.Locked.ExpandSkills(env); expandErr == nil {

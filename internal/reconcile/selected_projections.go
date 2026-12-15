@@ -12,7 +12,21 @@ import (
 // change. The zero value leaves projection selection to the target scope.
 type SelectedProjections struct {
 	subjects map[topology.SubjectID]struct{}
+	adoption bool
 	excluded map[topology.SubjectID]struct{}
+}
+
+func SelectForAdoption(subjects []topology.SubjectID) (SelectedProjections, error) {
+	selected, err := NewSelectedProjections(subjects)
+	if err != nil {
+		return SelectedProjections{}, err
+	}
+	selected.adoption = true
+	return selected, nil
+}
+
+func (selected SelectedProjections) Adopts(subject topology.SubjectID) bool {
+	return selected.adoption && selected.Includes(subject)
 }
 
 func NewSelectedProjections(subjects []topology.SubjectID) (SelectedProjections, error) {

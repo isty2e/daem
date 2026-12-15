@@ -47,7 +47,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return applyAuthorityEvidence{}, err
 	}
 	result := planned.result
-	declarations := planned.context.setting.declarations(result.ManifestPath, result.LockfilePath)
+	declarations := planned.context.handoff.declarations(result.ManifestPath, result.LockfilePath)
 	builder := operationplan.NewBuilder(operationplan.RevisionsFirstEffect, declarations, 0)
 	physicalOccupancies := make(physicalOccupancyIndex)
 	nativeActors := make(map[aggregate.DocumentAddress]aggregate.DocumentAddress)

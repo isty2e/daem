@@ -20,7 +20,7 @@ var errRecoveryCleanupFailed = errors.New("approved recovery cleanup did not com
 type RecoveryCleanupStep = workspacecleanup.Step
 
 func canPlanRecoveryCleanup(input CommandInput, paths daempaths.Paths, lockfile string) bool {
-	return input.nativeReplacement == nil && input.setting == nil && lockfile == paths.LockfilePath
+	return input.nativeReplacement == nil && input.handoff == nil && lockfile == paths.LockfilePath
 }
 
 func recoveryCleanupPlanningError(fence, proof error) error {

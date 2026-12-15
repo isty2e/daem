@@ -397,6 +397,14 @@ func (environment Environment) ReturningArtifactSources(selected UnmanagedSet) [
 	return environment.entityArtifactSources(returning)
 }
 
+func (environment Environment) SelectedArtifactSources(ids []entity.ID) []source.Source {
+	selected := make(map[entity.ID]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = true
+	}
+	return environment.entityArtifactSources(selected)
+}
+
 func (environment Environment) entityArtifactSources(selected map[entity.ID]bool) []source.Source {
 	var result []source.Source
 	add := func(id entity.ID, input source.Source) {

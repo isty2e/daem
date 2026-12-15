@@ -11,6 +11,76 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+// ManagementRequest addresses portable recipe uses. An omitted key selects a
+// resource; an explicit root pointer must not turn into a whole-resource edit.
+type ManagementRequest struct {
+	Operands []string
+	Scope    target.Scope
+	Targets  []target.Target
+	Key      *string
+}
+
+type ManagementSelection struct {
+	Resources []entity.ID
+	Scope     target.Scope
+	Targets   []target.Target
+	Key       keypath.KeyPath
+}
+
+func (request ManagementRequest) Resolve() (ManagementSelection, error) {
+	if len(request.Operands) == 0 {
+		return ManagementSelection{}, fmt.Errorf("specify a resource kind and one or more IDs")
+	}
+	selector := ManagementSelection{Scope: request.Scope}
+	if request.Scope != "" {
+		if _, err := target.ParseScope(string(request.Scope)); err != nil {
+			return ManagementSelection{}, err
+		}
+	}
+	var err error
+	selector.Targets, err = target.CanonicalSet(request.Targets)
+	if err != nil {
+		return ManagementSelection{}, err
+	}
+	if len(request.Operands) == 1 {
+		id, err := entity.ParsePublicReference(request.Operands[0])
+		if err != nil {
+			return ManagementSelection{}, err
+		}
+		selector.Resources = []entity.ID{id}
+	} else {
+		kind, err := entity.ParsePublicKind(request.Operands[0])
+		if err != nil {
+			return ManagementSelection{}, err
+		}
+		for _, name := range request.Operands[1:] {
+			id, err := entity.New(kind, name)
+			if err != nil {
+				return ManagementSelection{}, err
+			}
+			selector.Resources = append(selector.Resources, id)
+		}
+	}
+	if request.Key != nil {
+		if len(selector.Resources) != 1 || selector.Resources[0].Kind() != entity.KindAgentConfig {
+			return ManagementSelection{}, fmt.Errorf("--key requires one agent-config ID")
+		}
+		selector.Key, err = keypath.ParseKeyPath(*request.Key)
+		if err != nil {
+			return ManagementSelection{}, err
+		}
+		if selector.Key.IsRoot() {
+			return ManagementSelection{}, fmt.Errorf("--key requires a non-root JSON Pointer")
+		}
+	}
+	if selector.Resources[0].Kind() == entity.KindHookAsset && len(selector.Targets) != 0 {
+		return ManagementSelection{}, fmt.Errorf("hook assets do not accept --target")
+	}
+	slices.SortFunc(selector.Resources, entity.Compare)
+	selector.Resources = slices.Compact(selector.Resources)
+	return selector, nil
+}
+
 // ManagementIntent distinguishes a managed recipe, explicit non-management,
 // and omission. It grants no authority over installed outputs.
 type ManagementIntent uint8

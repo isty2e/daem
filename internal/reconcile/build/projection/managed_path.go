@@ -323,7 +323,11 @@ func buildManagedPathDecisions(
 		if hasState {
 			decision = reconcileManagedPathDesired(facts, current, state, evidence)
 		} else {
-			decision = reconcileUnmanagedPath(facts, current, input.ManageUnmanagedMatches, input.Constraints.excludedPeers(facts))
+			peers := input.Constraints.excludedPeers(facts)
+			if input.SelectedProjections.Adopts(facts.Subject) {
+				peers = nil
+			}
+			decision = reconcileUnmanagedPath(facts, current, input.ManageUnmanagedMatches, peers)
 		}
 		if decision.Kind() == reconcile.ManagedPathReplace && moving && len(retained) != 0 {
 			targets := make([]string, 0, len(retained))

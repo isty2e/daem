@@ -23,15 +23,11 @@ import (
 
 func (loaded commandContext) localSourcePaths() ([]string, error) {
 	env := loaded.RuntimeEnvironment
-	if handoff := loaded.setting; handoff != nil {
-		if handoff.release || handoff.unit.Key().IsRoot() {
-			return nil, nil
-		}
-		var err error
-		env, err = env.AgentConfigOnly(handoff.unit.Resource())
-		if err != nil {
-			return nil, err
-		}
+	if loaded.handoff.releaseOnly() {
+		return nil, nil
+	}
+	if loaded.handoff != nil {
+		return localArtifactSourceAuthorityPaths(loaded.Paths, env.SelectedArtifactSources(loaded.NamedSelection.resources))
 	}
 	return localEntityArtifactSourceAuthorityPaths(loaded.Paths, env)
 }
@@ -79,12 +75,16 @@ func localEntityArtifactSourceAuthorityPaths(
 	paths daempaths.Paths,
 	environment desired.Environment,
 ) ([]string, error) {
+	return localArtifactSourceAuthorityPaths(paths, environment.EntityArtifactSources())
+}
+
+func localArtifactSourceAuthorityPaths(paths daempaths.Paths, sources []source.Source) ([]string, error) {
 	resolver, err := localfs.NewResolver(paths.ManifestRoot)
 	if err != nil {
 		return nil, err
 	}
 	seen := make(map[string]struct{})
-	for _, sourceSpec := range environment.EntityArtifactSources() {
+	for _, sourceSpec := range sources {
 		if sourceSpec.Kind() != source.SourceKindLocal {
 			continue
 		}

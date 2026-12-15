@@ -488,7 +488,7 @@ type CommandInput struct {
 	conflictDiscovery      conflictDiscovery
 	approvedHookAssets     reconcile.HookAssetSettlements
 	selectedProjections    reconcile.SelectedProjections
-	setting                *settingHandoff
+	handoff                *localHandoff
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
 	nativeReplacement      topologyprojection.ReplacementSelection
@@ -547,7 +547,8 @@ type commandContext struct {
 	Selection                    targetselection.Selection
 	NamedSelection               NamedSelection
 	SelectedProjections          reconcile.SelectedProjections
-	setting                      *settingHandoff
+	handoff                      *localHandoff
+	releaseUnits                 desired.UnmanagedSet
 	SourceEpoch                  lockobserve.SourceEpoch
 	PersistenceEpoch             readiness.PersistenceEpoch
 	physicalBudget               *physicalwork.Budget
@@ -723,7 +724,7 @@ func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile
 	if err != nil {
 		return qualified, err
 	}
-	declarations, err := captureDeclarationRevisions(ctx, input.setting.declarations(paths.ManifestPath, lockfilePath)...)
+	declarations, err := captureDeclarationRevisions(ctx, input.handoff.declarations(paths.ManifestPath, lockfilePath)...)
 	if err != nil {
 		if barrierErr := barrier.Validate(ctx); barrierErr != nil {
 			return qualified, errors.Join(err, barrierErr)
@@ -905,9 +906,9 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	var release *readiness.PathRelease
 	var err error
 	switch {
-	case input.setting.releaseOnly():
-		release, err = readiness.PlanSettingRelease(ctx, assessmentInput)
-	case input.setting == nil:
+	case input.handoff.releaseOnly():
+		release, err = readiness.PlanLocalRelease(ctx, assessmentInput, loaded.releaseUnits)
+	case input.handoff == nil:
 		release, err = readiness.PlanPathRelease(ctx, assessmentInput)
 	}
 	if err != nil {
@@ -929,7 +930,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		result.CarrierReleases = release.Carriers
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
-	if input.setting.releaseOnly() {
+	if input.handoff.releaseOnly() {
 		// There is no ordinary assessment or remainder. The release record
 		// binds the full before and after snapshots, including retained keys.
 		result.Reconciliation, err = reconcile.NewResult(reconcile.ResultInput{Context: operationContext})
@@ -944,7 +945,14 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		return planned, nil
 	}
 
-	planning, observation, err := assessor(ctx, assessmentInput)
+	carrierAdoption := input.handoff != nil && input.handoff.kind() == entity.KindExtension
+	var planning readiness.Assessment
+	var observation *nativeconfig.AssessmentOperation
+	if carrierAdoption {
+		planning, err = readiness.AssessCarrierAdoption(ctx, assessmentInput, input.handoff.ManagementSelection)
+	} else {
+		planning, observation, err = assessor(ctx, assessmentInput)
+	}
 	planned.nativeOperation = observation
 	if err != nil {
 		if errors.Is(err, readiness.ErrSelectedOwnershipTransition) {
@@ -952,8 +960,8 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		}
 		return planned, err
 	}
-	if input.setting != nil {
-		if err := input.setting.requireAdoption(planning); err != nil {
+	if input.handoff != nil && !carrierAdoption {
+		if err := requireAdoption(planning, loaded.SelectedProjections); err != nil {
 			return planned, err
 		}
 	}
@@ -986,7 +994,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
-	if input.setting == nil {
+	if input.handoff == nil {
 		retained := diagnose.RetainedSkillDiscoveryDiagnostics(ctx, loaded.Paths, loaded.RuntimeEnvironment.Skills(), loaded.Selection, planning.Reconciliation)
 		result.Diagnostics = append(result.Diagnostics, loaded.NamedSelection.diagnostics(retained)...)
 	}
@@ -1141,7 +1149,18 @@ func loadCommandInputsAtPaths(
 	if load == nil {
 		load = declarationmanifest.LoadSelected
 	}
-	environment, paths, err := load(ctx, paths)
+	missingManifest := false
+	if h := input.handoff; h.releaseOnly() && h.kind() == entity.KindAgentConfig && h.Key.IsRoot() {
+		_, statErr := os.Lstat(paths.ManifestPath)
+		missingManifest = os.IsNotExist(statErr)
+	}
+	var environment desired.Environment
+	if !missingManifest {
+		environment, paths, err = load(ctx, paths)
+		if err == nil && input.handoff != nil && input.handoff.kind() == entity.KindExtension {
+			environment, err = declarationmanifest.ResolveSelectedCarrierSources(paths, environment)
+		}
+	}
 	if err != nil {
 		if _, input := declarationmanifest.InputErrorCause(err); input {
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("invalid manifest: %w", err)}
@@ -1158,7 +1177,7 @@ func loadCommandInputsAtPaths(
 	}
 	var locked lock.File
 	var lockfileErr error
-	if !input.setting.releaseOnly() {
+	if !input.handoff.releaseOnly() {
 		locked, lockfileErr = lockfile.Load(ctx, result.LockfilePath)
 	}
 	if lockfileErr == nil && input.nativeReplacement != nil {
@@ -1173,7 +1192,7 @@ func loadCommandInputsAtPaths(
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
 		}
 		lockfileMissing = true
-	} else if input.setting == nil {
+	} else if input.handoff == nil {
 		if err := validateSelectedExtensionOrder(
 			environment.ManagedExtensions(),
 			locked,
@@ -1211,10 +1230,28 @@ func loadCommandInputsAtPaths(
 	if err != nil {
 		return commandContext{}, result, err
 	}
-	if input.setting != nil {
-		if err := input.setting.requirePolicy(environment, currentState); err != nil {
+	if missingManifest {
+		environment, err = input.handoff.retainedConfigurations(currentState)
+		if err != nil {
 			return commandContext{}, result, err
 		}
+	}
+	if lockfileMissing {
+		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
+	}
+	if input.handoff.releaseOnly() {
+		selection, err := targetselection.ForDiagnostics(input.TargetValues)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+		loaded := commandContext{
+			Paths: paths, RuntimeEnvironment: environment, Selection: selection, NamedSelection: input.NamedSelection, handoff: input.handoff,
+			PersistenceEpoch: persistenceEpoch, physicalBudget: physicalBudget,
+		}
+		if err := input.handoff.selectRelease(&loaded, currentState); err != nil {
+			return commandContext{}, result, err
+		}
+		return loaded, result, nil
 	}
 	availableTargets, err := readiness.FromManifestLockAndState(
 		environment,
@@ -1230,40 +1267,6 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)
 	}
 
-	if lockfileMissing {
-		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
-	}
-	if input.setting != nil {
-		loaded := commandContext{
-			Paths: paths, RuntimeEnvironment: environment, Lockfile: locked, Selection: selection,
-			SelectedProjections: input.selectedProjections, setting: input.setting,
-			PersistenceEpoch: persistenceEpoch, physicalBudget: physicalBudget,
-			ManageUnmanagedMatches: input.ManageUnmanagedMatches,
-		}
-		if input.setting.releaseOnly() {
-			return loaded, result, nil
-		}
-		if _, ok := locked.Locked.Subject(input.setting.subject); !ok {
-			return commandContext{}, result, fmt.Errorf("setting %q is not active in the lock", input.setting.subject)
-		}
-		sources := lockobserve.OnlySources(nil)
-		if input.setting.unit.Resource().Kind() == entity.KindAgentConfig {
-			sources, err = lockobserve.OnlyKeySource(input.setting.subject)
-			if err != nil {
-				return commandContext{}, result, err
-			}
-		}
-		loaded.SourceEpoch, err = lockobserve.ResolveSelectedSourceEpoch(
-			ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
-			environment, locked, selection, nativeconfig.DocumentLimits(),
-			sources,
-		)
-		if err != nil {
-			return commandContext{}, result, fmt.Errorf("resolve selected setting source: %w", err)
-		}
-		return loaded, result, nil
-	}
-
 	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
@@ -1274,7 +1277,12 @@ func loadCommandInputsAtPaths(
 	}
 
 	selectedProjections := input.selectedProjections
-	if !selectedProjections.Restricted() {
+	if input.handoff != nil {
+		selectedProjections, err = input.handoff.selectAdoption(locked.Locked, currentState, runtimeEnvironment)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+	} else if !selectedProjections.Restricted() {
 		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState, runtimeEnvironment)
 		if err != nil {
 			return commandContext{}, result, err
@@ -1300,7 +1308,21 @@ func loadCommandInputsAtPaths(
 	result.ClaudeHookSettings = settings
 	var scope lockobserve.SourceScope
 	if input.nativeReplacement == nil {
+		if input.handoff != nil && input.handoff.kind() == entity.KindHook {
+			var ids []entity.ID
+			for _, subject := range selectedProjections.Subjects() {
+				contract, _ := locked.Locked.Subject(subject)
+				ids = append(ids, contract.EntityID())
+			}
+			input.NamedSelection.resources = ids
+		}
 		scope = input.NamedSelection.sourceScope(locked.Locked, selectedProjections)
+		if input.handoff != nil && !input.handoff.Key.IsRoot() {
+			scope, err = lockobserve.OnlyKeySource(selectedProjections.Subjects()[0])
+			if err != nil {
+				return commandContext{}, result, err
+			}
+		}
 	}
 	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
 		ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
@@ -1316,6 +1338,7 @@ func loadCommandInputsAtPaths(
 		Lockfile:                     locked,
 		Selection:                    selection,
 		NamedSelection:               input.NamedSelection,
+		handoff:                      input.handoff,
 		SelectedProjections:          selectedProjections,
 		SourceEpoch:                  sourceEpoch,
 		PersistenceEpoch:             persistenceEpoch,
@@ -1323,6 +1346,9 @@ func loadCommandInputsAtPaths(
 		RelationObservationsExplicit: input.RelationObservations != nil,
 		ManageUnmanagedMatches:       input.ManageUnmanagedMatches,
 		nativeReplacement:            input.nativeReplacement,
+	}
+	if input.handoff != nil {
+		return context, result, nil
 	}
 	managedSkills, err := runtimeEnvironment.ManagedSkills()
 	if err != nil {
