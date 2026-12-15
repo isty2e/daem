@@ -86,16 +86,9 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		return NativeSourcePreparation{}, err
 	}
 
-	var sources []lockobserve.NativeSourceObservation
-	for _, config := range input.Environment.AgentConfigs() {
-		if !input.Selection.Includes(config.Target()) {
-			continue
-		}
-		observed, err := input.SourceEpoch.NativeSource(ctx, config)
-		if err != nil {
-			return NativeSourcePreparation{}, err
-		}
-		sources = append(sources, observed)
+	sources, err := input.SourceEpoch.NativeSources(ctx, input.Environment.AgentConfigs(), input.Selection)
+	if err != nil {
+		return NativeSourcePreparation{}, err
 	}
 	slices.SortFunc(sources, func(left, right lockobserve.NativeSourceObservation) int {
 		return topology.CompareSubjectID(left.SourceContract().SubjectID(), right.SourceContract().SubjectID())

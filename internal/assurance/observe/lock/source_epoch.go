@@ -28,11 +28,31 @@ type sourceObservationFact struct {
 	err        error
 }
 
+// SourceScope narrows source reads within the selected targets. Its zero
+// value admits all target-selected sources. A named release can need none.
+type SourceScope struct {
+	only map[entity.ID]struct{}
+}
+
+func OnlySources(ids []entity.ID) SourceScope {
+	scope := SourceScope{only: make(map[entity.ID]struct{}, len(ids))}
+	for _, id := range ids {
+		scope.only[id] = struct{}{}
+	}
+	return scope
+}
+
+func (scope SourceScope) includes(id entity.ID) bool {
+	_, ok := scope.only[id]
+	return scope.only == nil || ok
+}
+
 // SourceEpoch owns raw source resolutions for one exact resource selection.
 // It never stores repaired output or authorizes reuse across commands.
 type SourceEpoch struct {
 	MemberDigests   *artifact.MemberDigests
 	selectedTargets []target.Target
+	scope           SourceScope
 	instructions    []instructionObservationCandidate
 	skills          []skillObservationCandidate
 	hookAssets      []hookAssetObservationCandidate
@@ -55,11 +75,14 @@ func ResolveSourceEpoch(
 
 // ResolveSelectedSourceEpoch uses the same observation batch for ordinary
 // files and any native documents admitted by the selected lock.
-func ResolveSelectedSourceEpoch(ctx context.Context, resolver acquisition.BatchResolver, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits) (SourceEpoch, error) {
+func ResolveSelectedSourceEpoch(ctx context.Context, resolver acquisition.BatchResolver, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits, scope SourceScope) (SourceEpoch, error) {
 	if locked.ContainsAgentConfig() {
-		return resolveNativeDocumentSourceEpoch(ctx, resolver, environment, locked, selection, limits)
+		return resolveNativeDocumentSourceEpoch(ctx, resolver, environment, locked, selection, limits, scope)
 	}
-	return resolveSourceEpochWithResolver(ctx, resolver, environment, locked, selection)
+	if err := admitOrdinarySourceEpoch(environment); err != nil {
+		return SourceEpoch{}, err
+	}
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil, scope)
 }
 
 func resolveSourceEpochWithResolver(
@@ -72,7 +95,7 @@ func resolveSourceEpochWithResolver(
 	if err := admitOrdinarySourceEpoch(environment); err != nil {
 		return SourceEpoch{}, err
 	}
-	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil)
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil, SourceScope{})
 }
 
 func admitOrdinarySourceEpoch(environment desired.Environment) error {
@@ -89,6 +112,7 @@ func resolveSourceEpochCandidates(
 	locked lock.File,
 	selection targetselection.Selection,
 	nativeDocuments []nativeDocumentObservationCandidate,
+	scope SourceScope,
 ) (SourceEpoch, error) {
 	instructions, err := environment.ManagedInstructions()
 	if err != nil {
@@ -109,6 +133,21 @@ func resolveSourceEpochCandidates(
 	)
 	if err != nil {
 		return SourceEpoch{}, err
+	}
+
+	if scope.only != nil {
+		instructionCandidates = slices.DeleteFunc(instructionCandidates, func(c instructionObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
+		skillCandidates = slices.DeleteFunc(skillCandidates, func(c skillObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
+		hookAssetCandidates = slices.DeleteFunc(hookAssetCandidates, func(c hookAssetObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
+		nativeDocuments = slices.DeleteFunc(nativeDocuments, func(c nativeDocumentObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
 	}
 
 	requests := make([]acquisition.Request, 0, len(instructionCandidates)+len(skillCandidates)+len(hookAssetCandidates)+len(nativeDocuments))
@@ -211,6 +250,7 @@ func resolveSourceEpochCandidates(
 		hookAssets:      hookAssetCandidates,
 		nativeDocuments: nativeDocuments,
 		byEntity:        byEntity,
+		scope:           scope,
 		initialized:     true,
 	}, nil
 }

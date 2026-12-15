@@ -25,5 +25,5 @@ func DocumentLimits() configdocument.Limits {
 }
 
 func ResolveSourceEpoch(ctx context.Context, paths daempaths.Paths, environment desired.Environment, file lock.File, selection targetselection.Selection) (lockobserve.SourceEpoch, error) {
-	return lockobserve.ResolveSelectedSourceEpoch(ctx, sourceresolution.NewObservationBatch(paths, nil), environment, file, selection, DocumentLimits())
+	return lockobserve.ResolveSelectedSourceEpoch(ctx, sourceresolution.NewObservationBatch(paths, nil), environment, file, selection, DocumentLimits(), lockobserve.SourceScope{})
 }

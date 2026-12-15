@@ -266,7 +266,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceres
 	result.ClaudeHookSettings = settings
 	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
 		ctx, sourceresolution.NewObservationBatch(paths, cache),
-		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(),
+		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(), lockobserve.SourceScope{},
 	)
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("resolve lock observation sources: %w", err)

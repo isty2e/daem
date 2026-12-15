@@ -1886,6 +1886,13 @@ or release management while keeping a key. Use
 `status --check` to check convergence for the workspace or requested targets;
 success for named apply work leaves any unselected drift visible there.
 
+If your Codex settings and project instructions use separate sources,
+`daem apply --only instruction/project` can still update `AGENTS.md` while
+the settings source is unavailable. If you select both, daem needs both
+sources before it writes either output. And if the settings use `AGENTS.md`
+itself as their source, daem refuses to overwrite it even when you select
+only the instruction.
+
 To bind unattended execution to a specific reviewed selection, preview it with
 `--only ... --dry-run --json`, then pass the returned `fingerprint` with the same
 selection, `--yes`, and `--expect-plan`. A change to the selected effects or

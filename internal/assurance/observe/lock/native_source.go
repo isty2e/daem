@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
+	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -81,6 +82,23 @@ func (observation NativeSourceObservation) DesiredWholeState() (durable.ManagedP
 	state, err := durable.NewManagedPathState(contract.SubjectID(), path.ConsumerTargets(), path.Scope(), path.Destination(),
 		identity.ContentHash(), path.ContentKind(), path.PermissionPolicy(), mode.FileMode())
 	return state, true, err
+}
+
+// NativeSources verifies every required declaration. Only an explicit
+// restriction can omit a selected source; a missing result is still an error.
+func (epoch SourceEpoch) NativeSources(ctx context.Context, configs []agentconfig.Config, selection targetselection.Selection) ([]NativeSourceObservation, error) {
+	var sources []NativeSourceObservation
+	for _, config := range configs {
+		if !selection.Includes(config.Target()) || !epoch.scope.includes(config.ID()) {
+			continue
+		}
+		source, err := epoch.NativeSource(ctx, config)
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, source)
+	}
+	return sources, nil
 }
 
 // NativeSource rechecks the retained view for the exact selected declaration.

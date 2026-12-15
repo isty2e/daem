@@ -9,6 +9,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
@@ -165,7 +166,7 @@ func TestNativeDocumentSourceEpochSharesBatchAndRetainsRawSiblingWithoutPartialO
 	if err != nil {
 		t.Fatal(err)
 	}
-	epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, candidates)
+	epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, candidates, SourceScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +177,20 @@ func TestNativeDocumentSourceEpochSharesBatchAndRetainsRawSiblingWithoutPartialO
 	if err != nil || len(observations.ExactSupplies()) != 2 {
 		t.Fatalf("mixed observations: %v", err)
 	}
+
+	instruction := fixture.environment.Instructions()[0]
+	named, err := ResolveSelectedSourceEpoch(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection,
+		configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}, OnlySources([]entity.ID{instruction.ID()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.requests) != 1 || recorder.requests[0].Source() != instruction.Source() {
+		t.Fatal("the named instruction should only acquire its own source")
+	}
+	if _, err := named.NativeSource(t.Context(), fixture.resource); err == nil {
+		t.Fatal("unrequested input provided native evidence")
+	}
+
 	if err := os.Remove(filepath.Join(fixture.root, "source.md")); err != nil {
 		t.Fatal(err)
 	}

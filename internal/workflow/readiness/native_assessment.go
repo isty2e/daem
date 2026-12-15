@@ -107,20 +107,14 @@ func requireOrdinaryNativeSourceAgreement(ctx context.Context, resolver liveDest
 }
 
 func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch) (nativeAssessmentSources, error) {
-	facts := nativeAssessmentSources{input: input.Native}
-	for _, config := range input.Environment.AgentConfigs() {
-		if !input.Selection.Includes(config.Target()) {
-			continue
-		}
-		if input.Native == nil || input.Native.Documents == nil {
-			return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
-		}
-		source, err := epoch.NativeSource(ctx, config)
-		if err != nil {
-			return nativeAssessmentSources{}, err
-		}
-		facts.sources = append(facts.sources, source)
+	sources, err := epoch.NativeSources(ctx, input.Environment.AgentConfigs(), input.Selection)
+	if err != nil {
+		return nativeAssessmentSources{}, err
 	}
+	if len(sources) != 0 && (input.Native == nil || input.Native.Documents == nil) {
+		return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
+	}
+	facts := nativeAssessmentSources{input: input.Native, sources: sources}
 	if input.Native != nil && input.Native.Documents != nil {
 		if err := requireNativeSourcePermissions(facts.sources, input.Native.Documents, before); err != nil {
 			return nativeAssessmentSources{}, err

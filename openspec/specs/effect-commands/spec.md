@@ -75,6 +75,21 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **WHEN** a named request selects independent work and a diagnostic applies only to an unselected skill
 - **THEN** the diagnostic does not classify the selected plan or result or invalidate its approval
 
+### Requirement: Qualify the selected work without requiring independent sources
+
+For a named request, apply SHALL check the selected resources and the authority to change their outputs. It SHALL skip independent resources' source contents but still check whether the write would overwrite a local source. Losing an independent source does not change the named plan or invalidate approval. For any request, if a required source is unavailable at preflight, apply refuses the request before effects. Neither `--yes` nor `--ignore` permits dropping work in that case.
+
+#### Scenario: An independent source disappears after a named preview
+
+- **WHEN** a user previews `apply --only instruction/project` for Codex and an independent Codex configuration source then becomes unavailable
+- **THEN** if the selection, effects and authority are unchanged, the user can still run `apply --only instruction/project --yes --expect-plan <fingerprint>` with that approval
+- **AND** apply refuses a request for both resources before either change if the configuration needs that source
+
+#### Scenario: The instruction is itself an input to another resource
+
+- **WHEN** a named update would overwrite the local source of an unselected configuration
+- **THEN** apply refuses the write even though it does not need that configuration’s contents to detect the overlap
+
 ### Requirement: Keep preview-bound approval at a fixed selection
 
 A named plan and its write result identify their scope with `selection: "named"`. A qualified named JSON preview that needs no recovery cleanup supplies a `fingerprint`. A write with `--yes --only … --expect-plan` SHALL match the approved selection, effects and relevant authority before performing the approved host writes. Approval grants no new overwrite, adoption or recovery authority.

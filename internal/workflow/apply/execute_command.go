@@ -408,13 +408,8 @@ func executeWithDependencies(
 			return err
 		}
 		if current.nativePlan != nil {
-			for _, config := range current.context.RuntimeEnvironment.AgentConfigs() {
-				if !current.context.Selection.Includes(config.Target()) {
-					continue
-				}
-				if _, err := current.context.SourceEpoch.NativeSource(ctx, config); err != nil {
-					return err
-				}
+			if _, err := current.context.SourceEpoch.NativeSources(ctx, current.context.RuntimeEnvironment.AgentConfigs(), current.context.Selection); err != nil {
+				return err
 			}
 		}
 		if !revisionsValidated {

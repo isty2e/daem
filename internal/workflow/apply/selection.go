@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -252,6 +253,22 @@ func (request NamedSelection) includeRecordedConfigWork(
 		}
 	}
 	return nil
+}
+
+func (request NamedSelection) sourceScope(locked lock.LockedSection, selected reconcile.SelectedProjections) lockobserve.SourceScope {
+	if len(request.resources) == 0 {
+		return lockobserve.SourceScope{}
+	}
+	// An exact key is selectable without a locked projection only for
+	// release of its own recorded setting. A whole declaration may still
+	// need to check a pending removal even when it has no locked keys.
+	if len(request.keys) != 0 && !slices.ContainsFunc(selected.Subjects(), func(subject topology.SubjectID) bool {
+		_, present := locked.Subject(subject)
+		return present
+	}) {
+		return lockobserve.OnlySources(nil)
+	}
+	return lockobserve.OnlySources(request.resources)
 }
 
 func (request NamedSelection) includesResource(id entity.ID) bool {

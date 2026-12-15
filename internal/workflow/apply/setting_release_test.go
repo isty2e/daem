@@ -327,6 +327,10 @@ func TestReleaseNativeLastKeyByName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+	if err := os.Rename(source, source+".offline"); err != nil {
+		t.Fatal(err)
+	}
 	result := applyPaths(t, input)
 	if !result.PathReleaseProgress.Retired() || len(result.PathReleases) != 1 || len(loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()) != 0 {
 		t.Fatal("expected only the selected key to leave management")
@@ -340,6 +344,9 @@ func TestReleaseNativeLastKeyByName(t *testing.T) {
 		t.Fatalf("last key kept its binding or claim: %v", err)
 	}
 	assertApplyFileContent(t, path, string(content))
+	if err := os.Rename(source+".offline", source); err != nil {
+		t.Fatal(err)
+	}
 	relockPaths(t, paths)
 	ordinary.ManageUnmanagedMatches = true
 	applyPaths(t, ordinary)

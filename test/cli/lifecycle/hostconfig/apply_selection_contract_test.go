@@ -15,6 +15,104 @@ import (
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
+func namedSourcePair(t *testing.T, preferences string) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	nativefixture.SetRecoveryEnvironment(t, root)
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	testkit.WriteFile(t, workspace, "daem.toml", "version=1\ntargets=['codex']\n"+
+		"[instructions.project]\nsource='guide.md'\n"+
+		"[[agent_config]]\nid='preferences'\npath='config.toml'\nownership='keys'\nsource='"+preferences+"'\n")
+	testkit.WriteFile(t, workspace, "guide.md", "model='selected'\n")
+	testkit.WriteFile(t, workspace, "preferences.toml", "model='independent'\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	return workspace, manifest
+}
+
+func TestNamedApplySourceIndependence(t *testing.T) {
+	for _, tc := range []struct {
+		selected, unavailable, destination, other, want string
+	}{
+		{"instruction/project", "preferences.toml", "AGENTS.md", ".codex/config.toml", "model='selected'\n"},
+		{"agent-config/preferences", "guide.md", ".codex/config.toml", "AGENTS.md", "model='independent'\n"},
+	} {
+		t.Run(tc.selected, func(t *testing.T) {
+			root, manifest := namedSourcePair(t, "preferences.toml")
+			preview := func() string {
+				t.Helper()
+				out := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--dry-run", "--json", "--only", tc.selected)
+				plan := clijson.DecodePlan(t, []byte(out))
+				if len(plan.Actions) != 1 || plan.Fingerprint == "" {
+					t.Fatalf("expected one approvable output: %s", out)
+				}
+				return plan.Fingerprint
+			}
+			approval := preview()
+			if err := os.Remove(filepath.Join(root, tc.unavailable)); err != nil {
+				t.Fatal(err)
+			}
+			if preview() != approval {
+				t.Fatal("losing an independent source changed the selected plan")
+			}
+
+			for _, selection := range [][]string{nil, {"--ignore"}, {"--only", "instruction/project", "--only", "agent-config/preferences"}} {
+				args := append([]string{"apply", "--manifest", manifest, "--yes"}, selection...)
+				if code, stdout, stderr := testkit.RunCapturedCLI(args...); code != 1 {
+					t.Fatalf("missing required source: %v got %d %s%s", selection, code, stdout, stderr)
+				}
+				testkit.AssertPathMissing(t, filepath.Join(root, tc.destination))
+				testkit.AssertPathMissing(t, filepath.Join(root, tc.other))
+			}
+
+			nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes", "--only", tc.selected, "--expect-plan", approval)
+			destination := filepath.Join(root, tc.destination)
+			if tc.selected == "instruction/project" {
+				testkit.AssertFileContent(t, destination, tc.want)
+			} else {
+				nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, destination), tc.want, true)
+			}
+			testkit.AssertPathMissing(t, filepath.Join(root, tc.other))
+		})
+	}
+}
+
+func TestNamedApplySourceSharedInput(t *testing.T) {
+	root, manifest := namedSourcePair(t, "guide.md")
+	if err := os.Remove(filepath.Join(root, "guide.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"instruction/project", "agent-config/preferences"} {
+		if code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes", "--only", name); code != 1 {
+			t.Fatalf("missing shared input for %s: %d %s%s", name, code, stdout, stderr)
+		}
+	}
+	testkit.AssertPathMissing(t, filepath.Join(root, "AGENTS.md"))
+	testkit.AssertPathMissing(t, filepath.Join(root, ".codex/config.toml"))
+}
+
+func TestNamedApplySourceOverlapWithUnselectedConfig(t *testing.T) {
+	root, manifest := namedSourcePair(t, "preferences.toml")
+	apply := []string{"apply", "--manifest", manifest, "--yes", "--only", "instruction/project"}
+	nativefixture.RunLifecycleCommand(t, apply...)
+	original := string(testkit.ReadFile(t, manifest))
+	overlapping := strings.Replace(original, "source='preferences.toml'", "source='AGENTS.md'", 1)
+	testkit.WriteFile(t, root, "daem.toml", overlapping)
+	testkit.WriteFile(t, root, "guide.md", "model='updated'\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	if code, stdout, stderr := testkit.RunCapturedCLI(apply...); code != 1 {
+		t.Fatalf("overlapping source: got %d %s%s", code, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "model='selected'\n")
+
+	// Same input bytes at a different address no longer prevent the update.
+	testkit.WriteFile(t, root, "daem.toml", original)
+	testkit.WriteFile(t, root, "preferences.toml", "model='selected'\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	nativefixture.RunLifecycleCommand(t, apply...)
+	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "model='updated'\n")
+}
+
 func TestNamedApplyPreviewReportsBlockedInstruction(t *testing.T) {
 	manifest := writeNamedInstructionWorkspace(t, "")
 	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)

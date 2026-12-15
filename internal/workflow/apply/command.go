@@ -1230,6 +1230,7 @@ func loadCommandInputsAtPaths(
 	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
 		ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
 		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(),
+		input.NamedSelection.sourceScope(locked.Locked, selectedProjections),
 	)
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)
