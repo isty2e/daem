@@ -110,7 +110,7 @@ func addManagedPathRemovalDemands(
 			return fmt.Errorf("replace effect lacks previous state")
 		}
 		if previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination() {
-			if previous.RetainsInstallation() {
+			if previous.RetainsInstallation() || effect.RetiresAbsentPrevious() {
 				return add(effect.Scope(), effect.Destination(), expected)
 			}
 			before, err := beforeManagedPathRemovalState(

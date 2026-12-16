@@ -32,7 +32,7 @@ func ValidateManagedPathOccupancy(
 		return err
 	}
 	if entityID.Kind() == entity.KindHookAsset {
-		placement, err := HookAssetPlacementFor(scope, consumerTargets)
+		placement, err := RecordedHookAssetPlacement(scope, consumerTargets)
 		if err != nil {
 			return err
 		}

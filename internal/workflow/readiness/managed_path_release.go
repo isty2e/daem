@@ -74,7 +74,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	targets, err := reconcile.NewSelectedTargets(input.Selection.Targets())
+	targets, err := reconciliationTargets(input.Selection)
 	if err != nil {
 		return nil, err
 	}

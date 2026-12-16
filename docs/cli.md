@@ -502,6 +502,11 @@ contents. An ownership-blocked row can likewise report the verified shipped
 contents without reading files outside that set. Unmanaged directories are
 still checked as a whole.
 
+Plan v27 and apply result v33 add [`hook_asset_uses`](#reading-script-changes).
+Output inventory v9 separates [the five roles of a managed script](#list).
+Update readers of `targets`: an unresolved match can select a row without
+adding a confirmed user to it.
+
 Consumers must first distinguish `result_type: "cli_error"` from the expected
 ordinary command envelope, inspect that family's `schema_version`, and reject
 unsupported versions before interpreting its other fields. A consumer must not
@@ -1259,9 +1264,13 @@ daem adopt skill oracle lint --yes --json
 
 Naming a resource consents to adoption. You still need to approve the change.
 An unowned hook handler needs that consent even if daem already manages a
-sibling in the same file. To create or update content, add a consumer to an
-already managed installation or change ownership from keys to a whole file,
-review [`apply`](#apply) instead.
+sibling in the same file. If the handler requests a script, daem can adopt
+a matching file with it or reuse an already managed match. You can also
+adopt the script first. Doing so does not adopt any handler. Select
+`hook_asset` by name without `--target` for either handoff.
+
+To create or update content, add a consumer to a shared skill or instruction,
+or change ownership from keys to a whole file, review [`apply`](#apply) instead.
 
 ## `release`
 
@@ -1277,9 +1286,15 @@ daem release extension docs --dry-run
 daem release extension docs --yes
 ```
 
-Use ordinary apply to drop just one user of an installation that stays
-managed. Releasing a hook leaves its handler and the scripts it uses in
-place. Releasing an extension cannot cancel a pending Pi pin change.
+Releasing a hook leaves its handler in place. If it was the last managed user
+of a script, daem hands the file back too. If another managed hook uses it,
+daem keeps managing it but will leave this copy on disk when that last user
+leaves. If the records cannot establish whether to hand back the file,
+daem stops. You can explicitly exclude and release the script itself
+without releasing its handlers.
+
+Use ordinary apply to drop just one consumer of a shared skill or instruction
+that stays managed. Releasing an extension cannot cancel a pending Pi pin change.
 
 ### Approval and results
 
@@ -1291,8 +1306,8 @@ an earlier preview. Neither command accepts `--expect-plan`, `--only`,
 `--manage-existing` or `--ignore`. Daem rechecks the selection and the
 direction of the change under the write leases.
 
-JSON previews use reconciliation plan version `26` and writes use apply
-result version `32`. The `command` field identifies the operation. The `handoff`
+JSON previews use reconciliation plan version `27` and writes use apply
+result version `33`. The `command` field identifies the operation. The `handoff`
 object lists the requested `resources`, any `targets`, `scope` or `key` you
 specified, and `change_required`. An `adopt` preview reports the selected
 `lockfile`. A `release` preview omits it because release does not read the lock.
@@ -1301,6 +1316,35 @@ A retry may have no work left. Check the write outcome before assuming that
 management changed. If the release outcome is uncertain, inspect
 `daem recover --dry-run` in the original workspace before retrying.
 Recovery does not start later work.
+
+### Reading script changes
+
+`hook_asset_uses` compares the proposed changes at each script destination.
+A move can have two rows. A release comes before reconciliation. Each
+phase starts from the previous phase's proposed result. An unchanged retry
+returns `[]`. These rows don't add to `action_count` or expand the request.
+
+- `before` and `after` are `null` for an unmanaged file. Otherwise they show
+  the same target lists as `list outputs` and whether daem must leave this
+  copy in place (`retain_installation`).
+- In `hooks`, a null side means daem does not manage the handler. For a
+  managed handler, `substitution` records whether daem verified the script
+  as an input to this command. `reference` says whether the recorded command
+  points at this installation. Either answer can be `null` if unknown.
+  `accepts_request` identifies a request that would be fulfilled now.
+- `file_work` describes creation, adoption or repair. It lists the requesting
+  targets and whether the work depends on a handler change. Check
+  `keep_if_deferred` to see if file work can go ahead even if all those
+  handlers must wait. For reuse, handback or removal this field is `null`.
+  Check the path actions for removal.
+- `withdraw_targets` lists the parts of a preparation or older record selected
+  for withdrawal even if no request is fulfilled. For example, if accepting
+  Codex would clear a two-tool preparation but Codex is deferred, the other
+  part stays unless its withdrawal was approved separately.
+
+A write can stop after release. Check `path_release.outcome` and
+`path_release.remainder_attempted`, as well as errors and `deferred_outputs`.
+A planned row does not tell you that a write succeeded.
 
 ## Authoring JSON
 
@@ -1598,11 +1642,21 @@ ambiguous siblings. A target filter selects rows without truncating a shared
 path row's complete canonical `targets` consumer set. List commands never
 truncate rows.
 
-For a managed hook asset, the target list includes both the asset's recorded
-targets and the targets of recorded hooks that reference that path. A hook
-added only to the manifest or lock does not count. When the lock names a new
-path for the same asset, `list outputs` reports ownership problems at the
-affected path rather than assigning them to the planned replacement.
+For a managed hook asset, `targets` combines four lists. A tool can appear
+in several:
+
+- `prepared_targets`: the file was installed or adopted for these tools but
+  no handler has yet accepted that preparation.
+- `legacy_targets`: older records name the tool but do not say why.
+- `substitution_targets`: daem verified the script as a command input.
+- `referencing_targets`: a recorded command refers to this installation.
+
+A fifth list, `candidate_targets`, makes possible matches discoverable. A
+target filter also searches this list, but a candidate alone does not add
+a user to `targets`. Without a filter you can see a managed file even when
+all five lists are empty. Adding a hook to the manifest alone changes none
+of these lists. If the lock names a replacement, daem checks ownership at
+the old and new paths separately.
 
 If the current lock does not provide a matching asset path for a selected
 hook, `list outputs` still shows recorded outputs and observable ownership
@@ -2031,6 +2085,12 @@ replacement, cache retention or rollback of completed removal. Admitted Pi Git
 pin changes retain their in-place route. See
 [managed source handoffs](host-integrations.md#managed-source-handoffs) for
 supported boundaries, source swaps, retry and ownership-preserving alternatives.
+
+New script records and verified hook inputs require State v22 (v23 with a
+recorded statefile location). Older target lists remain readable without a
+rewrite. They do not prove which handler requested the file. Use a version
+that understands these records for recovery too: new script journal entries
+record the affected tools separately from verified command inputs.
 
 Before a non-no-op apply, daem may upgrade management metadata without changing
 managed content. This maintenance has its own transaction and may finish even

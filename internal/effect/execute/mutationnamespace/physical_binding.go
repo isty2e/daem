@@ -15,11 +15,16 @@ func (namespace Namespace) BindPhysicalAuthority(scope target.Scope, destination
 		return nil, err
 	}
 
+	if len(consumers) == 0 {
+		request := mutation.PhysicalAuthorityRequest{Path: bound.HostPath(), Scope: string(scope), PathOnly: true}
+		if _, err := mutation.NewPhysicalAuthoritySet(request); err != nil {
+			return nil, err
+		}
+		return []mutation.PhysicalAuthorityRequest{request}, nil
+	}
 	var requests []mutation.PhysicalAuthorityRequest
 	for _, consumer := range consumers {
-		if consumer == "" {
-			continue
-		}
+
 		request := mutation.PhysicalAuthorityRequest{Path: bound.HostPath(), Target: string(consumer), Scope: string(scope)}
 		if _, err := mutation.NewPhysicalAuthoritySet(request); err != nil {
 			return requests, err

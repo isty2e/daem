@@ -151,6 +151,7 @@ func (release PathRelease) Setting() (aggregate.ProjectionAddress, bool) {
 }
 
 type managedPathDecisionFacts struct {
+	script                   *ScriptDecision
 	desiredMembers           artifact.TreeMembers
 	previousMembers          artifact.TreeMembers
 	subject                  topology.SubjectID
@@ -177,6 +178,7 @@ type managedPathDecisionFacts struct {
 // decision. Callers may assemble it incrementally; only successful construction
 // admits a canonical decision.
 type ManagedPathDecisionInput struct {
+	Script                   *ScriptDecision
 	DesiredMembers           artifact.TreeMembers
 	Kind                     ManagedPathDecisionKind
 	Subject                  topology.SubjectID
@@ -238,8 +240,15 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		previousMembers = previous.TreeMembers()
 	}
 	if observed := input.PreviousObservation; observed.Exists() {
-		if previous == nil || observed.Subject() != previous.Subject() || observed.Destination() != previous.Destination() || !observed.MatchesBaseline(previous.ContentHash()) {
+		// A retained file is left as observed. Its contents never authorize deletion.
+		leavesCopy := previous != nil && previous.RetainsInstallation() &&
+			(input.Kind == ManagedPathHandoff || input.Kind == ManagedPathReplace && previous.Destination() != input.Destination)
+		if previous == nil || observed.Subject() != previous.Subject() || observed.Destination() != previous.Destination() ||
+			observed.WrongKind() != "" || !leavesCopy && !observed.MatchesBaseline(previous.ContentHash()) {
 			return ManagedPathDecision{}, fmt.Errorf("previous path observation does not prove the recorded destination and content")
+		}
+		if leavesCopy {
+			previousLiveHash = observed.ContentHash()
 		}
 		if realization.IsInstalledContentSubject(previous.Subject()) && observed.InstalledHash() != "" {
 			previousLiveHash = observed.InstalledHash()
@@ -277,6 +286,10 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		detail:                   input.Detail,
 	}
 
+	if input.Script != nil {
+		s := input.Script.clone()
+		facts.script = &s
+	}
 	var decision ManagedPathDecision
 	if input.RetiresAbsentPrevious && input.Kind != ManagedPathReplace {
 		return ManagedPathDecision{}, fmt.Errorf("retiring an absent previous destination requires relocation")
@@ -484,27 +497,13 @@ func (decision ManagedPathDecision) RetiresAbsentPrevious() bool {
 	return decision.replace != nil && decision.replace.retiresAbsentPrevious
 }
 
-// recordsOnlyConsumers reports a record update that leaves the asset's
-// placement, content baseline, and permission policy unchanged.
-func (decision ManagedPathDecision) recordsOnlyConsumers() bool {
-	if decision.Kind() != ManagedPathRecord {
-		return false
-	}
-	facts := decision.facts()
-	previous := facts.previous
-	return previous != nil && facts.scope == previous.Scope() && facts.destination == previous.Destination() &&
-		facts.contentKind == previous.ContentKind() && facts.desiredHash == previous.ContentHash() &&
-		facts.permissionPolicy == previous.PermissionPolicy() && facts.desiredFileMode == previous.FileMode() &&
-		facts.desiredMembers.Equal(previous.TreeMembers()) && !slices.Equal(facts.consumerTargets, previous.ConsumerTargets())
-}
-
 // HandsOffPrevious is a non-deleting departure, including a move to a new script.
 func (decision ManagedPathDecision) HandsOffPrevious() bool {
 	if decision.Kind() == ManagedPathHandoff {
 		return true
 	}
 	previous, ok := decision.PreviousState()
-	return decision.Kind() == ManagedPathReplace && ok && previous.RetainsInstallation() &&
+	return decision.Kind() == ManagedPathReplace && ok && !decision.RetiresAbsentPrevious() && previous.RetainsInstallation() &&
 		(previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination())
 }
 
@@ -621,13 +620,15 @@ func validateManagedPathDecision(decision ManagedPathDecision) error {
 	}
 	if decision.RetiresAbsentPrevious() {
 		previous := facts.previous
-		if !aggregate.IsAgentConfigDocumentSubject(facts.subject) || previous == nil ||
+		script := previous != nil && previous.IsHookAsset() && previous.Subject() == facts.subject && previous.Scope() == facts.scope
+		native := previous != nil && aggregate.IsAgentConfigDocumentSubject(facts.subject) &&
+			previous.PermissionPolicy() == realization.PathPermissionsExact && len(facts.consumerTargets) == 1 &&
+			slices.Equal(previous.ConsumerTargets(), facts.consumerTargets)
+		if previous == nil || !native && !script ||
 			previous.Scope() == facts.scope && previous.Destination() == facts.destination ||
 			previous.ContentKind() != realization.PathProjectionFile || facts.contentKind != previous.ContentKind() ||
-			previous.PermissionPolicy() != realization.PathPermissionsExact || facts.permissionPolicy != previous.PermissionPolicy() ||
-			len(facts.consumerTargets) != 1 || !slices.Equal(previous.ConsumerTargets(), facts.consumerTargets) ||
-			facts.liveHash != "" || facts.liveFileMode != 0 {
-			return fmt.Errorf("absent previous destination requires moving a dedicated agent configuration file to an absent destination")
+			facts.permissionPolicy != previous.PermissionPolicy() || facts.liveHash != "" || facts.liveFileMode != 0 {
+			return fmt.Errorf("absent previous destination requires a script or dedicated agent configuration moving to an absent destination")
 		}
 	}
 	if decision.Kind() == ManagedPathHandoff {

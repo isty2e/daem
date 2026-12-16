@@ -159,7 +159,8 @@ func (fixture *applyEventFixture) managedPathInputs(actions []applyEventAction) 
 
 		input := reconcile.ManagedPathDecisionInput{
 			Subject: action.Subject, ConsumerTargets: []target.Target{target.TargetCodex},
-			Scope: action.Scope, Destination: action.Destination,
+			Script: &reconcile.ScriptDecision{Hosts: []target.Target{target.TargetCodex}, PreviousHosts: []target.Target{target.TargetCodex}},
+			Scope:  action.Scope, Destination: action.Destination,
 			DesiredHash: action.DesiredHash, LiveHash: action.LivePathHash,
 			ContentKind: realization.PathProjectionFile, PermissionPolicy: realization.PathPermissionsExact,
 			DesiredFileMode: desiredMode, LiveFileMode: liveMode, Previous: previous, Reason: action.Reason,

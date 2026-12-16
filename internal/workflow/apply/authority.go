@@ -234,6 +234,9 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if err := physicalOccupancies.register(path, occupancy); err != nil {
 			return err
 		}
+		if len(consumers) == 0 && kind == physicalOccupancyWholePath {
+			return builder.AddPathOnlyPair(path, string(scope), write, true)
+		}
 		for _, consumer := range consumers {
 			if kind == physicalOccupancyWholePath {
 				if err := builder.AddInstalledPathPair(path, string(consumer), string(scope), write); err != nil {
@@ -292,19 +295,22 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return addNativeDocument(document, write)
 	}
 
-	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
-		consumers := decision.ConsumerTargets()
-		previous, hasPrevious := decision.PreviousState()
-		if len(consumers) == 0 && hasPrevious {
-			consumers = previous.ConsumerTargets()
+	for _, decision := range planned.assessment.Reconciliation.ManagedPaths() {
+		if !decision.MutatesState() {
+			// A new handler can reuse a managed file without changing its row.
+			if script, ok := decision.Script(); !ok || decision.Kind() != reconcile.ManagedPathNoOp || len(script.Accepted) == 0 {
+				continue
+			}
 		}
+		consumers := decision.PhysicalTargets(false)
+		previous, hasPrevious := decision.PreviousState()
 		native := aggregate.IsAgentConfigDocumentSubject(decision.Subject())
-		write := decision.Kind() != reconcile.ManagedPathHandoff && decision.Kind() != reconcile.ManagedPathRetireAbsent
+		write := decision.MutatesState() && decision.Kind() != reconcile.ManagedPathHandoff && decision.Kind() != reconcile.ManagedPathRetireAbsent
 		if err := addWholePath(decision.Scope(), decision.Destination(), consumers, native, write); err != nil {
 			return applyAuthorityEvidence{}, err
 		}
 		if hasPrevious && (previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination()) {
-			if err := addWholePath(previous.Scope(), previous.Destination(), previous.ConsumerTargets(), native, write && !decision.RetiresAbsentPrevious() && !previous.RetainsInstallation()); err != nil {
+			if err := addWholePath(previous.Scope(), previous.Destination(), decision.PhysicalTargets(true), native, write && !decision.RetiresAbsentPrevious() && !previous.RetainsInstallation()); err != nil {
 				return applyAuthorityEvidence{}, err
 			}
 		}

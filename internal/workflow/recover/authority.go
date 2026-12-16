@@ -368,11 +368,8 @@ func buildActiveRecoveryAuthorityEvidence(
 		if action.Destination == "" || action.Scope == "" {
 			return recoveryAuthorityEvidence{}, fmt.Errorf("recovery guarded action has incomplete destination authority")
 		}
-		targets := append([]target.Target(nil), action.ConsumerTargets...)
-		if action.Target != "" {
-			targets = []target.Target{action.Target}
-		}
-		if len(targets) == 0 {
+		targets := action.PhysicalTargets()
+		if targets == nil {
 			return recoveryAuthorityEvidence{}, fmt.Errorf("recovery guarded action has no target authority")
 		}
 		destination, err := canonicalRecoveryDestination(action.Scope, action.Destination)
@@ -380,6 +377,12 @@ func buildActiveRecoveryAuthorityEvidence(
 			return recoveryAuthorityEvidence{}, fmt.Errorf("recovery guarded action destination: %w", err)
 		}
 		resolved := resolvedDestinations[recoveryDestinationKey{scope: action.Scope, destination: destination}]
+		if len(targets) == 0 {
+			write := plan.Classification() == recovery.ClassificationNeedsRollback && (action.Kind == recovery.ActionKindRestoreWrite || action.Kind == recovery.ActionKindRestoreDelete)
+			if err := builder.AddPathOnlyPair(resolved, string(action.Scope), write, false); err != nil {
+				return recoveryAuthorityEvidence{}, err
+			}
+		}
 		for _, selected := range targets {
 			var err error
 			if plan.Classification() == recovery.ClassificationNeedsRollback &&

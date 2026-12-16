@@ -267,7 +267,7 @@ command='sh {hook_file:guard}'
 	hashes := artifact.FileHashes([]byte(script), false)
 	writeApplyFile(t, paths.StatefilePath, strings.Replace(string(data), string(hashes.Installed), string(hashes.Source), 1))
 	before := loadApplyStatefile(t, paths.StatefilePath)
-	if len(before.ManagedPaths()) != 1 || len(before.ManagedPaths()[0].ConsumerTargets()) != 2 || before.ManagedPaths()[0].ContentHash() != hashes.Source {
+	if len(before.ManagedPaths()) != 1 || len(before.PathIdentityTargets(before.ManagedPaths()[0])) != 2 || before.ManagedPaths()[0].ContentHash() != hashes.Source {
 		t.Fatal("expected one shared installation with a legacy baseline")
 	}
 	stable := keepSettingFile(t, filepath.Join(paths.ManifestRoot, before.ManagedPaths()[0].Destination().RelativePath()))
@@ -309,8 +309,9 @@ command='sh {hook_file:guard}'
 	codex()
 	claude()
 	stable()
-	rows := loadApplyStatefile(t, paths.StatefilePath).ManagedPaths()
-	if len(rows) != 1 || !rows[0].RetainsInstallation() || !slices.Equal(rows[0].ConsumerTargets(), []target.Target{target.TargetClaudeCode}) {
+	after := loadApplyStatefile(t, paths.StatefilePath)
+	rows := after.ManagedPaths()
+	if len(rows) != 1 || !rows[0].RetainsInstallation() || !slices.Equal(after.PathIdentityTargets(rows[0]), []target.Target{target.TargetClaudeCode}) {
 		t.Fatalf("expected a protected Claude installation: %+v", rows)
 	}
 	writeApplyFile(t, paths.ManifestPath, header)

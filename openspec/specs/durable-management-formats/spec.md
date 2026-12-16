@@ -8,12 +8,16 @@ Define how to interpret recorded management and recovery evidence across compati
 
 ### Requirement: Select the statefile encoding from the facts it must retain
 
-Daem SHALL keep installed baselines, native document commits, pending carrier operations, claims and bounded attempt history distinct. Host-route history retains the most recently recorded attempt per subject, target, scope, operation kind and route ID. A new attempt with the same key replaces the prior row; the request hash is not part of the key. Process outcome and post-attempt working-directory authority are separate. Diagnostic records do not establish current installation or runtime readiness.
+Daem SHALL distinguish installed baselines, native document commits, pending carrier operations, claims and bounded attempt history. For each subject, target, scope, operation kind and route ID keep the latest recorded host-route attempt, regardless of request hash. Process outcome and post-attempt working-directory authority are separate. Diagnostics do not establish current installation or runtime readiness.
 
-The current writer selects its encoding by the facts recorded, not by the latest version number:
+#### Scenario: Choose a statefile encoding
+
+- **WHEN** daem writes a snapshot
+- **THEN** choose the first applicable row by recorded facts, including [script evidence](#requirement-preserve-script-evidence-independently-of-file-management), rather than the highest version:
 
 | Statefile contents, in precedence order | Without recorded statefile location | With recorded statefile location |
 | --- | --- | --- |
+| An encoded `hook_asset_evidence` or a script row with `prepared_targets` and `legacy_targets` (including empty arrays) | v22 | v23 |
 | A hook asset retained for a released handler | v20 | v21 |
 | Recorded ordinary Codex output home, plugin claim home, or pending operation home | v18 | v19 |
 | Copied-skill shipped path membership | v16 | v17 |
@@ -21,7 +25,7 @@ The current writer selects its encoding by the facts recorded, not by the latest
 | Legacy baselines with selected Claude global hook settings path | v12 | v13 |
 | Other state using legacy baselines | v10 | v11 |
 
-Statefile v20 and v21 require at least one managed hook asset with `retain_installation: true`. When the last managed hook leaves that path, daem gives up management without deleting the file. A replacement at another path does not inherit this flag. Earlier formats cannot represent it.
+Statefile v20 and v21 require at least one managed hook asset with `retain_installation: true` and no fact requiring v22/v23. Earlier formats cannot represent retention. When management ends, daem leaves a retained file in place. A replacement or later fresh takeover does not inherit this flag.
 
 One snapshot may include both installed and older digests. Statefile v10 introduced RFC 6901 `key_path` for aggregate contributions. V8 and v9 remain readable without a rewrite; the v8 reader translates the old combined process/working-directory reason. A recorded lookup location is distinct from the filesystem comparison identity. Existing usable legacy files may keep their encoding; files may have different versions, but one registry uses one encoding.
 
@@ -34,9 +38,9 @@ The optional `native_document_commit` advances only on a real native file mutati
 
 #### Scenario: A shared script outlives its last managed hook
 
-- **WHEN** one handler leaves management while another managed handler still uses the same script
-- **THEN** the statefile records retention on that installation and keeps the remaining consumer
-- **AND** once no installation needs retention, the next write selects the encoding for the remaining facts
+- **WHEN** daem gives back a handler with a confirmed use or [possible current reference](../hooks/spec.md#scenario-release-a-possible-reference-while-another-user-remains), another confirmed managed user remains and the installation itself is not being returned
+- **THEN** record retention on that installation and preserve the surviving users even if the target list stays the same. Retention records a duty, not a new user or a verified input
+- **AND** when management later ends, leave the retained file in place. Ordinary departure can leave outstanding demand or preparation. Once no installation needs retention, the next write selects the encoding for the remaining facts
 
 ### Requirement: Keep registry versions and reference roles independent
 
@@ -256,3 +260,77 @@ Daem SHALL preserve the exact location authority of located Codex management fac
 
 - **WHEN** a registry contains an unrelated unlocated Codex claim
 - **THEN** the write preserves that claim and does not attach it to the writer's selected home
+
+### Requirement: Preserve script evidence independently of file management
+
+Statefile v22 and v23 SHALL store the input addresses verified for the managed handler’s current command. The managed installation owns its baseline, preparation, unattributed older targets and retention. Validate each record and their common State owner. A handler can retain an address without a managed file there. Neither a substitution nor a path row establishes that a request settled in this operation.
+
+#### Scenario: Record an installation without copying the handler population
+
+- **WHEN** a script enters management or daem writes the new form of its path record
+- **THEN** keep its portable destination, baseline, permission policy, mode and retention. Include both target arrays below. Use `[]` for an empty set. Neither records consumers or gives authority to act
+
+| Field | Evidence retained on the installation | Reduction while management continues |
+| --- | --- | --- |
+| `prepared_targets` | Parts of one approved file-only entry still open to withdrawal | The first [acceptance](../hooks/spec.md#scenario-accept-a-request-for-a-prepared-file) during this period of management fulfills the preparation. Otherwise subtract only qualified withdrawals. |
+| `legacy_targets` | Targets left from a record that did not identify their role | Account for each target separately through an acceptance there, a qualified withdrawal or the [release rule](../hooks/spec.md#requirement-preserve-hook-and-asset-dependencies-during-deferral). |
+
+- **AND** require sorted, distinct, supported hook targets. Reject missing arrays in the new form, nulls, simultaneous nonempty arrays and any combination with `consumer_targets`. Start a preparation only at entry. Either array can overlap targets with substitution or reference evidence. Validate reductions against the approved transitions, not just the two sets of targets in the final snapshot
+- **AND** do not serialize current demand, acceptance events, observed references, selection extent or another copy of the handler evidence on the script. A repair alone changes neither array. Other path kinds keep their own fields and validation
+
+#### Scenario: Read older target lists
+
+- **WHEN** a script row has only the older nonempty `consumer_targets` for target evidence
+- **THEN** read it as unattributed `legacy_targets`, with no known preparation. Keep the old form on unrelated writes, including in a mixed snapshot. It does not by itself require v22/v23. Never expand it to hook identities
+- **AND** on a continuing installation, convert its row when the target evidence changes or **any** explicit request settles there, even for a target outside the old list. Subtract only the older targets actually accounted for. A merely planned acceptance that waits causes no conversion. Reject a row without either form and new fields in older encodings. Reads need no recipe, lock, live file or rewrite
+
+#### Scenario: A new tool joins an older installation
+
+- **WHEN** the older script row lists only Codex, A’s history is unknown, and a new Claude Code hook B settles with that script
+- **THEN** write `prepared_targets: []` and `legacy_targets: ["codex"]` on the script and the verified expansion on B. With no other confirmed substitutions, the old journal identity has Codex and the new one has Claude Code. Neither target replaces the other in inventory
+
+#### Scenario: Record the inputs of one managed command
+
+- **WHEN** daem records `hook_asset_evidence` on a managed hook contribution
+- **THEN** encode `substitutions` as a sorted, distinct array of `{subject, destination}` and `complete` as a Boolean. Inherit owner and scope from the handler. Order by subject then portable destination in UTF-8 byte order. One address counts once even when the path occurs more than once. Do not record positions, word boundaries or copies of the command
+- **AND** derive the possible addresses from all complete placement suffixes present verbatim anywhere in the decoded command before shell interpretation. Use the scope’s rendered placement, valid asset name, digest segment and final `asset`. This test does not require a right delimiter, a known live root, a manifest or a file row. It proves only possibility
+- **AND** reject fields on other contributions, missing members, nulls, duplicates, noncanonical ordering, invalid placements, scopes, subjects or digests and entries outside this possible set. An address in the array is confirmed. An unlisted address is unknown only if it is possible and `complete` is false. Otherwise it is negative
+
+#### Scenario: An older command has incomplete history
+
+- **WHEN** a handler has no evidence field
+- **THEN** read an empty set of confirmations. If any address is possible, coverage is incomplete. Otherwise the set is known empty, as for `npm test` or the directory name `hook-assets` alone
+- **AND** omit the field exactly when omission reproduces those answers. Reject redundant encodings. With possible addresses, `complete: true` and `substitutions: []` distinguish a known literal from missing history. Use `complete: false` only if at least one possible address remains unknown. When none remains, coverage is complete
+- **AND** preserve the distinction on reads, unrelated writes, migration and recovery. Do not certify a command by re-reading it. A verified input to an unchanged older command settles that address only. If two positions could refer to that same address the answer is still per address, not per position
+
+#### Scenario: Change a command without guessing which words survived
+
+- **WHEN** a handler settles in an approved operation
+- **THEN** on new management or a change of decoded command bytes, record exactly the addresses verified by the renderer for explicit requests accepted with that handler. Coverage is complete, including for a literal-only command. For adoption verify the rendering against the installed contribution. Validate each acceptance against the exact managed or entering installation
+- **AND** on the same continuing managed occurrence with byte-identical decoded command, preserve the prior answers and add only addresses confirmed by new acceptances. Keep unanswered addresses unknown. A proven rename alone preserves continuity. Do not transfer evidence by matching text between handlers or across an intervening command or release of the handler
+- **AND** a blocked, filtered or deferred transition preserves the entire prior contribution and its evidence. A file action alone cannot alter them. Ending handler management ends the record. Reassess [references independently](../hooks/spec.md#scenario-distinguish-a-path-from-an-opaque-argument) before relying on a change of evidence
+
+#### Scenario: Handback leaves a recorded address behind
+
+- **WHEN** the user gives back just `guard` at v1 and A remains managed
+- **THEN** preserve A’s evidence and drop the file row, including its baseline, both lists and retention. The evidence is valid on its own and alongside a managed v2. Reopening v1 creates a new row without restoring any of the old row’s facts
+- **AND** keep the handler evidence through migration and recovery. Changing the command starts a new input set. Ending management of A removes it. Neither change writes a missing path row
+
+#### Scenario: A managed script has no remaining target evidence
+
+- **WHEN** both arrays are empty and no managed handler refers to this installation
+- **THEN** preserve the managed row and its baseline. This is a valid result when the last user leaves but another request still needs the file. A missing row, not two empty arrays, means unmanaged. An empty scan never authorizes a change to either array
+- **AND** validate owner, asset, scope, placement and destination without inventing a target or requiring a live root. At reconciliation check the [actual users and authority](../hooks/spec.md#requirement-preserve-hook-and-asset-dependencies-during-deferral) again. The record alone establishes neither vacancy nor permission to retire
+
+#### Scenario: Recover a script effect with no confirmed substitutions
+
+- **WHEN** a managed script path is qualified for ordinary or native forward work
+- **THEN** protect the exact physical path even without a related tool. Exclude broad host operations only for tools related to the work at this address: confirmed or possible managed users before or after, outstanding or closing preparation or older coverage, and the requests authorizing the file effect. Profile support alone does not select a tool
+- **AND** record the sorted distinct `hook_host_targets` separately from the per-image identities on new script entries, including `[]`. Restore the recorded conflict set on rollback and recovery without looking up current commands, declarations or aliases. A script with no related tools still conflicts with another writer of the same file. Keep the original protection rules for historic entries and the separate selected-file protocol
+
+#### Scenario: An operation spans different State encodings
+
+- **WHEN** ordinary or native forward recovery compares an operation with its before and after State
+- **THEN** derive each managed script identity from its own image. For an old row use its original `consumer_targets`. For a new row use only the sorted, distinct targets of confirmed substitutions for the same owner, asset, scope and destination in that image. Do not substitute a preparation, legacy coverage, literal paths, accepted requests or a file action’s request targets
+- **AND** a retained substitution without a path row yields no path identity. Distinguish this from an existing row with no confirmed substitutions. An empty projection neither authorizes nor forbids a qualified creation or repair. Use a distinct before identity when the projections differ, even at the same address
+- **AND** preserve each image’s encoding, evidence and retention, including through v29 release. Read historic journals under their original rules without consulting current recipes or aliases. After the last new fact leaves, select the encoding for the remaining facts. An earlier reader must preserve the facts exactly or refuse before effects

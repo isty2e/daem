@@ -510,6 +510,7 @@ type CommandResult struct {
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
 	PathReleases             []reconcile.PathRelease
+	ScriptChanges            []reconcile.HookAssetChange
 	CarrierReleases          []durablecarrier.ManagedCarrierIdentity
 	PathReleaseProgress      managementrelease.Progress
 	RemainderAttempted       bool
@@ -927,6 +928,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			planned.preserved = append(planned.preserved, kept)
 		}
 		result.PathReleases = release.Retiring
+		result.ScriptChanges = release.ScriptChanges
 		result.CarrierReleases = release.Carriers
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
@@ -967,30 +969,37 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	}
 
 	deferred := input.deferredOutputs
-	if input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
+	for input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
 		discovered := input.outputConflicts(planning, loaded.SelectedProjections)
-		if len(discovered) != 0 {
-			deferred = slices.Concat(deferred, discovered)
-			selected, err := deferOutputProjections(deferred)
-			if err != nil {
-				return planned, err
-			}
-			if err := closeCommandPlan(&planned); err != nil {
-				return planned, err
-			}
-			assessmentInput.SelectedProjections = selected
-			planning, observation, err = assessor(ctx, assessmentInput)
-			planned.nativeOperation = observation
-			if err != nil {
-				return planned, err
-			}
-			loaded.SelectedProjections = selected
-			planned.context = loaded
+		if len(discovered) == 0 {
+			break
 		}
+		for _, row := range discovered {
+			if loaded.SelectedProjections.Excludes(row.Decision.Subject()) {
+				return planned, fmt.Errorf("already deferred output %q was selected again", row.Decision.Subject())
+			}
+		}
+		deferred = slices.Concat(deferred, discovered)
+		selected, err := deferOutputProjections(deferred)
+		if err != nil {
+			return planned, err
+		}
+		if err := closeCommandPlan(&planned); err != nil {
+			return planned, err
+		}
+		assessmentInput.SelectedProjections = selected
+		planning, observation, err = assessor(ctx, assessmentInput)
+		planned.nativeOperation = observation
+		if err != nil {
+			return planned, err
+		}
+		loaded.SelectedProjections = selected
+		planned.context = loaded
 	}
 
 	result.DeferredOutputs = deferred
 	result.Reconciliation = planning.Reconciliation
+	result.ScriptChanges = slices.Concat(result.ScriptChanges, planning.ScriptChanges(input.ConflictPolicy != StrictConflicts))
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
@@ -1314,7 +1323,8 @@ func loadCommandInputsAtPaths(
 				contract, _ := locked.Locked.Subject(subject)
 				ids = append(ids, contract.EntityID())
 			}
-			input.NamedSelection.resources = ids
+			slices.SortFunc(ids, entity.Compare)
+			input.NamedSelection.resources = slices.Compact(ids)
 		}
 		scope = input.NamedSelection.sourceScope(locked.Locked, selectedProjections)
 		if input.handoff != nil && !input.handoff.Key.IsRoot() {

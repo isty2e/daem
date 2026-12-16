@@ -464,7 +464,7 @@ func (store Store) normalize(domains []Domain) ([]normalizedDomain, error) {
 			} else if domain.access == AccessExclusive {
 				fact.access = AccessExclusive
 			}
-			if domain.kind == domainPhysicalPath {
+			if domain.kind == domainPhysicalPath && domain.target != "" {
 				hostKey := encodedKey("host", domain.target, domain.scope)
 				hosts[hostKey] = [2]string{domain.target, domain.scope}
 			}

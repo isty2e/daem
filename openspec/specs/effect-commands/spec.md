@@ -362,7 +362,7 @@ Each `adopt` or `release` request SHALL name one kind and one or more literal ID
 
 ### Requirement: Use explicit consent for the selected operation
 
-`adopt` SHALL supply consent to adopt an eligible existing match, not approval to write. Require an active recipe and current locked output. `release` grants no adoption consent. Both allow `--dry-run`, or execution with interactive approval or `--yes`. Reject mixed directions and combinations with `--only`, `--manage-existing`, `--expect-plan` or `--ignore`. Use `--target` and `--scope` to narrow placement and `--key` for exact atomic keys of one key-owned configuration.
+`adopt` SHALL supply consent to adopt an eligible existing match, not approval to write. Require an active recipe and current locked output. `release` grants no adoption consent. Both allow `--dry-run`, or execution with interactive approval or `--yes`. Reject mixed directions and combinations with `--only`, `--manage-existing`, `--expect-plan` or `--ignore`. Where applicable, use `--target` and `--scope` to narrow placement and `--key` for exact atomic keys of one key-owned configuration.
 
 #### Scenario: Adopt an existing project instruction for Codex while Pi is excluded
 
@@ -380,6 +380,18 @@ Each `adopt` or `release` request SHALL name one kind and one or more literal ID
 - **WHEN** an instruction has a current recipe and lock, but its destination is absent
 - **THEN** `adopt instruction project --yes` refuses without creating the file
 - **AND** ordinary `apply --only instruction/project --manage-existing --yes` can create it under the usual checks
+
+#### Scenario: Select a script for handoff
+
+- **WHEN** a user names a script with `adopt hook_asset guard` or `release hook_asset guard`
+- **THEN** use the resource and scope to select the installation. Reject `--target` in either direction. The targets of hooks requesting this file do not identify separate copies
+- **AND** [giving back the script](../hooks/spec.md#scenario-release-just-the-asset) does not require settling or confirming any continuing handler. Check the active requests in scope and disclose the surviving relationships. Neither a file-only handoff nor its retry changes those handlers
+
+#### Scenario: Select a script without a remaining target
+
+- **WHEN** the user asks for ordinary reconciliation of the whole scope and the recorded installation has neither users nor targets
+- **THEN** include it in the [ordinary script assessment](../hooks/spec.md#requirement-preserve-hook-and-asset-dependencies-during-deferral) even when the available target set is empty. An explicit target list, even one naming all available tools, cannot select it on its own. Neither can an unrelated `--only` selection
+- **AND** only whole-scope apply or named asset release can select the asset’s own [exclusion](../hooks/spec.md#scenario-an-excluded-script-still-lists-the-selected-tool), even if one or more targets remain on record. A target filter does not select ordinary cleanup of an excluded asset either. A selected handler’s release still carries its own obligations
 
 ### Requirement: Qualify a handoff using exact retained authority
 

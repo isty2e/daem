@@ -106,7 +106,7 @@ func managedPathRelocationStates(
 			if !previousEntityBacked || previousEntity != expectedEntity {
 				continue
 			}
-			if state.ContentKind() != facts.ContentKind ||
+			if state.IsHookAsset() || state.ContentKind() != facts.ContentKind ||
 				!sameManagedPathConsumers(state.ConsumerTargets(), correlatedConsumers) {
 				continue
 			}

@@ -15,10 +15,13 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/topology"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type projectionPlanningInput struct {
+	hookProposals           map[topology.SubjectID]reconcile.HookProposal
+	hooks                   topologyhook.Model
 	operationContext        reconcile.OperationContext
 	environment             desired.Environment
 	locked                  lock.LockedSection
@@ -75,7 +78,8 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
 		InstalledHookUses:      input.installedHookUses,
-		RetainedHookUses:       input.installedHookUses.After(input.desiredHookUses, aggregates),
+		Scripts:                reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
+		ExcludedScripts:        excludedScripts(input.environment),
 		Owner:                  input.owner, Ownership: input.ownership,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})
@@ -98,6 +102,17 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		}
 	}
 	return managedPaths, aggregates, nil
+}
+
+func excludedScripts(environment desired.Environment) map[topology.SubjectID]bool {
+	excluded := make(map[topology.SubjectID]bool)
+	for _, unit := range environment.Unmanaged().Units() {
+		if unit.Resource().Kind() == entity.KindHookAsset {
+			subject, _ := topologyhook.AssetSubjectID(unit.Resource(), unit.Scope())
+			excluded[subject] = true
+		}
+	}
+	return excluded
 }
 
 func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconcile.AggregateDecision, error) {
@@ -156,6 +171,9 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build managed aggregate decisions: %w", err)
+	}
+	for i := range aggregates {
+		aggregates[i] = aggregates[i].SettleHookInputs(input.hookProposals, input.currentState, input.selectedProjections)
 	}
 	return aggregates, nil
 }

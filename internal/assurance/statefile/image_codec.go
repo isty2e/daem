@@ -23,6 +23,8 @@ const (
 	locatedCodexHomeVersion      = 19
 	retainedAssetSnapshotVersion = 20
 	locatedRetainedAssetVersion  = 21
+	hookEvidenceVersion          = 22
+	locatedHookEvidenceVersion   = 23
 )
 
 func snapshotFactVersion(version int) (factsVersion int, located bool) {
@@ -37,6 +39,8 @@ func snapshotFactVersion(version int) (factsVersion int, located bool) {
 		return treeMembersSnapshotVersion, true
 	case locatedCodexHomeVersion:
 		return codexHomeSnapshotVersion, true
+	case locatedHookEvidenceVersion:
+		return hookEvidenceVersion, true
 	case locatedRetainedAssetVersion:
 		return retainedAssetSnapshotVersion, true
 	default:
@@ -75,7 +79,9 @@ func marshalImage(image StateImage, codec snapshotCodec) ([]byte, error) {
 		return nil, err
 	}
 	version := locatedSnapshotVersion
-	if image.Snapshot().HasRetainedInstallations() {
+	if image.Snapshot().HasHookAssetEvidence() {
+		version = locatedHookEvidenceVersion
+	} else if image.Snapshot().HasRetainedInstallations() {
 		version = locatedRetainedAssetVersion
 	} else if image.Snapshot().HasRecordedCodexHome() {
 		version = locatedCodexHomeVersion

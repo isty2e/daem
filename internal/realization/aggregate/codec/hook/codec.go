@@ -92,13 +92,30 @@ func CanonicalHookContribution(input commandhook.ContributionInput) (string, err
 	return string(content), nil
 }
 
-// RecordedHookPaths reads literal path operands from the canonical Hook command.
-func (hookJSONCodec) RecordedHookPaths(content string) ([]string, error) {
+func (hookJSONCodec) RecordedHookCommand(content string) (string, error) {
 	contribution, err := parseCanonicalHookContribution(content)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return literalHookPaths(contribution.Group.Hooks[0].Command), nil
+	return contribution.Group.Hooks[0].Command, nil
+}
+
+// RecordedHookOperands returns whole static absolute paths and opaque fields
+// with possible asset suffixes. Match the whole paths before testing opaque
+// fields: a compound value can occur in both results.
+func (codec hookJSONCodec) RecordedHookOperands(content string) (paths, opaque []string, err error) {
+	command, err := codec.RecordedHookCommand(content)
+	if err != nil {
+		return nil, nil, err
+	}
+	paths, opaque = hookCommandOperands(command)
+	return paths, opaque, nil
+}
+
+// RecordedHookPaths reads literal path operands from the canonical Hook command.
+func (codec hookJSONCodec) RecordedHookPaths(content string) ([]string, error) {
+	paths, _, err := codec.RecordedHookOperands(content)
+	return paths, err
 }
 
 // ValidateCanonicalHookContribution rejects non-canonical or malformed locked Hook bytes.

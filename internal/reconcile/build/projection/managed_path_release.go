@@ -31,10 +31,11 @@ type ManagedPathReleaseInput struct {
 // ManagedPathRelease separates State-only handoffs from protected paths
 // that must remain under ordinary reconciliation.
 type ManagedPathRelease struct {
-	Retiring    []reconcile.PathRelease
-	Constraints ManagedPathConstraints
-	After       durable.Snapshot
-	Outputs     *ownership.OwnOutputRelease
+	Retiring      []reconcile.PathRelease
+	Constraints   ManagedPathConstraints
+	After         durable.Snapshot
+	ScriptChanges []reconcile.HookAssetChange
+	Outputs       *ownership.OwnOutputRelease
 }
 
 // IncludeHookAssetReleases partitions recorded references before collapsing
@@ -52,29 +53,31 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 	for _, row := range plan.Retiring {
 		released[row.Subject()] = true
 	}
-	survivors := make(reconcile.HookAssetUses)
+	remaining := make(reconcile.HookAssetUses)
+	for asset, uses := range installed {
+		for _, u := range uses {
+			if !released[u.Hook] {
+				remaining[asset] = append(remaining[asset], u)
+			}
+		}
+	}
 	var claims []ownership.Claim
 	var retiring []reconcile.PathRelease
 	paths := plan.After.ManagedPaths()
 	kept := paths[:0]
 	for _, state := range paths {
 		subject := state.Subject()
-		uses, asset := installed[subject]
+		_, asset := installed[subject]
 		if !asset {
 			kept = append(kept, state)
 			continue
 		}
-		explicit := excluded[subject] &&
-			input.SelectedProjections.Includes(subject) && slices.ContainsFunc(state.ConsumerTargets(), input.SelectedTargets.Contains)
-		affected := false
-		for _, use := range uses {
-			if released[use.Hook] {
-				affected = true
-			} else {
-				survivors[subject] = append(survivors[subject], use)
-			}
+		explicit := excluded[subject] && input.SelectedProjections.Includes(subject) && (input.SelectedTargets.WholeScope() || input.SelectedProjections.Restricted())
+		next, drop, err := installed.ReleaseScript(state, released, explicit)
+		if err != nil {
+			return err
 		}
-		if !affected && !explicit {
+		if !drop && state.Equal(next) {
 			kept = append(kept, state)
 			continue
 		}
@@ -83,7 +86,7 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 			return fmt.Errorf("cannot change management of %q: %s: %s", state.Destination(), reason, detail)
 		}
 
-		if len(survivors[subject]) == 0 {
+		if drop {
 			if state.Scope() == target.ScopeGlobal {
 				key := ownershipObservationKey{destination: state.Destination(), footprint: output.WholePathFootprint()}
 				claim, _ := observations[key].Claim().Get()
@@ -93,15 +96,7 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 			retiring = append(retiring, reconcile.NewPathRelease(state, participation))
 			continue
 		}
-		if explicit {
-			return fmt.Errorf("cannot release %q while managed hook %q still uses it", state.Destination(), survivors[subject][0].Hook)
-		}
-		consumers, _ := survivors.Consumers(subject)
-		retained, err := state.RetainInstallation(consumers)
-		if err != nil {
-			return err
-		}
-		kept = append(kept, retained)
+		kept = append(kept, next)
 	}
 
 	after, err := plan.After.WithManagedPaths(kept)
@@ -121,6 +116,7 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 		plan.Outputs = &combined
 	}
 	plan.After = after
+	plan.ScriptChanges = reconcile.ReleasedScripts(input.Before, after, installed, remaining, released)
 	plan.Retiring = append(plan.Retiring, retiring...)
 	return nil
 }

@@ -111,7 +111,7 @@ func newMutationAuthorityWithProjectionEffects(
 			if err := authority.bindPhysicalAuthority(
 				previous.Scope(),
 				previous.Destination(),
-				previous.ConsumerTargets(),
+				effect.PreviousPhysicalTargets(),
 			); err != nil {
 				_ = authority.close()
 				return nil, err

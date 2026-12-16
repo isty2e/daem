@@ -95,24 +95,47 @@ Default human lock output SHALL identify its result as a lockfile change before 
 
 ### Requirement: Report all recorded consumers of a managed hook asset
 
-`list outputs` SHALL select and report a managed hook asset using all targets in its path record and all targets of recorded hooks that reference the same placement and scope. Ownership blockers include those targets and the targets of any matching locked projection at that placement. A different prospective path uses only its own targets. A hook present only in a declaration, lock, or unmanaged file adds no recorded consumer. A missing or changed live file does not erase recorded uses.
+`list outputs` SHALL distinguish recorded users, preparation, unattributed older targets and unresolved evidence for each managed installation. A hook present only in a declaration, lock or unmanaged file adds no recorded consumer. A missing or changed live script does not erase recorded uses. Selection for inspection grants no authority to make a change.
+
+#### Scenario: Read a managed script in output inventory v9
+
+- **WHEN** inventory reports a managed hook asset
+- **THEN** show [the remaining preparation and older evidence](../durable-management-formats/spec.md#requirement-preserve-script-evidence-independently-of-file-management) as `prepared_targets` and `legacy_targets`. Project the older `consumer_targets` only into the latter of these two arrays
+- **AND** show `substitution_targets` for inputs verified for the recorded commands at this exact address, `referencing_targets` for verified recorded references and `candidate_targets` for unknown inputs or references, including possible matches inside compound arguments. Keep possible last structural matches discoverable as candidates even if a root now names a verified different project
+- **AND** decide per handler before combining targets. A target may have more than one role. `targets` is the union of `prepared_targets`, `legacy_targets`, `substitution_targets` and `referencing_targets`. Candidate status alone adds no target to that union. Keep every array sorted and distinct, including `[]`
+- **AND** filter on `targets` or `candidate_targets` without shortening any list. Without a filter include the managed script even when all lists are empty. Explain which work remains separately selectable and which matches are uncertain. Other output kinds keep their rules
+
+#### Scenario: A surviving handler still has a path after handback
+
+- **WHEN** a managed hook retains evidence of v1 but the user has taken back the file
+- **THEN** do not invent a managed script row or transfer the target to v2. On fresh takeover of v1 include that target again, even when the file has an open preparation. This target need not be requesting the file or accepting it now
 
 #### Scenario: A recorded hook uses an asset missing its target in older state
 
 - **WHEN** a recorded Claude Code hook references a managed asset whose path record lists only Codex and the desired hook and asset declarations have been removed
-- **THEN** `list outputs --target claude-code` lists the managed asset once with both Claude Code and Codex in its complete consumer set
+- **THEN** `list outputs --target claude-code` lists the asset once. Show Claude Code as a reference and Codex as legacy coverage. Include both in `targets` without asserting a Codex substitution
 - **AND** the query leaves the host and management records unchanged
+
+#### Scenario: A recorded root alias stops resolving
+
+- **WHEN** a script has no preparation or legacy targets and its only structural match is a Codex literal whose root alias is lost or redirected
+- **THEN** `list outputs --target codex` still finds the installation. List Codex as a candidate, not a confirmed reference. Distinguish an unverified root from a verified different project. Neither observation changes retention or management
+
+#### Scenario: No target remains on an installation
+
+- **WHEN** the last user left while another request remained and that request has since disappeared
+- **THEN** unfiltered inventory still reports the managed file. Do not assign either former target to it. A subsequent literal user appears through its own reference, without reviving the earlier target list
 
 #### Scenario: A newly declared hook is not yet managed
 
-- **WHEN** a locked change would add a new target's hook to an already-managed asset but that hook is not yet recorded as using the asset
+- **WHEN** a locked change would add a new target’s hook to an already-managed asset but that hook is not yet recorded as using the asset
 - **THEN** the new hook does not add that target to the managed asset row
 
 #### Scenario: A replacement is locked at a different destination
 
 - **WHEN** the recorded path has an ownership conflict and a different locked destination is occupied by an unmanaged file
-- **THEN** the ownership blocker reports the recorded path and its recorded consumers, even if the old file is absent
-- **AND** the query reports the unmanaged file at the proposed path only for its own selected targets
+- **THEN** report the recorded path even if its file is absent. Select the blocker using recorded coverage, unresolved candidates and matching locked projections at that placement. Keep the latter distinct from recorded users
+- **AND** report the unmanaged file at the proposed path only for its own selected targets
 
 ### Requirement: Keep recorded hook outputs visible across lock drift
 

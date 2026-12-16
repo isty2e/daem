@@ -95,7 +95,7 @@ func Build(input Input) (Result, error) {
 	}
 	for _, state := range input.StatePaths {
 		if state.Scope() != target.ScopeGlobal ||
-			!managedPathSelected(state.ConsumerTargets(), input.Selection) {
+			!state.IsHookAsset() && !managedPathSelected(state.ConsumerTargets(), input.Selection) {
 			continue
 		}
 		if err := addObservation(

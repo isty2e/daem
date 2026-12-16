@@ -67,6 +67,7 @@ type recoveryEntry struct {
 	Subject                persistedSubjectRef        `json:"subject"`
 	Target                 string                     `json:"target,omitempty"`
 	Targets                []string                   `json:"targets,omitempty"`
+	HookHostTargets        hookHostTargets            `json:"hook_host_targets,omitzero"`
 	Scope                  string                     `json:"scope"`
 	Path                   string                     `json:"path"`
 	GlobalPathBinding      *recoveryGlobalPathBinding `json:"global_path_binding,omitempty"`

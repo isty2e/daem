@@ -47,12 +47,12 @@ func ordinaryRecordDraftInput(t *testing.T) (ordinaryRecordCaptureInput, recover
 	}, before
 }
 
-func closeOrdinaryRecordDraft(t *testing.T, draft *OrdinaryDraft) OrdinaryEvidence {
+func closeOrdinaryRecordDraft(t *testing.T, draft *OrdinaryDraft, intents ...recovery.RemovalIntent) OrdinaryEvidence {
 	t.Helper()
 	if err := draft.CloseEntries(); err != nil {
 		t.Fatal(err)
 	}
-	if err := draft.SupplyRemovalIntents(nil); err != nil {
+	if err := draft.SupplyRemovalIntents(intents); err != nil {
 		t.Fatal(err)
 	}
 	if err := draft.BeginClaimCoverage(nil, nil); err != nil {

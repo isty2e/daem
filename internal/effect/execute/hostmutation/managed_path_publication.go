@@ -34,6 +34,11 @@ func (operation *Operation) ApplyManagedPathStep(ctx context.Context, step Manag
 // VerifyAbsentManagedPathRetirements rechecks absence before State publication.
 func (operation *Operation) VerifyAbsentManagedPathRetirements(ctx context.Context, effects []effectpreparation.ManagedPathEffect) error {
 	for _, effect := range effects {
+		if effect.RetiresAbsentPrevious() {
+			if err := operation.verifyAbsentPrevious(ctx, effect); err != nil {
+				return err
+			}
+		}
 		if effect.Kind() == effectpreparation.ManagedPathEffectRetireAbsent {
 			if err := operation.verifyManagedPathRecord(ctx, effect); err != nil {
 				return err
@@ -109,7 +114,22 @@ func (operation *Operation) publishManagedPathRelocation(ctx context.Context, ef
 	return EffectExpectedAfter, nil
 }
 
+func (operation *Operation) verifyAbsentPrevious(ctx context.Context, effect effectpreparation.ManagedPathEffect) error {
+	previous, _ := effect.PreviousState()
+	destination, err := operation.destinations.Resolve(previous.Scope(), previous.Destination())
+	if err != nil {
+		return err
+	}
+	return operation.verifyInstalledPath(ctx, destination, false, "", previous.ContentKind())
+}
+
 func (operation *Operation) retireManagedPathRelocation(ctx context.Context, effect effectpreparation.ManagedPathEffect) (EffectProgress, error) {
+	if effect.RetiresAbsentPrevious() {
+		if err := operation.verifyAbsentPrevious(ctx, effect); err != nil {
+			return EffectNotStarted, err
+		}
+		return EffectExpectedAfter, nil
+	}
 	previous, _ := effect.PreviousState()
 	destination, err := operation.destinations.Resolve(previous.Scope(), previous.Destination())
 	if err != nil {

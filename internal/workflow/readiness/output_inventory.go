@@ -47,6 +47,13 @@ type OutputInventoryAssessment struct {
 	installedHookUses reconcile.HookAssetUses
 }
 
+func (assessment OutputInventoryAssessment) RecordedScript(state durable.ManagedPathState) (reconcile.ScriptSnapshot, bool) {
+	if _, ok := assessment.installedHookUses[state.Subject()]; !ok {
+		return reconcile.ScriptSnapshot{}, false
+	}
+	return assessment.installedHookUses.Snapshot(state), true
+}
+
 // RecordedPathConsumers includes recorded hook references to the path
 // without treating proposed hook changes as installed uses.
 func (assessment OutputInventoryAssessment) RecordedPathConsumers(state durable.ManagedPathState) []target.Target {
@@ -74,7 +81,7 @@ func AssessOutputInventory(
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)
 	}
-	selectedTargets, err := reconcile.NewSelectedTargets(selection.Targets())
+	selectedTargets, err := reconciliationTargets(selection)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("normalize selected targets: %w", err)
 	}

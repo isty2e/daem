@@ -17,6 +17,9 @@ import (
 )
 
 func persistedSnapshot(snapshot durable.Snapshot) snapshotDTO {
+	if snapshot.HasHookAssetEvidence() {
+		return persistedSnapshotAtVersion(snapshot, hookEvidenceVersion)
+	}
 	if snapshot.HasRetainedInstallations() {
 		return persistedSnapshotAtVersion(snapshot, retainedAssetSnapshotVersion)
 	}
@@ -62,9 +65,12 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 			mode := uint32(state.FileMode())
 			fileMode = &mode
 		}
-		consumerTargets := make([]string, 0, len(state.ConsumerTargets()))
-		for _, consumer := range state.ConsumerTargets() {
-			consumerTargets = append(consumerTargets, string(consumer))
+		var consumerTargets, prepared, legacy targetList
+		if work, current := state.HookAssetWork(); current {
+			prepared = persistedTargets(work.Prepared())
+			legacy = persistedTargets(work.Legacy())
+		} else {
+			consumerTargets = persistedTargets(state.ConsumerTargets())
 		}
 		var retain json.RawMessage
 		if state.RetainsInstallation() {
@@ -74,13 +80,14 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 			RetainInstallation: retain,
 			Subject:            persistedSubject(state.Subject()),
 			ConsumerTargets:    consumerTargets,
-			Scope:              string(state.Scope()),
-			Destination:        state.Destination().String(),
-			ContentHash:        string(state.ContentHash()),
-			TreeMembers:        state.TreeMembers().Entries(),
-			ContentKind:        string(state.ContentKind()),
-			PermissionPolicy:   string(state.PermissionPolicy()),
-			FileMode:           fileMode,
+			PreparedTargets:    prepared, LegacyTargets: legacy,
+			Scope:            string(state.Scope()),
+			Destination:      state.Destination().String(),
+			ContentHash:      string(state.ContentHash()),
+			TreeMembers:      state.TreeMembers().Entries(),
+			ContentKind:      string(state.ContentKind()),
+			PermissionPolicy: string(state.PermissionPolicy()),
+			FileMode:         fileMode,
 		})
 	}
 	for _, state := range snapshot.ManagedAggregates() {
@@ -88,6 +95,7 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 		persisted.ManagedAggregateBaselines = append(
 			persisted.ManagedAggregateBaselines,
 			managedAggregateV10DTO{
+				HookAssetEvidence:     persistedHookEvidence(state.HookInputs()),
 				Subject:               persistedSubject(state.Subject()),
 				PlacementID:           contribution.PlacementID(),
 				Target:                string(contribution.Target()),

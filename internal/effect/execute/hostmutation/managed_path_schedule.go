@@ -35,7 +35,7 @@ func (operation ManagedPathOperation) Relocates() bool { return operation.reloca
 func (operation ManagedPathOperation) mutatesHost() bool {
 	if operation.relocation && operation.phase == ManagedPathRetirePhase {
 		previous, _ := operation.effect.PreviousState()
-		return !previous.RetainsInstallation()
+		return !previous.RetainsInstallation() && !operation.effect.RetiresAbsentPrevious()
 	}
 	return operation.effect.MutatesHost()
 }
@@ -63,6 +63,9 @@ func PlanManagedPaths(effects []effectpreparation.ManagedPathEffect) (ManagedPat
 	schedule := ManagedPathSchedule{mutationCount: len(mutations)}
 	mutationIndex := 0
 	for effectIndex, effect := range effects {
+		if effect.WithdrawsScriptWork() {
+			continue
+		}
 		operation := ManagedPathOperation{
 			effect: effect, effectIndex: effectIndex, mutationIndex: mutationIndex, phase: ManagedPathPublishPhase,
 		}

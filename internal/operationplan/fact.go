@@ -75,6 +75,7 @@ func (kind FactKind) producesDomain() bool {
 
 // Fact is one closed authority observation. It is not a lease.
 type Fact struct {
+	pathOnly    bool
 	kind        FactKind
 	path        string
 	access      mutation.AccessMode
@@ -102,7 +103,7 @@ func (fact Fact) documentWrite() (mutation.PhysicalAuthorityRequest, bool) {
 	if fact.kind != FactDocumentWrite {
 		return mutation.PhysicalAuthorityRequest{}, false
 	}
-	return mutation.PhysicalAuthorityRequest{Path: fact.path, Target: fact.target, Scope: fact.scope}, true
+	return mutation.PhysicalAuthorityRequest{Path: fact.path, Target: fact.target, Scope: fact.scope, PathOnly: fact.pathOnly}, true
 }
 
 func (fact Fact) coverKey() string {

@@ -108,8 +108,8 @@ The complete JSON response SHALL be one document on stdout: the ordinary result 
 | `version`; `init` (independent) | 1 each |
 | `add`, `remove`, ordinary `import`, `manage`, `unmanage` | 8 |
 | `lock`, `outdated`, `update` | 7 |
-| List resources; outputs; paths | 4; 8; 2 |
-| Reconciliation plan (`status`, `apply`, `adopt` and `release` previews); `apply`, `adopt` and `release` results | 26; 32 |
+| List resources; outputs; paths | 4; 9; 2 |
+| Reconciliation plan (`status`, `apply`, `adopt` and `release` previews); `apply`, `adopt` and `release` results | 27; 33 |
 | `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
 | Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 14 |
@@ -175,3 +175,80 @@ The explicit `refresh extension --yes --json` exception writes complete authoriz
 
 - **WHEN** the caller supplies `list --help`
 - **THEN** help is written to stdout and exits 0; invoking a group without its required subcommand instead uses the misuse contract
+
+### Requirement: Report hook script uses at the affected installation
+
+Plan v27 and apply-result v33 SHALL include a top-level `hook_asset_uses` array. Compare the proposed snapshots and file work of each phase. Use the same comparison for human disclosure and approval. Keep `handoff.resources` limited to the request. Rows are neither additional actions nor receipts. Use `[]` for no changes, including a satisfied retry. This field does not apply to `cli_error`.
+
+#### Scenario: Identify the installation and phase
+
+- **WHEN** a phase proposes file work, acceptance, withdrawal or a change in management, target evidence, retention or a hook relationship at an installation managed on either side, or a handler gains or loses a confirmed substitution at an address with no managed file on either side
+- **THEN** emit one object per phase and installation with `phase`, `resource_id` (for example `hook_asset/guard`), `scope`, `destination` (portable path), `file_work`, `withdraw_targets`, `before`, `after` and `hooks`. Compare the old and new destinations of a move separately
+- **AND** use `release` for giving up management in the release phase and `reconcile` for adoption and ordinary reconciliation. Order release first, then sort within each phase by resource ID, scope and destination. Use ascending UTF-8 byte order for string keys and target sets
+- **AND** use `null` for an unmanaged file side. On a managed side include Boolean `retain_installation` and the five target arrays [defined for inventory](../inspection-cli/spec.md#requirement-report-all-recorded-consumers-of-a-managed-hook-asset): `prepared_targets`, `legacy_targets`, `substitution_targets`, `referencing_targets` and `candidate_targets`. Keep all five even when empty. When both sides are null, include only handlers that gain or lose a confirmed substitution at that address. Dropping an unknown candidate alone cannot create a row. Never infer a file action from the presence of a row
+
+#### Scenario: Distinguish entry, repair and use of an unchanged file
+
+- **WHEN** the plan proposes to create an unmanaged file, take over a match or restore a missing managed file
+- **THEN** set `file_work` to `{kind, dependency, request_targets, keep_if_deferred}`. Use `create`, `adopt` or `repair` respectively. List the nonempty, sorted, distinct targets of the qualified selected requests for this action, not the targets of surviving users
+- **AND** use `independent` when the action could stand without a pending handler transition and `coupled` otherwise. A named hook takeover depends on that hook. Emit a repair row even if both snapshots compare equal. Report the [permitted response to deferral](#scenario-approve-the-file-action-separately-from-a-later-deferral) independently of this dependency
+- **AND** use `file_work: null` for all other cases, including reuse, a change of evidence, retirement and release. Report physical removals in the ordinary path actions
+
+#### Scenario: Approve the file action separately from a later deferral
+
+- **WHEN** the plan reports a file action
+- **THEN** set `keep_if_deferred` to `true` exactly when the plan offers to keep an independent action even if all its requesting handlers must wait and the invocation allows that deferral. This includes `apply --ignore` and an interactive apply that discloses the option and still requires consent to defer. A preview never grants that consent
+- **AND** use `false` for coupled work, named handoffs, `status`, strict previews, noninteractive strict execution and cases with no such contingency. Put already known deferrals into the projected result directly
+- **AND** for independent entry with no accepted request, derive `prepared_targets` from requalified `request_targets`. With at least one [acceptance](../hooks/spec.md#scenario-accept-a-request-for-a-prepared-file) in this phase no preparation remains. A repair or old substitution alone fulfills nothing. Never convert a blocked switch into independent entry
+
+#### Scenario: Disclose withdrawal separately from fulfillment
+
+- **WHEN** the plan can reduce prior preparation or legacy coverage
+- **THEN** list in `withdraw_targets` only the sorted, distinct prior targets selected for [ordinary withdrawal](../hooks/spec.md#requirement-preserve-hook-and-asset-dependencies-during-deferral), including any withdrawal approved independently of a proposed acceptance. Use `[]` for none, including in a handoff. A target disappearing from `after` does not by itself request withdrawal
+- **AND** bind the selection extent, prior evidence, proposed handler transitions and acceptances, withdrawal permissions, file action and allowed deferral behavior to approval. Recompute from `before` and the changes that can actually settle. Do not enumerate possible successor snapshots
+- **AND** for example, if requests for both Codex and Claude Code would settle and `before.legacy_targets` contains both, `after.legacy_targets` is empty. With no withdrawals, deferring only Codex leaves Codex, deferring only Claude Code leaves Claude Code, and deferring both preserves both. Retaining evidence is not new work
+- **AND** if both tools have a pending preparation and only Codex would settle, that first acceptance clears both parts. If Codex waits, keep both parts unless the user independently selected and approved withdrawal of the Claude Code part. In that case keep only Codex
+
+#### Scenario: Report independent facts for a hook without exposing the command
+
+- **WHEN** an installation qualifies for a row
+- **THEN** if the file is managed on at least one side, include each handler whose substitution or reference changes here or whose request would settle here. Include unchanged positive and candidate relationships when the file enters or leaves management or a related handler is released. Otherwise omit unrelated handlers
+- **AND** if neither file side is managed, use only the [confirmed substitution rule](#scenario-identify-the-installation-and-phase) instead. In either case include each qualifying hook once in `hooks` as `{resource_id, target, before, after, accepts_request}` with an ID such as `hook/check` and scope taken from the installation. Sort by resource ID then target. Use `[]` if none qualify
+- **AND** use `null` for an unmanaged handler. For a managed handler use `{substitution, reference}`. Each value is `true` for a confirmed relationship, `false` for a ruled-out one or `null` when the evidence cannot decide it. Evaluate both even on an unmanaged file side. `substitution` reports an input verified for the current uninterrupted command, never a word’s ancestry. Changing a flag can leave a literal reference with no verified input. A verified reference can coexist with unknown older history. Bind the selected handler changes and their full evidence to approval even when no file row qualifies. Do not expose raw commands or rendered paths
+- **AND** set `accepts_request` only for a selected explicit request proposed to settle with this handler and installation in this phase. Use `false` otherwise, including file-only handoff and unchanged supporting evidence. An acceptance can change preparation even when the two handler sides compare equal. The plan does not attest execution
+- **AND** for a sole matching static operand, a verified different project gives `reference: false`, an unverifiable root gives `reference: null`. Either target can remain discoverable as a candidate. Even with `reference: false`, an old unresolved substitution remains `null` rather than `false`. If uncertainty blocks an effect, show the blocker instead of projecting success
+
+#### Scenario: Releasing a possible reference changes deletion rights
+
+- **WHEN** A’s recorded command has an unresolved reference and no verified input at this installation, B definitely uses it and only A is released
+- **THEN** show A with `reference: null` before and no managed handler after, B with its unchanged evidence and the file with `retain_installation: true` after release. Explain before approval that A may still need the file and daem must leave it on disk when B moves on. Do not imply a verified use by A or a file write
+
+#### Scenario: The same path leaves management and later returns
+
+- **WHEN** A retains a substitution for `guard` but no longer requests it and the user takes back the script
+- **THEN** show A with its unchanged evidence, `accepts_request: false` and the file’s `after: null`. On fresh file-only takeover, show A with the same evidence, `before: null` for the file and the new preparation. Do not include A in `handoff.resources` for either operation
+- **AND** if A’s command changes and drops that substitution before any takeover, report both file sides and `file_work` as `null`. No managed output is implied
+
+#### Scenario: An older command mentions an unmanaged address
+
+- **WHEN** a user replaces an older command naming a different project’s `ghost` script with `echo ok` or removes the handler, and neither side has a managed file or a confirmed substitution at this address
+- **THEN** do not emit a `hook_asset_uses` row for `ghost`. A possible suffix with unknown history cannot establish an installation. Report the handler change on its own surface. A change to a managed file’s candidate relationships still belongs in the comparison
+- **AND** if A loses a confirmed substitution at another unmanaged address while B loses only a literal reference there, show only A on that file row. Both selected changes still participate in approval
+
+#### Scenario: Adopt a literal handler without selecting the script
+
+- **WHEN** a new managed hook will name a managed path that no longer appears in the manifest, lock or selected path actions
+- **THEN** include the changed reference in the installation comparison and approval even if no target changes. A change to that comparison during confirmation requires a new plan. Do not report a file write
+
+#### Scenario: A late conflict changes the remaining plan
+
+- **WHEN** ordinary apply defers a hook, including after approval
+- **THEN** project the plan after the deferrals known at reporting time. Restore the deferred handler’s previous contribution and evidence, and remove its proposed acceptances. Recompute surviving rows, including withdrawals, from that phase’s original evidence. Keep only work still qualified under the approved terms. Do not add a withdrawal, takeover or retirement to compensate for a deferred change
+- **AND** report the deferral in `deferred_outputs`, with `late: true` for a late deferral. Do not revise an already settled release
+
+#### Scenario: A release settles but reconciliation stops
+
+- **WHEN** the release changes retention and the approved remainder would end management of the same script
+- **THEN** report both planned steps, with the release’s `after` as the remainder’s `before`, even if that remainder never starts
+- **AND** read `path_release.outcome` and `path_release.journal_retired` for the release. A `false` value for `path_release.remainder_attempted` means execution of the remainder did not begin. A `true` value means it began, not that every effect succeeded
+- **AND** without a planned release, `path_release` is absent. In either case read the result with `has_errors`, `errors`, deferrals and the exit code. On failure do not infer which reconciliation effects committed from these rows

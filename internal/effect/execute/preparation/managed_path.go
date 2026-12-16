@@ -31,6 +31,7 @@ const (
 )
 
 type managedPathEffectFacts struct {
+	script           *reconcile.ScriptDecision
 	desiredMembers   artifact.TreeMembers
 	previousMembers  artifact.TreeMembers
 	subject          topology.SubjectID
@@ -115,6 +116,9 @@ func ManagedPathEffects(decisions []reconcile.ManagedPathDecision) ([]ManagedPat
 			permissionPolicy: decision.PermissionPolicy(),
 			desiredFileMode:  decision.DesiredFileMode(),
 			liveFileMode:     decision.LiveFileMode(),
+		}
+		if s, ok := decision.Script(); ok {
+			facts.script = &s
 		}
 		if previous, ok := decision.PreviousState(); ok {
 			copy := previous
@@ -229,6 +233,12 @@ func (effect ManagedPathEffect) Validate() error {
 		}
 		return nil
 	}
+	if s := facts.script; s != nil && s.WithdrawalOnly {
+		if effect.Kind() != ManagedPathEffectRecord || facts.previous == nil || !facts.previous.IsHookAsset() || facts.previous.Destination() != facts.destination || len(s.Withdrawn) == 0 || len(s.Accepted) != 0 || s.FileWork != nil {
+			return fmt.Errorf("invalid script withdrawal")
+		}
+		return nil
+	}
 	if len(facts.consumerTargets) == 0 {
 		return fmt.Errorf("effect requires at least one consumer target")
 	}
@@ -256,11 +266,12 @@ func (effect ManagedPathEffect) Validate() error {
 		} else if facts.previous.Scope() == facts.scope && facts.previous.Destination() == facts.destination {
 			return fmt.Errorf("in-place replace effect requires fresh live hash")
 		}
-		if effect.RetiresAbsentPrevious() && (!aggregate.IsAgentConfigDocumentSubject(facts.subject) ||
+		if effect.RetiresAbsentPrevious() && (!(aggregate.IsAgentConfigDocumentSubject(facts.subject) && facts.permissionPolicy == realization.PathPermissionsExact ||
+			facts.previous.IsHookAsset() && facts.previous.Subject() == facts.subject && facts.previous.Scope() == facts.scope && facts.script != nil) ||
 			facts.previous.Scope() == facts.scope && facts.previous.Destination() == facts.destination ||
-			facts.contentKind != realization.PathProjectionFile || facts.permissionPolicy != realization.PathPermissionsExact ||
+			facts.contentKind != realization.PathProjectionFile ||
 			facts.liveHash != "" || facts.liveFileMode != 0) {
-			return fmt.Errorf("a move from an absent path requires a dedicated agent configuration and an absent destination")
+			return fmt.Errorf("a move from an absent path requires a script or dedicated agent configuration and an absent destination")
 		}
 	}
 	if effect.Kind() == ManagedPathEffectRecord {
@@ -319,6 +330,11 @@ func (effect ManagedPathEffect) DropsManagedState() bool {
 	return effect.Kind() == ManagedPathEffectHandoff || effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectRetireAbsent
 }
 
+func (effect ManagedPathEffect) WithdrawsScriptWork() bool {
+	s := effect.facts().script
+	return s != nil && s.WithdrawalOnly
+}
+
 func (effect ManagedPathEffect) MutatesHost() bool {
 	switch effect.Kind() {
 	case ManagedPathEffectCreate, ManagedPathEffectReplace, ManagedPathEffectRemove:
@@ -337,8 +353,11 @@ func (effect ManagedPathEffect) ConsumerTargets() []target.Target {
 	return append([]target.Target(nil), effect.facts().consumerTargets...)
 }
 
-// BindingConsumers includes the recorded consumers when the entire output retires.
+// BindingConsumers returns the host conflicts for this physical endpoint.
 func (effect ManagedPathEffect) BindingConsumers() []target.Target {
+	if s := effect.facts().script; s != nil {
+		return slices.Clone(s.Hosts)
+	}
 	if consumers := effect.ConsumerTargets(); len(consumers) != 0 {
 		return consumers
 	}
@@ -346,6 +365,14 @@ func (effect ManagedPathEffect) BindingConsumers() []target.Target {
 		return previous.ConsumerTargets()
 	}
 	return nil
+}
+
+func (effect ManagedPathEffect) PreviousPhysicalTargets() []target.Target {
+	if s := effect.facts().script; s != nil {
+		return slices.Clone(s.PreviousHosts)
+	}
+	previous, _ := effect.PreviousState()
+	return previous.ConsumerTargets()
 }
 
 func (effect ManagedPathEffect) Scope() target.Scope             { return effect.facts().scope }
@@ -406,10 +433,13 @@ func (effect ManagedPathEffect) RequiresPayload() bool {
 func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.ManagedPathMutation, error) {
 	mutations := make([]journalrecord.ManagedPathMutation, 0, len(effects)+1)
 	for index, effect := range effects {
-		if effect.RetiresAbsentPrevious() {
+		if effect.RetiresAbsentPrevious() && aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
 			return nil, ErrNativeOperationRequired
 		}
 		previous, hasPrevious := effect.PreviousState()
+		if effect.WithdrawsScriptWork() {
+			continue
+		}
 		var mutation journalrecord.ManagedPathMutation
 		var err error
 		switch effect.Kind() {
@@ -424,9 +454,24 @@ func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.M
 				if createErr != nil {
 					return nil, fmt.Errorf("managed path effect[%d] relocation creation: %w", index, createErr)
 				}
-				departure, departureErr := journalrecord.NewManagedPathDeparture(previous, effect.PreviousLiveHash())
-				if departureErr != nil {
-					return nil, fmt.Errorf("managed path effect[%d] relocation departure: %w", index, departureErr)
+				var departure journalrecord.ManagedPathMutation
+				if effect.RetiresAbsentPrevious() {
+					departure, err = journalrecord.NewManagedPathAbsentRetirement(previous)
+				} else {
+					departure, err = journalrecord.NewManagedPathDeparture(previous, effect.PreviousLiveHash())
+				}
+				if err != nil {
+					return nil, fmt.Errorf("managed path effect[%d] relocation departure: %w", index, err)
+				}
+				if script := effect.facts().script; script != nil {
+					create, err = create.WithHookHosts(script.Hosts)
+					if err != nil {
+						return nil, err
+					}
+					departure, err = departure.WithHookHosts(script.PreviousHosts)
+					if err != nil {
+						return nil, err
+					}
 				}
 				mutations = append(mutations, create, departure)
 				continue
@@ -464,6 +509,12 @@ func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.M
 		}
 		if err != nil {
 			return nil, fmt.Errorf("managed path effect[%d] journal mutation: %w", index, err)
+		}
+		if script := effect.facts().script; script != nil {
+			mutation, err = mutation.WithHookHosts(script.Hosts)
+			if err != nil {
+				return nil, err
+			}
 		}
 		mutations = append(mutations, mutation)
 	}

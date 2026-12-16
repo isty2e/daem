@@ -29,6 +29,8 @@ import (
 )
 
 type managedAggregatePlanningInputs struct {
+	resolvedAssets          map[topology.SubjectID]string
+	hookProposals           map[topology.SubjectID]reconcile.HookProposal
 	expected                []lock.LockedSubjectContract
 	desired                 []aggregate.SubjectContribution
 	states                  []durable.ManagedAggregateState
@@ -211,7 +213,7 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, err
 	}
 	return managedAggregatePlanningInputs{
-		expected: expected, desired: desiredContributions, states: states, hooks: lowered,
+		expected: expected, desired: desiredContributions, states: states, hooks: lowered, resolvedAssets: assetPaths.available,
 		hookAssetConstraints:          hookAssetConstraints,
 		nativeSourceConstraints:       nativeSourceConstraints,
 		aggregateDocumentObservations: observations,

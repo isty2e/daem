@@ -54,15 +54,17 @@ model {
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
 
-        The hook codec reads complete literal path operands, including quoted filenames. Readiness matches only
-        recorded managed paths at the same root or an alias of that root. Readiness observes both the desired
-        and recorded placement of selected paths. Reconciliation derives consumers of an unchanged path from
-        installed references and admitted hook changes. Apply retains the installed path while a hook uses it.
+        The hook codec separates complete path operands from possible matches in opaque arguments. Readiness
+        checks the root and its aliases. A path reference and a verified input to a managed command are separate
+        facts. Neither requests installation. Reconciliation compares installed and proposed uses at each
+        address, settles explicit requests and withdraws selected outstanding work. Deferral restores the
+        previous handler and its evidence before any remaining work is approved for execution.
         Releasing a handler ends management of a script used only by released hooks. If a managed hook
         still uses it, State records that this installation must survive its last managed use.
         A move then releases the old path without deleting it. The new path has its own baseline.
-        Status inspects paths still used by selected installed hooks. Output inventory uses the same recorded
-        references to report complete consumers and checks ownership at recorded and prospective paths separately.
+        Status inspects paths still used by selected installed hooks. Output inventory separates preparation,
+        older targets, inputs and references from candidates. It checks ownership at recorded and prospective
+        paths separately. Apply protects each physical endpoint even when no related host needs protection.
         Readiness matches each selected hook asset path against the lock before expanding hook commands. A missing
         or stale path blocks the dependent hook without removing its settings placement from ownership observation.
         Deferring a hook can hold a dependent registration or release without blocking independent writes.

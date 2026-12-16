@@ -20,7 +20,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	"github.com/isty2e/daem/internal/recoverygate"
-	"github.com/isty2e/daem/internal/target"
+
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
 
@@ -159,9 +159,11 @@ func buildNativeRecoveryAuthorityEvidence(paths daempaths.Paths, plan journal.Na
 		if err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
-		targets := action.ConsumerTargets
-		if action.Target != "" {
-			targets = []target.Target{action.Target}
+		targets := action.PhysicalTargets()
+		if len(targets) == 0 {
+			if err := builder.AddPathOnlyPair(path, string(action.Scope), true, false); err != nil {
+				return recoveryAuthorityEvidence{}, err
+			}
 		}
 		for _, selectedTarget := range targets {
 			if err := builder.AddDocumentWritePair(path, string(selectedTarget), string(action.Scope)); err != nil {

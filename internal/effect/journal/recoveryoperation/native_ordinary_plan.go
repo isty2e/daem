@@ -52,7 +52,7 @@ func (operation *NativeRecoveryOperation) OrdinaryPhysicalAuthorityRequests() ([
 		if err != nil {
 			return err
 		}
-		request := mutation.PhysicalAuthorityRequest{Path: path, Target: selectedTarget, Scope: scope}
+		request := mutation.PhysicalAuthorityRequest{Path: path, Target: selectedTarget, Scope: scope, PathOnly: selectedTarget == ""}
 		if !slices.Contains(requests, request) {
 			requests = append(requests, request)
 		}
@@ -63,9 +63,14 @@ func (operation *NativeRecoveryOperation) OrdinaryPhysicalAuthorityRequests() ([
 		if err != nil {
 			return nil, err
 		}
-		targets, err := entry.ConsumerTargets()
+		targets, err := entry.PhysicalTargets()
 		if err != nil {
 			return nil, err
+		}
+		if len(targets) == 0 {
+			if err := appendRequest(destination, string(scope), ""); err != nil {
+				return nil, err
+			}
 		}
 		for _, selectedTarget := range targets {
 			if err := appendRequest(destination, string(scope), string(selectedTarget)); err != nil {

@@ -68,8 +68,16 @@ type Assessment struct {
 	desiredHookUses        reconcile.HookAssetUses
 }
 
+func (assessment Assessment) ScriptChanges(allowDeferral bool) []reconcile.HookAssetChange {
+	return assessment.Reconciliation.ScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, allowDeferral)
+}
+
+func (assessment Assessment) RemainingScriptChanges(selection reconcile.SelectedProjections) []reconcile.HookAssetChange {
+	return assessment.Reconciliation.RemainingScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, true, selection)
+}
+
 func (assessment Assessment) HookAssetSettlements() reconcile.HookAssetSettlements {
-	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses, assessment.desiredHookUses)
+	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses)
 }
 
 func (assessment Assessment) OutputConflicts(
@@ -110,6 +118,13 @@ type Input struct {
 	NativeReplacement       topologyprojection.ReplacementSelection
 }
 
+func reconciliationTargets(selection targetselection.Selection) (reconcile.SelectedTargets, error) {
+	if selection.Unfiltered() {
+		return reconcile.SelectWholeScope(selection.Targets())
+	}
+	return reconcile.NewSelectedTargets(selection.Targets())
+}
+
 // Assess sequences fresh observations and persistence reads, then delegates
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
@@ -119,7 +134,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if input.Lockfile.ContainsAgentConfig() && input.Native == nil {
 		return Assessment{}, fmt.Errorf("native configuration assessment requires its containing observation operation")
 	}
-	selectedTargets, err := reconcile.NewSelectedTargets(input.Selection.Targets())
+	selectedTargets, err := reconciliationTargets(input.Selection)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("normalize selected targets: %w", err)
 	}
@@ -258,6 +273,10 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	addresses, err := knownAssets.includeRequests(locked.Locked)
+	if err != nil {
+		return Assessment{}, err
+	}
 	installedUses, err := knownAssets.installedUses(currentState.ManagedAggregates(), codecs)
 	if err != nil {
 		return Assessment{}, err
@@ -286,7 +305,8 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	desiredUses, err := knownAssets.uses(aggregateInputs.desired, codecs)
+	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, currentState)
+	aggregateInputs.hookProposals = proposals
 	if err != nil {
 		return Assessment{}, err
 	}

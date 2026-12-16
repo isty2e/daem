@@ -15,8 +15,13 @@ var ErrInvalid = errors.New("target selection")
 
 // Selection is a normalized command target selector.
 type Selection struct {
-	targets []target.Target
+	targets    []target.Target
+	unfiltered bool
 }
+
+// Unfiltered distinguishes the scope as a whole from an explicit list, even
+// when the list happens to cover every available target.
+func (selection Selection) Unfiltered() bool { return selection.unfiltered }
 
 // ForAvailableTargets selects requested targets from caller-supplied manifest resource availability.
 func ForAvailableTargets(available []target.Target, requested []string) (Selection, error) {
@@ -26,7 +31,7 @@ func ForAvailableTargets(available []target.Target, requested []string) (Selecti
 	}
 
 	if len(requested) == 0 {
-		return Selection{targets: orderedTargets(availableTargets)}, nil
+		return Selection{targets: orderedTargets(availableTargets), unfiltered: true}, nil
 	}
 
 	selected, err := parseRequestedTargets(requested)
@@ -46,7 +51,7 @@ func ForAvailableTargets(available []target.Target, requested []string) (Selecti
 // ForDiagnostics selects any supported target for environment diagnostics.
 func ForDiagnostics(requested []string) (Selection, error) {
 	if len(requested) == 0 {
-		return Selection{targets: target.SupportedTargets()}, nil
+		return Selection{targets: target.SupportedTargets(), unfiltered: true}, nil
 	}
 
 	selected, err := parseRequestedTargets(requested)

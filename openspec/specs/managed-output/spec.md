@@ -212,7 +212,13 @@ Relinquishing management SHALL change only selected own authority, never the ins
 
 ### Requirement: Retain an installation used by a released dependent
 
-A handoff SHALL preserve an exact installed dependency that the released consumer will still use if daem would otherwise retire it as fallout from changes in managed use. Without surviving managed use, release it in the same transition. Otherwise keep that installation when its last managed use later leaves, without withholding management of a replacement. An independently declared dependency keeps its own management state. Do not infer arbitrary host dependents.
+When a consumer leaves management, daem SHALL preserve each managed installation that it still uses and that would otherwise retire with its users. With no survivor, return the installation too. Otherwise leave it in place when this period of management ends. Do not transfer this duty to a replacement or new takeover. A dependency with its own installation request keeps its own management. Do not infer arbitrary host dependents.
+
+#### Scenario: The user takes back the dependency itself
+
+- **WHEN** the user selects a separately releasable installation and satisfies its own exclusion, active-request and authority rules
+- **THEN** give it back once, including when a dependent is also being released. Do not erase evidence on any remaining consumer. [A script](../hooks/spec.md#scenario-release-just-the-asset) can leave management while a handler still names its address. A surviving reference conveys no right to recreate the file
+- **AND** this does not split a shared instruction, a skill installation or a whole-document claim
 
 #### Scenario: A remaining managed consumer moves to a replacement
 

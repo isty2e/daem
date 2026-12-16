@@ -54,7 +54,7 @@ func entrySelectionKeyFromRecoveryEntry(entry recoveryEntry) (entrySelectionKey,
 	return entrySelectionKey{
 		subject:     subject,
 		target:      agentTarget,
-		consumers:   strings.Join(entry.Targets, "\x00"),
+		targets:     selectionTargetKey(entry.Targets, entry.HookHostTargets),
 		scope:       scope,
 		destination: destination,
 		contentPath: output.ContentPath(entry.ContentPath),
@@ -79,13 +79,13 @@ func EntrySelections(
 	}
 
 	for index, mutation := range managed {
-		if err := mutation.validate(); err != nil {
+		if err := mutation.validateForCapture(); err != nil {
 			return nil, fmt.Errorf("managed path journal mutation[%d]: %w", index, err)
 		}
 		facts := mutation.facts()
 		if err := appendSelection(entrySelectionKey{
 			subject:     facts.subject,
-			consumers:   consumerTargetKey(facts.consumerTargets),
+			targets:     selectionTargetKey(targetStrings(facts.consumerTargets), mutation.hookHosts),
 			scope:       facts.scope,
 			destination: facts.destination,
 		}); err != nil {
@@ -110,17 +110,23 @@ func EntrySelections(
 func entrySelectionKeyFromMutation(mutation pathMutation) entrySelectionKey {
 	return entrySelectionKey{
 		subject: mutation.Subject, target: mutation.Target,
-		consumers: consumerTargetKey(mutation.ConsumerTargets), scope: mutation.Scope,
+		targets: selectionTargetKey(targetStrings(mutation.ConsumerTargets), mutation.HookHostTargets), scope: mutation.Scope,
 		destination: mutation.Destination, contentPath: mutation.ContentPath,
 	}
 }
 
-func consumerTargetKey(values []target.Target) string {
-	parts := make([]string, 0, len(values))
-	for _, value := range values {
-		parts = append(parts, string(value))
+type selectionTargets struct {
+	values    string
+	hookHosts bool
+}
+
+// Script requests can differ from either State image. The footprint is
+// common to the planned mutation and the reloaded recovery entry.
+func selectionTargetKey(consumers []string, hosts []target.Target) selectionTargets {
+	if hosts != nil {
+		return selectionTargets{values: strings.Join(targetStrings(hosts), "\x00"), hookHosts: true}
 	}
-	return strings.Join(parts, "\x00")
+	return selectionTargets{values: strings.Join(consumers, "\x00")}
 }
 
 // EntrySelection identifies one validated capture mutation without exposing
@@ -133,7 +139,7 @@ type EntrySelection struct {
 type entrySelectionKey struct {
 	subject     topology.SubjectID
 	target      target.Target
-	consumers   string
+	targets     selectionTargets
 	scope       target.Scope
 	destination output.Destination
 	contentPath output.ContentPath

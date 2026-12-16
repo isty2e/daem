@@ -153,8 +153,9 @@ func AssertManagedPathState(
 		if !entityBacked || entityID.Kind() != kind || entityID.Name() != name {
 			continue
 		}
-		actualTargets := make([]string, 0, len(state.ConsumerTargets()))
-		for _, value := range state.ConsumerTargets() {
+		targets := snapshot.PathIdentityTargets(state)
+		actualTargets := make([]string, 0, len(targets))
+		for _, value := range targets {
 			actualTargets = append(actualTargets, string(value))
 		}
 		if !slices.Equal(actualTargets, consumerTargets) || string(state.ContentKind()) != contentKind {

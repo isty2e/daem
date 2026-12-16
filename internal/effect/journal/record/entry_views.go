@@ -20,6 +20,7 @@ type PathEntry struct {
 	contentPath      string
 	consumerTarget   target.Target
 	consumerTargets  []target.Target
+	hookHosts        []target.Target
 	expectedExists   bool
 	projection       *recordedAggregateEntry
 	binding          GlobalBindingKey
@@ -62,6 +63,7 @@ func recordedPathEntryView(entry recoveryEntry) PathEntry {
 		path: entry.Path, scope: entry.Scope, binding: recordedGlobalBindingIdentity(entry.GlobalPathBinding),
 		contentPath:      entry.ContentPath,
 		consumerTarget:   target.Target(entry.Target),
+		hookHosts:        slices.Clone(entry.HookHostTargets),
 		expectedExists:   entry.ExpectedAfter.Existed,
 		hasGlobalBinding: entry.GlobalPathBinding != nil,
 		backup:           BackupReference{path: entry.Before.BackupPath, kind: entry.Before.Kind, digest: entry.Before.ContentHash, existed: entry.Before.Existed, initialized: true},
@@ -93,10 +95,19 @@ func (entry PathEntry) ConsumerTargets() ([]target.Target, error) {
 	if err := entry.Validate(); err != nil {
 		return nil, err
 	}
-	if len(entry.consumerTargets) == 0 {
+	if len(entry.consumerTargets) == 0 && entry.consumerTarget != "" {
 		return []target.Target{entry.consumerTarget}, nil
 	}
 	return slices.Clone(entry.consumerTargets), nil
+}
+
+// PhysicalTargets preserves path-only protection and never infers a script's
+// host conflicts from its State projection when a footprint was recorded.
+func (entry PathEntry) PhysicalTargets() ([]target.Target, error) {
+	if entry.hookHosts == nil {
+		return entry.ConsumerTargets()
+	}
+	return slices.Clone(entry.hookHosts), entry.Validate()
 }
 
 func (entry PathEntry) Validate() error {

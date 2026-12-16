@@ -36,6 +36,14 @@ type HookAssetPlacement struct {
 
 // HookAssetPlacementFor selects the one admitted daem-owned asset root.
 func HookAssetPlacementFor(scope target.Scope, consumers []target.Target) (HookAssetPlacement, error) {
+	if len(consumers) == 0 {
+		return HookAssetPlacement{}, fmt.Errorf("hook asset placement requires at least one consumer target")
+	}
+	return RecordedHookAssetPlacement(scope, consumers)
+}
+
+// RecordedHookAssetPlacement also admits a managed installation with no recorded users.
+func RecordedHookAssetPlacement(scope target.Scope, consumers []target.Target) (HookAssetPlacement, error) {
 	parsedScope, err := target.ParseScope(string(scope))
 	if err != nil {
 		return HookAssetPlacement{}, err
@@ -43,9 +51,6 @@ func HookAssetPlacementFor(scope target.Scope, consumers []target.Target) (HookA
 	canonicalConsumers, err := target.CanonicalSet(consumers)
 	if err != nil {
 		return HookAssetPlacement{}, fmt.Errorf("hook asset placement consumer targets: %w", err)
-	}
-	if len(canonicalConsumers) == 0 {
-		return HookAssetPlacement{}, fmt.Errorf("hook asset placement requires at least one consumer target")
 	}
 	for _, consumer := range canonicalConsumers {
 		if !TargetSupports(consumer, entity.KindHook) {
@@ -97,7 +102,7 @@ func (placement HookAssetPlacement) Validate() error {
 	if err := validateProfileToken("HookAsset placement id", placement.id); err != nil {
 		return err
 	}
-	if err := validateTargetSet(placement.consumerTargets); err != nil {
+	if err := validateTargetSet(placement.consumerTargets); len(placement.consumerTargets) != 0 && err != nil {
 		return err
 	}
 	if _, err := target.ParseScope(string(placement.scope)); err != nil {

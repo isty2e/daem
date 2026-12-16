@@ -33,6 +33,7 @@ type OutputInventoryEntry struct {
 	entityID     entity.ID
 	subject      topology.SubjectID
 	targets      []target.Target
+	script       *reconcile.ScriptSnapshot
 	scope        target.Scope
 	path         string
 	resolvedPath string
@@ -61,6 +62,20 @@ func (entry OutputInventoryEntry) Subject() topology.SubjectID { return entry.su
 func (entry OutputInventoryEntry) Targets() []target.Target {
 	return append([]target.Target(nil), entry.targets...)
 }
+
+func (entry OutputInventoryEntry) RecordedScript() (reconcile.ScriptSnapshot, bool) {
+	if entry.script == nil {
+		return reconcile.ScriptSnapshot{}, false
+	}
+	script := *entry.script
+	script.PreparedTargets = slices.Clone(script.PreparedTargets)
+	script.LegacyTargets = slices.Clone(script.LegacyTargets)
+	script.SubstitutionTargets = slices.Clone(script.SubstitutionTargets)
+	script.ReferencingTargets = slices.Clone(script.ReferencingTargets)
+	script.CandidateTargets = slices.Clone(script.CandidateTargets)
+	return script, true
+}
+
 func (entry OutputInventoryEntry) Scope() target.Scope             { return entry.scope }
 func (entry OutputInventoryEntry) Path() string                    { return entry.path }
 func (entry OutputInventoryEntry) ResolvedPath() string            { return entry.resolvedPath }
@@ -117,18 +132,22 @@ func managedOutputInventoryEntries(
 	aggregates := assessment.CurrentState.ManagedAggregates()
 	entries := make([]OutputInventoryEntry, 0, len(paths)+len(aggregates))
 	for _, state := range paths {
-		consumers := assessment.RecordedPathConsumers(state)
-		if !outputInventoryTargetsSelected(consumers, selection) {
-			continue
-		}
-		entries = append(entries, OutputInventoryEntry{
+		entry := OutputInventoryEntry{
 			entityID: outputInventoryEntityForSubject(state.Subject()),
 			subject:  state.Subject(),
-			targets:  consumers,
 			scope:    state.Scope(),
 			path:     state.Destination().String(),
 			hash:     string(state.ContentHash()),
-		})
+		}
+		if script, ok := assessment.RecordedScript(state); ok {
+			entry.script = &script
+			entry.targets = script.Targets()
+		} else {
+			entry.targets = assessment.RecordedPathConsumers(state)
+		}
+		if entry.selected(selection) {
+			entries = append(entries, entry)
+		}
 	}
 	for _, state := range aggregates {
 		contribution := state.Contribution()
@@ -147,7 +166,7 @@ func unmanagedPathInventoryEntries(
 	entries := make([]OutputInventoryEntry, 0)
 	for _, decision := range decisions {
 		if !decision.IsBlocked() || decision.Reason() != reconcile.ReasonUnmanagedOutputExists ||
-			!outputInventoryTargetsSelected(decision.ConsumerTargets(), selection) {
+			!selection.IncludesAny(decision.ConsumerTargets()) {
 			continue
 		}
 		entries = append(entries, pathInventoryEntry(decision))
@@ -161,11 +180,12 @@ func blockedPathInventoryEntries(
 ) []OutputInventoryEntry {
 	entries := make([]OutputInventoryEntry, 0)
 	for _, decision := range decisions {
-		if !decision.IsBlocked() || !decision.Reason().IsOwnershipBlock() ||
-			!outputInventoryTargetsSelected(decision.ConsumerTargets(), selection) {
+		if !decision.IsBlocked() || !decision.Reason().IsOwnershipBlock() {
 			continue
 		}
-		entries = append(entries, pathInventoryEntry(decision))
+		if entry := pathInventoryEntry(decision); entry.selected(selection) {
+			entries = append(entries, entry)
+		}
 	}
 	return entries
 }
@@ -267,7 +287,7 @@ func (entry OutputInventoryEntry) validate() error {
 	if err := entry.contentPath.Validate(); err != nil {
 		return fmt.Errorf("content path: %w", err)
 	}
-	if len(entry.targets) == 0 {
+	if len(entry.targets) == 0 && !entry.allowsEmptyTargets() {
 		return fmt.Errorf("at least one target is required")
 	}
 	seen := make(map[target.Target]struct{}, len(entry.targets))
@@ -308,7 +328,16 @@ func outputInventoryEntriesEqual(left OutputInventoryEntry, right OutputInventor
 		slices.Equal(left.targets, right.targets) && left.scope == right.scope &&
 		left.path == right.path && left.contentPath == right.contentPath && left.key == right.key && left.declaration == right.declaration &&
 		left.resolvedPath == right.resolvedPath && left.hash == right.hash && left.reason == right.reason &&
-		left.detail == right.detail
+		left.detail == right.detail && equalRecordedScripts(left.script, right.script)
+}
+
+func equalRecordedScripts(a, b *reconcile.ScriptSnapshot) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.RetainInstallation == b.RetainInstallation && slices.Equal(a.PreparedTargets, b.PreparedTargets) &&
+		slices.Equal(a.LegacyTargets, b.LegacyTargets) && slices.Equal(a.SubstitutionTargets, b.SubstitutionTargets) &&
+		slices.Equal(a.ReferencingTargets, b.ReferencingTargets) && slices.Equal(a.CandidateTargets, b.CandidateTargets)
 }
 
 func outputInventoryEntityForSubject(subject topology.SubjectID) entity.ID {
@@ -319,8 +348,15 @@ func outputInventoryEntityForSubject(subject topology.SubjectID) entity.ID {
 	return entityID
 }
 
-func outputInventoryTargetsSelected(values []target.Target, selection targetselection.Selection) bool {
-	return slices.ContainsFunc(values, selection.Includes)
+func (entry OutputInventoryEntry) allowsEmptyTargets() bool {
+	return entry.entityID.Kind() == entity.KindHookAsset && (entry.script != nil || entry.reason.IsOwnershipBlock())
+}
+
+func (entry OutputInventoryEntry) selected(selection targetselection.Selection) bool {
+	if selection.Unfiltered() && entry.allowsEmptyTargets() {
+		return true
+	}
+	return selection.IncludesAny(entry.targets) || entry.script != nil && selection.IncludesAny(entry.script.CandidateTargets)
 }
 
 func outputInventoryTargetKey(values []target.Target) string {

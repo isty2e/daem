@@ -76,6 +76,7 @@ type ApplyResultJSONInput struct {
 	StatefilePath          string
 	LockOnly               LockOnlyResources
 	Reconciliation         reconcile.Result
+	ScriptChanges          []reconcile.HookAssetChange
 	PathReleases           []reconcile.PathRelease
 	CarrierReleases        []durablecarrier.ManagedCarrierIdentity
 	PathReleaseProgress    managementrelease.Progress
@@ -103,6 +104,7 @@ type applyResultJSONOutput struct {
 	StatefilePath        string                      `json:"statefile_path"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
 	Actions              []planJSONAction            `json:"actions"`
+	HookAssetUses        []hookAssetUseJSON          `json:"hook_asset_uses"`
 	PathRelease          *pathReleaseResultJSON      `json:"path_release,omitempty"`
 	NativeNarrowings     []nativeNarrowingActionJSON `json:"native_narrowing_actions,omitempty"`
 	DelegateActions      []delegateActionJSON        `json:"delegate_actions,omitempty"`
@@ -190,6 +192,7 @@ func PrintApplyResultJSON(output io.Writer, input ApplyResultJSONInput) error {
 		StatefilePath:        input.StatefilePath,
 		LockOnly:             input.LockOnly,
 		Actions:              actions,
+		HookAssetUses:        hookAssetUseRows(input.ScriptChanges),
 		PathRelease:          release,
 		NativeNarrowings:     nativeNarrowingJSONActions(input.Reconciliation.NativeNarrowings()),
 		DelegateActions:      delegateJSONActions(input.Reconciliation.Delegates()),

@@ -1214,14 +1214,19 @@ Current validation rules:
   scope, declaration provenance, and creation mode. Changing `executable`
   selects a different installation path. At an existing path, daem leaves the
   current permissions alone, including an executable bit you removed.
-- `status` and `apply` materialize only hook assets referenced by selected
-  supported hook commands. An unreferenced hook asset may remain declared and
-  locked without creating a host output.
-- Keep the asset declaration while a hook in the manifest refers to it.
-  Removing one hook leaves its script in place if another managed hook still
-  uses it, even on a target you did not select. Once the last managed hook
-  stops using the script, ordinary removal rules apply. Daem checks recorded
-  hook references; it does not search for other programs that use the file.
+- Only a selected hook with `{hook_file:<name>}` requests installation or
+  repair. Keep the asset declaration while a hook requests it. A literal
+  path alone does not request a file, even when it matches the path daem
+  would have inserted.
+- If daem prepares a file before its handlers can be managed, the first
+  accepted request fulfills the preparation for all tools. Until then,
+  removing a request and applying to its target withdraws that part only.
+- A managed handler can keep a file in use after the request ends. For
+  example, replacing a placeholder with the exact path leaves the command
+  unchanged. Changing a flag then ends the old input history, but the
+  literal path still refers to the file. Daem checks recorded commands,
+  not other programs on the machine. If an uncertain match could change
+  whether the old file can be removed, daem stops rather than guessing.
 - To update an asset shared by Codex and Claude Code, apply the update to both
   targets. If you apply to Codex alone while Claude Code still uses the old
   file, daem reports the conflict. `apply --ignore` leaves the asset and the

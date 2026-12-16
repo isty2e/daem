@@ -200,6 +200,7 @@ func applyRemainderFingerprint(
 
 type directApplyRemainderFacts struct {
 	Managed    []managedPathFingerprintFacts
+	Scripts    []scriptApproval
 	Aggregates []aggregateRemainderFact
 	Modes      []operationplan.NamedApplyFileMode
 	Protection []operationplan.DocumentApprovalProtection
@@ -210,9 +211,8 @@ func directApplyRemainder(
 	selection reconcile.SelectedProjections,
 	writes []mutation.PhysicalAuthorityRequest,
 ) (directApplyRemainderFacts, error) {
-	managed := slices.DeleteFunc(managedPathFingerprintRows(plan.assessment.Reconciliation.ManagedPaths()), func(row managedPathFingerprintFacts) bool {
-		return selection.Excludes(row.Subject)
-	})
+	managed := remainingPathFacts(plan.assessment.Reconciliation.ManagedPaths(), selection)
+	scripts := scriptApprovals(plan.assessment.RemainingScriptChanges(selection), false)
 	aggregates, err := aggregateRemainderFacts(plan.assessment.Reconciliation.Aggregates(), selection)
 	if err != nil {
 		return directApplyRemainderFacts{}, err
@@ -221,7 +221,7 @@ func directApplyRemainder(
 	if err != nil {
 		return directApplyRemainderFacts{}, err
 	}
-	return directApplyRemainderFacts{managed, aggregates, applyFileModes(plan, selection), protection}, nil
+	return directApplyRemainderFacts{managed, scripts, aggregates, applyFileModes(plan, selection), protection}, nil
 }
 
 type aggregateRemainderFact struct {

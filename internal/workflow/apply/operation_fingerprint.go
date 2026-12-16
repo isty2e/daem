@@ -226,9 +226,7 @@ func applyOperationIdentity(
 		),
 		ManifestPath: planned.assessment.Owner.ManifestPath(),
 	}
-	managedPaths, err := marshalApplyFingerprintProjection(
-		managedPathFingerprintRows(planned.assessment.Reconciliation.ManagedPaths()),
-	)
+	managedPaths, err := pathApproval(planned)
 	if err != nil {
 		return operationplan.ApplyIdentityInput{}, err
 	}

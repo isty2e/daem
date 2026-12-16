@@ -205,15 +205,30 @@ const (
 	factOnly pathEvidenceRole = iota
 	pathDomain
 	installedPathDomain
+	pathOnlyDomain
+	installedPathOnlyDomain
 )
 
 func (builder *Builder) AddInstalledPathPair(path, targetName, scope string, write bool) error {
+	return builder.addExclusivePair(path, targetName, scope, write, installedPathDomain)
+}
+
+// AddPathOnlyPair protects both physical identities without reserving a host route.
+func (builder *Builder) AddPathOnlyPair(path, scope string, write, installed bool) error {
+	role := pathOnlyDomain
+	if installed {
+		role = installedPathOnlyDomain
+	}
+	return builder.addExclusivePair(path, "", scope, write, role)
+}
+
+func (builder *Builder) addExclusivePair(path, targetName, scope string, write bool, role pathEvidenceRole) error {
 	kind := FactPhysical
 	if write {
 		kind = FactDocumentWrite
 	}
 	for _, effect := range []mutation.PathEffect{mutation.PathEffectDirectoryEntry, mutation.PathEffectReferent} {
-		if err := builder.addPathFact(kind, path, mutation.AccessExclusive, effect, targetName, scope, "", 0, "", installedPathDomain); err != nil {
+		if err := builder.addPathFact(kind, path, mutation.AccessExclusive, effect, targetName, scope, "", 0, "", role); err != nil {
 			return err
 		}
 	}
@@ -245,6 +260,7 @@ func (builder *Builder) addPathFact(
 		family:      family,
 		containment: containment,
 		identity:    identity,
+		pathOnly:    role == pathOnlyDomain || role == installedPathOnlyDomain,
 	}
 	builder.facts = append(builder.facts, fact)
 	if role == factOnly {
@@ -256,9 +272,9 @@ func (builder *Builder) addPathFact(
 			newLogicalPathDomainRequest(path, access, effect),
 		))
 	case FactPhysical, FactDocumentWrite:
-		builder.domainSteps = append(builder.domainSteps, newPathDomainStep(
-			newPhysicalPathDomainRequest(path, access, effect, targetName, scope),
-		))
+		request := newPhysicalPathDomainRequest(path, access, effect, targetName, scope)
+		request.physical.PathOnly = fact.pathOnly
+		builder.domainSteps = append(builder.domainSteps, newPathDomainStep(request))
 	default:
 		return fmt.Errorf("operationplan: fact %d has no path domain", kind)
 	}
@@ -269,7 +285,7 @@ func (builder *Builder) addPathFact(
 }
 
 func (builder *Builder) maybeAddRevision(path string, effect mutation.PathEffect, role pathEvidenceRole) error {
-	if role == installedPathDomain {
+	if role == installedPathDomain || role == installedPathOnlyDomain {
 		if builder.policy != RevisionsOff {
 			builder.AddRevision(mutation.NewInstalledContentRevisionRequest(path, effect))
 		}

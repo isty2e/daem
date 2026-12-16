@@ -42,11 +42,19 @@ func (result Result) OutputConflicts(
 			pending = append(pending, subject)
 		}
 	}
+	for i, d := range decisions {
+		if path, ok := d.ManagedPath(); ok && !path.IsBlocked() && !approved.permits(path) {
+			blocked := newManagedPathBlocked(path.facts(), ReasonHookAssetInUse, "deferral would add an unapproved script withdrawal or retirement")
+			decisions[i] = Decision{managedPath: &blocked}
+			held[path.Subject()] = struct{}{}
+			pending = append(pending, path.Subject())
+		}
+	}
 	if len(pending) == 0 {
 		return nil
 	}
 
-	current := result.hookAssetSettlements(installedAssetUses, nil)
+	current := result.HookAssetSettlements(installedAssetUses)
 	dependencies := result.conflictDependencies(decisions, desiredHooks, current, approved)
 	for index := 0; index < len(pending); index++ {
 		for _, dependent := range dependencies[pending[index]] {
@@ -54,15 +62,6 @@ func (result Result) OutputConflicts(
 				held[dependent] = struct{}{}
 				pending = append(pending, dependent)
 			}
-		}
-	}
-
-	// A consumer registration is not a file prerequisite. Evaluate its
-	// support after all dependent hook writes have been identified.
-	withheld := make(map[topology.SubjectID]ManagedPathDecision)
-	for _, settlement := range approved.effects {
-		if settlement.enrollmentDeferred(held) {
-			withheld[settlement.path.Subject()] = settlement.path
 		}
 	}
 
@@ -76,8 +75,6 @@ func (result Result) OutputConflicts(
 				return nil
 			}
 			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: dependent})
-		} else if path, found := withheld[decision.Subject()]; found {
-			conflicts = append(conflicts, OutputConflict{Decision: Decision{managedPath: &path}, Dependent: true})
 		}
 	}
 	return conflicts
@@ -106,7 +103,7 @@ func withPendingHookAssetDecisions(
 				continue
 			}
 		}
-		if blocked, conflict := settlement.noLongerRecordable(bySubject[subject]); conflict {
+		if blocked, conflict := settlement.lostReuse(bySubject[subject]); conflict {
 			decision := Decision{managedPath: &blocked}
 			if found {
 				decisions[index] = decision
@@ -196,18 +193,16 @@ func (result Result) conflictDependencies(
 		}
 	}
 
-	// Retirement and dropping a consumer both depend on releasing the
-	// installed use. A record-only change does not publish a prerequisite.
-	consumerRecords := make(map[topology.SubjectID]struct{})
-	for _, settlement := range current.effects {
-		if settlement.path.recordsOnlyConsumers() {
-			consumerRecords[settlement.path.Subject()] = struct{}{}
-		}
-	}
+	// Only a retirement depends on the old occupants leaving. File entry and
+	// repair can still proceed for approved demand if their handlers wait.
 	for _, settlements := range []HookAssetSettlements{current, approved} {
 		for _, settlement := range settlements.effects {
+			script, _ := settlement.path.Script()
 			for _, hook := range settlement.releasing {
 				link(hook, settlement.path.Subject())
+				if script.NeedsDeparture {
+					link(settlement.path.Subject(), hook)
+				}
 			}
 		}
 	}
@@ -217,9 +212,7 @@ func (result Result) conflictDependencies(
 			continue
 		}
 		for _, asset := range desiredHooks.AssetSubjectsOf(hook.Subject()) {
-			if _, recordOnly := consumerRecords[asset]; !recordOnly {
-				link(asset, hook.Subject())
-			}
+			link(asset, hook.Subject())
 		}
 	}
 	return dependencies

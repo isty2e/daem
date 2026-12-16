@@ -56,6 +56,7 @@ type CommandResult struct {
 	LockfileMissing         bool
 	Reconciliation          reconcile.Result
 	PathReleases            []reconcile.PathRelease
+	ScriptChanges           []reconcile.HookAssetChange
 	CarrierReleases         []durablecarrier.ManagedCarrierIdentity
 	PathExclusions          []desired.ManagementUnit
 	AgentConfigDeclarations []entity.ID // nil until a complete assessment is available
@@ -130,6 +131,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	}
 	if release != nil {
 		result.PathReleases = release.Retiring
+		result.ScriptChanges = release.ScriptChanges
 		result.CarrierReleases = release.Carriers
 		assessmentInput = release.RemainingInput(assessmentInput)
 	}
@@ -143,6 +145,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	}
 	assessment := operation.Assessment()
 	result.Reconciliation = assessment.Reconciliation
+	result.ScriptChanges = append(result.ScriptChanges, assessment.ScriptChanges(false)...)
 	if input.ShowDiff {
 		native, _ := operation.NativeInput()
 		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver, &native)

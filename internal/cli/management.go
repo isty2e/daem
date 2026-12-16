@@ -141,6 +141,7 @@ func (call managementInvocation) handoff(options commandOptions, handoff *clipre
 			LockfilePath: plan.LockfilePath, LockOnly: clipresent.LockOnlyResourcesFrom(plan.LockOnly),
 			ClaudeHookSettings: plan.ClaudeHookSettings, PermissionProtection: plan.PermissionProtection,
 			Reconciliation: plan.Reconciliation,
+			ScriptChanges:  plan.ScriptChanges,
 			PathReleases:   plan.PathReleases, CarrierReleases: plan.CarrierReleases, Diagnostics: plan.Diagnostics,
 		}), nil)
 	}
@@ -155,8 +156,10 @@ func (call managementInvocation) handoff(options commandOptions, handoff *clipre
 			return 0
 		}
 		clipresent.PrintApplyChangesWithOptions(call.stdout, clipresent.HumanPlanInput{
-			Reconciliation: plan.Reconciliation, ClaudeHookSettings: plan.ClaudeHookSettings,
-			PathReleases: plan.PathReleases, CarrierReleases: plan.CarrierReleases,
+			Reconciliation:     plan.Reconciliation,
+			ScriptChanges:      plan.ScriptChanges,
+			ClaudeHookSettings: plan.ClaudeHookSettings,
+			PathReleases:       plan.PathReleases, CarrierReleases: plan.CarrierReleases,
 		}, human)
 		if call.dryRun {
 			return 0
@@ -184,6 +187,7 @@ func (call managementInvocation) handoff(options commandOptions, handoff *clipre
 			LockOnly:             clipresent.LockOnlyResourcesFrom(result.LockOnly),
 			PermissionProtection: result.PermissionProtection, ClaudeHookSettings: result.ClaudeHookSettings,
 			Reconciliation: result.Reconciliation,
+			ScriptChanges:  result.ScriptChanges,
 			PathReleases:   plan.PathReleases, CarrierReleases: plan.CarrierReleases, PathReleaseProgress: result.PathReleaseProgress,
 			ExecutionAttempted: result.ExecutionAttempted, RemainderAttempted: result.RemainderAttempted,
 			CarrierAdoptionResults: result.CarrierAdoptionResults, Diagnostics: result.Diagnostics,
@@ -197,6 +201,7 @@ func (call managementInvocation) handoff(options commandOptions, handoff *clipre
 	clipresent.PrintCarrierAdoptionResultsWithOptions(call.stdout, plan.Reconciliation.CarrierAdoptions(), result.CarrierAdoptionResults, err, result.ExecutionAttempted, human)
 	if err != nil {
 		clipresent.PrintReleases(call.stderr, result)
+		clipresent.PrintScriptResults(call.stderr, result, true)
 		if progress := result.PathReleaseProgress; progress.Attempted() && !progress.Settled() {
 			fmt.Fprintln(call.stderr, "Release outcome uncertain. Inspect daem recover --dry-run before retrying.")
 		}

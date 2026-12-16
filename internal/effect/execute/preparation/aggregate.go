@@ -28,6 +28,7 @@ const (
 // AggregateEffect is execution's validated view of one aggregate decision.
 // It carries a candidate but no mutation authority.
 type AggregateEffect struct {
+	hookInputs         map[topology.SubjectID]durable.HookInputs
 	kind               AggregateEffectKind
 	documentAddress    aggregate.DocumentAddress
 	codecContractID    aggregate.CodecContractID
@@ -114,7 +115,8 @@ func aggregateEffects(decisions []reconcile.AggregateDecision) ([]AggregateEffec
 		}
 		nativeOperation, hasNativeOperation := decision.NativeOperationContract()
 		effect := AggregateEffect{
-			kind: kind, documentAddress: decision.DocumentAddress(),
+			hookInputs: decision.HookInputs(),
+			kind:       kind, documentAddress: decision.DocumentAddress(),
 			codecContractID: decision.CodecContractID(), projections: projections,
 			before: decision.BeforeDocument(), snapshot: decision.BeforeSnapshot(), codecPlan: decision.CodecPlan(),
 			rendered: decision.Rendered(), evidence: decision.Evidence(),

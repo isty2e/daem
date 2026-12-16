@@ -11,7 +11,17 @@ import (
 // An empty value is valid and means that no target is selected.
 type SelectedTargets struct {
 	values []target.Target
+	whole  bool
 }
+
+// SelectWholeScope includes unassigned installations even if no tool is available.
+func SelectWholeScope(values []target.Target) (SelectedTargets, error) {
+	selected, err := NewSelectedTargets(values)
+	selected.whole = err == nil
+	return selected, err
+}
+
+func (selected SelectedTargets) WholeScope() bool { return selected.whole }
 
 // NewSelectedTargets validates and defensively copies a reconciliation selection.
 func NewSelectedTargets(values []target.Target) (SelectedTargets, error) {

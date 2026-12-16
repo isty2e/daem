@@ -24,6 +24,7 @@ type HumanPlanInput struct {
 	Comparisons        map[topology.SubjectID]statusworkflow.Comparison
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result
+	ScriptChanges      []reconcile.HookAssetChange
 	PathReleases       []reconcile.PathRelease
 	CarrierReleases    []durablecarrier.ManagedCarrierIdentity
 	PathExclusions     []desired.ManagementUnit
@@ -53,6 +54,7 @@ type PlanJSONInput struct {
 	CheckClean           *bool
 	LockOnly             LockOnlyResources
 	Reconciliation       reconcile.Result
+	ScriptChanges        []reconcile.HookAssetChange
 	PathReleases         []reconcile.PathRelease
 	CarrierReleases      []durablecarrier.ManagedCarrierIdentity
 	PathExclusions       []desired.ManagementUnit
@@ -76,6 +78,7 @@ type planJSONOutput struct {
 	CheckClean           *bool                       `json:"check_clean,omitempty"`
 	PathExclusions       []planJSONPathExclusion     `json:"path_exclusions,omitempty"`
 	Actions              []planJSONAction            `json:"actions"`
+	HookAssetUses        []hookAssetUseJSON          `json:"hook_asset_uses"`
 	NativeNarrowings     []nativeNarrowingActionJSON `json:"native_narrowing_actions,omitempty"`
 	DelegateActions      []delegateActionJSON        `json:"delegate_actions,omitempty"`
 	RelationActions      []relationActionJSON        `json:"relation_actions,omitempty"`
@@ -237,6 +240,7 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		CheckClean:        input.CheckClean,
 		PathExclusions:    pathExclusionRows(input.PathExclusions),
 		Actions:           actions,
+		HookAssetUses:     hookAssetUseRows(input.ScriptChanges),
 		NativeNarrowings:  nativeNarrowingJSONActions(reconciliation.NativeNarrowings()),
 		DelegateActions:   delegateJSONActions(reconciliation.Delegates()),
 		RelationActions:   relationJSONActions(reconciliation.Relations()),

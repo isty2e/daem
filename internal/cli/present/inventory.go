@@ -12,18 +12,19 @@ import (
 )
 
 type inventoryJSONEntry struct {
-	ResourceID   string            `json:"resource_id,omitempty"`
-	Resource     *planJSONResource `json:"resource,omitempty"`
-	KeyPath      []string          `json:"key_path,omitempty"`
-	Subject      string            `json:"subject,omitempty"`
-	Targets      []string          `json:"targets,omitempty"`
-	Scope        string            `json:"scope"`
-	Path         string            `json:"path"`
-	ResolvedPath string            `json:"resolved_path,omitempty"`
-	ContentPath  string            `json:"content_path,omitempty"`
-	Hash         string            `json:"hash"`
-	Reason       string            `json:"reason,omitempty"`
-	Detail       string            `json:"detail,omitempty"`
+	ResourceID string            `json:"resource_id,omitempty"`
+	Resource   *planJSONResource `json:"resource,omitempty"`
+	KeyPath    []string          `json:"key_path,omitempty"`
+	Subject    string            `json:"subject,omitempty"`
+	Targets    []string          `json:"targets"`
+	*scriptRolesJSON
+	Scope        string `json:"scope"`
+	Path         string `json:"path"`
+	ResolvedPath string `json:"resolved_path,omitempty"`
+	ContentPath  string `json:"content_path,omitempty"`
+	Hash         string `json:"hash"`
+	Reason       string `json:"reason,omitempty"`
+	Detail       string `json:"detail,omitempty"`
 }
 
 func PrintInventoryReportWithOptions(output io.Writer, inventory listworkflow.OutputInventory, options HumanOptions) {
@@ -52,7 +53,7 @@ func printInventoryEntry(output io.Writer, label string, entry listworkflow.Outp
 	if native {
 		identity = ResourceReference(declaration.Kind(), declaration.Name())
 	}
-	targetValues := inventoryTargetStrings(entry)
+	targetValues := targetStrings(entry.Targets())
 	if !entry.Subject().IsZero() {
 		if identity == "" {
 			identityLabel, identity = "subject", entry.Subject().String()
@@ -62,7 +63,11 @@ func printInventoryEntry(output io.Writer, label string, entry listworkflow.Outp
 	if len(targetValues) == 1 {
 		targetKey = "target"
 	}
-	fmt.Fprintf(output, "%s %s=%q %s=%s scope=%s path=%q", label, identityLabel, identity, targetKey, strings.Join(targetValues, ","), entry.Scope(), entry.Path())
+	targetList := strings.Join(targetValues, ",")
+	if targetList == "" {
+		targetList = "none"
+	}
+	fmt.Fprintf(output, "%s %s=%q %s=%s scope=%s path=%q", label, identityLabel, identity, targetKey, targetList, entry.Scope(), entry.Path())
 	if path := entry.ResolvedPath(); path != "" {
 		fmt.Fprintf(output, " resolved_path=%q", path)
 	}
@@ -81,6 +86,9 @@ func printInventoryEntry(output io.Writer, label string, entry listworkflow.Outp
 	fmt.Fprintln(output)
 	if native {
 		fmt.Fprintf(output, "  key: %s\n", nativeKeyDisplay(key))
+	}
+	if script, ok := entry.RecordedScript(); ok {
+		fmt.Fprintln(output, "  Managed script"+scriptRoles(script).text())
 	}
 }
 
@@ -120,7 +128,7 @@ func inventoryJSONEntries(entries []listworkflow.OutputInventoryEntry) []invento
 		row := inventoryJSONEntry{
 			ResourceID:   inventoryResourceID(entry),
 			Subject:      entry.Subject().String(),
-			Targets:      inventoryTargetStrings(entry),
+			Targets:      targetStrings(entry.Targets()),
 			Scope:        string(entry.Scope()),
 			Path:         entry.Path(),
 			ResolvedPath: entry.ResolvedPath(),
@@ -128,6 +136,10 @@ func inventoryJSONEntries(entries []listworkflow.OutputInventoryEntry) []invento
 			Hash:         entry.Hash(),
 			Reason:       string(entry.Reason()),
 			Detail:       entry.Detail(),
+		}
+		if script, ok := entry.RecordedScript(); ok {
+			roles := scriptRoles(script)
+			row.scriptRolesJSON = &roles
 		}
 		if declaration, key, native := entry.AgentConfigKey(); native {
 			row.Resource = &planJSONResource{Kind: ResourceKindName(declaration.Kind()), Name: declaration.Name()}
@@ -143,13 +155,4 @@ func inventoryResourceID(entry listworkflow.OutputInventoryEntry) string {
 		return ""
 	}
 	return ResourceReference(entry.EntityID().Kind(), entry.EntityID().Name())
-}
-
-func inventoryTargetStrings(entry listworkflow.OutputInventoryEntry) []string {
-	targets := entry.Targets()
-	result := make([]string, 0, len(targets))
-	for _, selectedTarget := range targets {
-		result = append(result, string(selectedTarget))
-	}
-	return result
 }

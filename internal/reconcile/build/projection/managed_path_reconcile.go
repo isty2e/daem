@@ -57,8 +57,8 @@ func reconcileManagedPathDesired(
 		if kind := previousEvidence.WrongKind(); kind != "" {
 			return newManagedPathBlocked(input, reconcile.ReasonWrongOutputKind, "unexpected "+kind+" at previous destination; contents not inspected")
 		}
-		retirePrevious := !previousEvidence.Exists() && aggregate.IsAgentConfigDocumentSubject(input.Subject)
-		if !retirePrevious && !previousEvidence.MatchesBaseline(state.ContentHash()) {
+		retirePrevious := !previousEvidence.Exists() && (aggregate.IsAgentConfigDocumentSubject(input.Subject) || state.IsHookAsset())
+		if !retirePrevious && !state.RetainsInstallation() && !previousEvidence.MatchesBaseline(state.ContentHash()) {
 			return newManagedPathBlocked(input, reconcile.ReasonDriftedOutput, baselineMismatch(state))
 		}
 		if current.Exists() {
@@ -96,8 +96,8 @@ func reconcileManagedPathDesired(
 		// Compare releases so that its previous permissions are not adopted.
 		matchesDesired = current.InstalledBaseline(state.ContentHash()) == input.DesiredHash
 	}
-	membershipChange := !sameManagedPathConsumers(state.ConsumerTargets(), input.ConsumerTargets)
 	id, _ := topologyprojection.EntityID(input.Subject)
+	membershipChange := !state.IsHookAsset() && !sameManagedPathConsumers(state.ConsumerTargets(), input.ConsumerTargets)
 	requiresBaseline := len(input.MoveSources) != 0 || membershipChange && realization.HasDirectPathUses(id)
 	if !matchesBaseline && (!matchesDesired || requiresBaseline) {
 		return newManagedPathBlocked(input, reconcile.ReasonDriftedOutput, baselineMismatch(state))

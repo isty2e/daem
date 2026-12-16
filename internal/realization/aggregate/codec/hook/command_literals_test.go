@@ -5,7 +5,76 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/isty2e/daem/internal/realization/aggregate/hook"
 )
+
+func TestRecordedHookOperands(t *testing.T) {
+	const (
+		suffix = "/.daem/hook-assets/guard/v1/asset"
+		guard  = "/project" + suffix
+		aux    = "/data/hook-assets/aux/v2/asset"
+	)
+	for _, test := range []struct {
+		command       string
+		paths, opaque []string
+	}{
+		{"sh '/backup'" + guard + " $HOME", []string{"/backup" + guard}, nil},
+		{"awk -f'" + guard + "'", []string{guard}, nil},
+		{"awk '-f" + guard + "'", []string{guard}, nil},
+		{"sh -ec 'awk -f\"" + guard + "\"'", []string{guard}, nil},
+		{"run file://" + guard + " --file=file://" + guard, []string{guard, guard}, nil},
+		{"FILE=file://" + guard + " run", []string{guard}, nil},
+		{"run --file='" + guard + " backup' " + guard + ".bak", []string{guard + " backup", guard + ".bak"}, nil},
+		{"run " + guard + ".bak # " + guard, []string{guard + ".bak"}, nil},
+
+		{"run xfile://" + guard, nil, []string{"xfile://" + guard}},
+		{"run --file=xfile://" + guard, nil, []string{"--file=xfile://" + guard}},
+		{"run =" + guard, nil, []string{"=" + guard}},
+		{"run 'bad name=" + guard + "'", nil, []string{"bad name=" + guard}},
+		{"run '-f " + guard + "'", nil, []string{"-f " + guard}},
+		{"run bad/name=" + guard, nil, []string{"bad/name=" + guard}},
+		{"FILE=x=" + guard + " run", nil, []string{"FILE=x=" + guard}},
+		{"run --file=x=" + guard, nil, []string{"--file=x=" + guard}},
+
+		{"run --scripts=" + guard + "," + aux, []string{guard + "," + aux}, []string{guard + "," + aux}},
+		{"run 'file://" + guard + ":other'", []string{guard + ":other"}, []string{guard + ":other"}},
+		{"run '/a;b" + suffix + "'", []string{"/a;b" + suffix}, []string{"/a;b" + suffix}},
+		{"run " + guard + ".bak/next", []string{guard + ".bak/next"}, []string{guard + ".bak/next"}},
+		{"run " + guard + aux, []string{guard + aux}, []string{guard + aux}},
+
+		{"run '$ROOT'/.daem/hook-'assets'/guard/v1/asset", nil, []string{"$ROOT" + suffix}},
+		{"run $ROOT" + suffix + " $HOME " + aux, []string{aux}, []string{"$ROOT" + suffix}},
+		{"run " + guard + "$tail " + guard + "$tail", nil, []string{guard + "$tail", guard + "$tail"}},
+		{"run ${SCRIPT:-" + guard + "}", nil, []string{"${SCRIPT:-" + guard + "}"}},
+		{"run " + guard + "{1..1000000000}", nil, []string{guard + "{1..1000000000}"}},
+		{"run " + guard + "*", nil, []string{guard + "*"}},
+		{"run '" + guard + "*' " + guard + `\?`, []string{guard + "*", guard + "?"}, nil},
+
+		{"run $(cat " + guard + ".bak)" + aux, []string{guard + ".bak"}, []string{aux}},
+		{"run " + guard + ".bak; bad '" + aux, []string{guard + ".bak"}, []string{" bad '" + aux}},
+		{"sh -c 'bad \"" + guard + "'", nil, []string{"bad \"" + guard}},
+
+		{`python -c 'run(["-f` + guard + `", "--file=file://` + aux + `"])'`, []string{guard, aux}, nil},
+		{`python -c 'run(["-f", "` + guard + `.bak", "xfile://` + aux + `"])'`, []string{guard + ".bak"}, []string{"xfile://" + aux}},
+		{`python -c 'run(["/a\b` + suffix + `", "` + aux + `"])'`, []string{aux}, []string{`/a\b` + suffix}},
+		{`python -c 'run(["` + guard + `.bak", x` + aux + `])'`, []string{guard + ".bak"}, []string{`, x` + aux + `])`}},
+	} {
+		content, err := CanonicalHookContribution(commandhook.ContributionInput{
+			Event: "Stop", Type: "command", Command: test.command, StatusMessage: guard,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths, opaque, err := (hookJSONCodec{}).RecordedHookOperands(content)
+		if err != nil || !slices.Equal(paths, test.paths) || !slices.Equal(opaque, test.opaque) {
+			t.Errorf("%q: got paths %q, opaque %q, error %v; want paths %q, opaque %q", test.command, paths, opaque, err, test.paths, test.opaque)
+		}
+	}
+	if _, _, err := (hookJSONCodec{}).RecordedHookOperands(guard); err == nil {
+		t.Fatal("accepted an operand instead of a canonical contribution")
+	}
+}
 
 func TestLiteralHookPathsPreserveWordBoundaries(t *testing.T) {
 	const base = "/project/.daem/hook-assets/guard/v1/asset"
@@ -30,7 +99,7 @@ func TestLiteralHookPathsPreserveWordBoundaries(t *testing.T) {
 		{"run " + base + "{1..1000000000}", nil},
 		{"run '" + base + "' # " + base + ".other", []string{base}},
 	} {
-		if got := literalHookPaths(test.command); !slices.Equal(got, test.paths) {
+		if got, _ := hookCommandOperands(test.command); !slices.Equal(got, test.paths) {
 			t.Errorf("%q: literal paths = %q, want %q", test.command, got, test.paths)
 		}
 	}
@@ -57,8 +126,16 @@ func FuzzLiteralHookPaths(f *testing.F) {
 		default:
 			command = "sh -c 'cat \"$1\"' -- '" + file + "'"
 		}
-		if got := literalHookPaths(command); !slices.Equal(got, []string{file}) {
-			t.Fatalf("literal paths = %q, want whole filename %q", got, file)
+		paths, opaque := hookCommandOperands(command)
+		if !slices.Equal(paths, []string{file}) {
+			t.Fatalf("literal paths = %q, want whole filename %q", paths, file)
+		}
+		var candidates []string
+		if strings.ContainsAny(tail, ",:;") {
+			candidates = []string{file}
+		}
+		if !slices.Equal(opaque, candidates) {
+			t.Fatalf("opaque = %q, want %q", opaque, candidates)
 		}
 	})
 }
@@ -80,8 +157,8 @@ func FuzzLiteralHookPathsAmongOtherArguments(f *testing.F) {
 			command.WriteString(" '" + file + "'")
 			paths = append(paths, file)
 		}
-		if got := literalHookPaths(command.String()); !slices.Equal(got, paths) {
-			t.Fatalf("literal paths = %q, want %q", got, paths)
+		if got, opaque := hookCommandOperands(command.String()); !slices.Equal(got, paths) || len(opaque) != 0 {
+			t.Fatalf("literal paths = %q, opaque = %q, want only paths %q", got, opaque, paths)
 		}
 	})
 }

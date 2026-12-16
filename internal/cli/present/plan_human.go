@@ -282,20 +282,25 @@ func printVerboseManagedPathRows(output io.Writer, decisions []reconcile.Managed
 		if decision.PermissionPolicy() != "" {
 			fmt.Fprintf(output, " permission_policy=%s", decision.PermissionPolicy())
 			if decision.PermissionPolicy() != "none" && decision.Kind() != reconcile.ManagedPathRetireAbsent && decision.Kind() != reconcile.ManagedPathHandoff {
-				fmt.Fprintf(
-					output,
-					" desired_file_mode=%04o live_file_mode=%04o",
-					decision.DesiredFileMode().Perm(),
-					decision.LiveFileMode().Perm(),
-				)
+				fmt.Fprintf(output, " desired_file_mode=%04o", decision.DesiredFileMode().Perm())
+				if script, ok := decision.Script(); !ok || !script.WithdrawalOnly || decision.LiveHash() != "" {
+					fmt.Fprintf(output, " live_file_mode=%04o", decision.LiveFileMode().Perm())
+				}
 			}
 		}
 		fmt.Fprintln(output)
-		fmt.Fprint(output, managedParticipation(decision))
+		fmt.Fprint(output, pathParticipation(decision))
 	}
 }
 
 func managedParticipation(decision reconcile.ManagedPathDecision) string {
+	if script, ok := decision.Script(); ok && script.WithdrawalOnly && !decision.IsBlocked() {
+		return "    " + Escape(decision.Detail()) + "\n"
+	}
+	return pathParticipation(decision)
+}
+
+func pathParticipation(decision reconcile.ManagedPathDecision) string {
 	uses, before := decision.Uses(), decision.PreviousUses()
 	if len(uses) < 2 && len(before) == 0 && len(decision.MoveSources()) == 0 && !decision.RequiresExplicitAdoption() {
 		return ""
@@ -361,6 +366,9 @@ func managedPathPublicKind(decision reconcile.ManagedPathDecision) string {
 // A departing target can be the only selected user. The consumers left
 // after the change would name the opposite side of that operation.
 func managedPathRowTargets(decision reconcile.ManagedPathDecision) []target.Target {
+	if script, ok := decision.Script(); ok && script.WithdrawalOnly {
+		return script.Withdrawn
+	}
 	var selected []target.Target
 	for _, use := range decision.Uses() {
 		if use.Selected && (use.Requested || use.Recorded) {

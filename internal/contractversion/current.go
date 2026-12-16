@@ -33,10 +33,10 @@ const (
 	AgentConfigReplacementJSON = 2
 	LockComparisonJSON         = 7
 	ResourceInventoryJSON      = 4
-	OutputInventoryJSON        = 8
+	OutputInventoryJSON        = 9
 	PathInventoryJSON          = 2
-	ReconciliationPlanJSON     = 26
-	ApplyResultJSON            = 32
+	ReconciliationPlanJSON     = 27
+	ApplyResultJSON            = 33
 	RecoveryJSON               = 14
 	StateMigrationJSON         = 1
 	MetadataMigrationJSON      = 1

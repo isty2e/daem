@@ -111,9 +111,7 @@ func providerStableIdentity(
 	for _, selected := range targets {
 		targetValues = append(targetValues, string(selected))
 	}
-	managedPaths, err := marshalProviderStableFingerprintProjection(
-		managedPathFingerprintRows(planned.assessment.Reconciliation.ManagedPaths()),
-	)
+	managedPaths, err := pathApproval(planned)
 	if err != nil {
 		return operationplan.ProviderStableIdentityInput{}, err
 	}

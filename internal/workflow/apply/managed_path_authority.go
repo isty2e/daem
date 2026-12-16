@@ -1,6 +1,8 @@
 package apply
 
 import (
+	"os"
+
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -24,7 +26,8 @@ type managedPathFingerprintFacts struct {
 	Reason                   reconcile.ActionReason
 	Detail                   string
 	Previous                 *managedPathPreviousFingerprintFacts
-	RetiresAbsentPrevious    bool `json:",omitempty"`
+	RetiresAbsentPrevious    bool        `json:",omitempty"`
+	ScriptTakeoverMode       os.FileMode `json:",omitempty"`
 }
 
 type managedPathPreviousFingerprintFacts struct {
@@ -50,6 +53,9 @@ func managedPathFingerprintRows(decisions []reconcile.ManagedPathDecision) []man
 			ContentKind: decision.ContentKind(), PlacementMode: decision.PlacementMode(),
 			Reason: decision.Reason(), Detail: decision.Detail(),
 			RetiresAbsentPrevious: decision.RetiresAbsentPrevious(),
+		}
+		if script, ok := decision.Script(); ok && script.FileWork != nil && script.FileWork.Kind == reconcile.ScriptAdopt {
+			row.ScriptTakeoverMode = decision.LiveFileMode()
 		}
 		for _, source := range decision.MoveSources() {
 			row.MoveSources = append(row.MoveSources, source.String())

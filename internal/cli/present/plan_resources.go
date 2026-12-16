@@ -79,7 +79,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 				break
 			}
 		}
-		if !hasOutputWork && len(input.Reconciliation.NativeNarrowings()) == 0 && len(input.PathReleases)+len(input.CarrierReleases) == 0 {
+		if !hasOutputWork && len(input.Reconciliation.NativeNarrowings()) == 0 && len(input.PathReleases)+len(input.CarrierReleases)+len(input.ScriptChanges) == 0 {
 			fmt.Fprintln(output, "  No managed output changes.")
 		}
 	} else {
@@ -104,6 +104,7 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 		fmt.Fprintf(output, "  Excluded by declaration: %s  %s (%s)\n", Escape(ResourceReference(id.Kind(), id.Name())), unit.Target(), unit.Scope())
 	}
 	printReleases(output, input.PathReleases, input.CarrierReleases, "Stop managing")
+	printScriptPlan(output, input.ScriptChanges)
 	facts := resourcePlanFactsFrom(input)
 	var ambiguous map[topology.SubjectID]bool
 	if !options.Verbose {

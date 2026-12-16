@@ -140,9 +140,10 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 		uses = append(uses, releaseUse{path.Subject().String(), path.Uses()})
 	}
 	approval, err := marshalApplyFingerprintProjection(struct {
-		Record string
-		Paths  []releaseUse
-	}{journalrecord.Fingerprint(record.Encode()), uses})
+		Record  string
+		Paths   []releaseUse
+		Scripts []scriptApproval
+	}{journalrecord.Fingerprint(record.Encode()), uses, scriptApprovals(release.ScriptChanges, true)})
 	if err != nil {
 		return nil, err
 	}

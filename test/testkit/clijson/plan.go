@@ -28,6 +28,8 @@ type PlanSubject struct{ Kind, Namespace, Name string }
 type Plan struct {
 	PathExclusions  []PathExclusion   `json:"path_exclusions"`
 	SchemaVersion   int               `json:"schema_version"`
+	Handoff         *Handoff          `json:"handoff"`
+	HookAssetUses   []HookAssetUse    `json:"hook_asset_uses"`
 	RecoveryCleanup []RecoveryCleanup `json:"recovery_cleanup"`
 	Command         string
 	Mode            string

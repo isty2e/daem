@@ -26,6 +26,7 @@ type ManagedPathState struct {
 	permissionPolicy   realization.PathPermissionPolicy
 	fileMode           os.FileMode
 	retainInstallation bool
+	hookWork           *HookAssetWork
 }
 
 // NewManagedPathState constructs one validated managed-path baseline.
@@ -53,6 +54,9 @@ func NewManagedPathState(
 		permissionPolicy: permissionPolicy,
 		fileMode:         fileMode.Perm(),
 	}
+	if len(canonicalTargets) == 0 {
+		state.hookWork = &HookAssetWork{}
+	}
 	if err := state.validate(); err != nil {
 		return ManagedPathState{}, err
 	}
@@ -61,12 +65,7 @@ func NewManagedPathState(
 
 // RetainInstallation relinquishes deletion of this exact script when its
 // last managed consumer leaves. A replacement has its own lifetime.
-func (state ManagedPathState) RetainInstallation(consumers []target.Target) (ManagedPathState, error) {
-	targets, err := target.CanonicalSet(consumers)
-	if err != nil {
-		return ManagedPathState{}, err
-	}
-	state.consumerTargets = targets
+func (state ManagedPathState) RetainInstallation() (ManagedPathState, error) {
 	state.retainInstallation = true
 	return state, state.validate()
 }
@@ -88,13 +87,13 @@ func (state ManagedPathState) validate() error {
 	if !entityBacked {
 		return fmt.Errorf("managed path state requires entity-backed projection subject identity")
 	}
-	if state.retainInstallation {
+	if state.retainInstallation || state.hookWork != nil {
 		asset, err := topologyhook.AssetSubjectID(id, state.scope)
 		if err != nil || asset != state.subject || state.contentKind != realization.PathProjectionFile {
-			return fmt.Errorf("only installed hook assets can be retained after release")
+			return fmt.Errorf("script work and retention require an installed hook asset")
 		}
 	}
-	if len(state.consumerTargets) == 0 {
+	if state.hookWork == nil && len(state.consumerTargets) == 0 {
 		return fmt.Errorf("managed path state requires at least one consumer target")
 	}
 	canonicalTargets, err := target.CanonicalSet(state.consumerTargets)
@@ -129,9 +128,13 @@ func (state ManagedPathState) validate() error {
 // Subject returns the projection subject that owns this baseline.
 func (state ManagedPathState) Subject() topology.SubjectID { return state.subject }
 
-// ConsumerTargets returns a defensive copy of every target sharing this path.
+// ConsumerTargets returns the original consumer list, never inferred hook users.
 func (state ManagedPathState) ConsumerTargets() []target.Target {
 	return append([]target.Target(nil), state.consumerTargets...)
+}
+
+func (state ManagedPathState) IsHookAsset() bool {
+	return realization.IsHookAssetSubject(state.subject)
 }
 
 // Scope returns the host scope of the managed path.
@@ -218,6 +221,8 @@ func (state ManagedPathState) Equal(other ManagedPathState) bool {
 		state.scope != other.scope ||
 		state.destination != other.destination ||
 		state.retainInstallation != other.retainInstallation ||
+		(state.hookWork == nil) != (other.hookWork == nil) ||
+		state.hookWork != nil && !state.hookWork.Equal(*other.hookWork) ||
 		state.contentHash != other.contentHash ||
 		!state.members.Equal(other.members) ||
 		state.contentKind != other.contentKind ||

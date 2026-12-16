@@ -53,7 +53,7 @@ func TestRetainedHookAssetStateImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retained, err := row.RetainInstallation(targets)
+	retained, err := row.RetainInstallation()
 	if err != nil || retained.Equal(row) {
 		t.Fatalf("retention must distinguish deletion authority: %v", err)
 	}

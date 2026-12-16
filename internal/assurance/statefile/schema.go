@@ -34,7 +34,9 @@ type subjectDTO struct {
 
 type managedPathDTO struct {
 	Subject            subjectDTO      `json:"subject"`
-	ConsumerTargets    []string        `json:"consumer_targets"`
+	ConsumerTargets    targetList      `json:"consumer_targets,omitzero"`
+	PreparedTargets    targetList      `json:"prepared_targets,omitzero"`
+	LegacyTargets      targetList      `json:"legacy_targets,omitzero"`
 	Scope              string          `json:"scope"`
 	Destination        string          `json:"destination"`
 	RetainInstallation json.RawMessage `json:"retain_installation,omitempty"`

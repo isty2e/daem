@@ -18,6 +18,8 @@ type PathReleaseResult struct {
 type ApplyResult struct {
 	PathRelease     *PathReleaseResult `json:"path_release"`
 	SchemaVersion   int                `json:"schema_version"`
+	Handoff         *Handoff           `json:"handoff"`
+	HookAssetUses   []HookAssetUse     `json:"hook_asset_uses"`
 	RecoveryCleanup []RecoveryCleanup  `json:"recovery_cleanup"`
 	Command         string             `json:"command"`
 	Mode            string             `json:"mode"`

@@ -9,53 +9,35 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
-// HookAssetSettlements captures effects that retire an installed asset path
-// or update its recorded consumers, and the hook transitions they depend on.
+// HookAssetSettlements remembers which file actions were approved and which
+// installed commands have to leave their old address for a retirement.
 type HookAssetSettlements struct {
-	effects []hookAssetSettlement
+	effects  []hookAssetSettlement
+	recorded map[topology.SubjectID]bool
 }
 
 type hookAssetSettlement struct {
 	path      ManagedPathDecision
 	releasing []topology.SubjectID
-	enrolling []HookAssetUse
-	installed []HookAssetUse
 }
 
-func (result Result) HookAssetSettlements(installed, desired HookAssetUses) HookAssetSettlements {
-	return result.hookAssetSettlements(installed, installed.After(desired, result.aggregates))
-}
-
-func (result Result) hookAssetSettlements(installed, planned HookAssetUses) HookAssetSettlements {
-	var settlements HookAssetSettlements
+func (result Result) HookAssetSettlements(installed HookAssetUses) HookAssetSettlements {
+	settlements := HookAssetSettlements{recorded: make(map[topology.SubjectID]bool)}
+	for subject := range installed {
+		settlements.recorded[subject] = true
+	}
 	for _, path := range result.managedPaths {
 		previous, exists := path.PreviousState()
-		if !exists {
+		if !exists || !previous.IsHookAsset() {
 			continue
 		}
-		references, asset := installed[previous.Subject()]
-		record := path.recordsOnlyConsumers()
-		retire := path.RetiresLivePath() || path.HandsOffPrevious() || path.Kind() == ManagedPathRetireAbsent
-		if !asset || !record && !retire {
-			continue
-		}
-
 		settlement := hookAssetSettlement{path: path}
-		consumers := path.ConsumerTargets()
-		for _, reference := range references {
-			if retire || !slices.Contains(consumers, reference.Target) {
-				settlement.releasing = append(settlement.releasing, reference.Hook)
-			}
-		}
-		if record {
-			before := previous.ConsumerTargets()
-			for _, use := range planned[previous.Subject()] {
-				if !slices.Contains(before, use.Target) {
-					settlement.enrolling = append(settlement.enrolling, use)
+		script, _ := path.Script()
+		if path.endsScriptManagement() || path.Reason() == ReasonHookAssetInUse || script.NeedsDeparture {
+			for _, u := range installed.At(previous.Subject(), previous.Destination()) {
+				if u.Use() != HookNo || len(u.UnmatchedPaths) > 0 {
+					settlement.releasing = append(settlement.releasing, u.Hook)
 				}
-			}
-			if len(settlement.enrolling) != 0 {
-				settlement.installed = references
 			}
 		}
 		settlements.effects = append(settlements.effects, settlement)
@@ -63,26 +45,26 @@ func (result Result) hookAssetSettlements(installed, planned HookAssetUses) Hook
 	return settlements
 }
 
-// enrollmentDeferred reports whether an added target lost its last supporting
-// hook. A deferred transition preserves an installed reference.
-func (settlement hookAssetSettlement) enrollmentDeferred(held map[topology.SubjectID]struct{}) bool {
-	if len(settlement.enrolling) == 0 {
-		return false
+func (path ManagedPathDecision) endsScriptManagement() bool {
+	return path.RetiresLivePath() || path.HandsOffPrevious() || path.RetiresAbsentPrevious() || path.Kind() == ManagedPathRetireAbsent
+}
+
+// A late conflict can remove an incoming literal user. Losing that protection
+// does not authorize a new retirement or withdrawal.
+func (approved HookAssetSettlements) permits(path ManagedPathDecision) bool {
+	if !approved.recorded[path.Subject()] {
+		return true
 	}
-	supported := make(map[target.Target]bool)
-	for _, use := range settlement.enrolling {
-		_, deferred := held[use.Hook]
-		supported[use.Target] = supported[use.Target] || !deferred
+	script, ok := path.Script()
+	if !ok || !path.endsScriptManagement() && len(script.Withdrawn) == 0 {
+		return true
 	}
-	for _, use := range settlement.installed {
-		if _, deferred := held[use.Hook]; deferred {
-			supported[use.Target] = true
+	for _, item := range approved.effects {
+		if item.path.Subject() != path.Subject() {
+			continue
 		}
-	}
-	for _, remains := range supported {
-		if !remains {
-			return true
-		}
+		prior, _ := item.path.Script()
+		return (!path.endsScriptManagement() || item.path.endsScriptManagement()) && !slices.ContainsFunc(script.Withdrawn, func(t target.Target) bool { return !slices.Contains(prior.Withdrawn, t) })
 	}
 	return false
 }
@@ -97,7 +79,7 @@ func (settlements HookAssetSettlements) Pending(selection SelectedProjections, s
 	for _, state := range states {
 		bySubject[state.Subject()] = state
 	}
-	var pending HookAssetSettlements
+	pending := HookAssetSettlements{recorded: settlements.recorded}
 	for _, settlement := range settlements.effects {
 		previous, _ := settlement.path.PreviousState()
 		if current, exists := bySubject[previous.Subject()]; exists && previous.Equal(current) &&
@@ -108,14 +90,15 @@ func (settlements HookAssetSettlements) Pending(selection SelectedProjections, s
 	return pending
 }
 
-func (settlements HookAssetSettlements) Empty() bool { return len(settlements.effects) == 0 }
+func (settlements HookAssetSettlements) Empty() bool {
+	return len(settlements.effects) == 0 && len(settlements.recorded) == 0
+}
 
-// noLongerRecordable distinguishes live path conflicts from an absent planning
-// row. A retained asset need not have a current action when its record cannot
-// change; deferring a previously approved record still needs fresh evidence.
-func (settlement hookAssetSettlement) noLongerRecordable(observations []observe.ManagedPathEvidence) (ManagedPathDecision, bool) {
+// Lost reuse can be deferred but must not become a newly approved repair.
+func (settlement hookAssetSettlement) lostReuse(observations []observe.ManagedPathEvidence) (ManagedPathDecision, bool) {
 	path := settlement.path
-	if !path.recordsOnlyConsumers() {
+	script, ok := path.Script()
+	if !ok || script.FileWork != nil || script.WithdrawalOnly || path.Kind() != ManagedPathNoOp && path.Kind() != ManagedPathRecord {
 		return ManagedPathDecision{}, false
 	}
 	for _, observation := range observations {

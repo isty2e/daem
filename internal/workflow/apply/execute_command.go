@@ -99,12 +99,16 @@ func executeWithDependencies(
 	}
 	var releaseProgress managementrelease.Progress
 	approvedReleases := planned.result.PathReleases
+	approvedScripts := planned.result.ScriptChanges
+	original := planned.assessment
+	initialDeferrals := len(planned.result.DeferredOutputs)
 	approvedCarriers := planned.result.CarrierReleases
 	remainderAttempted := false
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
 		result.PathReleaseProgress = releaseProgress
+		result.ScriptChanges = approvedScripts
 		result.PathReleases = nil
 		result.CarrierReleases = nil
 		if releaseProgress.Settled() {
@@ -114,6 +118,12 @@ func executeWithDependencies(
 		}
 		if continuationConflicts != nil && len(continuationConflicts.approved) > len(result.DeferredOutputs) {
 			result.DeferredOutputs = slices.Clone(continuationConflicts.approved)
+		}
+		if len(result.DeferredOutputs) > initialDeferrals {
+			if selection, e := deferOutputProjections(result.DeferredOutputs[initialDeferrals:]); e == nil {
+				releases := slices.DeleteFunc(slices.Clone(approvedScripts), func(change reconcile.HookAssetChange) bool { return !change.Release })
+				result.ScriptChanges = slices.Concat(releases, original.RemainingScriptChanges(selection))
+			}
 		}
 		result.RecoveryCleanup = slices.Clone(cleanupSteps)
 		result.ExecutionAttempted = releaseProgress.Attempted() || remainderAttempted

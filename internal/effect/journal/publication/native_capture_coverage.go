@@ -155,8 +155,14 @@ func validateNativeCaptureWork(before, after durable.Snapshot, edits []compose.P
 			if _, retained := unchangedPaths[row.Subject()]; side == 0 && !retained && aggregate.IsAgentConfigDocumentSubject(row.Subject()) {
 				continue
 			}
-			if previous, found := unchangedPaths[row.Subject()]; found && previous.Equal(row) {
-				continue
+			if peer, found := unchangedPaths[row.Subject()]; found {
+				prior, next := row, peer
+				if side == 1 {
+					prior, next = peer, row
+				}
+				if prior.Equal(next) || next.WithdrawsScriptWorkFrom(prior) {
+					continue
+				}
 			}
 			if _, joined := paths[row.Subject()]; !joined {
 				return fmt.Errorf("changed managed path %q has no ordinary capture actor", row.Subject())

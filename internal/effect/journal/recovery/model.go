@@ -160,7 +160,8 @@ func cloneEntries(entries []Entry) []Entry {
 	cloned := make([]Entry, len(entries))
 	for index, entry := range entries {
 		cloned[index] = entry
-		cloned[index].consumerTargets = append([]target.Target(nil), entry.consumerTargets...)
+		cloned[index].consumerTargets = slices.Clone(entry.consumerTargets)
+		cloned[index].hookHosts = slices.Clone(entry.hookHosts)
 		cloned[index].before = cloneBeforePathState(entry.before)
 		cloned[index].expectedAfter = entry.expectedAfter.Clone()
 		if entry.aggregateContract != nil {
@@ -296,6 +297,7 @@ type Action struct {
 	subject             topology.SubjectID
 	Target              target.Target
 	ConsumerTargets     []target.Target
+	hookHosts           []target.Target
 	Scope               target.Scope
 	Destination         string
 	ContentPath         string
@@ -316,6 +318,18 @@ type Action struct {
 // SubjectID returns canonical subject identity for subject-owned actions.
 func (action Action) SubjectID() (topology.SubjectID, bool) {
 	return action.subject, !action.subject.IsZero()
+}
+
+// PhysicalTargets returns the recorded host conflicts. An explicitly empty
+// footprint still requires protection of the physical path.
+func (action Action) PhysicalTargets() []target.Target {
+	if action.hookHosts != nil {
+		return slices.Clone(action.hookHosts)
+	}
+	if len(action.ConsumerTargets) == 0 && action.Target != "" {
+		return []target.Target{action.Target}
+	}
+	return slices.Clone(action.ConsumerTargets)
 }
 
 // ExpectedRestorationInput preserves the durable expected image while lowering
@@ -571,7 +585,8 @@ func cloneActions(actions []Action) []Action {
 	cloned := make([]Action, len(actions))
 	for index, action := range actions {
 		cloned[index] = action
-		cloned[index].ConsumerTargets = append([]target.Target(nil), action.ConsumerTargets...)
+		cloned[index].ConsumerTargets = slices.Clone(action.ConsumerTargets)
+		cloned[index].hookHosts = slices.Clone(action.hookHosts)
 		cloned[index].BeforePathMode = clonePermissionMode(action.BeforePathMode)
 		cloned[index].ExpectedAfter = action.ExpectedAfter.Clone()
 		if action.AggregateContract != nil {
@@ -586,6 +601,7 @@ func (action Action) sameExecutionAuthority(other Action) bool {
 	return action.Kind == other.Kind && action.Reason == other.Reason &&
 		action.subject == other.subject && action.Target == other.Target &&
 		slices.Equal(action.ConsumerTargets, other.ConsumerTargets) &&
+		(action.hookHosts == nil) == (other.hookHosts == nil) && slices.Equal(action.hookHosts, other.hookHosts) &&
 		action.Scope == other.Scope && action.Destination == other.Destination &&
 		action.ContentPath == other.ContentPath && action.ContentKind == other.ContentKind &&
 		action.BackupPath == other.BackupPath && action.BackupHash == other.BackupHash && action.TreeModes == other.TreeModes &&

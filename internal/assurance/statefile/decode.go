@@ -34,7 +34,8 @@ import (
 
 func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec snapshotCodec) (durable.Snapshot, error) {
 	var hookSettings durable.ClaudeHookSettings
-	withRetention := version == retainedAssetSnapshotVersion
+	withEvidence := version == hookEvidenceVersion
+	withRetention := version == retainedAssetSnapshotVersion || withEvidence
 	withCodexHome := version == codexHomeSnapshotVersion || withRetention
 	withMembers := version == treeMembersSnapshotVersion || withCodexHome
 	installed := version == installedSnapshotVersion || withMembers
@@ -111,13 +112,19 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 		}
 		input.ManagedPaths = append(input.ManagedPaths, state)
 	}
-	if withRetention && !retained {
+	if withRetention && !withEvidence && !retained {
 		return durable.Snapshot{}, fmt.Errorf("statefile v%d requires a retained installation", persisted.Version)
 	}
 	for index, row := range persisted.ManagedAggregateBaselines {
 		state, err := row.canonical()
 		if err != nil {
 			return durable.Snapshot{}, fmt.Errorf("managed_aggregate_contributions[%d]: %w", index, err)
+		}
+		if current, ok := any(row).(managedAggregateV10DTO); ok && current.HookAssetEvidence != nil {
+			state, err = codec.decodeHookInputs(current.HookAssetEvidence, state)
+			if err != nil {
+				return durable.Snapshot{}, fmt.Errorf("managed_aggregate_contributions[%d].hook_asset_evidence: %w", index, err)
+			}
 		}
 		input.ManagedAggregates = append(input.ManagedAggregates, state)
 	}
@@ -180,6 +187,9 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 	if err != nil {
 		return durable.Snapshot{}, err
 	}
+	if withEvidence != snapshot.HasHookAssetEvidence() {
+		return durable.Snapshot{}, fmt.Errorf("hook evidence does not match statefile v%d", persisted.Version)
+	}
 	if err := codec.validateSnapshotForPersistence(snapshot); err != nil {
 		return durable.Snapshot{}, err
 	}
@@ -190,6 +200,10 @@ func (persisted managedPathDTO) canonical() (durable.ManagedPathState, error) {
 	subject, err := persisted.Subject.canonical()
 	if err != nil {
 		return durable.ManagedPathState{}, err
+	}
+	current := persisted.PreparedTargets != nil || persisted.LegacyTargets != nil
+	if current && (persisted.PreparedTargets == nil || persisted.LegacyTargets == nil || persisted.ConsumerTargets != nil) || !current && len(persisted.ConsumerTargets) == 0 {
+		return durable.ManagedPathState{}, fmt.Errorf("expected consumer_targets or both script work arrays")
 	}
 	if err := requireCanonicalStrings(persisted.ConsumerTargets, "consumer_targets"); err != nil {
 		return durable.ManagedPathState{}, err
@@ -227,8 +241,14 @@ func (persisted managedPathDTO) canonical() (durable.ManagedPathState, error) {
 	if err != nil {
 		return durable.ManagedPathState{}, err
 	}
+	if current {
+		state, err = state.WithHookAssetWork(persisted.PreparedTargets.targets(), persisted.LegacyTargets.targets())
+		if err != nil {
+			return durable.ManagedPathState{}, err
+		}
+	}
 	if persisted.RetainInstallation != nil {
-		state, err = state.RetainInstallation(state.ConsumerTargets())
+		state, err = state.RetainInstallation()
 		if err != nil {
 			return durable.ManagedPathState{}, err
 		}
@@ -695,6 +715,16 @@ func (codec snapshotCodec) validateSnapshotForPersistence(snapshot durable.Snaps
 	items := make([]aggregate.SubjectContribution, 0, len(aggregates))
 	firstIndexByAddress := make(map[aggregate.ProjectionAddress]int)
 	for index, state := range aggregates {
+		if inputs := state.HookInputs(); inputs.Recorded() {
+			possible, err := codec.possibleHookInputs(state.Contribution())
+			if err != nil {
+				return err
+			}
+			checked, err := inputs.Settle(possible, nil, true)
+			if err != nil || !inputs.Equal(checked) {
+				return fmt.Errorf("managed_aggregate_contributions[%d]: inconsistent hook inputs", index)
+			}
+		}
 		item, err := aggregate.NewSubjectContribution(state.Subject(), state.Contribution())
 		if err != nil {
 			return fmt.Errorf("managed_aggregate_contributions[%d]: %w", index, err)

@@ -87,6 +87,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.nativeSourceConstraints...)
 
 	projections := projectionPlanningInput{
+		hookProposals: input.aggregateInputs.hookProposals, hooks: input.aggregateInputs.hooks,
 		operationContext:        input.operationContext,
 		environment:             input.environment,
 		locked:                  input.locked.Locked,

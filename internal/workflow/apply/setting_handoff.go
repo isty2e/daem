@@ -110,8 +110,13 @@ func requireAdoption(assessment readiness.Assessment, selected reconcile.Selecte
 		if part, ok := decision.Aggregate(); ok && part.Kind() == reconcile.AggregateRecord && part.Reason() == reconcile.ReasonManagedExisting {
 			continue
 		}
-		if path, ok := decision.ManagedPath(); ok && path.Kind() == reconcile.ManagedPathRecord && path.Reason() == reconcile.ReasonManagedExisting && len(path.MoveSources()) == 0 {
-			continue
+		if path, ok := decision.ManagedPath(); ok && path.Kind() == reconcile.ManagedPathRecord && len(path.MoveSources()) == 0 {
+			if path.Reason() == reconcile.ReasonManagedExisting {
+				continue
+			}
+			if script, ok := path.Script(); ok && len(script.Accepted) > 0 && path.RecordsScriptWork() {
+				continue
+			}
 		}
 		return fmt.Errorf("%q: %w", decision.Subject(), refusal)
 	}

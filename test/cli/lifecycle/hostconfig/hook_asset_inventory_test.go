@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,8 +17,83 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
+
+func matchingSharedGuard(t *testing.T) (string, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	manifest := filepath.Join(root, "daem.toml")
+	path := hookAssetStatePath("guard", hookAssetHash(installedGuard, true))
+	testkit.WriteFile(t, root, "hooks/guard.sh", installedGuard)
+	testkit.WriteFile(t, root, "daem.toml", hookAssetManifest("{hook_file:guard} --check"))
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+	testkit.WriteFile(t, root, path, installedGuard)
+	return root, manifest, path
+}
+
+func TestHookAssetHandoffPreparesFileUntilFirstAcceptance(t *testing.T) {
+	root, manifest, path := matchingSharedGuard(t)
+
+	adopt := []string{"adopt", "hook_asset", "guard", "--manifest", manifest, "--json"}
+	preview, _ := runHookAssetCLI(t, append(adopt, "--dry-run"), 0)
+	plan := clijson.DecodePlan(t, []byte(preview))
+	if plan.Handoff == nil || !slices.Equal(plan.Handoff.Resources, []string{"hook_asset/guard"}) || len(plan.HookAssetUses) != 1 {
+		t.Fatalf("expected only the file handoff: %+v", plan)
+	}
+	both := []string{"claude-code", "codex"}
+	row := plan.HookAssetUses[0]
+	if row.Before != nil || row.After == nil || !slices.Equal(row.After.PreparedTargets, both) ||
+		row.FileWork == nil || row.FileWork.Kind != "adopt" || row.FileWork.Dependency != "independent" || len(row.Hooks) != 0 {
+		t.Fatalf("expected file-only preparation: %+v", row)
+	}
+
+	written, _ := runHookAssetCLI(t, append(adopt, "--yes"), 0)
+	if result := clijson.DecodeApplyResult(t, []byte(written)); !reflect.DeepEqual(result.HookAssetUses, plan.HookAssetUses) {
+		t.Fatalf("adoption differed from the preview: %+v", result.HookAssetUses)
+	}
+	list := []string{"list", "outputs", "--manifest", manifest}
+	prepared := readHookAssetInventory(t, list)
+	assertHookAssetInventoryRow(t, prepared.Managed, path, "", both...)
+	if !slices.Equal(prepared.Managed[0].PreparedTargets, both) || len(prepared.Managed[0].SubstitutionTargets) != 0 {
+		t.Fatalf("preparation invented a handler: %+v", prepared.Managed)
+	}
+
+	applied, _ := runHookAssetCLI(t, []string{"apply", "--target", "codex", "--manifest", manifest, "--yes", "--json"}, 0)
+	changes := clijson.DecodeApplyResult(t, []byte(applied)).HookAssetUses
+	if len(changes) != 1 || changes[0].FileWork != nil || len(changes[0].Hooks) != 1 || !changes[0].Hooks[0].AcceptsRequest || len(changes[0].WithdrawTargets) != 0 {
+		t.Fatalf("expected reuse without withdrawal: %+v", changes)
+	}
+	fulfilled := readHookAssetInventory(t, list)
+	assertHookAssetInventoryRow(t, fulfilled.Managed, path, "", "codex")
+	if got := fulfilled.Managed[0]; len(got.PreparedTargets) != 0 || !slices.Equal(got.SubstitutionTargets, []string{"codex"}) || !slices.Equal(got.ReferencingTargets, []string{"codex"}) {
+		t.Fatalf("first acceptance did not replace the whole preparation: %+v", got)
+	}
+	testkit.AssertPathMissing(t, filepath.Join(root, ".claude", "settings.json"))
+}
+
+func TestScriptWithdrawalDisclosesUnchangedFileCondition(t *testing.T) {
+	root, manifest, path := matchingSharedGuard(t)
+	runHookAssetCLI(t, []string{"adopt", "hook_asset", "guard", "--manifest", manifest, "--yes"}, 0)
+	testkit.WriteFile(t, root, "daem.toml", "version=1\ntargets=['codex','claude-code']\n")
+	runHookAssetCLI(t, []string{"lock", "--manifest", manifest}, 0)
+
+	testkit.WriteFile(t, root, path, "local edits")
+	exit, status, diagnostic := testkit.RunCapturedCLI("status", "--manifest", manifest, "--target", "codex")
+	if exit != 0 || !strings.Contains(status, "differs") {
+		t.Errorf("withdrawal hid local edits: %s %s", status, diagnostic)
+	}
+
+	if err := os.Remove(filepath.Join(root, path)); err != nil {
+		t.Fatal(err)
+	}
+	exit, result, diagnostic := testkit.RunCapturedCLI("apply", "--yes", "--manifest", manifest, "--target", "codex")
+	if exit != 0 || !strings.Contains(result, "missing") {
+		t.Errorf("withdrawal hid the missing file: %s %s", result, diagnostic)
+	}
+	testkit.AssertPathMissing(t, filepath.Join(root, path))
+}
 
 func TestListOutputsIncludesRecordedHookAssetConsumers(t *testing.T) {
 	root, manifest, asset := installSharedGuard(t)
@@ -156,10 +232,13 @@ timeout = 5
 }
 
 type hookAssetInventoryRow struct {
-	ResourceID string   `json:"resource_id"`
-	Path       string   `json:"path"`
-	Reason     string   `json:"reason"`
-	Targets    []string `json:"targets"`
+	ResourceID          string   `json:"resource_id"`
+	Path                string   `json:"path"`
+	Reason              string   `json:"reason"`
+	Targets             []string `json:"targets"`
+	PreparedTargets     []string `json:"prepared_targets"`
+	SubstitutionTargets []string `json:"substitution_targets"`
+	ReferencingTargets  []string `json:"referencing_targets"`
 }
 
 type hookAssetInventory struct {

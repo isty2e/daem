@@ -12,6 +12,14 @@ func (effect ManagedPathEffect) Equal(other ManagedPathEffect) bool {
 		a.desiredFileMode != b.desiredFileMode || a.liveFileMode != b.liveFileMode {
 		return false
 	}
+	if (a.script == nil) != (b.script == nil) {
+		return false
+	}
+	if a.script != nil && (a.script.WithdrawalOnly != b.script.WithdrawalOnly ||
+		!slices.Equal(a.script.Prepared, b.script.Prepared) || !slices.Equal(a.script.Legacy, b.script.Legacy) ||
+		!slices.Equal(a.script.Hosts, b.script.Hosts) || !slices.Equal(a.script.PreviousHosts, b.script.PreviousHosts)) {
+		return false
+	}
 	if a.previous == nil || b.previous == nil {
 		return a.previous == nil && b.previous == nil
 	}
