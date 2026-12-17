@@ -63,6 +63,7 @@ type aggregateDocumentObservations struct {
 	failures      []observe.AggregateObservationFailure
 	preconditions []observe.AggregatePreconditionEvidence
 	codexReads    map[string]configRead
+	retainedPiMCP map[aggregate.ProjectionAddress]aggregate.ProjectionContract
 }
 
 func buildManagedAggregatePlanningInputs(
@@ -391,6 +392,7 @@ func observeAggregateDocuments(
 		failures:      make([]observe.AggregateObservationFailure, 0),
 		preconditions: make([]observe.AggregatePreconditionEvidence, 0),
 		codexReads:    make(map[string]configRead),
+		retainedPiMCP: retained,
 	}
 	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
 	// Both codec views must describe the same guarded image.

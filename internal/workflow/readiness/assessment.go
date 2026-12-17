@@ -313,7 +313,7 @@ func buildAssessment(
 		return !projections.Includes(contract.SubjectID())
 	})
 	mcpContracts, err := observationCoveredMCPProjectionContracts(
-		selectedMCPContracts, aggregateInputs.evidence, aggregateInputs.failures,
+		selectedMCPContracts, aggregateInputs.aggregateDocumentObservations,
 	)
 	if err != nil {
 		return Assessment{}, err

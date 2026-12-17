@@ -139,6 +139,8 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		Evidence:      input.aggregateInputs.evidence,
 		Failures:      input.aggregateInputs.failures,
 		Preconditions: input.aggregateInputs.preconditions,
+		RetainedPiMCP: input.aggregateInputs.retainedPiMCP,
+		Codecs:        input.codecs,
 	})
 	if err != nil {
 		return assessmentDecisionPlan{}, fmt.Errorf("inspect MCP projection status: %w", err)

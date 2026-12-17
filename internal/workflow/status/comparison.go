@@ -133,7 +133,11 @@ func compareSingleContribution(ctx context.Context, row reconcile.AggregateSubje
 	}
 	before := projection.Before()
 	desired, ok := projection.Desired()
-	if !ok || !before.Contract().Equal(projection.Contract()) || !baseline.Contract().Equal(projection.Contract()) || !before.Present() && !before.Absent() {
+	if !ok || !before.Present() && !before.Absent() {
+		return c
+	}
+	contract := projection.Contract()
+	if !before.Contract().Equal(contract) || !baseline.Contract().Equal(contract) || !desired.Contract().Equal(contract) {
 		return c
 	}
 	items := desired.Contributions()

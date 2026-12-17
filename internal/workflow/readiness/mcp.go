@@ -3,7 +3,7 @@ package readiness
 import (
 	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/observe"
+	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
 	"github.com/isty2e/daem/internal/hostsurface/catalog"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -37,8 +37,7 @@ func selectedMCPProjectionContracts(
 
 func observationCoveredMCPProjectionContracts(
 	contracts []lock.LockedSubjectContract,
-	evidence []observe.AggregateEvidence,
-	failures []observe.AggregateObservationFailure,
+	observations aggregateDocumentObservations,
 ) ([]lock.LockedSubjectContract, error) {
 	// An upgrade may observe one entry through both its recorded and requested codecs.
 	type projectionView struct {
@@ -56,7 +55,7 @@ func observationCoveredMCPProjectionContracts(
 		}
 		return nil
 	}
-	for _, item := range evidence {
+	for _, item := range observations.evidence {
 		selection, err := item.Snapshot().Selection()
 		if err != nil {
 			return nil, fmt.Errorf("MCP aggregate evidence selection: %w", err)
@@ -65,7 +64,7 @@ func observationCoveredMCPProjectionContracts(
 			return nil, err
 		}
 	}
-	for _, item := range failures {
+	for _, item := range observations.failures {
 		if err := addSelection(item.Selection()); err != nil {
 			return nil, err
 		}
@@ -80,7 +79,7 @@ func observationCoveredMCPProjectionContracts(
 		if !present {
 			return nil, fmt.Errorf("MCP projection subject %q has no aggregate contribution", contract.SubjectID())
 		}
-		projection := contribution.Contribution().Contract()
+		projection := mcpobserve.ObservationContract(contribution.Contribution().Contract(), observations.retainedPiMCP)
 		observed, present := covered[projectionView{projection.Address(), projection.CodecContractID()}]
 		if !present || !observed.Equal(projection) {
 			continue

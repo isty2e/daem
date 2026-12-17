@@ -21,6 +21,8 @@ type LockedProjectionBatchInput struct {
 	Evidence      []observe.AggregateEvidence
 	Failures      []observe.AggregateObservationFailure
 	Preconditions []observe.AggregatePreconditionEvidence
+	RetainedPiMCP map[aggregate.ProjectionAddress]aggregate.ProjectionContract
+	Codecs        aggregate.CodecCatalog
 }
 
 // LockedProjectionObservation correlates one locked MCP projection with
@@ -68,7 +70,7 @@ func ClassifyLockedProjections(input LockedProjectionBatchInput) ([]LockedProjec
 		if !ok {
 			return nil, fmt.Errorf("MCP projection subject %q is not a managed aggregate contribution", subject.Key())
 		}
-		projection, err := observed.projection(contribution.Contract())
+		projection, err := observed.lockedProjection(contribution.Contract(), input)
 		if err != nil {
 			return nil, fmt.Errorf("MCP projection %q config evidence: %w", subject.Key(), err)
 		}

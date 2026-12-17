@@ -95,7 +95,23 @@ func TestPiMCPUpgradeAndSiblingRetirement(t *testing.T) {
 					assertUnchanged()
 					return
 				}
+
+				code, diff, diagnostic := testkit.RunCapturedCLI("status", "--diff", "--manifest", p.manifestPath)
+				if code != 0 || !strings.Contains(diff, "mcp-server/good") || strings.Contains(diff, "actual:") || strings.Contains(diff, "desired:") {
+					t.Errorf("expected a record upgrade without a content diff: %d %s %s", code, diff, diagnostic)
+				}
+
+				status := clijson.DecodePlan(t, []byte(runMCPCLIExpect(t, 0, "inspect retained entry", "status", "--manifest", p.manifestPath, "--json")))
 				preview := clijson.DecodePlan(t, []byte(runMCPCLIExpect(t, 0, "preview both changes", "apply", "--manifest", p.manifestPath, "--dry-run", "--json")))
+				for _, plan := range []clijson.Plan{status, preview} {
+					assertMCPJSONDimensionInGroup(t, plan, "projection", "project_projection", "projected", "")
+					assertMCPJSONDimensionInGroup(t, plan, "host", "same_scope_ownership", "managed", "")
+					entry := plan.MCPStatuses[0]
+					if entry.Subject.Name != "good" || entry.ContentPath != "/mcpServers/good" || entry.AdapterContractVersion != piMCPWireContract {
+						t.Fatalf("expected the retained entry in the locked format: %+v", entry)
+					}
+				}
+
 				wantSibling := "delete"
 				if scenario == "absent" {
 					wantSibling = "record"
@@ -127,6 +143,27 @@ func TestPiMCPUpgradeAndSiblingRetirement(t *testing.T) {
 				assertPiMCPSettled(t, p)
 			})
 		}
+	}
+}
+
+func TestPiMCPStatusReportsDriftBesideInvalidRetirement(t *testing.T) {
+	p := recordedPiMCPProject(t, "adapter-two")
+	runMCPLock(t, p)
+	const config = `{
+		"mcpServers": {
+			"good": {"command": "changed", "lifecycle": "lazy", "disabled": false},
+			"my.demo": {"command": "node", "custom": true}
+		}
+	}`
+	testkit.WriteFile(t, p.root, ".pi/mcp.json", config)
+
+	report := clijson.DecodePlan(t, []byte(runMCPCLIExpect(t, 1, "inspect blocked retirement", "status", "--check", "--manifest", p.manifestPath, "--json")))
+	if !report.HasErrors {
+		t.Fatal("expected the invalid retirement to block the file")
+	}
+	assertMCPJSONDimensionInGroup(t, report, "projection", "project_projection", "drifted", "")
+	if report.MCPStatuses[0].Subject.Name != "good" {
+		t.Fatalf("reported drift on the wrong entry: %+v", report.MCPStatuses)
 	}
 }
 

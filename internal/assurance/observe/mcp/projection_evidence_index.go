@@ -63,6 +63,61 @@ func newAggregateObservationIndex(
 	return result, nil
 }
 
+// ObservationContract returns the physical selection that covers a locked entry.
+// Retiring a legacy sibling keeps the old codec for the single file edit.
+func ObservationContract(
+	locked aggregate.ProjectionContract,
+	retained map[aggregate.ProjectionAddress]aggregate.ProjectionContract,
+) aggregate.ProjectionContract {
+	if prior, ok := retained[locked.Address()]; ok && aggregate.IsPiMCPUpgrade(prior, locked) {
+		return prior
+	}
+	return locked
+}
+
+func (index aggregateObservationIndex) lockedProjection(
+	locked aggregate.ProjectionContract,
+	input LockedProjectionBatchInput,
+) (aggregateProjectionObservation, error) {
+	physical := ObservationContract(locked, input.RetainedPiMCP)
+	view, err := index.projection(physical)
+	if err != nil || physical.Equal(locked) {
+		return view, err
+	}
+
+	// Classify the locked fields on the same guarded image, even if decoding
+	// the old selection failed on a different entry.
+	key := physical.DocumentCodecKey()
+	var document aggregate.Document
+	if view.observed {
+		document = index.evidence[key].Document()
+	} else {
+		var captured bool
+		document, captured = index.failures[key].Document()
+		if !captured {
+			return view, nil
+		}
+	}
+
+	codec, ok := input.Codecs.Lookup(locked.CodecContractID())
+	if !ok {
+		return aggregateProjectionObservation{}, fmt.Errorf("MCP codec %q is not admitted", locked.CodecContractID())
+	}
+	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{locked})
+	if err != nil {
+		return aggregateProjectionObservation{}, err
+	}
+	snapshot, failure := codec.Read(document, selection)
+	if failure != nil {
+		return aggregateProjectionObservation{failureReason: failure.Reason()}, nil
+	}
+	state, covered := snapshot.State(locked)
+	if !covered {
+		return aggregateProjectionObservation{}, fmt.Errorf("MCP upgrade observation does not cover locked projection")
+	}
+	return aggregateProjectionObservation{state: state, observed: true}, nil
+}
+
 func (index aggregateObservationIndex) projection(
 	contract aggregate.ProjectionContract,
 ) (aggregateProjectionObservation, error) {

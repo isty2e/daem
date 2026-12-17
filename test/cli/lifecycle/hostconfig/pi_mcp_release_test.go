@@ -170,6 +170,9 @@ scope = "project"
 			runMCPLock(t, p)
 			runMCPCLIExpect(t, 1, "prevent a same-package takeover", "apply", "--yes", "--manage-existing", "--manifest", p.manifestPath, "--json")
 			testkit.AssertFileContent(t, statePath, state)
+
+			runMCPCLIExpect(t, 0, "release only the old ID with replacement locked", "release", "extension", "tools", "--target", "pi", "--scope", "project", "--manifest", p.manifestPath, "--yes", "--json")
+			assertPiMCPReleaseState(t, statePath, false, "pi-mcp-adapter-stdio-v1")
 		})
 	}
 	t.Run("separate adoption", func(t *testing.T) {
