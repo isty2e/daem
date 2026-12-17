@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -205,35 +206,34 @@ func (assets recordedHookPaths) installedUses(states []durable.ManagedAggregateS
 	return uses, nil
 }
 
-func (assets recordedHookPaths) proposedUses(plan managedAggregatePlanningInputs, codecs aggregate.CodecCatalog, addresses map[topology.SubjectID]realization.HookAssetAddress, before durable.Snapshot) (reconcile.HookAssetUses, map[topology.SubjectID]reconcile.HookProposal, error) {
+func (assets recordedHookPaths) proposedUses(plan managedAggregatePlanningInputs, codecs aggregate.CodecCatalog, addresses map[topology.SubjectID]realization.HookAssetAddress, selected reconcile.SelectedProjections) (reconcile.HookAssetUses, map[topology.SubjectID]reconcile.HookProposal, error) {
 	uses := make(reconcile.HookAssetUses)
 	proposals := make(map[topology.SubjectID]reconcile.HookProposal)
-	old := make(map[topology.SubjectID]durable.ManagedAggregateState)
-	// The merge identifies one continuing occurrence by its full contribution
-	// within this document. A command string alone cannot identify a rename.
-	type occurrence struct {
-		address   aggregate.ProjectionAddress
-		canonical string
-	}
-	priorOccurrence := make(map[occurrence][]topology.SubjectID)
-	present := make(map[topology.SubjectID]bool)
-	for _, item := range plan.desired {
-		present[item.SubjectID()] = true
-	}
-	for _, row := range before.ManagedAggregates() {
-		old[row.Subject()] = row
+	history := make(map[topology.SubjectID]durable.HookInputs)
+	var previous, desired []aggregate.SubjectContribution
+	for _, row := range plan.states {
 		c := row.Contribution()
-		if _, hook := aggregate.HookPlacementForCodec(c.CodecContractID()); hook && !present[row.Subject()] {
-			key := occurrence{c.Address(), c.CanonicalContribution()}
-			priorOccurrence[key] = append(priorOccurrence[key], row.Subject())
-		}
-	}
-items:
-	for _, item := range plan.desired {
-		subject, c := item.SubjectID(), item.Contribution()
-		if _, ok := aggregate.HookPlacementForCodec(c.CodecContractID()); !ok {
+		if _, hook := aggregate.HookPlacementForCodec(c.CodecContractID()); !hook || !selected.Includes(row.Subject()) {
 			continue
 		}
+		item, err := aggregate.NewSubjectContribution(row.Subject(), c)
+		if err != nil {
+			return nil, nil, err
+		}
+		history[row.Subject()] = row.HookInputs()
+		previous = append(previous, item)
+	}
+
+	for _, item := range plan.desired {
+		if _, hook := aggregate.HookPlacementForCodec(item.Contribution().CodecContractID()); hook && selected.Includes(item.SubjectID()) {
+			desired = append(desired, item)
+		}
+	}
+	predecessors := commandhook.HandlerPredecessors(previous, desired)
+
+items:
+	for _, item := range desired {
+		subject, c := item.SubjectID(), item.Contribution()
 		cmd, err := readHookCommand(c, codecs)
 		if err != nil {
 			return nil, nil, err
@@ -248,14 +248,10 @@ items:
 				requests = append(requests, address)
 			}
 		}
-		previous, found := old[subject]
-		if !found {
-			if candidates := priorOccurrence[occurrence{c.Address(), c.CanonicalContribution()}]; len(candidates) == 1 {
-				previous, found = old[candidates[0]]
-			}
-		}
-		continuing := found && previous.Contribution().Address() == c.Address() && assets.commands[previous.Subject()] == cmd.command
-		prior := previous.HookInputs()
+
+		predecessor, found := predecessors[subject]
+		continuing := found && assets.commands[predecessor] == cmd.command
+		prior := history[predecessor]
 		inputs, err := prior.Settle(cmd.possible, requests, continuing)
 		if err != nil {
 			return nil, nil, err

@@ -45,7 +45,6 @@ type Assessment struct {
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
 	ManagedPathEvidence    []observe.ManagedPathEvidence
 	AggregateEvidence      []observe.AggregateEvidence
-	AggregateFailures      []observe.AggregateObservationFailure
 	AggregatePreconditions []observe.AggregatePreconditionEvidence
 	MCPProjections         []mcpobserve.LockedProjectionObservation
 	MCPEffective           []mcpeffective.Observation
@@ -86,7 +85,7 @@ func (assessment Assessment) OutputConflicts(
 ) []reconcile.OutputConflict {
 	pending := approved.Pending(selection, assessment.CurrentState.ManagedPaths())
 	return assessment.Reconciliation.OutputConflicts(
-		assessment.AggregateFailures, assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
+		assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
 	)
 }
 
@@ -305,7 +304,7 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, currentState)
+	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, projections)
 	aggregateInputs.hookProposals = proposals
 	if err != nil {
 		return Assessment{}, err

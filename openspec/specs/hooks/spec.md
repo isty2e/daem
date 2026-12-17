@@ -21,6 +21,13 @@ On admitted Codex and Claude Code rows, daem locks a canonical `/hooks` contribu
 
 Daem SHALL track each hook as its own `hook/<name>` subject even when several hooks share `/hooks`. The [hook codec](../../../internal/realization/aggregate/codec/hook) compares the event, matcher and command handler, including its options. Managed handlers must still occur in their recorded order within each event. If an edit cannot distinguish a managed occurrence from another handler, daem SHALL refuse the edit. Preserve the relative order of unmanaged handlers, their matchers and unrelated settings.
 
+#### Scenario: Two declarations render the same handler
+
+- **WHEN** two managed hooks in one `/hooks` projection would have the same event, matcher and complete handler, including options, after expanding script paths
+- **THEN** refuse to create or change the managed set, even on first installation or with `--ignore`. This is an invalid desired output, not host drift. The host stores neither declaration name
+- **AND** keep previously recorded duplicates readable. An unchanged set can be applied again, and the user can release all of them together without editing the host file. Never assign one occurrence's history to another by position. If only the requests change, each unchanged subject keeps its own history and records its own newly verified inputs
+- **AND** an occupied script path or malformed host file does not make duplicate declarations deferrable. With distinct handlers, `--ignore` can still defer the host conflict and prepare the requested script independently
+
 #### Scenario: Adopt an unowned aggregate
 
 - **WHEN** daem first adopts an unowned aggregate
@@ -218,7 +225,7 @@ A deferred asset SHALL defer hook changes that need it. Daem SHALL distinguish c
 #### Scenario: Distinguish a path from an opaque argument
 
 - **WHEN** daem checks a recorded command for references to a particular installation
-- **THEN** compare whole decoded static operands, including adjacent literal and quoted fragments of the same shell word. Apply the same test to complete quoted values extracted from embedded text. A path may stand alone, follow the first `=` of a nonempty slash-free, whitespace-free assignment name, or follow a slash-free option prefix starting with `-` and containing no whitespace or `=`. Recognize `file://` only at the start of the whole path value, including an assignment value. Do not search inside another prefix for it
+- **THEN** compare whole decoded static operands, including adjacent literal and quoted fragments of the same shell word. Apply the same test to complete quoted values extracted from embedded text. A path may stand alone, follow the first `=` of a nonempty slash-free, whitespace-free assignment name, or follow a slash-free option prefix starting with `-` and containing no whitespace or `=`. Recognize `file://` only at the start of the whole path value, including an assignment value. Do not search inside another prefix for it. If the first slash of an attached option is part of `://`, treat the word as opaque. For example, `-xfile:///proj/…/asset` is a candidate, not proof of a reference
 - **AND** a complete absolute path matching the placement and a verified scope root or physical alias confirms the reference. Compare the whole path before considering fragments. A confirmed match wins. Without a match, a candidate yields unknown. Only a successful assessment with neither gives a negative
 - **AND** treat each full destination suffix in a dynamic, undecodable or otherwise opaque argument as a candidate. Check static values after decoding and unparsed fragments in their original text. Count each occurrence in its own field. A definite negative for one path cannot settle a different occurrence. An unrelated dynamic expression without this footprint adds nothing
 - **AND** for a recognized absolute path a verified different root or a longer final filename rules out that occurrence only in a single path value. If the value includes another complete placement, a slash after this suffix or a possible list separator (comma, colon or semicolon after removing any leading `file://`), keep an unmatched occurrence as a candidate. Do not split the value into confirmed paths or interpret the host program. A matching suffix with an unverifiable root remains a candidate
@@ -249,6 +256,12 @@ A deferred asset SHALL defer hook changes that need it. Daem SHALL distinguish c
 - **THEN** end the corresponding request without erasing [substitution evidence](../durable-management-formats/spec.md#requirement-preserve-script-evidence-independently-of-file-management) for the unchanged managed command. The evidence can protect a script even if neither individual path is a recognizable operand. It does not request repair
 - **AND** in the other direction, turning a known literal into a qualified explicit input adds evidence on approved ordinary settlement without rewriting the command. Missing history alone never requires a write. Preserve unrelated positives and unknowns. File-only takeover or a satisfied retry cannot change the handler
 - **AND** a proven rename preserves continuity. A new managed occurrence starts with its own evidence. Do not copy evidence between identical occurrences by position
+
+#### Scenario: Reuse a name while renaming handlers
+
+- **WHEN** `beta` becomes `alpha` and `charlie` becomes `beta` in one edit, without changing either installed handler
+- **THEN** each handler keeps its own input history, just as if the renames happened separately. Within the same projection, match unique, unchanged combinations of event, matcher and full handler before considering names
+- **AND** only unmatched handlers can continue by the same name. A prior occurrence cannot supply history twice. Even on a match, changing the decoded command starts a new input history
 
 #### Scenario: A different part of the command changes
 

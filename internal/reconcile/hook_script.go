@@ -124,29 +124,32 @@ func (phase ScriptPhase) continuing(state durable.ManagedPathState, active []tar
 	after := phase.Remaining.At(state.Subject(), state.Destination())
 	work, _ := state.HookAssetWork()
 	s := ScriptDecision{Prepared: work.Prepared(), Legacy: work.Legacy(), Hosts: phase.hosts(state.Subject(), state.Destination(), &state, nil)}
+
 	var survivor, uncertain, departure, maybeDeparture, samePath bool
+	remaining := make(map[topology.SubjectID]HookEvidence, len(after))
+	paths := make(map[string]bool)
 	for _, u := range after {
-		survivor = survivor || u.Use() == HookYes
-		uncertain = uncertain || u.Use() == HookUnknown
+		use := u.Use()
+		remaining[u.Hook] = use
+		survivor = survivor || use == HookYes
+		uncertain = uncertain || use == HookUnknown
+		for _, path := range u.UnmatchedPaths {
+			paths[path] = true
+		}
 	}
+
+	// A redirected path survives a rename or a move between handlers.
+	// Only the path itself can show that the last structural link is gone.
 	for _, old := range before {
-		now := HookNo
-		unchanged := false
-		for _, u := range after {
-			if old.Hook == u.Hook {
-				now = u.Use()
-				for _, v := range u.UnmatchedPaths {
-					unchanged = unchanged || slices.Contains(old.UnmatchedPaths, v)
-				}
-				break
-			}
+		if remaining[old.Hook] != HookNo {
+			continue
 		}
-		if now == HookNo {
-			departure = departure || old.Use() == HookYes
-			samePath = samePath || unchanged
-			maybeDeparture = maybeDeparture || old.Use() == HookUnknown || len(old.UnmatchedPaths) != 0 && !unchanged
-		}
+		unchanged := slices.ContainsFunc(old.UnmatchedPaths, func(p string) bool { return paths[p] })
+		departure = departure || old.Use() == HookYes
+		samePath = samePath || unchanged
+		maybeDeparture = maybeDeparture || old.Use() == HookUnknown || len(old.UnmatchedPaths) != 0 && !unchanged
 	}
+
 	if !phase.Selection.Restricted() {
 		withdraw := func(t target.Target) bool {
 			if !phase.Targets.Contains(t) || slices.Contains(active, t) {

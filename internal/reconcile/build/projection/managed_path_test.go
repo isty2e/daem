@@ -372,7 +372,7 @@ func TestMergeCannotDeferAnUnqualifiedSuccessor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			deferred := result.OutputConflicts(nil, topologyhook.Model{}, nil, reconcile.HookAssetSettlements{}, input.Evidence)
+			deferred := result.OutputConflicts(topologyhook.Model{}, nil, reconcile.HookAssetSettlements{}, input.Evidence)
 			if !result.HasErrors() || len(deferred) != tc.wantDeferred {
 				t.Fatalf("drift at departure, %s arrival evidence: deferred %d, want %d", tc.name, len(deferred), tc.wantDeferred)
 			}

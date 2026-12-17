@@ -1,7 +1,6 @@
 package projection
 
 import (
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -13,18 +12,15 @@ func blockedAggregateDocument(
 	codecContractID aggregate.CodecContractID,
 	reason reconcile.ActionReason,
 	detail string,
+	liveFailure *observe.AggregateObservationFailure,
 ) aggregateDecision {
 	projections := make([]aggregateProjectionDecision, 0, len(groups))
 	hasLockBlocker := aggregateGroupsHaveLockReadinessBlocker(groups)
 	for _, group := range groups {
 		desired, _ := aggregateContributionSet(group.desired)
-		projection := aggregateProjectionDecision{
-			contract: group.contract,
-			desired:  cloneContributionSetPointer(desired),
-			previous: append([]durable.ManagedAggregateState(nil), group.previous...),
-		}
-		if len(group.blocked) != 0 {
-			projections = append(projections, blockAggregateProjectionFromFacts(projection, group))
+		projection := group.initialProjection(desired, aggregate.ProjectionState{})
+		if projection.kind == reconcile.AggregateBlocked {
+			projections = append(projections, projection)
 			continue
 		}
 		if hasLockBlocker {
@@ -32,7 +28,11 @@ func blockedAggregateDocument(
 			projections = append(projections, blockAggregateProjection(projection, siblingReason, siblingDetail))
 			continue
 		}
-		projections = append(projections, blockAggregateProjection(projection, reason, detail))
+		projection = blockAggregateProjection(projection, reason, detail)
+		for i := range projection.deltas {
+			projection.deltas[i].liveFailure = liveFailure
+		}
+		projections = append(projections, projection)
 	}
 	decisionReason, decisionDetail := firstAggregateProjectionFailure(projections)
 	if lockReason, lockDetail, found := firstAggregateProjectionLockFailure(projections); found {

@@ -130,8 +130,8 @@ func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPla
 	return Assessment{
 		StatePath: input.paths.StatefilePath, CurrentState: input.currentState, GlobalCarrierClaims: input.globalCarrierClaims,
 		ManagedPathEvidence: input.managedEvidence, AggregateEvidence: input.aggregateInputs.evidence,
-		AggregateFailures: input.aggregateInputs.failures, AggregatePreconditions: input.aggregateInputs.preconditions,
-		MCPProjections: current.projections, MCPEffective: input.mcpEffective.Current, MCPProviders: current.providers,
+		AggregatePreconditions: input.aggregateInputs.preconditions,
+		MCPProjections:         current.projections, MCPEffective: input.mcpEffective.Current, MCPProviders: current.providers,
 		Reconciliation: current.result, RelationObservations: input.relationObservations,
 		Owner: input.owner, OwnerReference: input.ownerReference, Ownership: input.ownershipObservations,
 		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources, forecastProviders: forecastProviders,

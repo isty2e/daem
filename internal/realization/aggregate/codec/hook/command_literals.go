@@ -127,6 +127,9 @@ func absoluteHookOperand(word string) string {
 			return ""
 		}
 		word = word[len(prefix):]
+		if strings.HasSuffix(prefix, ":") && strings.HasPrefix(word, "//") {
+			return ""
+		}
 	}
 	word = strings.TrimPrefix(word, "file://")
 	if strings.HasPrefix(word, "/") {

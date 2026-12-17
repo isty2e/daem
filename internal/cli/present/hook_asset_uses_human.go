@@ -3,6 +3,7 @@ package clipresent
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/isty2e/daem/internal/reconcile"
@@ -44,7 +45,7 @@ func printScriptChange(output io.Writer, row hookAssetUseJSON, outcome string) {
 			fmt.Fprintln(output, "    If all requesting hooks wait, this file work can still proceed on its own with consent to defer.")
 		case work.Dependency == "coupled":
 			fmt.Fprintln(output, "    File work requires the related hook changes to proceed together.")
-		default:
+		case slices.ContainsFunc(row.Hooks, func(h hookChangeJSON) bool { return h.AcceptsRequest }):
 			fmt.Fprintln(output, "    No separate file work if all requesting hooks are deferred.")
 		}
 	}

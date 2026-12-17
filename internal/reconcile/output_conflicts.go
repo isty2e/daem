@@ -22,7 +22,6 @@ type OutputConflict struct {
 // OutputConflicts returns the decisions that cannot be separated from an
 // ordinary output conflict, in the result's display order.
 func (result Result) OutputConflicts(
-	failures []observe.AggregateObservationFailure,
 	desiredHooks topologyhook.Model,
 	installedAssetUses HookAssetUses,
 	approved HookAssetSettlements,
@@ -32,12 +31,11 @@ func (result Result) OutputConflicts(
 	if !approved.Empty() {
 		decisions = withPendingHookAssetDecisions(decisions, approved, paths)
 	}
-	unavailable := unavailableConflictDocuments(failures)
 	held := make(map[topology.SubjectID]struct{})
 	var pending []topology.SubjectID
 	for _, decision := range decisions {
 		subject := decision.Subject()
-		if _, present := held[subject]; !present && decision.hasOrdinaryConflict(unavailable) {
+		if _, present := held[subject]; !present && decision.hasOrdinaryConflict() {
 			held[subject] = struct{}{}
 			pending = append(pending, subject)
 		}
@@ -68,11 +66,16 @@ func (result Result) OutputConflicts(
 	var conflicts []OutputConflict
 	for _, decision := range decisions {
 		if _, present := held[decision.Subject()]; present {
-			dependent := !decision.hasOrdinaryConflict(unavailable)
-			if path, ok := decision.ManagedPath(); ok && dependent && path.IsBlocked() {
-				// A linked drift cannot turn an ownership or lock failure
-				// into a deferrable output conflict.
-				return nil
+			dependent := !decision.hasOrdinaryConflict()
+			if dependent {
+				// Deferring a related output must not hide a separate declaration,
+				// ownership or lock failure.
+				if path, ok := decision.ManagedPath(); ok && path.IsBlocked() {
+					return nil
+				}
+				if entry, ok := decision.Aggregate(); ok && entry.IsBlocked() && entry.Reason() != ReasonAggregateSiblingBlocked {
+					return nil
+				}
 			}
 			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: dependent})
 		}
@@ -244,43 +247,22 @@ func (decision Decision) configurationPlacement() (string, configurationPlacemen
 	return "", configurationPlacement{}, false
 }
 
-func unavailableConflictDocuments(failures []observe.AggregateObservationFailure) map[aggregate.DocumentCodecKey]struct{} {
-	unavailable := make(map[aggregate.DocumentCodecKey]struct{})
-	for _, failure := range failures {
-		switch failure.Reason() {
-		case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey,
-			aggregate.CodecFailureSelectedShapeUnsupported, aggregate.CodecFailurePreservationUndefined:
-		default:
-			if !failure.ReadUnavailable() {
-				continue
-			}
-		}
-		unavailable[failure.DocumentCodecKey()] = struct{}{}
+func ordinaryObservationConflict(failure observe.AggregateObservationFailure) bool {
+	switch failure.Reason() {
+	case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey,
+		aggregate.CodecFailureSelectedShapeUnsupported, aggregate.CodecFailurePreservationUndefined:
+		return true
+	default:
+		return failure.ReadUnavailable()
 	}
-	return unavailable
 }
 
-func (decision Decision) hasOrdinaryConflict(unavailable map[aggregate.DocumentCodecKey]struct{}) bool {
+func (decision Decision) hasOrdinaryConflict() bool {
 	if path, present := decision.ManagedPath(); present {
 		return path.IsBlocked() && path.Reason().isOrdinaryOutputConflict()
 	}
 	value, present := decision.Aggregate()
-	if !present || !value.IsBlocked() {
-		return false
-	}
-	if value.Reason().isOrdinaryOutputConflict() {
-		return true
-	}
-	if value.Reason() != ReasonMissingLiveObservation && value.Reason() != ReasonInvalidDesiredState {
-		return false
-	}
-	contract := value.delta.contract
-	key, err := aggregate.NewDocumentCodecKey(contract.Address().Document(), contract.CodecContractID())
-	if err != nil {
-		return false
-	}
-	_, blocked := unavailable[key]
-	return blocked
+	return present && value.IsBlocked() && (value.Reason().isOrdinaryOutputConflict() || value.delta.liveConflict)
 }
 
 func (reason ActionReason) isOrdinaryOutputConflict() bool {

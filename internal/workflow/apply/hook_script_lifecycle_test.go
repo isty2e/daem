@@ -15,6 +15,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 const scriptHeader = `version=1
@@ -195,6 +196,111 @@ func TestScriptLiteralAndVerifiedInput(t *testing.T) {
 	}
 }
 
+func TestScriptRenameReservesEveryUnchangedHandler(t *testing.T) {
+	// The installed path is not a static operand. Only the input history protects it.
+	const request = `p={hook_file:guard}.bak; sh "${p%.bak}"`
+	for _, step := range []struct {
+		name       string
+		newOptions bool
+	}{
+		{name: "chain"},
+		{name: "reuse-with-new-options", newOptions: true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			other := projectHook("charlie", "codex", "echo unrelated")
+			paths, file := scriptProject(t, projectHook("beta", "codex", request)+other)
+			input := CommandInput{ManifestPath: paths.ManifestPath}
+			applyPaths(t, input)
+			keep := keepSettingFile(t, file)
+			literal := strings.Replace(request, "{hook_file:guard}", file, 1)
+			settle := func(hooks string) {
+				t.Helper()
+				writeApplyFile(t, paths.ManifestPath, scriptHeader+scriptRecipe+hooks)
+				relockPaths(t, paths)
+				applyPaths(t, input)
+			}
+			settle(projectHook("beta", "codex", literal) + other)
+
+			reused := projectHook("beta", "codex", "echo unrelated")
+			if step.newOptions {
+				reused = projectHook("beta", "codex", literal) + "timeout=5\n"
+			}
+			settle(projectHook("alpha", "codex", literal) + reused)
+			after := loadApplyStatefile(t, paths.StatefilePath)
+			if len(after.ManagedPaths()) != 1 || len(after.ManagedAggregates()) != 2 {
+				t.Fatal("lost a handler or its script when reusing a name")
+			}
+			for _, row := range after.ManagedAggregates() {
+				id, ok := topologyprojection.EntityID(row.Subject())
+				inputs := row.HookInputs()
+				want := 0
+				if id.Name() == "alpha" {
+					want = 1
+				}
+				if !ok || len(inputs.Substitutions()) != want || (step.newOptions && !inputs.Complete()) {
+					t.Fatalf("%s: wrong input history: %+v", row.Subject(), inputs)
+				}
+			}
+			if retry := applyPaths(t, input); retry.ActionCount != 0 || len(retry.ScriptChanges) != 0 {
+				t.Fatal("rename did not settle")
+			}
+			keep()
+		})
+	}
+}
+
+func TestScriptIndistinguishableHandlers(t *testing.T) {
+	const request = `p={hook_file:guard}.bak; sh "${p%.bak}"`
+	for _, tc := range []struct {
+		name, second, options                    string
+		installed, occupiedScript, malformedHost bool
+	}{
+		{name: "initial expansion and literal", second: "beta"},
+		{name: "occupied script", second: "beta", occupiedScript: true},
+		{name: "malformed hooks file", second: "beta", malformedHost: true},
+		{name: "rename and duplicate", second: "gamma", installed: true},
+		{name: "edit options and duplicate", second: "beta", options: "timeout=5\n", installed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths, file := scriptProject(t, projectHook("beta", "codex", request))
+			input := CommandInput{ManifestPath: paths.ManifestPath}
+			literal := strings.Replace(request, "{hook_file:guard}", file, 1)
+			first := request
+			if tc.installed {
+				applyPaths(t, input)
+				first = literal
+			}
+			a := projectHook("alpha", "codex", first) + tc.options
+			b := projectHook(tc.second, "codex", literal) + tc.options
+			writeApplyFile(t, paths.ManifestPath, scriptHeader+scriptRecipe+a+b)
+			relockPaths(t, paths)
+			if tc.occupiedScript {
+				writeApplyFile(t, file, "user file")
+			}
+			if tc.malformedHost {
+				writeApplyFile(t, filepath.Join(paths.ManifestRoot, ".codex", "hooks.json"), "{")
+			}
+
+			for _, policy := range []ConflictPolicy{StrictConflicts, IgnoreConflicts} {
+				input.ConflictPolicy = policy
+				plan, err := PlanWrite(t.Context(), input)
+				if err == nil {
+					plan.Close()
+					t.Fatalf("accepted indistinguishable handlers with policy %v", policy)
+				}
+				if plan == nil || len(plan.DeferredOutputs) != 0 || !slices.ContainsFunc(plan.Reconciliation.Aggregates(), func(d reconcile.AggregateDecision) bool {
+					return d.IsBlocked() && d.Reason() == reconcile.ReasonInvalidDesiredState
+				}) {
+					t.Fatalf("expected invalid desired output with policy %v, got %v", policy, err)
+				}
+			}
+			if tc.installed {
+				assertApplyFileContent(t, file, scriptText)
+			}
+		})
+	}
+}
+
 func TestScriptAdoptAfterFileHandback(t *testing.T) {
 	a := projectHook("a", "codex", "sh {hook_file:guard}")
 	b := projectHook("b", "claude-code", "sh {hook_file:guard}")
@@ -321,6 +427,26 @@ func TestScriptHandBackFileNotHandler(t *testing.T) {
 		t.Fatalf("unchanged handler did not fulfill preparation: %+v", got.ScriptChanges)
 	}
 	unchanged()
+}
+
+func TestScriptSupplyWithUnreadableHooks(t *testing.T) {
+	a := projectHook("alpha", "codex", "sh {hook_file:guard}")
+	b := projectHook("beta", "codex", "sh {hook_file:guard} beta")
+	paths, file := scriptProject(t, a+b)
+	host := filepath.Join(paths.ManifestRoot, ".codex", "hooks.json")
+	writeApplyFile(t, host, "{")
+
+	result := applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath, ConflictPolicy: IgnoreConflicts})
+	state := loadApplyStatefile(t, paths.StatefilePath)
+	if len(result.DeferredOutputs) != 2 || len(state.ManagedAggregates()) != 0 || len(state.ManagedPaths()) != 1 {
+		t.Fatalf("expected two deferred hooks and just the script, got %+v", result.DeferredOutputs)
+	}
+	work, _ := state.ManagedPaths()[0].HookAssetWork()
+	if !slices.Equal(work.Prepared(), []target.Target{target.TargetCodex}) {
+		t.Fatalf("prepared for %v", work.Prepared())
+	}
+	assertApplyFileContent(t, file, scriptText)
+	assertApplyFileContent(t, host, "{")
 }
 
 func TestScriptIndependentSupplyWhenAllWait(t *testing.T) {

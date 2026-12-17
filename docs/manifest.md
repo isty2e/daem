@@ -1136,6 +1136,12 @@ applies even if daem already manages another handler in that file. The entire
 identify the handler without guessing between duplicates. Renaming a declaration
 without changing its uniquely identified handler needs no new consent.
 
+The host file does not store hook names. If two declarations produce the
+same event, matcher, command and options in one file after daem expands
+script paths, daem refuses to install the pair. Renaming one declaration
+won't resolve the conflict. If an older version installed duplicates, you
+can keep them unchanged or release them together without editing the file.
+
 When you change or remove a managed hook, daem preserves other settings and
 the relative order of handlers it does not manage. Reordering managed handlers
 within an event counts as drift. Removing the last managed handler removes

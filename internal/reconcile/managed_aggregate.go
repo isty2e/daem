@@ -37,6 +37,7 @@ type AggregateSubjectDecisionInput struct {
 	Kind          AggregateDecisionKind
 	Reason        ActionReason
 	Detail        string
+	LiveFailure   *observe.AggregateObservationFailure
 	MutatesHost   bool
 	RetiresAbsent bool
 }
@@ -122,6 +123,7 @@ type aggregateSubjectDelta struct {
 	kind          AggregateDecisionKind
 	reason        ActionReason
 	detail        string
+	liveConflict  bool
 	mutatesHost   bool
 	retiresAbsent bool
 }
@@ -263,6 +265,13 @@ func newAggregateProjectionDecision(input AggregateProjectionDecisionInput) (Agg
 		if err := validateActionReason(subjectInput.Reason); err != nil {
 			return AggregateProjectionDecision{}, fmt.Errorf("subject[%d]: %w", subjectIndex, err)
 		}
+		liveConflict := false
+		if failure := subjectInput.LiveFailure; failure != nil {
+			if subjectInput.Kind != AggregateBlocked || failure.DocumentCodecKey() != input.Contract.DocumentCodecKey() {
+				return AggregateProjectionDecision{}, fmt.Errorf("subject[%d] observation failure must block this document", subjectIndex)
+			}
+			liveConflict = ordinaryObservationConflict(*failure)
+		}
 		if subjectInput.Occupancy != "" {
 			if err := subjectInput.Occupancy.Validate(); err != nil {
 				return AggregateProjectionDecision{}, fmt.Errorf("subject[%d]: %w", subjectIndex, err)
@@ -298,6 +307,7 @@ func newAggregateProjectionDecision(input AggregateProjectionDecisionInput) (Agg
 			kind:          subjectInput.Kind,
 			reason:        subjectInput.Reason,
 			detail:        subjectInput.Detail,
+			liveConflict:  liveConflict,
 			mutatesHost:   subjectInput.MutatesHost,
 			retiresAbsent: subjectInput.RetiresAbsent || absentKey && subjectInput.Kind == AggregateRemove,
 		})

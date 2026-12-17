@@ -2,6 +2,7 @@ package hookcodec
 
 import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/aggregate/hook"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -95,25 +96,26 @@ func (codec hookJSONCodec) MergeHandlers(intent aggregate.ProjectionIntent, prev
 			return intent, nil, err
 		}
 		observed := handlerCounts(hooks)
-		replacements := make(map[topology.SubjectID]handlerKey)
+		priorKeys := make(map[topology.SubjectID]handlerKey)
 		for key, subject := range old {
-			replacements[subject] = key
+			priorKeys[subject] = key
 		}
-		continuing := make(map[handlerKey]bool)
-		for i, item := range desired.Contributions() {
+		items := desired.Contributions()
+		predecessors := commandhook.HandlerPredecessors(previous.Contributions(), items)
+		for i, item := range items {
 			key := contributionKey(wanted[i])
 			next := len(byEvent[key.event])
 			byEvent[key.event] = append(byEvent[key.event], wanted[i].Group)
-			if _, managed := old[key]; managed {
-				if continuing[key] {
+			prior, matched := predecessors[item.SubjectID()]
+			if owner, managed := old[key]; managed {
+				if !matched || prior != owner {
 					return intent, nil, ErrHandlerUnresolved
 				}
-				continuing[key] = true
 				anchors[key] = next
 			} else if observed[key] > 0 {
 				occupied = append(occupied, item)
-			} else if prior, found := replacements[item.SubjectID()]; found && !continuing[prior] && prior.sameGroup(key) {
-				anchors[prior] = next
+			} else if matched && priorKeys[prior].sameGroup(key) {
+				anchors[priorKeys[prior]] = next
 			}
 		}
 	}

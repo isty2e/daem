@@ -29,6 +29,10 @@ func TestRecordedHookOperands(t *testing.T) {
 		{"run " + guard + ".bak # " + guard, []string{guard + ".bak"}, nil},
 
 		{"run xfile://" + guard, nil, []string{"xfile://" + guard}},
+		{"run -xfile://" + guard, nil, []string{"-xfile://" + guard}},
+		{"run -f/" + guard, []string{"/" + guard}, nil},
+		{"run -I:" + guard, []string{guard}, nil},
+		{`python -c 'run(["-http://` + guard + `"])'`, nil, []string{"-http://" + guard}},
 		{"run --file=xfile://" + guard, nil, []string{"--file=xfile://" + guard}},
 		{"run =" + guard, nil, []string{"=" + guard}},
 		{"run 'bad name=" + guard + "'", nil, []string{"bad name=" + guard}},

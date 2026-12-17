@@ -54,6 +54,7 @@ type aggregateSubjectDelta struct {
 	kind          reconcile.AggregateDecisionKind
 	reason        reconcile.ActionReason
 	detail        string
+	liveFailure   *observe.AggregateObservationFailure
 	mutatesHost   bool
 	retiresAbsent bool
 }
@@ -108,6 +109,7 @@ func (projection aggregateProjectionDecision) canonicalInput() reconcile.Aggrega
 			Kind:          delta.kind,
 			Reason:        delta.reason,
 			Detail:        delta.detail,
+			LiveFailure:   delta.liveFailure,
 			MutatesHost:   delta.mutatesHost,
 			RetiresAbsent: delta.retiresAbsent,
 		})

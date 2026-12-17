@@ -139,6 +139,18 @@ func TestHookAssetUsesJSONEmptyAndFileOnly(t *testing.T) {
 	}
 }
 
+func TestScriptFileWorkWithoutPendingAcceptance(t *testing.T) {
+	change := scriptComparison(t)[0]
+	change.FileWork.KeepIfDeferred = false
+	change.Hooks = nil
+	change.After = change.Before
+	var out bytes.Buffer
+	clipresent.PrintScriptResults(&out, applyworkflow.CommandResult{ScriptChanges: []reconcile.HookAssetChange{change}}, false)
+	if !strings.Contains(out.String(), "File: repair (independent)") || strings.Contains(out.String(), "defer") {
+		t.Fatalf("reported a deferral choice after the file work settled: %s", &out)
+	}
+}
+
 func TestHookAssetUsesHumanDisclosesPossibleReferenceAndDeferral(t *testing.T) {
 	changes := scriptComparison(t)
 	input := clipresent.HumanPlanInput{ScriptChanges: changes}
