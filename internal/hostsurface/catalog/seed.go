@@ -4,7 +4,6 @@ import (
 	"github.com/isty2e/daem/internal/hostsurface"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
-	"github.com/isty2e/daem/internal/target"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
 
@@ -23,13 +22,11 @@ type RoutePair struct {
 // Seed joins owner-local MCP catalogs with static observer registrations.
 // Empty Bindings derive one default MCP surface per placement.
 type Seed struct {
-	Bindings           []SurfaceBinding
-	Placements         []aggregate.MCPPlacement
-	Namespaces         []topologymcp.ProjectionNamespace
-	Routes             map[aggregate.MCPPlacementID]RoutePair
-	Probes             []profile.MCPRuntimeProbeCapability
-	EffectiveObservers []aggregate.MCPPlacementID
-	ProviderFor        map[target.Target]struct{}
+	Bindings   []SurfaceBinding
+	Placements []aggregate.MCPPlacement
+	Namespaces []topologymcp.ProjectionNamespace
+	Routes     map[aggregate.MCPPlacementID]RoutePair
+	Probes     []profile.MCPRuntimeProbeCapability
 }
 
 func productSeed() Seed {
@@ -42,18 +39,10 @@ func productSeed() Seed {
 		}
 		routes[placement.ID()] = RoutePair{Write: write, Remove: remove}
 	}
-	providerFor := make(map[target.Target]struct{})
-	for _, placement := range placements {
-		if _, ok := profile.MCPProviderAuthoringProfileForTarget(placement.Target()); ok {
-			providerFor[placement.Target()] = struct{}{}
-		}
-	}
 	return Seed{
-		Placements:         placements,
-		Namespaces:         topologymcp.ImplementedProjectionNamespaces(),
-		Routes:             routes,
-		Probes:             profile.MCPRuntimeProbeCapabilities(),
-		EffectiveObservers: []aggregate.MCPPlacementID{aggregate.MCPPlacementPiProject, aggregate.MCPPlacementPiGlobal},
-		ProviderFor:        providerFor,
+		Placements: placements,
+		Namespaces: topologymcp.ImplementedProjectionNamespaces(),
+		Routes:     routes,
+		Probes:     profile.MCPRuntimeProbeCapabilities(),
 	}
 }

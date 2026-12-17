@@ -69,6 +69,7 @@ type pathMutation struct {
 // CaptureMutation is an immutable normalized input projection, not host authority.
 type CaptureMutation struct {
 	facts       pathMutation
+	source      aggregate.Document
 	initialized bool
 }
 
@@ -541,7 +542,7 @@ func NormalizeCaptureMutations(
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, CaptureMutation{facts: path, initialized: true})
+		result = append(result, CaptureMutation{facts: path, source: mutation.before, initialized: true})
 	}
 	return result, nil
 }

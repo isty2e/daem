@@ -81,9 +81,8 @@ model {
     graph = domainObject 'Structural graph' 'Validated subjects and typed edges.' {
       description '''
         `topology.Graph` holds unique `SubjectID`s and typed `Edge`s. Endpoints must exist and match the edge\'s roles.
-        `consumed_by` must be acyclic; a contribution has exactly one `provided_by` carrier. Family lowering uses the graph
-        for related roles such as hook asset consumption or MCP providers and launch dependencies. A graph node need not
-        have a lock row: an executable dependency and an environment-name reference are not managed assets.
+        `consumed_by` must be acyclic. Family lowering relates hook assets to their consumers and MCP bindings to
+        their launchers and environment names. Neither a launcher nor a variable name needs its own locked artifact.
       '''
       link ../../internal/topology/graph.go 'Typed graph API'
       link ../../internal/topology/graph_builder.go 'Edge and cardinality validation'
@@ -102,9 +101,9 @@ model {
     }
     structuralEdges = domainObject 'Structural edge' 'An admitted role-to-role relationship in the graph.' {
       description '''
-        `topology.Edge` uses `provided_by`, `bound_to`, `launches_via`, `depends_on`, or `consumed_by`.
-        These are relationships among named subjects, not execution steps or package imports. For example, a hook asset
-        projection is `consumed_by` its hooks, and an Adapter provider contribution is `bound_to` an MCP projection.
+        `topology.Edge` relates named subjects, not execution steps or package imports. A hook asset projection
+        is `consumed_by` its hooks. An MCP projection `launches_via` an executable and `depends_on` any named
+        environment sources. A Pi package is not a dependency of that projection.
       '''
       link ../../internal/topology/edge.go 'Structural edge kinds'
       link ../../internal/topology/graph_builder.go 'Allowed endpoints per kind'
@@ -167,11 +166,15 @@ model {
         `lock.LockedSubjectContract` has orthogonal optional exact Supply and structural realization facets; at least one is
         required, and family admission narrows their combinations. A skill resource row supplies bytes and a separate projection
         row names its destination. An MCP binding row has a contribution without exact Supply; an extension has a delegated
-        relation. Operation contracts, replay coverage and optional launch/provider facts do not grant acquired authority.
+        relation. Older Adapter rows can carry an `mcp_provider_contribution` reference to `mcp-client/default`.
+        Validate it against the recorded package and route when reading the old lock. It cannot authorize a new
+        operation. A Native or Adapter binding must be relocked before publication. A matching configuration-only
+        row keeps its `pi-shared-mcp-stdio-v1` wire identity. No lock row grants acquired authority.
       '''
       link ../../internal/realization/lock/locked_subject_contract.go 'Canonical row and its facets'
       link ../../internal/realization/lock/exact_supply_contract.go 'Supply-only resource row'
       link ../../internal/realization/lock/mcp_contract.go 'MCP projection row'
+      link ../../internal/realization/lock/mcp_admission.go 'Validate stored MCP correlations'
     }
     realizationForm = domainObject 'Structural realization' 'One closed RealizationSpec variant when present.' {
       description '''
@@ -230,7 +233,7 @@ model {
   daem.owners.desired.environment .domainRelation daem.owners.topology.graph 'Supplies normalized intent for family lowering'
   daem.owners.desired.entityId .domainRelation daem.owners.topology.subjectId 'Can lower to multiple structural roles or placements'
   daem.owners.topology.graph .domainRelation daem.owners.topology.subjectId 'Contains a unique set of structural IDs'
-  daem.owners.topology.graph .domainRelation daem.owners.topology.structuralEdges 'Validates edge endpoints, providers and consumption'
+  daem.owners.topology.graph .domainRelation daem.owners.topology.structuralEdges 'Validates edge endpoints and consumption'
   daem.owners.supply.declaredSource .domainRelation daem.owners.supply.exactArtifact 'Resolves selected input to an exact artifact'
   daem.owners.supply.derivation .domainRelation daem.owners.supply.exactArtifact 'Names direct identity or transform input and output'
   daem.owners.topology.subjectId .domainRelation daem.owners.realization.lockedSubject 'Keys a row when the subject is locked'

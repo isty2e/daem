@@ -107,26 +107,6 @@ func TestRuntimeProbeFacetMatchesOwnerCapabilities(t *testing.T) {
 	}
 }
 
-func TestHasMCPProviderAuthoringMatchesOwnerCatalog(t *testing.T) {
-	t.Parallel()
-
-	catalog := Product()
-	targets := []target.Target{
-		target.TargetClaudeCode,
-		target.TargetCodex,
-		target.TargetOpenCode,
-		target.TargetPi,
-		target.TargetAntigravityCLI,
-		target.Target("unknown-host"),
-	}
-	for _, selected := range targets {
-		_, want := profile.MCPProviderAuthoringProfileForTarget(selected)
-		if catalog.HasMCPProviderAuthoring(selected) != want {
-			t.Fatalf("HasMCPProviderAuthoring(%s) = %v want owner catalog", selected, catalog.HasMCPProviderAuthoring(selected))
-		}
-	}
-}
-
 func TestLookupMCPBySubjectMatchesOwnerPlacement(t *testing.T) {
 	t.Parallel()
 

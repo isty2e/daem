@@ -390,9 +390,6 @@
             "type": "string"
           }
         },
-        "backend": {
-          "type": "string"
-        },
         "command": {
           "$ref": "#/definitions/MCPCommand"
         },

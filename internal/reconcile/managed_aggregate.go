@@ -126,6 +126,7 @@ type aggregateSubjectDelta struct {
 	liveConflict  bool
 	mutatesHost   bool
 	retiresAbsent bool
+	upgradesPiMCP bool
 }
 
 // HookProposal is the evidence available if this handler actually settles.
@@ -299,15 +300,17 @@ func newAggregateProjectionDecision(input AggregateProjectionDecisionInput) (Agg
 			return AggregateProjectionDecision{}, fmt.Errorf("subject[%d] absent retirement requires prior management and does not write", subjectIndex)
 		}
 		deltas = append(deltas, aggregateSubjectDelta{
-			subject:       subjectInput.Subject,
-			contract:      subjectInput.Contract,
-			previous:      previous,
-			hasPrevious:   hasPrevious,
-			occupancy:     subjectInput.Occupancy,
-			kind:          subjectInput.Kind,
-			reason:        subjectInput.Reason,
-			detail:        subjectInput.Detail,
-			liveConflict:  liveConflict,
+			subject:      subjectInput.Subject,
+			contract:     subjectInput.Contract,
+			previous:     previous,
+			hasPrevious:  hasPrevious,
+			occupancy:    subjectInput.Occupancy,
+			kind:         subjectInput.Kind,
+			reason:       subjectInput.Reason,
+			detail:       subjectInput.Detail,
+			liveConflict: liveConflict,
+			upgradesPiMCP: subjectInput.Kind == AggregateRecord && hasPrevious && input.Desired != nil &&
+				aggregate.IsPiMCPUpgrade(previous.Contract(), input.Desired.Contract()),
 			mutatesHost:   subjectInput.MutatesHost,
 			retiresAbsent: subjectInput.RetiresAbsent || absentKey && subjectInput.Kind == AggregateRemove,
 		})

@@ -30,9 +30,8 @@ reference explains [how to switch between these modes](manifest.md#whole-files-a
 To start from settings already on disk, use [`daem import agent-config`](cli.md#import-agent-config).
 
 Use `daem list paths` to check the install location before choosing a skill
-root. MCP configuration does not install an executable; check the
-[Pi backend guide](host-integrations.md#pi-native-and-adapter) before switching
-an existing Pi binding.
+root. MCP configuration does not install an executable. You can configure a
+[Pi server](host-integrations.md#pi-mcp) without installing Pi or an extension.
 
 ## Plugins And Extensions
 

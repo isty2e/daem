@@ -33,18 +33,18 @@ func TestPinRouteRetainsDescribedBindingForFollowingWork(t *testing.T) {
 	}
 }
 
-func TestApplyPinScheduleSharesProviderAndFinalBinding(t *testing.T) {
+func TestApplyPinScheduleSharesOneRouteBinding(t *testing.T) {
 	t.Parallel()
-	for _, providerPin := range []bool{false, true} {
+	for _, initialPin := range []bool{false, true} {
 		for _, global := range []bool{false, true} {
-			t.Run(fmt.Sprintf("provider-pin=%t/global=%t", providerPin, global), func(t *testing.T) {
+			t.Run(fmt.Sprintf("initial-pin=%t/global=%t", initialPin, global), func(t *testing.T) {
 				t.Parallel()
 				input := syntheticApplyScheduleInput(t, 0)
-				input.providerRoutes = []applyRouteScheduleFact{{
-					ref:  "provider",
-					work: operationplan.RouteWork{InvokesHost: true, PinChange: providerPin},
-				}}
 				input.finalRoutes = []applyRouteScheduleFact{
+					{
+						ref:  "initial",
+						work: operationplan.RouteWork{InvokesHost: true, PinChange: initialPin},
+					},
 					{ref: "first-pin", work: operationplan.RouteWork{InvokesHost: true, PinChange: true, Global: global}},
 					{ref: "second-pin", work: operationplan.RouteWork{InvokesHost: true, PinChange: true, Global: !global}},
 				}
@@ -57,8 +57,8 @@ func TestApplyPinScheduleSharesProviderAndFinalBinding(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if full.DescendantBindings() != 1 || final.DescendantBindings() != 0 {
-					t.Fatalf("full/final bindings = %d/%d, want 1/0", full.DescendantBindings(), final.DescendantBindings())
+				if full.DescendantBindings() != 1 || final.DescendantBindings() != 1 {
+					t.Fatalf("full/final bindings = %d/%d, want 1/1", full.DescendantBindings(), final.DescendantBindings())
 				}
 			})
 		}

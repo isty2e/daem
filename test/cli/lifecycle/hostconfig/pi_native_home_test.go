@@ -10,11 +10,11 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeMCPExplicitRootLifecycleWithoutHome(t *testing.T) {
+func TestPiMCPExplicitRootLifecycleWithoutHome(t *testing.T) {
 	for _, scope := range []string{"project", "global"} {
 		t.Run(scope, func(t *testing.T) {
 			project := newMCPCLIProject(t)
-			installNativeVersionFixture(t, project.root, "1.0.2")
+			installPiVersionFixture(t, project.root, "1.0.2")
 			for _, variable := range []string{"HOME", "USERPROFILE", "home"} {
 				t.Setenv(variable, "")
 			}
@@ -24,7 +24,7 @@ func TestPiNativeMCPExplicitRootLifecycleWithoutHome(t *testing.T) {
 			agentRoot := filepath.Join(project.root, "custom-agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
 			t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 			selectedRelative := aggregate.PiProjectMCPConfigPath
 			if scope == "global" {
 				selectedRelative = "custom-agent/mcp.json"
@@ -36,11 +36,11 @@ func TestPiNativeMCPExplicitRootLifecycleWithoutHome(t *testing.T) {
 
 			exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 			if exit != 0 {
-				t.Fatalf("Native explicit-root apply without HOME = %d: %s/%s", exit, stdout, stderr)
+				t.Fatalf("Pi MCP explicit-root apply without HOME = %d: %s/%s", exit, stdout, stderr)
 			}
 			exit, stdout, stderr = runMCPCLI(t, "status", "--manifest", project.manifestPath, "--check", "--json")
 			if exit != 0 {
-				t.Fatalf("Native explicit-root status without HOME = %d: %s/%s", exit, stdout, stderr)
+				t.Fatalf("Pi MCP explicit-root status without HOME = %d: %s/%s", exit, stdout, stderr)
 			}
 			var config struct {
 				Unmanaged bool `json:"unmanaged"`
@@ -61,7 +61,7 @@ func TestPiNativeMCPExplicitRootLifecycleWithoutHome(t *testing.T) {
 			runMCPLock(t, project)
 			exit, stdout, stderr = runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 			if exit != 0 {
-				t.Fatalf("stored Native retirement without HOME/Pi = %d: %s/%s", exit, stdout, stderr)
+				t.Fatalf("stored Pi MCP retirement without HOME/Pi = %d: %s/%s", exit, stdout, stderr)
 			}
 			config.Servers = nil
 			if err := json.Unmarshal(testkit.ReadFile(t, selectedPath), &config); err != nil {

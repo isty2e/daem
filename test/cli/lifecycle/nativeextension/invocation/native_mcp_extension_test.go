@@ -53,9 +53,6 @@ func TestNativePiInvocationWithMCPChanges(t *testing.T) {
 				manifest := base
 				if script != "" {
 					manifest += fmt.Sprintf("\n[[mcp_server]]\nname='search'\ntargets=[%q]\nscope=%q\ntransport='stdio'\ncommand='node'\nargs=[%q]\n", test.host, test.scope, script)
-					if test.host == "pi" {
-						manifest += "backend='native'\n"
-					}
 				}
 				testkit.WriteFile(t, fixture.Workspace, "daem.toml", manifest)
 				if index != 0 {

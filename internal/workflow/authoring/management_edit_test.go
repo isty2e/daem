@@ -284,32 +284,6 @@ func TestPolicyEditExtensionLeavesLocalAuthorityAlone(t *testing.T) {
 	assertPathMissing(t, paths.StatefilePath)
 }
 
-func TestPolicyEditProtectsSurvivingPiBinding(t *testing.T) {
-	project := piProviderExtensionBlock("local", "project", "npm:pi-mcp-adapter@^2.13.0")
-	request := PolicyRequest{Operands: []string{"extension/local"}}
-	t.Run("required provider", func(t *testing.T) {
-		paths := policyWorkspace(t, string(legacyPiProviderManifest(project).Content))
-		rejectPolicyEdit(t, paths, Unmanage, request)
-		initialPolicyLock(t, paths)
-		rejectPolicyEdit(t, paths, Unmanage, request)
-
-		editPolicy(t, paths, AuthoringModeWrite, Unmanage, PolicyRequest{Operands: []string{"mcp-server/retained"}})
-		editPolicy(t, paths, AuthoringModeWrite, Unmanage, request)
-	})
-	t.Run("changing providers needs a new lock", func(t *testing.T) {
-		global := piProviderExtensionBlock("fallback", "global", "npm:pi-mcp-adapter@2.15.0")
-		paths := policyWorkspace(t, string(legacyPiProviderManifest(project+"\n"+global).Content))
-		prior := initialPolicyLock(t, paths)
-		for _, mode := range []AuthoringMode{AuthoringModeDryRun, AuthoringModeWrite} {
-			result := editPolicy(t, paths, mode, Unmanage, request)
-			if !result.NeedsLock || result.Lockfile != LockfileStatusUnchanged || len(result.Changed) != 1 {
-				t.Fatalf("unexpected provider selection: %+v", result)
-			}
-			assertFileContent(t, paths.LockfilePath, string(prior))
-		}
-	})
-}
-
 func TestPolicyEditKeepsActiveContributionsAndDependencies(t *testing.T) {
 	paths := policyWorkspace(t, `version = 1
 targets = ["codex", "claude-code"]

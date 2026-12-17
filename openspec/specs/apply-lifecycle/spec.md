@@ -2,28 +2,28 @@
 
 ## Purpose
 
-Define how admitted direct writes, delegated commands, and recorded management changes compose. The [apply workflow](../../../internal/workflow/apply) executes the selected work; the [effect command interface](../effect-commands/spec.md) owns disclosure and the result families. [Provider replan tests](../../../internal/workflow/apply/provider_order_authorization_test.go) exercise the approval boundary across provider effects.
+Define how admitted direct writes, delegated commands, and recorded management changes compose. The [apply workflow](../../../internal/workflow/apply) executes the selected work; the [effect command interface](../effect-commands/spec.md) owns disclosure and the result families. [Package order tests](../../../internal/workflow/apply/package_order_authorization_test.go) check when an install changes the approved order and requires renewed consent.
 
 ## Requirements
 
 ### Requirement: Preserve the effect order of the selected apply
 
-Apply SHALL qualify the selected plan before beginning effects, including the conditions for any later work. Perform admitted settings and source-handoff retirements before their dependent work. Where a Pi Adapter route needs a provider install, qualify it and establish any required selected keys before invocation. Do not treat unobservable or incompatible installed providers as missing packages to reinstall.
+Apply SHALL qualify the selected plan before beginning effects, including the conditions for any later work. Perform admitted settings and source-handoff retirements before their dependent work. A Pi server entry requires no preliminary package operation or reader qualification.
 
-After the provider attempt, rebuild and validate the final plan from fresh evidence, including under the continued leases. The prerequisite may update its provider, relation, attempt, adoption and global claim facts. Stop on other changes to the approved effects or authority, unless the [apply conflict policy](../effect-commands/spec.md#requirement-defer-ordinary-output-conflicts-for-an-apply-invocation) admits a narrower unstarted remainder within the original reservation. Retain known attempt evidence, and do not settle the same pending install twice or publish predicted management before observing it.
+When an approved phase changes the evidence, check the remaining work under the continued leases. Stop on changes to the approved effects or authority, unless the [apply conflict policy](../effect-commands/spec.md#requirement-defer-ordinary-output-conflicts-for-an-apply-invocation) admits a narrower unstarted remainder within the original reservation. Retain known attempt evidence, and do not settle the same pending install twice or publish predicted management before observing it.
 
 Within the normal continuation, perform core direct work, global claim retirements, managed carrier removals, final host routes, ordinary relation order, then delegated executable work; terminal global adoption comes last. In a split native apply, carry out the remaining native work after final host routes. If an executable delegate is scheduled, establish its ordinary and MCP prerequisites before invocation and defer native retirement, ownership transitions and the coupled Pi order until after it. Recheck the [remaining authorization](../mutation-authority/spec.md) at those boundaries; a completed phase does not grant a new reservation.
 
 [Admitted direct document work](../native-document-lifecycle/spec.md#requirement-compose-only-the-selected-contributions-to-a-physical-document) can share one recovery operation. That rollback guarantee does not cover already settled direct work or verified host claims from an earlier phase.
 
-#### Scenario: An incompatible Pi Adapter provider is already installed
+#### Scenario: An installed package falls outside the former Adapter range
 
-- **WHEN** the selected binding cannot qualify the installed version
-- **THEN** apply refuses instead of installing over it or writing the dependent configuration
+- **WHEN** an installed package falls outside the former Adapter range and a Pi server needs a configuration change
+- **THEN** that range is irrelevant to the write. Do not install or repair a package on behalf of the server. Qualify any independently selected package under ordinary extension and composition rules
 
 ### Requirement: Compose only admitted native settings and host routes
 
-Apply SHALL establish desired keys before supported Pi package install, reinstall and removal or Codex global install and removal, and verify them after each command. If managed settings change unexpectedly, stop without automatically repairing their contents. Leave tighter permissions after a host rewrite, and use [permission recovery](../permission-protection/spec.md) for interrupted protection rather than replaying the command. Key removals and other remaining direct changes follow the applicable commands and settings checks. Pi Adapter installation follows the same settings-first rule, before dependent MCP config and other remaining writes.
+Apply SHALL establish desired keys before supported Pi package install, reinstall and removal or Codex global install and removal, and verify them after each command. If managed settings change unexpectedly, stop without automatically repairing their contents. Leave tighter permissions after a host rewrite, and use [permission recovery](../permission-protection/spec.md) for interrupted protection rather than replaying the command. Key removals and other remaining direct changes follow the applicable commands and settings checks.
 
 Claude Code, OpenCode and Antigravity CLI routes can accompany managed keys if their private write namespaces and those files are physically disjoint. For Claude Code that excludes its private root and, for project commands, the project's `.claude`; for OpenCode it excludes the selected plugin candidate paths; for Antigravity it excludes shared config and plugin-store paths. Aliases and nesting count. Different target names are not evidence of separation. An already-current relation does not by itself block direct work or rerun installation.
 

@@ -165,15 +165,10 @@ model {
       apply = component 'Apply and local management' {
         description '''
           Adopt and release restrict the complete plan to one management direction before approval and under leases.
-          Plans read-only and executes an authorized effect schedule. It retains distinct full, provider-stable and remaining
-          plan identities. The provider phase owns its exact matching pending completion; core and final promotion settle only
-          the rest. Those phases use observed claims and relations, including no-op relation facts. A predicted completion does
-          not publish a claim or recreate an empty reservation.
-
-          Ordinary provider execution compares the final schedule in a fresh replan and again under the remaining leases.
-          The protected native continuation requalifies under its retained leases and checks the reserved final schedule there.
-
-          Broader provider core rebinding is deferred. Revisit it only with a supported case that requires wider rebinding.
+          Apply plans read-only and executes the authorized schedule. It compares approved work and authority
+          under leases, including the remaining schedule after a handoff or host command. Pending completion
+          requires observed claims and relations, including no-op relation facts. A prediction cannot publish a
+          claim or recreate an empty reservation. Pi MCP entries use direct file work, not a package phase.
         '''
         link ../internal/workflow/apply/command.go 'Planning'
         link ../internal/workflow/apply/execute_command.go 'Execution and requalification'
@@ -304,7 +299,7 @@ model {
         rule; placement and codec facts belong only where required. Observations are distinguished by purpose, and each operation
         and dispatch selects at most one actuator. Variant defaults and unsupported combinations are explicit rather than partial rows.
 
-        MCP provider, inventory, effective and runtime facts are separate views. The product catalog adds typed support and selected
+        MCP inventory, effective and runtime facts are separate views. The product catalog adds typed support and selected
         placement and route views for instructions, skills, hooks, hook assets and extensions. Several logical instruction, skill
         or hook-asset consumers can share a physical path without inheriting one another’s target support.
 
@@ -326,7 +321,7 @@ model {
         It owns fact validity, ordering and conflicts; domain steps and revision roles; exact identity projections; and typed effect
         obligations with semantic demand for migrated lifecycles. Apply\'s private detail enters as opaque fragments. The compiler
         serializes and hashes the enclosing fields. Workflows bind actual leases and revisions, including narrower file-set domains.
-        Full, provider-stable and remaining Apply, Refresh, active Recovery and cleanup-only Recovery projections stay distinct.
+        Full and remaining Apply, Refresh, active Recovery and cleanup-only Recovery projections stay distinct.
         Exact parity includes diagnostic detail where it participates in identity. Combining or retiring a projection needs a
         versioned compatibility decision. Adopt identity bytes, source freshness and rollback evidence remain outside this compiler.
         The compiler does not discover paths, acquire authority, choose an effect, access storage or execute a host.
@@ -334,7 +329,7 @@ model {
         Sequences, closed exclusive branches and bounded repetition distinguish visibility, observation, persistence, compensation
         and cleanup. A proven exclusive branch can reserve its maximum reachable demand instead of summing impossible paths. Existing
         bounded segments cover core and failed settlement, carrier settlement/removal, final route prefix and recovery. The final
-        route prefix ends before prepared host commands; provider prerequisites are separate. These segments do not replace
+        route prefix ends before prepared host commands. These segments do not replace
         owner-local exact-baseline checks, registry-first publication, retry rules or verified successor preservation.
         A whole-operation cursor is deferred. Revisit on a reproduced ordering or authority defect on a supported path, or an
         approved feature with a bounded design showing why a cursor is preferable to enforcement at the existing owner.
@@ -403,7 +398,7 @@ model {
         description 'Qualify selected host and source evidence. Post-effect checks are sequenced by the owning workflow or invocation route, not a reverse import from Effect transitions.'
         link ../internal/assurance/observe/live 'Live output observation'
         link ../internal/assurance/observe/relation/host 'Relation and order observers'
-        link ../internal/assurance/observe/mcp/effective/host 'Purpose-specific effective MCP observation'
+        link ../internal/assurance/observe/mcp 'MCP projection and ownership evidence'
       }
       leases = component 'Leases and rooted capabilities' {
         description 'Provides exclusion, physical path authority, revision tracking and bounded work for the authorized operation.'

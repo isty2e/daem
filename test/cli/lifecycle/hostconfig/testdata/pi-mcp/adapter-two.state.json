@@ -1,0 +1,115 @@
+{
+  "version": 11,
+  "managed_paths": [],
+  "managed_aggregate_contributions": [
+    {
+      "subject": {
+        "kind": "projection",
+        "namespace": "pi.project.mcp-server",
+        "name": "good"
+      },
+      "placement_id": "pi.project.pi-config",
+      "target": "pi",
+      "scope": "project",
+      "aggregate_root": ".pi/mcp.json",
+      "key_path": "/mcpServers/good",
+      "merge_unit": "mcp-server-entry",
+      "cardinality": "exclusive",
+      "sibling_retention": "preserve_unmanaged_siblings",
+      "sibling_preservation": "canonical_semantic",
+      "equivalence": "canonical_semantic",
+      "canonical_contribution": "{\n  \"command\": \"node\",\n  \"args\": [\n    \"server.js\"\n  ],\n  \"env\": {\n    \"TOKEN\": \"${SOURCE_TOKEN}\"\n  },\n  \"lifecycle\": \"lazy\",\n  \"disabled\": false\n}\n",
+      "codec_contract_id": "pi-mcp-adapter-stdio-v1",
+      "compared_fields": [
+        "adapter_contract",
+        "args",
+        "command",
+        "config_path",
+        "content_path",
+        "disabled",
+        "env",
+        "lifecycle",
+        "scope",
+        "server_id",
+        "target"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "projection",
+        "namespace": "pi.project.mcp-server",
+        "name": "my.demo"
+      },
+      "placement_id": "pi.project.pi-config",
+      "target": "pi",
+      "scope": "project",
+      "aggregate_root": ".pi/mcp.json",
+      "key_path": "/mcpServers/my.demo",
+      "merge_unit": "mcp-server-entry",
+      "cardinality": "exclusive",
+      "sibling_retention": "preserve_unmanaged_siblings",
+      "sibling_preservation": "canonical_semantic",
+      "equivalence": "canonical_semantic",
+      "canonical_contribution": "{\n  \"command\": \"node\",\n  \"args\": [\n    \"server.js\"\n  ],\n  \"env\": {\n    \"TOKEN\": \"${SOURCE_TOKEN}\"\n  },\n  \"lifecycle\": \"lazy\",\n  \"disabled\": false\n}\n",
+      "codec_contract_id": "pi-mcp-adapter-stdio-v1",
+      "compared_fields": [
+        "adapter_contract",
+        "args",
+        "command",
+        "config_path",
+        "content_path",
+        "disabled",
+        "env",
+        "lifecycle",
+        "scope",
+        "server_id",
+        "target"
+      ]
+    }
+  ],
+  "pending_carrier_installs": [],
+  "pending_carrier_removals": [],
+  "managed_carrier_claims": [
+    {
+      "owner": {
+        "statefile_authority": {
+          "key": "$key",
+          "semantics_witness": "$semantics_witness"
+        },
+        "manifest_path": "$manifest"
+      },
+      "identity": {
+        "carrier_subject": {
+          "kind": "carrier",
+          "namespace": "pi.package-carrier",
+          "name": "{\"target\":\"pi\",\"scope\":\"project\",\"source_kind\":\"host-source\",\"source_ref\":\"npm:pi-mcp-adapter@^2.13.0\"}"
+        },
+        "carrier_family": "pi-package",
+        "target": "pi",
+        "scope": "project",
+        "source_kind": "host-source",
+        "source_ref": "npm:pi-mcp-adapter@^2.13.0",
+        "relation_subject": {
+          "kind": "host_relation",
+          "namespace": "pi.package-carrier",
+          "name": "tools"
+        },
+        "relation_subject_key": "npm:pi-mcp-adapter@^2.13.0",
+        "managed_instance_key": "host-relation:v1:{\"carrier\":\"pi-package\",\"target\":\"pi\",\"scope\":\"project\",\"source_kind\":\"host-source\",\"source_ref\":\"npm:pi-mcp-adapter@^2.13.0\",\"subject_kind\":\"host_relation\",\"subject_namespace\":\"pi.package-carrier\",\"subject_key\":\"tools\"}"
+      },
+      "install_request": {
+        "route_id": "pi.package-carrier.install",
+        "adapter_contract_version": "pi-package-carrier-v1",
+        "canonical_request_hash": "sha256:095c2e078bb20925f7682ea9b3c8fd1cc33891ae0f4605b296e7ec506359e186"
+      },
+      "provenance": "explicitly_adopted_observed"
+    }
+  ],
+  "delegate_attempts": [],
+  "host_route_attempts": [],
+  "statefile_reference": {
+    "key": "$key",
+    "semantics_witness": "$semantics_witness",
+    "locator": "$locator"
+  }
+}

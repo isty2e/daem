@@ -83,18 +83,18 @@ func TestApplyFinalRoutePlanBindsExactAcceptedCommand(t *testing.T) {
 	}
 
 	planned := prepared.lifecycle.planned
-	applyInput, err := applyEffectInput(planned, nil)
+	applyInput, err := applyEffectInput(planned)
 	if err != nil {
 		t.Fatal(err)
 	}
-	schedule, err := compileApplyForwardEffectSchedule(planned, nil, applyInput)
+	schedule, err := compileApplyForwardEffectSchedule(planned, applyInput)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reserved := schedule.finalBinding()
 	reserved.routes = changedPlan
-	if _, err := equivalentProviderFinalSchedule(reserved, planned, nil); err == nil {
-		t.Fatal("provider replan accepted semantically different final route facts")
+	if _, err := equivalentFinalSchedule(reserved, planned); err == nil {
+		t.Fatal("continuation accepted semantically different final route facts")
 	}
 }
 

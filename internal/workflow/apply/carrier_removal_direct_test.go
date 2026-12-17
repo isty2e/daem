@@ -141,7 +141,6 @@ func TestPendingRemovalVerificationMayReclassifyRelationOrder(t *testing.T) {
 	}
 	mayReclassify := relationOrderMayReclassifyBeforeExecution(
 		nil,
-		nil,
 		[]carrierabsence.Action{action},
 	)
 	if !mayReclassify {

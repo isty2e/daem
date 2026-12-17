@@ -18,7 +18,6 @@ type ObligationKind uint8
 
 const (
 	ObligationExecuteVisibility ObligationKind = iota + 1
-	ObligationProviderAction
 	ObligationHostInvocation
 	ObligationStateDirPromotion
 	ObligationCarrierRemoval
@@ -85,7 +84,6 @@ type ApplyWork struct {
 	PrefixExecuteGates           int
 	PostRouteExecuteGates        int
 	PostDelegateExecuteGates     int
-	ProviderActions              []RouteWork
 	FinalRoutes                  []RouteWork
 	CarrierRemovals              []CarrierWork
 	GlobalCarrierRetirement      bool
@@ -286,10 +284,6 @@ func CompileApply(work ApplyWork) (Envelope, error) {
 		builder.add(ObligationDelegateAttempt, extraStateDir)
 	}
 
-	providerCalls := len(work.ProviderActions)
-	if providerCalls != 0 {
-		builder.add(ObligationProviderAction, providerCalls)
-	}
 	if invocations := hostInvocations(work.FinalRoutes); invocations != 0 {
 		builder.add(ObligationHostInvocation, invocations)
 	}
@@ -307,17 +301,10 @@ func CompileApply(work ApplyWork) (Envelope, error) {
 	if work.PrefixExecuteGates != 0 {
 		ensureCalls++
 	}
-	if providerCalls != 0 {
-		ensureCalls++
-	}
 	if finalEffectCalls != 0 {
 		ensureCalls++
 	}
-	stateDirEffectCalls, err := checkedAdd(providerCalls, finalEffectCalls)
-	if err != nil {
-		return Envelope{}, err
-	}
-	stateDirEffectCalls, err = checkedAdd(stateDirEffectCalls, work.PrefixExecuteGates)
+	stateDirEffectCalls, err := checkedAdd(finalEffectCalls, work.PrefixExecuteGates)
 	if err != nil {
 		return Envelope{}, err
 	}
@@ -327,9 +314,6 @@ func CompileApply(work ApplyWork) (Envelope, error) {
 		return Envelope{}, err
 	}
 	barrierCalls := 0
-	if providerCalls != 0 {
-		barrierCalls = 3
-	}
 	if work.PrefixExecuteGates != 0 {
 		barrierCalls++
 	}
@@ -470,15 +454,9 @@ func (demand *statefileDemand) add(validations int, commits int) error {
 }
 
 func applyStatefileDemand(work ApplyWork) (statefileDemand, error) {
-	var demand statefileDemand
-	for _, routes := range [][]RouteWork{work.ProviderActions, work.FinalRoutes} {
-		part, err := hostRouteStatefileDemand(routes)
-		if err != nil {
-			return statefileDemand{}, err
-		}
-		if err := demand.add(part.validations, part.commits); err != nil {
-			return statefileDemand{}, err
-		}
+	demand, err := hostRouteStatefileDemand(work.FinalRoutes)
+	if err != nil {
+		return statefileDemand{}, err
 	}
 	carrier, err := carrierRemovalStatefileDemand(work.CarrierRemovals)
 	if err != nil {
@@ -629,11 +607,9 @@ func qualifyingCarrierCount(actions []CarrierWork) (int, error) {
 }
 
 func relationOrderMayReclassify(work ApplyWork) bool {
-	for _, routes := range [][]RouteWork{work.ProviderActions, work.FinalRoutes} {
-		for _, route := range routes {
-			if route.InvokesHost {
-				return true
-			}
+	for _, route := range work.FinalRoutes {
+		if route.InvokesHost {
+			return true
 		}
 	}
 	for _, action := range work.CarrierRemovals {

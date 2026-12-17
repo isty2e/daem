@@ -11,14 +11,13 @@ import (
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 )
 
-// ManagedMCPSubjects selects providers only from extensions that remain
-// managed. Provider eligibility does not depend on having a previous lock.
+// ManagedMCPSubjects applies exclusions before admitting active Pi names.
 func ManagedMCPSubjects(environment desired.Environment, encoder MCPContributionEncoder) ([]lock.LockedSubjectContract, error) {
 	servers, err := environment.ManagedMCPServers()
 	if err != nil {
 		return nil, err
 	}
-	return MCPSubjects(servers, environment.ManagedExtensions(), encoder)
+	return MCPSubjects(servers, encoder)
 }
 
 // ExpectedManagedPaths refines manifest-derived path intent for lock-readiness comparison.

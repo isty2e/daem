@@ -270,7 +270,7 @@ keys=["/model"]
 	keepLock()
 }
 
-func TestSettingHandoffPiProvider(t *testing.T) {
+func TestSettingHandoffPiMCPIndependentOfPackage(t *testing.T) {
 	root, paths := managedPiServerPair(t)
 	manifest := paths.ManifestPath
 	original, err := os.ReadFile(manifest)
@@ -296,29 +296,17 @@ resources=["mcp-server/context7"]
 `)
 	runSetting(t, PlanSettingRelease, manifest, unit)
 	if !want.Equal(loadApplyStatefile(t, paths.StatefilePath)) {
-		t.Fatal("release changed the provider or sibling")
+		t.Fatal("release changed the package or sibling")
 	}
-	writeApplyFile(t, manifest, string(original)+`
-[[unmanaged]]
-scope="project"
-targets=["pi"]
-resources=["extension/pi-mcp-adapter-project"]
-`)
-	refuseSetting(t, PlanSettingAdoption, manifest, unit)
 	writeApplyFile(t, manifest, string(original))
 	adoption := prepareSetting(t, PlanSettingAdoption, manifest, unit)
-	if err := os.RemoveAll(piProviderPackagePath(root)); err != nil {
+	if err := os.RemoveAll(piAdapterInstallationPath(root)); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := ExecuteWithOptions(t.Context(), adoption, ExecuteOptions{PlanWasDisclosed: true}); err == nil || result.ExecutionAttempted {
-		t.Fatalf("adopted with a missing provider: %v", err)
+	result, err := ExecuteWithOptions(t.Context(), adoption, ExecuteOptions{PlanWasDisclosed: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	refuseSetting(t, PlanSettingAdoption, manifest, unit)
-	if !want.Equal(loadApplyStatefile(t, paths.StatefilePath)) {
-		t.Fatal("missing provider changed management")
-	}
-	writePiProviderPackage(t, root, "2.15.0")
-	result := runSetting(t, PlanSettingAdoption, manifest, unit)
 	if len(result.HostRouteAttempts) != 0 || !managed.Equal(loadApplyStatefile(t, paths.StatefilePath)) {
 		t.Fatal("adoption changed more than the selected server")
 	}

@@ -116,6 +116,10 @@ model {
         keep their ownership, and an empty Hooks container is preserved. Distinct codec decisions can be composed
         after physical placement is qualified. A shared claim on /hooks survives until its last managed
         handler leaves. A handler already present outside management still needs exact, explicit adoption.
+
+        A Pi MCP upgrade retains the entire observed entry and changes its State contribution. A retirement
+        in that file uses the recorded codec to remove a sibling or prove it absent. Retaining a present entry
+        is neither a deletion nor an absent retirement. The current contribution is not an old-format upsert.
       '''
       link ../../internal/reconcile/managed_aggregate.go 'Aggregate decision and subject deltas'
       link ../../internal/realization/aggregate/compose/document.go 'Shared document composition'
@@ -204,6 +208,10 @@ model {
         acquires, and any declared removal intent. Native Apply can also retain qualified physical document groups,
         selected images and member evidence, and exact claim and binding fragments. A NativeRelease record instead
         describes the older combined `unmanage agent-config` transaction. Only recovery still uses it.
+        For Pi MCP upgrades alone, the current contract joins the after row. With any old retirement, the
+        recorded contract joins the before row. In both cases the other side must prove the one-way change for
+        the exact subject, owner and address, preserving the entire selected value. All participants share the
+        same file images. Only verified removals can explain a changed document.
         Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
         placements. They fingerprint the before and expected-after State and identify the images for those effects.
         A v29 management release records the State images needed while the journal is active. The witness
@@ -214,6 +222,7 @@ model {
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
+      link ../../internal/effect/journal/record/path_mutation.go 'Whole-file evidence for covered changes'
       link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
       link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
       link ../../internal/effect/execute/managementrelease/fresh.go 'Qualify a fresh release before publishing its journal'

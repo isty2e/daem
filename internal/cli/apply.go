@@ -581,8 +581,6 @@ func applyFailureDiagnostic(
 		instruction = "inspect or reduce StateDir entries so the bounded file-set census can complete"
 	case applyworkflow.FailureReasonFileSetAccessUnprovable:
 		instruction = "restore StateDir access and identity before apply or recover"
-	case applyworkflow.FailureReasonMCPBackendTransition:
-		instruction = applyworkflow.ClassifyFailure(err, result).MCPBackendRepairInstruction()
 	}
 	if instruction != "" {
 		diagnostic = diagnostic.WithGuidance(clipresent.InstructionGuidance(instruction))

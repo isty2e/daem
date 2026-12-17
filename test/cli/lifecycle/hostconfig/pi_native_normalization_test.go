@@ -10,12 +10,12 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativePhysicalAliasesRefuseBeforePublication(t *testing.T) {
+func TestPiMCPPhysicalAliasesRefuseBeforePublication(t *testing.T) {
 	for _, scope := range []string{"global", "project"} {
 		for _, ancestor := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/ancestor=%t", scope, ancestor), func(t *testing.T) {
 				project := newMCPCLIProject(t)
-				versionLog := installNativeVersionFixture(t, project.root, "1.0.2")
+				versionLog := installPiVersionFixture(t, project.root, "1.0.2")
 				config := `{"unmanaged":true,"mcpServers":{"manual":{"command":"echo"}}}`
 				testkit.WriteFile(t, project.root, ".pi/mcp.json", config)
 				alias := filepath.Join(t.TempDir(), "agent")
@@ -27,7 +27,7 @@ func TestPiNativePhysicalAliasesRefuseBeforePublication(t *testing.T) {
 					t.Skipf("directory symlinks unavailable: %v", err)
 				}
 				t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-				manifest := fmt.Sprintf("version = 1\ntargets = [\"pi\"]\n\n[[mcp_server]]\nname = \"context7\"\ntargets = [\"pi\"]\nscope = %q\nbackend = \"native\"\ntransport = \"stdio\"\ncommand = \"node\"\n", scope)
+				manifest := fmt.Sprintf("version = 1\ntargets = [\"pi\"]\n\n[[mcp_server]]\nname = \"context7\"\ntargets = [\"pi\"]\nscope = %q\ntransport = \"stdio\"\ncommand = \"node\"\n", scope)
 				testkit.WriteFile(t, project.root, "daem.toml", manifest)
 				runMCPLock(t, project)
 				beforeLock := string(testkit.ReadFile(t, project.lockfilePath))
@@ -45,7 +45,7 @@ func TestPiNativePhysicalAliasesRefuseBeforePublication(t *testing.T) {
 	}
 }
 
-func TestPiNativeSourceNormalizationPreservesManagedOutputsOnRefusal(t *testing.T) {
+func TestPiMCPPackageSpellingsDoNotChangeManagedOutputs(t *testing.T) {
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 	for _, test := range []struct {
 		scope, packageScope, sourceKind string
@@ -66,13 +66,13 @@ func TestPiNativeSourceNormalizationPreservesManagedOutputsOnRefusal(t *testing.
 				t.Skip("backslash escape refusal is a Unix fixture")
 			}
 			project := newMCPCLIProject(t)
-			installNativeVersionFixture(t, project.root, "1.0.2")
+			installPiVersionFixture(t, project.root, "1.0.2")
 			agentRoot := filepath.Join(project.root, "agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 			runMCPLock(t, project)
 			if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit != 0 {
-				t.Fatalf("initial Native apply = %d: %s/%s", exit, stdout, stderr)
+				t.Fatalf("initial Pi MCP apply = %d: %s/%s", exit, stdout, stderr)
 			}
 			configPath := filepath.Join(project.root, ".pi", "mcp.json")
 			if scope == "global" {
@@ -108,19 +108,11 @@ func TestPiNativeSourceNormalizationPreservesManagedOutputsOnRefusal(t *testing.
 			testkit.WriteFile(t, base, "settings.json", string(settings))
 
 			exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
-			if sourceKind == "unrelated alias" {
-				if exit != 0 {
-					t.Fatalf("unrelated alias changed Native eligibility: %s/%s", stdout, stderr)
-				}
-				if exit, stdout, stderr := runMCPCLI(t, "status", "--manifest", project.manifestPath, "--check"); exit != 0 {
-					t.Fatalf("unrelated alias convergence failed: %s/%s", stdout, stderr)
-				}
-			} else {
-				if exit == 0 {
-					t.Fatalf("unsafe selection published Native: %s/%s", stdout, stderr)
-				}
-				testkit.AssertFileContent(t, statePath, stateBefore)
+			if exit != 0 {
+				t.Fatalf("package spelling blocked independent MCP work: %s/%s", stdout, stderr)
 			}
+			runMCPCLIExpect(t, 0, "no server change", "status", "--manifest", project.manifestPath, "--check")
+			testkit.AssertFileContent(t, statePath, stateBefore)
 			testkit.AssertFileContent(t, configPath, configBefore)
 			testkit.AssertFileContent(t, project.lockfilePath, lockBefore)
 			testkit.AssertFileContent(t, settingsPath, string(settings))

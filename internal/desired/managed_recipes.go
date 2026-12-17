@@ -100,8 +100,7 @@ func (environment Environment) ManagedExtensions() []extension.Extension {
 	})
 }
 
-// ManagedMCPServers keeps each active binding's own transport and backend.
-// Provider declarations are separate resources.
+// ManagedMCPServers keeps each active binding's own transport.
 func (environment Environment) ManagedMCPServers() ([]mcp.Server, error) {
 	if environment.unmanaged.Empty() {
 		return environment.MCPServers(), nil

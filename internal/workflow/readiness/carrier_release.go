@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/observe/pipackage"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -36,6 +37,7 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 		return placement{identity.RelationSubject().Key(), identity.Target(), identity.Scope()}
 	}
 
+	var activePi []durablecarrier.ManagedCarrierIdentity
 	for _, contract := range input.Lockfile.Locked.Subjects() {
 		if contract.EntityID().Kind() != entity.KindExtension {
 			continue
@@ -43,6 +45,9 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 		identity, found, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(contract)
 		if err != nil {
 			return err
+		}
+		if found && identity.Target() == target.TargetPi {
+			activePi = append(activePi, identity)
 		}
 		if found && requests[key(identity)] {
 			return fmt.Errorf("excluded extension %q is still active in the lock; run daem lock", contract.EntityID())
@@ -97,6 +102,10 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 		return nil
 	}
 
+	if err := release.checkPiPackageTakeover(input, activePi); err != nil {
+		return err
+	}
+
 	// A surviving recipe is a cross-check, never release authority.
 	for _, recipe := range input.Environment.Extensions() {
 		identity, present := identities[placement{recipe.ID().Name(), recipe.Target(), recipe.Scope()}]
@@ -147,5 +156,44 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 	}
 	release.GlobalClaims = &reduction
 	release.remainingClaims = remaining
+	return nil
+}
+
+// The extension ID selects the claim to release. Pi can still see the same
+// package under another ID, selector or spelling in the ordinary remainder.
+func (release PathRelease) checkPiPackageTakeover(input Input, active []durablecarrier.ManagedCarrierIdentity) error {
+	if len(active) == 0 {
+		return nil
+	}
+	type packageKey struct {
+		scope target.Scope
+		ref   string
+	}
+	resolve := func(carrier extension.CarrierKey) (string, error) {
+		return pipackage.HostLoadIdentityForInput(carrier.Source().Ref(), input.Paths.ManifestRoot, carrier.Scope())
+	}
+	retiring := make(map[packageKey]topology.SubjectID)
+	for _, identity := range release.Carriers {
+		if identity.Target() != target.TargetPi {
+			continue
+		}
+		ref, err := resolve(identity.Carrier().Key())
+		if err != nil {
+			return err
+		}
+		retiring[packageKey{identity.Scope(), ref}] = identity.RelationSubject()
+	}
+	if len(retiring) == 0 {
+		return nil
+	}
+	for _, identity := range active {
+		ref, err := resolve(identity.Carrier().Key())
+		if err != nil {
+			return err
+		}
+		if prior, overlaps := retiring[packageKey{identity.Scope(), ref}]; overlaps {
+			return fmt.Errorf("cannot release Pi extension %q and manage the same package as %q in one apply; release the old ID separately before adopting the new one", prior.Key(), identity.RelationSubject().Key())
+		}
+	}
 	return nil
 }

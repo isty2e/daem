@@ -33,7 +33,7 @@ exit-code behavior.
   [drift](#a-managed-output-drifted),
   [same-name skills at several paths](#same-skill-name-at-multiple-agent-paths).
 - MCP: [missing environment sources](#missing-mcp-environment-sources),
-  [Pi provider or config mismatch](#pi-mcp-provider-or-config-is-not-current).
+  [Pi entry blocked or missing in Pi](#pi-mcp-entry-is-blocked-or-missing-in-pi).
 - Extensions: [unclaimed carrier](#external-carrier-is-present-but-unclaimed),
   [order change](#extension-order-changed-after-carrier-updates),
   [refresh failure](#extension-refresh-was-refused-or-failed),
@@ -315,62 +315,43 @@ start the server later.
 Put the variable names, not their values, in the manifest. A defined empty
 value counts as present; that does not establish authentication.
 
-## Pi MCP Provider Or Config Is Not Current
+## Pi MCP Entry Is Blocked Or Missing In Pi
 
-Start with the recorded form. `backend = "shared"` writes configuration
-independently of the reader; an omitted backend means legacy Adapter.
+If daem rejects `backend` or asks you to relock an older Pi entry, start
+with [Upgrading Pi MCP](install.md#upgrading-pi-mcp). The server no longer
+requires a package, even if the declaration never had that field.
 
-```bash
+```sh
 daem status --target pi --verbose
 daem apply --target pi --dry-run --diff
+daem doctor --target pi
 ```
 
-- If shared settings are current but the server does not appear in Pi, run
-  `daem doctor --target pi`. Check whether the builtin is excluded, whether
-  there's an Adapter installation, and whether the same name appears at both
-  scopes. These checks use settings and installed metadata without running Pi.
-- To move a legacy entry to the shared form without removing it from the file,
-  follow [Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
-- For Native, `host_prerequisite = unqualified` reports an unobservable/incompatible
-  Pi version, disabled/unobserved builtin, configured Adapter intent or unobserved
-  settings. Inspect its reason and detail; daem neither repairs settings nor
-  changes the backend. Plain status still reports the other targets, while
-  `status --check` and dry-run fail for the blocker. Confirmed apply refuses the
-  selected plan before publication; use an explicit `--target` for independent work.
-  Enabled Native servers connect at Pi startup, subject to project trust.
-- A configured Adapter package must be removed from user/project settings before
-  Native qualification, even with `extensions: []`, an exclusion filter or an
-  `autoload: false` delta. Installation absence is not an exception, and Native
-  qualification does not execute npm/pnpm/Bun location queries. See
-  [Pi Native And Adapter](host-integrations.md#pi-native-and-adapter) for the
-  bounded source-intent checks.
-- To switch between the two legacy forms, follow
-  [Moving From Adapter To Native](host-integrations.md#moving-from-adapter-to-native).
-- For Adapter, `provider_prerequisite` reports package presence and the freshly observed
-  exact version separately from config projection. Supported stable versions
-  are `>=2.13.0` and `<3.0.0`; `2.15.0` is the deeply inspected artifact, not a
-  permanently pinned version.
-- A project provider may require Pi project trust before it loads. A global
-  provider can read project MCP layers even under `pi --no-approve`; an
-  unowned eager entry may execute before trust. Legacy Adapter entries use `lazy`; daem
-  does not sanitize other project MCP files. Review `.mcp.json` and
-  `.pi/mcp.json` before using a global provider.
-- A conflicting `effective_shadowing` names a higher-layer same-name definition.
-  Review the six provider layers in the Host Integration Contract; daem mutates only the
-  selected `.pi/mcp.json` or agent-root `mcp.json`.
-- `EFFECTIVE_STATE_UNOBSERVED` means a supported effective-config observer lacks
-  usable current evidence. Inspect the reported Pi layers before treating the
-  binding as unshadowed. `EFFECTIVE_OBSERVER_UNSUPPORTED` instead identifies a
-  placement without that observer; it is available in verbose/JSON output,
-  not repeated as a per-resource basic warning.
-- After removing a managed binding, a lower unowned definition may become
-  effective. That is reported as fallback, not deleted.
-- If the package was manually removed or disabled, rerun the reviewed apply.
-  Historical install evidence never substitutes for fresh package and config
-  observation.
-
-Use `daem remove extension <provider-id>` only when the provider package itself
-is also undesired. Removing only the MCP row intentionally keeps the provider.
+- **Name rejected:** Check active Pi names at both scopes. `a-b` conflicts
+  with `a_b`, even in separate declarations in different scopes. `--ignore`
+  can't fix a declaration. If the conflict is with an entry already in the
+  destination file, inspect who owns it. A deferred removal of `a_b` also
+  defers an insertion of `a-b` that depends on it. Spelling changes do not
+  transfer ownership.
+- **Missing or changed entry:** Check the selected project or Pi agent root,
+  the recorded definition and the [supported file fields](host-integrations.md#what-changes-in-the-file).
+  A missing managed entry is a conflict, not a request to reinstall. For an
+  upgrade, restore the previously managed value and keep its declared stdio
+  fields unchanged, or arrange a separate [release](cli.md#release).
+  Matching only the new command is not enough. Daem won't repair a different
+  value or adopt it to finish an upgrade.
+- **Changes can't be combined:** Apply old record upgrades and removals
+  first. Leave additions, new adoptions and edits out of that file's plan
+  until the next lock and apply. `--ignore` cannot split an unsupported
+  combination. If one file requires both old Native and old Adapter formats,
+  daem won't guess which to use. Preserve the file and records for diagnosis.
+- **Current in daem, missing in Pi:** `status` checks the entry, not which
+  definition Pi loads. Check `doctor` for an excluded builtin, a configured
+  Adapter, the same name at both scopes or unavailable evidence. Review
+  [startup and trust risks](host-integrations.md#pi-mcp), then inspect `/mcp`
+  in the intended Pi session. A global Adapter can run eager project entries
+  before trust. Removing one definition can expose another. Daem doesn't
+  change Pi settings or install a reader to resolve this.
 
 ## External Carrier Is Present But Unclaimed
 

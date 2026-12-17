@@ -89,7 +89,7 @@ func CaptureNativeJournalWithOptions(
 	if err != nil {
 		return CapturedNativeJournal{}, err
 	}
-	if err := validateNativeCaptureWork(batch.Evidence().BeforeState(), after, edits, append(slices.Clone(mutations), wholeMutations...), options.ProjectCarrierCompletions); err != nil {
+	if err := validateNativeCaptureWork(batch.Evidence().BeforeState(), after, edits, append(slices.Clone(mutations), wholeMutations...), options.ProjectCarrierCompletions, options.Codecs); err != nil {
 		return CapturedNativeJournal{}, err
 	}
 	if err := journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.Options{

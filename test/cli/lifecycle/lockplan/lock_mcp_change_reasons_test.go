@@ -22,7 +22,7 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 		afterEnv     string
 		wantReason   string
 	}{
-		{"provider version only", "2.14.0", "DAEM_TEST_CTX_OLD", "mcp_provider_contribution"},
+		{"independent package version", "3.0.0-rc.1", "DAEM_TEST_CTX_OLD", ""},
 		{"environment source", "2.15.0", "DAEM_TEST_CTX_NEW", "mcp_environment_sources"},
 	}
 	for _, test := range tests {
@@ -47,6 +47,17 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			}
 			compact = append(compact, runLockReasonCLI(t, "lock", "--manifest", manifest))
 			after := lockedPiMCPDependency(t, lockPath)
+			if test.wantReason == "" {
+				if !before.Equal(after) || bytes.Equal(beforeBytes, testkit.ReadFile(t, lockPath)) {
+					t.Fatal("expected only the independent package to change")
+				}
+				for _, output := range compact {
+					if strings.Contains(string(output), "~ mcp-server/ctx") || !strings.Contains(string(output), "extension/mcp-adapter") {
+						t.Fatalf("wrong package-only comparison: %s", output)
+					}
+				}
+				return
+			}
 			if before.Equal(after) {
 				t.Fatal("MCP dependency change did not change the locked contract")
 			}
@@ -55,17 +66,7 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			if !beforeHasRealization || !afterHasRealization {
 				t.Fatal("MCP projection lacks realization")
 			}
-			providerOnly := test.afterVersion != "2.15.0"
-			if providerOnly {
-				oldProvider, oldPresent := before.MCPProviderContribution()
-				newProvider, newPresent := after.MCPProviderContribution()
-				if !oldPresent || !newPresent || oldProvider.Equal(newProvider) {
-					t.Fatal("version change did not change the selected provider contribution")
-				}
-				if !beforeRealization.Equal(afterRealization) || !slices.Equal(before.MCPEnvironmentSources(), after.MCPEnvironmentSources()) {
-					t.Fatal("provider-only change also changed MCP realization or environment sources")
-				}
-			} else if !slices.Equal(before.MCPEnvironmentSources(), []string{"DAEM_TEST_CTX_OLD"}) ||
+			if !slices.Equal(before.MCPEnvironmentSources(), []string{"DAEM_TEST_CTX_OLD"}) ||
 				!slices.Equal(after.MCPEnvironmentSources(), []string{test.afterEnv}) {
 				t.Fatalf("MCP environment sources = %q -> %q", before.MCPEnvironmentSources(), after.MCPEnvironmentSources())
 			}
@@ -74,8 +75,7 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			for _, output := range compact {
 				block := compactLockBlock(string(output), "~ mcp-server/ctx")
 				if !strings.Contains(block, wantCompact) ||
-					strings.Contains(block, "DAEM_TEST_CTX_OLD") || strings.Contains(block, "DAEM_TEST_CTX_NEW") ||
-					(providerOnly && !strings.Contains(block, "placement: pi (project)\n      "+wantCompact)) {
+					strings.Contains(block, "DAEM_TEST_CTX_OLD") || strings.Contains(block, "DAEM_TEST_CTX_NEW") {
 					t.Fatalf("compact MCP reason missing or discloses more than its category: %s", output)
 				}
 			}
@@ -94,9 +94,6 @@ func TestLockExplainsPiMCPDependencyChanges(t *testing.T) {
 			names := strings.Split(reasons, ",")
 			if !slices.Contains(names, test.wantReason) {
 				t.Fatalf("MCP reasons = %q, want %q", names, test.wantReason)
-			}
-			if providerOnly && !slices.Equal(names, []string{test.wantReason}) {
-				t.Fatalf("provider-only reasons = %q, want just %q", names, test.wantReason)
 			}
 			if slices.Contains(names, "realization") != !beforeRealization.Equal(afterRealization) {
 				t.Fatalf("MCP realization reason disagrees with the locked change: %q", names)

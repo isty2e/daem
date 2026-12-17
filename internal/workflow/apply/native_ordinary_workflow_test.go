@@ -86,6 +86,42 @@ func nativePiPackageSuffixFixture(t *testing.T, afterInstall string, globalInstr
 	return root, manifest, globalOutput
 }
 
+func TestNativePiSuffixDefersMCPConflictAfterPackageInstall(t *testing.T) {
+	const outside = `{"mcpServers":{"context7":{"command":"local-command","args":[]}}}`
+	root, manifest, _ := nativePiPackageSuffixFixture(t, "printf '%s' '"+outside+"' > .pi/mcp.json\n", false)
+	content, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeApplyFile(t, manifest, string(content)+`
+[[mcp_server]]
+name = "context7"
+targets = ["pi"]
+scope = "project"
+transport = "stdio"
+command = "node"
+args = ["server.js"]
+`)
+	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest, ConflictPolicy: IgnoreConflicts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	result, err := ExecuteWithOptions(t.Context(), prepared, ExecuteOptions{HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{})})
+	if err != nil || len(result.HostRouteAttempts) != 1 || len(result.DeferredOutputs) != 1 || !result.DeferredOutputs[0].Late {
+		t.Fatalf("attempts=%d deferrals=%v: %v", len(result.HostRouteAttempts), result.DeferredOutputs, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, ".pi", "mcp.json")); err != nil || string(got) != outside {
+		t.Fatalf("deferred MCP config changed: %s %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "AGENTS.md")); err != nil || string(got) != "ordinary suffix\n" {
+		t.Fatalf("independent suffix missing: %s %v", got, err)
+	}
+}
+
 func TestNativePiSuffixRequalifiesNewConflicts(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

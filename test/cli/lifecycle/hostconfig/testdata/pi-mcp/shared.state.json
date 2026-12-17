@@ -1,0 +1,40 @@
+{
+  "version": 11,
+  "managed_paths": [],
+  "managed_aggregate_contributions": [
+    {
+      "subject": {
+        "kind": "projection",
+        "namespace": "pi.project.mcp-server",
+        "name": "good"
+      },
+      "placement_id": "pi.project.pi-config",
+      "target": "pi",
+      "scope": "project",
+      "aggregate_root": ".pi/mcp.json",
+      "key_path": "/mcpServers/good",
+      "merge_unit": "mcp-server-entry",
+      "cardinality": "exclusive",
+      "sibling_retention": "preserve_unmanaged_siblings",
+      "sibling_preservation": "canonical_semantic",
+      "equivalence": "canonical_semantic",
+      "canonical_contribution": "{\n  \"command\": \"node\",\n  \"args\": [\n    \"server.js\"\n  ],\n  \"env\": {\n    \"TOKEN\": \"${SOURCE_TOKEN}\"\n  }\n}\n",
+      "codec_contract_id": "pi-shared-mcp-stdio-v1",
+      "compared_fields": [
+        "args",
+        "command",
+        "env"
+      ]
+    }
+  ],
+  "pending_carrier_installs": [],
+  "pending_carrier_removals": [],
+  "managed_carrier_claims": [],
+  "delegate_attempts": [],
+  "host_route_attempts": [],
+  "statefile_reference": {
+    "key": "$key",
+    "semantics_witness": "$semantics_witness",
+    "locator": "$locator"
+  }
+}

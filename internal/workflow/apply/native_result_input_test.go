@@ -30,7 +30,7 @@ func TestNativeResultInputSurvivesPlanningAndRefusesLegacyExecution(t *testing.T
 		}
 		assessment := readiness.Assessment{Reconciliation: result}
 		current := commandPlan{assessment: assessment}
-		prepared, err := applyEffectInput(current, nil)
+		prepared, err := applyEffectInput(current)
 		if err != nil || len(prepared.NativeNarrowings) != 1 || !prepared.NativeNarrowings[0].SourceContract().Equal(action.SourceContract()) || !prepared.NativeNarrowings[0].Baseline().Equal(action.Baseline()) {
 			t.Fatal("planning conversion dropped native transition intent", err)
 		}

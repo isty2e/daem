@@ -5,52 +5,45 @@ import (
 	"regexp"
 	"strings"
 
-	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/target"
 )
 
 const (
 	MCPCodecPiNativeStdio CodecContractID = "pi-native-mcp-stdio-v1"
-	MCPCodecPiSharedStdio CodecContractID = "pi-shared-mcp-stdio-v1"
+	MCPCodecPiStdio       CodecContractID = "pi-shared-mcp-stdio-v1"
 )
 
-var piNativeServerName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var piMCPServerName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// PiMCPProjectionCodec projects recorded backend intent into its file contract.
-func PiMCPProjectionCodec(backend desiredmcp.Backend) CodecContractID {
-	switch backend {
-	case desiredmcp.BackendNative:
-		return MCPCodecPiNativeStdio
-	case desiredmcp.BackendAdapter:
-		return MCPCodecPiAdapterStdio
-	case desiredmcp.BackendShared:
-		return MCPCodecPiSharedStdio
-	default:
-		return ""
-	}
+func (id CodecContractID) IsPiMCP() bool {
+	return id == MCPCodecPiStdio || id.IsLegacyPiMCP()
 }
 
-// IsPiMCPSharedTransition identifies the sole allowed change of codec at one
+func (id CodecContractID) IsLegacyPiMCP() bool {
+	return id == MCPCodecPiAdapterStdio || id == MCPCodecPiNativeStdio
+}
+
+// IsPiMCPUpgrade identifies the sole allowed change of codec at one
 // managed entry. It does not attest to file contents or grant write authority.
-func IsPiMCPSharedTransition(previous, desired ProjectionContract) bool {
+func IsPiMCPUpgrade(previous, desired ProjectionContract) bool {
 	return previous.Address() == desired.Address() &&
-		(previous.CodecContractID() == MCPCodecPiNativeStdio || previous.CodecContractID() == MCPCodecPiAdapterStdio) &&
-		desired.CodecContractID() == MCPCodecPiSharedStdio
+		previous.CodecContractID().IsLegacyPiMCP() &&
+		desired.CodecContractID() == MCPCodecPiStdio
 }
 
-// PiNativeMCPNamespace validates the name and projects its upstream tool namespace.
-func PiNativeMCPNamespace(name string) (string, error) {
-	if !piNativeServerName.MatchString(name) {
+// PiMCPNamespace validates the name and projects its upstream tool namespace.
+func PiMCPNamespace(name string) (string, error) {
+	if !piMCPServerName.MatchString(name) {
 		return "", fmt.Errorf("Pi MCP server name must contain only letters, digits, underscores and hyphens to fit the builtin tool namespace")
 	}
 	return strings.ReplaceAll(name, "-", "_"), nil
 }
 
-// AdmitPiNativeMCPNamespaces rejects distinct names sharing a tool namespace while allowing exact-name overrides.
-func AdmitPiNativeMCPNamespaces(names []string) error {
+// AdmitPiMCPNamespaces rejects distinct names sharing a tool namespace while allowing exact-name overrides.
+func AdmitPiMCPNamespaces(names []string) error {
 	seen := make(map[string]string, len(names))
 	for _, name := range names {
-		namespace, err := PiNativeMCPNamespace(name)
+		namespace, err := PiMCPNamespace(name)
 		if err != nil {
 			return err
 		}
@@ -66,7 +59,7 @@ func AdmitPiNativeMCPNamespaces(names []string) error {
 func ImplementedMCPContracts() []MCPPlacement {
 	contracts := ImplementedMCPPlacements()
 	for _, id := range []MCPPlacementID{MCPPlacementPiProject, MCPPlacementPiGlobal} {
-		for _, codec := range []CodecContractID{MCPCodecPiNativeStdio, MCPCodecPiSharedStdio} {
+		for _, codec := range []CodecContractID{MCPCodecPiNativeStdio, MCPCodecPiAdapterStdio} {
 			placement, ok := MCPPlacementForCodec(id, codec)
 			if !ok {
 				panic("Pi MCP contract has no physical placement")
@@ -93,8 +86,8 @@ func MCPPlacementForCodec(id MCPPlacementID, codec CodecContractID) (MCPPlacemen
 	switch codec {
 	case MCPCodecPiNativeStdio:
 		placement.comparedFields = canonicalTokenSet([]string{"command", "args", "env", "enabled", "exposure"})
-	case MCPCodecPiSharedStdio:
-		placement.comparedFields = canonicalTokenSet([]string{"command", "args", "env"})
+	case MCPCodecPiAdapterStdio:
+		placement.comparedFields = canonicalTokenSet(piAdapterMCPComparedFields)
 	default:
 		return MCPPlacement{}, false
 	}

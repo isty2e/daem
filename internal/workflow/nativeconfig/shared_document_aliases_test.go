@@ -21,7 +21,7 @@ func TestOrdinaryAliasCandidatesRetainHistoryWithoutIntroducingUnselectedDesired
 	if err != nil {
 		t.Fatal(err)
 	}
-	contracts, err := lockrefine.MCPSubjects(environment.MCPServers(), nil, mcpcodec.CanonicalMCPBindingContribution)
+	contracts, err := lockrefine.MCPSubjects(environment.MCPServers(), mcpcodec.CanonicalMCPBindingContribution)
 	if err != nil || len(contracts) != 1 {
 		t.Fatalf("lower MCP contract: %v (%d contracts)", err, len(contracts))
 	}

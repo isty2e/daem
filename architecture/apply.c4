@@ -2,12 +2,15 @@ views {
   dynamic view directApply {
     title 'Authorized journaled Apply'
     description '''
-      Ordinary direct work with a current plan and no cleanup, metadata conversion or provider prerequisite.
+      Ordinary direct work with a current plan and no cleanup or metadata conversion.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
       A named preview binds the selected effects, write authority and all users sharing each selected path.
       A blocked named preview reports the conflict without issuing approval.
       An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
       Rechecking may narrow the unstarted work; the retained writes and authority still match.
+      Deferring a hook can withhold a script retirement. In a Pi MCP file, each newly present key must fit the
+      surviving namespace. Deferring a removal also defers any insertion that needs it. Check the resulting map
+      again after deferral or a fresh sibling merge, before publication.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
     '''
@@ -15,6 +18,8 @@ views {
     link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
     link ../internal/workflow/apply/managed_path_authority.go 'Path users and linked moves in the approval'
     link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
+    link ../internal/reconcile/output_conflicts.go 'Conflicting and dependent outputs'
+    link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'
@@ -56,14 +61,14 @@ views {
       A later failure leaves the release in effect. Recovery cannot start the remaining work.
     '''
     link ../internal/cli/management.go 'Policy edits and approval of local changes'
-    link ../internal/desired/managed_recipes.go 'Select each MCP binding independently of its provider'
+    link ../internal/desired/managed_recipes.go 'Select each MCP binding independently of packages'
     link ../internal/workflow/readiness/managed_path_release.go 'Check the full placement and use the reduced snapshot for the remaining assessment'
     link ../internal/workflow/readiness/setting_release.go 'Select settings and partition claims by document'
     link ../internal/workflow/apply/hook_release_test.go 'Release handlers and preserve shared scripts across recovery and replacement'
     link ../internal/workflow/apply/skill_release.go 'Separate possible group users from confirmed requests and bind them to approval'
     link ../internal/workflow/apply/setting_handoff.go 'Limit a local operation to recording a match or releasing an installation or setting'
     link ../internal/workflow/apply/setting_handoff_test.go 'Check the selected direction before approval and under leases'
-    link ../internal/workflow/apply/setting_release_test.go 'Re-entry, provider retention and edits to sibling settings'
+    link ../internal/workflow/apply/setting_release_test.go 'Re-entry and edits to sibling settings'
     link ../internal/workflow/apply/managed_path_release.go 'Bind approval to the exact State change and any selected global claims'
     link ../internal/workflow/apply/managed_path_release_test.go 'Interrupted publication, recovery and retry'
     link ../internal/workflow/apply/path_release_phase.go 'Compare the reserved work and authority with the fresh plan'
@@ -115,36 +120,34 @@ views {
     daem.commands.apply -> files.registries 'Settle terminal global adoption last'
   }
 
-  dynamic view providerPrerequisite {
-    title 'Pi provider prerequisite and fresh continuation'
+  dynamic view piMCPUpgrade {
+    title 'Upgrade a Pi MCP record and remove a sibling'
     description '''
-      Ordinary Apply installs a prerequisite Pi provider before core effects. An incompatible present or unobservable
-      provider is not treated as absent. After settlement, a newly conflicting output can be deferred by policy or
-      renewed consent. The revised direct program fits the original reservation, and the provider is not invoked again.
-      Requalification retains the approved hook-to-asset dependencies: deferring a hook can withhold an earlier
-      retirement even if the fresh plan omits it or proposes a record update instead.
-      When a protected native prefix precedes the provider, the continuation keeps its leases and compares its retained
-      state, claims and native suffix.
+      Both entries have the same older format. One is retained, the other omitted. The preview distinguishes
+      the record change from the deletion. A deferrable conflict holds all upgrades and old retirements in
+      this document together. Insertion, adoption or content updates in the same file require a later plan.
+      With no actual deletion, preserve the file, its mode and identity. No step selects a reader or package.
     '''
-    link ../internal/workflow/apply/provider_phase.go 'Provider attempt and settlement'
-    link ../internal/workflow/apply/provider_requalification.go 'Conflict policy and under-lease requalification'
-    link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
-    link ../internal/workflow/apply/execute_command.go 'Protected native provider continuation'
-    link ../internal/workflow/apply/provider_order_authorization_test.go 'Provider replan behavior'
+    link ../internal/reconcile/build/projection/pi_mcp_transition.go 'Compare the recorded and current projections'
+    link ../internal/effect/execute/preparation/aggregate.go 'Prepare one document change'
+    link ../internal/effect/journal/publication/native_capture_coverage.go 'Coverage alongside native work'
 
-    daem.commands.apply -> daem.safety 'Retain provider-stable identity and prepared final schedule'
-    daem.commands.apply -> daem.barrier 'Use the prior reservation for the provider phase'
-    daem.commands.apply -> daem.io.subprocess 'Attempt the selected provider route'
-    daem.io.subprocess -> host 'Install the qualified Pi provider'
-    daem.commands.apply -> daem.io.leases 'Release pre-provider leases for the ordinary replan'
-    daem.commands.apply -> daem.services.native 'Replan without leases with fresh provider and barrier evidence'
-    daem.commands.apply -> daem.safety 'Match stable facts and reserved work; qualify any deferrable conflict'
-    daem.commands.apply -> daem.cli.run 'Ask again if a new conflict needs a decision'
-    daem.commands.apply -> daem.io.leases 'Acquire qualified remaining domains'
-    daem.commands.apply -> daem.barrier 'Recheck the barrier and retained root before capturing revisions'
-    daem.commands.apply -> daem.services.native 'Rebuild the remaining plan under the leases'
-    daem.commands.apply -> daem.safety 'Match authority and bind the qualified remaining schedule'
-    daem.commands.apply -> daem.owners.effect 'Continue with the matched remaining work only'
+    daem.commands.apply -> daem.services.native 'Assess the selected work against the current lock'
+    daem.services.native -> daem.services.readiness 'Classify selected entries using local State and physical placement'
+    daem.services.readiness -> daem.io.observe 'Read one guarded Pi document'
+    daem.services.readiness -> daem.owners.reconcile 'Check the retained entry in both formats and qualify the omitted sibling'
+    daem.commands.apply -> daem.cli.run 'Disclose one management upgrade and one deletion'
+    operator -> daem.cli.run 'Approve both changes'
+    daem.cli.run -> daem.commands.apply 'Consume the approved plan'
+    daem.commands.apply -> daem.io.leases 'Acquire applicable leases'
+    daem.commands.apply -> daem.services.native 'Recheck the entries, ownership and approved work'
+    daem.commands.apply -> daem.barrier 'Reserve the qualified operation before effects'
+    daem.commands.apply -> daem.owners.effect 'Prepare only the removal and verify the complete surviving value'
+    daem.owners.effect -> daem.io.journal 'Capture one before and after image with the matching State and claims'
+    daem.owners.effect -> daem.io.storage 'Publish and verify the document without the omitted entry'
+    daem.owners.effect -> files.state 'Record the new contract and retire the removed entry'
+    daem.owners.effect -> files.registries 'Finalize any affected claims without transferring the survivor'
+    daem.owners.effect -> daem.io.journal 'Retire settled evidence'
   }
 
   dynamic view sourceHandoff {
@@ -153,7 +156,7 @@ views {
       One final manifest changes the source of a managed carrier. A selected native settings prefix commits before this
       phase. Settle the whole affected old set, including a swap between declarations, before qualifying the remainder.
       Independent output conflicts can be deferred at this boundary, without changing the planned acquisition.
-      Acquisition runs later, in the provider or final-route phase. This is not an atomic replacement: completed removals
+      Acquisition runs later, in the final-route phase. This is not an atomic replacement: completed removals
       remain on failure. A qualifying managed Pi Git pin change instead uses its recorded in-place transition.
     '''
     link ../internal/workflow/apply/carrier_handoff_phase.go 'Handoff prerequisite and remaining plan'
@@ -171,7 +174,7 @@ views {
     description '''
       A split native plan with an already installed Pi package sequence sharing a settings layer with managed keys,
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
-      A handoff or provider prerequisite, when selected, runs after the native prefix and before this continuation.
+      A source handoff, when selected, runs after the native prefix and before this continuation.
       The delegate\'s ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
       coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
       risk leaves the coupled change unwritten and does not undo the already invoked delegate.

@@ -155,11 +155,7 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 				}
 				defer prepared.Close()
 				planned := prepared.lifecycle.planned
-				providers, err := providerInstallActions(planned.assessment.MCPProviders)
-				if err != nil {
-					t.Fatal(err)
-				}
-				envelope, err := metadataMaintenanceEnvelopeFor(planned, providers)
+				envelope, err := metadataMaintenanceEnvelopeFor(planned)
 				if err != nil {
 					t.Fatalf("pre-lease compiler could not classify planned work: writes=%t native-plan=%t native-operation=%t: %v", writes, planned.nativePlan != nil, planned.nativeOperation != nil, err)
 				}

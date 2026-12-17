@@ -3,14 +3,13 @@ package authoring
 import (
 	"bytes"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/declaration"
 	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
 )
 
-func TestSatisfiedMCPBindingStillAddsMissingProvider(t *testing.T) {
+func TestSatisfiedMCPBindingDoesNotAddPackage(t *testing.T) {
 	original := []byte(`version = 1
 targets = ["pi"]
 
@@ -28,19 +27,8 @@ args = ["server.js"]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if change.ChangeKind != "append extension resource" || bytes.Equal(change.Content, original) {
-		t.Fatalf("provider insertion = %#v", change)
-	}
-	servers, err := declarationcodec.ScanMCPServerBlocks(change.Content)
-	if err != nil || len(servers) != 1 || servers[0].Server.Name != "local" {
-		t.Fatalf("server duplication: %#v, %v", servers, err)
-	}
-	providers, err := declarationcodec.ScanExtensionBlocks(change.Content)
-	if err != nil || len(providers) != 1 || providers[0].Extension.Carrier != "pi-package" {
-		t.Fatalf("provider insertion: %#v, %v", providers, err)
-	}
-	if strings.Contains(change.ManifestBlock, "[[mcp_server]]") {
-		t.Fatal("unchanged binding was presented as an inserted block")
+	if change.ChangeKind != "unchanged" || !bytes.Equal(change.Content, original) || change.ManifestBlock != "" || len(change.Warnings) != 0 {
+		t.Fatalf("satisfied Pi add changed the declaration: %#v", change)
 	}
 }
 

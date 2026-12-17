@@ -8,14 +8,21 @@ import (
 	tomlfields "github.com/isty2e/daem/internal/encoding/toml/fields"
 )
 
-// PositionManifestKeyError maps canonical-field failures to manifest guidance.
+// ValidateManifestFields rejects removed keys even in partial authoring reads.
 // Metadata must describe exactly the document range; ranges start on a line.
-func PositionManifestKeyError(content []byte, span DocumentRange, metadata tomlsyntax.Metadata, cause error) error {
+func ValidateManifestFields(content []byte, span DocumentRange, metadata tomlsyntax.Metadata, cause error) error {
 	var canonical *tomlfields.NonCanonicalKeyError
-	if !errors.As(cause, &canonical) {
+	var key tomlsyntax.Key
+	switch {
+	case metadata.IsDefined("mcp_server", "backend"):
+		key = tomlsyntax.Key{"mcp_server", "backend"}
+		cause = errors.New("mcp_server.backend is no longer supported; remove the field and run daem lock. Explicit packages remain separate")
+	case errors.As(cause, &canonical):
+		key = canonical.Key()
+	default:
 		return cause
 	}
-	line, column, ok := tomlsyntax.KeyPosition(content[span.Start:span.End], metadata, canonical.Key())
+	line, column, ok := tomlsyntax.KeyPosition(content[span.Start:span.End], metadata, key)
 	if ok {
 		line += bytes.Count(content[:span.Start], []byte{'\n'})
 	}

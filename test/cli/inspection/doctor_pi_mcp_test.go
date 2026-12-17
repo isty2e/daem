@@ -24,7 +24,6 @@ targets = ["pi"]
 [[mcp_server]]
 name = "context7"
 scope = "project"
-backend = "shared"
 transport = "stdio"
 command = "node"
 `)
@@ -53,13 +52,23 @@ command = "node"
 	assertDoctorJSONCheck(t, payload, "warn", "pi_mcp_reader_selection")
 	assertDoctorJSONCheck(t, payload, "warn", "pi_mcp_builtin_selection")
 	assertDoctorJSONCheck(t, payload, "warn", "pi_mcp_scope_overlap")
-	for check, version := range map[string]string{"pi_mcp_builtin_version": "4.2.0", "pi_mcp_adapter_version_global": "3.0.0-rc.1"} {
-		if detail := findDoctorJSONCheck(t, payload, "warn", check).Detail; !strings.Contains(detail, version) {
-			t.Fatalf("%s did not report version %s: %s", check, version, detail)
+	for _, removed := range []string{"pi_mcp_builtin_version", "pi_mcp_adapter_version", "4.2.0", "3.0.0-rc.1"} {
+		if strings.Contains(stdout.String(), removed) {
+			t.Errorf("obsolete reader metadata %q: %s", removed, stdout.String())
 		}
+	}
+	code, human, errOut := testkit.RunCapturedCLI("doctor", "--manifest", manifest, "--target", "pi", "--verbose")
+	if code != 0 || !strings.Contains(human, "Adapter") || !strings.Contains(human, "builtin") || strings.Contains(human+errOut, "4.2.0") {
+		t.Fatalf("passive doctor: %d %s %s", code, human, errOut)
 	}
 	if strings.Contains(stdout.String(), "private-sibling") {
 		t.Fatal("diagnostic disclosed unrelated entry contents")
 	}
+	testkit.WriteFile(t, agent, "settings.json", `{"credential":"private-fixture",`)
+	code, unavailable, errOut := testkit.RunCapturedCLI("doctor", "--manifest", manifest, "--target", "pi", "--json")
+	if code != 0 || strings.Contains(unavailable+errOut, "private-fixture") {
+		t.Fatalf("unsafe unavailable evidence: %d %s %s", code, unavailable, errOut)
+	}
+	assertDoctorJSONCheck(t, decodeDoctorJSONTestPayload(t, []byte(unavailable)), "skipped", "pi_mcp_reader_selection")
 	testkit.AssertPathMissing(t, log)
 }

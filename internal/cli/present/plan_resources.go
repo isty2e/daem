@@ -327,11 +327,7 @@ func printAggregateResourcePlan(output io.Writer, decision reconcile.AggregateSu
 	}
 	fmt.Fprintln(output, "    config: "+label)
 	printNativeKeyLocation(output, decision)
-	if decision.IsBlocked() {
-		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
-	} else if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentOutput() && decision.Detail() != "" {
-		fmt.Fprintln(output, "    detail: removal may change the effective host definition; runtime absence is not claimed")
-	}
+	printAggregateDetail(output, decision)
 }
 
 func completedAggregateLabel(decision reconcile.AggregateSubjectDecision) string {
@@ -350,6 +346,9 @@ func completedAggregateLabel(decision reconcile.AggregateSubjectDecision) string
 		case reconcile.ReasonManagedExisting:
 			return "recorded existing matching output"
 		case reconcile.ReasonStateStale:
+			if decision.UpgradesPiMCP() {
+				return "upgraded management record (entry unchanged)"
+			}
 			return "updated managed ownership"
 		default:
 			return "recorded managed output"

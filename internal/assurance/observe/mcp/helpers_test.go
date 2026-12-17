@@ -18,7 +18,7 @@ import (
 func claudeMCPRecord(t *testing.T) lock.LockedSubjectContract {
 	t.Helper()
 	server, binding := mcpRecordServer(t, target.TargetClaudeCode, target.ScopeProject, true)
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server}, nil)
+	graph, err := topologymcp.Binding(server, binding)
 	if err != nil {
 		t.Fatalf("MCPServer returned error: %v", err)
 	}
@@ -50,8 +50,8 @@ func claudeMCPRecord(t *testing.T) lock.LockedSubjectContract {
 
 func antigravityMCPRecord(t *testing.T) lock.LockedSubjectContract {
 	t.Helper()
-	server, _ := mcpRecordServer(t, target.TargetAntigravityCLI, target.ScopeGlobal, false)
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server}, nil)
+	server, binding := mcpRecordServer(t, target.TargetAntigravityCLI, target.ScopeGlobal, false)
+	graph, err := topologymcp.Binding(server, binding)
 	if err != nil {
 		t.Fatalf("MCPServer returned error: %v", err)
 	}
@@ -70,8 +70,8 @@ func antigravityMCPRecord(t *testing.T) lock.LockedSubjectContract {
 
 func openCodeMCPRecord(t *testing.T) lock.LockedSubjectContract {
 	t.Helper()
-	server, _ := mcpRecordServer(t, target.TargetOpenCode, target.ScopeProject, false)
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server}, nil)
+	server, binding := mcpRecordServer(t, target.TargetOpenCode, target.ScopeProject, false)
+	graph, err := topologymcp.Binding(server, binding)
 	if err != nil {
 		t.Fatalf("MCPServer returned error: %v", err)
 	}

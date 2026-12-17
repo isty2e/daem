@@ -98,14 +98,14 @@ func classifyAggregateProjection(
 		case hadBefore && !hasAfter:
 			delta.kind, delta.reason = reconcile.AggregateRemove, reconcile.ReasonRemovedFromManifest
 			_, delta.retiresAbsent = projection.absentSubjects[subject]
+			if before.CodecContractID().IsPiMCP() {
+				delta.detail = reconcile.PiMCPRemovalNotice
+			}
 		case hadBefore && hasAfter && before.Equal(after):
 			delta.kind, delta.reason = reconcile.AggregateNoOp, reconcile.ReasonAlreadyCurrent
 		case hadBefore && hasAfter && !before.Equal(after):
 			if sameProjection {
 				delta.kind, delta.reason = reconcile.AggregateRecord, reconcile.ReasonStateStale
-				if aggregate.IsPiMCPSharedTransition(before.Contract(), after.Contract()) {
-					delta.detail = "record shared Pi MCP management without changing the config file"
-				}
 			} else {
 				delta.kind, delta.reason = reconcile.AggregateReplace, reconcile.ReasonContentChanged
 			}

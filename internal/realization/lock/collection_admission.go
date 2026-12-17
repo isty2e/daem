@@ -7,7 +7,6 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -26,7 +25,7 @@ type lockedCollectionIndex struct {
 	nativeKeyProjections        map[entity.ID][]LockedSubjectContract
 	delegatedCarriers           map[topology.SubjectID]extensiontopology.Carrier
 	mcpProviderContracts        []LockedSubjectContract
-	piMCPContracts              []profile.PiMCPContract
+	piMCPCodec                  aggregate.CodecContractID
 }
 
 type managedPathOccupancy struct {
@@ -63,9 +62,9 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 	nativeKeyProjections := make(map[entity.ID][]LockedSubjectContract)
 	delegatedCarriers := make(map[topology.SubjectID]extensiontopology.Carrier)
 	mcpProviderContracts := make([]LockedSubjectContract, 0)
-	piMCPContracts := make([]profile.PiMCPContract, 0)
+	var piMCPCodec aggregate.CodecContractID
 
-	nativeMCPNames := make([]string, 0)
+	piMCPNames := make([]string, 0)
 
 	for _, subject := range subjects {
 		if existing, duplicate := seenSubjects[subject.SubjectID()]; duplicate {
@@ -108,10 +107,14 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 			if subject.EntityID().Kind() == entity.KindAgentConfig {
 				nativeKeyProjections[subject.EntityID()] = append(nativeKeyProjections[subject.EntityID()], subject)
 			}
-			if piContract, pi := profile.PiMCPContractForCodec(contribution.CodecContractID()); pi {
-				piMCPContracts = append(piMCPContracts, piContract)
-				if !piContract.RequiresProvider() {
-					nativeMCPNames = append(nativeMCPNames, subject.EntityID().Name())
+			switch codec := contribution.CodecContractID(); codec {
+			case aggregate.MCPCodecPiNativeStdio, aggregate.MCPCodecPiAdapterStdio, aggregate.MCPCodecPiStdio:
+				if piMCPCodec != "" && piMCPCodec != codec {
+					return lockedCollectionIndex{}, fmt.Errorf("mixed Pi MCP configuration forms are unsupported in a lock")
+				}
+				piMCPCodec = codec
+				if codec != aggregate.MCPCodecPiAdapterStdio {
+					piMCPNames = append(piMCPNames, subject.EntityID().Name())
 				}
 			}
 			key := managedAggregateOccupancy{
@@ -164,7 +167,7 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 			}
 		}
 	}
-	if err := aggregate.AdmitPiNativeMCPNamespaces(nativeMCPNames); err != nil {
+	if err := aggregate.AdmitPiMCPNamespaces(piMCPNames); err != nil {
 		return lockedCollectionIndex{}, err
 	}
 
@@ -197,7 +200,7 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 		nativeKeyProjections:        nativeKeyProjections,
 		delegatedCarriers:           delegatedCarriers,
 		mcpProviderContracts:        mcpProviderContracts,
-		piMCPContracts:              piMCPContracts,
+		piMCPCodec:                  piMCPCodec,
 	}, nil
 }
 

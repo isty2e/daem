@@ -405,23 +405,6 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			}
 		}
 	}
-	for _, prerequisite := range planned.assessment.MCPProviders {
-		action, present, err := prerequisite.InstallAction()
-		if err != nil {
-			return applyAuthorityEvidence{}, fmt.Errorf("derive MCP provider route authority: %w", err)
-		}
-		if !present {
-			continue
-		}
-		if err := builder.AddRoute(
-			string(action.Target()),
-			string(action.Scope()),
-			action.RouteRequest().RouteID(),
-			mutation.RouteContainmentUnknown,
-		); err != nil {
-			return applyAuthorityEvidence{}, err
-		}
-	}
 	for _, action := range planned.assessment.Reconciliation.CarrierAbsences() {
 		if action.Claim().Identity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry && action.RetiresClaim() && !carrierRegistryAdded {
 			if err := builder.AddLogicalPair(

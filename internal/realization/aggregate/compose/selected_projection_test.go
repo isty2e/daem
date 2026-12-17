@@ -60,9 +60,7 @@ func TestMCPCompositionPreservesForeignEntriesInsideParentEnvelope(t *testing.T)
 	if !found {
 		t.Fatal("Pi MCP fixture codec is unavailable")
 	}
-	canonical, err := mcpcodec.CanonicalPiMCPAdapterServerEntry(mcpcodec.PiMCPAdapterServerProjection{
-		ServerID: "selected", Command: "node", AdapterContract: aggregate.PiMCPAdapterStdioV1,
-	})
+	canonical, err := mcpcodec.CanonicalPiServerEntry(placement.ID(), "selected", "node", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

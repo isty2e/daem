@@ -32,10 +32,6 @@ func TestPiSourceFingerprintsAreDeterministicAndBindWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stable, err := providerStableFingerprint(withWarnings, reconcile.ContextApply)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	for _, rows := range [][]findings.Diagnostic{diagnostics, {diagnostics[2], diagnostics[0], diagnostics[1]}} {
 		repeated := planned
@@ -44,9 +40,8 @@ func TestPiSourceFingerprintsAreDeterministicAndBindWarnings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gotStable, err := providerStableFingerprint(repeated, reconcile.ContextApply)
-		if err != nil || !full.Equal(gotFull) || !stable.Equal(gotStable) {
-			t.Fatalf("repeated/reordered warning changed operation evidence: %v", err)
+		if !full.Equal(gotFull) {
+			t.Fatal("repeated/reordered warning changed operation evidence")
 		}
 	}
 
@@ -60,9 +55,8 @@ func TestPiSourceFingerprintsAreDeterministicAndBindWarnings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gotStable, err := providerStableFingerprint(variant, reconcile.ContextApply)
-		if err != nil || full.Equal(gotFull) || stable.Equal(gotStable) {
-			t.Fatalf("warning presence/detail was not bound into operation evidence: %v", err)
+		if full.Equal(gotFull) {
+			t.Fatal("warning presence/detail was not bound into operation evidence")
 		}
 	}
 }

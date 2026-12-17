@@ -9,12 +9,12 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeMCPManagedOverrideLifecycle(t *testing.T) {
+func TestPiMCPManagedOverrideLifecycle(t *testing.T) {
 	for _, removed := range []string{"global", "project", "both"} {
 		for _, reversed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("remove=%s/reversed=%t", removed, reversed), func(t *testing.T) {
 				project := newMCPCLIProject(t)
-				installNativeVersionFixture(t, project.root, "1.0.2")
+				installPiVersionFixture(t, project.root, "1.0.2")
 				t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 				agentRoot := filepath.Join(project.root, "agent")
 				t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
@@ -25,14 +25,14 @@ func TestPiNativeMCPManagedOverrideLifecycle(t *testing.T) {
 				testkit.WriteFile(t, project.root, ".pi/mcp.json", sibling)
 
 				for _, commands := range [][2]string{{"global-v1", "project-v1"}, {"global-v1", "project-v2"}, {"global-v2", "project-v2"}} {
-					testkit.WriteFile(t, project.root, "daem.toml", nativePiOverrideManifest(commands[0], commands[1], reversed))
+					testkit.WriteFile(t, project.root, "daem.toml", piMCPScopedManifest(commands[0], commands[1], reversed))
 					runMCPLock(t, project)
 					exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 					if exit != 0 {
 						t.Fatalf("managed override apply %v = %d: %s/%s", commands, exit, stdout, stderr)
 					}
-					assertNativePeerConfig(t, globalPath, commands[0])
-					assertNativePeerConfig(t, localPath, commands[1])
+					assertPiPeerConfig(t, globalPath, commands[0])
+					assertPiPeerConfig(t, localPath, commands[1])
 					globalBefore := string(testkit.ReadFile(t, globalPath))
 					localBefore := string(testkit.ReadFile(t, localPath))
 					exit, stdout, stderr = runMCPCLI(t, "status", "--manifest", project.manifestPath, "--check", "--json")
@@ -54,7 +54,7 @@ func TestPiNativeMCPManagedOverrideLifecycle(t *testing.T) {
 				if removed == "project" || removed == "both" {
 					local = ""
 				}
-				testkit.WriteFile(t, project.root, "daem.toml", nativePiOverrideManifest(global, local, reversed))
+				testkit.WriteFile(t, project.root, "daem.toml", piMCPScopedManifest(global, local, reversed))
 				runMCPLock(t, project)
 				if removed == "both" {
 					t.Setenv("PATH", t.TempDir())
@@ -63,8 +63,8 @@ func TestPiNativeMCPManagedOverrideLifecycle(t *testing.T) {
 				if exit != 0 {
 					t.Fatalf("coordinated peer removal = %d: %s/%s", exit, stdout, stderr)
 				}
-				assertNativePeerConfig(t, globalPath, global)
-				assertNativePeerConfig(t, localPath, local)
+				assertPiPeerConfig(t, globalPath, global)
+				assertPiPeerConfig(t, localPath, local)
 				exit, stdout, stderr = runMCPCLI(t, "status", "--manifest", project.manifestPath, "--check", "--json")
 				if exit != 0 {
 					t.Fatalf("post-removal convergence = %d: %s/%s", exit, stdout, stderr)
@@ -74,7 +74,7 @@ func TestPiNativeMCPManagedOverrideLifecycle(t *testing.T) {
 	}
 }
 
-func TestPiNativeMCPManagedOverrideDoesNotAuthorizeConflictingOrUnownedPeer(t *testing.T) {
+func TestPiMCPManagedOverrideDoesNotAuthorizeConflictingOrUnownedPeer(t *testing.T) {
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 
 	for _, peer := range []string{
@@ -85,10 +85,10 @@ func TestPiNativeMCPManagedOverrideDoesNotAuthorizeConflictingOrUnownedPeer(t *t
 	} {
 		t.Run(peer, func(t *testing.T) {
 			project := newMCPCLIProject(t)
-			installNativeVersionFixture(t, project.root, "1.0.2")
+			installPiVersionFixture(t, project.root, "1.0.2")
 			agentRoot := filepath.Join(project.root, "agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiOverrideManifest("global-v1", "project-v1", false))
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPScopedManifest("global-v1", "project-v1", false))
 			runMCPLock(t, project)
 			exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 			if exit != 0 {
@@ -111,10 +111,10 @@ func TestPiNativeMCPManagedOverrideDoesNotAuthorizeConflictingOrUnownedPeer(t *t
 
 	t.Run("unmanaged desired match", func(t *testing.T) {
 		project := newMCPCLIProject(t)
-		installNativeVersionFixture(t, project.root, "1.0.2")
+		installPiVersionFixture(t, project.root, "1.0.2")
 		agentRoot := filepath.Join(project.root, "agent")
 		t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-		testkit.WriteFile(t, project.root, "daem.toml", nativePiOverrideManifest("global-v1", "project-v1", false))
+		testkit.WriteFile(t, project.root, "daem.toml", piMCPScopedManifest("global-v1", "project-v1", false))
 		peer := `{"mcpServers":{"context7":{"command":"project-v1","env":{"TOKEN":"${SOURCE_TOKEN}"},"enabled":true,"exposure":"codemode"}}}`
 		testkit.WriteFile(t, project.root, ".pi/mcp.json", peer)
 		runMCPLock(t, project)
@@ -128,12 +128,12 @@ func TestPiNativeMCPManagedOverrideDoesNotAuthorizeConflictingOrUnownedPeer(t *t
 	})
 }
 
-func nativePiOverrideManifest(global, local string, reversed bool) string {
+func piMCPScopedManifest(global, local string, reversed bool) string {
 	binding := func(command, scope string) string {
 		if command == "" {
 			return ""
 		}
-		return fmt.Sprintf("\n[[mcp_server]]\nname = \"context7\"\ntargets = [\"pi\"]\nscope = %q\nbackend = \"native\"\ntransport = \"stdio\"\ncommand = %q\nenv = { TOKEN = { from_env = \"SOURCE_TOKEN\" } }\n", scope, command)
+		return fmt.Sprintf("\n[[mcp_server]]\nname = \"context7\"\ntargets = [\"pi\"]\nscope = %q\ntransport = \"stdio\"\ncommand = %q\nenv = { TOKEN = { from_env = \"SOURCE_TOKEN\" } }\n", scope, command)
 	}
 	globalBinding, localBinding := binding(global, "global"), binding(local, "project")
 	if reversed {
@@ -142,7 +142,7 @@ func nativePiOverrideManifest(global, local string, reversed bool) string {
 	return "version = 1\ntargets = [\"pi\"]\n" + globalBinding + localBinding
 }
 
-func assertNativePeerConfig(t *testing.T, path, command string) {
+func assertPiPeerConfig(t *testing.T, path, command string) {
 	t.Helper()
 	var config struct {
 		Unmanaged bool `json:"unmanaged"`

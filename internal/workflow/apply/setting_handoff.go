@@ -83,7 +83,7 @@ func requireAdoption(assessment readiness.Assessment, selected reconcile.Selecte
 	result := assessment.Reconciliation
 	refusal := fmt.Errorf("adoption requires an existing match without other reconciliation; use ordinary apply")
 
-	if result.HasErrors() || len(result.NativeNarrowings()) != 0 || len(result.Relations()) != 0 || len(result.RelationOrders()) != 0 || len(result.CarrierAdoptions()) != 0 || len(result.CarrierAbsences()) != 0 || len(result.Delegates()) != 0 || len(assessment.SequenceEdits) != 0 || len(assessment.MCPProviders) != 0 {
+	if result.HasErrors() || len(result.NativeNarrowings()) != 0 || len(result.Relations()) != 0 || len(result.RelationOrders()) != 0 || len(result.CarrierAdoptions()) != 0 || len(result.CarrierAbsences()) != 0 || len(result.Delegates()) != 0 || len(assessment.SequenceEdits) != 0 {
 		return refusal
 	}
 	for _, doc := range result.Aggregates() {

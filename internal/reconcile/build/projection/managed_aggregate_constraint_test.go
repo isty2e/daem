@@ -18,8 +18,8 @@ func TestAggregateSubjectConstraintBlocksAnOtherwiseWritableProjection(t *testin
 	subject := input.Expected[0].SubjectID()
 	constraint, err := NewAggregateSubjectConstraint(
 		subject,
-		reconcile.ReasonEffectiveStateConflict,
-		"provider-effective source defines the same name",
+		reconcile.ReasonOwnershipConflict,
+		"another owner controls the projection",
 	)
 	if err != nil {
 		t.Fatalf("NewAggregateSubjectConstraint returned error: %v", err)
@@ -32,10 +32,10 @@ func TestAggregateSubjectConstraintBlocksAnOtherwiseWritableProjection(t *testin
 	}
 	decision := onlyAggregateDecision(t, decisions)
 	if !decision.IsBlocked() ||
-		decision.Reason() != reconcile.ReasonEffectiveStateConflict ||
+		decision.Reason() != reconcile.ReasonOwnershipConflict ||
 		decision.MutatesHost() {
 		t.Fatalf(
-			"decision = %q/%q mutates=%t, want blocked effective conflict",
+			"decision = %q/%q mutates=%t, want blocked ownership conflict",
 			decision.Kind(),
 			decision.Reason(),
 			decision.MutatesHost(),
@@ -49,8 +49,8 @@ func TestAggregateSubjectConstraintPreservesNonLockCauseWithinProjection(t *test
 	items := aggregateItems(t, guard, audit)
 	constraint, err := NewAggregateSubjectConstraint(
 		guard.SubjectID(),
-		reconcile.ReasonEffectiveStateUnobserved,
-		"effective provider state is unobserved",
+		reconcile.ReasonOwnershipObservationMissing,
+		"ownership was not observed",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +70,8 @@ func TestAggregateSubjectConstraintPreservesNonLockCauseWithinProjection(t *test
 	result := mustReconciliationResult(t, nil, decisions)
 	views := aggregateSubjectDecisionsBySubject(t, result.Decisions())
 	for _, subject := range []topology.SubjectID{guard.SubjectID(), audit.SubjectID()} {
-		if got := views[subject]; got.Reason() != reconcile.ReasonEffectiveStateUnobserved {
-			t.Fatalf("subject %q reason = %q, want effective state unobserved", subject, got.Reason())
+		if got := views[subject]; got.Reason() != reconcile.ReasonOwnershipObservationMissing {
+			t.Fatalf("subject %q reason = %q, want missing ownership observation", subject, got.Reason())
 		}
 	}
 	if result.HasLockReadinessErrors() {
@@ -85,8 +85,8 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnObservationFailure(
 	items := aggregateItems(t, context7, filesystem)
 	constraint, err := NewAggregateSubjectConstraint(
 		context7.SubjectID(),
-		reconcile.ReasonProviderVersionIncompatible,
-		"provider version is incompatible",
+		reconcile.ReasonDestinationConflict,
+		"destination is occupied",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -110,14 +110,14 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnObservationFailure(
 	}
 	result := mustReconciliationResult(t, nil, decisions)
 	views := aggregateSubjectDecisionsBySubject(t, result.Decisions())
-	if got := views[context7.SubjectID()]; got.Reason() != reconcile.ReasonProviderVersionIncompatible {
-		t.Fatalf("constrained subject reason = %q, want provider version incompatible", got.Reason())
+	if got := views[context7.SubjectID()]; got.Reason() != reconcile.ReasonDestinationConflict {
+		t.Fatalf("constrained subject reason = %q, want destination conflict", got.Reason())
 	}
 	if got := views[filesystem.SubjectID()]; got.Reason() != reconcile.ReasonInvalidDesiredState {
 		t.Fatalf("unconstrained sibling reason = %q, want invalid desired state", got.Reason())
 	}
 	if result.HasLockReadinessErrors() {
-		t.Fatal("provider constraint plus observation failure requested a lock rebuild")
+		t.Fatal("destination constraint plus observation failure requested a lock rebuild")
 	}
 	decision := onlyAggregateDecision(t, decisions)
 	if decision.MutatesHost() || decision.MutatesState() {
@@ -151,8 +151,8 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 	}
 	constraint, err := NewAggregateSubjectConstraint(
 		context7.SubjectID(),
-		reconcile.ReasonEffectiveStateConflict,
-		"effective provider state conflicts",
+		reconcile.ReasonOwnershipConflict,
+		"ownership conflicts",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -172,14 +172,14 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 	}
 	result := mustReconciliationResult(t, nil, decisions)
 	views := aggregateSubjectDecisionsBySubject(t, result.Decisions())
-	if got := views[context7.SubjectID()]; got.Reason() != reconcile.ReasonEffectiveStateConflict {
-		t.Fatalf("constrained subject reason = %q, want effective state conflict", got.Reason())
+	if got := views[context7.SubjectID()]; got.Reason() != reconcile.ReasonOwnershipConflict {
+		t.Fatalf("constrained subject reason = %q, want ownership conflict", got.Reason())
 	}
 	if got := views[filesystem.SubjectID()]; got.Reason() != reconcile.ReasonInvalidDesiredState {
 		t.Fatalf("unconstrained sibling reason = %q, want invalid desired state", got.Reason())
 	}
 	if result.HasLockReadinessErrors() {
-		t.Fatal("effective-state constraint plus precondition failure requested a lock rebuild")
+		t.Fatal("ownership constraint plus precondition failure requested a lock rebuild")
 	}
 	decision := onlyAggregateDecision(t, decisions)
 	if decision.MutatesHost() || decision.MutatesState() {
@@ -188,28 +188,28 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 }
 
 func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
-	provider := aggregateMCPContract(t, "a-provider", "npx", []string{"-y", "provider"})
+	constrained := aggregateMCPContract(t, "a-constrained", "npx", []string{"-y", "constrained"})
 	lockOnly := aggregateMCPContract(t, "b-lock-only", "npx", []string{"-y", "lock-only"})
 	unaffected := aggregateMCPContract(t, "c-unaffected", "npx", []string{"-y", "unaffected"})
 	lockedOrders := [][]lock.LockedSubjectContract{
-		{provider, lockOnly, unaffected},
-		{provider, unaffected, lockOnly},
-		{lockOnly, provider, unaffected},
-		{lockOnly, unaffected, provider},
-		{unaffected, provider, lockOnly},
-		{unaffected, lockOnly, provider},
+		{constrained, lockOnly, unaffected},
+		{constrained, unaffected, lockOnly},
+		{lockOnly, constrained, unaffected},
+		{lockOnly, unaffected, constrained},
+		{unaffected, constrained, lockOnly},
+		{unaffected, lockOnly, constrained},
 	}
 
 	for index, lockedOrder := range lockedOrders {
-		expected := []lock.LockedSubjectContract{provider, unaffected}
+		expected := []lock.LockedSubjectContract{constrained, unaffected}
 		if index%2 != 0 {
-			expected = []lock.LockedSubjectContract{unaffected, provider}
+			expected = []lock.LockedSubjectContract{unaffected, constrained}
 		}
 		desired := aggregateItems(t, expected...)
 		constraint, err := NewAggregateSubjectConstraint(
-			provider.SubjectID(),
-			reconcile.ReasonProviderVersionIncompatible,
-			"provider version is incompatible",
+			constrained.SubjectID(),
+			reconcile.ReasonDestinationConflict,
+			"destination is occupied",
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -228,8 +228,8 @@ func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
 		}
 		result := mustReconciliationResult(t, nil, decisions)
 		views := aggregateSubjectDecisionsBySubject(t, result.Decisions())
-		if got := views[provider.SubjectID()]; got.Reason() != reconcile.ReasonProviderVersionIncompatible {
-			t.Fatalf("permutation %d provider reason = %q", index, got.Reason())
+		if got := views[constrained.SubjectID()]; got.Reason() != reconcile.ReasonDestinationConflict {
+			t.Fatalf("permutation %d constrained reason = %q", index, got.Reason())
 		}
 		if got := views[lockOnly.SubjectID()]; got.Reason() != reconcile.ReasonUnexpectedLockSubject {
 			t.Fatalf("permutation %d lock-only reason = %q", index, got.Reason())
@@ -252,8 +252,8 @@ func TestAggregateSubjectConstraintRejectsUnknownOrDuplicateSubjects(t *testing.
 	subject := input.Expected[0].SubjectID()
 	first, err := NewAggregateSubjectConstraint(
 		subject,
-		reconcile.ReasonEffectiveStateUnobserved,
-		"provider-effective source is opaque",
+		reconcile.ReasonOwnershipObservationMissing,
+		"ownership is unknown",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func TestAggregateSubjectConstraintRejectsUnknownOrDuplicateSubjects(t *testing.
 	foreign := syntheticManagedFileSubject(t, "foreign")
 	unknown, err := NewAggregateSubjectConstraint(
 		foreign,
-		reconcile.ReasonEffectiveStateConflict,
+		reconcile.ReasonOwnershipConflict,
 		"foreign constraint",
 	)
 	if err != nil {

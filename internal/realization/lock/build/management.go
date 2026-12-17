@@ -24,8 +24,8 @@ type PolicyLock struct {
 }
 
 // MatchPolicyLock qualifies the entire input before any rows can be dropped.
-// Rebuilding just the derived relations also catches stale order and provider
-// choices without reading the sources of surviving recipes.
+// Rebuilding derived relations catches stale order and projection contracts
+// without reading the sources of surviving recipes.
 func MatchPolicyLock(ctx context.Context, before desired.Environment, prior lock.File, options Options) (PolicyLock, error) {
 	if prior.Version != lock.CurrentVersion {
 		return PolicyLock{}, fmt.Errorf("policy edits require current discovery evidence; run daem lock")
@@ -96,8 +96,7 @@ func (base PolicyLock) Contract(ctx context.Context, selected desired.UnmanagedS
 		return nil, err
 	}
 	if id.Kind() == entity.KindExtension {
-		// Dropping a provider may make a different provider eligible for
-		// a surviving binding. Only removal and order restriction are safe.
+		// Only removal and order restriction are safe for surviving rows.
 		for _, row := range next.Locked.Subjects() {
 			if prior, ok := base.prior.Locked.Subject(row.SubjectID()); !ok || !prior.Equal(row) {
 				return nil, nil

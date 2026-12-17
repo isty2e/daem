@@ -40,8 +40,8 @@ func ScanUnmanagedBlocks(content []byte) ([]UnmanagedBlock, error) {
 
 	var decoded unmanagedRows
 	metadata, err := tomlfields.DecodeAdmitted(ctx, content, &decoded)
-	if err != nil {
-		return nil, declaration.PositionManifestKeyError(content, declaration.DocumentRange{End: len(content)}, metadata, err)
+	if err := declaration.ValidateManifestFields(content, declaration.DocumentRange{End: len(content)}, metadata, err); err != nil {
+		return nil, err
 	}
 	for _, key := range metadata.Undecoded() {
 		if key[0] == "unmanaged" {

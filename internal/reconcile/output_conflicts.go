@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -147,6 +148,9 @@ func (result Result) conflictDependencies(
 	}
 
 	for _, document := range result.aggregates {
+		if document.CodecContractID().IsPiMCP() {
+			document.piMCPDependencies(couple, link)
+		}
 		_, native := aggregate.AgentConfigSyntaxForCodec(document.CodecContractID())
 		var byKey map[output.KeyPath]topology.SubjectID
 		if native {
@@ -219,6 +223,49 @@ func (result Result) conflictDependencies(
 		}
 	}
 	return dependencies
+}
+
+// A retained legacy entry cannot be upgraded separately from a sibling
+// retirement. By contrast, only an insertion depends on freeing a name.
+func (document AggregateDecision) piMCPDependencies(couple func([]topology.SubjectID), link func(topology.SubjectID, topology.SubjectID)) {
+	var legacy []topology.SubjectID
+	upgrading := false
+	drops := make(map[string][]topology.SubjectID)
+	adds := make(map[string]topology.SubjectID)
+	for _, projection := range document.projections {
+		for _, state := range projection.previous {
+			if state.Contribution().CodecContractID().IsLegacyPiMCP() {
+				legacy = append(legacy, state.Subject())
+				upgrading = upgrading || projection.desired != nil
+			}
+		}
+		if len(projection.deltas) != 1 {
+			continue
+		}
+		subject := projection.deltas[0].subject
+		name, ok := topologymcp.ServerID(subject)
+		if !ok {
+			continue
+		}
+		key, err := aggregate.PiMCPNamespace(name)
+		if err != nil {
+			continue
+		}
+		switch {
+		case projection.desired == nil && len(projection.previous) != 0:
+			drops[key] = append(drops[key], subject)
+		case projection.desired != nil && len(projection.previous) == 0 && !projection.before.Present():
+			adds[key] = subject
+		}
+	}
+	if upgrading {
+		couple(legacy)
+	}
+	for key, add := range adds {
+		for _, drop := range drops[key] {
+			link(drop, add)
+		}
+	}
 }
 
 type configurationPlacement struct {

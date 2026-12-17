@@ -39,7 +39,7 @@ func printPlanResult(output io.Writer, planResult reconcile.Result, options Huma
 		}
 		for _, label := range []string{
 			"add managed output", "update managed output", "remove managed output",
-			"manage existing matching output", "update managed ownership", "record managed output",
+			"manage existing matching output", "update managed ownership", piMCPUpgradeLabel, "record managed output",
 			absentRetirementLabel, absentRelocationLabel, "blocked",
 		} {
 			if counts[label] != 0 {
@@ -117,14 +117,27 @@ func printAggregateRows(output io.Writer, decisions []reconcile.AggregateSubject
 			Escape(string(decision.Scope())),
 		)
 		printNativeKeyLocation(output, decision)
-		if decision.IsBlocked() {
-			fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
-		} else if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentOutput() &&
-			decision.Detail() != "" {
-			fmt.Fprintln(
-				output,
-				"    detail: removal may change the effective host definition; runtime absence is not claimed",
-			)
+		printAggregateDetail(output, decision)
+	}
+}
+
+const piMCPUpgradeLabel = "upgrade management record (entry unchanged)"
+
+func isPiMCPDecision(decision reconcile.AggregateSubjectDecision) bool {
+	return topologymcp.IsProjectionFor(target.TargetPi, decision.Scope(), decision.Subject())
+}
+
+func printAggregateDetail(output io.Writer, decision reconcile.AggregateSubjectDecision) {
+	if decision.IsBlocked() {
+		fmt.Fprintf(output, "    blocked: %s\n", actionReasonLabel(decision.Reason()))
+		if isPiMCPDecision(decision) && decision.Detail() != "" {
+			fmt.Fprintln(output, "    detail: "+Escape(decision.Detail()))
+		}
+	} else if decision.Kind() == reconcile.AggregateRemove && !decision.RetiresAbsentOutput() && decision.Detail() != "" {
+		if isPiMCPDecision(decision) {
+			fmt.Fprintln(output, "    detail: "+reconcile.PiMCPRemovalNotice)
+		} else {
+			fmt.Fprintln(output, "    detail: removal may change the effective host definition; runtime absence is not claimed")
 		}
 	}
 }
@@ -203,6 +216,9 @@ func aggregateLabel(decision reconcile.AggregateSubjectDecision) string {
 		case reconcile.ReasonManagedExisting:
 			return "manage existing matching output"
 		case reconcile.ReasonStateStale:
+			if decision.UpgradesPiMCP() {
+				return piMCPUpgradeLabel
+			}
 			return "update managed ownership"
 		}
 	}

@@ -724,10 +724,10 @@ func TestEffectCursorClassifiesForwardEffectsWithinEachPhase(t *testing.T) {
 	var builder EffectStructureBuilder
 	structure, err := builder.Compile(EffectSequence(
 		builder.ForwardPhase(
-			"provider",
+			"prefix",
 			EffectSequence(
-				builder.Step("provider-first", EffectStepForwardEffect),
-				builder.Step("provider-second", EffectStepForwardEffect),
+				builder.Step("prefix-first", EffectStepForwardEffect),
+				builder.Step("prefix-second", EffectStepForwardEffect),
 			),
 		),
 		builder.ForwardPhase(
@@ -744,8 +744,8 @@ func TestEffectCursorClassifiesForwardEffectsWithinEachPhase(t *testing.T) {
 		id   string
 		want ForwardEffectCheckpoint
 	}{
-		{id: "provider-first", want: ForwardEffectEstablishStateDir},
-		{id: "provider-second", want: ForwardEffectValidateStateDir},
+		{id: "prefix-first", want: ForwardEffectEstablishStateDir},
+		{id: "prefix-second", want: ForwardEffectValidateStateDir},
 		{id: "final-first", want: ForwardEffectEstablishStateDir},
 	} {
 		got, consumeErr := cursor.ConsumeForwardEffect(test.id)

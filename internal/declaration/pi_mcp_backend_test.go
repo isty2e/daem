@@ -1,42 +1,51 @@
 package declaration_test
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/declaration"
+	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
-	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 )
 
-func TestPiMCPBackendDeclarationAdmission(t *testing.T) {
-	for _, test := range []struct {
-		target string
-		field  string
-		want   desiredmcp.Backend
-	}{
-		{"pi", "", desiredmcp.BackendAdapter},
-		{"pi", "backend = \"adapter\"\n", desiredmcp.BackendAdapter},
-		{"pi", "backend = \"native\"\n", desiredmcp.BackendNative},
-		{"pi", "backend = \"unknown\"\n", ""},
-		{"codex", "", desiredmcp.BackendNative},
-		{"codex", "backend = \"native\"\n", ""},
-		{"claude-code", "backend = \"adapter\"\n", ""},
-	} {
-		t.Run(test.target+"/"+test.field, func(t *testing.T) {
-			content := fmt.Sprintf("version = 1\ntargets = [\"%s\"]\n\n[[mcp_server]]\nname = \"context7\"\n%s transport = \"stdio\"\ncommand = \"node\"\n", test.target, test.field)
-			manifest, err := declarationmanifest.Decode([]byte(content))
-			if test.want == "" {
-				if err == nil {
-					t.Fatal("unsupported backend declaration was admitted")
+func TestMCPServerRejectsRemovedBackendByPresence(t *testing.T) {
+	for _, selected := range []string{"pi", "codex"} {
+		recipe := fmt.Sprintf(`version = 1
+targets = [%q]
+[[mcp_server]]
+name = "demo"
+transport = "stdio"
+command = "node"
+`, selected)
+		exclusion := fmt.Sprintf(`[[unmanaged]]
+resources = ["mcp-server/demo"]
+scope = "project"
+targets = [%q]
+`, selected)
+		if _, err := declarationmanifest.Decode([]byte(recipe + exclusion)); err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range []string{`""`, `"adapter"`, `"native"`, `"shared"`, `"sensitive-value"`, `false`, `{ key = "sensitive-value" }`} {
+			for _, suffix := range []string{"", exclusion} {
+				input := []byte(recipe + `"backend" = ` + value + "\n" + suffix)
+				_, manifestErr := declarationmanifest.Decode(input)
+				_, headerErr := declaration.DecodeManifestHeader(input)
+				_, scanErr := declarationcodec.ScanMCPServerBlocks(input)
+				for _, err := range []error{manifestErr, headerErr, scanErr} {
+					var key declaration.UnknownManifestKeyError
+					if !errors.As(err, &key) || !strings.Contains(err.Error(), "mcp_server.backend") ||
+						!strings.Contains(err.Error(), "remove") || !strings.Contains(err.Error(), "daem lock") ||
+						strings.Contains(err.Error(), "sensitive-value") {
+						t.Fatalf("%s/%s: %v", selected, value, err)
+					}
+					if line, _, ok := key.Position(); !ok || line != 7 {
+						t.Fatalf("removed key position = %d, %v", line, ok)
+					}
 				}
-				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := manifest.MCPServers()[0].Bindings()[0].Backend(); got != test.want {
-				t.Fatalf("backend = %q, want %q", got, test.want)
-			}
-		})
+		}
 	}
 }

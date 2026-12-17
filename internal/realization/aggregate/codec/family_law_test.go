@@ -287,11 +287,7 @@ func aggregateLawMCPCanonical(
 			AdapterContract: aggregate.CodexGlobalMCPStdioEnvVarsV1,
 		})
 	case aggregate.MCPPlacementPiProject, aggregate.MCPPlacementPiGlobal:
-		canonical, err = mcpcodec.CanonicalPiMCPAdapterServerEntry(mcpcodec.PiMCPAdapterServerProjection{
-			ServerID: serverID, Command: command, Args: args,
-			Env:             map[string]string{"API_TOKEN": "${CONTEXT7_API_TOKEN}"},
-			AdapterContract: aggregate.PiMCPAdapterStdioV1,
-		})
+		canonical, err = mcpcodec.CanonicalPiServerEntry(placementID, serverID, command, args, map[string]string{"API_TOKEN": "${CONTEXT7_API_TOKEN}"})
 	default:
 		t.Fatalf("unhandled MCP placement %q", placementID)
 	}

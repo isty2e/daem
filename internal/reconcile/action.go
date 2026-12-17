@@ -33,12 +33,6 @@ const (
 	ReasonAggregateLockBlocked        ActionReason = "aggregate_lock_blocked"
 	ReasonAggregateSiblingBlocked     ActionReason = "aggregate_sibling_blocked"
 	ReasonMissingLiveObservation      ActionReason = "missing_live_observation"
-	ReasonEffectiveStateConflict      ActionReason = "effective_state_conflict"
-	ReasonEffectiveStateUnobserved    ActionReason = "effective_state_unobserved"
-	ReasonProviderVersionUnobserved   ActionReason = "provider_version_unobserved"
-	ReasonProviderVersionIncompatible ActionReason = "provider_version_incompatible"
-	ReasonProviderCodecMismatch       ActionReason = "provider_codec_mismatch"
-	ReasonHostPrerequisiteUnqualified ActionReason = "host_prerequisite_unqualified"
 	ReasonUnmanagedOutputExists       ActionReason = "unmanaged_output_exists"
 	ReasonManagedExisting             ActionReason = "managed_existing"
 	ReasonDestinationConflict         ActionReason = "destination_conflict"
@@ -67,12 +61,6 @@ func validateActionReason(reason ActionReason) error {
 		ReasonAggregateLockBlocked,
 		ReasonAggregateSiblingBlocked,
 		ReasonMissingLiveObservation,
-		ReasonEffectiveStateConflict,
-		ReasonEffectiveStateUnobserved,
-		ReasonProviderVersionUnobserved,
-		ReasonProviderVersionIncompatible,
-		ReasonProviderCodecMismatch,
-		ReasonHostPrerequisiteUnqualified,
 		ReasonUnmanagedOutputExists,
 		ReasonManagedExisting,
 		ReasonDestinationConflict,

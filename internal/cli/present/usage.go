@@ -355,10 +355,10 @@ func helpPages(context UsageContext) map[string]helpPage {
 		[]helpRow{
 			{"", "Admitted target/scope pairs: " + context.MCPAuthoringPlacements + "."},
 			{"", "Target omission succeeds only when the manifest identifies one admitted row."},
-			{"", "For Pi, add writes the shared form without selecting a runtime. Existing Pi declarations keep their recorded form."},
-			{"", "Only an existing legacy Adapter context can cause add to declare a missing pi-mcp-adapter provider."},
+			{"", "For Pi, add declares only an mcp.json entry. It does not select a reader or add a package."},
+			{"", "Pi names use ASCII letters, digits, _ and -. Distinct names must not match after replacing - with _ across both scopes."},
 			{"", "Environment mappings follow the selected placement's rules. Repeating add requires the complete matching map; it does not edit existing servers."},
-			{"", "Explicit backends and non-stdio transports are manifest-only. Writes by default."},
+			{"", "Only stdio is supported. Writes by default."},
 		},
 		[]string{"daem add mcp-server context7 npx --arg -y --arg @upstash/context7-mcp", "daem add mcp-server local-mcp local-mcp-server --target codex --dry-run"}, manifestDocumentReference)
 	pages["probe mcp-server"] = leaf("daem probe mcp-server", "daem probe mcp-server <name> [--manifest <path>] [--target <target>] [--scope <scope>] [options]", "launch one locked MCP command and test runtime dimensions",
@@ -463,7 +463,7 @@ func addRemovalPages(pages map[string]helpPage, workspace helpRow, target helpRo
 	for _, resource := range resources {
 		rules := []helpRow{{"", "Omitted target and scope remove the unique whole resource; ambiguous matches require enough selectors to identify one row."}}
 		if resource.kind == "mcp-server" {
-			rules = append(rules, helpRow{"", "Removing a Pi Adapter MCP row keeps its explicit pi-mcp-adapter package declaration; remove that extension separately. Native requires no provider package."})
+			rules = append(rules, helpRow{"", "Removing a Pi MCP server keeps any package declaration. After apply, another definition may take effect; check /mcp in the Pi session."})
 		}
 		rules = append(rules, helpRow{"", "Writes by default. Carrier uninstall effects remain apply work, not manifest authoring."})
 		pages["remove "+resource.kind] = leaf("daem remove "+resource.kind, "daem remove "+resource.kind+" "+resource.operand+" [options]", resource.summary,

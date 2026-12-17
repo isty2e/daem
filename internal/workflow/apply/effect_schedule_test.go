@@ -5,12 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 )
 
 func TestApplyForwardEffectScheduleFitsLegacyReservationDemand(t *testing.T) {
-	_, manifestPath := writePiProviderMCPFixture(t)
+	_, manifestPath := writePiPackageMCPFixture(t)
 	prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifestPath})
 	if err != nil {
 		t.Fatal(err)
@@ -21,14 +20,7 @@ func TestApplyForwardEffectScheduleFitsLegacyReservationDemand(t *testing.T) {
 		}
 	}()
 	planned := prepared.lifecycle.planned
-	providerActions, err := prepareMCPProviderPrerequisiteActions(
-		planned,
-		allowApplyScheduleRecoveryPreflight,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := stateDirEffectPlanFor(planned, providerActions)
+	plan, err := stateDirEffectPlanFor(planned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,21 +36,14 @@ func TestApplyForwardEffectScheduleFitsLegacyReservationDemand(t *testing.T) {
 	}
 }
 
-func TestProviderFinalEffectScheduleRejectsChangedManagedInput(t *testing.T) {
-	root, manifestPath := writePiProviderMCPFixture(t)
+func TestFinalEffectScheduleRejectsChangedManagedInput(t *testing.T) {
+	root, manifestPath := writePiPackageMCPFixture(t)
 	initial, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifestPath})
 	if err != nil {
 		t.Fatal(err)
 	}
 	planned := initial.lifecycle.planned
-	providerActions, err := prepareMCPProviderPrerequisiteActions(
-		planned,
-		allowApplyScheduleRecoveryPreflight,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := stateDirEffectPlanFor(planned, providerActions)
+	plan, err := stateDirEffectPlanFor(planned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,17 +76,16 @@ targets = ["pi"]
 			t.Fatal(err)
 		}
 	}()
-	if _, err := equivalentProviderFinalSchedule(
+	if _, err := equivalentFinalSchedule(
 		plan.schedule.finalBinding(),
 		changed.lifecycle.planned,
-		providerActions,
 	); err == nil {
 		t.Fatal("changed managed input retained the reserved final schedule")
 	}
 }
 
 func TestApplyForwardEffectScheduleIsDeterministic(t *testing.T) {
-	_, manifestPath := writePiProviderMCPFixture(t)
+	_, manifestPath := writePiPackageMCPFixture(t)
 	prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifestPath})
 	if err != nil {
 		t.Fatal(err)
@@ -112,22 +96,15 @@ func TestApplyForwardEffectScheduleIsDeterministic(t *testing.T) {
 		}
 	}()
 	planned := prepared.lifecycle.planned
-	providerActions, err := prepareMCPProviderPrerequisiteActions(
-		planned,
-		allowApplyScheduleRecoveryPreflight,
-	)
+	applyInput, err := applyEffectInput(planned)
 	if err != nil {
 		t.Fatal(err)
 	}
-	applyInput, err := applyEffectInput(planned, providerActions)
+	first, err := compileApplyForwardEffectSchedule(planned, applyInput)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := compileApplyForwardEffectSchedule(planned, providerActions, applyInput)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := compileApplyForwardEffectSchedule(planned, providerActions, applyInput)
+	second, err := compileApplyForwardEffectSchedule(planned, applyInput)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,5 +114,3 @@ func TestApplyForwardEffectScheduleIsDeterministic(t *testing.T) {
 		t.Fatal("identical apply facts produced different effect plans")
 	}
 }
-
-func allowApplyScheduleRecoveryPreflight(rootedpath.Authority) error { return nil }

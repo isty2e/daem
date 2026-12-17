@@ -26,7 +26,7 @@ import (
 
 func managedPiServerPair(t *testing.T) (string, daempaths.Paths) {
 	t.Helper()
-	root, manifest := writePiProviderMCPFixtureWithServers(t, `
+	root, manifest := writePiPackageMCPFixtureWithServers(t, `
 [[mcp_server]]
 name = "context7"
 targets = ["pi"]
@@ -43,7 +43,7 @@ transport = "stdio"
 command = "other"
 `)
 	t.Setenv("HOME", filepath.Join(root, "home"))
-	applyInitialPiProviderMCP(t, root, manifest)
+	applyInitialPiPackageMCP(t, root, manifest)
 	paths, err := daempaths.Resolve(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ command = "other"
 	return root, paths
 }
 
-func TestReleasePiMCPSettingKeepsSiblingAndProvider(t *testing.T) {
+func TestReleasePiMCPSettingKeepsSiblingAndPackage(t *testing.T) {
 	root, paths := managedPiServerPair(t)
 	manifest := paths.ManifestPath
 	before := loadApplyStatefile(t, paths.StatefilePath)
@@ -61,7 +61,7 @@ func TestReleasePiMCPSettingKeepsSiblingAndProvider(t *testing.T) {
 	}
 	want, err := before.WithoutManagedProjections([]topology.SubjectID{subject})
 	if err != nil || len(want.ManagedCarrierClaims()) != 1 || len(want.ManagedAggregates()) != 1 {
-		t.Fatalf("expected a surviving provider and sibling: %v", err)
+		t.Fatalf("expected a surviving package and sibling: %v", err)
 	}
 	path := filepath.Join(root, aggregate.PiProjectMCPConfigPath)
 	original, err := os.ReadFile(path)
@@ -75,7 +75,7 @@ func TestReleasePiMCPSettingKeepsSiblingAndProvider(t *testing.T) {
 		t.Fatal("expected one settled MCP release")
 	}
 	if !want.Equal(loadApplyStatefile(t, paths.StatefilePath)) {
-		t.Fatal("release changed the sibling or provider")
+		t.Fatal("release changed the sibling or package")
 	}
 	assertApplyFileContent(t, path, string(original))
 	if retry := applyPaths(t, input); retry.ActionCount != 0 {

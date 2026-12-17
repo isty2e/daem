@@ -6,29 +6,17 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 )
 
-// ObservationPurpose is one static observation question a surface may answer.
-type ObservationPurpose string
-
-const (
-	// ObservationRuntimeProbe is the catalogued MCP runtime-probe purpose.
-	ObservationRuntimeProbe ObservationPurpose = "runtime_probe"
-	// ObservationEffectiveConfiguration is passive effective-config observation.
-	ObservationEffectiveConfiguration ObservationPurpose = "effective_configuration"
-)
-
 // SurfaceView is one compiled MCP host-surface cell. It joins owner-local
 // facets with catalogued static observation capabilities.
 type SurfaceView struct {
-	id                   hostsurface.SurfaceID
-	key                  hostsurface.SurfaceKey
-	placement            aggregate.MCPPlacement
-	namespace            string
-	writeRouteID         string
-	removeRouteID        string
-	runtimeProbe         profile.MCPRuntimeProbeCapability
-	hasRuntimeProbe      bool
-	hasEffectiveObserver bool
-	providerAuthoring    bool
+	id              hostsurface.SurfaceID
+	key             hostsurface.SurfaceKey
+	placement       aggregate.MCPPlacement
+	namespace       string
+	writeRouteID    string
+	removeRouteID   string
+	runtimeProbe    profile.MCPRuntimeProbeCapability
+	hasRuntimeProbe bool
 }
 
 // ID returns the opaque internal surface identity.
@@ -52,35 +40,6 @@ func (view SurfaceView) RemoveRouteID() string { return view.removeRouteID }
 // RuntimeProbe returns the optional runtime-probe observation facet.
 func (view SurfaceView) RuntimeProbe() (profile.MCPRuntimeProbeCapability, bool) {
 	return view.runtimeProbe, view.hasRuntimeProbe
-}
-
-// ProviderAuthoringAdmitted reports whether the surface's target admits MCP
-// provider authoring.
-func (view SurfaceView) ProviderAuthoringAdmitted() bool {
-	return view.providerAuthoring
-}
-
-// ObservationPurposes returns static observation purposes for this surface.
-func (view SurfaceView) ObservationPurposes() []ObservationPurpose {
-	var purposes []ObservationPurpose
-	for _, purpose := range []ObservationPurpose{ObservationRuntimeProbe, ObservationEffectiveConfiguration} {
-		if view.SupportsObservation(purpose) {
-			purposes = append(purposes, purpose)
-		}
-	}
-	return purposes
-}
-
-// SupportsObservation reports static capability, not current evidence availability.
-func (view SurfaceView) SupportsObservation(purpose ObservationPurpose) bool {
-	switch purpose {
-	case ObservationRuntimeProbe:
-		return view.hasRuntimeProbe
-	case ObservationEffectiveConfiguration:
-		return view.hasEffectiveObserver
-	default:
-		return false
-	}
 }
 
 // IsDefaultVariant reports whether this cell is the family's default variant.

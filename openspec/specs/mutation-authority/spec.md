@@ -12,14 +12,30 @@ Before its first external or visible effect, an operation SHALL qualify the sele
 
 Revalidate the applicable declaration, lock, destination, project root, permission and storage evidence at the operation's boundaries. This includes post-effect or pre-publication checks where a change could invalidate a continued effect or durable successor. Do not broaden approved work, use an exhausted reservation, or reconstruct a spent reservation from an earlier plan. Compensation for an already attempted effect uses the owning operation's evidence.
 
-Replanning may account for the effects of a completed, approved phase. It must still match the authorized remaining work, fit the reservation and preserve the applicable effect order. A provider installation, for example, does not authorize changes to the rest of the plan. A cleanup-only recovery requires only recovery-root authority and does not borrow the active operation's host, state, or lock authority. See the Operation-Safety compiler in the [LikeC4 model](../../../architecture/model.c4) for the internal plan identities.
+Replanning may account for the effects of a completed, approved phase. It must still match the authorized remaining work, fit the reservation and preserve the applicable effect order. A package command does not authorize changes to the rest of the plan. A cleanup-only recovery requires only recovery-root authority and does not borrow the active operation's host, state, or lock authority. See the Operation-Safety compiler in the [LikeC4 model](../../../architecture/model.c4) for the internal plan identities.
 
 Cancellation or lost authority prevents later forward effects. Preserve a completed effect, a known process attempt or an uncertain publication as such; a later barrier failure does not establish that no effect happened or make a retry safe.
 
-#### Scenario: A provider installation changes work still to be done
+#### Scenario: A package command changes the remaining protected work
 
-- **WHEN** a fresh assessment after the provider attempt no longer matches the admitted remainder or cannot fit the existing reservation
-- **THEN** daem stops before the newly proposed effects and retains the known provider-attempt evidence
+- **WHEN** an independently requested package changes the protected native work that remains after its command, or that work no longer fits the reservation
+- **THEN** daem stops before the newly proposed effects and retains the known command outcome
+
+#### Scenario: A Pi entry changes after a management-only upgrade was approved
+
+- **WHEN** the selected address, ownership, recorded baseline or live entry no longer matches the evidence for the approved transition
+- **THEN** stop before replacing the management row. Approval does not extend to editing the document, taking ownership or changing a package
+
+#### Scenario: Approval includes the deletion of a different Pi entry
+
+- **WHEN** the operator approved a record upgrade and the ordinary removal of a sibling in one document
+- **THEN** recheck the retained entries in both formats, removal authority, expected document and ownership under the same leases. Capture the actual before and after images. A changed sibling cannot turn that approval into a replacement of the retained entry
+- **AND** if the operation is interrupted, qualify recovery against the recorded projections, State and claims, without rebuilding intent from the manifest. Recovery cannot write a retained entry merely to finish its conversion
+
+#### Scenario: The omitted sibling is already absent
+
+- **WHEN** an approved Pi record upgrade accompanies retirement of an already absent sibling and no entry needs deletion
+- **THEN** record both changes against the same unchanged file and mode. Verify the old and new State for the retained subject and the departure of the absent sibling. Neither change grants permission to write the document
 
 ### Requirement: Keep the state-directory and recovery barriers independent
 

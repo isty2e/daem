@@ -24,16 +24,6 @@ func TestApplyFingerprintSerializersRejectMalformedOwnerProjections(t *testing.T
 			want: "fingerprint apply plan:",
 		},
 		{
-			name: "provider stable",
-			run: func() error {
-				_, err := ProviderStableOperationFingerprint(ProviderStableIdentityInput{
-					ManagedPaths: malformed,
-				})
-				return err
-			},
-			want: "fingerprint post-provider apply plan:",
-		},
-		{
 			name: "remaining execution",
 			run: func() error {
 				_, err := RemainingApplyOperationFingerprint(RemainingApplyIdentityInput{

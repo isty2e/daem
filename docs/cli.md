@@ -216,10 +216,7 @@ cover read-only queries, operations that can skip a prompt, and JSON mode.
   effects, failures, destructive implications, uncertainty, and the nearest
   corrective action.
 - Relation-action rows describe relation decisions, not every planned host
-  effect. A no-op row means the relation itself needs no change. An Adapter
-  provider package can still need reinstalling, reported separately as
-  `provider_prerequisite: install_required`. During `apply`, that prerequisite
-  can replay the host install route.
+  effect. A no-op row means the relation itself needs no change.
   Observation-only rows include the reason; neither kind implies removal or
   verified runtime readiness.
 - On POSIX platforms, concrete next commands are rendered from an argument
@@ -415,9 +412,9 @@ Version `11` added `permission_safety` and explicit `output_ownership_release`.
 [Version `12`](#recover) adds `declaration_transaction` for `--declarations`.
 A terminal journal write can still omit `authority_kind`.
 
-Plan and apply results retain per-binding MCP `host_prerequisite` evidence,
-optional dimension `detail`, the unsupported Pi backend-transition
-classification, managed Pi Git pin-change actions and `pin_change` disclosure.
+Plan and apply results retain the MCP prerequisite dimensions and optional
+`detail` when reporting [MCP status](#status), as well as managed Pi Git
+pin-change actions and `pin_change` disclosure.
 
 Plan version `17` and apply-result version `23` distinguish an unsupported MCP
 effective observer from a supported observer whose evidence is unavailable.
@@ -950,7 +947,7 @@ Common authoring is intentionally curated:
 | Instruction | name, local/Git source, Git file path/ref, target, scope | S3 source and target-specific placement |
 | Hook | name, event, command, matcher, timeout, target, scope | status text, target overrides, assets, non-command handlers |
 | Host configuration | ID, prepared local/Git/S3 file, target, scope, host path, ownership, syntax | the same declaration fields; target profiles define placement and reservations |
-| MCP server | name, portable command, ordered args, env refs with uppercase source names, target, scope | exact absolute command path, other env source-name spellings, explicit backend, remote transport, auth, cwd, tool policy |
+| MCP server | name, portable command, ordered args, env refs with uppercase source names, target, scope | exact absolute command path, other env source-name spellings, remote transport, auth, cwd, tool policy |
 | Skill | source, Git path/ref, installed name, target, scope | resource id, install mode, repair and source policy |
 | Skill group | source root, exact members, Git path/ref, target, scope | selectors, install mode, repair and per-member policy |
 
@@ -1020,7 +1017,7 @@ Repeating MCP add requires the complete matching environment map, independently
 of flag order. Added, removed, changed or omitted mappings conflict with an
 existing declaration; add does not merge them. To change an existing server,
 edit the manifest, inspect `daem lock --dry-run`, then run `daem lock`.
-Remove/re-add does not preserve manual-only fields or backend selection.
+Remove/re-add does not preserve manual-only fields.
 
 Inputs refused by the `--env-from` name check, and MCP add's argument-shape
 and binding errors, omit submitted values from human and JSON diagnostics.
@@ -1030,16 +1027,19 @@ diagnostics. This is not a guarantee that all misplaced input disappears:
 accepted as a `--manifest` path can appear in later path diagnostics. Output
 suppression does not erase shell history, process arguments or external records.
 
-Without existing Pi bindings, `--target pi` records `backend = "shared"`.
-Add does not query Pi, choose a reader or declare a package for the shared form.
-An existing Pi context keeps its recorded form for new bindings. If you plan
-to extend an existing setup with shared declarations, first follow
-[Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
+For example, preview adding a Pi server to the project:
 
-An explicit `pi-mcp-adapter` package follows the usual extension rules when
-used with shared entries. For a legacy Adapter context, add still supplies a
-missing scoped provider with `npm:pi-mcp-adapter@^2.13.0` or reuses an eligible
-declared provider. Add changes only the manifest and lockfile.
+```sh
+daem add mcp-server demo node --arg server.js --env-from TOKEN=DEMO_TOKEN \
+  --target pi --scope project --dry-run --diff
+```
+
+Use `--scope global` for the Pi agent root. For the first or any later
+server, add writes just the binding and updates the adjacent lock as usual.
+It checks [active Pi names](manifest.md#mcp-servers) before editing. It does
+not run Pi, choose a reader or add an extension. If daem already manages
+older Pi entries, [upgrade them](install.md#upgrading-pi-mcp) before adding
+to the same file.
 
 Extension source is one opaque operand validated against the selected target's
 supported carrier row. Registry and host-source spelling are not separate CLI
@@ -1106,12 +1106,11 @@ inspect the changed keys or file before deleting anything. To keep the host
 values or file and release management, use
 [`unmanage`](#unmanage) followed by [`release`](#release) instead of applying the removal.
 
-Removing a Pi MCP row retains any explicit provider extension. A later apply
-uses the stored Native or Adapter codec to remove only its config contribution,
-without needing a working Pi binary for Native retirement. Remaining unowned
-definitions are reported conservatively as fallback, not runtime activation.
-Physical ownership and root-namespace checks still apply. Remove the provider
-extension separately only when the package relation itself is also undesired.
+Removing a Pi MCP row leaves extension declarations alone. A later apply
+uses the recorded file format and ownership to remove the managed entry,
+including its options, without running Pi. Another definition may take
+effect. Daem neither selects a fallback nor removes a package on the server's
+behalf. To keep the entry, [exclude it](#unmanage) instead.
 
 For extension rows, removal expresses desired relation absence. Manual deletion
 of the same row followed by `lock` produces the same later status/apply
@@ -1187,6 +1186,11 @@ is already gone, give the exact scope and target, for example
 leaves a missing or stale lock alone, run `daem lock` before applying.
 Local release does not require that step.
 
+You can exclude an older Pi name such as `my.demo` without renaming it or
+excluding a separate Codex recipe. Exclude or release a Pi package separately
+from the server. If dropping a package would leave a dangling reference in an
+old lock, `unmanage` writes the exclusion but leaves the lock for `daem lock`.
+
 ## `manage`
 
 Clear an exclusion when you want to manage the resource again. Daem needs
@@ -1203,8 +1207,11 @@ daem adopt agent-config preferences --key /model --dry-run
 
 If you never released the installation, its management can continue.
 Otherwise, [adopt](#adopt) an eligible match or review the ordinary apply
-plan. To lift a whole-configuration exclusion, omit `--key`. This keeps
-separate key exclusions. Lifting a single key under a whole exclusion would
+plan. Restoring a Pi server requires a valid [active name set](manifest.md#mcp-servers)
+across both scopes before the edit.
+
+To lift a whole-configuration exclusion, omit `--key`. This keeps separate
+key exclusions. Lifting a single key under a whole exclusion would
 also expose other keys, so daem refuses it.
 
 ## `attach extension`
@@ -1383,8 +1390,9 @@ For an already-satisfied add, `resource_count` is `1`, `change_count` is `0`,
 `changes` is `[]`, and `unchanged` contains the addressed resource. It has no
 prospective manifest block and does not generate a duplicate warning. Its
 `lockfile.status` independently reports `would_write`, `written`, or
-`unchanged`. If add must insert a missing Pi MCP provider, that insertion is
-still a change even when the requested server is already declared.
+`unchanged`. Adding one new Pi server produces one declaration change.
+`manifest_block` shows the actual TOML edit, with no `backend` or package
+selection.
 
 For policy edits, `selected` lists the addressed units, including any exact
 `key` pointer. `changes` lists the edits, and `change_count` is its length.
@@ -1596,6 +1604,14 @@ identifies a group by its `declaration` fingerprint and gives the `before`
 and `after` revisions. A group revision can change even when no active
 resource changes, so use `has_changes` rather than counting changed subjects.
 
+For MCP entries in `subject_changes`, the `before` and `after` objects use
+`realization.adapter_contract_version` to identify the file format, not an
+installed package version. Both Pi scopes
+use `pi-shared-mcp-stdio-v1`. The older `pi-native-mcp-stdio-v1` and
+`pi-mcp-adapter-stdio-v1` describe earlier records. These are not manifest
+values. A change of format can require a [relock](install.md#upgrading-pi-mcp)
+even with unchanged TOML.
+
 Carrier-derived subject names, source namespaces, relation keys, managed
 instance keys, and host-load identities are emitted unchanged only when the
 carrier grammar proves them public. Otherwise they use deterministic
@@ -1650,7 +1666,7 @@ reason and bounded owner/conflict detail so they agree with `status` without
 being mislabeled as unmanaged. It is an ownership inventory, not a convergence
 report; use status for the complete plan. It reads the statefile, ownership
 claims, and selected output paths or config documents, but it does not refresh
-sources or probe providers, delegated routes, runtime health, or extension
+sources or probe delegated routes, runtime health, or extension
 order. Aggregate rows identify the selected contribution and intentionally do
 not report a hash for the whole shared config file. An unmanaged aggregate row
 requires fresh codec evidence that the subject's contribution is physically
@@ -1799,28 +1815,19 @@ If either file contains recognized credential syntax or cannot be safely
 inspected, status reports the difference without showing either file's contents.
 A valid report still exits zero unless `--check` finds the selection non-clean.
 
-Read-only means no managed configuration or state mutation. For Native Pi MCP,
-status may run the bounded `pi --version` observation; it does not execute
-npm/pnpm/Bun location queries. See
-[Pi Native And Adapter](host-integrations.md#pi-native-and-adapter).
-Version observation does not request installation, updates or server startup.
+Read-only means no managed configuration or state mutation. For Pi MCP,
+status checks the selected file and ownership without running Pi. An
+[upgrade](install.md#upgrading-pi-mcp) can show pending management work even
+when the file needs no edit. Until it settles, `status --check` fails. A
+blocked Pi document does not hide independent results.
 
-Native qualification failures are per-binding `host_prerequisite = unqualified`
-evidence with a closed reason and causal detail. Other targets' status remains
-visible. They block `status --check` and publication, not plain status reporting.
-Native bindings require current host qualification evidence; other MCP bindings
-report `host_prerequisite = not_applicable`, separately from any Adapter
-`provider_prerequisite`. These dimensions do not certify runtime readiness.
-
-Unqualified host prerequisites use these reasons:
-
-| Reason | Meaning |
-| --- | --- |
-| `HOST_VERSION_UNQUALIFIED` | A stable Pi version in the admitted Native range was not observed. |
-| `HOST_SETTINGS_UNOBSERVED` | The applicable settings or source metadata cannot be interpreted within the bounded observation contract. |
-| `HOST_BUILTIN_DISABLED` | The applicable builtin MCP selection is disabled. |
-| `HOST_BUILTIN_UNOBSERVED` | Builtin selection depends on unsupported static selector syntax. |
-| `HOST_ADAPTER_CONFIGURED` | Known Adapter intent remains configured, regardless of its package filters. |
+In `mcp_statuses`, each Pi row uses `adapter_contract_version` for the
+[file format](#lock-comparison-json). In `host_dimensions`, both
+`host_prerequisite` and `provider_prerequisite` are `not_applicable`.
+The row omits `current_provider_version`. `effective_shadowing` is
+`unobserved` with reason `EFFECTIVE_OBSERVER_UNSUPPORTED`: daem doesn't
+predict which definition Pi loads. Use [`doctor`](#doctor) to investigate
+a reader problem.
 
 Default output groups each resource's selected placement or shared consumer
 set with its output/configuration transition and associated MCP observations.
@@ -1995,13 +2002,13 @@ daem apply [--manifest <path>] [--target <target> ...]
 
 `apply --dry-run` reports every selected mutation, blocker, delegated/host
 route, destructive implication, and uncertain postcondition without performing
-those mutations or routes. Native Pi MCP qualification may run the same
-bounded observation queries described under [status](#status). Both the plan
-and the write result can include the owner's [permission protection observation](#reading-permission-protection).
-An unqualified Native binding refuses the whole selected plan before publication;
-apply does not silently skip it and publish the other work. Narrow by target with
-`--target`, or select independent direct work by name. This preflight rule does not promise
-rollback for a later delegated failure after effects begin.
+those mutations or routes. Both the plan and the write result can include the
+owner's [permission protection observation](#reading-permission-protection).
+A Pi MCP entry needs no preliminary package operation. An independently
+selected package still has its own checks and can block the selected plan.
+Preflight does not promise rollback for a later delegated failure after
+effects begin.
+
 In a terminal, `apply` can offer to leave conflicting outputs alone and apply
 the independent work. For example, if you changed the Pi theme in the host,
 you can leave it alone and update project instructions. The preview lists both
@@ -2021,6 +2028,14 @@ daem has not started.
 `--yes` on its own keeps strict apply behavior. A successful run can have
 zero changes and deferred outputs; use `status --check` to check whether
 everything is current.
+
+For Pi MCP, deferring a removal also defers any insertion that needs it to
+[avoid a name collision](host-integrations.md#what-changes-in-the-file).
+When upgrading older records, a deferred conflict on one upgrade or old
+retirement holds all those changes in the same file, even retirement of an
+already absent entry. This also applies to conflicts found during rechecks.
+An invalid declaration or [unsupported combination](install.md#upgrading-pi-mcp)
+cannot be deferred.
 
 Use `--only` to apply a declared `instruction`, `skill`, or `agent-config`
 output. Repeat it to select more than one resource. Use `--target` to resolve a
@@ -2180,8 +2195,9 @@ shadowed, stale, unavailable, ambiguous, or conflicting rows cannot acquire a
 claim. Antigravity CLI external rows remain source-inexact because current host
 state does not retain their declared marketplace source.
 
-`apply --dry-run --diff` emits one diff per physical file: singular `target` for
-one consumer or the complete canonical `targets` for a shared file. Collection
+`apply --dry-run --diff` groups file previews by physical file: singular `target`
+for one consumer or the complete canonical `targets` for a shared file. Pi MCP
+entry changes appear in the action list, outside the file diff count. Collection
 allows up to 4 MiB of combined current and desired content per file, 16 MiB per
 operation, and 4,096 managed-path decisions. It marks omitted content and reports
 the count of uninspected decisions if the decision limit is reached.
@@ -2238,8 +2254,8 @@ this path, and `recorded` describes local management before the operation.
 A move can include `previous_uses` for its old path or `move_sources`
 linking a new path to separate departure actions.
 
-The schemas also cover management exclusions. This build does not yet
-accept `[[unmanaged]]` in a manifest. In `status`, `path_exclusions` lists
+For [management exclusions](manifest.md#management-exclusions), `status`
+reports `path_exclusions`. It lists
 selected declarations, even when no work remains. On a path, `exclusion`
 can identify a matching recipe (`here`), a recorded use (`recorded`), or
 a target whose destination is unknown (`possible`). If an existing match
@@ -2258,11 +2274,9 @@ distinguishes retiring management from deleting a file.
 
 For `effective_shadowing`, `state: "unobserved"` with reason
 `EFFECTIVE_OBSERVER_UNSUPPORTED` means the catalog does not provide an
-effective-config observer for that placement. Only Pi placements currently
-provide one, for both Adapter and Native backends. `EFFECTIVE_STATE_UNOBSERVED`
-instead means current evidence from a supported observer is unavailable or
-unobservable, such as an opaque Pi config layer; it remains individually
-visible in basic output. Neither reason means the binding is unshadowed.
+effective-config observer for that placement. Pi reports this pair for both
+scopes. `EFFECTIVE_STATE_UNOBSERVED` instead means a supported observer could
+not obtain current evidence. Neither reason means the binding is unshadowed.
 
 Relation-order `detail` is path-neutral prose derived from typed reasons or
 outcomes; raw evidence is verbose-only. Local or opaque source namespaces,
@@ -2361,13 +2375,10 @@ unprovable StateDir access needs repair/restored access before apply or recover.
 These are not `apply_refused`; never delete reserved names to bypass them.
 
 For normal apply, `phase` and `outcome` distinguish pre-effect refusal,
-incomplete effects and complete compensation. Messages come only from typed facts, not internal
-error strings. `mcp_backend_transition_unsupported` identifies a direct change
-between stored and desired Pi codecs, with the binding, backends and retirement
-guidance. It can refuse planning before an execution envelope exists.
-`rolled_back` requires compensation for every attempted effect; a
-retained provider prerequisite or any effect outside the journal keeps the
-result `incomplete`. Ordinary JSON retains its closed detail; common CLI errors
+incomplete effects and complete compensation. Messages come only from typed
+facts, not internal error strings. `rolled_back` requires compensation for
+every attempted effect; an effect outside the journal keeps the result
+`incomplete`. Ordinary JSON retains its closed detail; common CLI errors
 separate the primary cause from repair guidance over the same classified facts.
 Verbose evidence is bounded and sanitized. Projection, diff,
 confirmation, diagnostic and output failures retain this boundary.
@@ -2791,6 +2802,12 @@ replacement, removal, artifact access, and recovery-provenance capture in
 selected cache, workspace, state, data, and target directories (or their
 nearest existing parents). Existing files and managed state are not changed.
 These checks do not certify server durability or concurrent-writer exclusion.
+
+For Pi MCP, doctor reports passive evidence of an excluded builtin, a
+configured Adapter or the same name at both scopes. It distinguishes these
+from settings or files it couldn't inspect. It doesn't qualify reader versions
+or determine which server a session uses. These checks don't authorize or
+block a file edit. See [Pi MCP](host-integrations.md#pi-mcp).
 
 Doctor warns when the build is outside official support but can run workspace
 workflows. That warning does not skip the usual checks. An active interrupted

@@ -275,6 +275,14 @@ func (projection AggregateProjectionEffect) validate(
 		return fmt.Errorf("aggregate projection effect differs from document snapshot")
 	}
 	_, hook := aggregate.HookPlacementForCodec(projection.contract.CodecContractID())
+	if projection.desired != nil && !projection.contract.Equal(projection.desired.Contract()) {
+		if !aggregate.IsPiMCPUpgrade(projection.contract, projection.desired.Contract()) ||
+			projection.kind != AggregateEffectRecord || !before.SelectedValueEqual(expected) ||
+			len(projection.previous) != 1 || !projection.previous[0].Contribution().Contract().Equal(projection.contract) ||
+			len(projection.desired.Contributions()) != 1 || projection.desired.Contributions()[0].SubjectID() != projection.previous[0].Subject() {
+			return fmt.Errorf("aggregate contract change must retain the recorded Pi MCP entry")
+		}
+	}
 	remainder := hook && projection.kind == AggregateEffectReplace && projection.desired == nil && len(projection.previous) > 0
 	if !remainder && !projection.RetiresAbsentProjection() && projection.expected.Present() != (projection.desired != nil) {
 		return fmt.Errorf("aggregate projection desired presence differs from expected state")

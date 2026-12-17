@@ -153,19 +153,7 @@ func CanonicalMCPBindingContribution(
 		if err != nil {
 			return nil, err
 		}
-		switch placement.CodecContractID() {
-		case aggregate.MCPCodecPiNativeStdio:
-			return canonicalPiNativeServerEntry(serverID, command, args, env)
-		case aggregate.MCPCodecPiSharedStdio:
-			return canonicalPiSharedServerEntry(placement.ID(), serverID, command, args, env)
-		}
-		return CanonicalPiMCPAdapterServerEntry(PiMCPAdapterServerProjection{
-			ServerID:        serverID,
-			Command:         command,
-			Args:            args,
-			Env:             env,
-			AdapterContract: adapterContract,
-		})
+		return CanonicalPiServerEntry(placement.ID(), serverID, command, args, env)
 	default:
 		return nil, fmt.Errorf("unsupported MCP placement %q", placement.ID())
 	}

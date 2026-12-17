@@ -70,7 +70,7 @@ func validateNativeCaptureContext(ctx context.Context, paths Paths, batch Native
 	return ctx.Err()
 }
 
-func validateNativeCaptureWork(before, after durable.Snapshot, edits []compose.ProjectionEdit, mutations []journalrecord.CaptureMutation, completions []durablecarrier.ManagedCarrierClaim) error {
+func validateNativeCaptureWork(before, after durable.Snapshot, edits []compose.ProjectionEdit, mutations []journalrecord.CaptureMutation, completions []durablecarrier.ManagedCarrierClaim, codecs aggregate.CodecCatalog) error {
 	if err := journalrecord.ValidateCaptureMutations(mutations); err != nil {
 		return err
 	}
@@ -104,7 +104,10 @@ func validateNativeCaptureWork(before, after durable.Snapshot, edits []compose.P
 	}
 
 	contracts := make(map[documentCaptureContractKey]struct{})
-	retainedRecords := make(map[topology.SubjectID]aggregate.ProjectionContract)
+	upgraded, err := journalrecord.ValidatePiMCPUpgrades(before, after, mutations, codecs)
+	if err != nil {
+		return err
+	}
 	paths := make(map[topology.SubjectID]struct{})
 	wholeRecords := make(map[aggregate.DocumentAddress]topology.SubjectID)
 	for _, edit := range edits {
@@ -115,9 +118,7 @@ func validateNativeCaptureWork(before, after durable.Snapshot, edits []compose.P
 	for _, mutation := range mutations {
 		if contract, present := mutation.AggregateContract(); present {
 			contracts[documentCaptureContractKey{address: contract.Address(), codec: contract.CodecContractID()}] = struct{}{}
-			if mutation.RetainsAggregateContent() && contract.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
-				retainedRecords[mutation.Subject()] = contract
-			}
+
 			continue
 		}
 		paths[mutation.Subject()] = struct{}{}
@@ -185,12 +186,8 @@ func validateNativeCaptureWork(before, after durable.Snapshot, edits []compose.P
 				}
 			}
 			if _, joined := contracts[documentCaptureContractKey{address: contract.Address(), codec: contract.CodecContractID()}]; !joined {
-				if side == 0 {
-					next, present := unchanged[row.Subject()]
-					retained, recorded := retainedRecords[row.Subject()]
-					if present && recorded && retained.Equal(next.Contribution().Contract()) && aggregate.IsPiMCPSharedTransition(contract, retained) {
-						continue
-					}
+				if upgraded[row.Subject()] {
+					continue
 				}
 				return fmt.Errorf("changed aggregate %q has no selected capture actor", row.Subject())
 			}

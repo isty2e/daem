@@ -21,7 +21,7 @@ import (
 
 // OutputInventoryInput contains the persisted declaration and observation
 // capabilities needed to classify selected output occupancy. It deliberately
-// omits source, provider, relation, order, and delegate observation.
+// omits source, relation, order, and delegate observation.
 type OutputInventoryInput struct {
 	Paths                   daempaths.Paths
 	Resolver                liveobserve.DestinationResolver

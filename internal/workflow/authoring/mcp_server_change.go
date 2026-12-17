@@ -8,10 +8,12 @@ import (
 
 	"github.com/isty2e/daem/internal/declaration"
 	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
+	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	"github.com/isty2e/daem/internal/desired/entity"
 	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/target"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
@@ -35,53 +37,30 @@ func BuildAddMCPServerChange(document ManifestDocument, request AddMCPServerRequ
 	if err != nil {
 		return Change{}, err
 	}
-	serverKey, err := mcpServerAuthoringKeyFor(server, header, "incoming mcp_server")
+	content, changeKind, err := ApplyAddMCPServerToManifest(document.Content, server, header)
 	if err != nil {
 		return Change{}, err
 	}
-	server, providerPlan, err := planSelectedMCPAuthoring(document.Content, header, server, serverKey)
+	environment, err := declarationmanifest.Decode(content)
 	if err != nil {
-		return Change{}, err
+		return Change{}, fmt.Errorf("resulting manifest is invalid: %w", err)
 	}
-
-	content := document.Content
-	changeKind := ""
-	manifestBlocks := make([]string, 0, 2)
-	if providerPlan.extension != nil {
-		content, _, err = ApplyAddExtensionToManifest(content, *providerPlan.extension, header)
+	if server.Targets[0] == string(target.TargetPi) {
+		servers, err := environment.ManagedMCPServers()
 		if err != nil {
 			return Change{}, err
 		}
-		manifestBlocks = append(
-			manifestBlocks,
-			strings.TrimRight(declarationcodec.RenderExtensionBlock(*providerPlan.extension), "\n"),
-		)
-		changeKind = "append extension and mcp_server resources"
-	}
-	beforeServer := content
-	content, mcpChangeKind, err := ApplyAddMCPServerToManifest(content, server, header)
-	if err != nil {
-		return Change{}, err
-	}
-	serverChanged := !bytes.Equal(beforeServer, content)
-	if changeKind == "" {
-		changeKind = mcpChangeKind
-	} else if !serverChanged {
-		changeKind = "append extension resource"
-	}
-	if err := document.validateResult(content); err != nil {
-		return Change{}, err
+		if err := refine.ValidatePiMCPNames(servers); err != nil {
+			return Change{}, err
+		}
 	}
 	warnings, err := mcpServerAuthoringWarnings(server)
 	if err != nil {
 		return Change{}, err
 	}
-	warnings = append(warnings, plainWarnings(providerPlan.warnings)...)
-	if serverChanged {
-		manifestBlocks = append(
-			manifestBlocks,
-			strings.TrimRight(declarationcodec.RenderMCPServerBlock(server), "\n"),
-		)
+	var manifestBlock string
+	if !bytes.Equal(content, document.Content) {
+		manifestBlock = strings.TrimRight(declarationcodec.RenderMCPServerBlock(server), "\n")
 	}
 
 	return Change{
@@ -90,7 +69,7 @@ func BuildAddMCPServerChange(document ManifestDocument, request AddMCPServerRequ
 		Content:       content,
 		ResourceID:    name,
 		ChangeKind:    changeKind,
-		ManifestBlock: strings.Join(manifestBlocks, "\n\n"),
+		ManifestBlock: manifestBlock,
 		Warnings:      warnings,
 	}, nil
 }

@@ -76,7 +76,6 @@ const (
 	FailureReasonCarrierAbsenceBlocked         FailureReason = "carrier_absence_blocked"
 	FailureReasonRelationOrderRiskExpanded     FailureReason = "relation_order_risk_expanded"
 	FailureReasonRelationOrderUnauthorized     FailureReason = "relation_order_not_authorized"
-	FailureReasonMCPBackendTransition          FailureReason = "mcp_backend_transition_unsupported"
 	FailureReasonDelegateAttemptFailed         FailureReason = "delegate_attempt_failed"
 	FailureReasonHostRouteAttemptFailed        FailureReason = "host_route_attempt_failed"
 	FailureReasonCarrierPostconditionFailed    FailureReason = "carrier_removal_postcondition_failed"
@@ -117,7 +116,6 @@ type Failure struct {
 	phase                     FailurePhase
 	outcome                   FailureOutcome
 	barrier                   recoverygate.State
-	backendTransition         *readiness.MCPBackendTransitionError
 	nativeSupport             nativeSupportReason
 	documentAdmission         *nativeoperation.DocumentAdmissionError
 	selinuxLabel              *storagecommit.SELinuxLabelError
@@ -158,10 +156,7 @@ func ClassifyFailure(err error, result CommandResult) Failure {
 		}
 		failure.cleanupRecordsCleared = failure.cleanupRecordsCleared && step.Outcome == workspacecleanup.Retired
 	}
-	switch failure.reason {
-	case FailureReasonMCPBackendTransition:
-		errors.As(err, &failure.backendTransition)
-	case FailureReasonApplyRefused:
+	if failure.reason == FailureReasonApplyRefused {
 		var nativeSupport nativeSupportError
 		errors.As(err, &nativeSupport)
 		failure.nativeSupport = nativeSupport.reason
@@ -267,10 +262,6 @@ func classifyFailureReason(err error, executionAttempted bool) FailureReason {
 		return FailureReasonRelationOrderUnauthorized
 	}
 
-	var transition *readiness.MCPBackendTransitionError
-	if errors.As(err, &transition) {
-		return FailureReasonMCPBackendTransition
-	}
 	var delegateFailure executedelegate.ExecutionError
 	if errors.As(err, &delegateFailure) {
 		return FailureReasonDelegateAttemptFailed
@@ -317,11 +308,6 @@ func (failure Failure) Detail() string {
 func (failure Failure) PrimaryDetail() string {
 	var detail string
 	switch failure.reason {
-	case FailureReasonMCPBackendTransition:
-		detail = "Pi MCP backend transition is unsupported"
-		if failure.backendTransition != nil {
-			detail = failure.backendTransition.Summary()
-		}
 	case FailureReasonInterruptedApply, FailureReasonInterruptedApplyFileSetFence:
 		detail = "interrupted apply journal is present"
 	case FailureReasonJournalCleanupIncomplete, FailureReasonJournalCleanupFileSetFence:
@@ -340,16 +326,6 @@ func (failure Failure) PrimaryDetail() string {
 		detail = failure.reasonDetail()
 	}
 	return failure.withOutcomeFacts(detail)
-}
-
-func (failure Failure) MCPBackendRepairInstruction() string {
-	if failure.reason != FailureReasonMCPBackendTransition {
-		return ""
-	}
-	if failure.backendTransition != nil {
-		return failure.backendTransition.RepairInstruction()
-	}
-	return "retire the existing binding before re-authoring"
 }
 
 func (failure Failure) NativeSupportRepairInstruction() string {
@@ -433,11 +409,6 @@ func (failure Failure) reasonDetail() string {
 		return "extension order risk expanded after carrier changes"
 	case FailureReasonRelationOrderUnauthorized:
 		return "the updated extension order was not authorized"
-	case FailureReasonMCPBackendTransition:
-		if failure.backendTransition != nil {
-			return failure.backendTransition.Error()
-		}
-		return "Pi MCP backend transition is unsupported; retire the existing binding before re-authoring"
 	case FailureReasonDelegateAttemptFailed:
 		return "a delegated host command attempt failed"
 	case FailureReasonHostRouteAttemptFailed:
@@ -560,18 +531,17 @@ type commandContext struct {
 }
 
 type commandPlan struct {
-	result                  CommandResult
-	context                 commandContext
-	assessment              readiness.Assessment
-	projectRoot             *rootedpath.CapturedRoot
-	barrier                 recoverygate.EffectAuthority
-	cleanup                 *workspacecleanup.Plan
-	pathRelease             *managedPathRelease
-	preserved               []preservedReleasePath
-	nativePlan              *nativePlanInputs
-	nativeOperation         *nativeconfig.AssessmentOperation
-	handoffReservation      []carrierabsence.Action
-	settledProviderCarriers map[string]struct{}
+	result             CommandResult
+	context            commandContext
+	assessment         readiness.Assessment
+	projectRoot        *rootedpath.CapturedRoot
+	barrier            recoverygate.EffectAuthority
+	cleanup            *workspacecleanup.Plan
+	pathRelease        *managedPathRelease
+	preserved          []preservedReleasePath
+	nativePlan         *nativePlanInputs
+	nativeOperation    *nativeconfig.AssessmentOperation
+	handoffReservation []carrierabsence.Action
 }
 
 func (planned commandPlan) stateAdmission() ownershipobserve.StateAdmission {
@@ -611,7 +581,7 @@ func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 	if err != nil {
 		return DryRunPlan{}, err
 	}
-	planned, err := planReadinessAtPaths(ctx, input, reconcile.ContextDryRun, paths)
+	planned, err := planReadinessAtPathsWithBarrierValidation(ctx, input, reconcile.ContextDryRun, paths, nil, nil)
 	if !planned.result.ReconciliationReady && canPlanRecoveryCleanup(input, paths, planned.result.LockfilePath) && workspacecleanup.MayQualify(err) {
 		return planDryRunWithRecoveryCleanup(ctx, input, paths, planned, err)
 	}
@@ -828,40 +798,6 @@ func BuildDiffs(ctx context.Context, result DryRunPlan) (DryRunDiffCollection, e
 		nil,
 		result.planned.context.physicalBudget,
 		result.planned.assessment.NativeApproval,
-	)
-}
-
-func planReadiness(ctx context.Context, input CommandInput, operationContext reconcile.OperationContext) (commandPlan, error) {
-	paths, err := daempaths.Resolve(input.ManifestPath)
-	if err != nil {
-		return commandPlan{}, err
-	}
-	return planReadinessAtPaths(ctx, input, operationContext, paths)
-}
-
-func planReadinessAtPaths(
-	ctx context.Context,
-	input CommandInput,
-	operationContext reconcile.OperationContext,
-	paths daempaths.Paths,
-) (commandPlan, error) {
-	return planReadinessAtPathsWithBarrier(ctx, input, operationContext, paths, nil)
-}
-
-func planReadinessAtPathsWithBarrier(
-	ctx context.Context,
-	input CommandInput,
-	operationContext reconcile.OperationContext,
-	paths daempaths.Paths,
-	barrier *recoverygate.EffectAuthority,
-) (commandPlan, error) {
-	return planReadinessAtPathsWithBarrierValidation(
-		ctx,
-		input,
-		operationContext,
-		paths,
-		barrier,
-		nil,
 	)
 }
 

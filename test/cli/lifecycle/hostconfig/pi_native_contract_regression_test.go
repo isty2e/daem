@@ -11,7 +11,7 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeBuiltinExclusionsRefuseBeforePublication(t *testing.T) {
+func TestPiMCPBuiltinExclusionsDoNotBlockPublication(t *testing.T) {
 	for _, test := range []struct{ name, global, project string }{
 		{"project bang exact", `{}`, `{"extensions":["!builtin:mcp"]}`},
 		{"project bang glob", `{}`, `{"extensions":["!builtin:*"]}`},
@@ -23,20 +23,20 @@ func TestPiNativeBuiltinExclusionsRefuseBeforePublication(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			project := newMCPCLIProject(t)
 			t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
-			installNativeVersionFixture(t, project.root, "1.0.2")
+			installPiVersionFixture(t, project.root, "1.0.2")
 			agentRoot := filepath.Join(project.root, "agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest("project"))
 			testkit.WriteFile(t, agentRoot, "settings.json", test.global)
 			testkit.WriteFile(t, project.root, ".pi/settings.json", test.project)
 			runMCPLock(t, project)
 
 			exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
-			if exit == 0 {
-				t.Fatalf("disabled builtin published: %s / %s", stdout, stderr)
+			if exit != 0 {
+				t.Fatalf("disabled builtin blocked publication: %s / %s", stdout, stderr)
 			}
-			testkit.AssertPathMissing(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath))
-			testkit.AssertPathMissing(t, filepath.Join(project.root, ".daem", "state.json"))
+			testkit.ReadFile(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath))
+			runMCPCLIExpect(t, 0, "disabled builtin is independent", "status", "--check", "--manifest", project.manifestPath)
 			testkit.AssertFileContent(t, filepath.Join(agentRoot, "settings.json"), test.global)
 			testkit.AssertFileContent(t, filepath.Join(project.root, ".pi", "settings.json"), test.project)
 
@@ -45,22 +45,22 @@ func TestPiNativeBuiltinExclusionsRefuseBeforePublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			projection, present, err := locked.Locked.Subjects()[0].ManagedAggregateContribution()
-			if err != nil || !present || projection.Contribution().CodecContractID() != aggregate.MCPCodecPiNativeStdio {
-				t.Fatal("refusal changed the recorded Native contract")
+			if err != nil || !present || projection.Contribution().CodecContractID() != piMCPWireContract {
+				t.Fatal("reader settings changed the recorded Pi MCP contract")
 			}
 		})
 	}
 }
 
-func TestPiNativeBuiltinProjectReenableCanPublish(t *testing.T) {
+func TestPiMCPBuiltinProjectReenableCanPublish(t *testing.T) {
 	project := newMCPCLIProject(t)
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
-	installNativeVersionFixture(t, project.root, "1.0.2")
+	installPiVersionFixture(t, project.root, "1.0.2")
 	agentRoot := filepath.Join(project.root, "agent")
 	t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
 	global := `{"extensions":["-builtin:mcp"]}`
 	local := `{"extensions":["!builtin:*","+builtin:mcp"]}`
-	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
+	testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest("project"))
 	testkit.WriteFile(t, agentRoot, "settings.json", global)
 	testkit.WriteFile(t, project.root, ".pi/settings.json", local)
 	runMCPLock(t, project)
@@ -73,21 +73,20 @@ func TestPiNativeBuiltinProjectReenableCanPublish(t *testing.T) {
 		Servers map[string]json.RawMessage `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(testkit.ReadFile(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath)), &config); err != nil || len(config.Servers["context7"]) == 0 {
-		t.Fatalf("Native publication = %#v, %v", config, err)
+		t.Fatalf("Pi MCP publication = %#v, %v", config, err)
 	}
 	testkit.AssertFileContent(t, filepath.Join(agentRoot, "settings.json"), global)
 	testkit.AssertFileContent(t, filepath.Join(project.root, ".pi", "settings.json"), local)
 }
 
-func TestPiNativeGlobalRetirementDistinguishesDependentOverrides(t *testing.T) {
+func TestPiMCPGlobalRetirementDoesNotPredictEffectiveReader(t *testing.T) {
 	for _, test := range []struct {
 		name, project string
-		dependent     bool
 	}{
-		{"enabled override", `{"mcpServers":{"context7":{"enabled":true}}}`, true},
-		{"empty override", `{"mcpServers":{"context7":{}}}`, true},
-		{"exposure override", `{"mcpServers":{"context7":{"exposure":"codemode"}}}`, true},
-		{"full replacement", `{"mcpServers":{"context7":{"command":"echo"}}}`, false},
+		{"enabled override", `{"mcpServers":{"context7":{"enabled":true}}}`},
+		{"empty override", `{"mcpServers":{"context7":{}}}`},
+		{"exposure override", `{"mcpServers":{"context7":{"exposure":"codemode"}}}`},
+		{"full replacement", `{"mcpServers":{"context7":{"command":"echo"}}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			project := newMCPCLIProject(t)
@@ -95,8 +94,8 @@ func TestPiNativeGlobalRetirementDistinguishesDependentOverrides(t *testing.T) {
 			t.Setenv("HOME", filepath.Join(project.root, "home"))
 			agentRoot := filepath.Join(project.root, "agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-			installNativeVersionFixture(t, project.root, "1.0.2")
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("global"))
+			installPiVersionFixture(t, project.root, "1.0.2")
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest("global"))
 			runMCPLock(t, project)
 			exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 			if exit != 0 {
@@ -111,14 +110,9 @@ func TestPiNativeGlobalRetirementDistinguishesDependentOverrides(t *testing.T) {
 			if exit != 0 {
 				t.Fatalf("retirement preview = %d, %s / %s", exit, stdout, stderr)
 			}
-			if test.dependent {
-				if strings.Contains(stdout, "same-name definition remains effective") || !strings.Contains(stdout, "depends on the removed definition") {
-					t.Fatalf("dependent override notice = %s", stdout)
-				}
-			} else if !strings.Contains(stdout, "higher-precedence same-name definition remains effective") {
-				t.Fatalf("full replacement notice = %s", stdout)
+			if !strings.Contains(stdout, "context7") || strings.Contains(stdout, "remains effective") || strings.Contains(stdout, "depends on the removed definition") {
+				t.Fatalf("retirement predicted runtime behavior or omitted the server: %s", stdout)
 			}
-
 			exit, stdout, stderr = runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 			if exit != 0 {
 				t.Fatalf("retirement = %d, %s / %s", exit, stdout, stderr)

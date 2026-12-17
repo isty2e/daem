@@ -119,6 +119,7 @@ func TestManifestEditorSchemaStructuralRejections(t *testing.T) {
 		{"unknown source key", codex + "[[skill]]\nname = \"review\"\nsource = { path = \"./missing\", mode = \"vendor\", extra = \"value\" }\n"},
 		{"wrong source value kind", codex + "[[skill]]\nname = \"review\"\nsource = { path = true, mode = \"vendor\" }\n"},
 		{"missing command", claude + mcp},
+		{"removed MCP backend", claude + mcp + `command = "node"` + "\nbackend = \"\"\n"},
 		{"extra command property", claude + mcp + "command = { path = \"/missing/tool\", runner = \"other\" }\n"},
 		{"wrong command path kind", claude + mcp + "command = { path = true }\n"},
 		{"env value is a reference object", claude + mcp + "command = \"npx\"\nenv = { TOKEN = \"not-a-reference\" }\n"},

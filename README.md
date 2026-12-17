@@ -11,6 +11,9 @@ differ by host; see [Feature Support](docs/features.md).
 
 ## Install
 
+Already using daem? Check the [upgrade steps](docs/install.md#upgrade) first,
+including [how to keep existing Pi MCP entries](docs/install.md#upgrading-pi-mcp).
+
 Install the latest stable binary for macOS 26 or newer on Apple silicon or
 Linux on x86-64:
 

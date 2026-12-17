@@ -53,13 +53,14 @@ func validateAdmittedMCPProjection(
 	if !realization.Equal(expectedRealization) {
 		return true, fmt.Errorf("MCP realization does not match the admitted placement profile")
 	}
-	spec, ok := mcpProjectionLockSpecForCodec(profilePlacement.ID(), profilePlacement.CodecContractID())
+	spec, ok := storedMCPProjectionLockSpec(profilePlacement)
 	if !ok {
 		return true, fmt.Errorf("MCP placement %q has no admitted lock refinement", profilePlacement.ID())
 	}
 	providerContribution, hasProviderContribution := contract.MCPProviderContribution()
-	if spec.ProviderRequired != hasProviderContribution {
-		if spec.ProviderRequired {
+	requiresProvider := profilePlacement.CodecContractID() == aggregate.MCPCodecPiAdapterStdio
+	if requiresProvider != hasProviderContribution {
+		if requiresProvider {
 			return true, fmt.Errorf("MCP placement %q requires a provider contribution", profilePlacement.ID())
 		}
 		return true, fmt.Errorf("MCP placement %q does not admit a provider contribution", profilePlacement.ID())
@@ -122,10 +123,7 @@ func validateMCPProviderContributionCollection(index lockedCollectionIndex) erro
 				carrier.Key().Target(),
 			)
 		}
-		expected, admitted, err := profile.MCPProviderContributionForTarget(
-			placement.Target(),
-			carrier,
-		)
+		expected, admitted, err := profile.StoredPiMCPProviderContribution(carrier)
 		if err != nil {
 			return err
 		}
@@ -140,17 +138,20 @@ func validateMCPProviderContributionCollection(index lockedCollectionIndex) erro
 	return nil
 }
 
+// Earlier Native plans could not coexist with a declared Adapter. Do not
+// interpret a package selector at all for the current file contract.
 func validatePiMCPContextCollection(index lockedCollectionIndex) error {
-	if !profile.HasLegacyPiMCPBindings(index.piMCPContracts) {
-		return profile.AdmitPiMCPContext(index.piMCPContracts, false)
+	if index.piMCPCodec != aggregate.MCPCodecPiNativeStdio && index.piMCPCodec != aggregate.MCPCodecPiAdapterStdio {
+		return nil
 	}
-	adapterDeclared := false
 	for _, carrier := range index.delegatedCarriers {
-		_, admitted, err := profile.MCPProviderContributionForTarget(carrier.Key().Target(), carrier)
+		_, admitted, err := profile.StoredPiMCPProviderContribution(carrier)
 		if err != nil {
 			return err
 		}
-		adapterDeclared = adapterDeclared || admitted
+		if admitted && index.piMCPCodec == aggregate.MCPCodecPiNativeStdio {
+			return fmt.Errorf("native Pi MCP cannot be combined with a declared pi-mcp-adapter")
+		}
 	}
-	return profile.AdmitPiMCPContext(index.piMCPContracts, adapterDeclared)
+	return nil
 }

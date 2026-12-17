@@ -20,33 +20,32 @@ import (
 )
 
 type projectionPlanningInput struct {
-	hookProposals           map[topology.SubjectID]reconcile.HookProposal
-	hooks                   topologyhook.Model
-	operationContext        reconcile.OperationContext
-	environment             desired.Environment
-	locked                  lock.LockedSection
-	selectedTargets         reconcile.SelectedTargets
-	selectedProjections     reconcile.SelectedProjections
-	supplyObservations      []observe.ExactSupplyObservation
-	currentState            durable.Snapshot
-	managedPathStates       []durable.ManagedPathState
-	managedPathEvidence     []observe.ManagedPathEvidence
-	installedHookUses       reconcile.HookAssetUses
-	desiredHookUses         reconcile.HookAssetUses
-	aggregateExpected       []lock.LockedSubjectContract
-	aggregateDesired        []aggregate.SubjectContribution
-	aggregateConstraints    []reconcileprojection.AggregateSubjectConstraint
-	aggregateRemovalNotices []reconcileprojection.AggregateRemovalNotice
-	aggregateStates         []durable.ManagedAggregateState
-	aggregateEvidence       []observe.AggregateEvidence
-	aggregateFailures       []observe.AggregateObservationFailure
-	aggregatePreconditions  []observe.AggregatePreconditionEvidence
-	manageUnmanagedMatches  bool
-	owner                   stateauthority.Authority
-	ownership               []observe.OwnershipObservation
-	codecs                  aggregate.CodecCatalog
-	nativeNarrowings        []reconcile.NativeNarrowingAction
-	nativeWholeAdoptions    []reconcileprojection.NativeWholeAdoptionPlan
+	hookProposals          map[topology.SubjectID]reconcile.HookProposal
+	hooks                  topologyhook.Model
+	operationContext       reconcile.OperationContext
+	environment            desired.Environment
+	locked                 lock.LockedSection
+	selectedTargets        reconcile.SelectedTargets
+	selectedProjections    reconcile.SelectedProjections
+	supplyObservations     []observe.ExactSupplyObservation
+	currentState           durable.Snapshot
+	managedPathStates      []durable.ManagedPathState
+	managedPathEvidence    []observe.ManagedPathEvidence
+	installedHookUses      reconcile.HookAssetUses
+	desiredHookUses        reconcile.HookAssetUses
+	aggregateExpected      []lock.LockedSubjectContract
+	aggregateDesired       []aggregate.SubjectContribution
+	aggregateConstraints   []reconcileprojection.AggregateSubjectConstraint
+	aggregateStates        []durable.ManagedAggregateState
+	aggregateEvidence      []observe.AggregateEvidence
+	aggregateFailures      []observe.AggregateObservationFailure
+	aggregatePreconditions []observe.AggregatePreconditionEvidence
+	manageUnmanagedMatches bool
+	owner                  stateauthority.Authority
+	ownership              []observe.OwnershipObservation
+	codecs                 aggregate.CodecCatalog
+	nativeNarrowings       []reconcile.NativeNarrowingAction
+	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
 
 func buildProjectionDecisions(input projectionPlanningInput) (
@@ -157,9 +156,8 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 	}
 	aggregates, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
 		Locked: aggregateLocked, Expected: input.aggregateExpected, Desired: input.aggregateDesired,
-		Constraints:    constraints,
-		RemovalNotices: input.aggregateRemovalNotices,
-		States:         input.aggregateStates, Evidence: input.aggregateEvidence,
+		Constraints: constraints,
+		States:      input.aggregateStates, Evidence: input.aggregateEvidence,
 		ObservationFailures:    input.aggregateFailures,
 		PreconditionEvidence:   input.aggregatePreconditions,
 		SelectedTargets:        input.selectedTargets,

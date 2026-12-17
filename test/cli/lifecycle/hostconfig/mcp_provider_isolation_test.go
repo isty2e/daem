@@ -45,7 +45,7 @@ source = { host_source = "`+source+`" }
 			}
 			packageLocked = true
 		case "example":
-			if _, mediated := subject.MCPProviderContribution(); mediated {
+			if bytes.Contains(testkit.ReadFile(t, project.lockfilePath), []byte("mcp_provider_contribution")) {
 				t.Fatal("OpenCode MCP server was bound to a Pi provider")
 			}
 			serverLocked = true

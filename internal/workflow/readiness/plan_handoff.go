@@ -21,7 +21,6 @@ type carrierPlanningFacts struct {
 
 type assessmentDecisionPlan struct {
 	result      reconcile.Result
-	providers   []MCPProviderPrerequisite
 	projections []mcpobserve.LockedProjectionObservation
 }
 
@@ -71,7 +70,7 @@ func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessm
 		if err != nil {
 			return Assessment{}, err
 		}
-		return assessmentFromPlan(input, current, nil), nil
+		return assessmentFromPlan(input, current), nil
 	}
 
 	actual, err := buildCarrierPlanningFacts(input, input.allCarrierClaims, input.currentState.PendingCarrierRemovals(), input.relationObservations)
@@ -96,7 +95,6 @@ func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessm
 	if err != nil {
 		return Assessment{}, err
 	}
-	var forecastProviders []MCPProviderPrerequisite
 	if !handoffs.Empty() {
 		projected, err := buildCarrierPlanningFacts(input, handoffs.ProspectiveClaims(), handoffs.ProspectivePendingRemovals(), handoffs.ProspectiveObservations())
 		if err != nil {
@@ -118,23 +116,22 @@ func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessm
 		if err != nil {
 			return Assessment{}, err
 		}
-		forecastProviders = after.providers
 	}
 	if current.result.IsProspective() {
 		return Assessment{}, fmt.Errorf("current assessment cannot contain prospective reconciliation")
 	}
-	return assessmentFromPlan(input, current, forecastProviders), nil
+	return assessmentFromPlan(input, current), nil
 }
 
-func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPlan, forecastProviders []MCPProviderPrerequisite) Assessment {
+func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPlan) Assessment {
 	return Assessment{
 		StatePath: input.paths.StatefilePath, CurrentState: input.currentState, GlobalCarrierClaims: input.globalCarrierClaims,
 		ManagedPathEvidence: input.managedEvidence, AggregateEvidence: input.aggregateInputs.evidence,
 		AggregatePreconditions: input.aggregateInputs.preconditions,
-		MCPProjections:         current.projections, MCPEffective: input.mcpEffective.Current, MCPProviders: current.providers,
-		Reconciliation: current.result, RelationObservations: input.relationObservations,
+		MCPProjections:         current.projections,
+		Reconciliation:         current.result, RelationObservations: input.relationObservations,
 		Owner: input.owner, OwnerReference: input.ownerReference, Ownership: input.ownershipObservations,
-		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources, forecastProviders: forecastProviders,
+		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources,
 		hooks: input.aggregateInputs.hooks, installedHookUses: input.installedHookUses, desiredHookUses: input.desiredHookUses,
 	}
 }
@@ -193,11 +190,4 @@ func (assessment Assessment) ReservationReconciliation() reconcile.Result {
 		return expectation.After()
 	}
 	return assessment.Reconciliation.Clone()
-}
-
-func (assessment Assessment) ReservationMCPProviders() []MCPProviderPrerequisite {
-	if _, present := assessment.Reconciliation.CarrierHandoff(); present {
-		return append([]MCPProviderPrerequisite(nil), assessment.forecastProviders...)
-	}
-	return append([]MCPProviderPrerequisite(nil), assessment.MCPProviders...)
 }

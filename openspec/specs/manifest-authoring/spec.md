@@ -34,12 +34,23 @@ An authoring command SHALL edit only forms supported by its leaf parser. Instruc
 
 Agent-config add selects one target, one scope, and `--config-path` under the host root with a prepared independent local, Git, or S3 file source. A CLI-relative source operand resolves from cwd; project sources under the manifest can be stored relatively and global local sources absolutely. `--path` selects a Git source member, not a host destination. Leading-option IDs can follow `--` where the leaf admits it. Inline arrays can be added to or removed from where that leaf supports safe editing; this is not automatic permission for every other edit surface.
 
-MCP add takes a portable command, ordered `--arg` values and supported `--env-from CHILD=SOURCE` names. The CLI requires uppercase ASCII source-variable names (`[A-Z_][A-Z0-9_]*`) without changing case or looking up values; this is not a manifest/import restriction or a secret detector. Repeating add compares the whole environment map independent of flag order rather than merging it. Binding and name-shape errors omit submitted values; admissible names in later diagnostics and literal argv/path data have their own disclosure rules. Pi Adapter add ensures an eligible explicit provider, using the profile's default selector for a new one; removing a server never implicitly removes that provider.
+MCP add takes a portable command, ordered `--arg` values and supported `--env-from CHILD=SOURCE` names. The CLI requires uppercase ASCII source-variable names (`[A-Z_][A-Z0-9_]*`) without changing case or looking up values; this is not a manifest/import restriction or a secret detector. Repeating add compares the whole environment map independent of flag order rather than merging it. Binding and name-shape errors omit submitted values; admissible names in later diagnostics and literal argv/path data have their own disclosure rules. Pi add writes the server without a `backend` field. Neither add nor remove edits a Pi package declaration.
 
 #### Scenario: Re-add an MCP server with one mapping omitted
 
 - **WHEN** the existing declaration requires two environment mappings and the new request supplies one
 - **THEN** add reports a mismatch rather than deleting or merging the missing mapping
+
+#### Scenario: Add the first or another Pi server
+
+- **WHEN** an operator adds a Pi server with or without an existing Pi server or package
+- **THEN** preview and write select just the requested binding without querying Pi, choosing a reader or creating an extension. Any paired lock update follows the ordinary authoring rules
+
+#### Scenario: Exclude a Pi name from an older installation
+
+- **WHEN** a recipe for `my.demo` has no `backend` and `unmanage mcp-server my.demo --target pi --scope project` would exclude its Pi binding
+- **THEN** allow the exclusion under the ordinary policy rules even if the name cannot enter a current Pi lock. Keep the recipe and any separate Codex binding intact. A manual exclusion has the same effect on the active set
+- **AND** check the proposed active Pi names before adding or restoring a binding. Refuse invalid names and namespace collisions without a partial edit, including `add` without a lock
 
 ### Requirement: Import supported live evidence without adopting it
 
@@ -80,6 +91,13 @@ Discovery does not promise continued absence or ineligibility of a root or child
 - **THEN** the recipe remains and neither workspace has released its claim
 - **AND** approving `release extension docs` in one workspace relinquishes only its own management and leaves the host relation in place
 
+#### Scenario: Stop requesting management of a Pi package while retaining its server settings
+
+- **WHEN** an exclusion removes `pi-mcp-adapter` from active extension requests while Pi MCP entries remain requested
+- **THEN** the edit needs no alternative package with or without a lock. Apply the ordinary lock rules, keep server declarations unchanged and leave local claims untouched
+- **AND** the same [independence](../carrier-lifecycle/spec.md#scenario-release-a-pi-package-after-a-manual-exclusion) holds when a manual edit precedes a local release
+- **AND** if an earlier Adapter lock would retain a dangling reference, leave that lock unchanged and direct the operator to relock. A standalone release can still qualify without a current lock; ordinary apply cannot use the old server plan
+
 #### Scenario: A group member has two distinct placements
 
 - **WHEN** a skill is installed independently at two placements, whether from a group or a direct recipe, and the user excludes only one
@@ -117,7 +135,7 @@ The manifest-authoring JSON family SHALL keep operation, mode, selected destinat
 - **WHEN** an already satisfied add still needs to refresh the adjacent lockfile
 - **THEN** the result can have zero declaration changes and a `written` lock outcome at the same time
 - **AND** a matched unchanged add reports one resource, zero declaration changes, `changes: []` and an `unchanged` reference rather than a duplicate warning
-- **AND** a newly added provider still counts as a change
+- **AND** a matched Pi server does not generate an extra change to add or repair a package
 
 #### Scenario: Report import decisions without losing actionable details
 

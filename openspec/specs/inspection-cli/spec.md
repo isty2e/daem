@@ -157,7 +157,7 @@ When a selected hook lacks a matching locked asset path, `list outputs` SHALL st
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.
 
-Status does not mutate managed settings or state. It can observe the bounded Pi Native version when required, without invoking package inventory queries, installation or servers. `host_prerequisite` names a separate dimension from Adapter `provider_prerequisite`; non-Native rows report the former as `not_applicable`. The [Native reason codes](../../../internal/assurance/observe/mcp/host_prerequisite.go) distinguish unqualified version, unobserved settings, disabled or unobserved builtin, and configured Adapter intent. A Native blocker is one binding's typed evidence, not a reason to drop other targets. Unsupported effective observation is distinct from a supported observer that could not observe; neither proves no shadow. Attempt history is not current relation or runtime proof. A failure that prevents assessment or delivery, or a usage error, still prevents success.
+Status does not mutate managed settings or state. For Pi MCP entries, report the selected projection and ownership without invoking Pi. In `mcp_statuses`, `provider_prerequisite` and `host_prerequisite` are `not_applicable`; omit `current_provider_version`. Report `effective_shadowing` as `unobserved` with `EFFECTIVE_OBSERVER_UNSUPPORTED`. Unsupported effective observation is distinct from a supported observer that could not observe; neither proves no shadow. Attempt history is not current relation or runtime proof. A failure that prevents assessment or delivery, or a usage error, still prevents success.
 
 If the selected Codex plugin home cannot be verified, or its inventory cannot be read or interpreted, report the affected plugin observations as unavailable and preserve independent results. An unchanged acquisition may retain its existing management without verifying the plugin at the selected home. Retention alone does not fail the check; unavailable evidence needed to check a selected plugin does.
 
@@ -192,6 +192,16 @@ Check the [selected values](../native-document-lifecycle/spec.md#requirement-ver
 
 - **WHEN** the selected Codex plugin inventory cannot be read but an independent target can be observed
 - **THEN** ordinary status reports both results and `--check` returns nonzero with `check_clean: false`
+
+#### Scenario: Only a Pi record needs upgrading
+
+- **WHEN** the approved operation would change management but leave the Pi file intact
+- **THEN** show the pending management change without predicting a file write. The check is not clean until the record is current
+
+#### Scenario: One Pi document cannot be changed as requested
+
+- **WHEN** a would-be namespace collision or incompatible combination of old and new work affects a Pi document but other outputs can still be assessed
+- **THEN** report the blocked work and the independent results. Ordinary status can succeed. `status --check` fails and reports `check_clean: false` in JSON. A known blockage is not an unreadable workspace
 
 ### Requirement: Present scoped facts without inflating counts
 
@@ -229,7 +239,12 @@ Owner `permission_protection` is independent of `--target`. An omitted field can
 
 Typed check status differs from ordinary diagnostic severity. Human default output lists warnings, errors, skipped and unsupported checks and counts successes; verbose expands success evidence. Warnings/skips/unsupported checks alone do not fail the command. Errors fail. JSON retains all typed checks and the separate reported error status.
 
-For selected shared Pi MCP declarations, report [passive reader evidence](../pi-mcp/spec.md#requirement-publish-shared-pi-mcp-settings-without-selecting-a-reader) without running `pi --version` or treating the evidence as publication authority.
+For [Pi MCP entries](../pi-mcp/spec.md), report passive reader evidence without running `pi --version` or using that evidence to approve a write.
+
+#### Scenario: A reader or its metadata cannot be confirmed
+
+- **WHEN** a selected Pi server's settings or scoped configuration cannot be read
+- **THEN** distinguish unavailable evidence from an excluded builtin, a configured Adapter or the same name observed at both scopes. Do not qualify a reader against old version ranges or infer trust, activation, connectivity or tool availability
 
 #### Scenario: A storage scratch check succeeds
 

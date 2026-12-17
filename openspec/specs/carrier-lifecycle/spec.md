@@ -40,6 +40,23 @@ When passive host evidence lacks source provenance but a specific transition can
 - **AND** a foreign claim or ineligible pending operation cannot be released; a pending Pi pin transition blocks release and cannot be cancelled by editing policy
 - **AND** omission alone requests absence, with no carrier `on_absent` override
 
+#### Scenario: Release a Pi package after a manual exclusion
+
+- **WHEN** a manual exclusion selects a Pi package for standalone release without a lock or for the release phase of apply, and Pi servers remain active
+- **THEN** qualify the exact own claim or releasable pending fact from the recorded identity and scope under leases. No server requires a replacement package, even if an earlier lock associated them
+- **AND** leave the servers, their management and the installed package untouched. Do not invoke Pi or rewrite the lock to perform the release. Keep ordinary checks for the remainder of apply
+
+#### Scenario: Release a Pi server while keeping a package
+
+- **WHEN** the operator hands back a server entry managed alongside an explicit Pi package
+- **THEN** keep the package claim and settings intact. Neither this release nor a satisfied retry needs to qualify an MCP reader
+
+#### Scenario: Replace a package ID without reinstalling the package
+
+- **WHEN** the operator replaces a Pi package recipe under a different ID and explicitly excludes the old ID
+- **THEN** qualify the old release from its recorded identity. Do not allow duplicate carrier declarations, transfer the claim or reacquire the same scoped package in that release
+- **AND** check overlap by carrier identity, not ID or raw selector. A separate adoption requires the exact stored source, even if a different selector is otherwise valid
+
 ### Requirement: Select carrier work from the workspace that owns it
 
 Daem SHALL scope `status` and `apply` carrier work using the selected workspace's declarations and management records. Claims from other workspaces do not select targets or require host observations for this workspace. Keep those claims when deciding whether a shared effect would affect another known consumer.

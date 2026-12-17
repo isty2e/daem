@@ -328,27 +328,20 @@ func observeAggregateDocuments(
 ) (aggregateDocumentObservations, error) {
 	contractsByDocument := make(map[aggregate.DocumentCodecKey]map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
 	contractsByAddress := make(map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
-	piDocumentCodecs := make(map[aggregate.DocumentAddress]aggregate.CodecContractID)
+	retained := reconcileprojection.PiMCPRetentions(desiredContributions, states, reconcile.SelectedProjections{})
 	addContract := func(contract aggregate.ProjectionContract) error {
 		address := contract.Address()
 		if !selection.Includes(address.Document().Target()) {
 			return nil
 		}
 		if previous, duplicate := contractsByAddress[address]; duplicate && !previous.Equal(contract) {
-			if aggregate.IsPiMCPSharedTransition(contract, previous) {
+			if aggregate.IsPiMCPUpgrade(contract, previous) {
 				return nil
 			}
-			if err := piMCPBackendTransition(contract, previous); err != nil {
-				return err
-			}
+
 			return fmt.Errorf("aggregate document contains contract drift at %q", address.KeyPath().String())
 		}
-		if _, pi := profile.PiMCPContractForCodec(contract.CodecContractID()); pi {
-			if previous, present := piDocumentCodecs[address.Document()]; present && previous != contract.CodecContractID() {
-				return fmt.Errorf("Pi MCP document %q mixes managed configuration forms; transition its existing entries together before adding or removing entries", address.Document().AggregateRoot())
-			}
-			piDocumentCodecs[address.Document()] = contract.CodecContractID()
-		}
+
 		document := contract.DocumentCodecKey()
 		contracts := contractsByDocument[document]
 		if contracts == nil {
@@ -360,7 +353,11 @@ func observeAggregateDocuments(
 		return nil
 	}
 	for _, item := range desiredContributions {
-		if err := addContract(item.Contribution().Contract()); err != nil {
+		contract := item.Contribution().Contract()
+		if prior, ok := retained[contract.Address()]; ok {
+			contract = prior
+		}
+		if err := addContract(contract); err != nil {
 			return aggregateDocumentObservations{}, err
 		}
 	}
@@ -396,6 +393,8 @@ func observeAggregateDocuments(
 		codexReads:    make(map[string]configRead),
 	}
 	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
+	// Both codec views must describe the same guarded image.
+	piReads := make(map[aggregate.DocumentAddress]configRead)
 	for _, address := range documents {
 		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		contracts := make([]aggregate.ProjectionContract, 0, len(contractsByDocument[address]))
@@ -484,6 +483,8 @@ func observeAggregateDocuments(
 			if retainedMode != nil {
 				mode = retainedMode.FileMode()
 			}
+		} else if prior, present := piReads[address.DocumentAddress()]; present {
+			document, mode = prior.document, prior.mode
 		} else {
 			physical, err := resolver(logical)
 			if err != nil {
@@ -500,6 +501,9 @@ func observeAggregateDocuments(
 					return aggregateDocumentObservations{}, &observe.AggregateDocumentTypeError{Address: address.DocumentAddress()}
 				}
 				return aggregateDocumentObservations{}, fmt.Errorf("read aggregate document %q: %w", logical, err)
+			}
+			if address.DocumentAddress().Target() == target.TargetPi {
+				piReads[address.DocumentAddress()] = read
 			}
 			if read.unavailable != "" {
 				failed, err := observe.NewUnavailableAggregateObservation(selected, read.unavailable)

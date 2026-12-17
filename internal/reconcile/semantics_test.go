@@ -38,11 +38,9 @@ func TestActionReasonLockReadinessClassification(t *testing.T) {
 		}
 	}
 	for _, reason := range []ActionReason{
-		ReasonEffectiveStateConflict,
-		ReasonEffectiveStateUnobserved,
-		ReasonProviderVersionUnobserved,
-		ReasonProviderVersionIncompatible,
-		ReasonProviderCodecMismatch,
+		ReasonOwnershipConflict,
+		ReasonOwnershipObservationMissing,
+		ReasonDestinationConflict,
 		ReasonInvalidDesiredState,
 	} {
 		if reason.IsLockReadinessError() {

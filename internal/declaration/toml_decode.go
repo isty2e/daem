@@ -34,8 +34,8 @@ func DecodeManifest(content []byte) (Manifest, error) {
 
 	var manifest Manifest
 	metadata, err := tomlfields.DecodeAdmitted(context.Background(), content, &manifest)
-	if err != nil {
-		return Manifest{}, PositionManifestKeyError(content, DocumentRange{End: len(content)}, metadata, err)
+	if err := ValidateManifestFields(content, DocumentRange{End: len(content)}, metadata, err); err != nil {
+		return Manifest{}, err
 	}
 
 	if undecoded := metadata.Undecoded(); len(undecoded) > 0 {

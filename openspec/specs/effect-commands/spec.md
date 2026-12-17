@@ -31,6 +31,17 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **THEN** apply asks whether to defer the new conflict unless the invocation already opted into ignoring new conflicts
 - **AND** a continued apply never brings back an earlier deferral, even if its value is now current
 
+#### Scenario: A live Pi name would collide with a new entry
+
+- **WHEN** a surviving `a_b` conflicts with a proposed `a-b` in one file
+- **THEN** treat the insertion as an ordinary output conflict. If a planned removal of `a_b` is deferred, disclose and defer its dependent insertion in the same decision, whether discovered initially or late
+- **AND** under `--ignore` recheck the reduced plan and perform only independently eligible work. A conflict between active declarations is not deferrable
+
+#### Scenario: One legacy entry drifts during a Pi upgrade
+
+- **WHEN** a live conflict affects a retained server or an omitted sibling in the same upgrade, before approval or while rechecking unstarted work
+- **THEN** deferring it leaves all participating legacy records and entries in that file unchanged. Show the conflict and dependent rows together. Keep independent checks, including hard blockers, and never revive an earlier deferral
+
 #### Scenario: A late hook conflict changes an approved asset retirement
 
 - **WHEN** an approved apply would retire an asset but a newly deferred hook still uses its installed file
@@ -42,18 +53,17 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **WHEN** the user deferred the conflicts and no change remains
 - **THEN** apply succeeds with zero changes and reports the deferrals; `status --check` still inspects all requested outputs
 
-#### Scenario: A Pi MCP provider settles before a conflict in independent direct work
+#### Scenario: A stale Pi lock still requires a package before direct work
 
-- **WHEN** the ordinary provider prerequisite has settled and daem observes a new output conflict before executing the remaining direct work
-- **THEN** an invocation that opted into deferral continues without prompting, or interactive apply asks before continuing with the qualified remainder
-- **AND** the continuation cannot expand its authority or replay the prerequisite
-- **AND** stopping reports the settled attempt and leaves the remaining work unstarted
+- **WHEN** a historical plan would have installed a Pi MCP provider before discovering an independent conflict in direct work
+- **THEN** do not start that sequence. Require a fresh lock for the outdated binding. Deferring a conflict cannot authorize the obsolete prerequisite or its continuation
+- **AND** after relocking, a separately requested package follows normal ordering. If a real host command has settled, the remaining native work follows the next scenario
 
 #### Scenario: A settled host command exposes a conflict in the protected native suffix
 
 - **WHEN** the host command has settled and an independent, unstarted output conflicts in the remaining native phase
 - **THEN** apply uses the existing deferral policy or asks the operator, and continues only with the retained work admitted by that phase's reservation
-- **AND** it keeps the completed work and reports a deferred output separately from selected actions
+- **AND** it keeps the completed work without replaying the command and reports a deferred output separately from selected actions. If it stops, it reports the settled attempt and leaves the remainder unstarted
 - **AND** a changed already-settled output or failed host attempt is not an unstarted deferral
 
 ### Requirement: Qualify named apply work

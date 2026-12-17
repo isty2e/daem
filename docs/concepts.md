@@ -175,11 +175,11 @@ See [Hook Assets](manifest.md#hook-assets).
 ### MCP Server Bindings
 
 MCP bindings configure stdio commands, arguments and environment references.
-Removing a binding leaves its executable and packages in place. In [shared Pi
-settings](../examples/pi-shared-project-mcp-stdio.toml), the binding specifies
-what to write while Pi selects the reader. Existing Native and Adapter records
-keep their file contracts. See [Pi MCP](host-integrations.md#pi-mcp) for reader
-diagnostics and the transition.
+Removing a binding leaves its executable and packages in place. In the
+[Pi example](../examples/pi-project-mcp-stdio.toml), the binding selects one
+entry in `.pi/mcp.json`. Pi decides how to read it. A Pi package has its own
+extension declaration and management record. See [Pi MCP](host-integrations.md#pi-mcp)
+for startup behavior and diagnostics.
 
 `probe mcp-server` is an explicit bounded runtime check; confirmed Claude Code
 project apply may also run the locked command. Past success does not replace
@@ -200,10 +200,7 @@ contributions or readiness. See [Host Integrations](host-integrations.md).
 Preview before each write: use `--dry-run` for authoring, lock, apply, and
 recovery. `status` and `doctor` are read-only; doctor checks passive prerequisites
 without launching host CLIs, package managers, credential helpers, or servers.
-For Native Pi MCP, status may run an isolated, bounded `pi --version` command
-and inspect settings/source metadata without changing managed configuration or
-state. It does not query npm, pnpm or Bun installation roots; see
-[Pi Native And Adapter](host-integrations.md#pi-native-and-adapter).
+For Pi MCP, status checks the selected file and ownership without running Pi.
 `probe` is the separate command for an explicitly authorized runtime check.
 
 A preview does not authorize a later command to ignore changed inputs. Applying

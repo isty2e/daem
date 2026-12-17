@@ -11,7 +11,6 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
-	mcpeffective "github.com/isty2e/daem/internal/assurance/observe/mcp/effective"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
@@ -47,8 +46,6 @@ type Assessment struct {
 	AggregateEvidence      []observe.AggregateEvidence
 	AggregatePreconditions []observe.AggregatePreconditionEvidence
 	MCPProjections         []mcpobserve.LockedProjectionObservation
-	MCPEffective           []mcpeffective.Observation
-	MCPProviders           []MCPProviderPrerequisite
 	Reconciliation         reconcile.Result
 	RelationObservations   relationobserve.Batch
 	SequenceEdits          []selecteddoc.SelectedDocumentEdit
@@ -61,7 +58,6 @@ type Assessment struct {
 	NativeApproval         []journalobservation.ApprovalEvidence
 	removalSources         keyMemberships
 	nativeRegistry         ownership.Registry
-	forecastProviders      []MCPProviderPrerequisite
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
@@ -379,18 +375,10 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	if !projections.Restricted() || len(mcpContracts) != 0 {
-		planInput.mcpEffective, err = observeProviderEffectiveMCP(
-			ctx, paths, resolver, mcpContracts, currentState, selection, codecs, configReader, projections.Restricted(),
-		)
-		if err != nil {
-			return Assessment{}, err
-		}
+	if err := validatePiMCPDestinations(paths.ManifestRoot, resolver, planInput); err != nil {
+		return Assessment{}, err
 	}
 	if projections.Restricted() {
-		if err := requireCurrentMCPProviders(ctx, paths, locked, mcpContracts); err != nil {
-			return Assessment{}, err
-		}
 		assessment, err := assembleAssessment(ctx, planInput)
 		if err != nil {
 			return Assessment{}, err
@@ -432,10 +420,6 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, fmt.Errorf("inspect carrier relation inventory: %w", err)
 	}
-	providerObservations, err := observeMCPProviders(ctx, paths, locked, mcpContracts)
-	if err != nil {
-		return Assessment{}, fmt.Errorf("observe MCP provider versions: %w", err)
-	}
 	extensionOrderFacts, err := observeExtensionOrderFacts(paths, locked, selectedTargets, native...)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("plan extension order: %w", err)
@@ -444,7 +428,6 @@ func buildAssessment(
 	planInput.carrierIntents = carrierIntents
 
 	planInput.relationObservations = relationObservations
-	planInput.providerObservations = providerObservations
 	planInput.extensionOrderFacts = extensionOrderFacts
 	planInput.mcpContracts = mcpContracts
 	assessment, err := assembleAssessment(ctx, planInput)

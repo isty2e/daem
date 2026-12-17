@@ -328,6 +328,9 @@ func buildOrdinaryCaptureMaterial(
 	if err != nil {
 		return journalrecord.OrdinaryEvidence{}, err
 	}
+	if _, err := journalrecord.ValidatePiMCPUpgrades(currentState, nextState, mutations, options.Codecs); err != nil {
+		return journalrecord.OrdinaryEvidence{}, err
+	}
 	globalPathBindings, err := journalqualification.CaptureGlobalPathBindings(
 		mutations,
 		options.Resolver,

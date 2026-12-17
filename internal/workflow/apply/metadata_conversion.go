@@ -5,15 +5,10 @@ import (
 
 	"github.com/isty2e/daem/internal/effect/metadataconversion"
 	"github.com/isty2e/daem/internal/operationplan"
-	"github.com/isty2e/daem/internal/reconcile"
 )
 
 func attemptMetadataConversion(ctx context.Context, planned commandPlan) error {
-	providerActions, err := providerInstallActions(planned.assessment.MCPProviders)
-	if err != nil {
-		return err
-	}
-	envelope, err := metadataMaintenanceEnvelopeFor(planned, providerActions)
+	envelope, err := metadataMaintenanceEnvelopeFor(planned)
 	if err != nil {
 		return err
 	}
@@ -23,7 +18,7 @@ func attemptMetadataConversion(ctx context.Context, planned commandPlan) error {
 	return metadataconversion.ConvertIfNeeded(ctx, planned.barrier)
 }
 
-func metadataMaintenanceEnvelopeFor(planned commandPlan, providerActions []reconcile.RelationAction) (operationplan.Envelope, error) {
+func metadataMaintenanceEnvelopeFor(planned commandPlan) (operationplan.Envelope, error) {
 	baseline := planned.assessment.CurrentState
 	visibility := 0
 	if planned.nativePlan != nil {
@@ -34,7 +29,7 @@ func metadataMaintenanceEnvelopeFor(planned commandPlan, providerActions []recon
 			visibility = 1
 		}
 	} else {
-		input, err := applyEffectInput(planned, providerActions)
+		input, err := applyEffectInput(planned)
 		if err != nil {
 			return operationplan.Envelope{}, err
 		}
@@ -44,7 +39,7 @@ func metadataMaintenanceEnvelopeFor(planned commandPlan, providerActions []recon
 			return operationplan.Envelope{}, err
 		}
 	}
-	work, err := applyEnvelopeWorkFor(planned, providerActions, baseline)
+	work, err := applyEnvelopeWorkFor(planned, baseline)
 	if err != nil {
 		return operationplan.Envelope{}, err
 	}

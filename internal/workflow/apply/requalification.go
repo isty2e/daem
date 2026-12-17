@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/reconcile"
 )
@@ -20,7 +19,6 @@ type applyRequalificationPhase uint8
 const (
 	requalificationAfterNativePrefix applyRequalificationPhase = iota + 1
 	requalificationAfterHostRoutes
-	requalificationAfterProviders
 	requalificationAfterDelegates
 	requalificationAfterCarrierHandoff
 	requalificationAfterPathRelease
@@ -32,8 +30,6 @@ func (phase applyRequalificationPhase) label() (string, error) {
 		return "post-native-prefix replan", nil
 	case requalificationAfterHostRoutes:
 		return "post-host-route native suffix", nil
-	case requalificationAfterProviders:
-		return "post-native-provider replan", nil
 	case requalificationAfterDelegates:
 		return "post-native-delegate suffix", nil
 	case requalificationAfterPathRelease:
@@ -156,7 +152,6 @@ func inspectApplyRemainder[T any](
 	fresh.preserved = input.current.preserved
 	fresh.projectRoot = input.current.projectRoot
 	fresh.handoffReservation = input.current.handoffReservation
-	fresh.settledProviderCarriers = input.current.settledProviderCarriers
 	if phase != requalificationAfterPathRelease && input.schedule.managedSuffix != nil {
 		fresh.assessment.Ownership = input.originalOwnership
 	}
@@ -178,8 +173,7 @@ func inspectApplyRemainder[T any](
 			return requalifiedApplyPlan{}, empty, staleApplyError(input.guard.planWasDisclosed, err)
 		}
 	}
-	narrowed := input.conflicts != nil && len(fresh.result.DeferredOutputs) > input.conflicts.initial
-	revisions, err := qualifyPostEffectAuthority(ctx, phase, input.currentAuthority, authority, input.leases, input.guard.planWasDisclosed, narrowed)
+	revisions, err := qualifyPostEffectAuthority(ctx, authority, input.leases, input.guard.planWasDisclosed)
 	if err != nil {
 		return requalifiedApplyPlan{}, empty, err
 	}
@@ -195,26 +189,7 @@ type requalificationLeases interface {
 	MatchCurrentPhysicalRequests(context.Context, ...mutation.PhysicalAuthorityRequest) (bool, error)
 }
 
-func qualifyPostEffectAuthority(ctx context.Context, phase applyRequalificationPhase, previous, fresh applyAuthorityEvidence, leases requalificationLeases, disclosed, narrowed bool) (mutation.RevisionSet, error) {
-	if _, err := phase.label(); err != nil {
-		return mutation.RevisionSet{}, err
-	}
-	// Prefix settlement and host commands replace identity facts. Their complete
-	// observed state/Registry and reserved remainder are checked by the phase.
-	// Provider installation must preserve all remaining stable authority facts.
-	if phase == requalificationAfterProviders {
-		covered := operationplan.FactsCover(previous.facts, fresh.facts)
-		if !covered && narrowed {
-			var err error
-			covered, err = previous.coversRemainder(fresh)
-			if err != nil {
-				return mutation.RevisionSet{}, err
-			}
-		}
-		if !covered {
-			return mutation.RevisionSet{}, staleApplyError(disclosed, nil)
-		}
-	}
+func qualifyPostEffectAuthority(ctx context.Context, fresh applyAuthorityEvidence, leases requalificationLeases, disclosed bool) (mutation.RevisionSet, error) {
 	if covered, err := leases.CoversPhysicalAuthority(fresh.documentWrites); err != nil || !covered {
 		return mutation.RevisionSet{}, staleApplyError(disclosed, err)
 	}

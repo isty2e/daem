@@ -3,7 +3,6 @@ package projection
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
@@ -22,7 +21,6 @@ type AggregateInput struct {
 	Expected               []lock.LockedSubjectContract
 	Desired                []aggregate.SubjectContribution
 	Constraints            []AggregateSubjectConstraint
-	RemovalNotices         []AggregateRemovalNotice
 	States                 []durable.ManagedAggregateState
 	Evidence               []observe.AggregateEvidence
 	ObservationFailures    []observe.AggregateObservationFailure
@@ -34,37 +32,6 @@ type AggregateInput struct {
 	Ownership              []observe.OwnershipObservation
 	Codecs                 aggregate.CodecCatalog
 }
-
-// AggregateRemovalNotice carries operation-local post-removal evidence for one
-// managed subject. It is diagnostic only and grants no mutation authority.
-type AggregateRemovalNotice struct {
-	subject topology.SubjectID
-	detail  string
-}
-
-// NewAggregateRemovalNotice constructs one non-authoritative removal notice.
-func NewAggregateRemovalNotice(
-	subject topology.SubjectID,
-	detail string,
-) (AggregateRemovalNotice, error) {
-	if err := subject.Validate(); err != nil {
-		return AggregateRemovalNotice{}, fmt.Errorf("aggregate removal notice subject: %w", err)
-	}
-	if subject.Kind() != topology.SubjectProjection {
-		return AggregateRemovalNotice{}, fmt.Errorf(
-			"aggregate removal notice requires a projection subject",
-		)
-	}
-	if strings.TrimSpace(detail) == "" || strings.TrimSpace(detail) != detail {
-		return AggregateRemovalNotice{}, fmt.Errorf(
-			"aggregate removal notice detail must be non-empty and trimmed",
-		)
-	}
-	return AggregateRemovalNotice{subject: subject, detail: detail}, nil
-}
-
-func (notice AggregateRemovalNotice) Subject() topology.SubjectID { return notice.subject }
-func (notice AggregateRemovalNotice) Detail() string              { return notice.detail }
 
 // AggregateSubjectConstraint is one fresh external condition that blocks a
 // subject without changing its locked projection or granting mutation authority
@@ -149,10 +116,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	if err != nil {
 		return nil, err
 	}
-	removalNotices, err := aggregateRemovalNoticeIndex(input.RemovalNotices)
-	if err != nil {
-		return nil, err
-	}
+
 	evidence, err := aggregateEvidenceIndex(input.Evidence)
 	if err != nil {
 		return nil, err
@@ -170,9 +134,16 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 		return nil, err
 	}
 
+	retained := PiMCPRetentions(input.Desired, input.States, input.SelectedProjections)
+	physical := func(contract aggregate.ProjectionContract) aggregate.ProjectionContract {
+		if prior, ok := retained[contract.Address()]; ok && aggregate.IsPiMCPUpgrade(prior, contract) {
+			return prior
+		}
+		return contract
+	}
 	groups := make(map[aggregate.ProjectionAddress]*aggregateGroupInput)
 	for subject, contribution := range desired {
-		group, err := aggregateGroup(groups, contribution.Contribution().Contract())
+		group, err := aggregateGroup(groups, physical(contribution.Contribution().Contract()))
 		if err != nil {
 			return nil, fmt.Errorf("desired aggregate subject %q: %w", subject, err)
 		}
@@ -204,7 +175,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	for subject, state := range states {
 		prior := state.Contribution().Contract()
 		group := groups[prior.Address()]
-		if group == nil || !aggregate.IsPiMCPSharedTransition(prior, group.contract) {
+		if group == nil || !aggregate.IsPiMCPUpgrade(prior, group.contract) {
 			group, err = aggregateGroup(groups, prior)
 			if err != nil {
 				return nil, fmt.Errorf("managed aggregate subject %q: %w", subject, err)
@@ -221,7 +192,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	blockedBySubject := make(map[topology.SubjectID]aggregateBlockedSubject, len(blocked))
 	for _, fact := range blocked {
 		blockedBySubject[fact.item.SubjectID()] = fact
-		group, groupErr := aggregateGroup(groups, fact.item.Contribution().Contract())
+		group, groupErr := aggregateGroup(groups, physical(fact.item.Contribution().Contract()))
 		if groupErr != nil {
 			return nil, fmt.Errorf("blocked aggregate subject %q: %w", fact.item.SubjectID(), groupErr)
 		}
@@ -272,8 +243,14 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	sort.Slice(addresses, func(left int, right int) bool {
 		return addresses[left].Compare(addresses[right]) < 0
 	})
+	compositionFailures := piMCPCompositionFailures(groups)
 	drafts := make([]aggregateDecision, 0, len(addresses))
 	for _, address := range addresses {
+		if detail := compositionFailures[address.DocumentAddress()]; detail != "" && address.CodecContractID().IsPiMCP() {
+			decision := blockedAggregateDocument(documents[address], address.DocumentAddress(), address.CodecContractID(), reconcile.ReasonInvalidDesiredState, detail, nil)
+			drafts = append(drafts, decision)
+			continue
+		}
 		decision, err := reconcileAggregateDocument(
 			documents[address],
 			evidence,
@@ -289,82 +266,14 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 		if err != nil {
 			return nil, err
 		}
-		applyAggregateRemovalNotices(&decision, removalNotices)
+
 		drafts = append(drafts, decision)
 	}
-	for subject, notice := range removalNotices {
-		if !notice.matched {
-			return nil, fmt.Errorf(
-				"aggregate removal notice subject %q has no selected aggregate state",
-				subject,
-			)
-		}
-	}
+
 	sort.SliceStable(drafts, func(left int, right int) bool {
 		return aggregateDecisionKey(drafts[left]) < aggregateDecisionKey(drafts[right])
 	})
 	return canonicalAggregateDecisions(drafts)
-}
-
-type indexedAggregateRemovalNotice struct {
-	detail  string
-	matched bool
-}
-
-func aggregateRemovalNoticeIndex(
-	notices []AggregateRemovalNotice,
-) (map[topology.SubjectID]*indexedAggregateRemovalNotice, error) {
-	result := make(
-		map[topology.SubjectID]*indexedAggregateRemovalNotice,
-		len(notices),
-	)
-	for index, notice := range notices {
-		if err := notice.Subject().Validate(); err != nil {
-			return nil, fmt.Errorf("aggregate removal notice[%d]: %w", index, err)
-		}
-		if strings.TrimSpace(notice.Detail()) == "" ||
-			strings.TrimSpace(notice.Detail()) != notice.Detail() {
-			return nil, fmt.Errorf(
-				"aggregate removal notice[%d] detail is invalid",
-				index,
-			)
-		}
-		if _, duplicate := result[notice.Subject()]; duplicate {
-			return nil, fmt.Errorf(
-				"duplicate aggregate removal notice for subject %q",
-				notice.Subject(),
-			)
-		}
-		result[notice.Subject()] = &indexedAggregateRemovalNotice{
-			detail: notice.Detail(),
-		}
-	}
-	return result, nil
-}
-
-func applyAggregateRemovalNotices(
-	decision *aggregateDecision,
-	notices map[topology.SubjectID]*indexedAggregateRemovalNotice,
-) {
-	for projectionIndex := range decision.projections {
-		projection := &decision.projections[projectionIndex]
-		for deltaIndex := range projection.deltas {
-			delta := &projection.deltas[deltaIndex]
-			notice, present := notices[delta.subject]
-			if !present {
-				continue
-			}
-			notice.matched = true
-			if delta.kind != reconcile.AggregateRemove {
-				continue
-			}
-			if delta.detail == "" {
-				delta.detail = notice.detail
-			} else {
-				delta.detail += "; " + notice.detail
-			}
-		}
-	}
 }
 
 func applyAggregateSubjectConstraints(

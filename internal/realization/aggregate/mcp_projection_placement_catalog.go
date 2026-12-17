@@ -106,7 +106,9 @@ var codexGlobalMCPComparedFields = []string{
 	"env_vars", "scope", "server_id", "target",
 }
 
-var piMCPComparedFields = []string{
+var piMCPComparedFields = []string{"args", "command", "env"}
+
+var piAdapterMCPComparedFields = []string{
 	"adapter_contract", "args", "command", "config_path", "content_path",
 	"disabled", "env", "lifecycle", "scope", "server_id", "target",
 }
@@ -228,7 +230,7 @@ var implementedMCPPlacements = []MCPPlacement{
 		MergeUnit:              MCPMergeUnitServerEntry,
 		ContentPathPrefix:      "/mcpServers",
 		SiblingRetention:       MCPSiblingRetentionPreserveUnmanaged,
-		CodecContractID:        MCPCodecPiAdapterStdio,
+		CodecContractID:        MCPCodecPiStdio,
 		ComparedFields:         piMCPComparedFields,
 		Absence:                MCPAbsenceRemoveBinding,
 		EnvReferenceMapping:    MCPEnvMappingAliased,
@@ -243,7 +245,7 @@ var implementedMCPPlacements = []MCPPlacement{
 		MergeUnit:              MCPMergeUnitServerEntry,
 		ContentPathPrefix:      "/mcpServers",
 		SiblingRetention:       MCPSiblingRetentionPreserveUnmanaged,
-		CodecContractID:        MCPCodecPiAdapterStdio,
+		CodecContractID:        MCPCodecPiStdio,
 		ComparedFields:         piMCPComparedFields,
 		Absence:                MCPAbsenceRemoveBinding,
 		EnvReferenceMapping:    MCPEnvMappingAliased,

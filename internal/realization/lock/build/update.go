@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -148,6 +149,13 @@ func matchSourceRecipes(env desired.Environment, prior lock.File, documents []na
 	for _, row := range section.Subjects() {
 		_, exact := row.ExactSupply()
 		switch row.EntityID().Kind() {
+		case entity.KindMCPServer:
+			spec, _ := row.Realization()
+			projection, _ := spec.ManagedAggregateContribution()
+			switch projection.CodecContractID() {
+			case aggregate.MCPCodecPiNativeStdio, aggregate.MCPCodecPiAdapterStdio:
+				return desired.Environment{}, fmt.Errorf("run daem lock even if the manifest is unchanged: Pi MCP servers now request only file entries; explicit packages remain separate")
+			}
 		case entity.KindAgentConfig:
 			if exact {
 				configs++

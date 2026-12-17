@@ -31,7 +31,7 @@ func TestPiPinPlanBindsResumeEvidenceAndFitsReservedDemand(t *testing.T) {
 					t.Fatal(err)
 				}
 				planned := prepared.lifecycle.planned
-				plan, err := stateDirEffectPlanFor(planned, nil)
+				plan, err := stateDirEffectPlanFor(planned)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -56,7 +56,7 @@ func TestPiPinPlanBindsResumeEvidenceAndFitsReservedDemand(t *testing.T) {
 				if err != nil || !fingerprint.Equal(legacy) {
 					t.Fatalf("%s fingerprint parity: %v", phase, err)
 				}
-				facts, err := marshalProviderStableFingerprintProjection(relationFingerprintRows(planned.assessment.Reconciliation.Relations()))
+				facts, err := marshalApplyFingerprintProjection(relationFingerprintRows(planned.assessment.Reconciliation.Relations()))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -72,7 +72,7 @@ func TestPiPinPlanBindsResumeEvidenceAndFitsReservedDemand(t *testing.T) {
 	}
 }
 
-func TestPiPinTransitionSurvivesProviderReplan(t *testing.T) {
+func TestPiPinTransitionAlongsidePiMCPPackage(t *testing.T) {
 	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 		t.Run(string(scope), func(t *testing.T) {
 			fixture := newPiPinApplyFixture(t, scope)
@@ -111,17 +111,17 @@ args = ["server.js"]
 				source := request.Args[1]
 				sources = append(sources, source)
 				switch source {
-				case piProviderSource:
-					writePiProviderPackage(t, fixture.root, "2.15.0")
-					settings := fmt.Sprintf("{\"packages\":[%q]}", piProviderSource)
+				case piPackageSource:
+					writePiAdapterMetadata(t, fixture.root, "2.15.0")
+					settings := fmt.Sprintf("{\"packages\":[%q]}", piPackageSource)
 					if scope == target.ScopeProject {
-						settings = fmt.Sprintf("{\"packages\":[%q,%q]}", fixture.before, piProviderSource)
+						settings = fmt.Sprintf("{\"packages\":[%q,%q]}", fixture.before, piPackageSource)
 					}
 					writeApplyFile(t, filepath.Join(fixture.root, ".pi", "settings.json"), settings)
 				case fixture.after:
 					settings := fmt.Sprintf("{\"packages\":[%q]}", fixture.after)
 					if scope == target.ScopeProject {
-						settings = fmt.Sprintf("{\"packages\":[%q,%q]}", fixture.after, piProviderSource)
+						settings = fmt.Sprintf("{\"packages\":[%q,%q]}", fixture.after, piPackageSource)
 					}
 					writeApplyFile(t, fixture.settings, settings)
 				default:
@@ -133,18 +133,22 @@ args = ["server.js"]
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(sources, []string{piProviderSource, fixture.after}) || len(result.HostRouteAttempts) != 2 {
+			want := []string{piPackageSource, fixture.after}
+			if scope == target.ScopeGlobal {
+				want = []string{fixture.after, piPackageSource}
+			}
+			if !slices.Equal(sources, want) || len(result.HostRouteAttempts) != 2 {
 				t.Fatalf("sources/attempts=%v/%d", sources, len(result.HostRouteAttempts))
 			}
 			for _, claim := range loadCarrierClaimsForScope(t, fixture.root, fixture.manifest, scope) {
 				if claim.Identity().RelationSubject() == fixture.claim.Identity().RelationSubject() {
 					if !claim.MatchesLockedRecord(fixture.locked.Locked.Subjects()[0]) {
-						t.Fatal("provider replan lost completed pin management")
+						t.Fatal("package install lost completed pin management")
 					}
 					return
 				}
 			}
-			t.Fatal("provider replan lost pin management")
+			t.Fatal("package install lost pin management")
 		})
 	}
 }

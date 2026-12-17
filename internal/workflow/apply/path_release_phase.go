@@ -25,8 +25,8 @@ import (
 
 // The remaining assessment already uses projected State and ownership. Drop
 // only the release's own authority, never its preservation obligations.
-func prepareReleasedRemainder(ctx context.Context, current commandPlan, providers []reconcile.RelationAction, adapter executehostroute.RemovalAdapter) (applyAuthorityEvidence, error) {
-	if err := preflightReleaseWork(ctx, current, providers); err != nil {
+func prepareReleasedRemainder(ctx context.Context, current commandPlan, adapter executehostroute.RemovalAdapter) (applyAuthorityEvidence, error) {
+	if err := preflightReleaseWork(ctx, current); err != nil {
 		return applyAuthorityEvidence{}, err
 	}
 	for _, action := range current.assessment.Reconciliation.CarrierAbsences() {
@@ -45,8 +45,8 @@ func prepareReleasedRemainder(ctx context.Context, current commandPlan, provider
 
 // Measure the payloads while the release can still be refused. Neither
 // their views nor destination capabilities survive the new observation.
-func preflightReleaseWork(ctx context.Context, current commandPlan, providers []reconcile.RelationAction) (resultErr error) {
-	input, err := applyEffectInput(current, providers)
+func preflightReleaseWork(ctx context.Context, current commandPlan) (resultErr error) {
+	input, err := applyEffectInput(current)
 	if err != nil {
 		return err
 	}
@@ -220,29 +220,20 @@ func (path preservedReleasePath) allowsSiblingEdit(plan commandPlan) bool {
 	return sibling
 }
 
-type releasedRemainder struct {
-	providers []reconcile.RelationAction
-	forward   applyStateDirEffectPlan
-}
-
-func requalifyReleasedRemainder(ctx context.Context, input applyRequalificationInput, reserved applyStateDirEffectPlan) (requalifiedApplyPlan, releasedRemainder, error) {
-	return requalifyApplyPlan(ctx, input, requalificationAfterPathRelease, func(_ context.Context, fresh *commandPlan) (releasedRemainder, error) {
+func requalifyReleasedRemainder(ctx context.Context, input applyRequalificationInput, reserved applyStateDirEffectPlan) (requalifiedApplyPlan, applyStateDirEffectPlan, error) {
+	return requalifyApplyPlan(ctx, input, requalificationAfterPathRelease, func(_ context.Context, fresh *commandPlan) (applyStateDirEffectPlan, error) {
 		if fresh.assessment.Reconciliation.HasErrors() {
-			return releasedRemainder{}, staleApplyError(input.guard.planWasDisclosed, nil)
+			return applyStateDirEffectPlan{}, staleApplyError(input.guard.planWasDisclosed, nil)
 		}
 		if err := rejectUnsupportedCommandPlan(*fresh); err != nil {
-			return releasedRemainder{}, err
+			return applyStateDirEffectPlan{}, err
 		}
 		if err := rejectLocalSourceMutationOverlap(*fresh); err != nil {
-			return releasedRemainder{}, err
+			return applyStateDirEffectPlan{}, err
 		}
-		providers, err := providerInstallActions(fresh.assessment.ReservationMCPProviders())
+		remaining, err := stateDirEffectPlanFor(*fresh)
 		if err != nil {
-			return releasedRemainder{}, err
-		}
-		remaining, err := stateDirEffectPlanFor(*fresh, providers)
-		if err != nil {
-			return releasedRemainder{}, err
+			return applyStateDirEffectPlan{}, err
 		}
 
 		before, after := reserved.schedule, remaining.schedule
@@ -251,9 +242,9 @@ func requalifyReleasedRemainder(ctx context.Context, input applyRequalificationI
 			!before.handoff.equal(after.handoff) ||
 			!slices.EqualFunc(before.continuation.finalRoutePlan.routes, after.continuation.finalRoutePlan.routes, applyRouteScheduleFactsEqual) ||
 			!narrowed && (!before.full.Equal(after.full) || !before.continuation.equal(after.continuation)) {
-			return releasedRemainder{}, staleApplyError(input.guard.planWasDisclosed, fmt.Errorf("reserved apply schedule changed after management release"))
+			return applyStateDirEffectPlan{}, staleApplyError(input.guard.planWasDisclosed, fmt.Errorf("reserved apply schedule changed after management release"))
 		}
-		return releasedRemainder{providers: providers, forward: remaining}, nil
+		return remaining, nil
 	})
 }
 

@@ -167,10 +167,7 @@ func (selector policySelector) load(ctx context.Context, paths daempaths.Paths, 
 	if err := declarationmanifest.ValidatePlacement(paths, before.environment); err != nil {
 		return policyCandidate{}, err
 	}
-	env, err := declarationmanifest.ResolveSelectedCarrierSources(paths, before.environment)
-	if err != nil {
-		return policyCandidate{}, err
-	}
+	env := before.environment
 	if err := refine.ValidateManagedPathIntent(env); err != nil {
 		return policyCandidate{}, err
 	}
@@ -205,6 +202,11 @@ func (selector policySelector) load(ctx context.Context, paths daempaths.Paths, 
 		prior, err = lockfile.DecodePlan(ctx, content)
 	}
 	if err == nil {
+		// Only matching an existing plan needs contextual carrier identities.
+		env, err = declarationmanifest.ResolveSelectedCarrierSources(paths, env)
+		if err != nil {
+			return policyCandidate{}, err
+		}
 		var base lockbuild.PolicyLock
 		base, err = lockbuild.MatchPolicyLock(ctx, env, prior, authoringLockInput(paths).BuildOptions())
 		if err == nil {
@@ -252,15 +254,6 @@ func (candidate *policyCandidate) plan(ctx context.Context, operation PolicyOper
 			return policyDeclaration{}, nil, err
 		}
 		if candidate.matched == nil {
-			if selected.Units()[0].Resource().Kind() == entity.KindExtension {
-				env, err := declarationmanifest.ResolveSelectedCarrierSources(generation.Paths, after.environment)
-				if err != nil {
-					return policyDeclaration{}, nil, err
-				}
-				if _, err := refine.ManagedMCPSubjects(env, generation.MCPEncoder); err != nil {
-					return policyDeclaration{}, nil, err
-				}
-			}
 			return after, nil, nil
 		}
 		next, err = candidate.matched.Contract(ctx, selected)

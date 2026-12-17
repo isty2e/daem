@@ -14,6 +14,10 @@ source paths. Neither approach requires a hosted Git repository.
 Keep a backup of files you intend to migrate. Import is not a backup of an
 agent's entire configuration, and `recover` is not historical restore.
 
+Pi MCP servers cannot be imported. For an unmanaged entry, declare the
+[matching stdio fields](manifest.md#mcp-servers) and [review adoption](#lock-and-review-ownership).
+For an entry daem already manages, follow [Upgrading Pi MCP](install.md#upgrading-pi-mcp) instead.
+
 For existing daem management in the default user manifest's former local state
 root, use [state-authority migration](troubleshooting.md#user-state-selection-changed),
 not import or reinstallation.

@@ -9,17 +9,17 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeDirectExtensionRefusalPreservesOutputs(t *testing.T) {
+func TestPiMCPLeavesDirectExtensionsUntouched(t *testing.T) {
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 	for _, scope := range []string{"global", "project"} {
 		for _, settingsScope := range []string{"global", "project"} {
 			for _, managed := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/managed=%t", scope, settingsScope, managed), func(t *testing.T) {
 					project := newMCPCLIProject(t)
-					installNativeVersionFixture(t, project.root, "1.0.2")
+					installPiVersionFixture(t, project.root, "1.0.2")
 					agentRoot := filepath.Join(project.root, "agent")
 					t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-					testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+					testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 					configBase := filepath.Join(project.root, ".pi")
 					if scope == "global" {
 						configBase = agentRoot
@@ -29,7 +29,7 @@ func TestPiNativeDirectExtensionRefusalPreservesOutputs(t *testing.T) {
 					runMCPLock(t, project)
 					if managed {
 						if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit != 0 {
-							t.Fatalf("initial Native apply = %d: %s/%s", exit, stdout, stderr)
+							t.Fatalf("initial Pi MCP apply = %d: %s/%s", exit, stdout, stderr)
 						}
 					}
 					configBefore := string(testkit.ReadFile(t, configPath))
@@ -61,17 +61,21 @@ func TestPiNativeDirectExtensionRefusalPreservesOutputs(t *testing.T) {
 						if command == "status" {
 							flag = "--check"
 						}
-						if exit, stdout, stderr := runMCPCLI(t, command, "--manifest", project.manifestPath, flag); exit == 0 {
-							t.Fatalf("direct Adapter permitted %s: %s/%s", command, stdout, stderr)
+						if exit, stdout, stderr := runMCPCLI(t, command, "--manifest", project.manifestPath, flag); exit != 0 {
+							t.Fatalf("direct Adapter blocked %s: %s/%s", command, stdout, stderr)
 						}
-						testkit.AssertFileContent(t, configPath, configBefore)
+						if managed {
+							testkit.AssertFileContent(t, configPath, configBefore)
+						} else {
+							assertPiPeerConfig(t, configPath, "node")
+						}
 						testkit.AssertFileContent(t, project.lockfilePath, lockBefore)
 						testkit.AssertFileContent(t, settingsPath, string(wire))
 						testkit.AssertFileContent(t, filepath.Join(base, "renamed/index.ts"), extension)
 						if managed {
 							testkit.AssertFileContent(t, statePath, stateBefore)
 						} else {
-							testkit.AssertPathMissing(t, statePath)
+							testkit.ReadFile(t, statePath)
 						}
 					}
 
@@ -102,16 +106,16 @@ func TestPiNativeDirectExtensionRefusalPreservesOutputs(t *testing.T) {
 	}
 }
 
-func TestPiNativeUnrelatedDirectExtensionConverges(t *testing.T) {
+func TestPiMCPUnrelatedDirectExtensionConverges(t *testing.T) {
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 	for _, scope := range []string{"global", "project"} {
 		for _, settingsScope := range []string{"global", "project"} {
 			t.Run(scope+"/"+settingsScope, func(t *testing.T) {
 				project := newMCPCLIProject(t)
-				installNativeVersionFixture(t, project.root, "1.0.2")
+				installPiVersionFixture(t, project.root, "1.0.2")
 				agentRoot := filepath.Join(project.root, "agent")
 				t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-				testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+				testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 				base := agentRoot
 				if settingsScope == "project" {
 					base = filepath.Join(project.root, ".pi")
@@ -124,7 +128,7 @@ func TestPiNativeUnrelatedDirectExtensionConverges(t *testing.T) {
 
 				for range 2 {
 					if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit != 0 {
-						t.Fatalf("unrelated direct extension changed Native eligibility: %s/%s", stdout, stderr)
+						t.Fatalf("unrelated direct extension changed Pi MCP eligibility: %s/%s", stdout, stderr)
 					}
 					if exit, stdout, stderr := runMCPCLI(t, "status", "--manifest", project.manifestPath, "--check"); exit != 0 {
 						t.Fatalf("unrelated direct extension did not converge: %s/%s", stdout, stderr)

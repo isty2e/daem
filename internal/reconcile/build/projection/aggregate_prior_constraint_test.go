@@ -22,7 +22,7 @@ func TestAggregatePriorOnlyConstraintBlocksWithoutDesiredOrRetirement(t *testing
 	}
 	input.Evidence = []observe.AggregateEvidence{aggregateEvidence(t, item.Contribution().Contract(), onlyAggregateDecision(t, created).Rendered().Document())}
 	input.States, input.Expected, input.Desired, input.Locked = []durable.ManagedAggregateState{prior}, nil, nil, aggregateLockedSection(t)
-	constraint, err := NewAggregateSubjectConstraint(prior.Subject(), reconcile.ReasonEffectiveStateConflict, "another selected transition is blocked")
+	constraint, err := NewAggregateSubjectConstraint(prior.Subject(), reconcile.ReasonOwnershipConflict, "another selected transition is blocked")
 	if err != nil {
 		t.Fatal(err)
 	}

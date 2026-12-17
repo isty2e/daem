@@ -18,6 +18,9 @@ type Decision struct {
 	aggregate   *AggregateSubjectDecision
 }
 
+// PiMCPRemovalNotice describes the file effect without identifying a possible fallback.
+const PiMCPRemovalNotice = "only this Pi mcp.json entry is targeted; another definition may take effect; check /mcp in the Pi session"
+
 // AggregateSubjectDecision is one subject's read-only view of a physical
 // aggregate decision. Physical planning and execution remain owned by the
 // enclosing AggregateDecision and occur once per document batch.
@@ -73,7 +76,18 @@ func (decision Decision) IsMutation() bool {
 func (decision AggregateSubjectDecision) Kind() AggregateDecisionKind { return decision.delta.kind }
 func (decision AggregateSubjectDecision) Reason() ActionReason        { return decision.delta.reason }
 
-func (decision AggregateSubjectDecision) Detail() string { return decision.delta.detail }
+func (decision AggregateSubjectDecision) Detail() string {
+	if decision.UpgradesPiMCP() {
+		return "upgrade Pi MCP management without rewriting this entry"
+	}
+	return decision.delta.detail
+}
+
+// UpgradesPiMCP reports a change of management format. The physical contract
+// can still use the old format when removing another entry in the same file.
+func (decision AggregateSubjectDecision) UpgradesPiMCP() bool {
+	return decision.delta.upgradesPiMCP
+}
 
 func (decision AggregateSubjectDecision) Subject() topology.SubjectID { return decision.delta.subject }
 

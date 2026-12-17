@@ -92,12 +92,12 @@ An inventory row with `kind=hook_asset` identifies a manifest declaration, not a
 
 When consuming JSON, check the envelope family's `schema_version` against the [CLI Reference](https://github.com/isty2e/daem/blob/main/docs/cli.md#json-schema-contract) matching the installed executable's release or source revision; reject unsupported versions rather than assuming future versions are compatible. Check installed help before reusing kinds from older inventory output, which may use internal rather than CLI spelling.
 
-For Pi MCP, inspect the recorded backend and current daem diagnostics. New automatic authoring may record Native from admitted Pi version evidence or retain Adapter with a diagnostic; existing declarations never migrate automatically. Adapter may author an explicit `pi-mcp-adapter` extension alongside the binding. Removing the MCP row keeps that provider; package removal is a separate lifecycle decision. Native qualification never authorizes settings repair, provider removal or backend fallback. Do not infer trust, activation or runtime readiness from version or config convergence.
+For Pi MCP, manage the server entry separately from any `pi-mcp-adapter` extension. Do not select a reader, add a `backend` field, or install or remove a package on the server's behalf. If the manifest or lock uses an older form, follow the [upgrade procedure](https://github.com/isty2e/daem/blob/main/docs/install.md#upgrading-pi-mcp) for the installed revision before adding or changing entries in that file. Check the preview for removals versus management-only changes. A current file does not establish trust, activation or runtime readiness.
 
 For extensions, distinguish the user's removal intents:
 
 - To make the declared relation absent, use `daem remove extension`; a later apply may execute a supported removal route under daem authority.
-- To release management while retaining host-installed state, use `daem unmanage extension`.
+- To keep the extension installed, use `daem unmanage extension` to exclude it, then preview and obtain approval for `daem release extension` to end local management.
 
 ## Manual Manifest Edits
 

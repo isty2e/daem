@@ -3,13 +3,13 @@ package readiness
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	mcpeffectivehost "github.com/isty2e/daem/internal/assurance/observe/mcp/effective/host"
-	mcpprovider "github.com/isty2e/daem/internal/assurance/observe/mcp/provider"
+	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -47,9 +47,7 @@ type assessmentPlanInput struct {
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
 	ownershipObservations  []observe.OwnershipObservation
-	mcpEffective           mcpeffectivehost.ObservationSet
 	relationObservations   relationobserve.Batch
-	providerObservations   []mcpprovider.Observation
 	extensionOrderFacts    []extensionOrderObservation
 	mcpContracts           []lock.LockedSubjectContract
 	nativeSources          []lockobserve.NativeSourceObservation
@@ -59,60 +57,33 @@ type assessmentPlanInput struct {
 }
 
 func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, removals skillRemovalChecks, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
-	effectiveConstraints, err := mcpPublicationConstraints(input.mcpEffective)
-	if err != nil {
-		return assessmentDecisionPlan{}, err
-	}
-	effectiveRemovalNotices, err := providerEffectiveRemovalNotices(
-		input.mcpEffective.Retiring,
-	)
-	if err != nil {
-		return assessmentDecisionPlan{}, err
-	}
-	relationActions := carrier.relations
-	providerPrerequisites, err := planMCPProviderPrerequisites(
-		input.locked,
-		input.providerObservations,
-		relationActions,
-	)
-	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("plan MCP provider prerequisites: %w", err)
-	}
-	providerConstraints, err := providerPrerequisiteConstraints(providerPrerequisites)
-	if err != nil {
-		return assessmentDecisionPlan{}, err
-	}
-	aggregateConstraints := append(effectiveConstraints, providerConstraints...)
-	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.hookAssetConstraints...)
-	aggregateConstraints = append(aggregateConstraints, input.aggregateInputs.nativeSourceConstraints...)
-
+	aggregateConstraints := slices.Concat(input.aggregateInputs.hookAssetConstraints, input.aggregateInputs.nativeSourceConstraints)
 	projections := projectionPlanningInput{
 		hookProposals: input.aggregateInputs.hookProposals, hooks: input.aggregateInputs.hooks,
-		operationContext:        input.operationContext,
-		environment:             input.environment,
-		locked:                  input.locked.Locked,
-		selectedTargets:         input.selectedTargets,
-		selectedProjections:     input.selectedProjections,
-		supplyObservations:      input.supplyObservations,
-		currentState:            input.currentState,
-		managedPathStates:       input.managedInputs.states,
-		managedPathEvidence:     input.managedEvidence,
-		installedHookUses:       input.installedHookUses,
-		desiredHookUses:         input.desiredHookUses,
-		aggregateExpected:       input.aggregateInputs.expected,
-		aggregateDesired:        input.aggregateInputs.desired,
-		aggregateConstraints:    aggregateConstraints,
-		aggregateRemovalNotices: effectiveRemovalNotices,
-		aggregateStates:         input.aggregateInputs.states,
-		aggregateEvidence:       input.aggregateInputs.evidence,
-		aggregateFailures:       input.aggregateInputs.failures,
-		aggregatePreconditions:  input.aggregateInputs.preconditions,
-		manageUnmanagedMatches:  input.manageUnmanagedMatches,
-		owner:                   input.owner,
-		ownership:               input.ownershipObservations,
-		codecs:                  input.codecs,
-		nativeNarrowings:        input.nativeNarrowings,
-		nativeWholeAdoptions:    input.nativeWholeAdoptions,
+		operationContext:       input.operationContext,
+		environment:            input.environment,
+		locked:                 input.locked.Locked,
+		selectedTargets:        input.selectedTargets,
+		selectedProjections:    input.selectedProjections,
+		supplyObservations:     input.supplyObservations,
+		currentState:           input.currentState,
+		managedPathStates:      input.managedInputs.states,
+		managedPathEvidence:    input.managedEvidence,
+		installedHookUses:      input.installedHookUses,
+		desiredHookUses:        input.desiredHookUses,
+		aggregateExpected:      input.aggregateInputs.expected,
+		aggregateDesired:       input.aggregateInputs.desired,
+		aggregateConstraints:   aggregateConstraints,
+		aggregateStates:        input.aggregateInputs.states,
+		aggregateEvidence:      input.aggregateInputs.evidence,
+		aggregateFailures:      input.aggregateInputs.failures,
+		aggregatePreconditions: input.aggregateInputs.preconditions,
+		manageUnmanagedMatches: input.manageUnmanagedMatches,
+		owner:                  input.owner,
+		ownership:              input.ownershipObservations,
+		codecs:                 input.codecs,
+		nativeNarrowings:       input.nativeNarrowings,
+		nativeWholeAdoptions:   input.nativeWholeAdoptions,
 	}
 	managedPaths, aggregates, err := buildProjectionDecisions(projections)
 	if err != nil {
@@ -153,7 +124,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		ManagedPaths:     managedPaths,
 		NativeNarrowings: input.nativeNarrowings,
 		Aggregates:       aggregates,
-		Relations:        relationActions,
+		Relations:        carrier.relations,
 		RelationOrders:   relationOrderDecisions,
 		CarrierAdoptions: carrier.adoptions,
 		CarrierAbsences:  carrier.absences,
@@ -162,20 +133,17 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 	if err != nil {
 		return assessmentDecisionPlan{}, fmt.Errorf("assemble complete reconciliation result: %w", err)
 	}
-	mcpProjections, err := classifyMCPProjections(
-		input.mcpContracts,
-		input.currentState,
-		input.aggregateInputs.evidence,
-		input.aggregateInputs.failures,
-		input.aggregateInputs.preconditions,
-		input.mcpEffective.Current,
-		providerPrerequisites,
-		input.mcpEffective.HostPrerequisites,
-	)
+	mcpProjections, err := mcpobserve.ClassifyLockedProjections(mcpobserve.LockedProjectionBatchInput{
+		Contracts:     input.mcpContracts,
+		CurrentState:  input.currentState,
+		Evidence:      input.aggregateInputs.evidence,
+		Failures:      input.aggregateInputs.failures,
+		Preconditions: input.aggregateInputs.preconditions,
+	})
 	if err != nil {
 		return assessmentDecisionPlan{}, fmt.Errorf("inspect MCP projection status: %w", err)
 	}
-	return assessmentDecisionPlan{result: result, providers: providerPrerequisites, projections: mcpProjections}, nil
+	return assessmentDecisionPlan{result: result, projections: mcpProjections}, nil
 }
 
 type outputInventoryPlanInput struct {

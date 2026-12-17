@@ -10,9 +10,10 @@ views {
       result to distinguish the failed check from other entries blocked by the shared document.
       With `status --diff`, Status compares independently qualified entries against the lock and installed baseline,
       even when Apply is blocked.
-      This assessment cannot authorize host writes. Only legacy Native Pi qualification can make an isolated version observation;
-      shared Pi settings do not use reader qualification. An explicit legacy-to-shared transition plans a record-only
-      aggregate action after verifying both contracts against one document observation.
+      This assessment cannot authorize host writes. For Pi MCP it observes the selected file and ownership,
+      not a reader or version. Readiness groups requests by physical file. Reconciliation checks retained older
+      entries against both their recorded baseline and the new lock on one observation. An unsupported combination
+      blocks the document, not assessment of independent work.
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
     link ../internal/workflow/readiness/managed_path_release.go 'Shared path release planning'
@@ -20,6 +21,7 @@ views {
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
     link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
+    link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/workflow/apply/command.go 'Apply preview'
     link ../internal/workflow/nativeconfig/assessment.go 'Shared assessment composition'
 
@@ -60,7 +62,8 @@ views {
       the newly requested edit against the settled files, not from recorded arguments. It commits the edited manifest
       with the lock built under the write leases; an unchanged lock remains a retained target.
       Policy edits share the transaction. Unmanage narrows a matching lock offline or retains the entry for later
-      synchronization. Manage checks the returning recipe against the lock before clearing an exclusion.
+      synchronization. An old package reference cannot be left dangling by a partial lock edit. Manage checks the
+      returning recipe against the lock before clearing an exclusion. Add and Manage check prospective Pi names.
       Standalone lock, update and outdated share generation, not this publication.
     '''
     link ../internal/workflow/authoring/mutation.go 'Prospective generation and write'

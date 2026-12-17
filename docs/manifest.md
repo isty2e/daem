@@ -724,13 +724,13 @@ env = { API_TOKEN = { from_env = "CONTEXT7_API_TOKEN" } }
 | `command` | string or path object | yes | none | Portable executable token or explicit absolute `path`, described below; neither provisions the executable. |
 | `args` | array of strings | no | empty | Ordered argv entries; duplicates are preserved. |
 | `env` | table | no | empty | Child-to-source references using `{ from_env = "SOURCE" }`; target/scope restrictions apply. Values remain runtime-only. |
-| `backend` | string | no; Pi only | `adapter` when omitted | Recorded Pi contract: `native` or `adapter`. Rejected on other targets; managed backend changes are not in-place migration. |
 
-The placement, environment and backend rules below constrain this field list.
-Pi Adapter providers are separate extension declarations, not an MCP field.
+`backend` is no longer a field on `[[mcp_server]]` for any target. Even an
+empty value or an excluded recipe containing it is invalid. Remove the field
+and [review the lock and installed entries](install.md#upgrading-pi-mcp).
 
-The string form is a portable executable token resolved through the agent
-process environment:
+The string form of `command` is a portable executable token resolved through
+the agent process environment:
 
 ```toml
 command = "npx"
@@ -776,11 +776,11 @@ Each supported `[[mcp_server]]` stdio placement selects one configuration file:
   `~/.config/opencode/opencode.json` as `type = "local"` with `command` and
   `args`, plus optional exact child-to-source environment references lowered to
   `{env:SOURCE}` strings.
-- Pi project scope, using the recorded shared, legacy Native, or legacy Adapter contract and
-  rendered into project `.pi/mcp.json` under `/mcpServers/<name>`.
-- Pi explicit global scope, using the same recorded contract and rendered
-  into `mcp.json` under the current Pi agent root, `~/.pi/agent` by default or
-  `PI_CODING_AGENT_DIR` when set.
+- Pi [project scope](../examples/pi-project-mcp-stdio.toml), rendered into
+  `.pi/mcp.json` under `/mcpServers/<name>`.
+- Pi [explicit global scope](../examples/pi-global-mcp-stdio.toml), rendered
+  under the same key in `mcp.json` at the Pi agent root, `~/.pi/agent` by
+  default or `PI_CODING_AGENT_DIR` when set.
 - Antigravity CLI explicit global scope, rendered into
   `~/.gemini/config/mcp_config.json` with `command` and `args` only; optional
   same-name ambient source names remain lock-only prerequisites.
@@ -795,86 +795,25 @@ rendered into host config and modeled as a non-owned executable requirement, but
 they are not package installation, provisioning, runtime readiness, or cleanup
 syntax.
 
-For a new Pi server, set `backend = "shared"`. This writes the declared stdio
-values without choosing the reader or requiring an Adapter extension. Daem
-omits reader defaults on new entries and preserves supported explicit options
-already in the file. See [Pi MCP](host-integrations.md#pi-mcp) for defaults,
-runtime diagnostics and the transition from an existing setup.
+For Pi, both scopes use strict JSON. Each environment mapping such as
+`TOKEN = { from_env = "DEMO_TOKEN" }` in `env` becomes `"TOKEN": "${DEMO_TOKEN}"`.
+Daem writes no reader defaults and requires no extension. See
+[Pi MCP](host-integrations.md#pi-mcp) for supported options on existing entries,
+startup behavior and checks against other names in the file.
 
-The two legacy forms are `backend = "native"` and `backend = "adapter"`.
-Omission continues to mean legacy Adapter; upgrading Pi never changes an
-existing declaration. The field is Pi-only, and a declared Pi context uses one
-form at a time.
+Active Pi names must match `[A-Za-z0-9_-]+`. Across both scopes, daem checks
+for collisions after [exclusions](#management-exclusions). It replaces `-`
+with `_` for this case-sensitive check only: `a-b` conflicts with `a_b`,
+but not with `A_b`. The same spelling at both scopes is allowed. Use the
+exact name to remove or exclude a server. Excluding the Pi recipe for
+`my.demo` lets you keep it and a separate Codex recipe of the same name.
+You cannot reactivate the Pi recipe under that spelling.
 
-Native qualification requires an observable stable Pi version `>=1.0.2,<2.0.0`
-for status and before apply publication. Failures are per-binding
-`host_prerequisite = unqualified` evidence, not a loss of all-target status;
-`status --check` and apply dry-run report the blocker with a nonzero exit.
-Its managed entry uses command, ordered args, exact `${SOURCE}` environment
-references, `enabled = true` and `exposure = "codemode"`; enabled/exposure may
-be omitted when observing their defaults. It accepts `type = "stdio"` and the
-`codemode-deferred` exposure alias, but not JSONC, Adapter fields, HTTP/OAuth,
-`cwd`, timeouts, per-tool exposure or command interpolation. Server names may
-contain only letters, digits, underscores and hyphens; colliding hyphen and
-underscore namespaces are refused without renaming.
-
-Native has no provider extension prerequisite. Daem refuses known builtin
-disablement or a configured `pi-mcp-adapter` replacement before publication.
-Any configured Adapter package intent in user or project settings refuses Native,
-regardless of package filters, `autoload` or installation presence. Daem does not
-run package-location queries to certify disabled-Adapter coexistence. Known npm
-aliases, official Git and locally labelled Adapter sources also refuse Native;
-this does not admit them as managed providers.
-It neither edits those settings nor falls back to Adapter. Pi owns project
-trust and startup connections; codemode controls tool exposure, not lazy
-server startup. See the [Native project](../examples/pi-native-project-mcp-stdio.toml)
-and [global](../examples/pi-native-global-mcp-stdio.toml) examples.
-To keep the current entry while moving to shared settings, follow
-[Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
-
-Each Adapter binding must correlate with one explicit `[[extension]]` using `carrier = "pi-package"`,
-target `pi`, the same scope or a reusable explicit-global scope, and an exact
-or caret-bounded `npm:pi-mcp-adapter@<version>` source. The current profile
-accepts canonical stable versions `>=2.13.0` and `<3.0.0`; `2.13.0` is the
-verified contract floor, while `2.15.0` is the deeply inspected artifact and
-not an exact-version ceiling. Unbounded selectors, tags, prereleases,
-below-floor versions, and the next major are rejected before mutation.
-
-For Adapter Pi MCP, the provider relation and MCP projection remain separate. Apply
-establishes and observes the selected `pi-mcp-adapter` package/version, then
-writes only the selected `mcpServers/<name>` contribution to `.pi/mcp.json`
-(project) or `<Pi agent root>/mcp.json` (global). Other Pi-owned/imported layers
-may be observed for collision/fallback diagnostics but are not written. See
-[Host Integration Contract](host-integrations.md#mcp-server-config).
-
-Adapter Pi entries accept canonical `command`, ordered `args`, exact child-to-source
-`${SOURCE}` aliases, `lifecycle = "lazy"`, and `disabled = false`; the two
-semantic defaults may be omitted. The unambiguous `mcp-servers` alias and JSONC
-are accepted. Malformed, duplicate, conflicting-alias, credential-bearing, or
-unsupported managed fields are rejected, and environment values remain
-runtime-local. Convergence does not prove Pi trust, provider activation,
-connectivity, authentication, runtime health, or discovered tools. See [Host
-Integration Contract](host-integrations.md#mcp-server-config).
-
-Pi project-scoped provider packages are ignored when the project is untrusted,
-but an installed global provider may still read project `.mcp.json` and
-`.pi/mcp.json`; eager entries can execute before trust, including under `pi
---no-approve`. Daem authors only lazy entries and warns about the sharing
-consequence; it does not own or sanitize unowned project MCP files. See [Host
-Integration Contract](host-integrations.md#mcp-server-config).
-
-Provider admission does not flatten package-bundled MCP, skills, hooks,
-instructions, apps, commands, or rules into standalone declarations; those
-contributions remain provider-scoped unless an exact profile admits ownership.
-
-`daem import` may create `[[mcp_server]]` only for its supported non-Pi
-core-native rows. Pi Native and Adapter import are unsupported.
-It preserves accepted child-to-host environment references, skips unsupported or
-credential-bearing shapes, creates no source files, and never edits host MCP
-config, starts servers, probes readiness, installs packages, or flattens
-plugin-bundled MCP. Provider-mediated Pi MCP requires its explicit package
-relation and is not inferred. See [Host Integration
-Contract](host-integrations.md#mcp-server-config).
+`daem import` may create `[[mcp_server]]` only for supported non-Pi rows.
+It preserves accepted child-to-host environment references, skips unsupported
+or credential-bearing shapes, creates no source files for MCP, and never
+edits host MCP config, starts servers, probes readiness, installs packages,
+or flattens plugin-bundled MCP. See [Host Integrations](host-integrations.md#mcp-server-config).
 
 OpenCode MCP requires effective `targets = ["opencode"]` with project or
 explicit global scope. The add helper writes an explicit project row unless
@@ -935,14 +874,11 @@ for source-name and complete-repeat rules. Manifest editing and accepted import
 remain alternatives; Antigravity import does not infer ambient references,
 and project Codex/OpenCode reject env references.
 
-Pi add uses shared settings in a new context and retains the form of existing
-Pi bindings. See [MCP add](cli.md#other-add-resources) for legacy provider
-authoring. MCP removal retains any provider declaration. Helpers
-update manifest/adjacent lock together, never host config, server execution,
-package installation, credentials or trust/approval. Remove deletes the whole
-declaration; later apply removes only its managed projection, retaining
-executables, caches/stores, credentials, trust, sessions, logs and runtime
-state.
+[MCP add](cli.md#other-add-resources) and remove leave Pi package declarations
+alone. These commands edit only the manifest and adjacent lock together.
+Remove deletes the whole declaration. Unless excluded, the managed entry is
+then due for removal on apply. Executables, caches, stores, credentials,
+trust, sessions, logs and runtime state stay in place.
 
 Doctor passively checks ambient commands through `PATH`, absolute commands at
 their exact path and modeled env names, without executing or proving
@@ -958,9 +894,9 @@ lockfile, statefile, recovery data, plan fingerprint, rendered config, or CLI
 output. See [Missing MCP Environment Sources](troubleshooting.md#missing-mcp-environment-sources)
 for how to check and supply the variables.
 
-Codex, OpenCode, and Antigravity CLI direct config projections have no
-delegated executable claim in this slice. Codex has no runtime probe in this
-slice. OpenCode runtime checks are
+Codex, OpenCode, Pi and Antigravity CLI direct config projections have no
+delegated executable claim. Codex, Pi and Antigravity CLI have no runtime
+probe. OpenCode runtime checks are
 available only through the separate explicit `probe mcp-server --target
 opencode --scope project` surface for locked project local-command rows.
 Package-backed MCP commands may be floating or pinned. Pin policy is derived
@@ -1518,10 +1454,7 @@ removals and ordinary file, skill or direct MCP changes. Desired key values sett
 execution and are checked after each command; key removals and other direct
 changes follow the commands and their settings checks. Unexpected settings
 changes stop the operation without automatic repair.
-Pi adapter-backed MCP and required provider installations use the same sequence:
-selected keys first, qualified provider installation if needed, then MCP configuration
-and other remaining direct work. An unobservable or incompatible installed provider
-version blocks application; it is not treated as a missing package to reinstall.
+Pi MCP entries never require a preliminary package install.
 Codex global plugin installs and removals also support managed project/global
 keys, with the same before/after checks and permission recovery. Codex may replace
 its user config and tighten its access permissions; daem retains that tightening.
@@ -1747,8 +1680,10 @@ Current lock behavior:
   unknown key rather than treating timestamp metadata as lock authority.
 - Interpreted lockfiles record canonical delegated package inputs recognized
   from argv and an ecosystem-derived `pin_policy`. Version-like tags, ranges,
-  and unmodeled inputs do not establish `pinned`. The public manifest remains
-  schema version 1 and needs no migration.
+  and unmodeled inputs do not establish `pinned`.
+- A Pi MCP binding locks the file entry without a package reference. A
+  readable old Native or Adapter lock can still be stale, even if manifest v1
+  text is unchanged. See [Upgrading Pi MCP](install.md#upgrading-pi-mcp).
 - Existing lockfiles are not replaced when lock generation fails.
 - Resolver cache artifacts live under the selected source cache, but cache paths are not serialized into the lockfile.
 
@@ -1906,15 +1841,14 @@ classification for checkout identity and coupled removal checks.
 The locked source is passed unchanged to Pi; daem does not convert generic Git
 locators to Pi-specific package syntax. Use the explicit `git:` form above or
 a lowercase `https://` or `ssh://` Git URL accepted by the installed Pi version.
-The Pi settings-source dispatch modeled by Native MCP qualification treats bare
-`github:`, `git+http://`, `git+https://`, `git+ssh://` and SCP-style
+Pi 1.0.2 interprets bare `github:`, `git+http://`, `git+https://`,
+`git+ssh://` and SCP-style
 `git@host:owner/repo` entries as local paths, not Git package declarations.
 For SSH Git intent, use a server-appropriate `ssh://user@host/owner/repo` URL.
 `git:git@host:owner/repo` is an option only when the SSH user is `git`.
 Repository path semantics depend on the server; these examples are not automatic
 conversion rules. Daem's generic Git classification does not prove
-host-parser equivalence. See [Pi Native And Adapter](host-integrations.md#pi-native-and-adapter)
-for that qualification profile.
+host-parser equivalence.
 
 When daem classifies one of those bare spellings as Git, `add extension` warns
 about the documented interpretation difference. `status` and `apply`, including
@@ -2057,11 +1991,9 @@ summarized in [Feature Support](features.md) and the owning host contracts.
 
 - MCP remains limited to the supported Codex, Claude Code, OpenCode, Pi, and
   Antigravity CLI stdio slices and their documented project/global destinations,
-  environment-reference rules, and rejection conditions. Shared Pi settings
-  leave reader choice to Pi; the original Native and Adapter contracts remain
-  available for existing records. Pi import and automatic migration are unsupported.
-  Import does not infer ambient names. Config
-  convergence, provider version, trust, approval, runtime readiness, endpoint
+  environment-reference rules, and rejection conditions. Pi chooses the reader.
+  Daem does not import Pi servers or infer ambient names on other targets. Config
+  convergence, package version, trust, approval, runtime readiness, endpoint
   health, tool inventory/policy, credentials, package/cache ownership, and
   broader host ownership remain separate or unsupported concerns. See the [MCP
   Servers](#mcp-servers) table, [Host Integration

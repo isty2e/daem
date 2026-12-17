@@ -57,7 +57,7 @@ model {
   daem.commands.adopt .coordination daem.surface 'Selects discovery and import routes'
   daem.commands.diagnose .coordination daem.surface 'Reads admitted support and discovery views'
   daem.commands.list .coordination daem.surface 'Reads placement and route views for path inventory'
-  daem.commands.author .coordination daem.surface 'Selects admitted placements and provider profiles'
+  daem.commands.author .coordination daem.surface 'Selects admitted placements'
   daem.commands.probe .coordination daem.surface 'Selects an admitted runtime-probe capability'
   daem.services.readiness .coordination daem.surface 'Selects observer and order facts separately'
   daem.io.observe .coordination daem.surface 'Selects purpose-specific native observations'

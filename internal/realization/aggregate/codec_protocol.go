@@ -313,6 +313,21 @@ func NewAbsentProjectionRetirement(before ProjectionState) (ProjectionIntent, er
 	return ProjectionIntent{before: cloneProjectionState(before), retainsObserved: true}, nil
 }
 
+// NewPiMCPRetention keeps the entire live entry during a management upgrade.
+// The successor contribution belongs to State, not to this document edit.
+func NewPiMCPRetention(before ProjectionState) (ProjectionIntent, error) {
+	if err := before.Validate(); err != nil {
+		return ProjectionIntent{}, err
+	}
+	switch before.Contract().CodecContractID() {
+	case MCPCodecPiAdapterStdio, MCPCodecPiNativeStdio, MCPCodecPiStdio:
+		if before.Present() {
+			return ProjectionIntent{before: cloneProjectionState(before), retainsObserved: true}, nil
+		}
+	}
+	return ProjectionIntent{}, fmt.Errorf("retention requires a present Pi MCP server")
+}
+
 func (intent ProjectionIntent) RetainsObserved() bool { return intent.retainsObserved }
 
 // WithMergedHooks binds the complete physical projection, including handlers
@@ -357,7 +372,11 @@ func NewPlan(before Snapshot, intents []ProjectionIntent) (Plan, error) {
 		var canonicalIntent ProjectionIntent
 		var err error
 		if intent.retainsObserved {
-			canonicalIntent, err = NewAbsentProjectionRetirement(intent.before)
+			if intent.before.Present() && !intent.before.EmptyHookContainer() {
+				canonicalIntent, err = NewPiMCPRetention(intent.before)
+			} else {
+				canonicalIntent, err = NewAbsentProjectionRetirement(intent.before)
+			}
 		} else {
 			canonicalIntent, err = NewProjectionIntent(intent.before, intent.desired)
 		}

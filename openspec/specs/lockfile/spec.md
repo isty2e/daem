@@ -73,6 +73,14 @@ Lock generation and admitted transactional authoring can replace schemas 3–6 w
 - **WHEN** a schema 7 file contains valid TOML with an unknown field
 - **THEN** neither standalone lock nor paired authoring replaces it as an opaque legacy file
 
+#### Scenario: A readable lock predates Pi configuration-only management
+
+- **WHEN** an admitted schema 6–9 lock contains an earlier Native or Adapter projection
+- **THEN** validate its original format, including any required package correlation, without rewriting it on read or treating it as a current publication plan
+- **AND** require regeneration before publishing that binding. The replacement records the current Pi file contract without a provider reference and retains independently declared active extensions under normal lock rules
+- **AND** an existing lock already expressing the identical configuration-only contract does not require replacement solely because of its codec identifier
+- **AND** when identifying a stale Pi contract, explain that a relock is needed even for unchanged declarations: the server now requests a file entry only. No explicit package is removed automatically
+
 ### Requirement: Distinguish a complete locked key set from a partial one
 
 For new locks, daem SHALL verify the complete set of active key projections for the declared source, grammar, placement and exclusions independently of later working edits. Validate the prior set before contracting it offline. Preserve the existing exact checks where older locks need them. If older evidence cannot distinguish a lost projection from a new addition, require relocking for the affected work.

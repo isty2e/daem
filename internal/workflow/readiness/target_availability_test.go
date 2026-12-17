@@ -511,7 +511,7 @@ func testLockedMCPSubject(t *testing.T, serverID string) lock.LockedSubjectContr
 	t.Helper()
 	server := testMCPServer(t, serverID, target.TargetClaudeCode, target.ScopeProject)
 	binding := server.Bindings()[0]
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server}, nil)
+	graph, err := topologymcp.Binding(server, binding)
 	if err != nil {
 		t.Fatalf("MCPServer returned error: %v", err)
 	}
@@ -555,7 +555,7 @@ func testLockedMCPSubjectFor(
 ) lock.LockedSubjectContract {
 	t.Helper()
 	server := testMCPServer(t, serverID, selected, scope)
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server}, nil)
+	graph, err := topologymcp.Binding(server, server.Bindings()[0])
 	if err != nil {
 		t.Fatalf("MCPServer returned error: %v", err)
 	}

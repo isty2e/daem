@@ -3,12 +3,14 @@ model {
     mcpServer = domainObject 'MCP server' 'One authored name with one or more target/scope bindings.' {
       description '''
         `mcp.Server` owns its entity ID and a nonempty list of `mcp.Binding` values with distinct target/scope pairs.
-        Each binding owns its transport, absence policy, and backend selection. A stdio transport selects a command,
-        ordered arguments, and host environment names mapped to child slots. The environment values are not in Desired
-        or in the lock. Setting up a binding is not installing the executable or starting the server.
+        One recipe selects one target. Each binding owns its transport and absence policy. A stdio transport selects
+        a command, ordered arguments and host environment names mapped to child slots. The values are not in Desired
+        or in the lock. Active Pi names are checked across both scopes after exclusions. Replacing hyphens with
+        underscores detects collisions, never changes the subject ID, and does not apply to unrelated targets.
       '''
       link ../../internal/desired/mcp/model.go 'Family and binding identity'
       link ../../internal/topology/mcp/lower.go 'Binding-local topology'
+      link ../../internal/realization/lock/refine/environment.go 'Active recipes after exclusions'
     }
     extension = domainObject 'Extension declaration' 'One named host-managed relation and a structural carrier selection.' {
       description '''
@@ -27,7 +29,7 @@ model {
       description '''
         `extensiontopology.Carrier` names the source and host scope independently of the consuming declaration.
         An admitted environment permits only one extension declaration per CarrierKey, even though the lowering
-        helper can reuse a carrier vertex. Shared ownership decisions arise from different State owners' claims.
+        helper can reuse a carrier vertex. Shared ownership decisions arise from different State owners\' claims.
         Distinct Pi Git CarrierKeys can still address the same checkout when repository and scope match. That
         overlap is conflict evidence, not equality of the locked source or managed relation.
       '''
@@ -51,29 +53,14 @@ model {
       description '''
         MCP lowering names one projection per binding. It adds an executable dependency and any environment-name
         references. The lock stores a managed aggregate contribution for the binding; these dependencies do not add
-        artifact rows. Shared Pi settings use the same destinations as the legacy Native and Adapter codecs.
-        Only a legacy Adapter binding has a provider foreign key. An explicit transition verifies both views of
-        the same entry and updates the management row without rewriting the file or releasing its ownership.
+        artifact rows. Each Pi binding selects one `mcpServers` entry in project or agent-root `mcp.json`. The
+        contract compares the command, ordered arguments and symbolic environment references. Neither the reader
+        nor a package is part of the binding. Earlier records retain their own file contracts.
       '''
-      link ../../internal/topology/mcp/lower.go 'Projection, launcher, credentials and provider edges'
-      link ../../internal/realization/lock/mcp_contract.go 'Binding replay and provider validation'
-      link ../../internal/realization/profile/pi_mcp_contract.go 'One backend per admitted Pi context'
-      link ../../internal/realization/aggregate/mcp_projection_contract.go 'Different codecs on the same destinations'
-      link ../../internal/realization/lock/build/mcp_subjects_test.go 'No source tasks and exact provider foreign keys'
-    }
-    providerContribution = domainObject 'Carrier contribution reference' 'Exact provider subject + capability kind and key.' {
-      description '''
-        `extensiontopology.ContributionReference` is a structural foreign key to a capability of exactly one carrier.
-        An admitted declared Pi Adapter package offers one `mcp-client/default` contribution. Every bound projection
-        records its own reference to the selected contribution; one contribution can bind several projections.
-        Project bindings prefer a project provider, then fall back to global. Global bindings need a global provider.
-        Missing or ambiguous candidates in the selected scope fail admission. Installation, version and activation
-        must be established separately from this reference.
-      '''
-      link ../../internal/topology/extension/contribution.go 'Provider-scoped identity'
-      link ../../internal/topology/mcp/lower.go 'Provided-by and binding edges'
-      link ../../internal/realization/profile/pi_mcp_provider_profile.go 'Declared package and contribution contract'
-      link ../../internal/realization/profile/mcp_provider_selection.go 'Scoped candidate selection'
+      link ../../internal/topology/mcp/lower.go 'Projection, launcher and environment edges'
+      link ../../internal/realization/lock/refine/mcp.go 'Active binding refinement'
+      link ../../internal/realization/aggregate/mcp_projection_contract.go 'Pi name and file contracts'
+      link ../../internal/realization/lock/mcp_contract.go 'Binding replay'
     }
     executableDependency = domainObject 'Executable dependency' 'Executable subject, not an exact binary artifact.' {
       description 'The structural launcher dependency identifies an executable. Exact invocation arguments and environment bindings remain in the binding or executable plan, not in the executable subject.'
@@ -116,7 +103,7 @@ model {
     relationOrder = domainObject 'Desired relation order' 'Order class with ordered (relation subject, host load identity) members.' {
       description '''
         `relation.RelationOrderConstraint` is class-relative, with independent identities for an extension relation and
-        a host's load/deduplication slot. Desired order is neither the order of lock rows nor observed physical
+        a host\'s load/deduplication slot. Desired order is neither the order of lock rows nor observed physical
         precedence. Current Pi classes model runtime precedence; supported OpenCode classes model configuration order.
         This scope tells Reconciliation which observed physical sequences and foreign precedence risks to compare.
       '''
@@ -150,7 +137,7 @@ model {
         `ManagedCarrierClaim` binds one State authority to `ManagedCarrierIdentity` (carrier, host-relation subject,
         expected keys), the exact install request, and provenance. An observed install or explicit adoption of an
         exact existing relation can establish a claim; adoption runs no installer. An observed pin transition
-        updates the existing claim's provenance. The fact key is the State authority key plus relation subject.
+        updates the existing claim\'s provenance. The fact key is the State authority key plus relation subject.
         Project claims are in State; global claims are in a separate carrier Registry. Other daem-known consumers
         can bar removal, but the absence of recorded consumers says nothing about untracked ones. The claim does
         not reserve a file or key.
@@ -167,7 +154,7 @@ model {
       description '''
         `PendingCarrierInstall` preserves the owner, exact identity and request from an admitted absent-before
         boundary. `PendingCarrierRemoval` retains evidence needed to finish, not proof of successful removal.
-        Both live in the owner's State. A global install commits its claim in the carrier Registry before removing
+        Both live in the owner\'s State. A global install commits its claim in the carrier Registry before removing
         the matching pending record. A pending Pi pin target on a claim preserves old ownership while the new pin
         is unverified. Completion needs a fresh exact observation. Pin changes keep the same subject and scope;
         another recorded consumer of the same checkout blocks reservation. Eligibility considers claims from
@@ -195,10 +182,7 @@ model {
   daem.owners.desired.mcpServer .domainRelation daem.owners.topology.mcpProjection 'One per distinct target and scope binding'
   daem.owners.topology.mcpProjection .domainRelation daem.owners.topology.executableDependency 'launches_via: exactly one launcher'
   daem.owners.topology.mcpProjection .domainRelation daem.owners.topology.credentialReference 'depends_on: zero or more named sources'
-  daem.owners.topology.providerContribution .domainRelation daem.owners.topology.carrier 'provided_by: exactly one provider'
-  daem.owners.topology.providerContribution .domainRelation daem.owners.topology.mcpProjection 'bound_to: one edge per projection selecting this provider'
   daem.owners.topology.mcpProjection .domainRelation daem.owners.realization.aggregateContribution 'Locks its canonical binding value'
-  daem.owners.topology.providerContribution .domainRelation daem.owners.realization.lockedSubject 'Carries the exact foreign key, not an extra row'
   daem.owners.topology.mcpProjection .domainRelation daem.owners.realization.executablePlan 'May have admitted executable actuation'
   daem.owners.desired.extension .domainRelation daem.owners.topology.hostRelation 'Emits one named relation subject'
   daem.owners.desired.extension .domainRelation daem.owners.topology.carrier 'Selects a structural carrier by CarrierKey'
@@ -221,17 +205,22 @@ model {
 
 views 'Domain model' {
   view domainMCPBindings {
-    title 'MCP bindings, provider contributions, and launch identity'
+    title 'MCP bindings, file contracts, and launch identity'
     order 6
     description '''
-      A binding has an aggregate lock row, not an executable artifact. The provider edge remains for legacy Adapter
-      bindings. A shared Pi row records the file contract without choosing a reader or establishing an installation.
-      Launcher, environment references and delegated execution remain separate from provider choice.
+      Each binding locks one aggregate contribution. A launcher dependency does not provision the executable.
+      Only an admitted delegated route adds an executable plan. A Pi package has its own relation and claims;
+      a package reference in an earlier lock is evidence for reading that lock, not a desired edge.
     '''
-    link ../../internal/realization/lock/build/mcp_subjects_test.go 'Provider-mediated and standalone lock rows'
-    include daem.owners.desired.mcpServer, daem.owners.topology.mcpProjection, daem.owners.topology.executableDependency,
-      daem.owners.topology.credentialReference, daem.owners.topology.providerContribution, daem.owners.topology.carrier,
-      daem.owners.realization.aggregateContribution, daem.owners.realization.lockedSubject, daem.owners.realization.executablePlan
+    link ../../internal/realization/lock/build/mcp_subjects_test.go 'MCP lock rows and launch dependencies'
+    include
+      daem.owners.desired.mcpServer,
+      daem.owners.topology.mcpProjection,
+      daem.owners.topology.executableDependency,
+      daem.owners.topology.credentialReference,
+      daem.owners.realization.aggregateContribution,
+      daem.owners.realization.projectionContract,
+      daem.owners.realization.executablePlan
     exclude * -> * where kind is not domainRelation
   }
 
@@ -244,9 +233,16 @@ views 'Domain model' {
       claim. An unverified install can leave an attempt without a claim. Explicit adoption can record a claim without
       an install attempt.
     '''
-    include daem.owners.desired.extension, daem.owners.topology.carrier, daem.owners.topology.hostRelation,
-      daem.owners.realization.delegatedRelation, daem.owners.realization.routeRequest, daem.owners.assurance.relationInventory,
-      daem.owners.assurance.carrierClaim, daem.owners.assurance.pendingCarrier, daem.owners.assurance.attemptHistory
+    include
+      daem.owners.desired.extension,
+      daem.owners.topology.carrier,
+      daem.owners.topology.hostRelation,
+      daem.owners.realization.delegatedRelation,
+      daem.owners.realization.routeRequest,
+      daem.owners.assurance.relationInventory,
+      daem.owners.assurance.carrierClaim,
+      daem.owners.assurance.pendingCarrier,
+      daem.owners.assurance.attemptHistory
     exclude * -> * where kind is not domainRelation
   }
 
@@ -255,11 +251,14 @@ views 'Domain model' {
     order 8
     description '''
       A relation order member identifies both a managed relation and its host load slot. A physical sequence has
-      a separate identity and can contain foreign entries. A host relation's presence or claim is not evidence
+      a separate identity and can contain foreign entries. A host relation\'s presence or claim is not evidence
       that its settings sequence already has the intended precedence.
     '''
     link ../../internal/assurance/observe/relation/order_test.go 'Physical sequence and foreign member comparisons'
-    include daem.owners.realization.lockSnapshot, daem.owners.realization.relationOrder, daem.owners.topology.hostRelation,
+    include
+      daem.owners.realization.lockSnapshot,
+      daem.owners.realization.relationOrder,
+      daem.owners.topology.hostRelation,
       daem.owners.assurance.sequenceObservation
     exclude * -> * where kind is not domainRelation
   }

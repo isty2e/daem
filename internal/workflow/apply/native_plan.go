@@ -243,13 +243,6 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	for _, action := range assessment.Reconciliation.CarrierAbsences() {
 		opaque = opaque || action.InvokesHostRoute()
 	}
-	for _, prerequisite := range assessment.ReservationMCPProviders() {
-		_, present, err := prerequisite.InstallAction()
-		if err != nil {
-			return err
-		}
-		opaque = opaque || present
-	}
 	documents, err := nativeStateDocuments(ctx, assessment, state.AfterState())
 	if err != nil {
 		return err

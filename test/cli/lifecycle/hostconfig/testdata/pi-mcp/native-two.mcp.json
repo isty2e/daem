@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "good": {
+      "command": "node",
+      "args": [
+        "server.js"
+      ],
+      "env": {
+        "TOKEN": "${SOURCE_TOKEN}"
+      },
+      "enabled": true,
+      "exposure": "codemode"
+    },
+    "old": {
+      "command": "node",
+      "args": [
+        "server.js"
+      ],
+      "env": {
+        "TOKEN": "${SOURCE_TOKEN}"
+      },
+      "enabled": true,
+      "exposure": "codemode"
+    }
+  }
+}
