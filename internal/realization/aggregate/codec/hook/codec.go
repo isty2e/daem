@@ -301,6 +301,33 @@ func (codec hookJSONCodec) ClassifyContributionOccupancy(
 	state aggregate.ProjectionState,
 	contributions aggregate.ContributionSet,
 ) (aggregate.ContributionOccupancySet, error) {
+	return codec.occupancy(state, contributions, nil)
+}
+
+// ClassifyUnmanagedHooks gives recorded occurrences first claim on exact
+// matches. A missing record could account for any remaining live handler.
+func (codec hookJSONCodec) ClassifyUnmanagedHooks(
+	state aggregate.ProjectionState, requests, recorded aggregate.ContributionSet,
+) (aggregate.ContributionOccupancySet, error) {
+	if !state.Contract().Equal(recorded.Contract()) {
+		return aggregate.ContributionOccupancySet{}, fmt.Errorf("recorded hooks differ from the selected placement")
+	}
+	values, err := codec.validatedHookContributions(recorded)
+	if err != nil {
+		return aggregate.ContributionOccupancySet{}, err
+	}
+	counts := make(map[handlerKey]int, len(values))
+	for _, value := range values {
+		counts[contributionKey(value)]++
+	}
+	return codec.occupancy(state, requests, counts)
+}
+
+func (codec hookJSONCodec) occupancy(
+	state aggregate.ProjectionState,
+	contributions aggregate.ContributionSet,
+	recorded map[handlerKey]int,
+) (aggregate.ContributionOccupancySet, error) {
 	if err := state.Validate(); err != nil {
 		return aggregate.ContributionOccupancySet{}, err
 	}
@@ -333,6 +360,13 @@ func (codec hookJSONCodec) ClassifyContributionOccupancy(
 	}
 
 	observedCounts := handlerCounts(hooks)
+	deficit := false
+	for key, count := range recorded {
+		if count > observedCounts[key] {
+			deficit = true
+			break
+		}
+	}
 
 	occupancy := make(
 		map[topology.SubjectID]aggregate.ContributionOccupancyState,
@@ -341,7 +375,7 @@ func (codec hookJSONCodec) ClassifyContributionOccupancy(
 	for key, subjects := range subjectsByContribution {
 		state := aggregate.ContributionAbsent
 		switch count := observedCounts[key]; {
-		case count == 1 && len(subjects) == 1:
+		case count == 1 && len(subjects) == 1 && recorded[key] == 0 && !deficit:
 			state = aggregate.ContributionPresent
 		case count != 0:
 			state = aggregate.ContributionAmbiguous

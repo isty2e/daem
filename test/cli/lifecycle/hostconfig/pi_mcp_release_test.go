@@ -88,6 +88,15 @@ scope = "project"
 			} else {
 				testkit.AssertFileContent(t, p.lockfilePath, oldLock)
 			}
+			checkInventory := func(subjects ...string) {
+				t.Helper()
+				hosts := []string{filepath.Join(p.root, ".pi/mcp.json"), filepath.Join(p.root, ".pi/settings.json")}
+				requireInventory(t, inventoryAt(t, p, hosts), subjects, nil, nil)
+			}
+			const good = "projection/pi.project.mcp-server/good"
+			if server && !test.apply && !test.lockless {
+				checkInventory(good, "projection/pi.project.mcp-server/my.demo")
+			}
 			if !server && !test.lockless && !test.apply {
 				runMCPCLIExpect(t, 1, "old plan cannot release package and publish server", "apply", "--yes", "--json", "--manifest", p.manifestPath)
 				testkit.AssertFileContent(t, statePath, oldState)
@@ -112,9 +121,15 @@ scope = "project"
 				} else {
 					testkit.AssertFileContent(t, p.lockfilePath, oldLock)
 				}
+				if server && !test.lockless {
+					checkInventory(good)
+				}
 				assertPiMCPReleaseState(t, statePath, server, "pi-mcp-adapter-stdio-v1")
 			}
 			runMCPLock(t, p)
+			if server && test.apply {
+				checkInventory(good, "projection/pi.project.mcp-server/my.demo")
+			}
 			locked := string(testkit.ReadFile(t, p.lockfilePath))
 			if strings.Contains(locked, "mcp_provider_contribution") || strings.Contains(locked, "extension:tools") != server || strings.Contains(locked, "mcp_server:my.demo") {
 				t.Fatalf("wrong selection after release: %s", locked)

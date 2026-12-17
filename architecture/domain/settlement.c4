@@ -67,6 +67,8 @@ model {
         paths separately. Apply protects each physical endpoint even when no related host needs protection.
         Readiness matches each selected hook asset path against the lock before expanding hook commands. A missing
         or stale path blocks the dependent hook without removing its settings placement from ownership observation.
+        In inventory the unexpanded command cannot match a handler or compete with another request.
+        A concrete command can still compete even when its own lock is stale.
         Deferring a hook can hold a dependent registration or release without blocking independent writes.
         A hook that still uses an unchanged file does not depend on that record update.
       '''

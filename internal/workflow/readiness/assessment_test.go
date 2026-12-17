@@ -11,10 +11,12 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/statefile"
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	"github.com/isty2e/daem/internal/desired"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
@@ -27,7 +29,74 @@ import (
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
+	"github.com/isty2e/daem/internal/topology"
 )
+
+func TestAssessRequiresReleaseOnlyForSelectedRemainingRecords(t *testing.T) {
+	root := t.TempDir()
+	const manifest = `version = 1
+targets = ["claude-code"]
+[[unmanaged]]
+resources = ["mcp-server/context7"]
+scope = "project"
+targets = ["claude-code"]
+`
+	writeTestFile(t, root, "daem.toml", manifest)
+	environment := parseTestManifest(t, manifest)
+	server := testLockedMCPSubject(t, "context7")
+	paths := resolveTestPaths(t, filepath.Join(root, "daem.toml"))
+	state, err := statefile.Marshal(aggregateSnapshot(t, server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, root, ".daem/state.json", string(state))
+	epoch, err := loadPersistenceEpoch(t.Context(), paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch.physicalBudget = physicalwork.NewCaptureBudget(nil)
+
+	input := Input{
+		Context:                 reconcile.ContextInspect,
+		Paths:                   paths,
+		Resolver:                testDestinationResolver(root),
+		Environment:             environment,
+		Lockfile:                lock.File{Version: lock.CurrentVersion},
+		Selection:               testSelection(t, environment, "claude-code"),
+		PersistenceEpoch:        &epoch,
+		Codecs:                  aggregatecodec.Catalog(),
+		HookContributionEncoder: hookcodec.CanonicalHookContribution,
+		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
+	}
+	if _, err := Assess(t.Context(), input); err == nil {
+		t.Fatal("ordinary assessment accepted an excluded record without release")
+	}
+
+	named, err := reconcile.SelectForAdoption([]topology.SubjectID{testLockedMCPSubject(t, "other").SubjectID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deferred, err := reconcile.NewExcludedProjections([]topology.SubjectID{server.SubjectID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, selection := range []reconcile.SelectedProjections{named, deferred} {
+		narrowed := input
+		narrowed.SelectedProjections = selection
+		if _, err := Assess(t.Context(), narrowed); err != nil {
+			t.Fatalf("out-of-scope release stopped assessment: %v", err)
+		}
+	}
+
+	release, err := PlanPathRelease(t.Context(), input)
+	if err != nil || release == nil {
+		t.Fatalf("plan release: %v, %v", release, err)
+	}
+	result, err := Assess(t.Context(), release.RemainingInput(input))
+	if err != nil || len(result.CurrentState.ManagedAggregates()) != 0 {
+		t.Fatalf("qualified release remainder: %v, %v", result.CurrentState.ManagedAggregates(), err)
+	}
+}
 
 func TestBuildAssessmentReportsMissingManagedPathLock(t *testing.T) {
 	tempDir := t.TempDir()
@@ -283,21 +352,13 @@ scope = "project"
 		return filepath.Join(tempDir, filepath.FromSlash(destination.String())), nil
 	}
 
-	inputs, err := buildManagedAggregatePlanningInputs(
-		context.Background(),
-		resolver,
-		environment,
-		locked.Locked,
-		durable.EmptySnapshot(),
-		selection,
-		hookcodec.CanonicalHookContribution,
-		mcpcodec.CanonicalMCPBindingContribution,
-		aggregatecodec.Catalog(),
-		nil,
-		reconcile.SelectedProjections{},
-	)
+	inputs, err := lowerManagedAggregates(resolver, environment, locked.Locked, durable.EmptySnapshot(), selection,
+		hookcodec.CanonicalHookContribution, mcpcodec.CanonicalMCPBindingContribution, reconcile.SelectedProjections{})
 	if err != nil {
-		t.Fatalf("buildManagedAggregatePlanningInputs returned error: %v", err)
+		t.Fatal(err)
+	}
+	if err := inputs.observeForPlanning(t.Context(), resolver, selection, aggregatecodec.Catalog(), nil, reconcile.SelectedProjections{}); err != nil {
+		t.Fatal(err)
 	}
 	if len(inputs.evidence) != 1 {
 		t.Fatalf("aggregate evidence count = %d, want only selected Codex document", len(inputs.evidence))

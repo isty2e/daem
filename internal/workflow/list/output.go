@@ -87,9 +87,26 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 		return result, err
 	}
 	paths.ClaudeHookSettings = settings.Path()
-	documents, err := nativeconfig.ObserveDocuments(ctx, nativeconfig.DocumentObservationInput{
-		Paths: paths, Environment: environment, Lockfile: locked, Selection: selection, PersistenceEpoch: &epoch,
+	resolver := physicalhostpath.NewResolver(paths).ForBudget(budget)
+	codecs, err := nativeconfig.Codecs(ctx)
+	if err != nil {
+		return result, err
+	}
+	selected, err := readiness.PrepareOutputInventory(readiness.OutputInventoryInput{
+		Paths:                   paths,
+		Resolver:                liveobserve.DestinationResolver(resolver.Resolve),
+		Environment:             environment,
+		Lockfile:                locked,
+		Selection:               selection,
+		Codecs:                  codecs,
+		HookContributionEncoder: hookcodec.CanonicalHookContribution,
+		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
+		PersistenceEpoch:        &epoch,
 	})
+	if err != nil {
+		return result, err
+	}
+	documents, err := nativeconfig.ObserveInventoryDocuments(ctx, paths, &epoch, selected.Documents)
 	if err != nil {
 		return result, err
 	}
@@ -98,23 +115,7 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 	if observed, present := documents.NativeInput(); present {
 		native = &observed
 	}
-	resolver := physicalhostpath.NewResolver(paths).ForBudget(budget)
-	codecs, err := nativeconfig.Codecs(ctx)
-	if err != nil {
-		return result, err
-	}
-	assessment, err := readiness.AssessOutputInventory(ctx, readiness.OutputInventoryInput{
-		Paths:                   paths,
-		Resolver:                liveobserve.DestinationResolver(resolver.Resolve),
-		Environment:             environment,
-		Lockfile:                locked,
-		TargetValues:            input.TargetValues,
-		Codecs:                  codecs,
-		HookContributionEncoder: hookcodec.CanonicalHookContribution,
-		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
-		PersistenceEpoch:        &epoch,
-		Native:                  native,
-	})
+	assessment, err := selected.Assess(ctx, native)
 	if err != nil {
 		return result, err
 	}

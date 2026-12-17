@@ -212,6 +212,10 @@ func managedPathExpectations(
 	if err != nil {
 		return nil, err
 	}
+	return pathExpectationsFromContracts(contracts)
+}
+
+func pathExpectationsFromContracts(contracts []lock.LockedSubjectContract) ([]reconcileprojection.ManagedPathExpectation, error) {
 	expectations := make([]reconcileprojection.ManagedPathExpectation, 0, len(contracts))
 	for _, contract := range contracts {
 		expectation, err := reconcileprojection.NewManagedPathExpectation(contract)

@@ -167,6 +167,39 @@ func TestAggregatePlannerBlocksUnmanagedOrDriftedHookProjection(t *testing.T) {
 	}
 }
 
+func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
+	guard := aggregateHookContract(t, "guard", "echo guard")
+	other := aggregateHookContract(t, "other", "echo guard")
+	requests := aggregateItems(t, guard, other)
+	contract := requests[0].Contribution().Contract()
+	live := aggregateDocumentFor(t, contract, requests[:1])
+	facts := InventoryEvidence{
+		Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, live)},
+		Codecs:   aggregatecodec.Catalog(),
+	}
+
+	// The same command bytes may represent a rendered handler or an unresolved template.
+	for _, supply := range []InventorySupply{InventoryUnexpanded, InventoryUnconfirmed} {
+		inventory, err := NewAggregateInventory(requests, nil, map[topology.SubjectID]InventorySupply{
+			guard.SubjectID(): InventorySupplied, other.SubjectID(): supply,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := inventory.Classify(facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if supply == InventoryUnexpanded {
+			if len(found) != 1 || found[0].Subject != guard.SubjectID() || found[0].Reason != reconcile.ReasonUnmanagedOutputExists {
+				t.Fatalf("unexpanded command suppressed a confirmed sibling: %+v", found)
+			}
+		} else if len(found) != 0 {
+			t.Fatalf("stale concrete contender left an unambiguous match: %+v", found)
+		}
+	}
+}
+
 func TestAggregatePlannerAttributesUnmanagedOccupancyPerSubject(t *testing.T) {
 	alpha := aggregateHookContract(t, "alpha", "echo alpha")
 	beta := aggregateHookContract(t, "beta", "echo beta")

@@ -94,22 +94,29 @@ func buildOutputInventory(
 ) (OutputInventory, error) {
 	selection := assessment.Selection
 	managed := managedOutputInventoryEntries(assessment, settings)
-	unmanagedAggregates, err := aggregateInventoryEntries(assessment.Aggregates, selection, settings, func(decision reconcile.AggregateSubjectDecision) bool {
-		occupancy, observed := decision.ContributionOccupancy()
-		return decision.IsBlocked() && decision.Reason() == reconcile.ReasonUnmanagedOutputExists &&
-			observed && occupancy == aggregate.ContributionPresent
-	})
-	if err != nil {
-		return OutputInventory{}, err
+	unmanaged := unmanagedPathInventoryEntries(assessment.ManagedPaths, selection)
+	blocked := blockedPathInventoryEntries(assessment.ManagedPaths, selection)
+	for _, finding := range assessment.Aggregates {
+		entry := aggregateInventoryEntry(finding.Subject, finding.Contract, settings)
+		if entry.key.IsRoot() {
+			contentPath, err := finding.Contract.Address().LegacyContentPath()
+			if err != nil {
+				return OutputInventory{}, err
+			}
+			entry.contentPath = output.ContentPath(contentPath)
+		}
+		entry.reason, entry.detail = finding.Reason, finding.Detail
+		switch {
+		case entry.reason == reconcile.ReasonUnmanagedOutputExists:
+			unmanaged = append(unmanaged, entry)
+		case entry.reason.IsOwnershipBlock():
+			blocked = append(blocked, entry)
+		default:
+			return OutputInventory{}, fmt.Errorf("unsupported output finding %q", entry.reason)
+		}
 	}
-	unmanaged := append(unmanagedPathInventoryEntries(assessment.ManagedPaths, selection), unmanagedAggregates...)
-	blockedAggregates, err := aggregateInventoryEntries(assessment.Aggregates, selection, settings, func(decision reconcile.AggregateSubjectDecision) bool {
-		return decision.IsBlocked() && decision.Reason().IsOwnershipBlock()
-	})
-	if err != nil {
-		return OutputInventory{}, err
-	}
-	blocked := append(blockedPathInventoryEntries(assessment.ManagedPaths, selection), blockedAggregates...)
+
+	var err error
 
 	if managed, err = canonicalOutputInventoryEntries("managed", managed); err != nil {
 		return OutputInventory{}, err
@@ -201,35 +208,6 @@ func pathInventoryEntry(decision reconcile.ManagedPathDecision) OutputInventoryE
 		reason:   decision.Reason(),
 		detail:   decision.Detail(),
 	}
-}
-
-func aggregateInventoryEntries(
-	decisions []reconcile.AggregateDecision,
-	selection targetselection.Selection,
-	settings durable.ClaudeHookSettings,
-	include func(reconcile.AggregateSubjectDecision) bool,
-) ([]OutputInventoryEntry, error) {
-	entries := make([]OutputInventoryEntry, 0)
-	for _, decision := range decisions {
-		for _, projection := range decision.Projections() {
-			for _, subject := range projection.SubjectDecisions() {
-				if !selection.Includes(subject.Target()) || !include(subject) {
-					continue
-				}
-				entry := aggregateInventoryEntry(subject.Subject(), subject.Contract(), settings)
-				if entry.key.IsRoot() {
-					contentPath, err := subject.Contract().Address().LegacyContentPath()
-					if err != nil {
-						return nil, err
-					}
-					entry.contentPath = output.ContentPath(contentPath)
-				}
-				entry.reason, entry.detail = subject.Reason(), subject.Detail()
-				entries = append(entries, entry)
-			}
-		}
-	}
-	return entries, nil
 }
 
 func aggregateInventoryEntry(subject topology.SubjectID, contract aggregate.ProjectionContract, settings durable.ClaudeHookSettings) OutputInventoryEntry {

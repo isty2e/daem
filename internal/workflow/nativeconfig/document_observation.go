@@ -59,6 +59,29 @@ func ObserveDocuments(ctx context.Context, input DocumentObservationInput) (*Doc
 	return operation, nil
 }
 
+// ObserveInventoryDocuments uses the selected uses only, even when the lock
+// still names documents or aliases that are no longer requested.
+func ObserveInventoryDocuments(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, selected readiness.InventoryDocuments) (*DocumentObservation, error) {
+	if ctx == nil || epoch == nil {
+		return nil, fmt.Errorf("inventory requires context and persistence")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	operation := &DocumentObservation{}
+	if len(selected.Native) == 0 {
+		return operation, nil
+	}
+	aliases, err := relatedDocumentAliases(selected.Native, selected.Ordinary, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(selected.Native), aliases, false, false, operation); err != nil {
+		return nil, errors.Join(err, operation.Close())
+	}
+	return operation, nil
+}
+
 // ObserveSelectedDocuments retains explicit native addresses using the same
 // roots and complete persistence epoch as ordinary observation, without reading
 // unrelated declared documents. It grants no ownership or mutation authority.

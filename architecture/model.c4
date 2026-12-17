@@ -202,7 +202,7 @@ model {
         link ../internal/workflow/nativeconfig 'Selected native inputs'
       }
       readiness = component 'Readiness and inventory' {
-        description 'Sequences bounded observations and composes pure projection, relation and order decisions. Inventory and full assessment gather different facts.'
+        description 'Selects records and requests before observation. Inventory classifies settings from those observations. Full assessment checks release prerequisites and plans changes.'
         link ../internal/workflow/readiness/assessment.go 'Shared assessment'
         link ../internal/workflow/readiness/output_inventory.go 'Output inventory'
       }

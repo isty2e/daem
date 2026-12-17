@@ -55,8 +55,8 @@ func aggregatePreconditionEvidenceIndex(
 	return result, nil
 }
 
-func validateAggregateObservationCoverage(
-	documents map[aggregate.DocumentCodecKey][]aggregateGroupInput,
+func validateAggregateObservationCoverage[T any](
+	documents map[aggregate.DocumentCodecKey]T,
 	evidence map[aggregate.DocumentCodecKey]observe.AggregateEvidence,
 	failures map[aggregate.DocumentCodecKey]observe.AggregateObservationFailure,
 	preconditions map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,

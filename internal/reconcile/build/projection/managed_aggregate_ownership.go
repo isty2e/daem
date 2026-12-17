@@ -47,76 +47,61 @@ func enforceAggregateProjectionOwnership(
 	observations map[ownershipObservationKey]observe.OwnershipObservation,
 	conflicts map[ownershipObservationKey]struct{},
 ) aggregateProjectionDecision {
-	address := projection.contract.Address()
-	document := address.Document()
-	if document.Scope() != target.ScopeGlobal {
+	reason, detail := aggregateOwnershipBlock(projection.contract, len(projection.previous) != 0, owner, observations, conflicts)
+	if reason == "" || reason == reconcile.ReasonOwnershipObservationMissing && projection.kind == reconcile.AggregateBlocked {
 		return projection
 	}
+	return blockAggregateProjection(projection, reason, detail)
+}
 
-	preblocked := projection.kind == reconcile.AggregateBlocked
+func aggregateOwnershipBlock(
+	contract aggregate.ProjectionContract,
+	hasState bool,
+	owner stateauthority.Authority,
+	observations map[ownershipObservationKey]observe.OwnershipObservation,
+	conflicts map[ownershipObservationKey]struct{},
+) (reconcile.ActionReason, string) {
+	address := contract.Address()
+	document := address.Document()
+	if document.Scope() != target.ScopeGlobal {
+		return "", ""
+	}
+
 	key := ownershipObservationKey{
 		destination: document.AggregateRoot(),
 		footprint:   address.Footprint(),
 	}
 	observation, observed := observations[key]
 	if !observed || owner.IsZero() {
-		if preblocked {
-			return projection
-		}
-		return blockAggregateProjection(
-			projection,
-			reconcile.ReasonOwnershipObservationMissing,
-			"durable ownership observation and owner authority are required for a global aggregate projection",
-		)
+		return reconcile.ReasonOwnershipObservationMissing, "durable ownership observation and owner authority are required for a global aggregate projection"
 	}
 	if _, conflicted := conflicts[key]; conflicted {
-		return blockAggregateProjection(
-			projection,
-			reconcile.ReasonOwnershipConflict,
-			"global aggregate projection overlaps another managed address",
-		)
+		return reconcile.ReasonOwnershipConflict, "global aggregate projection overlaps another managed address"
 	}
 
 	if detail := observation.PlacementFailure(); detail != "" {
-		return blockAggregateProjection(projection, reconcile.ReasonOwnershipConflict, detail)
+		return reconcile.ReasonOwnershipConflict, detail
 	}
 	claim, claimed := observation.Claim().Get()
-	hasState := len(projection.previous) != 0
 	if !claimed {
 		if hasState {
-			return blockAggregateProjection(
-				projection,
-				reconcile.ReasonOwnershipClaimMissing,
-				"managed global aggregate state has no durable ownership claim",
-			)
+			return reconcile.ReasonOwnershipClaimMissing, "managed global aggregate state has no durable ownership claim"
 		}
-		return projection
+		return "", ""
 	}
 	observedAddress, exact := observation.ExactAddress()
 	matches := exact && claim.Address().Equal(observedAddress)
-	if _, native := aggregate.AgentConfigSyntaxForCodec(projection.contract.CodecContractID()); native && hasState {
+	if _, native := aggregate.AgentConfigSyntaxForCodec(contract.CodecContractID()); native && hasState {
 		matches = observation.CorrelatesClaimAddress()
 	}
 	if !matches || !claim.OwnedBy(owner) {
-		return blockAggregateProjection(
-			projection,
-			reconcile.ReasonOwnershipConflict,
-			fmt.Sprintf("global aggregate projection is claimed by manifest %q", claim.Owner().ManifestPath()),
-		)
+		return reconcile.ReasonOwnershipConflict, fmt.Sprintf("global aggregate projection is claimed by manifest %q", claim.Owner().ManifestPath())
 	}
 	if claim.State() == ownership.ClaimReserved {
-		return blockAggregateProjection(
-			projection,
-			reconcile.ReasonOwnershipReserved,
-			fmt.Sprintf("global aggregate projection is reserved by interrupted operation %q", claim.OperationID()),
-		)
+		return reconcile.ReasonOwnershipReserved, fmt.Sprintf("global aggregate projection is reserved by interrupted operation %q", claim.OperationID())
 	}
 	if !hasState {
-		return blockAggregateProjection(
-			projection,
-			reconcile.ReasonOwnershipStateConflict,
-			"active durable claim has no matching local managed aggregate state",
-		)
+		return reconcile.ReasonOwnershipStateConflict, "active durable claim has no matching local managed aggregate state"
 	}
-	return projection
+	return "", ""
 }

@@ -276,28 +276,26 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection, installedUses, true)
+	managedInputs, err := buildManagedPathPlanningInputs(locked, states, selection, installedUses, nil)
 	if err != nil {
 		return Assessment{}, err
 	}
 	for i := range managedInputs.requests {
 		managedInputs.requests[i].Readbacks = readbacks
 	}
-	aggregateInputs, err := buildManagedAggregatePlanningInputs(
-		ctx,
-		resolver,
-		environment,
-		locked.Locked,
-		currentState,
-		selection,
-		hookEncoder,
-		mcpEncoder,
-		codecs,
-		physicalBudget,
-		projections,
-		native...,
-	)
+	aggregateInputs, err := lowerManagedAggregates(resolver, environment, locked.Locked, currentState, selection, hookEncoder, mcpEncoder, projections, native...)
 	if err != nil {
+		return Assessment{}, err
+	}
+	// Check the incoming release remainder before native narrowing can remove records.
+	if !environment.Unmanaged().Empty() {
+		for _, state := range aggregateInputs.states {
+			if selection.Includes(state.Contribution().Target()) && projections.Includes(state.Subject()) && excludedSetting(environment.Unmanaged(), state) {
+				return Assessment{}, fmt.Errorf("management release required before reconciling %q", state.Subject())
+			}
+		}
+	}
+	if err := aggregateInputs.observeForPlanning(ctx, resolver, selection, codecs, physicalBudget, projections, native...); err != nil {
 		return Assessment{}, err
 	}
 	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, projections)

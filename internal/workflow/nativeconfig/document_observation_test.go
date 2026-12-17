@@ -16,7 +16,59 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
+
+func TestInventoryNeedsNativeRegistryOnlyForSelectedDocuments(t *testing.T) {
+	root := t.TempDir()
+	paths, err := daempaths.Resolve(filepath.Join(root, "daem.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths.OwnershipRegistryPath = filepath.Join(root, "registry.json")
+	epoch, err := LoadPersistenceEpoch(t.Context(), paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.OwnershipRegistryPath, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	empty, err := ObserveInventoryDocuments(t.Context(), paths, &epoch, readiness.InventoryDocuments{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := empty.NativeInput(); ok {
+		t.Fatal("empty inventory acquired a native observation")
+	}
+	if err := empty.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	destination, err := output.Parse(".codex/prefs.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := aggregate.NewDocumentAddress(target.TargetCodex, target.ScopeProject, destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := readiness.InventoryDocuments{Native: []aggregate.DocumentAddress{address}}
+	if observation, err := ObserveInventoryDocuments(t.Context(), paths, &epoch, selected); err == nil {
+		observation.Close()
+		t.Fatal("selected native read ignored a malformed registry")
+	}
+	if err := os.Remove(paths.OwnershipRegistryPath); err != nil {
+		t.Fatal(err)
+	}
+	observation, err := ObserveInventoryDocuments(t.Context(), paths, &epoch, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := observation.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestSelectedCodexDocumentResolvesLiteralRootBeforeJoiningItsName(t *testing.T) {
 	if runtime.GOOS == "windows" {
