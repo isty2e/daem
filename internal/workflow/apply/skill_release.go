@@ -38,11 +38,16 @@ type possibleSkillUser struct {
 }
 
 func (user possibleSkillUser) diagnostic() findings.Diagnostic {
+	adoption := "After release you may need to run daem adopt."
+	if user.child == user.released {
+		adoption = fmt.Sprintf("If the group supplies this skill after release, run daem lock again. For a matching installation, use daem adopt with --target %s.", user.consumer)
+	}
+
 	return findings.Diagnostic{
 		Severity: findings.SeverityWarn, Code: "skill_release_possible_user",
 		EntityID: user.released, Target: user.consumer, Scope: user.scope,
 		Detail:   fmt.Sprintf("Skill group #%d (counting only include groups) may request %q for skill/%s.", user.ordinal, user.directory, user.child.Name()),
-		NextStep: "Run daem lock and daem apply --dry-run before release to check whether the group needs this directory. After release you may need to run daem adopt.",
+		NextStep: "Run daem lock and daem apply --dry-run before release to check whether the group needs this directory. " + adoption,
 	}
 }
 

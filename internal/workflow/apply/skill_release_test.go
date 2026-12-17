@@ -110,6 +110,41 @@ func TestSkillReleaseGroupEvidence(t *testing.T) {
 	}
 }
 
+func TestSkillReleaseGroupSharedInstallation(t *testing.T) {
+	recipe := strings.Replace(debugRecipe, "'codex'", "'codex','opencode'", 1) + "[skill.target.opencode]\ninstall_to='.agents/skills'\n"
+	paths := installReleaseSkill(t, recipe, "debug")
+	keepState := keepSettingFile(t, paths.StatefilePath)
+	keepSkill := keepSettingFile(t, filepath.Join(paths.ManifestRoot, ".agents/skills/debug/SKILL.md"))
+	request := desired.ManagementRequest{Operands: []string{"skill", "debug"}}
+
+	// Only Codex is excluded. Its recipe must cover the shared installation
+	// before daem can release both recorded uses.
+	const group = skillReleaseHeader + excludeDebug + "[[skill_group]]\ntargets=['codex']\nsource={path='skills',mode='vendor'}\n"
+	writeApplyFile(t, paths.ManifestPath, group+"include=['glob:*']\n")
+	if plan, err := PlanRelease(t.Context(), paths.ManifestPath, request); err == nil {
+		plan.Close()
+		t.Fatal("accepted release of a shared installation on a pattern match alone")
+	} else if !strings.Contains(err.Error(), "group") || !strings.Contains(err.Error(), ".agents/skills/debug") {
+		t.Fatal(err)
+	}
+	keepState()
+	keepSkill()
+
+	writeApplyFile(t, paths.ManifestPath, group+"names=['debug']\n")
+	plan, err := PlanRelease(t.Context(), paths.ManifestPath, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{})
+	if err != nil || result.ActionCount != 1 || len(result.Diagnostics) != 0 {
+		t.Fatalf("expected one release: actions=%d diagnostics=%v err=%v", result.ActionCount, result.Diagnostics, err)
+	}
+	if left := loadApplyStatefile(t, paths.StatefilePath).ManagedPaths(); len(left) != 0 {
+		t.Fatalf("still managed after release: %v", left)
+	}
+	keepSkill()
+}
+
 func TestSkillReleaseGroupChecksTheChildsOwnExclusion(t *testing.T) {
 	recipe := strings.ReplaceAll(debugRecipe, "debug", "pretty") + "id='debug'\n"
 	paths := installReleaseSkill(t, recipe, "pretty")

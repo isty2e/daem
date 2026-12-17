@@ -56,6 +56,11 @@ func TestSkillReleaseGroupWarnsAboutPossibleNewUser(t *testing.T) {
 					!strings.Contains(text, "skill/"+name) {
 					t.Errorf("expected possible child %s disclosed on skill/debug: %+v", name, warning)
 				}
+
+				sameID := name == "debug"
+				if strings.Contains(warning.NextStep, "--target antigravity-cli") != sameID {
+					t.Errorf("unexpected adoption guidance for skill/%s: %s", name, warning.NextStep)
+				}
 			}
 			assertDebugInstallation(t, root, name, "")
 			repeated := assertManagedSkillCLI(t, 0, append(release, "--yes", "--json")...)
