@@ -156,6 +156,8 @@ type outputInventoryPlanInput struct {
 	currentState      durable.Snapshot
 	managedInputs     managedPathPlanningInputs
 	aggregateInputs   managedAggregatePlanningInputs
+	expectations      []reconcileprojection.ManagedPathExpectation
+	inventory         reconcileprojection.AggregateInventory
 	managedEvidence   []observe.ManagedPathEvidence
 	installedHookUses reconcile.HookAssetUses
 	owner             stateauthority.Authority
@@ -164,10 +166,6 @@ type outputInventoryPlanInput struct {
 }
 
 func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessment, error) {
-	expectations, err := managedPathExpectations(input.environment, input.locked.Locked)
-	if err != nil {
-		return OutputInventoryAssessment{}, fmt.Errorf("derive output inventory path expectations: %w", err)
-	}
 	excluded, err := lockrefine.ExcludedPathPlacements(input.environment)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
@@ -175,7 +173,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	managedPaths, err := reconcileprojection.BuildManagedPathInventoryDecisions(
 		reconcileprojection.ManagedPathInventoryInput{
 			Locked:            input.locked.Locked,
-			Expectations:      expectations,
+			Expectations:      input.expectations,
 			Constraints:       reconcileprojection.InventoryPathConstraints(excluded),
 			SelectedTargets:   input.selectedTargets,
 			States:            input.managedInputs.states,
@@ -188,22 +186,11 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory paths: %w", err)
 	}
-	aggregates, err := reconcileprojection.BuildAggregateDecisions(
-		reconcileprojection.AggregateInput{
-			Locked:               input.locked.Locked,
-			Expected:             input.aggregateInputs.expected,
-			Desired:              input.aggregateInputs.desired,
-			Constraints:          input.aggregateInputs.hookAssetConstraints,
-			States:               input.aggregateInputs.states,
-			Evidence:             input.aggregateInputs.evidence,
-			ObservationFailures:  input.aggregateInputs.failures,
-			PreconditionEvidence: input.aggregateInputs.preconditions,
-			SelectedTargets:      input.selectedTargets,
-			Owner:                input.owner,
-			Ownership:            input.ownership,
-			Codecs:               input.codecs,
-		},
-	)
+	aggregates, err := input.inventory.Classify(reconcileprojection.InventoryEvidence{
+		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures,
+		Preconditions: input.aggregateInputs.preconditions, Owner: input.owner,
+		Ownership: input.ownership, Codecs: input.codecs,
+	})
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory aggregates: %w", err)
 	}

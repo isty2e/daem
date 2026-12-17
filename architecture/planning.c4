@@ -4,7 +4,7 @@ views {
     description '''
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
-      Output inventory uses the original management records; it does not call Status.
+      List outputs follows the separate output inventory flow.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
       result to distinguish the failed check from other entries blocked by the shared document.
@@ -36,6 +36,33 @@ views {
     daem.services.readiness -> daem.io.observe 'Check any key or skill whose removal depends on its absence'
     daem.commands.status -> daem.cli.run 'Return status facts and, for --diff, per-output comparisons'
     daem.cli.run -> daem.cli.present 'Render the status report, masking or omitting sensitive content'
+  }
+
+  dynamic view outputInventory {
+    title 'List outputs during a pending release'
+    description '''
+      List reports the original records, not the remainder that Status or Apply would assess after release.
+      An exclusion removes a request, not a record. A locked setting alone cannot select a document.
+      Reconciliation checks ownership by address and presence per contribution, without planning aggregate writes.
+      For hooks, exact matches account for recorded handlers first. An unmatched record could explain any
+      remaining handler at that location, so none can be identified as unowned.
+    '''
+    link ../internal/workflow/list/output.go 'List outputs'
+    link ../internal/workflow/readiness/inventory_selection.go 'Select requests and records before reading documents'
+    link ../internal/reconcile/build/projection/aggregate_inventory.go 'Classify settings independently of write decisions'
+    link ../internal/realization/aggregate/codec/hook/codec.go 'Attribute installed handlers'
+
+    daem.cli.run -> daem.commands.list 'List selected outputs'
+    daem.commands.list -> daem.barrier 'Require recovery clearance'
+    daem.commands.list -> daem.io.declaration 'Load the manifest and optional lock'
+    daem.commands.list -> daem.services.native 'Load the current State and establish physical bindings'
+    daem.commands.list -> daem.services.readiness 'Select recorded uses and active requests'
+    daem.commands.list -> daem.services.native 'Observe required native documents and check aliases'
+    daem.commands.list -> daem.services.readiness 'Assess the same selection'
+    daem.services.readiness -> daem.io.observe 'Read paths, settings and ownership claims'
+    daem.services.readiness -> daem.owners.reconcile 'Classify unowned matches and ownership conflicts'
+    daem.commands.list -> daem.cli.run 'Combine findings with the original management records'
+    daem.cli.run -> daem.cli.present 'Render managed, unmanaged and blocked rows'
   }
 
   dynamic view lockPreview {

@@ -1660,20 +1660,50 @@ There is no `add hook_asset` or `remove hook_asset` command. Edit the
 [asset declaration and its hook references](manifest.md#hook-assets), then
 validate the change with `daem lock --dry-run` before writing the lockfile.
 
-`list outputs` prints every selected managed output, relevant unmanaged live
-destination, and ownership-blocked output. Blocked rows include the typed
-reason and bounded owner/conflict detail so they agree with `status` without
-being mislabeled as unmanaged. It is an ownership inventory, not a convergence
-report; use status for the complete plan. It reads the statefile, ownership
-claims, and selected output paths or config documents, but it does not refresh
-sources or probe delegated routes, runtime health, or extension
-order. Aggregate rows identify the selected contribution and intentionally do
-not report a hash for the whole shared config file. An unmanaged aggregate row
-requires fresh codec evidence that the subject's contribution is physically
-present; a projection-level block does not fabricate occupancy for absent or
-ambiguous siblings. A target filter selects rows without truncating a shared
-path row's complete canonical `targets` consumer set. List commands never
-truncate rows.
+`list outputs` shows what this workspace manages and what it currently
+requests. It does not list every setting on the host. For MCP servers, hook
+handlers and individual configuration keys, read the three sections as follows:
+
+- `managed` lists local management records, even if the live setting has
+  changed or disappeared. `unmanage` excludes a setting from future requests.
+  The record stays here until local management ends.
+- `unmanaged` lists requested settings that daem can verify are present and
+  outside management. A match requires current lock information for that
+  setting. An old lock cannot bring an excluded setting back into the list.
+- `blocked` gives the ownership reason and limited details about the owner
+  or conflict. A conflict can affect a recorded setting, so you may see it
+  in both `managed` and `blocked`.
+
+For example, in a project where daem manages the `context7` server from
+[the Pi example](../examples/pi-project-mcp-stdio.toml), these commands
+stop managing the entry but leave it in `.pi/mcp.json`. The `--yes` flag
+confirms the release without prompting.
+
+```sh
+daem unmanage mcp-server context7 --target pi --scope project
+daem list outputs --target pi
+daem release mcp-server context7 --target pi --scope project --yes
+daem list outputs --target pi
+```
+
+The first listing still shows `context7` as managed, even if you run
+`daem lock` before listing. The second omits it because the project
+neither manages nor requests it.
+
+Hooks in the same file can share a name across sections. Suppose you
+change a hook's command in the manifest and update the lock. If the file
+contains both the recorded handler and its uniquely identifiable replacement,
+the old handler can appear in `managed` and the new one in `unmanaged`
+under the same name. If only the replacement remains, it could be an edit
+to the managed handler. In that case daem withholds the `unmanaged` row.
+It matches the event, matcher and full handler options, not the declaration
+name or position in the file.
+
+The command reads local records, ownership claims and selected files without
+refreshing sources or probing delegated routes, runtime health or extension
+order. Use `status` to see the plan. Rows for individual settings omit the
+hash of the shared file. Target filters select rows without shortening a
+shared path's `targets` list. List commands never truncate rows.
 
 For a managed hook asset, `targets` combines four lists. A tool can appear
 in several:

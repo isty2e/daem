@@ -122,13 +122,15 @@ func classifyAggregateProjection(
 	return projection, nil
 }
 
+const unmanagedAggregateDetail = "aggregate projection exists without managed authority"
+
 func blockUnmanagedAggregateProjection(
 	projection aggregateProjectionDecision,
 	occupancy aggregate.ContributionOccupancySet,
 ) aggregateProjectionDecision {
 	projection.kind = reconcile.AggregateBlocked
 	projection.reason = reconcile.ReasonUnmanagedOutputExists
-	projection.detail = "aggregate projection exists without managed authority"
+	projection.detail = unmanagedAggregateDetail
 	projection.deltas = make([]aggregateSubjectDelta, 0, len(aggregateProjectionSubjects(projection)))
 	for _, subject := range aggregateProjectionSubjects(projection) {
 		previous, hasPrevious := aggregatePreviousContribution(projection, subject)
@@ -137,7 +139,7 @@ func blockUnmanagedAggregateProjection(
 			previous: previous, hasPrevious: hasPrevious,
 			kind:   reconcile.AggregateBlocked,
 			reason: reconcile.ReasonUnmanagedOutputExists,
-			detail: "aggregate projection exists without managed authority",
+			detail: unmanagedAggregateDetail,
 		}
 		state, covered := occupancy.State(subject)
 		if covered {

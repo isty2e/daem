@@ -142,7 +142,7 @@ event = "Stop"
 command = "{hook_file:new-guard}"
 targets = ["codex"]
 `)
-	watched := []string{paths.StatefilePath, asset, filepath.Join(root, ".codex", "hooks.json")}
+	watched := []string{paths.StatefilePath, paths.OwnershipRegistryPath, asset, filepath.Join(root, ".codex", "hooks.json")}
 	before := nativefixture.SnapshotRecoveryPaths(t, watched...)
 	list := []string{"list", "outputs", "--manifest", manifest, "--target", "codex"}
 
@@ -164,6 +164,15 @@ targets = ["codex"]
 			t.Fatal("list outputs created or changed a lockfile")
 		}
 	}
+	testkit.WriteFile(t, root, "daem.toml", `version = 1
+targets = ["codex", "claude-code"]
+[[unmanaged]]
+resources = ["hook/protect"]
+scope = "project"
+targets = ["codex"]
+`)
+	assertGuardRecords(t, readHookLockInventory(t, list), "claude-code", "codex")
+	testkit.AssertPathMissing(t, paths.LockfilePath)
 	if !maps.Equal(before, nativefixture.SnapshotRecoveryPaths(t, watched...)) {
 		t.Fatal("list outputs changed host files or management records")
 	}

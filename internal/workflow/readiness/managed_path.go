@@ -8,6 +8,7 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/realization"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -65,7 +66,7 @@ func buildManagedPathPlanningInputs(
 	states []durable.ManagedPathState,
 	selection targetselection.Selection,
 	installedHooks reconcile.HookAssetUses,
-	observeHookRelocations bool,
+	inventory *inventoryPaths,
 ) (managedPathPlanningInputs, error) {
 	inputs := managedPathPlanningInputs{states: states}
 	selectedPaths := make(map[topology.SubjectID][]target.Target)
@@ -83,6 +84,12 @@ func buildManagedPathPlanningInputs(
 			continue
 		}
 
+		if inventory != nil && aggregate.IsAgentConfigDocumentSubject(contract.SubjectID()) {
+			expected, active := inventory.whole[contract.SubjectID()]
+			if !active || !expected.Equal(contract) {
+				continue
+			}
+		}
 		selectedPaths[contract.SubjectID()] = consumers
 		inputs.requests = append(inputs.requests, liveobserve.ManagedPathRequest{
 			Subject: contract.SubjectID(), Destination: projection.Destination(),
@@ -98,7 +105,7 @@ func buildManagedPathPlanningInputs(
 		_, hookAsset := installedHooks[state.Subject()]
 		// Apply can observe an unselected predecessor for a selected move.
 		// Inventory selects each recorded HookAsset by its recorded uses.
-		if !desiredSelected || hookAsset && !observeHookRelocations {
+		if !desiredSelected || hookAsset && inventory != nil {
 			consumers = installedHooks.ObservationTargets(state)
 			if !selectedManagedPathConsumers(consumers, selection) && !(hookAsset && selection.Unfiltered()) {
 				continue

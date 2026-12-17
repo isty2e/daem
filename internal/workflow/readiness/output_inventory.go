@@ -7,7 +7,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
-	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/desired"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -15,6 +14,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -27,12 +27,11 @@ type OutputInventoryInput struct {
 	Resolver                liveobserve.DestinationResolver
 	Environment             desired.Environment
 	Lockfile                lock.File
-	TargetValues            []string
+	Selection               targetselection.Selection
 	Codecs                  aggregate.CodecCatalog
 	HookContributionEncoder commandhook.ContributionEncoder
 	MCPContributionEncoder  lockrefine.MCPContributionEncoder
 	PersistenceEpoch        *PersistenceEpoch
-	Native                  *NativeAssessmentInput
 }
 
 // OutputInventoryAssessment is the narrow read-only projection evidence needed
@@ -41,7 +40,7 @@ type OutputInventoryAssessment struct {
 	CurrentState          durable.Snapshot
 	Selection             targetselection.Selection
 	ManagedPaths          []reconcile.ManagedPathDecision
-	Aggregates            []reconcile.AggregateDecision
+	Aggregates            []projection.AggregateFinding
 	HookAssetLockRequired bool
 
 	installedHookUses reconcile.HookAssetUses
@@ -60,97 +59,92 @@ func (assessment OutputInventoryAssessment) RecordedPathConsumers(state durable.
 	return assessment.installedHookUses.ObservationTargets(state)
 }
 
-// AssessOutputInventory observes only selected managed paths, aggregate
-// documents, durable state, and output ownership. It does not assess broader
-// readiness or source freshness.
-func AssessOutputInventory(
-	ctx context.Context,
-	input OutputInventoryInput,
-) (OutputInventoryAssessment, error) {
-	var currentState durable.Snapshot
-	var err error
-	if input.PersistenceEpoch != nil {
-		currentState, err = input.PersistenceEpoch.Snapshot()
-	} else {
-		currentState, err = statefile.LoadOptional(ctx, input.Paths.StatefilePath)
+// OutputInventorySelection retains both the current records and the eligible
+// requests from the epoch used to select the host documents.
+type OutputInventorySelection struct {
+	input     OutputInventoryInput
+	plan      outputInventoryPlanInput
+	Documents InventoryDocuments
+}
+
+func PrepareOutputInventory(input OutputInventoryInput) (OutputInventorySelection, error) {
+	if input.PersistenceEpoch == nil {
+		return OutputInventorySelection{}, fmt.Errorf("output inventory requires a persistence epoch")
 	}
+	currentState, err := input.PersistenceEpoch.Snapshot()
 	if err != nil {
-		return OutputInventoryAssessment{}, err
+		return OutputInventorySelection{}, err
 	}
-	selection, err := SelectOutputInventoryTargets(input.Environment, input.Lockfile, currentState, input.TargetValues)
+	selectedTargets, err := reconciliationTargets(input.Selection)
 	if err != nil {
-		return OutputInventoryAssessment{}, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)
-	}
-	selectedTargets, err := reconciliationTargets(selection)
-	if err != nil {
-		return OutputInventoryAssessment{}, fmt.Errorf("normalize selected targets: %w", err)
-	}
-	var native []nativeAssessmentSources
-	if input.Native != nil {
-		if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, currentState); err != nil {
-			return OutputInventoryAssessment{}, err
-		}
-		native = []nativeAssessmentSources{{input: input.Native}}
-		for _, contract := range input.Lockfile.Locked.Subjects() {
-			contribution, present, err := contract.ManagedAggregateContribution()
-			if err != nil {
-				return OutputInventoryAssessment{}, err
-			}
-			if !present || !selection.Includes(contribution.Contribution().Target()) {
-				continue
-			}
-			if _, nativeCodec := aggregate.AgentConfigSyntaxForCodec(contribution.Contribution().CodecContractID()); nativeCodec {
-				native[0].lockedInventory = append(native[0].lockedInventory, contract)
-			}
-		}
+		return OutputInventorySelection{}, fmt.Errorf("normalize selected targets: %w", err)
 	}
 
 	states := currentState.ManagedPaths()
 	recordedAssets, err := recordedHookAssets(states, input.Resolver)
 	if err != nil {
-		return OutputInventoryAssessment{}, err
+		return OutputInventorySelection{}, err
 	}
 	installedUses, err := recordedAssets.installedUses(currentState.ManagedAggregates(), input.Codecs)
 	if err != nil {
-		return OutputInventoryAssessment{}, err
+		return OutputInventorySelection{}, err
 	}
-	managedInputs, err := buildManagedPathPlanningInputs(input.Lockfile, states, selection, installedUses, false)
+
+	plan := outputInventoryPlanInput{
+		environment:       input.Environment,
+		locked:            input.Lockfile,
+		selection:         input.Selection,
+		selectedTargets:   selectedTargets,
+		currentState:      currentState,
+		installedHookUses: installedUses,
+		codecs:            input.Codecs,
+	}
+	paths, err := input.selectInventoryPaths(&plan)
+	if err != nil {
+		return OutputInventorySelection{}, fmt.Errorf("select inventory paths: %w", err)
+	}
+	documents, err := input.selectInventoryAggregates(paths, &plan)
+	if err != nil {
+		return OutputInventorySelection{}, fmt.Errorf("select inventory settings: %w", err)
+	}
+	return OutputInventorySelection{input: input, plan: plan, Documents: documents}, nil
+}
+
+func (selected OutputInventorySelection) Assess(ctx context.Context, observed *NativeAssessmentInput) (OutputInventoryAssessment, error) {
+	input, plan := selected.input, selected.plan
+	budget, err := input.PersistenceEpoch.PhysicalBudget()
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	aggregateInputs, err := buildManagedAggregatePlanningInputs(
-		ctx,
-		input.Resolver,
-		input.Environment,
-		input.Lockfile.Locked,
-		currentState,
-		selection,
-		input.HookContributionEncoder,
-		input.MCPContributionEncoder,
-		input.Codecs,
-		nil,
-		reconcile.SelectedProjections{},
-		native...,
-	)
+	var native []nativeAssessmentSources
+	if observed != nil {
+		if err := observed.validatePersistenceEpoch(ctx, input.PersistenceEpoch, plan.currentState); err != nil {
+			return OutputInventoryAssessment{}, err
+		}
+		native = []nativeAssessmentSources{{input: observed}}
+	}
+
+	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, budget, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, managedInputs.requests, false, native...)
+	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, plan.managedInputs.requests, false, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
 	}
+
 	var ownershipResult ownershipobserve.Result
-	if input.Native != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), managedInputs, aggregateInputs, currentState, selection, input.Native)
+	if observed != nil {
+		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, observed)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
 			input.Paths,
 			liveDestinationResolver(input.Resolver),
-			managedInputs.ownership,
-			aggregateInputs.ownershipProjections(),
-			currentState,
-			selection,
+			plan.managedInputs.ownership,
+			plan.aggregateInputs.ownershipProjections(),
+			plan.currentState,
+			plan.selection,
 			nil,
 		)
 	}
@@ -158,25 +152,14 @@ func AssessOutputInventory(
 		return OutputInventoryAssessment{}, err
 	}
 
-	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, currentState, ownershipResult.Observations, nil)
+	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, budget)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-
-	return planOutputInventory(outputInventoryPlanInput{
-		environment:       input.Environment,
-		locked:            input.Lockfile,
-		selection:         selection,
-		selectedTargets:   selectedTargets,
-		currentState:      currentState,
-		managedInputs:     managedInputs,
-		aggregateInputs:   aggregateInputs,
-		managedEvidence:   managedEvidence,
-		installedHookUses: installedUses,
-		owner:             ownershipResult.Owner,
-		ownership:         qualifiedOwnership,
-		codecs:            input.Codecs,
-	})
+	plan.managedEvidence = managedEvidence
+	plan.owner = ownershipResult.Owner
+	plan.ownership = qualifiedOwnership
+	return planOutputInventory(plan)
 }
 
 // SelectOutputInventoryTargets uses only declared, locked and retained targets.

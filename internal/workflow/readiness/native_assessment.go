@@ -46,9 +46,7 @@ type nativeAssessmentSources struct {
 	sources     []lockobserve.NativeSourceObservation
 	removals    *keyRemovalChecks
 	preparation *NativeSourcePreparation
-	// Inventory uses frozen lock contributions, never fabricated fresh sources.
-	lockedInventory []lock.LockedSubjectContract
-	inspection      nativeSourceInspection
+	inspection  nativeSourceInspection
 }
 
 func (input NativeAssessmentInput) validatePersistenceEpoch(ctx context.Context, epoch *PersistenceEpoch, before durable.Snapshot) error {

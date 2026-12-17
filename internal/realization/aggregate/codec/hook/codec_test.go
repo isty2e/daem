@@ -242,6 +242,69 @@ func TestHookCodecObservesContributionOccupancyWithoutInventingIdentity(t *testi
 	}
 }
 
+func TestHookInventoryAttributesOnlyUnclaimedOccurrences(t *testing.T) {
+	placement, codec, selection := hookCodecFixture(t)
+	classifier := codec.(interface {
+		ClassifyUnmanagedHooks(aggregate.ProjectionState, aggregate.ContributionSet, aggregate.ContributionSet) (aggregate.ContributionOccupancySet, error)
+		ValidateManagedHandlers(aggregate.ProjectionState, aggregate.ContributionSet) error
+	})
+	a := hookContributionSpec{name: "alpha", event: "Stop", command: "a"}
+	b := hookContributionSpec{name: "beta", event: "Stop", command: "b"}
+	c := hookContributionSpec{name: "charlie", event: "Stop", command: "c"}
+	renamed := hookContributionSpec{name: "another", event: "Stop", command: "a"}
+	reused := hookContributionSpec{name: "alpha", event: "Stop", command: "b"}
+	edited := hookContributionSpec{name: "before", event: "PreToolUse", matcher: "Write", command: "a"}
+	timed := hookContributionSpec{name: "timed", event: "Stop", command: "a", timeout: 5}
+	type handlers = []hookContributionSpec
+	for _, tc := range []struct {
+		name                    string
+		records, live, requests handlers
+		unmanaged               string
+		refuseEdit              bool
+	}{
+		{"possible edit", handlers{a}, handlers{b}, handlers{b}, "", true},
+		{"unattributable surplus", handlers{a}, handlers{b, c}, handlers{b, c}, "", true},
+		{"repeated record", handlers{a}, handlers{a, a, b}, handlers{renamed, b}, "beta", true},
+		{"repeated candidate", handlers{a}, handlers{a, b, b}, handlers{b}, "", false},
+		{"changed order", handlers{a, c}, handlers{c, a, b}, handlers{b}, "beta", true},
+		{"one legacy copy missing", handlers{a, renamed}, handlers{a, b}, handlers{b}, "", true},
+		{"edit across events", handlers{a}, handlers{edited}, handlers{edited}, "", true},
+		{"distinct options", handlers{a}, handlers{a, timed}, handlers{timed}, "timed", false},
+		{"competing requests", handlers{a}, handlers{a, b}, handlers{b, reused}, "", false},
+		{"rename", handlers{a}, handlers{a}, handlers{renamed}, "", false},
+		{"reuse name", handlers{a}, handlers{a, b}, handlers{reused}, "alpha", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Rendering sorts by subject. Keep the specified physical order and duplicates.
+			for i := range tc.live {
+				tc.live[i].name = fmt.Sprintf("live%d", i)
+			}
+			document := renderHookSet(t, codec, selection, aggregate.AbsentDocument(), hookContributionSet(t, placement, tc.live...))
+			snapshot, failure := codec.Read(document, selection)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			state := snapshot.States()[0]
+			recorded := hookContributionSet(t, placement, tc.records...)
+			requests := hookContributionSet(t, placement, tc.requests...)
+			occupancy, err := classifier.ClassifyUnmanagedHooks(state, requests, recorded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, req := range tc.requests {
+				subject := hookContributionSet(t, placement, req).Contributions()[0].SubjectID()
+				result, ok := occupancy.State(subject)
+				if !ok || (result == aggregate.ContributionPresent) != (req.name == tc.unmanaged) {
+					t.Fatalf("%s: got %q covered=%t; want unmanaged %q", subject, result, ok, tc.unmanaged)
+				}
+			}
+			if err := classifier.ValidateManagedHandlers(state, recorded); (err != nil) != tc.refuseEdit {
+				t.Fatalf("edit check: %v, want refusal=%t", err, tc.refuseEdit)
+			}
+		})
+	}
+}
+
 func TestHookCodecOccupancyDoesNotDuplicateSharedMatcherAllocation(t *testing.T) {
 	testscale.Require(t)
 
@@ -478,6 +541,7 @@ type hookContributionSpec struct {
 	event   string
 	matcher string
 	command string
+	timeout int
 }
 
 func hookCodecFixture(t *testing.T) (aggregate.HookPlacement, aggregate.Codec, aggregate.Selection) {
@@ -512,7 +576,7 @@ func hookContributionSet(t *testing.T, placement aggregate.HookPlacement, specs 
 	items := make([]aggregate.SubjectContribution, 0, len(specs))
 	for _, spec := range specs {
 		canonical, err := hookcodec.CanonicalHookContribution(commandhook.ContributionInput{
-			Event: spec.event, Matcher: spec.matcher, Type: "command", Command: spec.command,
+			Event: spec.event, Matcher: spec.matcher, Type: "command", Command: spec.command, Timeout: spec.timeout,
 		})
 		if err != nil {
 			t.Fatalf("CanonicalHookContribution(%s): %v", spec.name, err)

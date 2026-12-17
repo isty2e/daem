@@ -93,6 +93,103 @@ Default human lock output SHALL identify its result as a lockfile change before 
 - **WHEN** one consumer matches the selected target for a shared managed output
 - **THEN** the row remains selected and still reports its complete consumer set
 
+### Requirement: Report recorded settings until local management ends
+
+`list outputs` SHALL report each selected local record for an MCP server entry, hook handler or individual agent configuration key once in `managed` until local management ends. A pending release alone MUST NOT prevent an otherwise valid query. The command MUST NOT change the manifest, lock, host files, management records or ownership claims.
+
+#### Scenario: Exclude one setting before releasing it
+
+- **WHEN** `unmanage` excludes one of two managed settings in a file and the user lists outputs before local release
+- **THEN** both remain managed, even after `daem lock` drops the excluded setting or its live value disappears
+- **AND** text and JSON retain independent outputs. A target filter selects matching rows without truncating shared consumer lists
+
+#### Scenario: A recorded hook has no remaining recipe or lock
+
+- **WHEN** an excluded handler is still recorded locally but its recipe and the lock are absent
+- **THEN** the inventory retains the handler and the recorded uses of its managed script
+
+### Requirement: Apply exclusions to requests before selecting documents
+
+For MCP entries, hook handlers and individual configuration keys, `list outputs` SHALL consider only settings still recorded or currently requested for management. Apply exclusions only to requests, by resource, target, scope and, for keys, literal segments. Excluding a configuration also excludes its keys. A lock can supply details of an active request but MUST NOT create one.
+
+#### Scenario: The old lock still includes a released key
+
+- **WHEN** the user excludes `theme` in a key-managed configuration, releases that key without relocking and leaves its value in the file
+- **THEN** that key contributes no managed, unmanaged or blocked row. Other keys still qualify independently
+- **AND** dropping only the excluded supply by relocking leaves the result unchanged under the same selection, bindings and observations
+
+#### Scenario: An excluded request never became managed
+
+- **WHEN** the workspace has no record for an excluded setting and a valid old lock still names it, even at a former location
+- **THEN** that lock entry alone neither selects the old document for inspection nor reports the setting, even if the value matches or another workspace owns it
+- **AND** if the user requests management again, the setting qualifies on the same terms as any other active request
+
+#### Scenario: Only an old lock names a native configuration
+
+- **WHEN** the lock still names a whole-file configuration or individual keys at a location that no selected record, active request or other required check needs
+- **THEN** listing does not require access to that document or its configuration root solely because of the lock. Mandatory command checks still apply
+- **AND** listing still succeeds if another selected document needs inspection. A recorded whole file at the old location would still require inspection even if the declaration has moved or now manages only keys
+
+#### Scenario: The recorded and requested formats differ
+
+- **WHEN** a manual exclusion leaves a current-format Pi server or a new configuration grammar in the lock while the workspace still manages the setting in the previous format
+- **THEN** the inventory reports the original record once and preserves independent rows without requiring a relock, upgrade or release
+
+### Requirement: Classify settings independently of write restrictions
+
+`list outputs` SHALL report an active request in `unmanaged` exactly when ownership checks establish that the contribution is unowned and fresh codec evidence confirms its presence. It SHALL report established ownership blockers in `blocked` for recorded and requested placements. A block rules out `unmanaged` for that contribution but does not erase a management record. Restrictions on combining writes MUST NOT hide independent observations.
+
+#### Scenario: A new server shares a file with an older installation
+
+- **WHEN** an excluded legacy Pi server is still managed and the same file contains a distinct, unowned server matching a current request
+- **THEN** the old server is managed and the new server is unmanaged, even if the two changes could not be applied together
+- **AND** releasing the old server leaves the independent finding intact
+
+#### Scenario: Another workspace owns the new server
+
+- **WHEN** an older managed Pi entry shares a file with a requested server that another workspace owns globally
+- **THEN** the inventory reports it as blocked with the ownership reason and bounded detail, not as unmanaged. The older record stays visible
+
+#### Scenario: Occupancy is uncertain
+
+- **WHEN** a selected handler cannot be matched unambiguously or a requested key has a different live value
+- **THEN** the inventory makes no unmanaged claim for it and retains other supported rows, including independently established ownership blockers
+
+#### Scenario: One hook lacks a locked script path
+
+- **WHEN** a requested hook has a known destination but its command cannot be expanded, and another hook in the same file has an independently verifiable match
+- **THEN** the first hook can still show an ownership conflict, but its unexpanded command cannot establish occupancy
+- **AND** the missing path does not prevent classification of the second hook
+
+### Requirement: Distinguish unowned handlers from changes to recorded hooks
+
+`list outputs` SHALL account for exact matches to recorded handlers first within each physical `/hooks` location. Match the event, matcher and full handler including options, with multiplicity. A requested handler may qualify as `unmanaged` only if its occurrence is unique, no other active request matches it and it is outside management under every remaining interpretation. Declaration names and execution order do not identify installed occurrences.
+
+#### Scenario: A global claim covers more than one handler
+
+- **WHEN** this workspace still holds the claim for `/hooks` and manages A pending release, and the file contains A and a distinct, uniquely requested B with current lock evidence
+- **THEN** report A as `managed` and B as `unmanaged`. B needs no separate management record to account for the claim
+- **AND** if another workspace holds the claim instead, keep A managed and report the ownership conflict for both, with no unmanaged row for B
+
+#### Scenario: A missing handler could have been edited into the requested one
+
+- **WHEN** A is recorded, the file contains only B, and B matches an active request
+- **THEN** keep A in `managed` and withhold B from `unmanaged`. A could have been removed or edited into B, even across events in that location
+- **AND** if the file contains B and C instead, neither can be identified individually as unowned. Keep independently established ownership blockers and findings at other locations
+
+#### Scenario: A change prevents editing but leaves an independent match
+
+- **WHEN** A and C are recorded in that order in one event, the file contains C, A, B, and B otherwise qualifies as unowned
+- **THEN** report B in `unmanaged` despite the changed order
+- **AND** with only A recorded and A, A, B in the file, report B without choosing which A is managed
+- **AND** with A, B, B in the file, do not report B as unmanaged
+
+#### Scenario: The declaration name and installed handler change independently
+
+- **WHEN** a new name requests the same unique handler A that is still managed at that location
+- **THEN** the new name alone adds no unmanaged row
+- **AND** if the original name instead requests a distinct B beside the recorded A, and B meets the ownership and presence checks, report the recorded A in `managed` and the requested B in `unmanaged` under that name
+
 ### Requirement: Report all recorded consumers of a managed hook asset
 
 `list outputs` SHALL distinguish recorded users, preparation, unattributed older targets and unresolved evidence for each managed installation. A hook present only in a declaration, lock or unmanaged file adds no recorded consumer. A missing or changed live script does not erase recorded uses. Selection for inspection grants no authority to make a change.

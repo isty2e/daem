@@ -66,8 +66,7 @@ type aggregateDocumentObservations struct {
 	retainedPiMCP map[aggregate.ProjectionAddress]aggregate.ProjectionContract
 }
 
-func buildManagedAggregatePlanningInputs(
-	ctx context.Context,
+func lowerManagedAggregates(
 	resolver liveobserve.DestinationResolver,
 	environment desired.Environment,
 	locked lock.LockedSection,
@@ -75,8 +74,6 @@ func buildManagedAggregatePlanningInputs(
 	selection targetselection.Selection,
 	hookEncoder commandhook.ContributionEncoder,
 	mcpEncoder lockrefine.MCPContributionEncoder,
-	codecs aggregate.CodecCatalog,
-	physicalBudget *physicalwork.Budget,
 	projections reconcile.SelectedProjections,
 	native ...nativeAssessmentSources,
 ) (managedAggregatePlanningInputs, error) {
@@ -130,13 +127,7 @@ func buildManagedAggregatePlanningInputs(
 	desiredContributions = append(desiredContributions, mcpDesired...)
 	var nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
 	if len(native) != 0 {
-		if len(native[0].lockedInventory) != 0 && (len(native[0].sources) != 0 || len(native[0].inspection.blocked) != 0) {
-			return managedAggregatePlanningInputs{}, fmt.Errorf("native observation cannot mix source checks and frozen inventory contributions")
-		}
-		frozen := native[0].lockedInventory
-		if len(native[0].inspection.keys) != 0 {
-			frozen = native[0].inspection.keys
-		}
+		frozen := native[0].inspection.keys
 		nativeSourceConstraints = native[0].inspection.constraints
 		contributions, err := aggregateContributionsFromContracts(frozen)
 		if err != nil {
@@ -170,31 +161,35 @@ func buildManagedAggregatePlanningInputs(
 			desiredContributions = append(desiredContributions, contributions...)
 		}
 	}
-	states := currentState.ManagedAggregates()
-	if !environment.Unmanaged().Empty() {
-		for _, state := range states {
-			if selection.Includes(state.Contribution().Target()) && projections.Includes(state.Subject()) && excludedSetting(environment.Unmanaged(), state) {
-				return managedAggregatePlanningInputs{}, fmt.Errorf("management release required before reconciling %q", state.Subject())
-			}
-		}
-	}
+	return managedAggregatePlanningInputs{
+		expected: expected, desired: desiredContributions, states: currentState.ManagedAggregates(), hooks: lowered, resolvedAssets: assetPaths.available,
+		hookAssetConstraints:    hookAssetConstraints,
+		nativeSourceConstraints: nativeSourceConstraints,
+	}, nil
+}
+
+func (inputs *managedAggregatePlanningInputs) observeForPlanning(
+	ctx context.Context, resolver liveobserve.DestinationResolver, selection targetselection.Selection,
+	codecs aggregate.CodecCatalog, physicalBudget *physicalwork.Budget, projections reconcile.SelectedProjections,
+	native ...nativeAssessmentSources,
+) error {
 	if len(native) != 0 && native[0].preparation != nil {
-		states = native[0].preparation.RemainingManagedAggregates()
+		inputs.states = native[0].preparation.RemainingManagedAggregates()
 	}
 	var pathBudget rootedpath.PhysicalTraversalBudget
 	if physicalBudget != nil {
 		pathBudget = physicalBudget
 	}
-	observedDesired, observedStates := desiredContributions, states
+	observedDesired, observedStates := inputs.desired, inputs.states
 	if projections.LimitsEffects() {
 		observedDesired = nil
-		for _, item := range desiredContributions {
+		for _, item := range inputs.desired {
 			if projections.Includes(item.SubjectID()) {
 				observedDesired = append(observedDesired, item)
 			}
 		}
 		observedStates = nil
-		for _, state := range states {
+		for _, state := range inputs.states {
 			if projections.Includes(state.Subject()) {
 				observedStates = append(observedStates, state)
 			}
@@ -211,14 +206,10 @@ func buildManagedAggregatePlanningInputs(
 		native...,
 	)
 	if err != nil {
-		return managedAggregatePlanningInputs{}, err
+		return err
 	}
-	return managedAggregatePlanningInputs{
-		expected: expected, desired: desiredContributions, states: states, hooks: lowered, resolvedAssets: assetPaths.available,
-		hookAssetConstraints:          hookAssetConstraints,
-		nativeSourceConstraints:       nativeSourceConstraints,
-		aggregateDocumentObservations: observations,
-	}, nil
+	inputs.aggregateDocumentObservations = observations
+	return nil
 }
 
 func aggregateContributionsFromContracts(
@@ -387,18 +378,8 @@ func observeAggregateDocuments(
 	sort.Slice(documents, func(left int, right int) bool {
 		return documents[left].Compare(documents[right]) < 0
 	})
-	result := aggregateDocumentObservations{
-		evidence:      make([]observe.AggregateEvidence, 0, len(documents)),
-		failures:      make([]observe.AggregateObservationFailure, 0),
-		preconditions: make([]observe.AggregatePreconditionEvidence, 0),
-		codexReads:    make(map[string]configRead),
-		retainedPiMCP: retained,
-	}
-	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
-	// Both codec views must describe the same guarded image.
-	piReads := make(map[aggregate.DocumentAddress]configRead)
+	selections := make([]aggregate.Selection, 0, len(documents))
 	for _, address := range documents {
-		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		contracts := make([]aggregate.ProjectionContract, 0, len(contractsByDocument[address]))
 		for _, contract := range contractsByDocument[address] {
 			contracts = append(contracts, contract)
@@ -407,6 +388,33 @@ func observeAggregateDocuments(
 		if err != nil {
 			return aggregateDocumentObservations{}, err
 		}
+		selections = append(selections, selected)
+	}
+	result, err := observeAggregateSelections(ctx, resolver, selections, codecs, codexPathBudget, native...)
+	result.retainedPiMCP = retained
+	return result, err
+}
+
+func observeAggregateSelections(
+	ctx context.Context,
+	resolver liveobserve.DestinationResolver,
+	selections []aggregate.Selection,
+	codecs aggregate.CodecCatalog,
+	codexPathBudget rootedpath.PhysicalTraversalBudget,
+	native ...nativeAssessmentSources,
+) (aggregateDocumentObservations, error) {
+	result := aggregateDocumentObservations{
+		evidence:      make([]observe.AggregateEvidence, 0, len(selections)),
+		failures:      make([]observe.AggregateObservationFailure, 0),
+		preconditions: make([]observe.AggregatePreconditionEvidence, 0),
+		codexReads:    make(map[string]configRead),
+	}
+	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
+	// Both codec views must describe the same guarded image.
+	piReads := make(map[aggregate.DocumentAddress]configRead)
+	for _, selected := range selections {
+		address := selected.DocumentCodecKey()
+		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		if len(native) != 0 {
 			if unavailable, present := nativeDocumentUnavailable(native[0].input, address.DocumentAddress()); present {
 				failed, err := observe.NewUnavailableAggregateObservation(selected, unavailable.Reason())
@@ -423,6 +431,7 @@ func observeAggregateDocuments(
 		}
 		var preconditions []aggregate.OperationPrecondition
 		var admitted bool
+		var err error
 		if _, native := aggregate.AgentConfigSyntaxForCodec(selected.CodecContractID()); native {
 			if !hasRetained {
 				return aggregateDocumentObservations{}, fmt.Errorf("native aggregate requires its selected document observation")
