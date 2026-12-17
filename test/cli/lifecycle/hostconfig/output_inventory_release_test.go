@@ -247,6 +247,7 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 	p := newMCPCLIProject(t)
 	nativefixture.RecoveryEnvironment(t, t.TempDir(), true)
 	whole := strings.Replace(inventoryPrefs, `ownership = "keys"`, `ownership = "document"`, 1)
+	moved := strings.Replace(whole, `path = "prefs"`, `path = "new"`, 1)
 	other := strings.NewReplacer(`id = "prefs"`, `id = "other"`, `path = "prefs"`, `path = "other"`).Replace(inventoryPrefs)
 	manifest := inventoryHeader + whole + other
 	testkit.WriteFile(t, p.root, "prefs.json", `{"theme":"blue"}`)
@@ -259,7 +260,7 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 	}
 
 	// A directory at the obsolete file makes any accidental read observable.
-	for _, active := range []string{"", other, strings.Replace(whole, `path = "prefs"`, `path = "new"`, 1) + other} {
+	for _, active := range []string{"", other, moved + other, inventoryPrefs + other} {
 		testkit.WriteFile(t, p.root, "daem.toml", inventoryHeader+active)
 		var unmanaged []string
 		if active != "" {
@@ -278,18 +279,29 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
 	runMCPCLIExpect(t, 0, "install whole file", "apply", "--manifest", p.manifestPath, "--manage-existing", "--yes")
-	testkit.WriteFile(t, p.root, "daem.toml", inventoryHeader+strings.Replace(whole, `path = "prefs"`, `path = "new"`, 1)+other)
-	report := inventoryAt(t, p, hosts)
-	if len(report.Managed) != 2 || !slices.ContainsFunc(report.Managed, func(row inventoryRow) bool { return row.Path == ".pi/prefs" }) {
-		t.Fatalf("move lost the recorded file: %+v", report)
+
+	// With the original lock, only the local record still requires prefs.
+	changes := []string{inventoryPrefs, moved}
+	for _, next := range changes {
+		testkit.WriteFile(t, p.root, "daem.toml", inventoryHeader+next+other)
+		report := inventoryAt(t, p, hosts)
+		requireInventory(t, report, []string{".pi/other:theme", "agent-config/prefs"}, nil, nil)
+		if report.Managed[1].Path != ".pi/prefs" {
+			t.Fatalf("lost the recorded file after changing prefs to %s: %+v", next, report)
+		}
 	}
+
 	if err := os.Remove(hosts[0]); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(hosts[0], 0o700); err != nil {
 		t.Fatal(err)
 	}
-	inspectOutputs(t, p, hosts, 1, "--json")
+	for _, next := range changes {
+		testkit.WriteFile(t, p.root, "daem.toml", inventoryHeader+next+other)
+		out := inspectOutputs(t, p, hosts, 1, "--json")
+		clijson.FailureText(t, out, "", "list outputs", "operation", true)
+	}
 }
 
 func TestListOutputsPendingKeyGrammarChange(t *testing.T) {
@@ -309,8 +321,7 @@ func TestListOutputsPendingKeyGrammarChange(t *testing.T) {
 	requireInventory(t, inventoryAt(t, p, hosts), []string{"projection/opencode.project.mcp-server/other", ".pi/prefs:theme"}, nil, nil)
 }
 
-func TestListOutputsSeparatesLegacyPiSiblings(t *testing.T) {
-	const newServer = `
+const inventoryPiSibling = `
 [[mcp_server]]
 name = "new_srv"
 targets = ["pi"]
@@ -318,6 +329,8 @@ scope = "project"
 transport = "stdio"
 command = "new-server"
 `
+
+func TestListOutputsSeparatesLegacyPiSiblings(t *testing.T) {
 	const good = "projection/pi.project.mcp-server/good"
 	const other = "projection/pi.project.mcp-server/new_srv"
 	for _, fixture := range []string{"native", "adapter"} {
@@ -328,26 +341,63 @@ command = "new-server"
 			exclude := strings.Replace(excludePiServer, "context7", "good", 1)
 			hosts := []string{filepath.Join(p.root, ".pi/mcp.json"), filepath.Join(p.root, ".pi/settings.json")}
 			original := string(testkit.ReadFile(t, hosts[0]))
-			testkit.WriteFile(t, p.root, "daem.toml", manifest+newServer)
+			testkit.WriteFile(t, p.root, "daem.toml", manifest+inventoryPiSibling)
 			runMCPLock(t, p)
-			testkit.WriteFile(t, p.root, "daem.toml", manifest+newServer+exclude)
+			testkit.WriteFile(t, p.root, "daem.toml", manifest+inventoryPiSibling+exclude)
 			requireInventory(t, inventoryAt(t, p, hosts), []string{good}, nil, nil)
 
 			withNew := strings.Replace(original, `"good":`, `"new_srv":{"command":"new-server"},"good":`, 1)
 			testkit.WriteFile(t, p.root, ".pi/mcp.json", withNew)
 			requireInventory(t, inventoryAt(t, p, hosts), []string{good}, []string{other}, nil)
-			testkit.WriteFile(t, p.root, "daem.toml", header+newServer)
+			testkit.WriteFile(t, p.root, "daem.toml", header+inventoryPiSibling)
 			runMCPLock(t, p)
 			requireInventory(t, inventoryAt(t, p, hosts), []string{good}, []string{other}, nil)
 			runMCPCLIExpect(t, 1, "cannot retire and add in one write", "apply", "--dry-run", "--manifest", p.manifestPath, "--json")
 
-			testkit.WriteFile(t, p.root, "daem.toml", manifest+newServer+exclude)
+			testkit.WriteFile(t, p.root, "daem.toml", manifest+inventoryPiSibling+exclude)
 			requireInventory(t, inventoryAt(t, p, hosts), []string{good}, []string{other}, nil)
 			runMCPCLIExpect(t, 0, "release old entry", "release", "mcp-server", "good", "--manifest", p.manifestPath, "--yes")
 			requireInventory(t, inventoryAt(t, p, hosts), nil, []string{other}, nil)
 			testkit.AssertFileContent(t, hosts[0], withNew)
 		})
 	}
+}
+
+func TestListOutputsLegacyPiReleasePreservesForeignClaim(t *testing.T) {
+	p := newMCPCLIProject(t)
+	nativefixture.SetRecoveryEnvironment(t, t.TempDir())
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	good := strings.Replace(piMCPManifest("global"), "context7", "good", 1)
+	sibling := strings.Replace(inventoryPiSibling, "project", "global", 1)
+	testkit.WriteFile(t, p.root, "daem.toml", good+sibling)
+	testkit.WriteFile(t, home, ".pi/agent/mcp.json", recordedPiMCPFile(t, "native.mcp.json"))
+	writeRecordedPiMCPState(t, p, "native-global")
+	testkit.WriteActiveOwnershipClaim(t, p.manifestPath, "~/.pi/agent/mcp.json", "/mcpServers/good")
+
+	owner := filepath.Join(t.TempDir(), "daem.toml")
+	testkit.WriteFile(t, filepath.Dir(owner), "daem.toml", inventoryHeader+sibling)
+	runMCPCLIExpect(t, 0, "lock sibling", "lock", "--manifest", owner)
+	runMCPCLIExpect(t, 0, "install sibling elsewhere", "apply", "--manifest", owner, "--yes")
+
+	files := []string{filepath.Join(home, ".pi/agent/mcp.json")}
+	check := func(managed ...string) {
+		t.Helper()
+		report := inventoryAt(t, p, files)
+		requireInventory(t, report, managed, nil, []string{"projection/pi.global.mcp-server/new_srv"})
+		if row := report.Blocked[0]; row.Reason != "ownership_conflict" || !strings.Contains(row.Detail, owner) {
+			t.Fatalf("expected sibling claim by %s, got %+v", owner, row)
+		}
+	}
+	runMCPCLIExpect(t, 0, "exclude old entry", "unmanage", "mcp-server", "good", "--manifest", p.manifestPath)
+	runMCPLock(t, p)
+	check("projection/pi.global.mcp-server/good")
+	runMCPCLIExpect(t, 0, "release old entry", "release", "mcp-server", "good", "--manifest", p.manifestPath, "--yes")
+	check()
 }
 
 func TestListOutputsSkipsOnlyUnneededAliases(t *testing.T) {

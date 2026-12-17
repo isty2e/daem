@@ -50,9 +50,6 @@ func recordedPiMCPProject(t *testing.T, fixture string) mcpCLIProject {
 	t.Setenv("PATH", t.TempDir())
 	workspace := filepath.Join(root, "workspace")
 	p := mcpCLIProject{root: workspace, manifestPath: filepath.Join(workspace, "daem.toml"), lockfilePath: filepath.Join(workspace, "daem.lock.toml")}
-	read := func(name string) string {
-		return string(testkit.ReadFile(t, filepath.Join("testdata", "pi-mcp", name)))
-	}
 	manifest := strings.Replace(piMCPManifest("project"), "context7", "good", 1)
 	config := fixture
 	if strings.HasPrefix(fixture, "adapter") {
@@ -69,11 +66,22 @@ func recordedPiMCPProject(t *testing.T, fixture string) mcpCLIProject {
 		runMCPCLIExpect(t, 0, "seed settings ownership", "apply", "--yes", "--manifest", p.manifestPath)
 		manifest += piMCPPreferences
 	} else if fixture != "native-two" {
-		testkit.WriteFile(t, workspace, "daem.lock.toml", read(fixture+".lock.toml"))
+		testkit.WriteFile(t, workspace, "daem.lock.toml", recordedPiMCPFile(t, fixture+".lock.toml"))
 	}
 	testkit.WriteFile(t, workspace, "daem.toml", manifest)
-	testkit.WriteFile(t, workspace, ".pi/mcp.json", read(config+".mcp.json"))
-	statePath := filepath.Join(workspace, ".daem/state.json")
+	testkit.WriteFile(t, workspace, ".pi/mcp.json", recordedPiMCPFile(t, config+".mcp.json"))
+	writeRecordedPiMCPState(t, p, fixture)
+	return p
+}
+
+func recordedPiMCPFile(t *testing.T, name string) string {
+	t.Helper()
+	return string(testkit.ReadFile(t, filepath.Join("testdata", "pi-mcp", name)))
+}
+
+func writeRecordedPiMCPState(t *testing.T, p mcpCLIProject, fixture string) {
+	t.Helper()
+	statePath := filepath.Join(p.root, ".daem/state.json")
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -90,12 +98,11 @@ func recordedPiMCPProject(t *testing.T, fixture string) mcpCLIProject {
 		`"$semantics_witness"`, quote(ref.Identity().Witness()),
 		`"$locator"`, quote(ref.Locator()),
 		`"$manifest"`, quote(p.manifestPath),
-	).Replace(read(fixture + ".state.json"))
-	testkit.WriteFile(t, workspace, ".daem/state.json", strings.TrimSuffix(state, "\n"))
+	).Replace(recordedPiMCPFile(t, fixture+".state.json"))
+	testkit.WriteFile(t, p.root, ".daem/state.json", strings.TrimSuffix(state, "\n"))
 	if _, err := statefile.Load(t.Context(), statePath); err != nil {
 		t.Fatal(err)
 	}
-	return p
 }
 
 func assertPiMCPSettled(t *testing.T, p mcpCLIProject) {
