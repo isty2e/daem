@@ -303,13 +303,18 @@ Before changing an instruction or copied skill, daem SHALL bind the selection, r
 - **THEN** `apply --yes --only instruction/project --target codex --expect-plan <old-fingerprint>` refuses before writing
 - **AND** adding only an independent `GEMINI.md` instead does not by itself invalidate the preview
 
+#### Scenario: A potential skill user changes during confirmation
+
+- **WHEN** the user approves a standalone release and the set of groups, candidate skills, targets or destinations that could request the selected directory changes before the write check
+- **THEN** refuse the whole request before changing State or claims, even if the proposed reduction is identical. Recheck the declarations, not the contents of the group sources
+
 ### Requirement: Limit a local handoff to the requested direction
 
 `adopt <kind> <id>…` and `release <kind> <id>…` SHALL select the same independently manageable units. Qualify the requested direction before approval and again under the write leases. Change only that management and inseparable dependencies. Never edit the manifest or lock, write host outputs, change their permissions or invoke host commands. Refuse the entire request if other work is necessary; do not drop actions to make it fit. Report an already satisfied request without writing.
 
 #### Scenario: A local request conflicts with the manifest
 
-- **WHEN** the user asks to adopt an excluded unit or to release one that the recipe still actively requests
+- **WHEN** the user asks to adopt an excluded unit or to release one with a confirmed active request
 - **THEN** daem refuses without changing local management or the shared policy
 - **AND** the user can change [shared policy](../manifest-authoring/spec.md#requirement-distinguish-removal-from-host-preserving-management-release) separately and request a fresh plan
 
@@ -411,6 +416,13 @@ For release with a manifest, daem SHALL require an explicit exclusion. Require e
 ### Requirement: Disclose each direction of a management change
 
 In human and JSON results, daem SHALL distinguish joining or leaving a managed output, adoption, release, ordinary retirement and changes to installed content. Disclose the direction, affected units, shared uses and conditional work before confirmation. Management-only changes require approval. `--manage-existing` permits eligible adoption, not confirmation. Only named `--yes --only … --expect-plan` binds an earlier apply preview.
+
+#### Scenario: A group might request a directory after release
+
+- **WHEN** a [standalone skill release](../skills/spec.md#requirement-release-a-recorded-skill-without-expanding-groups) is eligible but an `include` group could request the same directory
+- **THEN** show the warning in the human preview and before prompting for confirmation or executing with `--yes`. Include it in `diagnostics` in JSON previews and write results
+- **AND** identify the released skill, group, possible child, target, scope and directory. Explain that managing the directory again may require explicit `adopt`
+- **AND** do not count the warning as an action, a request for the path, a change to `handoff.resources` or proof of settlement. A warning alone does not make the command fail. A retry with nothing to release has no such warning
 
 #### Scenario: A matching file is adopted and then given back
 

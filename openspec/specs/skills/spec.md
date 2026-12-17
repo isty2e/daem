@@ -113,7 +113,7 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Preserve management across skill declaration forms
 
-Given the same host, management records and command selection, daem SHALL produce the same host actions and ownership changes for equivalent direct, `names` and `include` skills. Compare expanded IDs, installed names, resolved content, targets, scope, placements, policies and management selections. Exclusions identify an installation by skill ID, target and scope. Neither group provenance nor the listing version is part of that identity. Regrouping alone does not transfer ownership.
+Given the same host, management records and command selection, daem SHALL produce the same host actions and ownership changes for equivalent direct, `names` and expanded `include` skills. Compare expanded IDs, installed names, resolved content, targets, scope, placements, policies and management selections. Exclusions identify an installation by skill ID, target and scope. Neither group provenance nor the listing version is part of that identity. Regrouping alone does not transfer ownership.
 
 #### Scenario: Rewrite a group before another workspace relinquishes management
 
@@ -130,6 +130,48 @@ Given the same host, management records and command selection, daem SHALL produc
 - **WHEN** a user adds a local file beside the unchanged shipped files of a copied skill with recorded membership
 - **THEN** the extra alone does not make the managed skill drift, and releasing it keeps the entire tree
 - **AND** if the same recipe is reactivated, the unowned tree with that extra no longer passes whole-tree adoption, even with `--manage-existing`
+
+### Requirement: Release a recorded skill without expanding groups
+
+Standalone `release skill` SHALL qualify each installation from the manifest and local authority without reading the lock, listing sources or scanning for installed members. A selector match cannot establish membership, select a placement or authorize release. If every recorded use here is selected and explicitly excluded, a possible new user alone warrants a [warning](../effect-commands/spec.md#scenario-a-group-might-request-a-directory-after-release), not refusal.
+
+#### Scenario: Only the potential new user is excluded
+
+- **WHEN** only Codex is recorded at `.agents/skills/debug`, its recipe is gone and the sole exclusion is for Antigravity CLI, whose `include` group could supply `debug` there
+- **THEN** refuse the request, even with `--yes`, and identify the group, possible use and path. The group is the only possible covering recipe, so neither release nor a no-change result is justified
+- **AND** refuse if resolving membership could select another recorded placement. Ignore an excluded candidate that adds nothing to an already qualified selection
+- **AND** if an excluded direct declaration or `names` member covers this exact installation instead, the [last-use rule](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output) can authorize release when the covering exclusion and all departures are selected and no other use needs it
+
+#### Scenario: Only the recorded user is excluded
+
+- **WHEN** Codex alone is recorded at `.agents/skills/debug`, its recipe is gone, Codex is excluded and the only possible remaining request comes from an active Antigravity CLI `include` group
+- **THEN** warn and allow the qualified release whether the group contains `debug` or only `lint`. Leave the tree intact and drop only this workspace’s management of that installation
+- **AND** from the same starting point, ordinary `apply` uses [qualified membership](#requirement-resolve-selector-backed-membership-at-lock-comparison). With both targets selected and a matching baseline, it can switch users in place if `debug` is present or release the installation if absent
+- **AND** after standalone release, if the group supplies `debug` and Codex remains excluded there, even a matching tree requires [explicit adoption](../managed-output/spec.md#scenario-an-excluded-peer-could-use-the-same-installation) for Antigravity CLI. `apply --manage-existing` cannot take it over
+
+#### Scenario: An active request is already known
+
+- **WHEN** a direct declaration or explicit `names` member actively requests the directory, even for another target outside the filters or under a different ID
+- **THEN** refuse standalone release. Neither a pattern nor an explicit exclusion for a different use can override that request
+- **AND** a selector matching an ID already fixed by a direct declaration or `names` member cannot supply that ID again in a valid expansion. Do not manufacture a second request or duplicate-ID error
+
+#### Scenario: The installed directory differs from the ID
+
+- **WHEN** `skill/debug` was installed as `pretty` and an active group could supply `skill/pretty` at the same directory
+- **THEN** assess `pretty` with its own selectors, targets and exclusions. Disclose the possible request on `debug` without treating `pretty` as evidence for releasing `debug`
+- **AND** a group that rules out the child or can only install it at an unrelated root creates no such warning
+- **AND** after release, check entry for `skill/pretty` on its own terms. An exclusion for `skill/debug` alone does not prevent `apply --manage-existing` from adopting a matching `skill/pretty`
+
+#### Scenario: A recorded use could move across scopes
+
+- **WHEN** the same recorded target could move the same skill from project to global and determining whether the departure is independent requires group membership
+- **THEN** refuse rather than using `--scope project` to split [the two ends](../apply-lifecycle/spec.md#requirement-keep-dependent-placement-changes-together). A possible new user at the old address does not relax that check
+
+#### Scenario: Retry beside another installation
+
+- **WHEN** OpenCode and Claude Code each have their own recorded `debug`, the recipe is gone, only OpenCode is excluded and no group can cover the other installation
+- **THEN** select only OpenCode’s recorded copy. Its optional write root at `.claude/skills` cannot select the Claude Code copy
+- **AND** after that release, the same unrestricted request reports no change, subject to the [usual authority checks](../effect-commands/spec.md#requirement-qualify-a-handoff-using-exact-retained-authority)
 
 ### Requirement: Bound group expansion without accepting a partial selection
 

@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -64,36 +65,6 @@ func (h localHandoff) retainedConfigurations(before durable.Snapshot) (desired.E
 	return desired.New(desired.Spec{Targets: target.SupportedTargets(), Defaults: defaults, Unmanaged: policy})
 }
 
-// An old installed child can have a surviving use under a selector even
-// without a current listing. Project the named candidates, never fetch them.
-func (h localHandoff) releaseSkills(env desired.Environment) (desired.Environment, error) {
-	if h.kind() != entity.KindSkill || len(env.SkillSets()) == 0 {
-		return env, nil
-	}
-	var children []skill.Skill
-	for _, id := range h.Resources {
-		for _, set := range env.SkillSets() {
-			matched, err := set.Selects(id.Name())
-			if err != nil {
-				return desired.Environment{}, err
-			}
-			if !matched {
-				continue
-			}
-			source, err := set.Source().Child(id.Name())
-			if err != nil {
-				return desired.Environment{}, err
-			}
-			child, err := set.Child(id.Name(), source)
-			if err != nil {
-				return desired.Environment{}, err
-			}
-			children = append(children, child)
-		}
-	}
-	return env.WithGeneratedSkills(children)
-}
-
 func (h localHandoff) releasePolicy(env desired.Environment) (desired.UnmanagedSet, error) {
 	var selected []desired.ManagementUnit
 	matched := make(map[entity.ID]bool)
@@ -120,23 +91,20 @@ func (h localHandoff) releasePolicy(env desired.Environment) (desired.UnmanagedS
 	return desired.NewUnmanagedSet(selected)
 }
 
-func (h localHandoff) selectRelease(loaded *commandContext, before durable.Snapshot) error {
-	env, err := h.releaseSkills(loaded.RuntimeEnvironment)
-	if err != nil {
-		return err
-	}
+func (h localHandoff) selectRelease(ctx context.Context, loaded *commandContext, before durable.Snapshot) error {
+	env := loaded.RuntimeEnvironment
 	policy, err := h.releasePolicy(env)
 	if err != nil {
 		return err
 	}
 	loaded.releaseUnits = policy
-	loaded.RuntimeEnvironment = env
 	excluded, err := lockrefine.ExcludedPathPlacements(env)
 	if err != nil {
 		return err
 	}
 
 	var subjects []topology.SubjectID
+	var skills []skillReleaseSite
 	placements := make(map[entity.ID]topology.SubjectID)
 	add := func(id entity.ID, subject topology.SubjectID) error {
 		if previous, ok := placements[id]; ok && previous != subject && id.Kind() != entity.KindAgentConfig {
@@ -163,6 +131,17 @@ func (h localHandoff) selectRelease(loaded *commandContext, before durable.Snaps
 			continue
 		}
 		switch {
+		case id.Kind() == entity.KindSkill:
+			uses := excluded[subject]
+			if len(uses) == 0 {
+				continue
+			}
+			targets, allExcluded := reconcileprojection.LocalReleaseExclusions(state, uses)
+			selected := loaded.Selection.IncludesAny(targets)
+			skills = append(skills, skillReleaseSite{id: id, state: state, selected: selected, allExcluded: allExcluded})
+			if !selected {
+				continue
+			}
 		case realization.HasDirectPathUses(id):
 			if !loaded.Selection.IncludesAny(reconcileprojection.PathExclusionTargets(state, excluded[subject])) {
 				continue
@@ -209,6 +188,12 @@ func (h localHandoff) selectRelease(loaded *commandContext, before durable.Snaps
 			}
 		}
 		if err := add(id, subject); err != nil {
+			return err
+		}
+	}
+	if len(skills) != 0 {
+		loaded.possibleSkillUsers, err = assessSkillReleaseGroups(ctx, env, policy, skills)
+		if err != nil {
 			return err
 		}
 	}

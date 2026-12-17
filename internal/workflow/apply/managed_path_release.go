@@ -139,11 +139,22 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	for _, path := range release.Retiring {
 		uses = append(uses, releaseUse{path.Subject().String(), path.Uses()})
 	}
+	type skillUse struct {
+		Released, Group, Child, Target, Scope, Directory string
+	}
+	var possible []skillUse
+	for _, user := range loaded.possibleSkillUsers {
+		possible = append(possible, skillUse{
+			Released: user.released.String(), Group: user.group.String(), Child: user.child.String(),
+			Target: string(user.consumer), Scope: string(user.scope), Directory: user.directory.String(),
+		})
+	}
 	approval, err := marshalApplyFingerprintProjection(struct {
-		Record  string
-		Paths   []releaseUse
-		Scripts []scriptApproval
-	}{journalrecord.Fingerprint(record.Encode()), uses, scriptApprovals(release.ScriptChanges, true)})
+		Record             string
+		Paths              []releaseUse
+		Scripts            []scriptApproval
+		PossibleSkillUsers []skillUse `json:",omitempty"`
+	}{journalrecord.Fingerprint(record.Encode()), uses, scriptApprovals(release.ScriptChanges, true), possible})
 	if err != nil {
 		return nil, err
 	}

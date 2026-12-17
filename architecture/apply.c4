@@ -47,6 +47,8 @@ views {
       can be released without a manifest. Release needs no lock, source or live match. Adopt checks
       the active locked recipe against the existing installation using passive observations.
       Both reject a mixed plan before approval and recheck the direction and selection under leases.
+      Standalone skill release checks group patterns without listing sources. It warns about possible
+      new users but stops if release depends on membership or could split a move.
       In a mixed Apply plan, an approved edit to a sibling can still change the shared file.
       Check that edit against the projected State and claims, then recheck after release.
       A hook release keeps its handler in the file. It also leaves any recorded script the
@@ -58,6 +60,7 @@ views {
     link ../internal/workflow/readiness/managed_path_release.go 'Check the full placement and use the reduced snapshot for the remaining assessment'
     link ../internal/workflow/readiness/setting_release.go 'Select settings and partition claims by document'
     link ../internal/workflow/apply/hook_release_test.go 'Release handlers and preserve shared scripts across recovery and replacement'
+    link ../internal/workflow/apply/skill_release.go 'Separate possible group users from confirmed requests and bind them to approval'
     link ../internal/workflow/apply/setting_handoff.go 'Limit a local operation to recording a match or releasing an installation or setting'
     link ../internal/workflow/apply/setting_handoff_test.go 'Check the selected direction before approval and under leases'
     link ../internal/workflow/apply/setting_release_test.go 'Re-entry, provider retention and edits to sibling settings'

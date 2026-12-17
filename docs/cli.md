@@ -1286,6 +1286,23 @@ daem release extension docs --dry-run
 daem release extension docs --yes
 ```
 
+`daem release skill debug` checks group patterns without reading the
+group's source. Suppose your records show only Codex using
+`.agents/skills/debug`, its recipe is gone, and an Antigravity CLI group
+could install `debug` there. If you excluded Codex, daem warns and lets
+you release the directory. If you excluded only Antigravity CLI, daem
+refuses: the pattern alone can't prove the group includes `debug`.
+
+If you want daem to keep managing the directory when the group needs it,
+run `daem lock` and `daem apply --dry-run` **before releasing it**. With
+a matching tree, ordinary apply can switch users in place if the group
+includes `debug`, or release the directory if it doesn't.
+
+If you release first and the group later supplies `debug`, lock again.
+While Codex stays excluded, use `daem adopt skill debug --target antigravity-cli`
+to bring the matching tree back under management. `apply --manage-existing`
+isn't enough for this ID.
+
 Releasing a hook leaves its handler in place. If it was the last managed user
 of a script, daem hands the file back too. If another managed hook uses it,
 daem keeps managing it but will leave this copy on disk when that last user

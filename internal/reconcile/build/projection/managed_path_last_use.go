@@ -108,8 +108,18 @@ func (exclusions pathExclusions) participation(requested, recorded []target.Targ
 	return result
 }
 
-// PathExclusionTargets selects a recorded departure or an exact exclusion
-// at this path. Selection does not authorize a partial release.
+// LocalReleaseExclusions counts only recorded uses and exact covering recipes.
+// A possible overlap can prevent deletion but cannot select a handoff.
+func LocalReleaseExclusions(state durable.ManagedPathState, uses []lockrefine.ExcludedPathUse) (targets []target.Target, allRecordedExcluded bool) {
+	exclusions := exclusionsAt(state, uses)
+	return mergeManagedPathConsumers(exclusions.recorded, exclusions.covering), exclusions.allRecordedExcluded(state)
+}
+
+func (exclusions pathExclusions) allRecordedExcluded(state durable.ManagedPathState) bool {
+	return len(exclusions.recorded) == len(state.ConsumerTargets())
+}
+
+// PathExclusionTargets includes recorded users affected by a possible hold.
 func PathExclusionTargets(state durable.ManagedPathState, uses []lockrefine.ExcludedPathUse) []target.Target {
 	return exclusionsAt(state, uses).targets(state)
 }
@@ -125,7 +135,7 @@ func (exclusions pathExclusions) targets(state durable.ManagedPathState) []targe
 // here even when its recipe now points elsewhere.
 func (exclusions pathExclusions) canRelease(state durable.ManagedPathState, selected reconcile.SelectedTargets) (bool, error) {
 	consumers := state.ConsumerTargets()
-	allExcluded := len(exclusions.recorded) == len(consumers)
+	allExcluded := exclusions.allRecordedExcluded(state)
 	if !allExcluded && len(exclusions.covering) == 0 {
 		return false, nil
 	}

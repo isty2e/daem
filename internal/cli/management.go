@@ -151,6 +151,9 @@ func (call managementInvocation) handoff(options commandOptions, handoff *clipre
 			fmt.Fprintf(call.stdout, " key %s", clipresent.Quote(handoff.Key))
 		}
 		fmt.Fprintln(call.stdout, "; installed content unchanged")
+		if call.command == "release" {
+			clipresent.PrintDiagnosticsWithOptions(call.stdout, plan.Diagnostics, human)
+		}
 		if !handoff.ChangeRequired {
 			fmt.Fprintln(call.stdout, "No local management changes needed.")
 			return 0

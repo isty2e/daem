@@ -550,6 +550,7 @@ type commandContext struct {
 	SelectedProjections          reconcile.SelectedProjections
 	handoff                      *localHandoff
 	releaseUnits                 desired.UnmanagedSet
+	possibleSkillUsers           []possibleSkillUser
 	SourceEpoch                  lockobserve.SourceEpoch
 	PersistenceEpoch             readiness.PersistenceEpoch
 	physicalBudget               *physicalwork.Budget
@@ -940,6 +941,9 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			return planned, err
 		}
 		result.ReconciliationReady, result.NamedWorkOnly = true, true
+		for _, user := range loaded.possibleSkillUsers {
+			result.Diagnostics = append(result.Diagnostics, user.diagnostic())
+		}
 		planned.result = result
 		planned.assessment = readiness.Assessment{
 			StatePath: loaded.Paths.StatefilePath, Owner: release.Owner, Reconciliation: result.Reconciliation,
@@ -1257,7 +1261,7 @@ func loadCommandInputsAtPaths(
 			Paths: paths, RuntimeEnvironment: environment, Selection: selection, NamedSelection: input.NamedSelection, handoff: input.handoff,
 			PersistenceEpoch: persistenceEpoch, physicalBudget: physicalBudget,
 		}
-		if err := input.handoff.selectRelease(&loaded, currentState); err != nil {
+		if err := input.handoff.selectRelease(ctx, &loaded, currentState); err != nil {
 			return commandContext{}, result, err
 		}
 		return loaded, result, nil
