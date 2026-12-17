@@ -288,7 +288,7 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonLockUnavailable, err, "run daem lock for the selected manifest")
 	}
 	if err := refine.ValidateCurrentExtensionOrder(
-		environment.Extensions(),
+		environment.ManagedExtensions(),
 		locked,
 		aggregatecodec.ExtensionOrderIdentityResolver(paths),
 	); err != nil {
@@ -306,7 +306,7 @@ func planAtPathsWithBarrier(
 	}
 	currentState := physicalState.Snapshot()
 
-	selected, err := selectExtension(environment.Extensions(), input)
+	selected, err := selectExtension(environment.ManagedExtensions(), input)
 	if err != nil {
 		return refusedPlan(result, ReasonInvalidSelection, err, "run daem list and select one declared extension id")
 	}
@@ -532,7 +532,7 @@ func journalAndFileSetRefusal(result CommandResult, err error) (plan, error) {
 				result,
 				ReasonInterruptedFileSetTransaction,
 				err,
-				"retry the interrupted authoring or unmanage operation before refreshing a carrier",
+				"retry the interrupted declaration edit before refresh; for an older extension handoff, use the originating version",
 			)
 		case fileset.FileSetFenceAbandonedResidue:
 			return refusedPlan(

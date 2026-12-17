@@ -333,7 +333,7 @@ source = { path = "skills/missing-review", mode = "vendor" }
 targets = ["codex"]
 `
 	writeTestFile(t, tempDir, "daem.toml", original)
-	originalLockfile := fmt.Sprintf("version = %d\n\n[locked]\n", lockmodel.CurrentVersion)
+	originalLockfile := fmt.Sprintf("version = %d\n\n[locked]\n", lockmodel.LegacyVersion)
 	writeTestFile(t, tempDir, "daem.lock.toml", originalLockfile)
 
 	_, err := RemoveSkill(context.Background(), ExecutionOptions{
@@ -442,7 +442,7 @@ source = { path = "skills/missing-review", mode = "vendor" }
 targets = ["codex"]
 `
 	writeTestFile(t, tempDir, "daem.toml", original)
-	originalLockfile := fmt.Sprintf("version = %d\n\n[locked]\n", lockmodel.CurrentVersion)
+	originalLockfile := fmt.Sprintf("version = %d\n\n[locked]\n", lockmodel.LegacyVersion)
 	writeTestFile(t, tempDir, "daem.lock.toml", originalLockfile)
 
 	_, err := AddMCPServer(context.Background(), ExecutionOptions{

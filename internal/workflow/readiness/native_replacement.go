@@ -155,7 +155,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	}
 	return Assessment{
 		StatePath: input.Paths.StatefilePath, CurrentState: before, GlobalCarrierClaims: claims,
-		Reconciliation: result, AggregateEvidence: observations.evidence, AggregateFailures: observations.failures,
+		Reconciliation: result, AggregateEvidence: observations.evidence,
 		Owner: input.Native.Owner, Ownership: ownership, SelectedTargets: targets,
 		OwnerReference: input.Native.OwnerReference,
 		NativeSources:  []lockobserve.NativeSourceObservation{source},

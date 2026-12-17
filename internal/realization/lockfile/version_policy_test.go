@@ -18,6 +18,11 @@ var (
 	_ int64                                        = versionEnvelopeDTO{}.Version
 )
 
+func validateReplacementContent(ctx context.Context, content []byte) error {
+	_, err := DecodeForReplacement(ctx, content)
+	return err
+}
+
 func TestUnsupportedVersionRelockPolicy(t *testing.T) {
 	tests := []struct {
 		version int64
@@ -28,6 +33,7 @@ func TestUnsupportedVersionRelockPolicy(t *testing.T) {
 		{version: 4, want: true},
 		{version: 5, want: true},
 		{version: 6, want: true},
+		{version: 7, want: false},
 		{version: lock.CurrentVersion, want: false},
 		{version: lock.CurrentVersion + 1, want: false},
 		{version: 1<<32 + 3, want: false},
@@ -100,7 +106,7 @@ func TestLockfileVersionRejectsIntegerOutsideWireDomain(t *testing.T) {
 	}
 }
 
-func TestSnapshotFromDTORequiresExactCurrentWireVersion(t *testing.T) {
+func TestSnapshotFromDTORejectsUnknownWireVersion(t *testing.T) {
 	future := int64(lock.CurrentVersion + 1)
 	_, err := snapshotFromDTO(fileDTO{Version: future})
 	var versionErr UnsupportedVersionError

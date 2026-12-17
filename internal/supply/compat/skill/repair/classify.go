@@ -126,63 +126,13 @@ func Classify(
 	return Classification{repairability: RepairabilityNone}, nil
 }
 
-func collectBlockingDiagnostics(
-	ctx context.Context,
-	root string,
-	sourceID artifact.SourceID,
-	installName string,
-	targets []target.Target,
-	draft *repairDraft,
-) error {
-	diagnostics, err := diagnosticsForTargets(ctx, root, sourceID, installName, targets)
-	if err != nil {
-		return err
-	}
+func needsNameRepair(diagnostics []skillcompat.Diagnostic) bool {
 	for _, diagnostic := range diagnostics {
-		if diagnostic.Blocking() {
-			draft.addManual(manualAction(diagnostic))
+		if diagnostic.Blocking() && (diagnostic.Code == "missing-name" || diagnostic.Code == "name-install-name-mismatch") {
+			return true
 		}
 	}
-	if len(draft.manual) != 0 {
-		return newManualError(*draft)
-	}
-	return nil
-}
-
-func diagnosticsForTargets(
-	ctx context.Context,
-	root string,
-	sourceID artifact.SourceID,
-	installName string,
-	targets []target.Target,
-) ([]skillcompat.Diagnostic, error) {
-	view, err := access.OpenView(root)
-	if err != nil {
-		return nil, err
-	}
-	diagnostics := make([]skillcompat.Diagnostic, 0)
-	for _, selectedTarget := range targets {
-		diagnostics = append(
-			diagnostics,
-			skillcompat.Diagnostics(ctx, view, sourceID, installName, selectedTarget)...,
-		)
-	}
-	return diagnostics, nil
-}
-
-func nameRepairsFromDiagnostics(diagnostics []skillcompat.Diagnostic) (addName bool, alignName bool) {
-	for _, diagnostic := range diagnostics {
-		if !diagnostic.Blocking() {
-			continue
-		}
-		switch diagnostic.Code {
-		case "missing-name":
-			addName = true
-		case "name-install-name-mismatch":
-			alignName = true
-		}
-	}
-	return addName, alignName
+	return false
 }
 
 func manualAction(diagnostic skillcompat.Diagnostic) string {

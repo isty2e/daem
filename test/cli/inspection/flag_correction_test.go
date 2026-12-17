@@ -20,6 +20,7 @@ func TestFlagSyntaxErrorsUseNearestScopedCorrection(t *testing.T) {
 		{name: "import", args: []string{"import", "--unknown"}, helpPath: "import"},
 		{name: "lock", args: []string{"lock", "--unknown"}, helpPath: "lock"},
 		{name: "outdated", args: []string{"outdated", "--unknown"}, helpPath: "outdated"},
+		{name: "update", args: []string{"update", "--unknown"}, helpPath: "update"},
 		{name: "list resources", args: []string{"list", "resources", "--unknown"}, helpPath: "list resources"},
 		{name: "list outputs", args: []string{"list", "outputs", "--unknown"}, helpPath: "list outputs"},
 		{name: "list paths", args: []string{"list", "paths", "--unknown"}, helpPath: "list paths"},

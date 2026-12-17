@@ -76,6 +76,38 @@ type EffectStructure struct {
 	root EffectNode
 }
 
+// WithLeadingBarrier reserves a recheck before an already compiled schedule.
+// The remainder keeps its own identity and capacity for later comparison.
+func (structure EffectStructure) WithLeadingBarrier(id string, demand Demand) (EffectStructure, Demand, error) {
+	calls, err := checkedAdd(demand.barrierValidationCalls, 1)
+	if err != nil {
+		return EffectStructure{}, Demand{}, err
+	}
+	demand.barrierValidationCalls = calls
+	return structure.withLeadingStep(id, EffectStepValidateBarrier, demand)
+}
+
+// WithLeadingStateDirEstablishment reserves a separate creation boundary
+// without spending the following schedule's first-effect checks.
+func (structure EffectStructure) WithLeadingStateDirEstablishment(id string, demand Demand) (EffectStructure, Demand, error) {
+	calls, err := checkedAdd(demand.ensureCalls, 1)
+	if err != nil {
+		return EffectStructure{}, Demand{}, err
+	}
+	demand.ensureCalls = calls
+	return structure.withLeadingStep(id, EffectStepEstablishStateDir, demand)
+}
+
+func (structure EffectStructure) withLeadingStep(id string, kind EffectStepKind, demand Demand) (EffectStructure, Demand, error) {
+	var builder EffectStructureBuilder
+	before := builder.Step(id, kind)
+	combined, err := builder.Compile(EffectSequence(before, structure.root))
+	if err != nil {
+		return EffectStructure{}, Demand{}, err
+	}
+	return combined, demand, nil
+}
+
 // EffectStructureBuilder accumulates the first construction error while owner
 // packages assemble one immutable effect structure. Its zero value is ready.
 type EffectStructureBuilder struct {

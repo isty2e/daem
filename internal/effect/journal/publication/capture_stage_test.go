@@ -81,6 +81,24 @@ func (prepared *journalPublishFailingPreparedTree) CommitWithOutcome(
 	return outcome, err
 }
 
+func TestCaptureJournalUsesPhysicalTemporaryParent(t *testing.T) {
+	base := t.TempDir()
+	staging := filepath.Join(base, "real", "staging")
+	if err := os.MkdirAll(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(staging, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", alias+"/../staging")
+
+	captureInventoryJournal(t, filepath.Join(base, "recovery"), "20260720T140000.000000000Z-apply")
+	if entries, err := os.ReadDir(staging); err != nil || len(entries) != 0 {
+		t.Fatalf("private journal residue: %v, %v", entries, err)
+	}
+}
+
 func TestCaptureJournalLeavesPrivateResidueUntouchedWhenActiveEvidenceBlocksCapture(
 	t *testing.T,
 ) {

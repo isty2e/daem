@@ -358,8 +358,7 @@ func NativePlanningFailureDiagnostic(err error) (FailureDiagnostic, bool) {
 	if hasAdmission && overlap.UnsafeRemoval() {
 		diagnostic := NewFailureDiagnostic(overlap.Error())
 		if id, removing := overlap.RemovedAgentConfig(); removing {
-			guidance, _ := CommandGuidance([]string{"daem", "unmanage", "agent-config", id, "--dry-run"}, "to release management without deleting the file")
-			return diagnostic.WithGuidance(guidance), true
+			return diagnostic.WithGuidance(InstructionGuidance(fmt.Sprintf("To keep the file, exclude agent-config %s with unmanage using its recorded --target and --scope, then preview release for the same selection.", Quote(id)))), true
 		}
 		return diagnostic.WithGuidance(InstructionGuidance("retain the file; the recorded path cannot be verified once the entry is gone")), true
 	}
@@ -377,8 +376,7 @@ func NativePlanningFailureDiagnostic(err error) (FailureDiagnostic, bool) {
 			return diagnostic.WithGuidance(InstructionGuidance("check the reported output's parent directories, links and read access, then retry")), true
 		}
 		if id, removing := overlap.RemovedAgentConfig(); removing {
-			guidance, _ := CommandGuidance([]string{"daem", "unmanage", "agent-config", id, "--dry-run"}, "to release management without changing the shared file")
-			return diagnostic.WithGuidance(guidance), true
+			return diagnostic.WithGuidance(InstructionGuidance(fmt.Sprintf("To keep the file, exclude agent-config %s with unmanage using its recorded --target and --scope, then preview release for the same selection.", Quote(id)))), true
 		}
 		return diagnostic.WithGuidance(InstructionGuidance("use separate paths or non-overlapping managed keys, or retire the previous management first")), true
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/aggregate/hook"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -84,6 +85,7 @@ func reconcileAggregateDocumentSemantics(
 			decisionSelection.CodecContractID(),
 			reason,
 			failure.Error(),
+			&failure,
 		)
 		return decision, nil
 	}
@@ -95,6 +97,7 @@ func reconcileAggregateDocumentSemantics(
 			decisionSelection.CodecContractID(),
 			reconcile.ReasonMissingLiveObservation,
 			"fresh aggregate evidence is required",
+			nil,
 		), nil
 	}
 	if !observationRequired {
@@ -133,6 +136,7 @@ func reconcileAggregateDocumentSemantics(
 				decisionSelection.CodecContractID(),
 				blockReason,
 				blockDetail,
+				nil,
 			), nil
 		}
 	}
@@ -161,7 +165,7 @@ func reconcileAggregateDocumentSemantics(
 	projections := make([]aggregateProjectionDecision, 0, len(groups))
 	intents := make([]aggregate.ProjectionIntent, 0, len(groups))
 	preBlocked := false
-	sharedTransition := false
+
 	for _, group := range groups {
 		current := currentByAddress[group.contract.Address()]
 		projection, intent, err := prepareAggregateProjection(codec, group, current, retiringKeys, replacement, evidence.Document(), codecs)
@@ -173,7 +177,7 @@ func reconcileAggregateDocumentSemantics(
 			preBlocked = true
 			continue
 		}
-		sharedTransition = sharedTransition || hasPiMCPSharedTransition(projection)
+
 		intents = append(intents, intent)
 	}
 	blockedDocument := func() aggregateDecision {
@@ -196,6 +200,34 @@ func reconcileAggregateDocumentSemantics(
 		return aggregateDecision{}, err
 	}
 	rendered, failure := codec.Render(evidence.Document(), codecPlan)
+	if failure != nil && failure.Reason() == aggregate.CodecFailureNameCollision {
+		var remaining []aggregate.ProjectionIntent
+		for i, projection := range projections {
+			if failure.ConflictsAt(projection.contract.Address().KeyPath()) {
+				projections[i] = blockAggregateProjection(projection, reconcile.ReasonUnmanagedOutputExists,
+					"another Pi server in this file would use the same tool namespace; remove it or choose a different name")
+			}
+		}
+		for _, intent := range intents {
+			if !failure.ConflictsAt(intent.Before().Contract().Address().KeyPath()) {
+				remaining = append(remaining, intent)
+			}
+		}
+		if len(remaining) == 0 {
+			return blockedDocument(), nil
+		}
+		// Diagnose the other projections without authorizing a partial write.
+		preBlocked = true
+		before, err = aggregateIntentSnapshot(before.DocumentExisted(), remaining)
+		if err != nil {
+			return aggregateDecision{}, err
+		}
+		codecPlan, err = aggregate.NewPlan(before, remaining)
+		if err != nil {
+			return aggregateDecision{}, err
+		}
+		rendered, failure = codec.Render(evidence.Document(), codecPlan)
+	}
 	if failure != nil {
 		if preBlocked {
 			return blockedDocument(), nil
@@ -209,10 +241,7 @@ func reconcileAggregateDocumentSemantics(
 		}
 		return blockedDocument(), nil
 	}
-	if !preBlocked && sharedTransition && !rendered.Document().Equal(evidence.Document()) {
-		return blockedAggregateDocument(groups, documentAddress, decisionSelection.CodecContractID(), reconcile.ReasonInvalidDesiredState,
-			"transition existing Pi MCP entries without changing this file; apply additions and other entry changes separately"), nil
-	}
+
 	expectedByAddress := make(map[aggregate.ProjectionAddress]aggregate.ProjectionState, len(projections))
 	for _, state := range rendered.Expected().States() {
 		expectedByAddress[state.Contract().Address()] = state
@@ -331,6 +360,27 @@ func aggregateGroupsHavePreviousState(groups []aggregateGroupInput) bool {
 	return false
 }
 
+func (group aggregateGroupInput) initialProjection(desired *aggregate.ContributionSet, current aggregate.ProjectionState) aggregateProjectionDecision {
+	projection := aggregateProjectionDecision{
+		contract: group.contract,
+		desired:  cloneContributionSetPointer(desired),
+		previous: append([]durable.ManagedAggregateState(nil), group.previous...),
+		before:   current,
+	}
+	if len(group.blocked) != 0 {
+		return blockAggregateProjectionFromFacts(projection, group)
+	}
+
+	// Validate the rendered declarations even when the host file cannot be read.
+	if _, hook := aggregate.HookPlacementForCodec(group.contract.CodecContractID()); hook &&
+		len(group.desired) > 1 && !commandhook.DistinctHandlers(group.desired) &&
+		(len(group.previous) == 0 || aggregateProjectionOwnershipChanged(projection)) {
+		return blockAggregateProjection(projection, reconcile.ReasonInvalidDesiredState,
+			"hooks in the same file must differ in event, matcher, command or handler options")
+	}
+	return projection
+}
+
 func prepareAggregateProjection(
 	codec aggregate.Codec,
 	group aggregateGroupInput,
@@ -344,15 +394,11 @@ func prepareAggregateProjection(
 	if err != nil {
 		return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
 	}
-	projection := aggregateProjectionDecision{
-		contract: group.contract,
-		desired:  cloneContributionSetPointer(desired),
-		previous: append([]durable.ManagedAggregateState(nil), group.previous...),
-		before:   current,
+	projection := group.initialProjection(desired, current)
+	if projection.kind == reconcile.AggregateBlocked {
+		return projection, aggregate.ProjectionIntent{}, nil
 	}
-	if len(group.blocked) != 0 {
-		return blockAggregateProjectionFromFacts(projection, group), aggregate.ProjectionIntent{}, nil
-	}
+
 	if ancestor, obstructed := current.BlockedBy(); obstructed {
 		if _, retiring := retiringKeys[ancestor]; !retiring {
 			reason := reconcile.ReasonUnmanagedOutputExists
@@ -363,15 +409,18 @@ func prepareAggregateProjection(
 			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
 		}
 	}
-	if hasPiMCPSharedTransition(projection) {
-		reason, detail, err := checkPiMCPSharedTransition(projection, document, codecs)
+	if hasPiMCPUpgrade(projection) {
+		reason, detail, err := checkPiMCPUpgrade(projection, document, codecs)
 		if err != nil {
 			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
 		}
 		if reason != "" {
 			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
 		}
-	} else if len(group.previous) != 0 {
+		intent, err := aggregate.NewPiMCPRetention(current)
+		return projection, intent, err
+	}
+	if len(group.previous) != 0 {
 		previous, err := aggregateStateContributionSet(group.previous)
 		if err != nil {
 			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
@@ -400,6 +449,24 @@ func prepareAggregateProjection(
 		if replacement == nil && absentRetirement && !native {
 			intent, err := aggregate.NewAbsentProjectionRetirement(current)
 			return projection, intent, err
+		}
+		if _, hook := aggregate.HookPlacementForCodec(group.contract.CodecContractID()); hook && len(projection.absentSubjects) == 0 {
+			merger, ok := codec.(interface {
+				MergeHandlers(aggregate.ProjectionIntent, aggregate.ContributionSet) (aggregate.ProjectionIntent, *aggregate.ContributionSet, error)
+			})
+			if !ok {
+				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, fmt.Errorf("hook codec cannot reconcile handlers")
+			}
+			intent, err := aggregate.NewProjectionIntent(current, desired)
+			if err != nil {
+				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+			}
+			intent, projection.unowned, err = merger.MergeHandlers(intent, *previous)
+			if err != nil {
+				return blockAggregateProjection(projection, reconcile.ReasonDriftedOutput, "managed hook cannot be independently identified"), aggregate.ProjectionIntent{}, nil
+			}
+			projection.handlersQualified = true
+			return projection, intent, nil
 		}
 	}
 	intent, err := aggregate.NewProjectionIntent(current, desired)

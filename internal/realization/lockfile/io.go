@@ -17,11 +17,13 @@ import (
 // bytes so comments, formatting, and primitive payload length cannot expand
 // the amount of container or path material admitted before decoding.
 const (
-	minimumRegenerableVersion                int64 = 3
-	currentLockfileVersion                   int64 = lock.CurrentVersion
-	lockfileStructuralUnitsPerExtraContainer       = 24
-	lockfilePathWorkPerStructuralUnit              = 3
-	lockfileContextCheckInterval                   = 4096
+	minimumRegenerableVersion int64 = 3
+	lockfileVersion7          int64 = 7
+	currentLockfileVersion    int64 = lock.CurrentVersion
+
+	lockfileStructuralUnitsPerExtraContainer = 24
+	lockfilePathWorkPerStructuralUnit        = 3
+	lockfileContextCheckInterval             = 4096
 )
 
 func lockfileStructureLimits(structuralUnits int) tomlsyntax.Limits {
@@ -86,14 +88,20 @@ func (err UnsupportedVersionError) BoundedErrorEvidence(maximumRunes int) (strin
 func (err UnsupportedVersionError) RelockSupported() bool {
 	return err.Supported == currentLockfileVersion &&
 		err.Found >= minimumRegenerableVersion &&
-		err.Found < err.Supported
+		err.Found <= lockfileVersion6
 }
 
-// ErrDamagedCurrent identifies malformed TOML behind a recognized current
-// version envelope. Only the standalone lock workflow may rebuild it.
+// Schemas 7 through 9 share a strict decoder. Admission of inactive members
+// and discovery evidence depends on the original wire version.
+func usesSnapshotGrammar(version int64) bool {
+	return version == currentLockfileVersion || version == lock.LegacyVersion || version == lockfileVersion7
+}
+
+// ErrDamagedCurrent identifies malformed TOML behind a schema 7–9
+// envelope. Only the standalone lock workflow may rebuild it.
 var ErrDamagedCurrent = errors.New("damaged current lockfile TOML")
 
-// Load reads a current lock or translates a schema 6 lock without rewriting it.
+// Load reads a supported plan without rewriting the lockfile.
 func Load(ctx context.Context, path string) (lock.File, error) {
 	content, err := declarationartifact.Read(ctx, path)
 	if err != nil {
@@ -103,9 +111,14 @@ func Load(ctx context.Context, path string) (lock.File, error) {
 }
 
 // DecodeForRelock decodes the previous lock for standalone lock generation.
-// It distinguishes damaged current TOML from an unreadable or unsupported lock.
+// It distinguishes damaged schema 7–9 TOML from an unreadable or unsupported lock.
 func DecodeForRelock(ctx context.Context, content []byte) (lock.File, error) {
 	return decodeContent(ctx, content, readForRelock)
+}
+
+// DecodePlan reads the captured bytes with the same version policy as Load.
+func DecodePlan(ctx context.Context, content []byte) (lock.File, error) {
+	return loadContent(ctx, content)
 }
 
 func loadContentWithCatalog(ctx context.Context, content []byte, contributions aggregate.ContributionCatalog) (lock.File, error) {
@@ -113,42 +126,38 @@ func loadContentWithCatalog(ctx context.Context, content []byte, contributions a
 	if err != nil {
 		return lock.File{}, err
 	}
-	if version != lock.CurrentVersion {
+	if !usesSnapshotGrammar(version) {
 		return lock.File{}, UnsupportedVersionError{Found: version, Supported: lock.CurrentVersion}
 	}
 	return loadSnapshotContentWithCatalog(ctx, content, contributions, false)
 }
 
-// ReadReplacementContent reads exact lockfile bytes and verifies that the
-// authoring workflow may replace them without interpreting unsupported state.
-func ReadReplacementContent(ctx context.Context, path string) ([]byte, error) {
+// ReadReplacementContent returns the exact bytes to compare and the choices
+// they can supply. A replaceable older file need not carry a usable plan.
+func ReadReplacementContent(ctx context.Context, path string) ([]byte, *lock.File, error) {
 	content, err := declarationartifact.Read(ctx, path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := validateReplacementContent(ctx, content); err != nil {
-		return nil, err
+	prior, err := DecodeForReplacement(ctx, content)
+	if err != nil {
+		return nil, nil, err
 	}
-	return content, nil
+	return content, prior, nil
 }
 
-// validateReplacementContent verifies that existing lockfile bytes may be
-// replaced by a newly generated current lockfile. Current content remains
-// strict; explicitly supported legacy schemas are treated as opaque.
-func validateReplacementContent(ctx context.Context, content []byte) error {
-	version, err := lockfileVersion(ctx, content)
-	if err != nil {
-		return err
+// DecodeForReplacement retains pins even from a readable schema 6 file.
+// Older opaque bodies and unusable schema 6 plans remain replaceable.
+func DecodeForReplacement(ctx context.Context, content []byte) (*lock.File, error) {
+	prior, err := DecodePlan(ctx, content)
+	if err == nil {
+		return &prior, nil
 	}
-	if version == lock.CurrentVersion {
-		_, err := loadCurrentContent(ctx, content, false)
-		return err
+	var versionErr UnsupportedVersionError
+	if errors.Is(err, ErrUnusableV6) || errors.As(err, &versionErr) && versionErr.RelockSupported() {
+		return nil, nil
 	}
-	versionErr := UnsupportedVersionError{Found: version, Supported: currentLockfileVersion}
-	if versionErr.RelockSupported() {
-		return nil
-	}
-	return versionErr
+	return nil, err
 }
 
 func loadContent(ctx context.Context, content []byte) (lock.File, error) {
@@ -170,10 +179,11 @@ func decodeContent(ctx context.Context, content []byte, purpose lockfileReadPurp
 	if err != nil {
 		return lock.File{}, err
 	}
-	if version == lockfileVersion6 && currentLockfileVersion == v6TranslationTarget && purpose == readLockedPlan {
+	// Schema 6 translates through the schema 7 subject and order grammar.
+	if version == lockfileVersion6 && purpose != readForRelock {
 		return loadV6Content(ctx, content)
 	}
-	if version != currentLockfileVersion {
+	if !usesSnapshotGrammar(version) {
 		return lock.File{}, UnsupportedVersionError{
 			Found:     version,
 			Supported: currentLockfileVersion,
@@ -301,6 +311,12 @@ func loadSnapshotContentWithCatalog(ctx context.Context, content []byte, contrib
 }
 
 func validatedSnapshotFromDTO(ctx context.Context, dto fileDTO, contributions aggregate.ContributionCatalog) (lock.File, error) {
+	if dto.Version == lockfileVersion7 {
+		if dto.Locked.InactiveSkills != nil {
+			return lock.File{}, fmt.Errorf("schema 7 cannot contain locked.inactive_skill")
+		}
+		dto.Version = lock.LegacyVersion
+	}
 	file, err := snapshotFromDTO(dto)
 	if err != nil {
 		return lock.File{}, err

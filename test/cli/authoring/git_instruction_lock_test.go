@@ -37,7 +37,7 @@ func TestGitInstructionManifestRefRefresh(t *testing.T) {
 			testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "first guidance\n")
 			testkit.WriteFile(t, repo, "AGENTS.md", "second guidance\n")
 			second := testkit.CommitRepository(t, repo, "second")
-			run("lock", "--manifest", manifest)
+			run("update", "--manifest", manifest)
 			locked, err := lockfile.Load(t.Context(), filepath.Join(root, "daem.lock.toml"))
 			if err != nil {
 				t.Fatal(err)

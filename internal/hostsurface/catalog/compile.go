@@ -7,7 +7,6 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/hostsurface"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
@@ -103,13 +102,12 @@ func Compile(seed Seed) (Catalog, error) {
 		}
 
 		view := SurfaceView{
-			id:                id,
-			key:               binding.Key,
-			placement:         placement,
-			namespace:         namespace,
-			writeRouteID:      routes.Write,
-			removeRouteID:     routes.Remove,
-			providerAuthoring: seed.ProviderFor != nil && mapContains(seed.ProviderFor, binding.Key.Target()),
+			id:            id,
+			key:           binding.Key,
+			placement:     placement,
+			namespace:     namespace,
+			writeRouteID:  routes.Write,
+			removeRouteID: routes.Remove,
 		}
 		views = append(views, view)
 		referencedPlacements[binding.PlacementID] = struct{}{}
@@ -129,24 +127,8 @@ func Compile(seed Seed) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, err
 	}
-	effectiveObservers, err := uniqueEffectiveObservers(seed.EffectiveObservers, referencedPlacements)
-	if err != nil {
-		return Catalog{}, err
-	}
 	for index := range views {
 		placementID := views[index].placement.ID()
-		_, views[index].hasEffectiveObserver = effectiveObservers[placementID]
-		requiresProvider, err := lock.MCPPlacementRequiresProviderContribution(placementID)
-		if err != nil {
-			return Catalog{}, fmt.Errorf("host-surface catalog: %w", err)
-		}
-		if requiresProvider && !views[index].hasEffectiveObserver {
-			return Catalog{}, fmt.Errorf(
-				"host-surface catalog: provider-mediated MCP placement %q has no effective-state observer",
-				placementID,
-			)
-		}
-
 		if probe, ok := probes[placementID]; ok {
 			views[index].runtimeProbe = probe
 			views[index].hasRuntimeProbe = true
@@ -295,23 +277,6 @@ func rejectExtraPlacements(
 	return nil
 }
 
-func uniqueEffectiveObservers(
-	placements []aggregate.MCPPlacementID,
-	referenced map[aggregate.MCPPlacementID]struct{},
-) (map[aggregate.MCPPlacementID]struct{}, error) {
-	out := make(map[aggregate.MCPPlacementID]struct{}, len(placements))
-	for _, id := range placements {
-		if _, known := referenced[id]; !known {
-			return nil, fmt.Errorf("host-surface catalog: effective observer for unreferenced placement %q", id)
-		}
-		if _, duplicate := out[id]; duplicate {
-			return nil, fmt.Errorf("host-surface catalog: duplicate effective observer for %q", id)
-		}
-		out[id] = struct{}{}
-	}
-	return out, nil
-}
-
 func rejectExtraNamespaces(
 	namespaces []topologymcp.ProjectionNamespace,
 	referenced map[targetScope]struct{},
@@ -339,9 +304,4 @@ func rejectExtraRoutes(
 		}
 	}
 	return nil
-}
-
-func mapContains(values map[target.Target]struct{}, selected target.Target) bool {
-	_, ok := values[selected]
-	return ok
 }

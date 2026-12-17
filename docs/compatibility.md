@@ -47,6 +47,12 @@ Run `daem lock --dry-run` to review the result before writing the lock. If it
 reports `repairability=manual`, fix the source first; for example, write a
 missing description yourself.
 
+With repair enabled, daem uses the same repaired content for every installation
+of a skill. Suppose you declare `oracle` for Codex and OpenCode, but `SKILL.md`
+says `name: legacy`. If changing the name is enough for OpenCode to load the
+skill, daem locks `name: oracle` for both. Running `daem apply --target codex`
+installs that name on Codex. The source still says `name: legacy`.
+
 ### Replayable Repair Contract
 
 If Apply reports a stale or damaged repair, check the recorded source and the

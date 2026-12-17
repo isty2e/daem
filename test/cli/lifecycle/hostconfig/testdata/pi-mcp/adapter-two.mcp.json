@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "good": {
+      "command": "node",
+      "args": [
+        "server.js"
+      ],
+      "env": {
+        "TOKEN": "${SOURCE_TOKEN}"
+      },
+      "lifecycle": "lazy",
+      "disabled": false
+    },
+    "my.demo": {
+      "command": "node",
+      "args": [
+        "server.js"
+      ],
+      "env": {
+        "TOKEN": "${SOURCE_TOKEN}"
+      },
+      "lifecycle": "lazy",
+      "disabled": false
+    }
+  }
+}

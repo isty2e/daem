@@ -58,6 +58,11 @@ func Manifest(raw declaration.Manifest) (desired.Environment, error) {
 		return desired.Environment{}, err
 	}
 
+	unmanaged, err := Unmanaged(raw.Unmanaged)
+	if err != nil {
+		return desired.Environment{}, err
+	}
+
 	var codexHome string
 	if raw.CodexHome != nil {
 		codexHome = *raw.CodexHome
@@ -77,6 +82,7 @@ func Manifest(raw declaration.Manifest) (desired.Environment, error) {
 		MCPServers:   mcpServers,
 		Extensions:   extensions,
 		AgentConfigs: agentConfigs,
+		Unmanaged:    unmanaged,
 	})
 	if err != nil {
 		return desired.Environment{}, fmt.Errorf("desired environment: %w", err)

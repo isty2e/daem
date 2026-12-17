@@ -318,9 +318,12 @@ func (resolver Resolver) prepareRepositorySnapshot(
 	if owner.repositoryLeader {
 		preparer, ok := resolver.git.(acquisition.RepositorySnapshotPreparer)
 		if !ok {
-			return fmt.Errorf("repository snapshot preparation capability is unavailable")
+			preparation.err = fmt.Errorf("repository snapshot preparation capability is unavailable")
+		} else if err := resolver.prepareCache(ctx); err != nil {
+			preparation.err = err
+		} else {
+			preparation.err = preparer.PrepareRepositorySnapshot(ctx, owner.request.Source(), options)
 		}
-		preparation.err = preparer.PrepareRepositorySnapshot(ctx, owner.request.Source(), options)
 		close(preparation.ready)
 		return preparation.err
 	}

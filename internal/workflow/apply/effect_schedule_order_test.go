@@ -33,11 +33,10 @@ func TestApplyScheduleRejectsMissingOrDuplicateFactReferences(t *testing.T) {
 		{
 			name: "duplicate",
 			input: applyScheduleInput{
-				providerRoutes: []applyRouteScheduleFact{{
+				finalRoutes: []applyRouteScheduleFact{{
 					ref:  "shared-route",
 					work: operationplan.RouteWork{InvokesHost: true},
-				}},
-				finalRoutes: []applyRouteScheduleFact{{
+				}, {
 					ref:  "shared-route",
 					work: operationplan.RouteWork{InvokesHost: true},
 				}},
@@ -287,40 +286,9 @@ func TestApplyScheduleSuccessfulSettlementOrder(t *testing.T) {
 	cursor.finish()
 }
 
-func TestApplyScheduleProviderBarriersPrecedeFinalSuffix(t *testing.T) {
-	t.Parallel()
-	input := syntheticApplyScheduleInput(t, 0)
-	input.providerRoutes = []applyRouteScheduleFact{
-		{ref: "provider-route", work: operationplan.RouteWork{InvokesHost: true}},
-	}
-	schedule := mustCompileSyntheticApplySchedule(t, input)
-	cursor := applyScheduleTestCursor{t: t, cursor: schedule.full.Begin()}
-	cursor.consume("apply/provider/pre-barrier", operationplan.EffectStepValidateBarrier)
-	cursor.consume("provider-route/forward", operationplan.EffectStepForwardEffect)
-	cursor.bindInitialStatefileAuthority("provider-route/statefile")
-	cursor.consume("provider-route/statefile/pending/publish", operationplan.EffectStepPublishDescendant)
-	cursor.consume("provider-route/statefile/pre-host/validate", operationplan.EffectStepValidateDescendant)
-	cursor.consume("provider-route/host", operationplan.EffectStepExternal)
-	cursor.consumeRepeated("provider-route/statefile/post-host/validate", operationplan.EffectStepValidateDescendant, 5)
-	cursor.consumeRepeated("provider-route/statefile/settlement/publish", operationplan.EffectStepPublishDescendant, 3)
-	cursor.selectAlternative("provider-route/outcome", 0)
-	cursor.consume("provider-route/outcome/success", operationplan.EffectStepNoOp)
-	cursor.consume("apply/provider/post-barrier", operationplan.EffectStepValidateBarrier)
-	cursor.consume("apply/provider/replan-barrier", operationplan.EffectStepValidateBarrier)
-	cursor.consume("apply/effect-segment", operationplan.EffectStepNoOp)
-	cursor.consume("apply/effect-segment/no-change", operationplan.EffectStepNoOp)
-	cursor.finish()
-
-	finalCursor := applyScheduleTestCursor{t: t, cursor: schedule.final.Begin()}
-	finalCursor.consume("apply/effect-segment", operationplan.EffectStepNoOp)
-	finalCursor.consume("apply/effect-segment/no-change", operationplan.EffectStepNoOp)
-	finalCursor.finish()
-}
-
-func TestApplySchedulePositivePrefixPrecedesProvidersAndRetainsContinuation(t *testing.T) {
+func TestApplySchedulePositivePrefixPrecedesCoreAndRetainsContinuation(t *testing.T) {
 	t.Parallel()
 	input := syntheticApplyScheduleInput(t, 1)
-	input.providerRoutes = []applyRouteScheduleFact{{ref: "provider-route", work: operationplan.RouteWork{InvokesHost: true}}}
 	input.hasGlobalAdoption = true
 	withoutPrefix := mustCompileSyntheticApplySchedule(t, input)
 	input.positivePrefix = &applyDirectPrefix{segment: input.core, gates: 1}
@@ -329,24 +297,12 @@ func TestApplySchedulePositivePrefixPrecedesProvidersAndRetainsContinuation(t *t
 		t.Fatal("prefix changed the separately bound remaining continuation")
 	}
 	cursor := applyScheduleTestCursor{t: t, cursor: schedule.full.Begin()}
-	if err := cursor.cursor.Consume("provider-route/host", operationplan.EffectStepExternal); err == nil {
-		t.Fatal("provider command preceded the prefix")
+	if err := cursor.cursor.Consume("apply/effect-segment", operationplan.EffectStepNoOp); err == nil {
+		t.Fatal("core effect preceded the prefix")
 	}
 	cursor.consume("apply/native-prefix/apply/effect-segment/forward", operationplan.EffectStepForwardEffect)
 	cursor.consume("apply/native-prefix/apply/effect-segment/settlement", operationplan.EffectStepPersistence)
 	cursor.consume("apply/native-prefix/replan-barrier", operationplan.EffectStepValidateBarrier)
-	cursor.consume("apply/provider/pre-barrier", operationplan.EffectStepValidateBarrier)
-	cursor.consume("provider-route/forward", operationplan.EffectStepForwardEffect)
-	cursor.bindInitialStatefileAuthority("provider-route/statefile")
-	cursor.consume("provider-route/statefile/pending/publish", operationplan.EffectStepPublishDescendant)
-	cursor.consume("provider-route/statefile/pre-host/validate", operationplan.EffectStepValidateDescendant)
-	cursor.consume("provider-route/host", operationplan.EffectStepExternal)
-	cursor.consumeRepeated("provider-route/statefile/post-host/validate", operationplan.EffectStepValidateDescendant, 5)
-	cursor.consumeRepeated("provider-route/statefile/settlement/publish", operationplan.EffectStepPublishDescendant, 3)
-	cursor.selectAlternative("provider-route/outcome", 0)
-	cursor.consume("provider-route/outcome/success", operationplan.EffectStepNoOp)
-	cursor.consume("apply/provider/post-barrier", operationplan.EffectStepValidateBarrier)
-	cursor.consume("apply/provider/replan-barrier", operationplan.EffectStepValidateBarrier)
 	cursor.consume("apply/effect-segment", operationplan.EffectStepNoOp)
 	cursor.consume("apply/effect-segment/forward", operationplan.EffectStepForwardEffect)
 	cursor.consume("apply/effect-segment/settlement", operationplan.EffectStepPersistence)
@@ -355,12 +311,12 @@ func TestApplySchedulePositivePrefixPrecedesProvidersAndRetainsContinuation(t *t
 	cursor.checkedSuccess("apply/global-claim-adoptions/post-registry", operationplan.EffectStepForwardEffect)
 	cursor.finish()
 	demand, err := schedule.full.LegacyDemand()
-	if err != nil || demand.EnsureCalls() != 3 || demand.DescendantBindings() != 1 {
+	if err != nil || demand.EnsureCalls() != 2 || demand.DescendantBindings() != 0 {
 		t.Fatal("prefix omitted work or duplicated statefile authority", err)
 	}
 }
 
-func TestApplyScheduleFailedPrefixStopsBeforeProvider(t *testing.T) {
+func TestApplyScheduleFailedPrefixStopsBeforeRoute(t *testing.T) {
 	t.Parallel()
 	input := syntheticApplyScheduleInput(t, 0)
 	var builder operationplan.EffectStructureBuilder
@@ -369,14 +325,14 @@ func TestApplyScheduleFailedPrefixStopsBeforeProvider(t *testing.T) {
 		builder.Step("failed", operationplan.EffectStepTerminal),
 		builder.Step("forward", operationplan.EffectStepForwardEffect),
 	)}
-	input.providerRoutes = []applyRouteScheduleFact{{ref: "provider-route", work: operationplan.RouteWork{InvokesHost: true}}}
+	input.finalRoutes = []applyRouteScheduleFact{{ref: "first-route", work: operationplan.RouteWork{InvokesHost: true}}}
 	schedule := mustCompileSyntheticApplySchedule(t, input)
 	cursor := applyScheduleTestCursor{t: t, cursor: schedule.full.Begin()}
 	cursor.selectAlternative("apply/native-prefix/result", 0)
 	cursor.consume("apply/native-prefix/failed", operationplan.EffectStepTerminal)
 	cursor.finish()
-	if err := cursor.cursor.Consume("provider-route/host", operationplan.EffectStepExternal); err == nil {
-		t.Fatal("failed prefix released a provider")
+	if err := cursor.cursor.Consume("first-route/host", operationplan.EffectStepExternal); err == nil {
+		t.Fatal("failed prefix released a route")
 	}
 }
 
@@ -610,14 +566,13 @@ func TestApplyScheduleRelationOrderExactClassIsNoOp(t *testing.T) {
 	cursor.finish()
 }
 
-func TestApplyScheduleUsesOneDescendantBindingAcrossProviderAndFinal(t *testing.T) {
+func TestApplyScheduleUsesOneDescendantBindingAcrossFinalRoutes(t *testing.T) {
 	t.Parallel()
 	input := syntheticApplyScheduleInput(t, 0)
-	input.providerRoutes = []applyRouteScheduleFact{{
-		ref:  "provider-route",
-		work: operationplan.RouteWork{InvokesHost: true},
-	}}
 	input.finalRoutes = []applyRouteScheduleFact{{
+		ref:  "first-route",
+		work: operationplan.RouteWork{InvokesHost: true},
+	}, {
 		ref:  "final-route",
 		work: operationplan.RouteWork{InvokesHost: true},
 	}}
@@ -633,8 +588,8 @@ func TestApplyScheduleUsesOneDescendantBindingAcrossProviderAndFinal(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if finalDemand.DescendantBindings() != 0 {
-		t.Fatalf("reserved final descendant bindings = %d, want provider-bound authority", finalDemand.DescendantBindings())
+	if finalDemand.DescendantBindings() != 1 {
+		t.Fatalf("reserved final descendant bindings = %d, want one binding", finalDemand.DescendantBindings())
 	}
 	alternatives, err := schedule.full.DemandAlternatives()
 	if err != nil {
@@ -680,9 +635,6 @@ func mustCompileSyntheticApplySchedule(
 	}
 	if input.positivePrefix != nil {
 		work.PrefixExecuteGates = input.positivePrefix.gates
-	}
-	for _, route := range input.providerRoutes {
-		work.ProviderActions = append(work.ProviderActions, route.work)
 	}
 	for _, route := range input.finalRoutes {
 		work.FinalRoutes = append(work.FinalRoutes, route.work)
@@ -746,17 +698,6 @@ func (test applyScheduleTestCursor) optionalExistingStatefileAuthority(prefix st
 	test.t.Helper()
 	test.selectAlternative(prefix+"/execution", 0)
 	test.consume(prefix+"/ensure-validate", operationplan.EffectStepValidateDescendant)
-}
-
-func (test applyScheduleTestCursor) consumeRepeated(
-	id string,
-	kind operationplan.EffectStepKind,
-	count int,
-) {
-	test.t.Helper()
-	for range count {
-		test.consume(id, kind)
-	}
 }
 
 func (test applyScheduleTestCursor) bindInitialStatefileAuthority(prefix string) {

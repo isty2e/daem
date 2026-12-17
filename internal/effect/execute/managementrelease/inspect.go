@@ -19,6 +19,9 @@ func InspectPublished(ctx context.Context, source journalinventory.ActiveJournal
 		return inspected, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, operation.close()) }()
+	if _, bound := operation.release.StateStorage(); bound {
+		return operation.inspectStateRelease(ctx)
+	}
 	inspected.Retiring = operation.retiring
 	if operation.retiring {
 		inspected.Phase, err = operation.verifyTerminal(ctx)

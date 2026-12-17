@@ -38,3 +38,26 @@ func TestCacheAncestorAliasDoesNotDependOnExistingSuffix(t *testing.T) {
 		t.Fatal("selected cache-root link was accepted")
 	}
 }
+
+func TestCacheCreationRespectsPhysicalAncestors(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(root, "daem")
+	nested := filepath.Join(alias, "daem", "sources")
+
+	if creates, err := CreatesDirectory(nested, state); err != nil || !creates {
+		t.Fatalf("cache via alias would create the missing directory: %v, %v", creates, err)
+	}
+	if creates, err := CreatesDirectory(filepath.Join(root, "daem-cache", "sources"), state); err != nil || creates {
+		t.Fatalf("independent cache must stay usable: %v, %v", creates, err)
+	}
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if creates, err := CreatesDirectory(nested, state); err != nil || creates {
+		t.Fatalf("existing directory allows reuse: %v, %v", creates, err)
+	}
+}

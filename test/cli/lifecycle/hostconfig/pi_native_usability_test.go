@@ -1,268 +1,89 @@
 package cli_test
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
-	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/test/testkit"
 	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
-func TestPiNativeQualificationReportsMixedTargetsWithoutPublishing(t *testing.T) {
-	for _, test := range []struct {
-		name, version, settings, reason string
-	}{
-		{"missing Pi", "", `{}`, "HOST_VERSION_UNQUALIFIED"},
-		{"unsupported Pi", "2.0.0", `{}`, "HOST_VERSION_UNQUALIFIED"},
-		{"malformed settings", "1.0.2", `{"credential":"private-fixture",`, "HOST_SETTINGS_UNOBSERVED"},
-		{"disabled builtin", "1.0.2", `{"extensions":["-builtin:mcp"]}`, "HOST_BUILTIN_DISABLED"},
-		{"unobserved builtin", "1.0.2", `{"extensions":["!**/mcp"]}`, "HOST_BUILTIN_UNOBSERVED"},
-		{"disabled adapter", "1.0.2", `{"packages":[{"source":"npm:pi-mcp-adapter@2.15.0","extensions":[]}]}`, "HOST_ADAPTER_CONFIGURED"},
+const independentOpenCodeServer = `
+[[mcp_server]]
+name = "independent"
+targets = ["opencode"]
+scope = "project"
+transport = "stdio"
+command = "fixture-server"
+`
+
+func TestPiMCPStatusSeparatesFileEvidenceFromReaderSettings(t *testing.T) {
+	for _, test := range []struct{ name, settings string }{
+		{"excluded builtin", `{"extensions":["!builtin:mcp"]}`},
+		{"configured Adapter", `{"packages":["npm:pi-mcp-adapter@4.0.0"]}`},
+		{"unavailable settings", `{"credential":"private-fixture",`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			project := newMCPCLIProject(t)
-			t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(project.root, "agent"))
-			if test.version == "" {
-				t.Setenv("PATH", t.TempDir())
-			} else {
-				installNativeVersionFixture(t, project.root, test.version)
-			}
-			testkit.WriteFile(t, project.root, "daem.toml", `version = 1
-targets = ["pi", "claude-code"]
-
-[[mcp_server]]
-name = "native"
-targets = ["pi"]
-scope = "project"
-backend = "native"
-transport = "stdio"
-command = "fixture-server"
-
-[[mcp_server]]
-name = "claude"
-targets = ["claude-code"]
-scope = "project"
-transport = "stdio"
-command = "fixture-server"
-`)
-			testkit.WriteFile(t, project.root, ".pi/settings.json", test.settings)
-			runMCPLock(t, project)
-
-			for _, args := range [][]string{{"status", "--json"}, {"status", "--check", "--json"}, {"apply", "--dry-run", "--json"}} {
-				exit, stdout, stderr := runMCPCLI(t, append(args, "--manifest", project.manifestPath)...)
-				wantExit := 1
-				if len(args) == 2 && args[0] == "status" {
-					wantExit = 0
+			p := newMCPCLIProject(t)
+			t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(p.root, "agent"))
+			log := installPiVersionFixture(t, p.root, "4.2.0")
+			testkit.WriteFile(t, p.root, "daem.toml", piMCPManifest("project")+independentOpenCodeServer)
+			testkit.WriteFile(t, p.root, ".pi/settings.json", test.settings)
+			runMCPLock(t, p)
+			runMCPCLIExpect(t, 0, "publish both files", "apply", "--manifest", p.manifestPath, "--yes")
+			for _, broken := range []bool{false, true} {
+				if broken {
+					testkit.WriteFile(t, p.root, ".pi/mcp.json", `{"private-fixture":`)
 				}
-				if exit != wantExit || stderr != "" {
-					t.Fatalf("%v = %d, %s, %s", args, exit, stdout, stderr)
+				human := runMCPCLIExpect(t, 0, "human status", "status", "--manifest", p.manifestPath)
+				if !strings.Contains(human, "context7") || !strings.Contains(human, "independent") || strings.Contains(human, "private-fixture") {
+					t.Fatalf("unsafe or incomplete human status: %s", human)
 				}
-				var report struct {
-					HasErrors bool `json:"has_errors"`
-					Statuses  []struct {
-						Subject struct{ Name string }                               `json:"subject"`
-						Host    []struct{ Dimension, State, Reason, Detail string } `json:"host_dimensions"`
-					} `json:"mcp_statuses"`
+				code := 0
+				if broken {
+					code = 1
 				}
-				if err := json.Unmarshal([]byte(stdout), &report); err != nil {
-					t.Fatal(err)
+				output := runMCPCLIExpect(t, code, "file check", "status", "--check", "--json", "--manifest", p.manifestPath)
+				report := clijson.DecodePlan(t, []byte(output))
+				if report.HasErrors != broken || *report.CheckClean == broken || len(report.MCPStatuses) != 2 || strings.Contains(output, "private-fixture") || strings.Contains(output, "current_provider_version") {
+					t.Fatalf("wrong file assessment: %s", output)
 				}
-				if !report.HasErrors || len(report.Statuses) != 2 {
-					t.Fatalf("mixed report lost status or refusal: %+v", report)
-				}
-				found := false
-				for _, status := range report.Statuses {
-					if status.Subject.Name != "native" {
-						continue
-					}
-					for _, dimension := range status.Host {
-						if dimension.Dimension == "host_prerequisite" && dimension.State == "unqualified" && dimension.Reason == test.reason && dimension.Detail != "" {
-							found = true
-						}
+				assertEveryMCPJSONDimension(t, report, "host_prerequisite", "not_applicable", "")
+				assertEveryMCPJSONDimension(t, report, "provider_prerequisite", "not_applicable", "")
+				assertEveryMCPJSONDimension(t, report, "effective_shadowing", "unobserved", "EFFECTIVE_OBSERVER_UNSUPPORTED")
+				for _, action := range report.Actions {
+					if action.Target == "opencode" && action.Kind != "noop" {
+						t.Fatalf("unrelated target changed: %+v", action)
 					}
 				}
-				if !found || strings.Contains(stdout, "private-fixture") {
-					t.Fatalf("missing safe host qualification: %s", stdout)
-				}
 			}
-
-			exit, stdout, stderr := runMCPCLI(t, "status", "--manifest", project.manifestPath, "--target", "claude-code", "--json")
-			if exit != 0 || stderr != "" {
-				t.Fatalf("independent target status = %d, %s, %s", exit, stdout, stderr)
-			}
-			exit, stdout, stderr = runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--target", "claude-code", "--dry-run", "--json")
-			if exit != 0 || stderr != "" {
-				t.Fatalf("independent target plan = %d, %s, %s", exit, stdout, stderr)
-			}
-			exit, stdout, stderr = runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
-			if exit == 0 {
-				t.Fatalf("unqualified plan published: %s, %s", stdout, stderr)
-			}
-			testkit.AssertPathMissing(t, filepath.Join(project.root, ".pi/mcp.json"))
-			testkit.AssertPathMissing(t, filepath.Join(project.root, ".mcp.json"))
-			testkit.AssertFileContent(t, filepath.Join(project.root, ".pi/settings.json"), test.settings)
-		})
-	}
-}
-
-func TestPiNativeNewPeerInheritsRecordedCohortWithoutVersionQuery(t *testing.T) {
-	for _, version := range []string{"", "2.0.0"} {
-		t.Run("host-"+version, func(t *testing.T) {
-			project := newMCPCLIProject(t)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
-			runMCPLock(t, project)
-			log := filepath.Join(project.root, "pi-calls.txt")
-			if version == "" {
-				t.Setenv("PATH", t.TempDir())
-			} else {
-				log = installNativeVersionFixture(t, project.root, version)
-			}
-
-			exit, stdout, stderr := runMCPCLI(t, "add", "mcp-server", "second", "fixture-server", "--manifest", project.manifestPath, "--target", "pi", "--scope", "global")
-			if exit != 0 {
-				t.Fatalf("cohort authoring = %d, %s, %s", exit, stdout, stderr)
-			}
+			runMCPCLIExpect(t, 0, "independent target is clean", "status", "--manifest", p.manifestPath, "--check", "--target", "opencode")
+			runMCPCLIExpect(t, 1, "invalid file still blocks publication", "apply", "--manifest", p.manifestPath, "--yes", "--json")
+			testkit.AssertFileContent(t, filepath.Join(p.root, ".pi/settings.json"), test.settings)
+			testkit.AssertFileContent(t, filepath.Join(p.root, ".pi/mcp.json"), `{"private-fixture":`)
 			testkit.AssertPathMissing(t, log)
-			manifest, err := declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
-			if err != nil || len(manifest.MCPServers()) != 2 || len(manifest.Extensions()) != 0 {
-				t.Fatalf("authoring changed the cohort: %v", err)
-			}
-			for _, server := range manifest.MCPServers() {
-				if server.Bindings()[0].Backend() != desiredmcp.BackendNative {
-					t.Fatal("new server did not inherit the Native cohort")
-				}
-			}
 		})
 	}
 }
 
-func TestPiNativeDirectBackendTransitionHasContextAndPreservesStoredConfig(t *testing.T) {
-	project := newManagedPiAdapterForBackendChange(t)
-	configPath := filepath.Join(project.root, ".pi/mcp.json")
-	statePath := filepath.Join(project.root, ".daem/state.json")
-	before := string(testkit.ReadFile(t, configPath))
-	stateBefore := string(testkit.ReadFile(t, statePath))
-	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
-	testkit.WriteFile(t, project.root, ".pi/settings.json", `{}`)
-	runMCPLock(t, project)
-
-	for _, args := range [][]string{{"apply", "--dry-run"}, {"apply", "--yes"}, {"status"}} {
-		var output, errorOutput strings.Builder
-		exit := testkit.RunCLI(append(args, "--manifest", project.manifestPath), &output, &errorOutput)
-		stdout, stderr := output.String(), errorOutput.String()
-		if exit == 0 || !strings.Contains(stderr, "context7") || !strings.Contains(stderr, "adapter") || !strings.Contains(stderr, "native") || !strings.Contains(stderr, "retire") {
-			t.Fatalf("transition refusal lacks context: %v = %d, %s, %s", args, exit, stdout, stderr)
-		}
-		testkit.AssertFileContent(t, configPath, before)
-		testkit.AssertFileContent(t, statePath, stateBefore)
-		if strings.Contains(stderr, project.root) {
-			t.Fatalf("public transition context exposed a physical path: %s", stderr)
-		}
+func TestPiMCPInvalidSelectedEntryIsNotRewritten(t *testing.T) {
+	const valid = `{"mcpServers":{"context7":{"command":"node","args":["server.js"],"env":{"TOKEN":"${SOURCE_TOKEN}"}}}}`
+	for _, test := range []struct{ name, content string }{
+		{"JSONC", "// comment\n" + valid},
+		{"alternate map", strings.Replace(valid, "mcpServers", "mcp-servers", 1)},
+		{"unsupported field", strings.Replace(valid, `"command"`, `"cwd":"./other","command"`, 1)},
+		{"malformed option", strings.Replace(valid, `"command"`, `"disabled":"false","command"`, 1)},
+		{"transport", strings.Replace(valid, `"command"`, `"type":"http","command"`, 1)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := newMCPCLIProject(t)
+			testkit.WriteFile(t, p.root, "daem.toml", piMCPManifest("project"))
+			testkit.WriteFile(t, p.root, ".pi/mcp.json", test.content)
+			runMCPLock(t, p)
+			runMCPCLIExpect(t, 1, "refuse unsafe adoption", "apply", "--manifest", p.manifestPath, "--manage-existing", "--yes", "--json")
+			testkit.AssertFileContent(t, filepath.Join(p.root, ".pi/mcp.json"), test.content)
+			testkit.AssertPathMissing(t, filepath.Join(p.root, ".daem/state.json"))
+		})
 	}
-}
-
-func TestPiNativeManualMigrationRetiresAdapterBeforeAuthoringNative(t *testing.T) {
-	project := newManagedPiAdapterForBackendChange(t)
-	t.Setenv("PATH", t.TempDir())
-	runMCPCLIExpect(t, 0, "retire Adapter declaration", "remove", "mcp-server", "context7", "--manifest", project.manifestPath, "--target", "pi", "--scope", "project")
-	runMCPCLIExpect(t, 0, "apply stored Adapter retirement", "apply", "--manifest", project.manifestPath, "--target", "pi", "--yes")
-	manifest, err := declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
-	if err != nil || len(manifest.MCPServers()) != 0 || len(manifest.Extensions()) != 1 {
-		t.Fatalf("MCP retirement did not retain its provider declaration: %v", err)
-	}
-	var retired struct {
-		Servers map[string]json.RawMessage `json:"mcpServers"`
-	}
-	configPath := filepath.Join(project.root, ".pi/mcp.json")
-	if err := json.Unmarshal(testkit.ReadFile(t, configPath), &retired); err != nil || len(retired.Servers) != 0 {
-		t.Fatalf("Adapter config contribution survived retirement: %#v, %v", retired, err)
-	}
-
-	runMCPCLIExpect(t, 0, "remove unused provider declaration", "remove", "extension", "adapter", "--manifest", project.manifestPath)
-	// Model external provider removal as already absent; this fixture does not execute an uninstaller.
-	testkit.WriteFile(t, project.root, ".pi/settings.json", `{}`)
-	runMCPCLIExpect(t, 0, "settle absent provider", "apply", "--manifest", project.manifestPath, "--target", "pi", "--yes")
-	installNativeVersionFixture(t, project.root, "1.0.2")
-	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
-	runMCPLock(t, project)
-	manifest, err = declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
-	if err != nil || len(manifest.Extensions()) != 0 || len(manifest.MCPServers()) != 1 || manifest.MCPServers()[0].Bindings()[0].Backend() != desiredmcp.BackendNative {
-		t.Fatalf("retired cohort did not permit Native authoring: %v", err)
-	}
-	runMCPCLIExpect(t, 0, "publish Native", "apply", "--manifest", project.manifestPath, "--target", "pi", "--yes")
-	stdout := runMCPCLIExpect(t, 0, "check Native migration", "status", "--manifest", project.manifestPath, "--target", "pi", "--check", "--json")
-	report := clijson.DecodePlan(t, []byte(stdout))
-	if report.HasErrors || len(report.MCPStatuses) != 1 {
-		t.Fatalf("manual migration did not converge: %#v", report)
-	}
-	if strings.Contains(string(testkit.ReadFile(t, configPath)), `"lifecycle"`) {
-		t.Fatal("Native publication retained Adapter lifecycle fields")
-	}
-}
-
-func TestPiNativeQualifiedHostDoesNotBypassConfigFailure(t *testing.T) {
-	project := newMCPCLIProject(t)
-	installNativeVersionFixture(t, project.root, "1.0.2")
-	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(project.root, "agent"))
-	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
-	testkit.WriteFile(t, project.root, ".pi/mcp.json", `{"private-fixture":`)
-	runMCPLock(t, project)
-	for _, version := range []string{"1.0.2", "2.0.0"} {
-		installNativeVersionFixture(t, project.root, version)
-		exit, stdout, stderr := runMCPCLI(t, "status", "--manifest", project.manifestPath, "--json")
-		if exit != 0 || stderr != "" || strings.Contains(stdout, "private-fixture") {
-			t.Fatalf("combined config/host failure suppressed safe status: %d, %s, %s", exit, stdout, stderr)
-		}
-		report := clijson.DecodePlan(t, []byte(stdout))
-		if !report.HasErrors || len(report.MCPStatuses) != 1 {
-			t.Fatalf("config refusal was not retained: %#v", report)
-		}
-		if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit == 0 {
-			t.Fatalf("host qualification bypassed invalid config: %s, %s", stdout, stderr)
-		}
-		testkit.AssertFileContent(t, filepath.Join(project.root, ".pi/mcp.json"), `{"private-fixture":`)
-		testkit.AssertPathMissing(t, filepath.Join(project.root, ".daem/state.json"))
-	}
-}
-
-func newManagedPiAdapterForBackendChange(t *testing.T) mcpCLIProject {
-	t.Helper()
-	project := newMCPCLIProject(t)
-	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(project.root, "agent"))
-	installNativeVersionFixture(t, project.root, "1.0.2")
-	testkit.WriteFile(t, project.root, "daem.toml", `version = 1
-targets = ["pi"]
-
-[[extension]]
-id = "adapter"
-carrier = "pi-package"
-targets = ["pi"]
-scope = "project"
-source = { host_source = "npm:pi-mcp-adapter@^2.13.0" }
-
-[[mcp_server]]
-name = "context7"
-targets = ["pi"]
-scope = "project"
-transport = "stdio"
-command = "node"
-args = ["server.js"]
-`)
-	placement, _ := aggregate.ImplementedMCPPlacement("pi", "project")
-	writeMCPPublicExamplePiProviderState(t, project.root, "", placement, "npm:pi-mcp-adapter@^2.13.0", "2.15.0")
-	runMCPLock(t, project)
-	exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes", "--manage-existing")
-	if exit != 0 {
-		t.Fatalf("Adapter adoption = %d, %s, %s", exit, stdout, stderr)
-	}
-	if _, err := os.Stat(filepath.Join(project.root, ".daem/state.json")); err != nil {
-		t.Fatal(err)
-	}
-	return project
 }

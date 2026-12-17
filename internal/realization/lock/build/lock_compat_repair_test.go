@@ -277,40 +277,78 @@ func TestBuildRepairsGitRootSkillDuringLock(t *testing.T) {
 }
 
 func TestBuildRepairsStrictNameMismatchDuringLock(t *testing.T) {
-	tempDir := t.TempDir()
-	skillPath := writeSkillContent(t, tempDir, "skills/oracle", "---\nname: other\ndescription: Use for oracle review.\n---\n")
+	root := t.TempDir()
+	const original = "---\nname: legacy\ndescription: Use for oracle review.\n---\n"
+	skillPath := writeSkillContent(t, root, "skills/oracle", original)
 	originalHash := contentHashForPath(t, skillPath)
-	config := desired.Spec{
-		Skills: []skill.Skill{
-			desiredtest.Skill(t, skill.Spec{
-				Name: "oracle", Source: sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor),
-				Targets: []target.Target{target.TargetOpenCode}, Scope: target.ScopeProject, InstallMode: skill.InstallModeCopy,
-				CompatRepair: true,
-			}),
-		},
-	}
+	expected := writeSkillContent(t, root, "expected", strings.Replace(original, "legacy", "oracle", 1))
+	expectedHash := contentHashForPath(t, expected)
+	src := sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor)
+	oracle := projectCopySkill(t, "oracle", src, []target.Target{target.TargetCodex, target.TargetOpenCode}, true)
+	resolver := stubResolver{artifacts: map[string]resolutionFixture{mustSourceID(t, src): {ContentPath: skillPath}}}
 
-	locked, err := buildWithTestOptions(context.Background(), lockEnvironment(t, config), stubResolver{
-		artifacts: map[string]resolutionFixture{
-			"local:skills/oracle?mode=vendor": {
-				SourceID:    "local:skills/oracle?mode=vendor",
-				ContentPath: skillPath,
-				Kind:        artifact.ArtifactKindDirectory,
-				ContentHash: originalHash,
-			},
-		},
-	}, Options{})
-	if err != nil {
-		t.Fatalf("Build returned error: %v", err)
-	}
-
-	_, _, recipe := onlyRepairedSkillContract(t, locked, "oracle")
-	assertRepairOperationKinds(t, recipe.Operations(), []string{"set_frontmatter_string"})
-	if recipe.Input().ContentHash() != originalHash {
-		t.Fatalf("OriginalContentHash = %q, want %q", recipe.Input().ContentHash(), originalHash)
+	for _, excluded := range []desired.UnmanagedSet{{}, pathExclusions(t, target.TargetOpenCode, oracle.ID())} {
+		env := lockEnvironment(t, desired.Spec{Skills: []skill.Skill{oracle}, Unmanaged: excluded})
+		locked, err := buildWithTestOptions(t.Context(), env, resolver, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, output, recipe := onlyRepairedSkillContract(t, locked, "oracle")
+		assertRepairOperationKinds(t, recipe.Operations(), []string{"set_frontmatter_string"})
+		if recipe.Input().ContentHash() != originalHash || output.ContentHash() != expectedHash {
+			t.Fatalf("wrong repair with exclusions %v: %v", excluded.Units(), recipe.Actions())
+		}
+		if !excluded.Empty() {
+			paths := lockedPathProjectionSubjectsOfKind(locked, entity.KindSkill)
+			if len(paths) != 1 {
+				t.Fatalf("got %d paths, want only Codex", len(paths))
+			}
+			path, _ := paths[0].Realization()
+			if targets := path.ConsumerTargets(); len(targets) != 1 || targets[0] != target.TargetCodex {
+				t.Fatalf("unexpected consumers %v", targets)
+			}
+		}
 	}
 	if contentHashForPath(t, skillPath) != originalHash {
 		t.Fatal("Build mutated the original strict-name mismatch source")
+	}
+}
+
+func TestBuildIgnoresUnavailableRepairsOnlyForExcludedTargets(t *testing.T) {
+	src := sourcetest.Local(t, "skills/oracle", source.LocalSourceModeVendor)
+	for _, tc := range []struct {
+		name     string
+		metadata string
+		repair   bool
+	}{
+		{"opted out", "name: legacy\ndescription: Demo", false},
+		{"description too long", "name: legacy\ndescription: " + strings.Repeat("x", 1025), true},
+		{"manual name", "name: |-\n  legacy\ndescription: Demo", true},
+		{"edit breaks alias", "name: &n legacy\ndescription: *n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeSkillContent(t, t.TempDir(), "oracle", "---\n"+tc.metadata+"\n---\n")
+			resolver := stubResolver{artifacts: map[string]resolutionFixture{mustSourceID(t, src): {ContentPath: path}}}
+			oracle := projectCopySkill(t, "oracle", src, []target.Target{target.TargetOpenCode, target.TargetCodex}, tc.repair)
+			spec := desired.Spec{Skills: []skill.Skill{oracle}, Unmanaged: pathExclusions(t, target.TargetOpenCode, oracle.ID())}
+			locked, err := buildWithTestOptions(t.Context(), lockEnvironment(t, spec), resolver, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			supplies := lockedExactSupplySubjectsOfKind(locked, entity.KindSkill)
+			if len(supplies) != 1 {
+				t.Fatalf("got %d skill supplies, want one", len(supplies))
+			}
+			identity, _ := supplies[0].ExactSupply()
+			if _, repaired := supplies[0].RepairRecipe(); repaired || identity.ContentHash() != contentHashForPath(t, path) {
+				t.Fatal("excluded OpenCode changed the Codex skill")
+			}
+
+			spec.Unmanaged = desired.UnmanagedSet{}
+			if _, err := buildWithTestOptions(t.Context(), lockEnvironment(t, spec), resolver, Options{}); err == nil {
+				t.Fatal("accepted a skill that cannot load on active OpenCode")
+			}
+		})
 	}
 }
 

@@ -146,11 +146,21 @@ func (group StateGroup) validateExpectedProjection(codecs aggregate.CodecCatalog
 	if failure != nil {
 		return failure
 	}
+	state, found := snapshot.State(contract)
+	if _, hook := aggregate.HookPlacementForCodec(contract.CodecContractID()); hook && found && state.Present() {
+		validator, ok := codec.(interface {
+			ValidateManagedHandlers(aggregate.ProjectionState, aggregate.ContributionSet) error
+		})
+		if !ok {
+			return fmt.Errorf("hook codec cannot validate recorded handlers")
+		}
+		return validator.ValidateManagedHandlers(state, set)
+	}
 	expected, err := codec.CanonicalProjection(set)
 	if err != nil {
 		return err
 	}
-	state, found := snapshot.State(contract)
+
 	if !found || !state.Present() || state.DeclaredProjection() != expected {
 		return fmt.Errorf("selected after baseline differs from the actual expected image")
 	}

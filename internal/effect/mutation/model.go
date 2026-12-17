@@ -79,19 +79,21 @@ type LogicalPathRequest struct {
 
 // PhysicalPathRequest describes access to a target-visible path.
 type PhysicalPathRequest struct {
-	Path   string
-	Access AccessMode
-	Effect PathEffect
-	Target string
-	Scope  string
+	PathOnly bool
+	Path     string
+	Access   AccessMode
+	Effect   PathEffect
+	Target   string
+	Scope    string
 }
 
 // PhysicalAuthorityRequest identifies one target-visible path whose mutation
 // authority must be covered by an acquired exclusive lease.
 type PhysicalAuthorityRequest struct {
-	Path   string
-	Target string
-	Scope  string
+	PathOnly bool
+	Path     string
+	Target   string
+	Scope    string
 }
 
 // PhysicalAuthoritySet is immutable effect-bound physical authority. It is
@@ -176,7 +178,11 @@ func newPhysicalPathDomain(request PhysicalPathRequest, observe pathIdentityObse
 	if err := request.Access.validate(); err != nil {
 		return Domain{}, err
 	}
-	if err := validateRouteFact("target", request.Target); err != nil {
+	if request.PathOnly {
+		if request.Target != "" {
+			return Domain{}, fmt.Errorf("path-only request names a host")
+		}
+	} else if err := validateRouteFact("target", request.Target); err != nil {
 		return Domain{}, err
 	}
 	if err := validateRouteFact("scope", request.Scope); err != nil {
@@ -215,7 +221,7 @@ func newPhysicalAuthoritySet(observe pathIdentityObserver, requests ...PhysicalA
 		for _, effect := range []PathEffect{PathEffectDirectoryEntry, PathEffectReferent} {
 			domain, err := newPhysicalPathDomain(PhysicalPathRequest{
 				Path: request.Path, Access: AccessExclusive, Effect: effect,
-				Target: request.Target, Scope: request.Scope,
+				Target: request.Target, Scope: request.Scope, PathOnly: request.PathOnly,
 			}, observe)
 			if err != nil {
 				return PhysicalAuthoritySet{}, fmt.Errorf("physical authority request[%d]: %w", index, err)

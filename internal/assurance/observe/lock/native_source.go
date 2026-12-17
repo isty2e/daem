@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
+	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -21,14 +22,21 @@ var ErrNativeSourceStale = errors.New("native source differs from its locked int
 // longer matches its locked intent without exposing source details.
 type NativeSourceStaleError struct {
 	DeclarationID entity.ID
+	staleKeys     map[topology.SubjectID]struct{}
+}
+
+// AffectsKey reports whether this key failed its own check. A mismatch
+// of the source itself invalidates all of its keys.
+func (failure NativeSourceStaleError) AffectsKey(subject topology.SubjectID) bool {
+	_, stale := failure.staleKeys[subject]
+	return failure.staleKeys == nil || stale
 }
 
 func (failure NativeSourceStaleError) Error() string { return ErrNativeSourceStale.Error() }
 func (failure NativeSourceStaleError) Unwrap() error { return ErrNativeSourceStale }
 
-// NativeSourceObservation retains one positively matched source and its complete
-// projections, including an empty key source. It is not a freshness lease or an
-// execution grant.
+// NativeSourceObservation retains the locked source and verified projections.
+// A working key source proves the required values, not the other source bytes.
 type NativeSourceObservation struct {
 	source      lock.LockedSubjectContract
 	projections []lock.LockedSubjectContract
@@ -83,6 +91,23 @@ func (observation NativeSourceObservation) DesiredWholeState() (durable.ManagedP
 	return state, true, err
 }
 
+// NativeSources verifies every required declaration. Only an explicit
+// restriction can omit a selected source; a missing result is still an error.
+func (epoch SourceEpoch) NativeSources(ctx context.Context, configs []agentconfig.Config, selection targetselection.Selection) ([]NativeSourceObservation, error) {
+	var sources []NativeSourceObservation
+	for _, config := range configs {
+		if !selection.Includes(config.Target()) || !epoch.scope.includes(config.ID()) {
+			continue
+		}
+		source, err := epoch.NativeSource(ctx, config)
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, source)
+	}
+	return sources, nil
+}
+
 // NativeSource rechecks the retained view for the exact selected declaration.
 // Missing selection or a different source/mode is not an empty native fragment.
 func (epoch SourceEpoch) NativeSource(ctx context.Context, resource agentconfig.Config) (NativeSourceObservation, error) {
@@ -112,18 +137,23 @@ func (epoch SourceEpoch) NativeSource(ctx context.Context, resource agentconfig.
 		if candidate.resource.Source() != resource.Source() || candidate.placement != placement {
 			return NativeSourceObservation{}, fmt.Errorf("native source request differs from the selected declaration")
 		}
-		observations, err := nativeDocumentLockObservations(ctx, epoch, []nativeDocumentObservationCandidate{candidate})
+		matched, err := candidate.matches(ctx, epoch, epoch.scope)
 		if err != nil {
 			return NativeSourceObservation{}, err
 		}
-		if observations[0].Stale() {
+		if !matched {
 			return NativeSourceObservation{}, NativeSourceStaleError{DeclarationID: resource.ID()}
 		}
 
 		projections := make([]lock.LockedSubjectContract, 0, len(candidate.keys))
 		if placement.Ownership() == agentconfig.OwnershipKeys {
-			for _, contract := range candidate.keys {
-				projections = append(projections, contract)
+			for subject, contract := range candidate.keys {
+				if epoch.scope.includesKey(subject) {
+					projections = append(projections, contract)
+				}
+			}
+			if epoch.scope.keys != nil && (len(projections) == 0 || len(projections) != len(epoch.scope.keys)) {
+				return NativeSourceObservation{}, NativeSourceStaleError{DeclarationID: resource.ID()}
 			}
 			slices.SortFunc(projections, func(left, right lock.LockedSubjectContract) int {
 				return topology.CompareSubjectID(left.SubjectID(), right.SubjectID())

@@ -88,76 +88,7 @@ func TestCompileAuthoringPreservesRevisionOrder(t *testing.T) {
 	}
 }
 
-func TestCompileUnmanagePreservesDeclarationPersistenceAndRevisionOrder(t *testing.T) {
-	t.Parallel()
-
-	barrier := mutation.NewBoundedContentRevisionRequest(
-		"/barrier",
-		mutation.PathEffectDirectoryEntry,
-	)
-	program := CompileUnmanage(UnmanageInput{
-		DeclarationPaths:     []string{"/manifest", "/lockfile"},
-		PersistencePaths:     []string{"/state", "/registry"},
-		MarkerPath:           "/marker",
-		LocalPaths:           []string{"/source"},
-		BarrierRevisions:     []mutation.RevisionRequest{barrier},
-		DocumentMaximumBytes: 4096,
-	})
-	steps := program.DomainSteps()
-	wantPaths := []string{
-		"/manifest", "/manifest",
-		"/lockfile", "/lockfile",
-		"/state", "/state",
-		"/registry", "/registry",
-		"/marker", "/source",
-	}
-	if len(steps) != len(wantPaths) {
-		t.Fatalf("domain steps = %d, want %d", len(steps), len(wantPaths))
-	}
-	for index, path := range wantPaths {
-		request, ok := steps[index].Path()
-		if !ok {
-			t.Fatalf("domain step[%d] is not a path request", index)
-		}
-		logical, ok := request.Logical()
-		if !ok || logical.Path != path {
-			t.Fatalf("domain step[%d] = %#v, want path %q", index, request, path)
-		}
-	}
-
-	revisions, err := program.RevisionRequests()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(revisions) != 11 {
-		t.Fatalf("revision requests = %d, want 11", len(revisions))
-	}
-	index := assertDocumentRevisionPairs(t, revisions, 0, 4096, []string{"/manifest", "/lockfile"})
-	for _, path := range []string{"/state", "/registry"} {
-		for _, effect := range []mutation.PathEffect{
-			mutation.PathEffectDirectoryEntry,
-			mutation.PathEffectReferent,
-		} {
-			expected := mutation.NewBoundedContentRevisionRequest(path, effect)
-			if !revisions[index].Equal(expected) {
-				t.Fatalf("revision[%d] = %#v, want %#v", index, revisions[index], expected)
-			}
-			index++
-		}
-	}
-	for _, expected := range []mutation.RevisionRequest{
-		mutation.NewBoundedContentRevisionRequest("/marker", mutation.PathEffectDirectoryEntry),
-		mutation.NewBoundedContentRevisionRequest("/source", mutation.PathEffectReferent),
-		barrier,
-	} {
-		if !revisions[index].Equal(expected) {
-			t.Fatalf("revision[%d] = %#v, want %#v", index, revisions[index], expected)
-		}
-		index++
-	}
-}
-
-func TestAuthoringAndUnmanageProgramsOwnInputSlices(t *testing.T) {
+func TestAuthoringProgramOwnsInputSlices(t *testing.T) {
 	t.Parallel()
 
 	localPaths := []string{"/source"}
@@ -168,38 +99,18 @@ func TestAuthoringAndUnmanageProgramsOwnInputSlices(t *testing.T) {
 		LocalPaths:           localPaths,
 		DocumentMaximumBytes: 4096,
 	})
-	declarations := []string{"/manifest", "/lockfile"}
-	persistence := []string{"/state", "/registry"}
-	unmanage := CompileUnmanage(UnmanageInput{
-		DeclarationPaths:     declarations,
-		PersistencePaths:     persistence,
-		MarkerPath:           "/marker",
-		LocalPaths:           localPaths,
-		DocumentMaximumBytes: 4096,
-	})
 	localPaths[0] = "/changed"
-	declarations[0] = "/changed"
-	persistence[0] = "/changed"
 
 	authoringRevisions, err := authoring.RevisionRequests()
 	if err != nil {
 		t.Fatal(err)
 	}
-	unmanageRevisions, err := unmanage.RevisionRequests()
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	if !containsExactAdoptRevision(
 		authoringRevisions,
 		mutation.NewBoundedContentRevisionRequest("/source", mutation.PathEffectReferent),
 	) {
 		t.Fatalf("authoring local path changed through input alias: %#v", authoringRevisions)
-	}
-	if !containsExactAdoptRevision(
-		unmanageRevisions,
-		mutation.NewBoundedContentRevisionRequest("/state", mutation.PathEffectDirectoryEntry),
-	) {
-		t.Fatalf("unmanage persistence path changed through input alias: %#v", unmanageRevisions)
 	}
 }
 

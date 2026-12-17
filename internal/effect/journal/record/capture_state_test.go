@@ -91,12 +91,9 @@ func pathMutationFromManagedState(t *testing.T, previous durable.ManagedPathStat
 }
 
 func recoveryManagedStateMap(states ...durable.ManagedPathState) map[recoveryStateKey]recoveryManagedState {
-	result := make(map[recoveryStateKey]recoveryManagedState, len(states))
-	for _, state := range states {
-		result[recoveryStateKeyForManagedPath(state)] = recoveryManagedState{
-			identity:    recoveryStateIdentityFromManagedPath(state),
-			contentHash: string(state.ContentHash()),
-		}
+	result, err := recoveryStateByAction(statefileFor(states...))
+	if err != nil {
+		panic(err)
 	}
 	return result
 }

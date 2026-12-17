@@ -136,7 +136,7 @@ func TestScopeSyntaxFailsAtCLIIngressAcrossCommandFamilies(t *testing.T) {
 		{name: "remove hook", args: []string{"remove", "hook", "example", "--scope", "workspace"}, helpPath: "remove hook"},
 		{name: "remove mcp-server", args: []string{"remove", "mcp-server", "example", "--scope", "workspace"}, helpPath: "remove mcp-server"},
 		{name: "remove skill", args: []string{"remove", "skill", "example", "--scope", "workspace"}, helpPath: "remove skill"},
-		{name: "unmanage extension", args: []string{"unmanage", "extension", "example", "--scope", "workspace"}, helpPath: "unmanage extension"},
+		{name: "unmanage extension", args: []string{"unmanage", "extension", "example", "--scope", "workspace"}, helpPath: "unmanage"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			problem := `unknown scope "workspace" (accepted scopes: global, project)`

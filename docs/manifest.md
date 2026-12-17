@@ -15,6 +15,7 @@ For setup steps, use [Getting Started](getting-started.md) or
 - [Top-Level Fields](#top-level-fields)
   - [Codex Home](#codex-home)
 - [Defaults](#defaults)
+- [Management Exclusions](#management-exclusions)
 - [Editor Support](#editor-support)
 - [Sources](#sources)
 - [Skills](#skills)
@@ -46,6 +47,7 @@ targets = ["codex"]
 | `codex_home` | string | no | Selects the global [Codex home](#codex-home) for this manifest. |
 | `defaults` | table | no | Default resource scope and install mode. |
 | `instructions` | table of tables | no | Instruction resources keyed by instruction name. |
+| `unmanaged` | array of tables | no | [Management exclusions](#management-exclusions) by resource, scope, target and optional key. |
 | `skill` | array of tables | no | Skill resources. |
 | `skill_group` | array of tables | no | Explicit or selector-backed skill groups under one source root. |
 | `hook` | array of tables | no | Hook resources. |
@@ -111,6 +113,48 @@ Supported `install_mode` values:
 - `symlink`
 - `hardlink`
 
+## Management Exclusions
+
+To leave something installed but stop managing it, keep the recipe and
+add an exclusion. For example, these rows exclude two project skills on
+Codex and one setting of the `codex-preferences` configuration:
+
+```toml
+[[unmanaged]]
+resources = ["skill/debug", "skill/lint"]
+scope = "project"
+targets = ["codex"]
+
+[[unmanaged]]
+resources = ["agent-config/codex-preferences"]
+scope = "project"
+targets = ["codex"]
+keys = ["/tui/notifications"]
+```
+
+- List at least one [resource reference](cli.md#resource-names-and-identifiers).
+  Only the first slash separates kind from name. Select skill group members
+  by skill name, not by group. Use `hook_asset/name` for a script.
+- Write the scope explicitly. List targets explicitly too, except for
+  targetless hook assets, which go in a separate row without `targets`.
+  Changes to defaults never expand an exclusion.
+- Omit `keys` to cover the entire resource, including future keys. Otherwise
+  list one or more exact, non-root JSON Pointers for **one** key-owned
+  configuration and **one** target. Use `/a~1b` for the literal key `a/b`,
+  `/a/b` for a nested key, and `~0` for a literal tilde.
+
+A grouped row has the same effect as separate rows. Duplicates count once.
+A whole-resource exclusion can overlap a key exclusion. Clearing the whole
+exclusion leaves the individual one in force. Exclusions survive removing
+and re-adding the recipe. If the recipe is missing, deleting the exclusion
+can request removal of the installed copy.
+
+After editing by hand, run `daem lock` and review `daem apply --dry-run`.
+An exclusion keeps the installed content when daem releases management.
+A file shared with a still-managed target can still change for that target.
+To change just the policy or just this workspace's management records, see
+[`unmanage` and `manage`](cli.md#unmanage) and [`adopt` and `release`](cli.md#adopt).
+
 ## Editor Support
 
 The optional [JSON Schema](../schemas/daem.schema.json) provides canonical field
@@ -174,11 +218,15 @@ source = { git = "https://github.com/owner/repo.git", path = "skills/oracle", re
 ```
 
 Use `refs/heads/main` when the name `main` identifies both a branch and a tag.
-Use a full commit ID to avoid following a moving ref. When a command uses the
-persistent source cache, as `daem lock` does by default, it can resolve a full
-remote commit pin without contacting the remote if it can verify the requested
-content in that repository's cache. Daem still resolves branch and tag names
-afresh. `daem lock --dry-run` and `daem outdated` use temporary caches instead.
+The first `daem lock` resolves a branch or tag to a commit. Later `lock`,
+`status` and `apply` runs use that commit for the same resource, repository,
+path and selector. Check for changes with `daem outdated` and move to the
+current commit with [`daem update`](cli.md#update). Use a full commit ID
+to fix the version in the manifest itself.
+
+When daem already knows the commit ID, it can skip remote access if it can
+verify the requested content in the repository's persistent cache.
+`daem lock --dry-run`, `daem update --dry-run` and `daem outdated` use temporary caches instead.
 
 A cache miss still requires access to the remote. If daem already has the
 commit but needs to retrieve missing objects, that fetch requires Git with
@@ -221,7 +269,11 @@ source = { s3 = "s3://daem/skills/oracle.tar.gz", format = "tar.gz", version_id 
 ```
 
 Use a single object, not a directory prefix. Configure credentials outside the
-manifest, and set `version_id` when the object version must stay fixed. See
+manifest. A declared immutable `version_id` fixes the object version. If you
+omit it and S3 returns an immutable version ID, `lock`, `status` and `apply`
+reuse the recorded version. `update` can advance it. If there is no immutable
+ID, use `lock` to refresh the object. Downloading a recorded version requires
+`s3:GetObjectVersion`. See
 [S3 source acquisition](../openspec/specs/source-acquisition/spec.md#requirement-resolve-local-and-s3-inputs-without-mixing-source-kinds)
 for accepted options, version identity, and cache behavior.
 
@@ -308,7 +360,10 @@ Validation rules:
 
 - `name` is required and must be usable as one safe directory component. Empty names, `.`, `..`, names starting with `~`, and names containing `/` or `\` are rejected.
 - `id`, when present, must be usable as one safe resource id component and must be unique across normalized skill resources. When omitted, `name` is used as the resource id.
-- Two skill resources may use the same `name` only when their target/scope destinations do not overlap and their `id` values are distinct. This permits target-specific resources such as Codex and Claude Code skills that both install as `review`, while still rejecting two Codex global skills that would both write `review`.
+- Two skills can both install as `review` if their IDs differ and they share
+  no target/scope pair. For example, one can target Codex and the other
+  Claude Code at separate paths. Choosing different `install_to` roots does
+  not allow two global Codex skills named `review`.
 - `source` is required.
 - S3 skill sources must use `format = "tar"` or `format = "tar.gz"`. S3 file
   objects are for instructions, not skill directories.
@@ -378,6 +433,12 @@ installation, it removes the old directory **including those extra files**.
 Keep anything you need across updates outside the installed skill directory.
 The same rules apply to each child of a skill group.
 
+If daem has no management record for the directory, `daem apply --manage-existing`
+checks the **whole directory** before registering it. For example, a local
+`notes.txt` beside an unchanged `SKILL.md` blocks registration if the skill
+doesn't ship `notes.txt`. Preview with `daem apply --dry-run --manage-existing`
+before deciding whether to move the extra file elsewhere.
+
 The lockfile uses `skill.id` when present and otherwise
 `skill.name` as the resource id. Frontmatter keys that are specific to one
 target, such as Claude Code tool-permission fields, are not lock-blocking for
@@ -392,20 +453,24 @@ example `id = "codex_global_review", name = "review"` and `id =
 
 ## Skill Groups
 
-Skill groups are declared with `[[skill_group]]`. They keep one source root,
-target set, scope, install mode, and portability setting for several child
-skills. Each locked child is one generic `[[locked.subject]]` row. A
-selector-backed child records the canonical identity of the `[[skill_group]]`
-declaration that selected it; explicit groups normalize to ordinary Skills.
+Use `[[skill_group]]` when several skills share a source root and installation
+settings. Choose how daem finds the children:
 
-There are two group forms:
+- `names` lists them explicitly. Daem reads each name as a separate skill
+  when it loads the manifest.
+- `include` selects direct child directories by pattern. `daem lock` lists
+  the root, removes any `exclude` matches and records the selected children.
 
-- Explicit groups set `names`. Manifest normalization expands every listed
-  name into an ordinary per-skill resource before lock, status, or apply.
-- Selector-backed groups set `include` and optional `exclude`. The group stays
-  canonical until `daem lock`; lock resolves the source root, lists its direct
-  child directories, applies selectors, validates each selected child as a
-  skill artifact, and writes expanded Skill `locked.subject` entries.
+Suppose `skills/` contains only `alpha` and `beta`. Two `[[skill]]` entries,
+`names = ["alpha", "beta"]` and `include = ["glob:*"]` give the same
+installation plan and ownership if the IDs, locked content, targets, scope,
+paths and policies are the same. Grouping uses each child's name as its ID,
+so converting a skill with a different `id` changes which skill daem manages.
+
+Run `daem lock` after regrouping. An `include` group records one commit for
+the directory listing and all of its members. Explicit `names` are independent
+skills. Converting them to a new `include` group can therefore select a new
+commit. Set `ref` to a full commit ID if the conversion must use that version.
 
 ```toml
 [[skill_group]]
@@ -437,9 +502,9 @@ targets = ["codex"]
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `names` | array of strings | for explicit groups | none | Explicit skill names to expand. Mutually exclusive with `include`. |
-| `include` | array of strings | for selector-backed groups | none | Selectors to expand at lock time. Mutually exclusive with `names`. |
-| `exclude` | array of strings | no | none | Selectors removed from the included child set. Valid only with `include`. |
+| `names` | array of strings | for explicit groups | none | Names of direct children. |
+| `include` | array of strings | for selector-backed groups | none | Patterns to match at lock time. |
+| `exclude` | array of strings | no | none | Patterns to subtract from the `include` matches. |
 | `source` | source object | yes | none | Git or local source root. |
 | `targets` | array of strings | no | top-level `targets` | Target hosts for each expanded skill. |
 | `scope` | string | no | `defaults.scope` | Install scope for each expanded skill. |
@@ -450,8 +515,10 @@ targets = ["codex"]
 
 Validation rules:
 
-- A group must set exactly one of `names` or `include`.
-- `names` and `include` must contain at least one entry when present.
+- Supply exactly one nonempty list: `names` or `include`. Use `exclude` only
+  with `include`. Daem treats empty lists as omitted. The editor schema
+  checks that at least one of `names` or `include` is present, but daem
+  checks which lists have entries.
 - Every group name must be a safe single path segment. Empty names, `.`, `..`,
   names starting with `~`, and names containing `/` or `\` are rejected.
 - Each expanded group member uses its name as its resource id. These ids must
@@ -465,11 +532,9 @@ Validation rules:
 - `target.<target>.install_to` follows the same target, scope, and catalog
   validation as an ordinary skill. Every expanded child inherits the selected
   root, and its own skill name is appended as the direct child.
-- Selector-backed child lock entries record
-  `skill_set_member.declaration_identity`. Together with the row's canonical
-  `entity_id`, `subject_id`, and `exact_supply`, this is sufficient to
-  reconstruct membership without relisting upstream source roots. Group array
-  position is diagnostic syntax only and is never persisted as identity.
+- Daem identifies a selector group by its declaration, not its position in
+  the manifest. See [Lock Behavior](#lock-behavior) for how the lock records
+  active and inactive members.
 - S3 skill groups are unsupported. S3 remains a single object source, not a
   prefix-directory filesystem; list S3-backed skills individually as archive
   objects.
@@ -486,20 +551,11 @@ source = { git = "https://github.com/owner/skills.git", path = "skills", ref = "
 targets = ["codex"]
 ```
 
-Current implementation boundary:
+Use `[[skill_group]]` for both forms. Daem rejects `[[skill_set]]` and
+`name:` selectors. Use `names` for a fixed list of children.
 
-- The implemented selector-backed declaration spelling is `[[skill_group]]`.
-  `[[skill_set]]` is not public syntax and is rejected by the current parser.
-- Implemented selector kinds are `glob:` and `regex:`. Canonical future
-  `name:` selectors and `names = [...]` normalization to exact `name:`
-  selectors are not implemented yet.
-- Current `lock` and `outdated` relist selector-backed skill-group source roots
-  at lock-comparison time. `apply` and `status` do not inspect upstream source
-  roots for new matches. Any future lock/update split requires an explicit
-  documented migration; it must not be inferred from schema syntax.
-- `doctor` lists local skill-group roots once per diagnostic run and shares the
-  resulting view across compatibility and retained-discovery checks. It does
-  not resolve remote skill-group sources for those checks.
+`doctor` lists each local group root once per run for its compatibility and
+discovery checks. It does not fetch remote groups for those checks.
 
 Selector syntax:
 
@@ -519,13 +575,22 @@ choose a narrower source directory or explicit names. An `exclude` rule does
 not refund the work already spent finding a match. See
 [skill-group troubleshooting](troubleshooting.md#lock-or-doctor-exceeded-the-skill-group-expansion-limit).
 
-`apply` and `status` reconstruct selector-backed children only from existing
-Skill `locked.subject` rows whose declaration identity still matches the
-current selector expression and other declaration facts. They do not inspect
-upstream source roots. New source directories are invisible to `apply` and
-`status` until `lock` or `outdated` reports them, while names removed by a
-selector edit make the old correlation stale and require `lock` before normal
-statefile-owned deletion planning can proceed.
+`daem status` and `daem apply` use the locked membership. Suppose a new
+directory `gamma` matches `glob:*`. For a local directory, preview the new
+member with `daem lock --dry-run`, then run `daem lock`. For a Git branch,
+use `daem outdated`, then `daem update` to take the new revision. If you
+edit the selectors, run `daem lock` to apply them to the recorded revision.
+
+If you drop a skill from `names` or filter it out with `include` or `exclude`,
+the group stops supplying it. After you relock, `daem apply` may **delete
+the previously managed directory**, including any extra files. Review
+`daem apply --dry-run` first.
+
+Suppose you remove `beta` from a local source directory and run `daem lock`.
+If `beta` returns before `daem apply`, even under another local `include`
+group that would supply it, daem keeps the installation and asks you to
+run `daem lock` again. If daem cannot read a group it needs to check,
+restore access before retrying. `daem status` reports both cases.
 
 `daem add skill-group` writes only explicit `names` groups from repeated
 command-line `--member` values. Selector-backed groups are hand-authored TOML.
@@ -659,13 +724,13 @@ env = { API_TOKEN = { from_env = "CONTEXT7_API_TOKEN" } }
 | `command` | string or path object | yes | none | Portable executable token or explicit absolute `path`, described below; neither provisions the executable. |
 | `args` | array of strings | no | empty | Ordered argv entries; duplicates are preserved. |
 | `env` | table | no | empty | Child-to-source references using `{ from_env = "SOURCE" }`; target/scope restrictions apply. Values remain runtime-only. |
-| `backend` | string | no; Pi only | `adapter` when omitted | Recorded Pi contract: `native` or `adapter`. Rejected on other targets; managed backend changes are not in-place migration. |
 
-The placement, environment and backend rules below constrain this field list.
-Pi Adapter providers are separate extension declarations, not an MCP field.
+`backend` is no longer a field on `[[mcp_server]]` for any target. Even an
+empty value or an excluded recipe containing it is invalid. Remove the field
+and [review the lock and installed entries](install.md#upgrading-pi-mcp).
 
-The string form is a portable executable token resolved through the agent
-process environment:
+The string form of `command` is a portable executable token resolved through
+the agent process environment:
 
 ```toml
 command = "npx"
@@ -711,11 +776,11 @@ Each supported `[[mcp_server]]` stdio placement selects one configuration file:
   `~/.config/opencode/opencode.json` as `type = "local"` with `command` and
   `args`, plus optional exact child-to-source environment references lowered to
   `{env:SOURCE}` strings.
-- Pi project scope, using the recorded shared, legacy Native, or legacy Adapter contract and
-  rendered into project `.pi/mcp.json` under `/mcpServers/<name>`.
-- Pi explicit global scope, using the same recorded contract and rendered
-  into `mcp.json` under the current Pi agent root, `~/.pi/agent` by default or
-  `PI_CODING_AGENT_DIR` when set.
+- Pi [project scope](../examples/pi-project-mcp-stdio.toml), rendered into
+  `.pi/mcp.json` under `/mcpServers/<name>`.
+- Pi [explicit global scope](../examples/pi-global-mcp-stdio.toml), rendered
+  under the same key in `mcp.json` at the Pi agent root, `~/.pi/agent` by
+  default or `PI_CODING_AGENT_DIR` when set.
 - Antigravity CLI explicit global scope, rendered into
   `~/.gemini/config/mcp_config.json` with `command` and `args` only; optional
   same-name ambient source names remain lock-only prerequisites.
@@ -730,86 +795,25 @@ rendered into host config and modeled as a non-owned executable requirement, but
 they are not package installation, provisioning, runtime readiness, or cleanup
 syntax.
 
-For a new Pi server, set `backend = "shared"`. This writes the declared stdio
-values without choosing the reader or requiring an Adapter extension. Daem
-omits reader defaults on new entries and preserves supported explicit options
-already in the file. See [Pi MCP](host-integrations.md#pi-mcp) for defaults,
-runtime diagnostics and the transition from an existing setup.
+For Pi, both scopes use strict JSON. Each environment mapping such as
+`TOKEN = { from_env = "DEMO_TOKEN" }` in `env` becomes `"TOKEN": "${DEMO_TOKEN}"`.
+Daem writes no reader defaults and requires no extension. See
+[Pi MCP](host-integrations.md#pi-mcp) for supported options on existing entries,
+startup behavior and checks against other names in the file.
 
-The two legacy forms are `backend = "native"` and `backend = "adapter"`.
-Omission continues to mean legacy Adapter; upgrading Pi never changes an
-existing declaration. The field is Pi-only, and a declared Pi context uses one
-form at a time.
+Active Pi names must match `[A-Za-z0-9_-]+`. Across both scopes, daem checks
+for collisions after [exclusions](#management-exclusions). It replaces `-`
+with `_` for this case-sensitive check only: `a-b` conflicts with `a_b`,
+but not with `A_b`. The same spelling at both scopes is allowed. Use the
+exact name to remove or exclude a server. Excluding the Pi recipe for
+`my.demo` lets you keep it and a separate Codex recipe of the same name.
+You cannot reactivate the Pi recipe under that spelling.
 
-Native qualification requires an observable stable Pi version `>=1.0.2,<2.0.0`
-for status and before apply publication. Failures are per-binding
-`host_prerequisite = unqualified` evidence, not a loss of all-target status;
-`status --check` and apply dry-run report the blocker with a nonzero exit.
-Its managed entry uses command, ordered args, exact `${SOURCE}` environment
-references, `enabled = true` and `exposure = "codemode"`; enabled/exposure may
-be omitted when observing their defaults. It accepts `type = "stdio"` and the
-`codemode-deferred` exposure alias, but not JSONC, Adapter fields, HTTP/OAuth,
-`cwd`, timeouts, per-tool exposure or command interpolation. Server names may
-contain only letters, digits, underscores and hyphens; colliding hyphen and
-underscore namespaces are refused without renaming.
-
-Native has no provider extension prerequisite. Daem refuses known builtin
-disablement or a configured `pi-mcp-adapter` replacement before publication.
-Any configured Adapter package intent in user or project settings refuses Native,
-regardless of package filters, `autoload` or installation presence. Daem does not
-run package-location queries to certify disabled-Adapter coexistence. Known npm
-aliases, official Git and locally labelled Adapter sources also refuse Native;
-this does not admit them as managed providers.
-It neither edits those settings nor falls back to Adapter. Pi owns project
-trust and startup connections; codemode controls tool exposure, not lazy
-server startup. See the [Native project](../examples/pi-native-project-mcp-stdio.toml)
-and [global](../examples/pi-native-global-mcp-stdio.toml) examples.
-To keep the current entry while moving to shared settings, follow
-[Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
-
-Each Adapter binding must correlate with one explicit `[[extension]]` using `carrier = "pi-package"`,
-target `pi`, the same scope or a reusable explicit-global scope, and an exact
-or caret-bounded `npm:pi-mcp-adapter@<version>` source. The current profile
-accepts canonical stable versions `>=2.13.0` and `<3.0.0`; `2.13.0` is the
-verified contract floor, while `2.15.0` is the deeply inspected artifact and
-not an exact-version ceiling. Unbounded selectors, tags, prereleases,
-below-floor versions, and the next major are rejected before mutation.
-
-For Adapter Pi MCP, the provider relation and MCP projection remain separate. Apply
-establishes and observes the selected `pi-mcp-adapter` package/version, then
-writes only the selected `mcpServers/<name>` contribution to `.pi/mcp.json`
-(project) or `<Pi agent root>/mcp.json` (global). Other Pi-owned/imported layers
-may be observed for collision/fallback diagnostics but are not written. See
-[Host Integration Contract](host-integrations.md#mcp-server-config).
-
-Adapter Pi entries accept canonical `command`, ordered `args`, exact child-to-source
-`${SOURCE}` aliases, `lifecycle = "lazy"`, and `disabled = false`; the two
-semantic defaults may be omitted. The unambiguous `mcp-servers` alias and JSONC
-are accepted. Malformed, duplicate, conflicting-alias, credential-bearing, or
-unsupported managed fields are rejected, and environment values remain
-runtime-local. Convergence does not prove Pi trust, provider activation,
-connectivity, authentication, runtime health, or discovered tools. See [Host
-Integration Contract](host-integrations.md#mcp-server-config).
-
-Pi project-scoped provider packages are ignored when the project is untrusted,
-but an installed global provider may still read project `.mcp.json` and
-`.pi/mcp.json`; eager entries can execute before trust, including under `pi
---no-approve`. Daem authors only lazy entries and warns about the sharing
-consequence; it does not own or sanitize unowned project MCP files. See [Host
-Integration Contract](host-integrations.md#mcp-server-config).
-
-Provider admission does not flatten package-bundled MCP, skills, hooks,
-instructions, apps, commands, or rules into standalone declarations; those
-contributions remain provider-scoped unless an exact profile admits ownership.
-
-`daem import` may create `[[mcp_server]]` only for its supported non-Pi
-core-native rows. Pi Native and Adapter import are unsupported.
-It preserves accepted child-to-host environment references, skips unsupported or
-credential-bearing shapes, creates no source files, and never edits host MCP
-config, starts servers, probes readiness, installs packages, or flattens
-plugin-bundled MCP. Provider-mediated Pi MCP requires its explicit package
-relation and is not inferred. See [Host Integration
-Contract](host-integrations.md#mcp-server-config).
+`daem import` may create `[[mcp_server]]` only for supported non-Pi rows.
+It preserves accepted child-to-host environment references, skips unsupported
+or credential-bearing shapes, creates no source files for MCP, and never
+edits host MCP config, starts servers, probes readiness, installs packages,
+or flattens plugin-bundled MCP. See [Host Integrations](host-integrations.md#mcp-server-config).
 
 OpenCode MCP requires effective `targets = ["opencode"]` with project or
 explicit global scope. The add helper writes an explicit project row unless
@@ -870,14 +874,11 @@ for source-name and complete-repeat rules. Manifest editing and accepted import
 remain alternatives; Antigravity import does not infer ambient references,
 and project Codex/OpenCode reject env references.
 
-Pi add uses shared settings in a new context and retains the form of existing
-Pi bindings. See [MCP add](cli.md#other-add-resources) for legacy provider
-authoring. MCP removal retains any provider declaration. Helpers
-update manifest/adjacent lock together, never host config, server execution,
-package installation, credentials or trust/approval. Remove deletes the whole
-declaration; later apply removes only its managed projection, retaining
-executables, caches/stores, credentials, trust, sessions, logs and runtime
-state.
+[MCP add](cli.md#other-add-resources) and remove leave Pi package declarations
+alone. These commands edit only the manifest and adjacent lock together.
+Remove deletes the whole declaration. Unless excluded, the managed entry is
+then due for removal on apply. Executables, caches, stores, credentials,
+trust, sessions, logs and runtime state stay in place.
 
 Doctor passively checks ambient commands through `PATH`, absolute commands at
 their exact path and modeled env names, without executing or proving
@@ -893,9 +894,9 @@ lockfile, statefile, recovery data, plan fingerprint, rendered config, or CLI
 output. See [Missing MCP Environment Sources](troubleshooting.md#missing-mcp-environment-sources)
 for how to check and supply the variables.
 
-Codex, OpenCode, and Antigravity CLI direct config projections have no
-delegated executable claim in this slice. Codex has no runtime probe in this
-slice. OpenCode runtime checks are
+Codex, OpenCode, Pi and Antigravity CLI direct config projections have no
+delegated executable claim. Codex, Pi and Antigravity CLI have no runtime
+probe. OpenCode runtime checks are
 available only through the separate explicit `probe mcp-server --target
 opencode --scope project` surface for locked project local-command rows.
 Package-backed MCP commands may be floating or pinned. Pin policy is derived
@@ -1063,17 +1064,25 @@ target share one physical aggregate document, but each entry keeps its canonical
 There is no synthetic target/scope aggregate resource id. One physical document
 read or write may therefore produce several subject-level status rows.
 
-State ownership for supported hook aggregates is partial and subject-owned.
-Each managed Hook row records its lossless aggregate contribution contract,
-including the physical document address, `key_path = "/hooks"`, codec, and
-canonical contribution. Current convergence always comes from a fresh codec
-snapshot of `/hooks`, never from state alone or a whole-file hash. `apply`
-preserves unrelated top-level keys; edits to those unrelated keys do not count
-as managed hook drift. Existing unmanaged `hooks` entries conflict unless they
-exactly match the rendered desired Hook set and the user runs
-`apply --manage-existing`. Removing one Hook removes only that contribution;
-removing the final managed contribution removes `/hooks`, and the now-empty host
-file is removed only when no unrelated settings remain.
+Daem records each managed handler under `/hooks` and checks the current file
+before making changes. If you add a handler yourself and then declare it in
+the manifest, use `apply --manage-existing` to let daem take it over. This
+applies even if daem already manages another handler in that file. The entire
+`hooks` value must match what daem would write, and daem must be able to
+identify the handler without guessing between duplicates. Renaming a declaration
+without changing its uniquely identified handler needs no new consent.
+
+The host file does not store hook names. If two declarations produce the
+same event, matcher, command and options in one file after daem expands
+script paths, daem refuses to install the pair. Renaming one declaration
+won't resolve the conflict. If an older version installed duplicates, you
+can keep them unchanged or release them together without editing the file.
+
+When you change or remove a managed hook, daem preserves other settings and
+the relative order of handlers it does not manage. Reordering managed handlers
+within an event counts as drift. Removing the last managed handler removes
+`/hooks` only if no handlers remain. Daem deletes the file only if no other
+settings remain.
 
 Codex hook reconciliation manages `key_path = "/hooks"` inside `hooks.json`
 and rejects same-layer inline `[hooks]` in `config.toml` as unmanaged hook
@@ -1147,13 +1156,19 @@ Current validation rules:
   scope, declaration provenance, and creation mode. Changing `executable`
   selects a different installation path. At an existing path, daem leaves the
   current permissions alone, including an executable bit you removed.
-- `status` and `apply` materialize only hook assets referenced by selected
-  supported hook commands. An unreferenced hook asset may remain declared and
-  locked without creating a host output.
-- Removing a hook leaves the asset in place if another managed hook still uses
-  it, even if that hook is on a target you did not select. Daem retires the old
-  file under the ordinary managed-output rules once no installed hook uses it.
-  Keep the declaration while any hook still refers to it in the manifest.
+- Only a selected hook with `{hook_file:<name>}` requests installation or
+  repair. Keep the asset declaration while a hook requests it. A literal
+  path alone does not request a file, even when it matches the path daem
+  would have inserted.
+- If daem prepares a file before its handlers can be managed, the first
+  accepted request fulfills the preparation for all tools. Until then,
+  removing a request and applying to its target withdraws that part only.
+- A managed handler can keep a file in use after the request ends. For
+  example, replacing a placeholder with the exact path leaves the command
+  unchanged. Changing a flag then ends the old input history, but the
+  literal path still refers to the file. Daem checks recorded commands,
+  not other programs on the machine. If an uncertain match could change
+  whether the old file can be removed, daem stops rather than guessing.
 - To update an asset shared by Codex and Claude Code, apply the update to both
   targets. If you apply to Codex alone while Claude Code still uses the old
   file, daem reports the conflict. `apply --ignore` leaves the asset and the
@@ -1339,7 +1354,8 @@ update or remove individual managed values. To remove the complete declaration
 and refresh the lock, use `daem remove agent-config codex-preferences`. Preview
 and apply to remove the managed values; unrelated settings remain. To leave the
 host values in place and release management, use
-`daem unmanage agent-config codex-preferences` instead.
+`daem unmanage agent-config codex-preferences` followed by
+`daem release agent-config codex-preferences` instead.
 
 For Pi, use `targets = ["pi"]` and a JSON fragment such as
 `{"retry":{"enabled":true}}` with `path = "settings.json"`; project placement
@@ -1406,8 +1422,8 @@ declarations reach the file through different paths.
 Daem refuses an edit that would overwrite or remove another managed output,
 even when that output uses a different path to the same file or belongs to a
 target outside `--target`. If removing a declaration would remove another
-managed value, use [`unmanage agent-config`](cli.md#unmanage-agent-config) to
-release the declaration without editing the file.
+managed value, [exclude the selection](cli.md#unmanage) and
+[release it](cli.md#release) without editing the file.
 
 Selected-value drift is not silently overwritten. To take over a different
 existing value or replace a changed managed value, use
@@ -1438,10 +1454,7 @@ removals and ordinary file, skill or direct MCP changes. Desired key values sett
 execution and are checked after each command; key removals and other direct
 changes follow the commands and their settings checks. Unexpected settings
 changes stop the operation without automatic repair.
-Pi adapter-backed MCP and required provider installations use the same sequence:
-selected keys first, qualified provider installation if needed, then MCP configuration
-and other remaining direct work. An unobservable or incompatible installed provider
-version blocks application; it is not treated as a missing package to reinstall.
+Pi MCP entries never require a preliminary package install.
 Codex global plugin installs and removals also support managed project/global
 keys, with the same before/after checks and permission recovery. Codex may replace
 its user config and tighten its access permissions; daem retains that tightening.
@@ -1580,29 +1593,35 @@ Current lock behavior:
 - Git repository paths are exported from the resolved commit. Archive entries that escape the artifact directory or resolve to links are rejected.
 - S3 sources are resolved through the AWS SDK default config chain, with
   per-source `region` as an optional override.
-- S3 VersionId is stored as `resolved_ref` when the service returns one. The
-  materialized artifact `content_hash` remains the integrity check whether or
-  not bucket versioning is enabled.
-- Explicit S3 `version_id` permits cache reuse before AWS client creation only
-  after exact source/version record and artifact-byte verification. Unversioned
-  sources refetch each sequential resolution; ETags do not confer immutable
-  identity.
+- `resolved_ref` records the VersionId S3 returned, or the requested ID if S3
+  omitted it. Daem verifies the `content_hash` even on a cache hit. It can reuse
+  an exact source and version match, but refetches objects with no version ID
+  or the mutable `null` version and compares their identity with the lock.
+  An ETag alone does not identify an immutable version.
 - S3 archive extraction rejects path traversal, symlinks, hardlinks, and special
   files. S3 prefix directory sources are unsupported.
 - Skill sources are validated as directories with a regular `SKILL.md`.
 - Command-only supported Hooks lock no source artifact; each admitted target
-  locks one canonical managed-aggregate contribution. Schema version 7 admits it
+  locks one canonical managed-aggregate contribution. The lock admits it
   only when the Hook codec can produce a structurally valid host document within
   enforced byte, depth, event, group, and handler bounds; rendered aggregate
   content is tracked separately.
 - Instruction sources are locked as file sources and must resolve to regular files.
-- Selector-backed `[[skill_group]]` entries are expanded during lock. The
-  generated dry-run delta reports selected child additions, removals, and
-  content changes as ordinary per-skill lockfile entry changes.
-- Each lockable resource is a canonical `[[locked.subject]]` row ordered by
-  `entity_id` then `subject_id`; selector-backed Skill children carry
-  `skill_set_member.declaration_identity`, while direct Skills carry no
-  declaration provenance facet.
+- `lock` expands selector-backed `[[skill_group]]` entries at the retained
+  revision when one exists. `update` expands selected Git groups at the
+  newly resolved revision. Both previews show additions, removals and
+  content changes per skill.
+- Schema 9 stores each selector group’s source and any resolved commit in
+  `[[locked.discovery.skill_group]]`. The `locked.discovery.digest` lets
+  readers check group membership and the set of locked configuration keys
+  without discovering new skills or keys in working files.
+- Daem orders `[[locked.subject]]` rows by `entity_id` then `subject_id`.
+  For a selector-backed skill, `skill_set_member.declaration_identity` on the
+  source row identifies the group. Direct skills have no group identity.
+  Schemas 8 and 9 can also record a member with no active target in
+  `[[locked.inactive_skill]]`. Its `entity_id` and `declaration_identity`
+  record membership only. Installing it requires a new lock with a source
+  and a placement.
 - Collection-owned `[[locked.order_constraint]]` rows store profile `class_id`,
   host-load-identity `contract_version`, `runtime_meaning` and ordered `member`
   rows with exact `subject_id` and canonical `host_load_identity`. Rows sort by
@@ -1620,10 +1639,9 @@ Current lock behavior:
 - Commands that consume a lock as current authority rederive every persisted
   host-load identity from the locked carrier source and the selected manifest
   context. A mismatch blocks `status`, `apply`, `refresh`, and `probe` until
-  `daem lock` regenerates the snapshot. `lock` and `outdated` deliberately
-  treat the previous snapshot as comparison input, so they can repair stale
-  path context rather than being blocked by it.
-- Skills lock one exact-Supply subject and one managed-path projection per
+  `daem lock` regenerates the snapshot. `outdated` and `update` require
+  a matching snapshot and cannot repair stale path context.
+- Active skills lock one exact-Supply subject and one managed-path projection per
   physical placement. Shared placements coalesce with canonical
   `consumer_targets`, scope, portable destination, content kind, placement mode,
   permission policy, full permission bits when `exact`, and adapter version.
@@ -1632,7 +1650,7 @@ Current lock behavior:
 - Each Instructions resource locks one exact Supply subject with a
   non-executable file-use contract and deterministic materialization, plus one
   managed-file projection per supported placement. Shared files coalesce into
-  one consumer set. Schema-v7 Supply without a structurally valid file
+  one consumer set. Supply without a structurally valid file
   projection is rejected; apply/status require the projection set to match the
   manifest/profile refinement.
 - Existing lockfile entries that are no longer declared by the manifest are removed by normal lockfile regeneration.
@@ -1640,29 +1658,32 @@ Current lock behavior:
   property is `/`, while `/a~1b` identifies the literal property `a/b`. The field
   records canonical key identity, not permission to mutate that key. The old
   `content_path` wire field is not accepted in the current schema.
-- Daem writes schema 7. Commands that use a lock as a plan can also read
-  schema 6. They read its released file structure, translate legacy aggregate
-  paths to `key_path` in memory, and validate the values under the current lock
-  rules. This preserves source identities and leaves the lockfile untouched.
+- Daem writes [schema 9](install.md#lockfile-schema-9). Plan readers also
+  accept valid locks in schemas 6–8. They translate schema 6 aggregate paths
+  to `key_path` in memory, preserving source identities and leaving the
+  lockfile untouched.
   Lock readers reject unsupported versions, invalid UTF-8, unknown
   keys and shapes, duplicate or zero-facet subjects, unknown realizations,
   invalid correlations, unsupported exact-Supply forms, malformed identities
   or contracts, missing `exact_permission_mode` for exact projections, and
   noncanonical values. `daem lock` and transactional authoring that regenerate
-  the lock may atomically replace schemas 3–6 without reading their contents.
+  the lock may atomically replace schemas 3–6 even without a readable plan.
+  They keep compatible versions from a valid schema 6 plan.
   Schemas 3–5 must be regenerated before use as plans. Schema 3 was published by
   daem v0.1.0; earlier unknown and future schemas cannot be replaced, and
   future schemas require newer daem.
-- Standalone `daem lock` can replace a file with an intact current version
+- Standalone `daem lock` can replace a file with an intact schema 7, 8 or 9
   header and malformed TOML. The rebuild does not relax what lock readers
   accept. Valid TOML with unrecognized lock contents is kept. Incompatible
   changes to a released lockfile's grammar or schema require a new version.
-- Schema version 7 does not admit `generated_at`; readers reject it as an
+- The lockfile does not admit `generated_at`; readers reject it as an
   unknown key rather than treating timestamp metadata as lock authority.
 - Interpreted lockfiles record canonical delegated package inputs recognized
   from argv and an ecosystem-derived `pin_policy`. Version-like tags, ranges,
-  and unmodeled inputs do not establish `pinned`. The public manifest remains
-  schema version 1 and needs no migration.
+  and unmodeled inputs do not establish `pinned`.
+- A Pi MCP binding locks the file entry without a package reference. A
+  readable old Native or Adapter lock can still be stale, even if manifest v1
+  text is unchanged. See [Upgrading Pi MCP](install.md#upgrading-pi-mcp).
 - Existing lockfiles are not replaced when lock generation fails.
 - Resolver cache artifacts live under the selected source cache, but cache paths are not serialized into the lockfile.
 
@@ -1820,15 +1841,14 @@ classification for checkout identity and coupled removal checks.
 The locked source is passed unchanged to Pi; daem does not convert generic Git
 locators to Pi-specific package syntax. Use the explicit `git:` form above or
 a lowercase `https://` or `ssh://` Git URL accepted by the installed Pi version.
-The Pi settings-source dispatch modeled by Native MCP qualification treats bare
-`github:`, `git+http://`, `git+https://`, `git+ssh://` and SCP-style
+Pi 1.0.2 interprets bare `github:`, `git+http://`, `git+https://`,
+`git+ssh://` and SCP-style
 `git@host:owner/repo` entries as local paths, not Git package declarations.
 For SSH Git intent, use a server-appropriate `ssh://user@host/owner/repo` URL.
 `git:git@host:owner/repo` is an option only when the SSH user is `git`.
 Repository path semantics depend on the server; these examples are not automatic
 conversion rules. Daem's generic Git classification does not prove
-host-parser equivalence. See [Pi Native And Adapter](host-integrations.md#pi-native-and-adapter)
-for that qualification profile.
+host-parser equivalence.
 
 When daem classifies one of those bare spellings as Git, `add extension` warns
 about the documented interpretation difference. `status` and `apply`, including
@@ -1837,7 +1857,7 @@ about the documented interpretation difference. `status` and `apply`, including
 `extension.pi_source.bare_scp`. The warning
 identifies the extension and spelling category without repeating its source.
 It does not run Pi, test whether a local path exists, or change the source;
-`lock` and `outdated` remain unchanged. It is guidance, not a check of the
+`lock`, `update` and `outdated` remain unchanged. It is guidance, not a check of the
 installed Pi version's parser or proof that installation will fail.
 
 Lock stores a `host_relation` subject with route identity and operation
@@ -1873,7 +1893,7 @@ forms remain unsupported, not missing, and apply retries. Explicit
 relation provenance, not artifact/version/cache convergence, enablement, trust,
 readiness or contributions. Complete leases serialize shared routes/destinations
 across manifests; plans rebuild and revalidate before any effect. Refresh,
-removal, host-preserving unmanage, unsupported prune, probes and
+removal, local release, unsupported prune, probes and
 bundled-contribution import are separate operations. See
 [carrier claim settlement](../openspec/specs/carrier-lifecycle/spec.md#requirement-establish-claims-from-qualified-selected-scope-evidence)
 for how pending installs become durable claims.
@@ -1928,11 +1948,11 @@ project. Remove selects the globally unique declaration id; optional target and
 scope are safety filters and do not inherit add defaults. These helpers update
 manifest and lockfile only. Removing a row expresses desired absence; manual
 TOML omission followed by `lock` expresses the same state. Authoring never
-invokes a host extension command. A later mutating `apply` may invoke only an
+invokes a host extension command. A later mutating `apply` may invoke only a
 supported install/create or managed-relation removal route backed by durable
-exact management authority and fresh route evidence. The explicit
-`daem unmanage extension <id>` operation releases daem management while
-retaining host state. Neither desired absence nor unmanage grants prune,
+exact management authority and fresh route evidence. To keep the installation,
+run `daem unmanage extension <id>`, then `daem release extension <id>`.
+Neither desired absence nor release grants prune,
 credential, trust, session, data, or contribution authority. Plugin-bundled
 contributions remain provider-scoped facts, not standalone `[[mcp_server]]`,
 `[[skill]]`, `[[hook]]`, instruction, command, rule, or app declarations.
@@ -1954,7 +1974,7 @@ still not adoption authority.
 
 Directly authored and CLI-authored extension rows lower to identical lock,
 status, and apply facts. Authoring support alone does not admit a host removal
-route: generic managed-absence planning and host-preserving unmanage are
+route: generic managed-absence planning and local release are
 current; Codex plugin rows additionally admit exact explicit-global managed
 removal, Claude Code and Pi package rows admit exact project/global host-route
 removal, and OpenCode plugin rows admit exact project/global direct
@@ -1971,11 +1991,9 @@ summarized in [Feature Support](features.md) and the owning host contracts.
 
 - MCP remains limited to the supported Codex, Claude Code, OpenCode, Pi, and
   Antigravity CLI stdio slices and their documented project/global destinations,
-  environment-reference rules, and rejection conditions. Shared Pi settings
-  leave reader choice to Pi; the original Native and Adapter contracts remain
-  available for existing records. Pi import and automatic migration are unsupported.
-  Import does not infer ambient names. Config
-  convergence, provider version, trust, approval, runtime readiness, endpoint
+  environment-reference rules, and rejection conditions. Pi chooses the reader.
+  Daem does not import Pi servers or infer ambient names on other targets. Config
+  convergence, package version, trust, approval, runtime readiness, endpoint
   health, tool inventory/policy, credentials, package/cache ownership, and
   broader host ownership remain separate or unsupported concerns. See the [MCP
   Servers](#mcp-servers) table, [Host Integration

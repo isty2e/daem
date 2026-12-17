@@ -131,7 +131,7 @@ func TestClassifyFailureDerivesClosedPublicFacts(t *testing.T) {
 			name: "joined stale snapshot does not mask unprovable access after effects",
 			err: errors.Join(
 				mutation.StaleSnapshotError{},
-				fmt.Errorf("replan after MCP provider prerequisite: %w", fileset.ErrFileSetAccessUnprovable),
+				fmt.Errorf("post-host-route native suffix: %w", fileset.ErrFileSetAccessUnprovable),
 			),
 			result:  CommandResult{ExecutionAttempted: true},
 			reason:  FailureReasonFileSetAccessUnprovable,

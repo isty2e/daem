@@ -15,9 +15,9 @@ To capture existing settings, start with [Use An Existing Environment](migration
 - [Output flags, flag inventory, and JSON versions](#presentation-flags)
 - Commands: [`version`](#version), [`init`](#init), [`import`](#import),
   [`import agent-config`](#import-agent-config),
-  [`add`](#add), [`remove`](#remove), [`unmanage extension`](#unmanage-extension),
-  [`unmanage agent-config`](#unmanage-agent-config), [`attach extension`](#attach-extension),
-  [`lock`](#lock), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
+  [`add`](#add), [`remove`](#remove), [`unmanage`](#unmanage), [`manage`](#manage),
+  [`attach extension`](#attach-extension), [`adopt`](#adopt), [`release`](#release),
+  [`lock`](#lock), [`update`](#update), [`outdated`](#outdated), [`list`](#list), [`status`](#status),
   [`replace agent-config`](#replace-agent-config), [`apply`](#apply),
   [`recover`](#recover), [`migrate state`](#migrate-state),
   [`migrate metadata`](#migrate-metadata), [`doctor`](#doctor),
@@ -34,8 +34,10 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Start | `import` | Build desired state from existing agent files. |
 | Author | `add` | Add or extend one desired resource and refresh its lock result. |
 | Author | `remove` | Narrow or remove one desired resource and refresh its lock result. |
-| Author | `unmanage` | Release management of a selected extension or native configuration without removing host content. |
-| Resolve | `lock` | Resolve the manifest into the exact adjacent lockfile. |
+| Author | `unmanage` | Exclude selected resources or a key from management without removing the recipe. |
+| Author | `manage` | Clear exclusions for resources the recipe supplies. |
+| Resolve | `lock` | Sync manifest and working changes while keeping matching locked versions. |
+| Resolve | `update` | Advance one or all of the locked source versions. |
 | Resolve | `outdated` | Check whether locked source identities can advance. |
 | Inspect | `list` | Enumerate declarations or managed-output ownership. |
 | Inspect | `status` | Compare desired, locked, managed, and live state. |
@@ -45,6 +47,8 @@ To capture existing settings, start with [Use An Existing Environment](migration
 | Operate | `refresh` | Refresh one exact declared and locked host extension relation. |
 | Reconcile | `apply` | Reconcile the locked environment. |
 | Reconcile | `recover` | Recover one operation or finish its retained journal cleanup. |
+| Management authority | `adopt` | Take over selected existing matches without installing anything. |
+| Management authority | `release` | Give up local management and keep installed content. |
 | Management authority | `attach extension` | Record the original home of selected Codex plugins. |
 | Management authority | `migrate state` | Move the default user manifest's legacy state authority or recover that migration. |
 | Management metadata | `migrate metadata` | Convert recorded management formats or recover that conversion without reinstalling outputs. |
@@ -195,7 +199,7 @@ normalized effective target set already includes the selected target.
 
 ## Execution Modes
 
-Use `--dry-run` to inspect a change before making it. For example, `daem lock`
+Use `--dry-run` to inspect a change before making it. For example, `daem lock` or `daem update`
 writes the lock immediately, while `daem apply` normally shows a plan and
 asks first. Do not pipe `yes` into an interactive command: confirmation needs
 terminal stdin, stdout and stderr. Use the command's noninteractive mode only
@@ -212,10 +216,7 @@ cover read-only queries, operations that can skip a prompt, and JSON mode.
   effects, failures, destructive implications, uncertainty, and the nearest
   corrective action.
 - Relation-action rows describe relation decisions, not every planned host
-  effect. A no-op row means the relation itself needs no change. An Adapter
-  provider package can still need reinstalling, reported separately as
-  `provider_prerequisite: install_required`. During `apply`, that prerequisite
-  can replay the host install route.
+  effect. A no-op row means the relation itself needs no change.
   Observation-only rows include the reason; neither kind implies removal or
   verified runtime readiness.
 - On POSIX platforms, concrete next commands are rendered from an argument
@@ -305,6 +306,7 @@ flags.
 | `add mcp-server` | `--arg`, `--diff`, `--dry-run`, `--env-from`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `add skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--name`, `--path`, `--ref`, `--scope`, `--target`, `--verbose` |
 | `add skill-group` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--member`, `--path`, `--ref`, `--scope`, `--target`, `--verbose` |
+| `adopt` | `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose`, `--yes` |
 | `apply` | `--diff`, `--dry-run`, `--expect-plan`, `--ignore`, `--json`, `--key`, `--manage-existing`, `--manifest`, `--only`, `--target`, `--verbose`, `--yes` |
 | `doctor` | `--all-targets`, `--json`, `--manifest`, `--target`, `--verbose` |
 | `import` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--merge`, `--scope`, `--source-dir`, `--target`, `--verbose` |
@@ -314,6 +316,7 @@ flags.
 | `list paths` | `--json`, `--manifest`, `--target`, `--verbose` |
 | `list resources` | `--json`, `--manifest`, `--target`, `--verbose` |
 | `lock` | `--dry-run`, `--json`, `--manifest`, `--verbose` |
+| `manage` | `--diff`, `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `outdated` | `--check`, `--json`, `--manifest`, `--verbose` |
 | `probe mcp-server` | `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--timeout`, `--verbose`, `--yes` |
 | `recover` | `--baseline-tree`, `--declarations`, `--dry-run`, `--json`, `--legacy-user-state`, `--manifest`, `--release-output-ownership`, `--verbose`, `--yes` |
@@ -321,6 +324,7 @@ flags.
 | `migrate metadata` | `--baseline-tree`, `--dry-run`, `--json`, `--manifest`, `--recover`, `--reference`, `--yes` |
 | `attach extension` | `--dry-run`, `--json`, `--manifest`, `--original-home` |
 | `refresh extension` | `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--timeout`, `--verbose`, `--yes` |
+| `release` | `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose`, `--yes` |
 | `remove extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove hook` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `remove agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
@@ -329,8 +333,8 @@ flags.
 | `remove skill` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
 | `replace agent-config` | `--diff`, `--dry-run`, `--expect-plan`, `--json`, `--key`, `--manifest`, `--verbose`, `--whole-document`, `--yes` |
 | `status` | `--check`, `--diff`, `--json`, `--manifest`, `--target`, `--verbose` |
-| `unmanage extension` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
-| `unmanage agent-config` | `--diff`, `--dry-run`, `--json`, `--manifest`, `--scope`, `--target`, `--verbose` |
+| `unmanage` | `--diff`, `--dry-run`, `--json`, `--key`, `--manifest`, `--scope`, `--target`, `--verbose` |
+| `update` | `--dry-run`, `--json`, `--manifest`, `--verbose` |
 | `version` | `--json` |
 
 ### JSON Schema Contract
@@ -408,9 +412,9 @@ Version `11` added `permission_safety` and explicit `output_ownership_release`.
 [Version `12`](#recover) adds `declaration_transaction` for `--declarations`.
 A terminal journal write can still omit `authority_kind`.
 
-Plan and apply results retain per-binding MCP `host_prerequisite` evidence,
-optional dimension `detail`, the unsupported Pi backend-transition
-classification, managed Pi Git pin-change actions and `pin_change` disclosure.
+Plan and apply results retain the MCP prerequisite dimensions and optional
+`detail` when reporting [MCP status](#status), as well as managed Pi Git
+pin-change actions and `pin_change` disclosure.
 
 Plan version `17` and apply-result version `23` distinguish an unsupported MCP
 effective observer from a supported observer whose evidence is unavailable.
@@ -494,6 +498,11 @@ In output inventory v8, a managed skill's recorded `hash` covers its shipped
 contents. An ownership-blocked row can likewise report the verified shipped
 contents without reading files outside that set. Unmanaged directories are
 still checked as a whole.
+
+Plan v27 and apply result v33 add [`hook_asset_uses`](#reading-script-changes).
+Output inventory v9 separates [the five roles of a managed script](#list).
+Update readers of `targets`: an unresolved match can select a row without
+adding a confirmed user to it.
 
 Consumers must first distinguish `result_type: "cli_error"` from the expected
 ordinary command envelope, inspect that family's `schema_version`, and reject
@@ -938,7 +947,7 @@ Common authoring is intentionally curated:
 | Instruction | name, local/Git source, Git file path/ref, target, scope | S3 source and target-specific placement |
 | Hook | name, event, command, matcher, timeout, target, scope | status text, target overrides, assets, non-command handlers |
 | Host configuration | ID, prepared local/Git/S3 file, target, scope, host path, ownership, syntax | the same declaration fields; target profiles define placement and reservations |
-| MCP server | name, portable command, ordered args, env refs with uppercase source names, target, scope | exact absolute command path, other env source-name spellings, explicit backend, remote transport, auth, cwd, tool policy |
+| MCP server | name, portable command, ordered args, env refs with uppercase source names, target, scope | exact absolute command path, other env source-name spellings, remote transport, auth, cwd, tool policy |
 | Skill | source, Git path/ref, installed name, target, scope | resource id, install mode, repair and source policy |
 | Skill group | source root, exact members, Git path/ref, target, scope | selectors, install mode, repair and per-member policy |
 
@@ -1008,7 +1017,7 @@ Repeating MCP add requires the complete matching environment map, independently
 of flag order. Added, removed, changed or omitted mappings conflict with an
 existing declaration; add does not merge them. To change an existing server,
 edit the manifest, inspect `daem lock --dry-run`, then run `daem lock`.
-Remove/re-add does not preserve manual-only fields or backend selection.
+Remove/re-add does not preserve manual-only fields.
 
 Inputs refused by the `--env-from` name check, and MCP add's argument-shape
 and binding errors, omit submitted values from human and JSON diagnostics.
@@ -1018,16 +1027,19 @@ diagnostics. This is not a guarantee that all misplaced input disappears:
 accepted as a `--manifest` path can appear in later path diagnostics. Output
 suppression does not erase shell history, process arguments or external records.
 
-Without existing Pi bindings, `--target pi` records `backend = "shared"`.
-Add does not query Pi, choose a reader or declare a package for the shared form.
-An existing Pi context keeps its recorded form for new bindings. If you plan
-to extend an existing setup with shared declarations, first follow
-[Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
+For example, preview adding a Pi server to the project:
 
-An explicit `pi-mcp-adapter` package follows the usual extension rules when
-used with shared entries. For a legacy Adapter context, add still supplies a
-missing scoped provider with `npm:pi-mcp-adapter@^2.13.0` or reuses an eligible
-declared provider. Add changes only the manifest and lockfile.
+```sh
+daem add mcp-server demo node --arg server.js --env-from TOKEN=DEMO_TOKEN \
+  --target pi --scope project --dry-run --diff
+```
+
+Use `--scope global` for the Pi agent root. For the first or any later
+server, add writes just the binding and updates the adjacent lock as usual.
+It checks [active Pi names](manifest.md#mcp-servers) before editing. It does
+not run Pi, choose a reader or add an extension. If daem already manages
+older Pi entries, [upgrade them](install.md#upgrading-pi-mcp) before adding
+to the same file.
 
 Extension source is one opaque operand validated against the selected target's
 supported carrier row. Registry and host-source spelling are not separate CLI
@@ -1092,14 +1104,13 @@ managed dedicated file.
 If [drift blocks cleanup](troubleshooting.md#agent-configuration-removal-is-blocked),
 inspect the changed keys or file before deleting anything. To keep the host
 values or file and release management, use
-[`unmanage agent-config`](#unmanage-agent-config) instead of applying the removal.
+[`unmanage`](#unmanage) followed by [`release`](#release) instead of applying the removal.
 
-Removing a Pi MCP row retains any explicit provider extension. A later apply
-uses the stored Native or Adapter codec to remove only its config contribution,
-without needing a working Pi binary for Native retirement. Remaining unowned
-definitions are reported conservatively as fallback, not runtime activation.
-Physical ownership and root-namespace checks still apply. Remove the provider
-extension separately only when the package relation itself is also undesired.
+Removing a Pi MCP row leaves extension declarations alone. A later apply
+uses the recorded file format and ownership to remove the managed entry,
+including its options, without running Pi. Another definition may take
+effect. Daem neither selects a fallback nor removes a package on the server's
+behalf. To keep the entry, [exclude it](#unmanage) instead.
 
 For extension rows, removal expresses desired relation absence. Manual deletion
 of the same row followed by `lock` produces the same later status/apply
@@ -1124,57 +1135,84 @@ source content. Partial removal retains recovery state for a later fresh
 verification and does not authorize unrelated package, cache, trust, session,
 or local-source deletion.
 
-## `unmanage agent-config`
+## `unmanage`
 
-Stop managing a complete declaration while keeping the agent's current
-configuration file intact:
+Use `unmanage` when the installation should stay but daem should stop managing
+it. The command writes an [exclusion](manifest.md#management-exclusions) and
+keeps the recipe. **It does not give up any local claim.** Use
+[`release`](#release) to do that here, or review `daem apply --dry-run` to
+reconcile the whole workspace. Other workspaces using the same manifest
+keep their records until they act on the change.
 
-```bash
-daem unmanage agent-config <id> [--manifest <path>] [--target <target>]
-                           [--scope <scope>] [--dry-run] [--diff]
-                           [--json|--verbose]
+For example, to take over the `model` setting yourself while leaving the
+other keys under management:
+
+```sh
+daem unmanage agent-config preferences --key /model --dry-run --diff
+daem unmanage agent-config preferences --key /model
+daem release agent-config preferences --key /model --dry-run
+daem release agent-config preferences --key /model --yes
 ```
 
-The command removes the declaration when present, removes its source and output
-subjects from the default lockfile when present, and releases its retained
-Snapshot rows and own ownership claims. A document binding is retained when
-other managed members still need it. Other declarations and foreign ownership
-records are preserved. `ownership = "keys"` is released as a whole declaration,
-not one key at a time; `--target` and `--scope` are safety filters, not partial
-release selectors. Ambiguous retained placements and a current declaration that
-conflicts with the retained placement are refused.
+**Upgrading from v0.7.2:** `unmanage extension` used to combine a declaration
+edit and a local release. To keep an extension installed, use
+`daem unmanage extension docs` followed by `daem release extension docs`.
+Update scripts that depended on the old exit status or JSON before running them.
+See [interrupted transactions](troubleshooting.md#manifest-metadata-update-was-interrupted)
+if a previous write did not finish.
 
-Automatic declaration edits operate on `[[agent_config]]` blocks. A declaration
-written in an inline array still works with `lock` and `apply`, but cannot be
-removed automatically: convert it to array-table blocks, or remove the selected
-declaration manually and rerun `unmanage agent-config`. The command refuses before
-releasing management if its declaration edit cannot select that entry.
+### Selecting resources
 
-The original source, declaration, or default lockfile may be missing. The command
-does not read source contents, recreate missing inputs, relock other resources,
-or require the host file to match its last managed value. It does not accept a
-custom lockfile. `--dry-run` previews metadata changes; `--diff` additionally
-shows the declaration edit and requires `--dry-run`. No subsequent `apply` is
-needed to complete a successful management release.
+All four commands accept `<kind> <id>...` or a single `kind/id` reference.
+Kinds are `instruction`, `skill`, `hook`, `hook_asset`, `mcp-server`,
+`extension` and `agent-config`. Use the names of individual skills, including
+members of a group. IDs are literal: `daem unmanage skill hook lint` selects
+two skills. Put options before `--` for an ID starting with a dash.
 
-An interrupted management release retains a journal for `daem recover`. Recovery
-settles the local file transaction before choosing whether to retain or finish
-releasing own metadata; it never reapplies host content or takes a new owner's
-claims. Once that transaction is settled, recovery leaves later manifest and
-default-lockfile edits untouched, even if the declaration has been added again.
-It still requires the recorded State and original control-file locations,
-including symlink targets;
-retargeted control-file symlinks must be restored before retrying recovery.
+Use `--manifest` to select a workspace and `--scope` or repeated `--target`
+to narrow the selection. Hook assets have no target. Specify one `--key`
+with one key-owned agent configuration to select an exact non-root JSON
+Pointer. Without it, the selection covers the resource, not just the keys
+that happen to exist today. If a placement is ambiguous, narrow it before
+retrying. Daem checks the entire selection before offering a change.
 
-If only an unapplied declaration was being removed, rerun the original
-`unmanage agent-config` command to settle its authoring transaction. If that
-transaction had already committed its declaration edit, this retry can report
-that the ID is no longer present after clearing the transaction evidence.
+If Codex and Pi share a skill tree, excluding Pi alone still lets daem
+create, adopt with consent, or update it for Codex. Pi can see those changes.
+Exclude both targets to give up that tree, or use separate supported locations.
 
-JSON output uses the manifest-authoring schema and reports `management`, its
-State and Registry changes, and `host.state = "retained"`. Pending protection
-and conflicting State/manifest authority remain refusal conditions, including
-when no own claim is present.
+`unmanage` can narrow a matching lock without fetching sources. If the recipe
+is already gone, give the exact scope and target, for example
+`daem unmanage extension docs --target codex --scope global`. If the command
+leaves a missing or stale lock alone, run `daem lock` before applying.
+Local release does not require that step.
+
+You can exclude an older Pi name such as `my.demo` without renaming it or
+excluding a separate Codex recipe. Exclude or release a Pi package separately
+from the server. If dropping a package would leave a dangling reference in an
+old lock, `unmanage` writes the exclusion but leaves the lock for `daem lock`.
+
+## `manage`
+
+Clear an exclusion when you want to manage the resource again. Daem needs
+a matching lock and a recipe that supplies the selection. It restores the
+active lock entries using retained version choices where available. It does
+not capture local values. Like `unmanage`, it writes by default. Use
+`--dry-run` to preview and add `--diff` to see the manifest edit.
+
+```sh
+daem manage agent-config preferences --key /model --dry-run
+daem manage agent-config preferences --key /model
+daem adopt agent-config preferences --key /model --dry-run
+```
+
+If you never released the installation, its management can continue.
+Otherwise, [adopt](#adopt) an eligible match or review the ordinary apply
+plan. Restoring a Pi server requires a valid [active name set](manifest.md#mcp-servers)
+across both scopes before the edit.
+
+To lift a whole-configuration exclusion, omit `--key`. This keeps separate
+key exclusions. Lifting a single key under a whole exclusion would
+also expose other keys, so daem refuses it.
 
 ## `attach extension`
 
@@ -1206,7 +1244,7 @@ once. If every record is already attached at that home, there is nothing to
 confirm. Recording a home lets future apply runs manage or remove those
 plugins when that home is selected. The command does not run Codex or change
 plugin files, the manifest, the lockfile, or pending work. To give up
-management instead, use [`unmanage extension`](#unmanage-extension).
+management instead, [exclude the extension](#unmanage) and [release it](#release).
 
 `--dry-run --json` emits attachment schema version `1`. The report includes
 `original_home`, `observed_home` when resolved, and a `records` array with
@@ -1215,69 +1253,126 @@ the extension IDs, exact plugin names, and a per-record `observation` and
 `unfinished_work`, or `no_exact_evidence`. An ineligible selection returns
 `eligible: false` and exits `1`.
 
-## `unmanage extension`
+## `adopt`
 
-Use `unmanage extension` to release daem's exact management authority while
-retaining the host relation and host-owned state:
+Bring existing matches under local management. The [resource selection](#selecting-resources)
+must resolve to one installation per ID. The command needs an active recipe,
+a current lock and an exact, eligible match. It checks the selected resources
+and required dependencies without running host commands. It cannot install
+missing content, replace a different value, or change the scope of ownership.
 
-```bash
-daem unmanage extension <id> [--manifest <path>] [--target <target>]
-  [--scope <scope>] [--dry-run] [--diff] [--json|--verbose]
+For example, after an import and lock, you can adopt just two of the existing
+skills. Other matching skills stay unmanaged:
+
+```sh
+daem adopt skill oracle lint --dry-run --json
+daem adopt skill oracle lint --yes --json
 ```
 
-Unmanage is a desired/derived-state write, not a host/runtime effect. It accepts
-the same selection and presentation rules as `remove extension`, does not
-accept `--yes`, and never invokes a host removal route. It removes the selected
-declaration when present, its current lock entry, and the exact daem managed
-claim or pending management fact while retaining host state. It may release
-those retained facts after manual manifest omission. A subject with neither a
-declaration nor a management fact is not found; ambiguous or stale identity
-fails without partial writes.
+Naming a resource consents to adoption. You still need to approve the change.
+An unowned hook handler needs that consent even if daem already manages a
+sibling in the same file. If the handler requests a script, daem can adopt
+a matching file with it or reuse an already managed match. You can also
+adopt the script first. Doing so does not adopt any handler. Select
+`hook_asset` by name without `--target` for either handoff.
 
-When release updates State or shared claims, it uses the opportunistic format
-maintenance described under [apply](#apply). A manifest/lock-only release does
-not start conversion.
+To create or update content, add a consumer to a shared skill or instruction,
+or change ownership from keys to a whole file, review [`apply`](#apply) instead.
 
-The default human result must always include `host: retained` plus manifest,
-lockfile, and management-state outcomes. Verbose output may add the exact
-claim and route identities but may not imply current host usability.
+## `release`
 
-Structured output uses the [manifest-authoring JSON family](#json-schema-contract);
-its unmanage rows retain their existing shape:
+Give up local management without removing the installation. First
+[exclude the selection](#unmanage). Removing the recipe alone requests
+removal, not release. Daem checks its own records and claims even if the
+source is gone, the lock is stale or the installed value has changed.
+If the manifest itself is absent, only a whole `agent-config` can be
+released from retained records. An unreadable manifest still blocks release.
 
-- `command` and `operation` are `unmanage`;
-- the single change has manifest `change_kind =
-  "would_remove"|"removed"|"unchanged"` and management `status =
-  "would_release"|"released"|"not_present"`;
-- top-level `management` contains the same status plus exact `statefile` and
-  shared `registry` path/status objects;
-- top-level `host.state` is always `retained`; global rows additionally report
-  `host.ambient_consumers = "unobservable"`.
+```sh
+daem release extension docs --dry-run
+daem release extension docs --yes
+```
 
-Dry-run emits `would_release` when a claim exists. Write emits `released` only
-after every affected manifest/lock/state/registry owner commits. `not_present`
-is a successful claim no-op only when a selected declaration was removed in
-the same transaction; if both declaration and claim are absent, no result
-envelope is created and the command exits `1`.
+`daem release skill debug` checks group patterns without reading the
+group's source. Suppose your records show only Codex using
+`.agents/skills/debug`, its recipe is gone, and an Antigravity CLI group
+could install `debug` there. If you excluded Codex, daem warns and lets
+you release the directory. If you excluded only Antigravity CLI, daem
+refuses: the pattern alone can't prove the group includes `debug`.
 
-`unmanage extension` refuses both dry-run and write before reading selected
-metadata while apply recovery or incomplete journal cleanup remains. Run `daem
-recover --dry-run` first when it can produce a plan; markerless residue and
-published metadata-transaction markers remain afterward. If the state directory
-cannot be inspected, restore access before recovery.
+If you want daem to keep managing the directory when the group needs it,
+run `daem lock` and `daem apply --dry-run` **before releasing it**. With
+a matching tree, ordinary apply can switch users in place if the group
+includes `debug`, or release the directory if it doesn't.
 
-An interrupted `unmanage extension` can leave a record covering the manifest,
-lockfile, State and carrier claims. The record blocks commands that require a
-clear file set, including `unmanage extension --dry-run`. To settle it, retry
-the write with the original workspace and resource selection. The command
-checks that the files are within its write scope, settles the record, then
-prepares the requested release. If you do not want the release, leave the
-record in place and stop. The record is outside the scope of
-[declaration-only recovery](#recovering-an-interrupted-declaration-edit).
+If you release first and the group later supplies `debug`, lock again.
+While Codex stays excluded, use `daem adopt skill debug --target antigravity-cli`
+to bring the matching tree back under management. `apply --manage-existing`
+isn't enough for this ID.
+
+Releasing a hook leaves its handler in place. If it was the last managed user
+of a script, daem hands the file back too. If another managed hook uses it,
+daem keeps managing it but will leave this copy on disk when that last user
+leaves. If the records cannot establish whether to hand back the file,
+daem stops. You can explicitly exclude and release the script itself
+without releasing its handlers.
+
+Use ordinary apply to drop just one consumer of a shared skill or instruction
+that stays managed. Releasing an extension cannot cancel a pending Pi pin change.
+
+### Approval and results
+
+Neither local command edits the manifest, lock or installed content. Both
+accept the same [selectors](#selecting-resources). Preview with `--dry-run`.
+For writes, confirm in a terminal or use `--yes`. With `--json`, specify
+either `--dry-run` or `--yes`. **`--yes` approves the current request**, not
+an earlier preview. Neither command accepts `--expect-plan`, `--only`,
+`--manage-existing` or `--ignore`. Daem rechecks the selection and the
+direction of the change under the write leases.
+
+JSON previews use reconciliation plan version `27` and writes use apply
+result version `33`. The `command` field identifies the operation. The `handoff`
+object lists the requested `resources`, any `targets`, `scope` or `key` you
+specified, and `change_required`. An `adopt` preview reports the selected
+`lockfile`. A `release` preview omits it because release does not read the lock.
+
+A retry may have no work left. Check the write outcome before assuming that
+management changed. If the release outcome is uncertain, inspect
+`daem recover --dry-run` in the original workspace before retrying.
+Recovery does not start later work.
+
+### Reading script changes
+
+`hook_asset_uses` compares the proposed changes at each script destination.
+A move can have two rows. A release comes before reconciliation. Each
+phase starts from the previous phase's proposed result. An unchanged retry
+returns `[]`. These rows don't add to `action_count` or expand the request.
+
+- `before` and `after` are `null` for an unmanaged file. Otherwise they show
+  the same target lists as `list outputs` and whether daem must leave this
+  copy in place (`retain_installation`).
+- In `hooks`, a null side means daem does not manage the handler. For a
+  managed handler, `substitution` records whether daem verified the script
+  as an input to this command. `reference` says whether the recorded command
+  points at this installation. Either answer can be `null` if unknown.
+  `accepts_request` identifies a request that would be fulfilled now.
+- `file_work` describes creation, adoption or repair. It lists the requesting
+  targets and whether the work depends on a handler change. Check
+  `keep_if_deferred` to see if file work can go ahead even if all those
+  handlers must wait. For reuse, handback or removal this field is `null`.
+  Check the path actions for removal.
+- `withdraw_targets` lists the parts of a preparation or older record selected
+  for withdrawal even if no request is fulfilled. For example, if accepting
+  Codex would clear a two-tool preparation but Codex is deferred, the other
+  part stays unless its withdrawal was approved separately.
+
+A write can stop after release. Check `path_release.outcome` and
+`path_release.remainder_attempted`, as well as errors and `deferred_outputs`.
+A planned row does not tell you that a write succeeded.
 
 ## Authoring JSON
 
-Init uses schema `1`. Add, remove, import, and unmanage share the
+Init uses schema `1`. Add, remove, import, manage and unmanage share version `8` of the
 [manifest-authoring JSON family](#json-schema-contract) with these common fields:
 
 | Field | Meaning |
@@ -1288,17 +1383,24 @@ Init uses schema `1`. Add, remove, import, and unmanage share the
 | `resource_count`, `change_count`, `changes` | addressed resources, change-row count, and typed change rows |
 | add `unchanged` | optional array of already-satisfied `{kind, name}` resource identities |
 | `has_errors`, optional `warnings` | result classification |
-| unmanage `management`, `host` | exact management-state outcome and retained-host projection |
+| `manage` and `unmanage` | `policy` (`proposed`, `written` or `unchanged`), `selected`, optional `placements`, `needs_lock` and `next_step`. Both `management` and `host` are `unchanged`. |
 | import `summary`, `scans`, `skipped`, `merge_results` | exhaustive observation and merge rows |
 
 For an already-satisfied add, `resource_count` is `1`, `change_count` is `0`,
 `changes` is `[]`, and `unchanged` contains the addressed resource. It has no
 prospective manifest block and does not generate a duplicate warning. Its
 `lockfile.status` independently reports `would_write`, `written`, or
-`unchanged`. If add must insert a missing Pi MCP provider, that insertion is
-still a change even when the requested server is already declared. Changed
-add/remove, import, and unmanage retain their row shapes; resource names and
-references follow [Resource Names And Identifiers](#resource-names-and-identifiers).
+`unchanged`. Adding one new Pi server produces one declaration change.
+`manifest_block` shows the actual TOML edit, with no `backend` or package
+selection.
+
+For policy edits, `selected` lists the addressed units, including any exact
+`key` pointer. `changes` lists the edits, and `change_count` is its length.
+A lock can be `unchanged` while `needs_lock` is true. For shared paths,
+`placements` distinguishes all declared `consumers` from the targets still
+`managed` by the recipe. These are not claims about the local installation.
+Resource names and references follow
+[Resource Names And Identifiers](#resource-names-and-identifiers).
 Consumers must explicitly accept the current manifest-authoring version in the
 [version table](#json-schema-contract).
 
@@ -1342,8 +1444,18 @@ daem lock [--manifest <path>] [--dry-run] [--json|--verbose]
 
 Lock parses and normalizes the whole manifest, resolves and validates lockable
 sources, expands skill-group selectors, computes replayable skill repairs when
-authorized, and writes `daem.lock.toml` beside the selected manifest. It writes
-by default. A lock write can reuse [a cached full Git commit pin](manifest.md#sources)
+authorized, and writes `daem.lock.toml` beside the selected manifest by default.
+New locks use [schema 9](install.md#lockfile-schema-9).
+
+`lock` reads local files and mutable S3 objects again. It keeps the recorded
+Git commit or immutable S3 version for a resource whose source still matches.
+If that version is unavailable, the command fails rather than switching to
+the latest one. A new source needs a new resolution. The same rules apply
+when `add` or `remove` regenerates the lockfile.
+
+To move to a newer version of a branch, tag or versioned object, use
+[`update`](#update).
+A lock write can reuse [a cached full Git commit pin](manifest.md#sources)
 without contacting the remote.
 
 `--dry-run` resolves sources from the selected manifest and compares with the
@@ -1351,8 +1463,8 @@ lockfile as it stands when a comparison is available. It does not check or
 clear the selected workspace's local recovery records. Source resolution uses
 a temporary cache and leaves the persistent cache and lockfile unchanged.
 Legacy user-state and shared metadata checks still apply. A successful preview
-does not mean `daem lock` can write. A floating source may also resolve
-differently when you run the write later.
+does not mean `daem lock` can write. Working files and sources that need a
+new resolution can change between preview and write.
 
 Before writing, `lock` can clear an interrupted update's recovery record if the
 record covers only the selected manifest and its default lockfile and both
@@ -1364,13 +1476,13 @@ manifest/lockfile update leaves journal recovery alone.
 See [interrupted manifest updates](troubleshooting.md#manifest-metadata-update-was-interrupted)
 if the recorded files do not match or an active journal blocks cleanup.
 
-If the first non-comment, nonblank line identifies the current lockfile schema
+If the first non-comment, nonblank line identifies lockfile schema 7, 8 or 9
 but the TOML body is damaged, `lock` can rebuild the entire file from the
 current manifest and sources. Preview the rebuild with `--dry-run`. The file
 must remain the one that was checked, and its destination must not overlap the
 manifest or a local source. Unknown or newer versions, unreadable files, and
 valid TOML with unrecognized lock contents are preserved. `apply`, `status`,
-`outdated`, and commands that edit the manifest and lock together do not rebuild
+`outdated`, `update`, and commands that edit the manifest and lock together do not rebuild
 a damaged lock.
 
 Default output says that no changes were applied to agents before it lists
@@ -1418,42 +1530,87 @@ agent configuration destination is `agent_config_destination` in this list.
 If no named reason applies to a changed entry, the reason is `locked_contract`
 (`locked contract` in the default view).
 
+## `update`
+
+```bash
+daem update [<kind> <id> | <kind>/<id>] [--manifest <path>] [--dry-run] [--json|--verbose]
+```
+
+Use `update` to follow Git branches and tags or to fetch the latest version
+of an S3 object with no declared `version_id` and an immutable version in the
+lockfile. With no argument it checks all such sources. It leaves local files,
+mutable objects and explicitly pinned versions out of the update. To change a
+fixed version, edit the manifest and run [`lock`](#lock).
+
+For example, if `skill/notes` and `instruction/project` both follow `main`,
+these commands update only the skill, then show the proposed host changes:
+
+```bash
+daem update skill/notes --dry-run
+daem update skill notes
+daem apply --dry-run
+```
+
+You can select a `skill`, `instruction`, `hook_asset` or `agent-config` by ID.
+A skill selected by `include` shares a revision with the other matches in its
+group. If moving it would also select another member, including a new one,
+daem names the other skill and stops. Run `daem update --dry-run` to review
+the full update before deciding whether to update all sources.
+
+`update` requires a readable lockfile that matches the manifest. If you edited
+the manifest, synchronize it first. `update` writes the lockfile without
+prompting and leaves agent files alone. It resolves the selected sources
+again at write time, so a branch can move after your preview.
+
 ## `outdated`
 
 ```bash
-daem outdated [--manifest <path>] [--check] [--json|--verbose]
+daem outdated [<kind> <id> | <kind>/<id>] [--manifest <path>] [--check] [--json|--verbose]
 ```
 
-`outdated` shares source resolution with `lock` and compares the candidate
-identities with the current lockfile without writing anything persistent. It
-requires a clear local file set before reading the manifest, even when a
-`lock` write could clear a verified completed declaration record. See
-[Manifest Metadata Update Was Interrupted](troubleshooting.md#manifest-metadata-update-was-interrupted).
-A valid schema 6 lockfile works as a baseline for `outdated`;
-`lock --dry-run` previews its replacement without a comparison.
-Default current output is count-only. When the lock is stale, `outdated` uses
-the same change list as `lock --dry-run` and tells you how to refresh it.
-`--verbose` keeps the detailed `changed=` reasons, checked current identities
-and bounded refs. `--check` keeps the same human output and exits `1` when any
-lock identity would change. Operation errors also exit `1`; with `--json`,
-check for `cli_error` before treating that status as a comparison with changes.
+`outdated` previews the same versions as `update --dry-run`. For example,
+`daem outdated skill/notes` checks the branch or tag for that skill. Use
+`daem lock --dry-run` instead to check local file or manifest changes.
+Both source update previews use temporary caches. Neither preview nor an
+update write clears [interrupted declaration updates](troubleshooting.md#manifest-metadata-update-was-interrupted).
+Resolve those first, even if the files already match the completed edit.
 
-Lock and outdated JSON schema version is `6`. It includes command and mode,
-manifest and derived lockfile paths, and `entry_counts` for the newly resolved
-subjects and order constraints. `previous_status` replaces `previous_found`:
+`--check` preserves the output and exits `1` if a selected version would
+change. An operation error also exits `1`; with `--json`, check for
+`cli_error` before treating the result as a comparison.
+
+### Lock comparison JSON
+
+`lock`, `update` and `outdated` use JSON schema version `7`. The result includes
+command and mode, the manifest and lockfile paths, and `entry_counts` for
+the candidate subjects and order constraints. `previous_status` tells you
+whether the old lock was comparable:
 
 | `previous_status` | Meaning |
 | --- | --- |
 | `comparable` | The previous lock was read and compared. |
 | `missing` | There was no previous lockfile; the comparison uses an empty baseline. |
-| `legacy` | `lock` resolves a replacement for a supported older schema without reading its contents. |
-| `damaged` | `lock` resolves a replacement for a current-schema file with damaged TOML. |
+| `legacy` | `lock` can replace a schema 3–6 lock without reporting a comparison. |
+| `damaged` | `lock` can rebuild a schema 7, 8 or 9 lock with damaged TOML. |
 
-For `legacy` and `damaged`, `has_changes`, `change_counts`,
-`order_change_counts`, `subject_changes`, and `order_constraint_changes` are
-all `null`. For `comparable` and `missing`, those fields report the comparison,
-including before/after extension order for changed classes. `outdated` only
-reports `comparable` or `missing` and its `--check` exits are unchanged.
+For `legacy` and `damaged`, `has_changes`, `change_counts`, `order_change_counts`,
+`subject_changes`, `order_constraint_changes` and `skill_listing_changes` are
+`null`. `update` and `outdated` require `comparable` and can compare a valid
+schema 6 lock. A format upgrade alone does not set `has_changes`.
+
+For comparable locks, `order_constraint_changes` includes the old and new
+extension order for each changed class. Each `skill_listing_changes` entry
+identifies a group by its `declaration` fingerprint and gives the `before`
+and `after` revisions. A group revision can change even when no active
+resource changes, so use `has_changes` rather than counting changed subjects.
+
+For MCP entries in `subject_changes`, the `before` and `after` objects use
+`realization.adapter_contract_version` to identify the file format, not an
+installed package version. Both Pi scopes
+use `pi-shared-mcp-stdio-v1`. The older `pi-native-mcp-stdio-v1` and
+`pi-mcp-adapter-stdio-v1` describe earlier records. These are not manifest
+values. A change of format can require a [relock](install.md#upgrading-pi-mcp)
+even with unchanged TOML.
 
 Carrier-derived subject names, source namespaces, relation keys, managed
 instance keys, and host-load identities are emitted unchanged only when the
@@ -1509,7 +1666,7 @@ reason and bounded owner/conflict detail so they agree with `status` without
 being mislabeled as unmanaged. It is an ownership inventory, not a convergence
 report; use status for the complete plan. It reads the statefile, ownership
 claims, and selected output paths or config documents, but it does not refresh
-sources or probe providers, delegated routes, runtime health, or extension
+sources or probe delegated routes, runtime health, or extension
 order. Aggregate rows identify the selected contribution and intentionally do
 not report a hash for the whole shared config file. An unmanaged aggregate row
 requires fresh codec evidence that the subject's contribution is physically
@@ -1518,11 +1675,21 @@ ambiguous siblings. A target filter selects rows without truncating a shared
 path row's complete canonical `targets` consumer set. List commands never
 truncate rows.
 
-For a managed hook asset, the target list includes both the asset's recorded
-targets and the targets of recorded hooks that reference that path. A hook
-added only to the manifest or lock does not count. When the lock names a new
-path for the same asset, `list outputs` reports ownership problems at the
-affected path rather than assigning them to the planned replacement.
+For a managed hook asset, `targets` combines four lists. A tool can appear
+in several:
+
+- `prepared_targets`: the file was installed or adopted for these tools but
+  no handler has yet accepted that preparation.
+- `legacy_targets`: older records name the tool but do not say why.
+- `substitution_targets`: daem verified the script as a command input.
+- `referencing_targets`: a recorded command refers to this installation.
+
+A fifth list, `candidate_targets`, makes possible matches discoverable. A
+target filter also searches this list, but a candidate alone does not add
+a user to `targets`. Without a filter you can see a managed file even when
+all five lists are empty. Adding a hook to the manifest alone changes none
+of these lists. If the lock names a replacement, daem checks ownership at
+the old and new paths separately.
 
 If the current lock does not provide a matching asset path for a selected
 hook, `list outputs` still shows recorded outputs and observable ownership
@@ -1611,11 +1778,31 @@ Status is read-only. It reports convergence across desired resources, exact
 lock identity, managed-state ownership, current host observations, modeled
 relation observations, and retained historical attempt diagnostics.
 
+If `main` advances after you run `daem lock`, `daem status --check` can still
+pass: it checks the installation against the locked commit. `daem apply` uses
+that same commit. Neither switches to the tip of `main` if the commit is
+unavailable. Use [`daem outdated`](#outdated) to see if the branch has moved.
+
+With a [schema 9 lock](install.md#lockfile-schema-9) and `ownership = "keys"`,
+`status` and ordinary `apply` check the values they need from a local file
+or an S3 object without an immutable version. Suppose you lock `model` and
+then add `timeout` to the source. If `model` still has the same value,
+`status --check` can pass and `apply` leaves `timeout` alone. Use
+`daem lock --dry-run` to see new keys, even if the last lock selected none.
+Older locks still require an exact source match.
+
 Default status rows name the resource, target and scope, then show the observed
 state or pending work. For example, `instruction/project  codex (project)` may
 show `output: pending (missing output)`. `apply` uses the same resource and
 location notation to show what it would do or what completed. `--check` changes
 the exit status, not the report. Use `--verbose` for per-subject evidence.
+
+If daem cannot read the source for a managed setting, `status` marks the
+setting as blocked and still reports independent work, such as the project
+instruction. This also applies to a setting you removed from the source and
+relocked but have not yet removed from the host. Restore access to the source
+and check again. If the setting has returned, use `daem lock --dry-run` to
+review the change before relocking.
 
 Use `daem status --diff` to compare the host with the current lock, even when
 drift blocks apply. The installed baseline tells you whether the host changed,
@@ -1628,28 +1815,19 @@ If either file contains recognized credential syntax or cannot be safely
 inspected, status reports the difference without showing either file's contents.
 A valid report still exits zero unless `--check` finds the selection non-clean.
 
-Read-only means no managed configuration or state mutation. For Native Pi MCP,
-status may run the bounded `pi --version` observation; it does not execute
-npm/pnpm/Bun location queries. See
-[Pi Native And Adapter](host-integrations.md#pi-native-and-adapter).
-Version observation does not request installation, updates or server startup.
+Read-only means no managed configuration or state mutation. For Pi MCP,
+status checks the selected file and ownership without running Pi. An
+[upgrade](install.md#upgrading-pi-mcp) can show pending management work even
+when the file needs no edit. Until it settles, `status --check` fails. A
+blocked Pi document does not hide independent results.
 
-Native qualification failures are per-binding `host_prerequisite = unqualified`
-evidence with a closed reason and causal detail. Other targets' status remains
-visible. They block `status --check` and publication, not plain status reporting.
-Native bindings require current host qualification evidence; other MCP bindings
-report `host_prerequisite = not_applicable`, separately from any Adapter
-`provider_prerequisite`. These dimensions do not certify runtime readiness.
-
-Unqualified host prerequisites use these reasons:
-
-| Reason | Meaning |
-| --- | --- |
-| `HOST_VERSION_UNQUALIFIED` | A stable Pi version in the admitted Native range was not observed. |
-| `HOST_SETTINGS_UNOBSERVED` | The applicable settings or source metadata cannot be interpreted within the bounded observation contract. |
-| `HOST_BUILTIN_DISABLED` | The applicable builtin MCP selection is disabled. |
-| `HOST_BUILTIN_UNOBSERVED` | Builtin selection depends on unsupported static selector syntax. |
-| `HOST_ADAPTER_CONFIGURED` | Known Adapter intent remains configured, regardless of its package filters. |
+In `mcp_statuses`, each Pi row uses `adapter_contract_version` for the
+[file format](#lock-comparison-json). In `host_dimensions`, both
+`host_prerequisite` and `provider_prerequisite` are `not_applicable`.
+The row omits `current_provider_version`. `effective_shadowing` is
+`unobserved` with reason `EFFECTIVE_OBSERVER_UNSUPPORTED`: daem doesn't
+predict which definition Pi loads. Use [`doctor`](#doctor) to investigate
+a reader problem.
 
 Default output groups each resource's selected placement or shared consumer
 set with its output/configuration transition and associated MCP observations.
@@ -1706,6 +1884,19 @@ false without setting the second, and an error-grade diagnostic alone does not
 make the observed outputs non-clean. `apply --dry-run` has no `check_clean`
 field. See the [status contract](../openspec/specs/inspection-cli/spec.md#requirement-report-status-and-check-cleanliness-independently)
 for the full predicate. Neither field authorizes an apply.
+
+Suppose Codex and Pi both request `AGENTS.md`, but you have run only
+`daem apply --target codex --yes`. If the file is current and there is no
+other work, `daem status --target codex --check` succeeds. The shared row
+lists both requests and shows that only Codex was recorded. For Pi,
+`daem status --target pi --check` exits 1: daem still needs to record Pi’s
+use of the file. It need not create the file again.
+
+If daem cannot read an installed instruction or skill, or cannot acquire
+its locked source, `status` can still show independent work. The affected
+path is blocked (`missing_live_observation`), not a missing output to create.
+`--check` exits 1. For example, if a locked Git commit is unavailable,
+daem cannot use the current branch tip in its place.
 
 If the selected Codex home or plugin configuration cannot be inspected, status
 can still report other targets. A retained plugin claim means daem kept its
@@ -1811,13 +2002,13 @@ daem apply [--manifest <path>] [--target <target> ...]
 
 `apply --dry-run` reports every selected mutation, blocker, delegated/host
 route, destructive implication, and uncertain postcondition without performing
-those mutations or routes. Native Pi MCP qualification may run the same
-bounded observation queries described under [status](#status). Both the plan
-and the write result can include the owner's [permission protection observation](#reading-permission-protection).
-An unqualified Native binding refuses the whole selected plan before publication;
-apply does not silently skip it and publish the other work. Narrow by target with
-`--target`, or select independent direct work by name. This preflight rule does not promise
-rollback for a later delegated failure after effects begin.
+those mutations or routes. Both the plan and the write result can include the
+owner's [permission protection observation](#reading-permission-protection).
+A Pi MCP entry needs no preliminary package operation. An independently
+selected package still has its own checks and can block the selected plan.
+Preflight does not promise rollback for a later delegated failure after
+effects begin.
+
 In a terminal, `apply` can offer to leave conflicting outputs alone and apply
 the independent work. For example, if you changed the Pi theme in the host,
 you can leave it alone and update project instructions. The preview lists both
@@ -1838,6 +2029,14 @@ daem has not started.
 zero changes and deferred outputs; use `status --check` to check whether
 everything is current.
 
+For Pi MCP, deferring a removal also defers any insertion that needs it to
+[avoid a name collision](host-integrations.md#what-changes-in-the-file).
+When upgrading older records, a deferred conflict on one upgrade or old
+retirement holds all those changes in the same file, even retirement of an
+already absent entry. This also applies to conflicts found during rechecks.
+An invalid declaration or [unsupported combination](install.md#upgrading-pi-mcp)
+cannot be deferred.
+
 Use `--only` to apply a declared `instruction`, `skill`, or `agent-config`
 output. Repeat it to select more than one resource. Use `--target` to resolve a
 resource with multiple placements. When selecting one key-owned `agent-config`,
@@ -1847,6 +2046,14 @@ repeat `--key` to name exact atomic keys as RFC 6901 pointers. For example:
 daem apply --target pi --only instruction/project --dry-run
 daem apply --only agent-config/preferences --key /tui/notifications --yes
 ```
+
+For a declared instruction or skill, `--only` counts both requested paths
+and paths where daem still records a selected target. Suppose you switch
+from Codex at `AGENTS.md` to Claude Code at `CLAUDE.md` and run `daem lock`.
+While both paths need work, `--only instruction/project` is ambiguous.
+Add `--target codex` to preview the departure alone, or omit `--only` to
+preview the whole transition. If a move requires both ends, selecting just
+one cannot authorize it.
 
 An explicit selection leaves other outputs and their management records in
 place, even for independently editable keys in the same settings file. If you
@@ -1858,6 +2065,13 @@ or release management while keeping a key. Use
 `status --check` to check convergence for the workspace or requested targets;
 success for named apply work leaves any unselected drift visible there.
 
+If your Codex settings and project instructions use separate sources,
+`daem apply --only instruction/project` can still update `AGENTS.md` while
+the settings source is unavailable. If you select both, daem needs both
+sources before it writes either output. And if the settings use `AGENTS.md`
+itself as their source, daem refuses to overwrite it even when you select
+only the instruction.
+
 To bind unattended execution to a specific reviewed selection, preview it with
 `--only ... --dry-run --json`, then pass the returned `fingerprint` with the same
 selection, `--yes`, and `--expect-plan`. A change to the selected effects or
@@ -1866,6 +2080,12 @@ key does not by itself invalidate approval. A preview that is blocked or needs
 recovery cleanup does not issue a fingerprint. A blocked preview reports why
 the selected work cannot proceed. Named previews and write results identify the
 subset with `selection: "named"`; use `status` for diagnostics about other work.
+
+Approval also covers who shares a selected file or directory. If you preview
+`--only instruction/project --target codex` and then add Pi at the same
+`AGENTS.md` and relock, preview again. Adding a separate `GEMINI.md` alone
+does not invalidate that approval. Repeating or reordering the same target
+filters does not change the selection.
 
 In the default preview, rows name what daem will do and where. An extension
 install names the host that will run it. An ownership-record update explicitly
@@ -1897,6 +2117,12 @@ replacement, cache retention or rollback of completed removal. Admitted Pi Git
 pin changes retain their in-place route. See
 [managed source handoffs](host-integrations.md#managed-source-handoffs) for
 supported boundaries, source swaps, retry and ownership-preserving alternatives.
+
+New script records and verified hook inputs require State v22 (v23 with a
+recorded statefile location). Older target lists remain readable without a
+rewrite. They do not prove which handler requested the file. Use a version
+that understands these records for recovery too: new script journal entries
+record the affected tools separately from verified command inputs.
 
 Before a non-no-op apply, daem may upgrade management metadata without changing
 managed content. This maintenance has its own transaction and may finish even
@@ -1969,8 +2195,9 @@ shadowed, stale, unavailable, ambiguous, or conflicting rows cannot acquire a
 claim. Antigravity CLI external rows remain source-inexact because current host
 state does not retain their declared marketplace source.
 
-`apply --dry-run --diff` emits one diff per physical file: singular `target` for
-one consumer or the complete canonical `targets` for a shared file. Collection
+`apply --dry-run --diff` groups file previews by physical file: singular `target`
+for one consumer or the complete canonical `targets` for a shared file. Pi MCP
+entry changes appear in the action list, outside the file diff count. Collection
 allows up to 4 MiB of combined current and desired content per file, 16 MiB per
 operation, and 4,096 managed-path decisions. It marks omitted content and reports
 the count of uninspected decisions if the decision limit is reached.
@@ -2020,6 +2247,22 @@ order only; Pi rows describe runtime precedence. A carrier install or removal
 that must settle first is reported as `conditional_after_carrier_change`
 instead of an executable order mutation.
 
+In plan v25 and apply result v31, an instruction or skill action lists
+`uses` by target. Read the flags independently: `selected` matches the
+target filter, `requested` means the target currently asks daem to manage
+this path, and `recorded` describes local management before the operation.
+A move can include `previous_uses` for its old path or `move_sources`
+linking a new path to separate departure actions.
+
+For [management exclusions](manifest.md#management-exclusions), `status`
+reports `path_exclusions`. It lists
+selected declarations, even when no work remains. On a path, `exclusion`
+can identify a matching recipe (`here`), a recorded use (`recorded`), or
+a target whose destination is unknown (`possible`). If an existing match
+has `requires_explicit_adoption: true`, `--manage-existing` cannot take
+it over. A `release` action with reason `excluded` ends management without
+removing the file or directory.
+
 In `actions`, retiring an already absent managed path, Hook contribution or
 MCP entry uses `kind: "record"` and `reason: "removed_from_manifest"`. Managed
 agent configuration keys retain their `kind: "delete"` classification for
@@ -2031,11 +2274,9 @@ distinguishes retiring management from deleting a file.
 
 For `effective_shadowing`, `state: "unobserved"` with reason
 `EFFECTIVE_OBSERVER_UNSUPPORTED` means the catalog does not provide an
-effective-config observer for that placement. Only Pi placements currently
-provide one, for both Adapter and Native backends. `EFFECTIVE_STATE_UNOBSERVED`
-instead means current evidence from a supported observer is unavailable or
-unobservable, such as an opaque Pi config layer; it remains individually
-visible in basic output. Neither reason means the binding is unshadowed.
+effective-config observer for that placement. Pi reports this pair for both
+scopes. `EFFECTIVE_STATE_UNOBSERVED` instead means a supported observer could
+not obtain current evidence. Neither reason means the binding is unshadowed.
 
 Relation-order `detail` is path-neutral prose derived from typed reasons or
 outcomes; raw evidence is verbose-only. Local or opaque source namespaces,
@@ -2091,9 +2332,18 @@ document success may survive later failure: no cross-document rollback is
 promised. Retry reobserves every selected sequence and continues idempotently.
 For errors while preparing JSON, see [Common CLI Failures](#common-cli-failures).
 
+For a planned release, read `path_release` in the write result before
+inferring what ran from `actions`. Its `outcome` is `not_attempted`,
+`unconfirmed`, or `settled`. `journal_retired` reports whether daem
+retired the recovery journal. `remainder_attempted` tells you whether
+execution of the remaining work began. A release can settle even if
+a later check prevents that work from starting.
+
 When apply leaves conflicts unresolved, plan and result JSON use
 `selection: "ready"` and report them in `deferred_outputs`, separate from
 `actions` and execution errors. Each row identifies the output and reason.
+A deferred instruction or skill keeps the same usage and move details as
+an action, including any requirement for explicit adoption.
 `late: true` marks a conflict deferred after the initial plan.
 
 Apply no longer returns the `mcp_environment_unavailable` preflight error used
@@ -2125,13 +2375,10 @@ unprovable StateDir access needs repair/restored access before apply or recover.
 These are not `apply_refused`; never delete reserved names to bypass them.
 
 For normal apply, `phase` and `outcome` distinguish pre-effect refusal,
-incomplete effects and complete compensation. Messages come only from typed facts, not internal
-error strings. `mcp_backend_transition_unsupported` identifies a direct change
-between stored and desired Pi codecs, with the binding, backends and retirement
-guidance. It can refuse planning before an execution envelope exists.
-`rolled_back` requires compensation for every attempted effect; a
-retained provider prerequisite or any effect outside the journal keeps the
-result `incomplete`. Ordinary JSON retains its closed detail; common CLI errors
+incomplete effects and complete compensation. Messages come only from typed
+facts, not internal error strings. `rolled_back` requires compensation for
+every attempted effect; an effect outside the journal keeps the result
+`incomplete`. Ordinary JSON retains its closed detail; common CLI errors
 separate the primary cause from repair guidance over the same classified facts.
 Verbose evidence is bounded and sanitized. Projection, diff,
 confirmation, diagnostic and output failures retain this boundary.
@@ -2248,18 +2495,30 @@ releasing ownership.
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
 
-For a common management release, `settle_management_release` shows what remains
-to do. While the local transaction is pending, `actions[].controls` lists each
-file by `role` (`manifest`, `default-lock`, or `state`) and `path`. A different
-resolved path appears as `referent`. Recovery withholds both paths if either
-cannot be displayed safely. The `action` is `restore` if rollback may need to
-restore the file, or `confirm` if recovery only checks it.
+For a common management release, `settle_management_release` tells you whether
+daem will keep managing the selected outputs or finish releasing them. Neither
+outcome changes installed files. In `recover` JSON v14, `actions[].controls`
+identifies each file by `role` and `path`. A different resolved path appears as
+`referent`. Recovery withholds both paths if either cannot be displayed safely.
 
-Recovery checks the complete transaction records before restoring any file.
-If the files no longer match the approved rollback or finalization, preview
-again. Once the local transaction settles, `controls` is omitted. Recovery can
-finish clearing its records, complete the release, or retire the journal
-without undoing later manifest or lockfile edits.
+With a v29 journal, the `state` control shows one of three actions:
+
+- `confirm`: verify the expected file or its recorded absence without writing.
+- `recreate`: create a missing `state.json` at mode `0600` from the journal.
+  Before the release commits, daem restores the original bytes. After commit,
+  it restores the released state. If the file was retained, both use the same bytes.
+- `undo`: replace the exact uncommitted change with the original bytes, keeping
+  the existing file permissions.
+
+Recovery stops if another file appears before recreation. Preview again with
+`daem recover --dry-run`. Once the journal moves out of active recovery, only
+cleanup remains. You can no longer use it to restore `state.json`.
+
+With a v28 journal, pending rollback or finalization can list `manifest`,
+`default-lock` and `state`. The action is `restore` if rollback may need to
+restore the file, or `confirm` if recovery only checks it. Once that transaction
+settles, `controls` is omitted. Recovery leaves later manifest and lockfile
+edits alone.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only
@@ -2544,6 +2803,12 @@ selected cache, workspace, state, data, and target directories (or their
 nearest existing parents). Existing files and managed state are not changed.
 These checks do not certify server durability or concurrent-writer exclusion.
 
+For Pi MCP, doctor reports passive evidence of an excluded builtin, a
+configured Adapter or the same name at both scopes. It distinguishes these
+from settings or files it couldn't inspect. It doesn't qualify reader versions
+or determine which server a session uses. These checks don't authorize or
+block a file edit. See [Pi MCP](host-integrations.md#pi-mcp).
+
 Doctor warns when the build is outside official support but can run workspace
 workflows. That warning does not skip the usual checks. An active interrupted
 apply still blocks diagnostics before live host inspection; run
@@ -2783,7 +3048,7 @@ Progress is automatic only for human output when stderr is a TTY and the
 workflow exposes a meaningful long-running phase. It is suppressed for JSON,
 non-TTY stderr, help, CLI misuse, and before interactive confirmation.
 
-Progress covers lock/outdated source resolution, apply execution, import
+Progress covers lock, update and outdated source resolution, apply execution, import
 discovery and `refresh extension` host processing. Import writes also report
 freshness revalidation/publication. At most one ephemeral stderr line is shown,
 with escaped labels and clearing before stable output/diagnostics. Refresh
@@ -2814,11 +3079,11 @@ cover signal codes, cancellation, and delivery failures.
 
 ## Deferred Command Names
 
-There is no top-level `update`, `plan`, `diff`, `install`, `uninstall`,
+There is no top-level `plan`, `diff`, `install`, `uninstall`,
 `prune`, `snapshot`, `restore`, or `run` command. Use:
 
-- `lock` to resolve current exact source identities and `outdated` to compare
-  them without writing;
+- `lock` to synchronize working changes, `outdated` to check upstream versions,
+  and `update` to write those versions to the lockfile;
 - `refresh extension` for one explicitly selected supported host-carrier
   refresh;
 - `apply --dry-run` for a reconciliation plan and optional diff;

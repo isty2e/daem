@@ -8,14 +8,178 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/output"
 	lockmodel "github.com/isty2e/daem/internal/realization/lock"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
+	"github.com/isty2e/daem/internal/supply/artifact"
+	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/supply/source"
+	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
+	"github.com/isty2e/daem/internal/supply/source/sourcetest"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
+
+type settingObject struct {
+	path    string
+	version artifact.ResolvedRef
+}
+
+func (object settingObject) Resolve(ctx context.Context, spec source.Source, _ acquisition.OperationOptions) (acquisition.Resolution, error) {
+	view, err := access.OpenView(object.path)
+	if err != nil {
+		return acquisition.Resolution{}, err
+	}
+	hash, err := view.Hash(ctx)
+	if err != nil {
+		return acquisition.Resolution{}, err
+	}
+	id, err := source.SourceIDFor(spec)
+	if err != nil {
+		return acquisition.Resolution{}, err
+	}
+	identity, err := artifact.NewExactIdentity(id, object.version, view.Kind(), hash)
+	if err != nil {
+		return acquisition.Resolution{}, err
+	}
+	return acquisition.NewResolution(spec, identity, view)
+}
+
+func (object settingObject) ResolveBatch(ctx context.Context, requests []acquisition.Request, _ acquisition.BatchOptions) ([]acquisition.Result, error) {
+	var results []acquisition.Result
+	for _, request := range requests {
+		resolved, err := object.Resolve(ctx, request.Source(), acquisition.OperationOptions{})
+		if err != nil {
+			return nil, err
+		}
+		result, err := acquisition.NewResolutionResult(request, resolved)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, result)
+	}
+	return results, nil
+}
+
+func settingS3Config(t *testing.T) agentconfig.Config {
+	t.Helper()
+	resource, err := agentconfig.New(agentconfig.Spec{
+		Name: "settings", Target: target.TargetCodex, Scope: target.ScopeProject, Path: "custom.json", Ownership: agentconfig.OwnershipKeys, Syntax: agentconfig.SyntaxJSON,
+		Source: sourcetest.S3(t, "s3://bucket/settings.json", "", "", source.S3ObjectFormatFile),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resource
+}
+
+func TestNativeKeyEpochRemovalDemand(t *testing.T) {
+	resource := settingS3Config(t)
+	env := nativeObservationEnvironment(t, []agentconfig.Config{resource}, nil)
+	selection := testSelection(t, "codex")
+	scope := SourceScope{}.ForReconciliation(nil)
+	key, err := output.NewKeyPath("ui", "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []artifact.ResolvedRef{"", "null", "v1"} {
+		t.Run("version="+string(version), func(t *testing.T) {
+			ctx := t.Context()
+			root := t.TempDir()
+			writeTestFile(t, root, "object", "{}")
+			object := settingObject{filepath.Join(root, "object"), version}
+			locked, err := lockbuild.BuildNativeDocumentsWithOptions(ctx, env, object, lockbuild.Options{}, nativeKeyObservationLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder := newReadPathCountingResolver(object)
+			epoch, err := ResolveSelectedSourceEpoch(ctx, recorder, env, locked, selection, nativeKeyObservationLimits(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if observed, err := epoch.NativeSource(ctx, resource); err != nil || len(observed.Projections()) != 0 || recorder.requestCount != 0 {
+				t.Fatalf("empty set: reads=%d err=%v", recorder.requestCount, err)
+			}
+
+			writeTestFile(t, root, "object", `{"ui":1}`)
+			members, err := epoch.ObserveKeyMembership(ctx, []entity.ID{resource.ID()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = members[resource.ID()].CheckAbsence(key)
+			if version == "v1" {
+				if err != nil || recorder.requestCount != 0 {
+					t.Fatalf("immutable lock: reads=%d err=%v", recorder.requestCount, err)
+				}
+			} else if !errors.Is(err, ErrNativeSourceStale) || recorder.requestCount != 1 {
+				t.Fatalf("working object: reads=%d err=%v", recorder.requestCount, err)
+			}
+		})
+	}
+}
+
+func TestNativeKeyEpochLegacySet(t *testing.T) {
+	fixture := newNativeKeyObservationFixture(t, `{"model":1}`)
+	section, err := lockmodel.NewLockedSection(fixture.locked.Locked.Subjects(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := lockmodel.File{Version: lockmodel.LegacyVersion, Locked: section}
+	writeTestFile(t, fixture.root, "source.json", `{"model":1,"extra":2}`)
+	epoch, err := ResolveSelectedSourceEpoch(t.Context(), sourceresolution.NewObservationBatch(fixture.paths, nil), fixture.environment, legacy, fixture.selection, nativeKeyObservationLimits(), SourceScope{}.ForReconciliation(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epoch.NativeSource(t.Context(), fixture.resource); !errors.Is(err, ErrNativeSourceStale) {
+		t.Fatalf("legacy evidence cannot qualify independent additions: %v", err)
+	}
+}
+
+func TestNativeKeyEpochSelectedS3Value(t *testing.T) {
+	ctx := t.Context()
+	resource := settingS3Config(t)
+	env := nativeObservationEnvironment(t, []agentconfig.Config{resource}, nil)
+	for _, version := range []artifact.ResolvedRef{"", "null", "v1"} {
+		t.Run("version="+string(version), func(t *testing.T) {
+			root := t.TempDir()
+			writeTestFile(t, root, "object", `{"model":1}`)
+			object := settingObject{filepath.Join(root, "object"), version}
+			locked, err := lockbuild.BuildNativeDocumentsWithOptions(ctx, env, object, lockbuild.Options{}, nativeKeyObservationLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var scope SourceScope
+			for _, contract := range locked.Locked.Subjects() {
+				if _, realized := contract.Realization(); realized {
+					scope, err = OnlyKeySource(contract.SubjectID())
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			writeTestFile(t, root, "object", `{ "other": true, "model": 1 }`)
+			epoch, err := ResolveSelectedSourceEpoch(ctx, object, env, locked, testSelection(t, "codex"), nativeKeyObservationLimits(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed, err := epoch.NativeSource(ctx, resource)
+			if version == "v1" {
+				if !errors.Is(err, ErrNativeSourceStale) {
+					t.Fatalf("changed immutable object: %v", err)
+				}
+			} else if err != nil || len(observed.Projections()) != 1 {
+				t.Fatalf("independent addition changed selected working key: %v", err)
+			}
+			all, err := epoch.Observations(ctx)
+			if err != nil || len(all.ExactSupplies()) != 1 || !all.ExactSupplies()[0].Stale() {
+				t.Fatalf("key evidence qualified the entire object: %v", err)
+			}
+		})
+	}
+}
 
 func TestNativeKeyEpochObservesEmptyAndNonemptySources(t *testing.T) {
 	for _, payload := range []string{`{}`, `{"a":1,"b":{"":true}}`} {
@@ -83,8 +247,10 @@ func TestNativeKeyEpochRejectsIncompleteOrAlteredProjectionMeaning(t *testing.T)
 			if err != nil {
 				t.Fatal("fixture must pass static correlation so the source check is exercised", err)
 			}
-			tampered := fixture.locked
-			tampered.Locked = section
+			tampered, err := lockmodel.NewDiscoveryFile(section, nil, fixture.environment.Unmanaged())
+			if err != nil {
+				t.Fatal(err)
+			}
 			epoch, err := ResolveNativeDocumentSourceEpoch(t.Context(), fixture.paths, fixture.environment, tampered, fixture.selection, nativeKeyObservationLimits())
 			if err != nil {
 				t.Fatal(err)

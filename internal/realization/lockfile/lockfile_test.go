@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -149,12 +150,13 @@ func TestLoadAcceptsUTF8BOMAndReencodesWithoutIt(t *testing.T) {
 
 func TestMarshalAndLoadRepairedSkillLockfile(t *testing.T) {
 	contract := repairedSkillSubjectContract(t)
-	file := lockfileWithSubjects(t, contract)
+	file := legacyLockfileWithSubjects(t, contract)
 	fixture := filepath.Join("testdata", "v7-repaired-skill.lock.toml")
-	want, err := os.ReadFile(fixture)
+	legacy, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := []byte(replaceLockfileStringOnce(t, string(legacy), "version = 7", "version = 8"))
 
 	content, err := Marshal(file)
 	if err != nil {
@@ -294,7 +296,21 @@ func desiredEntityID(t *testing.T, kind entity.Kind, name string) entity.ID {
 	return id
 }
 
-func lockfileWithSubjects(
+func currentLockfile(t *testing.T, section lock.LockedSection) lock.File {
+	t.Helper()
+	file, err := lock.NewDiscoveryFile(section, nil, desired.UnmanagedSet{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func lockfileWithSubjects(t *testing.T, subjects ...lock.LockedSubjectContract) lock.File {
+	t.Helper()
+	return currentLockfile(t, legacyLockfileWithSubjects(t, subjects...).Locked)
+}
+
+func legacyLockfileWithSubjects(
 	t *testing.T,
 	subjects ...lock.LockedSubjectContract,
 ) lock.File {
@@ -303,7 +319,7 @@ func lockfileWithSubjects(
 	if err != nil {
 		t.Fatalf("NewLockedSection returned error: %v", err)
 	}
-	return lock.File{Version: lock.CurrentVersion, Locked: locked}
+	return lock.File{Version: lock.LegacyVersion, Locked: locked}
 }
 
 func assertLockedSubjectsEqual(

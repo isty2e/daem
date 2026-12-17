@@ -19,7 +19,6 @@ type applyScheduleInput struct {
 	globalRetirementPrefix  string
 	managedSuffix           *nativeoperation.NativeManagedSuffixShape
 	delegateSuffix          *nativeoperation.NativeManagedSuffixShape
-	providerRoutes          []applyRouteScheduleFact
 	coreChanged             bool
 	core                    operationplan.EffectNode
 	hasGlobalRetirement     bool
@@ -109,7 +108,6 @@ func compileApplySchedule(
 			return applyForwardEffectSchedule{}, err
 		}
 	}
-	providerNode := compileApplyProviderSchedule(&builder, &statefile, input.providerRoutes)
 	continuation, err := compileApplyContinuationPlan(&builder, &statefile, input)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
@@ -123,7 +121,7 @@ func compileApplySchedule(
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
-	fullNodes := make([]operationplan.EffectNode, 0, 7)
+	fullNodes := make([]operationplan.EffectNode, 0, 5)
 	if input.positivePrefix != nil {
 		fullNodes = append(fullNodes, prefixPhase, builder.Step("apply/native-prefix/replan-barrier", operationplan.EffectStepValidateBarrier))
 	}
@@ -132,15 +130,6 @@ func compileApplySchedule(
 			fullNodes,
 			builder.ForwardPhase("apply/carrier-handoff", handoffPlan.segment),
 			builder.Step("apply/carrier-handoff/replan-barrier", operationplan.EffectStepValidateBarrier),
-		)
-	}
-	if len(input.providerRoutes) != 0 {
-		fullNodes = append(
-			fullNodes,
-			builder.Step("apply/provider/pre-barrier", operationplan.EffectStepValidateBarrier),
-			builder.ForwardPhase("apply/provider", providerNode),
-			builder.Step("apply/provider/post-barrier", operationplan.EffectStepValidateBarrier),
-			builder.Step("apply/provider/replan-barrier", operationplan.EffectStepValidateBarrier),
 		)
 	}
 	fullNodes = append(fullNodes, finalPhase)
@@ -176,11 +165,6 @@ func validateApplyScheduleReferences(input applyScheduleInput) error {
 		}
 		seen[ref] = owner
 		return nil
-	}
-	for index, route := range input.providerRoutes {
-		if err := validate(fmt.Sprintf("provider route %d", index), route.ref); err != nil {
-			return err
-		}
 	}
 	for index, removal := range input.carrierRemovals {
 		if err := validate(fmt.Sprintf("carrier removal %d", index), removal.ref); err != nil {
@@ -281,18 +265,6 @@ type compiledApplyContinuationSchedule struct {
 	finalRoutePhaseEstablished              bool
 	finalRoutePrefixPhaseEstablished        bool
 	finalRoutePrefixStatefileInitiallyBound bool
-}
-
-func compileApplyProviderSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	routes []applyRouteScheduleFact,
-) operationplan.EffectNode {
-	nodes := make([]operationplan.EffectNode, 0, len(routes))
-	for _, route := range routes {
-		nodes = append(nodes, compileApplyRouteSchedule(builder, statefile, route, true))
-	}
-	return operationplan.EffectSequence(nodes...)
 }
 
 func compileApplyFinalSchedule(
@@ -782,62 +754,6 @@ func compileApplyFallbackRouteSettlement(
 		),
 		builder.Step(route.ref+"/fallback-failure", operationplan.EffectStepTerminal),
 	)
-}
-
-func compileApplyRouteSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	route applyRouteScheduleFact,
-	provider bool,
-) operationplan.EffectNode {
-	if route.work.PinChange {
-		return compileApplyPinRouteSchedule(builder, statefile, route)
-	}
-	nodes := []operationplan.EffectNode{
-		builder.Step(route.ref+"/forward", operationplan.EffectStepForwardEffect),
-	}
-	switch {
-	case route.work.InvokesHost:
-		validations := 7
-		if route.work.Global {
-			validations = 10
-		}
-		nodes = append(
-			nodes,
-			statefile.ensure(route.ref+"/statefile"),
-			statefile.publications(route.ref+"/statefile/pending", 1),
-			statefile.validations(route.ref+"/statefile/pre-host", 1),
-			builder.Step(route.ref+"/host", operationplan.EffectStepExternal),
-			statefile.validations(route.ref+"/statefile/post-host", validations-2),
-			statefile.publications(route.ref+"/statefile/settlement", 3),
-		)
-		if provider {
-			nodes = append(nodes, compileApplyFailFastChoice(builder, route.ref+"/outcome"))
-		} else {
-			failureRef := route.ref + "/ordinary-failure"
-			nodes = append(nodes, builder.Choice(
-				route.ref+"/outcome",
-				builder.Step(route.ref+"/success", operationplan.EffectStepNoOp),
-				builder.Trigger(
-					failureRef,
-					builder.Step(route.ref+"/ordinary", operationplan.EffectStepNoOp),
-				),
-				builder.Step(route.ref+"/terminal", operationplan.EffectStepTerminal),
-			))
-		}
-	case route.work.Promotion:
-		nodes = append(
-			nodes,
-			statefile.ensure(route.ref+"/statefile"),
-			builder.Step(route.ref+"/promotion", operationplan.EffectStepPersistence),
-			statefile.validations(route.ref+"/statefile/post-promotion", 3),
-			statefile.publications(route.ref+"/statefile/promotion", 1),
-			compileApplyFailFastChoice(builder, route.ref+"/outcome"),
-		)
-	case provider:
-		nodes = append(nodes, builder.Step(route.ref+"/noop", operationplan.EffectStepNoOp))
-	}
-	return operationplan.EffectSequence(nodes...)
 }
 
 func compileApplyCarrierRemovalSchedule(
@@ -1577,25 +1493,6 @@ func (schedule *applyStatefileSchedule) validations(
 	return schedule.builder.Repeat(
 		count,
 		schedule.builder.Step(prefix+"/validate", operationplan.EffectStepValidateDescendant),
-	)
-}
-
-func (schedule *applyStatefileSchedule) publications(
-	prefix string,
-	count int,
-) operationplan.EffectNode {
-	if schedule == nil || schedule.builder == nil {
-		return operationplan.EffectSequence()
-	}
-	if count < 0 {
-		if schedule.err == nil {
-			schedule.err = fmt.Errorf("apply statefile publication count must not be negative")
-		}
-		return operationplan.EffectSequence()
-	}
-	return schedule.builder.Repeat(
-		count,
-		schedule.builder.Step(prefix+"/publish", operationplan.EffectStepPublishDescendant),
 	)
 }
 

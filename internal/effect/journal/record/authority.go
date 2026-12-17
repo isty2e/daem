@@ -287,6 +287,16 @@ func canonicalRecoveryEntry(persisted recoveryEntry) (recovery.Entry, error) {
 	if err != nil {
 		return recovery.Entry{}, fmt.Errorf("scope: %w", err)
 	}
+	if persisted.HookHostTargets != nil {
+		destination, err := output.Parse(persisted.Path)
+		if err != nil {
+			return recovery.Entry{}, err
+		}
+		return recovery.NewHookAssetEntry(
+			realization.HookAssetAddress{Subject: subject, Destination: destination}, scope,
+			consumerTargets, persisted.HookHostTargets, persisted.Before.canonical(), persisted.ExpectedAfter.canonical(),
+		)
+	}
 	aggregateContract, err := canonicalRecoveryAggregateContract(persisted)
 	if err != nil {
 		return recovery.Entry{}, err

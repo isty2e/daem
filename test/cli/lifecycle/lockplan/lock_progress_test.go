@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ func TestRunLockWithTerminalStderrWritesProgressToStderrOnly(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
-	assertProgressOnStderrOnly(t, stdout.String(), stderr.String())
+	assertProgressOnStderrOnly(t, stdout.String(), stderr.String(), 3)
 	if !strings.Contains(stdout.String(), "wrote lockfile: "+lockfilePath) {
 		t.Fatalf("stdout = %q, want final lock summary", stdout.String())
 	}
@@ -40,7 +41,7 @@ func TestRunLockDryRunWithTerminalStderrWritesProgressToStderrOnly(t *testing.T)
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
-	assertProgressOnStderrOnly(t, stdout.String(), stderr.String())
+	assertProgressOnStderrOnly(t, stdout.String(), stderr.String(), 3)
 	if !strings.Contains(stdout.String(), "would write lockfile: "+lockfilePath) {
 		t.Fatalf("stdout = %q, want dry-run summary", stdout.String())
 	}
@@ -72,9 +73,23 @@ func TestRunLockJSONSuppressesProgressWithTerminalStderr(t *testing.T) {
 	}
 }
 
+func movedInstruction(t *testing.T, root string) (string, string) {
+	t.Helper()
+	testkit.RequireGit(t)
+	repo := testkit.InitGitRepository(t, root)
+	testkit.WriteFile(t, repo, "notes", "before")
+	testkit.CommitRepository(t, repo, "initial")
+	testkit.WriteFile(t, root, "daem.toml", fmt.Sprintf("version=1\ntargets=['codex']\n[instructions.project]\nsource={git=%q, path='notes', ref='main'}\n", filepath.ToSlash(repo)))
+	manifest := filepath.Join(root, "daem.toml")
+	runLockReasonCLI(t, "lock", "--manifest", manifest)
+	testkit.WriteFile(t, repo, "notes", "after")
+	testkit.CommitRepository(t, repo, "updated")
+	return manifest, filepath.Join(root, "daem.lock.toml")
+}
+
 func TestRunOutdatedWithTerminalStderrWritesProgressToStderrOnly(t *testing.T) {
 	tempDir := t.TempDir()
-	manifestPath, lockfilePath, _ := testkit.WriteLockDeltaFixture(t, tempDir)
+	manifestPath, lockfilePath := movedInstruction(t, tempDir)
 	beforeLockfile, err := os.ReadFile(lockfilePath)
 	if err != nil {
 		t.Fatalf("ReadFile returned error: %v", err)
@@ -87,8 +102,8 @@ func TestRunOutdatedWithTerminalStderrWritesProgressToStderrOnly(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
 	}
-	assertProgressOnStderrOnly(t, stdout.String(), stderr.String())
-	if !strings.Contains(stdout.String(), "outdated: lockfile can be refreshed: "+lockfilePath) {
+	assertProgressOnStderrOnly(t, stdout.String(), stderr.String(), 1)
+	if !strings.Contains(stdout.String(), "outdated: source updates available: "+lockfilePath) {
 		t.Fatalf("stdout = %q, want outdated summary", stdout.String())
 	}
 	afterLockfile, err := os.ReadFile(lockfilePath)
@@ -102,7 +117,7 @@ func TestRunOutdatedWithTerminalStderrWritesProgressToStderrOnly(t *testing.T) {
 
 func TestRunOutdatedCheckWithTerminalStderrPreservesExitCode(t *testing.T) {
 	tempDir := t.TempDir()
-	manifestPath, lockfilePath, _ := testkit.WriteLockDeltaFixture(t, tempDir)
+	manifestPath, lockfilePath := movedInstruction(t, tempDir)
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -111,15 +126,15 @@ func TestRunOutdatedCheckWithTerminalStderrPreservesExitCode(t *testing.T) {
 	if exitCode != 1 {
 		t.Fatalf("exitCode = %d, want 1; stderr = %q", exitCode, stderr.String())
 	}
-	assertProgressOnStderrOnly(t, stdout.String(), stderr.String())
-	if !strings.Contains(stdout.String(), "outdated: lockfile can be refreshed: "+lockfilePath) {
+	assertProgressOnStderrOnly(t, stdout.String(), stderr.String(), 1)
+	if !strings.Contains(stdout.String(), "outdated: source updates available: "+lockfilePath) {
 		t.Fatalf("stdout = %q, want outdated summary", stdout.String())
 	}
 }
 
 func TestRunOutdatedJSONSuppressesProgressWithTerminalStderr(t *testing.T) {
 	tempDir := t.TempDir()
-	manifestPath, _, _ := testkit.WriteLockDeltaFixture(t, tempDir)
+	manifestPath, _ := movedInstruction(t, tempDir)
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -224,13 +239,13 @@ func runCLITerminalStderr(args []string, stdout *bytes.Buffer, stderr *bytes.Buf
 	})
 }
 
-func assertProgressOnStderrOnly(t *testing.T, stdout string, stderr string) {
+func assertProgressOnStderrOnly(t *testing.T, stdout string, stderr string, sources int) {
 	t.Helper()
 
 	if strings.Contains(stdout, "Resolving sources") {
 		t.Fatalf("stdout = %q, did not want progress", stdout)
 	}
-	for _, want := range []string{"\r\x1b[2KResolving sources 0", "\r\x1b[2KResolving sources 3", "\r\x1b[2K"} {
+	for _, want := range []string{"\r\x1b[2KResolving sources 0", fmt.Sprintf("\r\x1b[2KResolving sources %d", sources), "\r\x1b[2K"} {
 		if !strings.Contains(stderr, want) {
 			t.Fatalf("stderr = %q, want %q", stderr, want)
 		}

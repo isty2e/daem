@@ -134,129 +134,50 @@ source = { git = "`+repoPath+`", path = "skills/missing", ref = "main" }
 	}
 }
 
-func TestRunLockUpdatesGitRefAndHashWhenBranchMoves(t *testing.T) {
+func TestGitSkillBranchMovesOnlyOnUpdate(t *testing.T) {
 	testkit.RequireGit(t)
-	tempDir := t.TempDir()
-	manifestPath := filepath.Join(tempDir, "daem.toml")
-	repoPath := testkit.InitGitRepository(t, tempDir)
-	skillPath := filepath.Join(repoPath, "skills/oracle/SKILL.md")
-	testkit.WriteFile(t, repoPath, "skills/oracle/SKILL.md", "---\nname: oracle\ndescription: one\n---\n")
-	firstCommit := testkit.CommitRepository(t, repoPath, "add oracle skill")
-
-	if err := os.WriteFile(manifestPath, []byte(`
+	for _, path := range []string{"skills/oracle", "."} {
+		t.Run(path, func(t *testing.T) {
+			root := t.TempDir()
+			repo := testkit.InitGitRepository(t, root)
+			skillPath := filepath.Join(path, "SKILL.md")
+			testkit.WriteFile(t, repo, skillPath, "---\nname: oracle\ndescription: one\n---\n")
+			first := testkit.CommitRepository(t, repo, "add oracle skill")
+			testkit.WriteFile(t, root, "daem.toml", `
 version = 1
 targets = ["codex"]
 
 [[skill]]
 name = "oracle"
-source = { git = "`+repoPath+`", path = "skills/oracle", ref = "main" }
-`), 0o600); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
+source = { git = "`+repo+`", path = "`+path+`", ref = "main" }
+`)
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
+			run := func(command string) testkit.LockedExactSupplyView {
+				t.Helper()
+				if code, _, stderr := testkit.RunCapturedCLI(command, "--manifest", filepath.Join(root, "daem.toml")); code != 0 {
+					t.Fatalf("%s exited %d: %s", command, code, stderr)
+				}
+				file, err := lockfile.Load(t.Context(), filepath.Join(root, "daem.lock.toml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return testkit.LockedSkills(t, file)[0]
+			}
 
-	exitCode := testkit.RunVerboseCLI([]string{"lock", "--manifest", manifestPath}, &stdout, &stderr)
-	if exitCode != 0 {
-		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
-	}
+			initial := run("lock")
+			if initial.ResolvedRef != first {
+				t.Fatalf("initial revision = %q, want %q", initial.ResolvedRef, first)
+			}
 
-	firstLock, err := lockfile.Load(t.Context(), filepath.Join(tempDir, "daem.lock.toml"))
-	if err != nil {
-		t.Fatalf("lockfile.Load returned error: %v", err)
-	}
-
-	if testkit.LockedSkills(t, firstLock)[0].ResolvedRef != firstCommit {
-		t.Fatalf("first ResolvedRef = %q, want %q", testkit.LockedSkills(t, firstLock)[0].ResolvedRef, firstCommit)
-	}
-
-	if err := os.WriteFile(skillPath, []byte("---\nname: oracle\ndescription: two\n---\n"), 0o600); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
-	secondCommit := testkit.CommitRepository(t, repoPath, "update oracle skill")
-
-	stdout.Reset()
-	stderr.Reset()
-	exitCode = testkit.RunVerboseCLI([]string{"lock", "--manifest", manifestPath}, &stdout, &stderr)
-	if exitCode != 0 {
-		t.Fatalf("second exitCode = %d, stderr = %q", exitCode, stderr.String())
-	}
-
-	secondLock, err := lockfile.Load(t.Context(), filepath.Join(tempDir, "daem.lock.toml"))
-	if err != nil {
-		t.Fatalf("lockfile.Load returned error: %v", err)
-	}
-
-	if testkit.LockedSkills(t, secondLock)[0].ResolvedRef != secondCommit {
-		t.Fatalf("second ResolvedRef = %q, want %q", testkit.LockedSkills(t, secondLock)[0].ResolvedRef, secondCommit)
-	}
-
-	if testkit.LockedSkills(t, secondLock)[0].ContentHash == testkit.LockedSkills(t, firstLock)[0].ContentHash {
-		t.Fatalf("ContentHash did not change after branch moved: %q", testkit.LockedSkills(t, secondLock)[0].ContentHash)
-	}
-}
-
-func TestRunLockUpdatesGitRootSkillWhenBranchMoves(t *testing.T) {
-	testkit.RequireGit(t)
-	tempDir := t.TempDir()
-	manifestPath := filepath.Join(tempDir, "daem.toml")
-	repoPath := testkit.InitGitRepository(t, tempDir)
-	skillPath := filepath.Join(repoPath, "SKILL.md")
-	testkit.WriteFile(t, repoPath, "SKILL.md", "---\nname: root\ndescription: one\n---\n")
-	firstCommit := testkit.CommitRepository(t, repoPath, "add root skill")
-
-	if err := os.WriteFile(manifestPath, []byte(`
-version = 1
-targets = ["codex"]
-
-[[skill]]
-name = "root"
-source = { git = "`+repoPath+`", path = ".", ref = "main" }
-`), 0o600); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
-
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-
-	exitCode := testkit.RunVerboseCLI([]string{"lock", "--manifest", manifestPath}, &stdout, &stderr)
-	if exitCode != 0 {
-		t.Fatalf("exitCode = %d, stderr = %q", exitCode, stderr.String())
-	}
-
-	firstLock, err := lockfile.Load(t.Context(), filepath.Join(tempDir, "daem.lock.toml"))
-	if err != nil {
-		t.Fatalf("lockfile.Load returned error: %v", err)
-	}
-
-	if testkit.LockedSkills(t, firstLock)[0].ResolvedRef != firstCommit {
-		t.Fatalf("first ResolvedRef = %q, want %q", testkit.LockedSkills(t, firstLock)[0].ResolvedRef, firstCommit)
-	}
-
-	if err := os.WriteFile(skillPath, []byte("---\nname: root\ndescription: two\n---\n"), 0o600); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
-	secondCommit := testkit.CommitRepository(t, repoPath, "update root skill")
-
-	stdout.Reset()
-	stderr.Reset()
-	exitCode = testkit.RunVerboseCLI([]string{"lock", "--manifest", manifestPath}, &stdout, &stderr)
-	if exitCode != 0 {
-		t.Fatalf("second exitCode = %d, stderr = %q", exitCode, stderr.String())
-	}
-
-	secondLock, err := lockfile.Load(t.Context(), filepath.Join(tempDir, "daem.lock.toml"))
-	if err != nil {
-		t.Fatalf("lockfile.Load returned error: %v", err)
-	}
-
-	if testkit.LockedSkills(t, secondLock)[0].ResolvedRef != secondCommit {
-		t.Fatalf("second ResolvedRef = %q, want %q", testkit.LockedSkills(t, secondLock)[0].ResolvedRef, secondCommit)
-	}
-
-	if testkit.LockedSkills(t, secondLock)[0].ContentHash == testkit.LockedSkills(t, firstLock)[0].ContentHash {
-		t.Fatalf("ContentHash did not change after root branch moved: %q", testkit.LockedSkills(t, secondLock)[0].ContentHash)
+			testkit.WriteFile(t, repo, skillPath, "---\nname: oracle\ndescription: two\n---\n")
+			second := testkit.CommitRepository(t, repo, "update oracle skill")
+			if synced := run("lock"); synced.ResolvedRef != first || synced.ContentHash != initial.ContentHash {
+				t.Fatalf("lock changed the pinned skill to %q (%q)", synced.ResolvedRef, synced.ContentHash)
+			}
+			if updated := run("update"); updated.ResolvedRef != second || updated.ContentHash == initial.ContentHash {
+				t.Fatalf("update got %q (%q), want %q with new content", updated.ResolvedRef, updated.ContentHash, second)
+			}
+		})
 	}
 }
 

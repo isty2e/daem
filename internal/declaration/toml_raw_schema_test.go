@@ -2,6 +2,20 @@ package declaration
 
 import "reflect"
 
+func (SkillGroup) editorSchema(builder *editorSchemaBuilder) (*editorSchemaNode, error) {
+	group, err := builder.object(reflect.TypeFor[SkillGroup]())
+	if err != nil {
+		return nil, err
+	}
+
+	// An empty list counts as omitted, so both keys may be present.
+	group.AnyOf = []*editorSchemaNode{{Required: []string{"names"}}, {Required: []string{"include"}}}
+	group.Description = "Set one nonempty list: names for explicit members or include for selectors. Each child name is its skill ID."
+	group.Properties["include"].Description = "Select direct children with glob: or regex: patterns. Run daem lock to pick up new matches."
+	group.Properties["exclude"].Description = "Remove matches from include. After relocking, apply may delete a previously managed skill."
+	return group, nil
+}
+
 func (Source) editorSchema(builder *editorSchemaBuilder) (*editorSchemaNode, error) {
 	return builder.object(reflect.TypeFor[Source]())
 }

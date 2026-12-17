@@ -141,7 +141,6 @@ func TestPendingRemovalVerificationMayReclassifyRelationOrder(t *testing.T) {
 	}
 	mayReclassify := relationOrderMayReclassifyBeforeExecution(
 		nil,
-		nil,
 		[]carrierabsence.Action{action},
 	)
 	if !mayReclassify {
@@ -186,7 +185,7 @@ func TestExecuteWithOptionsDirectOpenCodeRemovalConvergesEndToEnd(t *testing.T) 
 		t.Run(string(scope), func(t *testing.T) {
 			root, manifestPath, lockfilePath, _, previous, _ := writeApplyOpenCodePluginCarrierCommandFixtureForScope(t, scope)
 			claim := seedApplyCarrierClaim(t, root, manifestPath, previous, scope)
-			writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.CurrentVersion})
+			writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.LegacyVersion})
 
 			globalConfigRoot := filepath.Join(root, "xdg-config")
 			t.Setenv("XDG_CONFIG_HOME", globalConfigRoot)
@@ -352,7 +351,7 @@ func TestExecuteWithOptionsTreatsOpenCodeSourceReplacementAsExactAbsence(t *test
 		previous,
 		target.ScopeProject,
 	)
-	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.CurrentVersion})
+	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.LegacyVersion})
 	configPaths := writeOpenCodeRemovalConfigs(
 		t,
 		filepath.Join(root, ".opencode"),

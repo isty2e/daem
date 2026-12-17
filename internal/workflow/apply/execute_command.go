@@ -17,6 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
+	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	"github.com/isty2e/daem/internal/effect/execute/registrysettlement"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -47,8 +48,7 @@ type ExecuteOptions struct {
 }
 
 type executeDependencies struct {
-	recoveryProvenancePreflight recoveryProvenancePreflight
-	reserveForwardEffects       func(
+	reserveForwardEffects func(
 		recoverygate.EffectAuthority,
 		operationplan.EffectStructure,
 		operationplan.Demand,
@@ -79,7 +79,7 @@ func executeWithDependencies(
 		return CommandResult{}, err
 	}
 	defer func() {
-		if err := closeCommandPlan(&execution.planned); err != nil {
+		if err := errors.Join(closeCommandPlan(&execution.planned), execution.request.sourceCache.Close()); err != nil {
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
@@ -96,15 +96,37 @@ func executeWithDependencies(
 		handoffProgress = &CarrierHandoffProgress{}
 		handoffPlan = planned.result.Reconciliation.Clone()
 	}
-	executionAttempted := false
+	var releaseProgress managementrelease.Progress
+	approvedReleases := planned.result.PathReleases
+	approvedScripts := planned.result.ScriptChanges
+	original := planned.assessment
+	initialDeferrals := len(planned.result.DeferredOutputs)
+	approvedCarriers := planned.result.CarrierReleases
+	remainderAttempted := false
 	uncompensatedEffectsAttempted := false
 	disclose := func(planned commandPlan) CommandResult {
 		result := cloneCommandResult(planned.result)
+		result.PathReleaseProgress = releaseProgress
+		result.ScriptChanges = approvedScripts
+		result.PathReleases = nil
+		result.CarrierReleases = nil
+		if releaseProgress.Settled() {
+			result.PathReleases = slices.Clone(approvedReleases)
+			result.CarrierReleases = slices.Clone(approvedCarriers)
+			result.ActionCount += len(approvedReleases) + len(approvedCarriers)
+		}
 		if continuationConflicts != nil && len(continuationConflicts.approved) > len(result.DeferredOutputs) {
 			result.DeferredOutputs = slices.Clone(continuationConflicts.approved)
 		}
+		if len(result.DeferredOutputs) > initialDeferrals {
+			if selection, e := deferOutputProjections(result.DeferredOutputs[initialDeferrals:]); e == nil {
+				releases := slices.DeleteFunc(slices.Clone(approvedScripts), func(change reconcile.HookAssetChange) bool { return !change.Release })
+				result.ScriptChanges = slices.Concat(releases, original.RemainingScriptChanges(selection))
+			}
+		}
 		result.RecoveryCleanup = slices.Clone(cleanupSteps)
-		result.ExecutionAttempted = executionAttempted
+		result.ExecutionAttempted = releaseProgress.Attempted() || remainderAttempted
+		result.RemainderAttempted = remainderAttempted
 		result.UncompensatedEffectsAttempted = uncompensatedEffectsAttempted
 		if handoffProgress != nil {
 			result.Reconciliation = handoffPlan.Clone()
@@ -112,7 +134,7 @@ func executeWithDependencies(
 		}
 		return result
 	}
-	markExecutionAttempted := func() { executionAttempted = true }
+	markExecutionAttempted := func() { remainderAttempted = true }
 	if planned.assessment.Reconciliation.IsProspective() {
 		return disclose(planned), errProspectiveCarrierHandoff
 	}
@@ -177,7 +199,9 @@ func executeWithDependencies(
 		if err := revalidateState(ctx); err != nil {
 			return disclose(planned), staleApplyError(options.PlanWasDisclosed, err)
 		}
-		metadataErr = attemptMetadataConversion(ctx, planned)
+		if execution.request.handoff == nil {
+			metadataErr = attemptMetadataConversion(ctx, planned)
+		}
 	}
 	if recoverygate.IsCancellation(metadataErr) {
 		return disclose(planned), metadataErr
@@ -262,13 +286,29 @@ func executeWithDependencies(
 	if covered, err := leases.CoversPhysicalAuthority(currentAuthority.documentWrites); err != nil || !covered {
 		return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
 	}
-	providerActions, err := prepareMCPProviderPrerequisiteActions(
-		current,
-		dependencies.recoveryProvenancePreflight,
-	)
-	if err != nil {
-		return disclose(current), err
+
+	settleRelease := func() error {
+		progress, err := executionGuard.executePathRelease(ctx, current, options.NativeFilesystem, leases, currentAuthority.documentWriteRequests)
+		releaseProgress = progress
+		uncompensatedEffectsAttempted = uncompensatedEffectsAttempted || progress.Attempted()
+		return err
 	}
+	if currentInput.handoff != nil {
+		if currentInput.handoff.release {
+			if current.pathRelease != nil {
+				err = settleRelease()
+			}
+			return disclose(current), err
+		}
+		changed := len(current.assessment.Reconciliation.MutatingDecisions()) != 0
+		for _, action := range current.assessment.Reconciliation.CarrierAdoptions() {
+			changed = changed || action.StateOnly()
+		}
+		if !changed {
+			return disclose(current), nil
+		}
+	}
+
 	carrierRemovalAdapter := options.CarrierRemovalAdapter
 	if carrierRemovalAdapter == nil {
 		carrierRemovalAdapter = executehostroute.BuildDelegatedRemovalAttempt
@@ -277,17 +317,29 @@ func executeWithDependencies(
 	if err != nil {
 		return disclose(current), err
 	}
-	stateDirPlan, err := stateDirEffectPlanFor(current, providerActions)
+	stateDirPlan, err := stateDirEffectPlanFor(current)
 	if err != nil {
 		return disclose(current), err
 	}
-	replanInput := currentInput
-	if stateDirPlan.schedule.managedSuffix != nil {
-		replanInput.persistenceBudget = physicalwork.NewCaptureBudget(nil)
+	structure, demand := stateDirPlan.schedule.full, stateDirPlan.demand
+	mixed := current.pathRelease != nil && !demand.Empty()
+	var remainderAuthority applyAuthorityEvidence
+	if mixed {
+		remainderAuthority, err = prepareReleasedRemainder(ctx, current, carrierRemovalAdapter)
+		if err != nil {
+			return disclose(current), err
+		}
+		structure, demand, err = structure.WithLeadingBarrier("apply/path-release/replan", demand)
+		if err != nil {
+			return disclose(current), err
+		}
 	}
-	delegateReplanInput := currentInput
-	if stateDirPlan.schedule.delegateSuffix != nil {
-		delegateReplanInput.persistenceBudget = physicalwork.NewCaptureBudget(nil)
+	prepareCache := currentInput.sourceCache.Temporary() && stateDirPlan.needsSourceCache
+	if prepareCache {
+		structure, demand, err = structure.WithLeadingStateDirEstablishment("apply/source-cache", demand)
+		if err != nil {
+			return disclose(current), err
+		}
 	}
 	reserveForwardEffects := dependencies.reserveForwardEffects
 	if reserveForwardEffects == nil {
@@ -299,11 +351,7 @@ func executeWithDependencies(
 			return authority.ReserveForwardEffectStructure(structure, demand)
 		}
 	}
-	forwardAuthority, err := reserveForwardEffects(
-		current.barrier,
-		stateDirPlan.schedule.full,
-		stateDirPlan.demand,
-	)
+	forwardAuthority, err := reserveForwardEffects(current.barrier, structure, demand)
 	if err != nil {
 		return disclose(current), err
 	}
@@ -327,10 +375,52 @@ func executeWithDependencies(
 		}()
 	}
 
-	// The captured revisions describe the pre-execution world. StateDir creation
-	// is the first authorized effect; every peer authority is checked before and
-	// after it. Later phases retain lease and project-root checks, while direct
-	// file mutations add effect-local CAS.
+	continuationConflicts = newApplyContinuationConflicts(currentInput, options.ResolveNewConflicts)
+	if current.pathRelease != nil {
+		if matches, err := firstEffectRevisions.MatchesCurrent(ctx); err != nil || !matches {
+			return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+		}
+		if matches, err := leases.DomainsMatchCurrent(ctx); err != nil || !matches {
+			return disclose(current), staleApplyError(options.PlanWasDisclosed, err)
+		}
+		err = settleRelease()
+		if err != nil || !mixed {
+			return disclose(current), err
+		}
+		if !releaseProgress.Retired() {
+			return disclose(current), fmt.Errorf("management release did not retire its journal")
+		}
+		currentInput.RelationObservations = nil
+		qualified, remaining, err := requalifyReleasedRemainder(ctx, applyRequalificationInput{
+			request: currentInput, operationContext: execution.operationContext, current: current,
+			currentAuthority: remainderAuthority, guard: executionGuard, leases: leases,
+			validateBarrier: forwardAuthority.Validate, conflicts: continuationConflicts,
+		}, stateDirPlan)
+		if err != nil {
+			return disclose(current), err
+		}
+		current, currentAuthority, firstEffectRevisions = qualified.plan, qualified.authority, qualified.revisions
+		stateDirPlan = remaining
+		currentInput = continuationConflicts.applyTo(currentInput)
+		continuationConflicts = newApplyContinuationConflicts(currentInput, options.ResolveNewConflicts)
+		nativeInvocations, err = prepareNativeInvocations(ctx, current, leases, currentAuthority.metadataRequests, carrierRemovalAdapter, options.DelegateExecutor)
+		if err != nil {
+			return disclose(current), err
+		}
+	}
+
+	replanInput := currentInput
+	if stateDirPlan.schedule.managedSuffix != nil {
+		replanInput.persistenceBudget = physicalwork.NewCaptureBudget(nil)
+	}
+	delegateReplanInput := currentInput
+	if stateDirPlan.schedule.delegateSuffix != nil {
+		delegateReplanInput.persistenceBudget = physicalwork.NewCaptureBudget(nil)
+	}
+
+	// These revisions describe the world before the first ordinary effect,
+	// including any settled release. Later phases retain lease and project-root
+	// checks, while direct file mutations add effect-local CAS.
 	stateDirBoundaryValidated := false
 	revisionsValidated := false
 	validatePeerAuthority := func(
@@ -344,13 +434,11 @@ func executeWithDependencies(
 			return err
 		}
 		if current.nativePlan != nil {
-			for _, config := range current.context.RuntimeEnvironment.AgentConfigs() {
-				if !current.context.Selection.Includes(config.Target()) {
-					continue
-				}
-				if _, err := current.context.SourceEpoch.NativeSource(ctx, config); err != nil {
-					return err
-				}
+			if _, err := current.context.SourceEpoch.NativeSources(ctx, current.context.RuntimeEnvironment.ManagedAgentConfigs(), current.context.Selection); err != nil {
+				return err
+			}
+			if err := current.assessment.RecheckKeyRemovals(ctx); err != nil {
+				return err
 			}
 		}
 		if !revisionsValidated {
@@ -374,17 +462,7 @@ func executeWithDependencies(
 		}
 		return nil
 	}
-	validateBeforeEffectsWith := func(ctx context.Context, validateLeases func(context.Context) (bool, error)) error {
-		if stateDirBoundaryValidated {
-			if err := validatePeerAuthority(ctx, validateLeases); err != nil {
-				return err
-			}
-			if err := forwardAuthority.ValidateStateDir(ctx); err != nil {
-				return err
-			}
-			revisionsValidated = true
-			return nil
-		}
+	establishStateDir := func(ctx context.Context, validateLeases func(context.Context) (bool, error)) error {
 		created, err := forwardAuthority.EnsureStateDirForEffect(
 			ctx,
 			func(ctx context.Context) error {
@@ -396,6 +474,31 @@ func executeWithDependencies(
 		}
 		if err != nil {
 			return fmt.Errorf("establish recovery barrier before apply effect: %w", err)
+		}
+		return nil
+	}
+
+	// Payloads can populate the persistent cache before the first journal
+	// gate. Keep that gate's revision and recovery checks independent.
+	if prepareCache {
+		if err := establishStateDir(ctx, leases.DomainsMatchCurrent); err != nil {
+			return disclose(current), err
+		}
+	}
+
+	validateBeforeEffectsWith := func(ctx context.Context, validateLeases func(context.Context) (bool, error)) error {
+		if stateDirBoundaryValidated {
+			if err := validatePeerAuthority(ctx, validateLeases); err != nil {
+				return err
+			}
+			if err := forwardAuthority.ValidateStateDir(ctx); err != nil {
+				return err
+			}
+			revisionsValidated = true
+			return nil
+		}
+		if err := establishStateDir(ctx, validateLeases); err != nil {
+			return err
 		}
 		stateDirBoundaryValidated, revisionsValidated = true, true
 		return nil
@@ -477,11 +580,11 @@ func executeWithDependencies(
 	}
 	physicalStateCodec, err := current.context.PersistenceEpoch.PhysicalStateCodec(statefile.DefaultPhysicalCodec())
 	if err != nil {
-		return current.result, err
+		return disclose(current), err
 	}
 	ownerReference, err := statefile.SelectStatefileReference(physicalStateCodec.StatefileReference(), current.assessment.OwnerReference)
 	if err != nil {
-		return current.result, fmt.Errorf("select carrier-owner lookup evidence: %w", err)
+		return disclose(current), fmt.Errorf("select carrier-owner lookup evidence: %w", err)
 	}
 	executionOptions := runOptions{
 		physicalStateCodec:             physicalStateCodec,
@@ -514,13 +617,10 @@ func executeWithDependencies(
 		acceptCompensationChanges:     acceptCompensationChanges,
 		projectRoot:                   planned.projectRoot,
 		markExecutionAttempted:        markExecutionAttempted,
-		recoveryProvenancePreflight:   dependencies.recoveryProvenancePreflight,
 	}
 
-	continuationConflicts = newApplyContinuationConflicts(currentInput, options.ResolveNewConflicts)
-	var providerPhase providerPhaseExecution
 	var handoffPhase carrierHandoffPhaseResult
-	handoffFailed, providerFailed := false, false
+	handoffFailed := false
 	runHandoffs := func(ctx context.Context) error {
 		if _, present := current.assessment.Reconciliation.CarrierHandoff(); !present {
 			return nil
@@ -535,7 +635,7 @@ func executeWithDependencies(
 			current: current, currentAuthority: currentAuthority, originalOwnership: planned.assessment.Ownership,
 			schedule: stateDirPlan.schedule, guard: executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
 			conflicts: continuationConflicts,
-		}, providerActions, stateDirPlan, phaseOptions)
+		}, stateDirPlan, phaseOptions)
 		expectation, _ := current.assessment.Reconciliation.CarrierHandoff()
 		*handoffProgress = carrierHandoffProgressFor(phase, expectation.Handoffs().Retirements(), phaseErr == nil && phase.settled, phaseErr)
 		handoffPhase = phase
@@ -627,9 +727,9 @@ func executeWithDependencies(
 					}
 					var schedule applyForwardEffectSchedule
 					if selected.LimitsEffects() {
-						schedule, err = bindNativeReservedContinuation(refreshed, providerActions, stateDirPlan)
+						schedule, err = bindNativeReservedContinuation(refreshed, stateDirPlan)
 					} else {
-						schedule, err = compileApplyForwardEffectSchedule(refreshed, providerActions, fresh.ApplyInput)
+						schedule, err = compileApplyForwardEffectSchedule(refreshed, fresh.ApplyInput)
 					}
 					if err != nil {
 						return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
@@ -743,61 +843,6 @@ func executeWithDependencies(
 					return executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, remainder.plan, current.nativePlan.orders, phaseOptions)
 				}
 			}
-			executionOptions.afterNativeProviders = func(ctx context.Context, state durable.Snapshot, claims durablecarrier.GlobalCarrierClaims, stable mutation.OperationFingerprint) (_ applyContinuationPlan, returnErr error) {
-				qualification := requalificationInput()
-				qualification.conflicts = continuationConflicts
-				updated, continuation, err := requalifyApplyPlan(ctx, qualification, requalificationAfterProviders, func(ctx context.Context, refreshed *commandPlan) (applyContinuationPlan, error) {
-					if !refreshed.assessment.CurrentState.Equal(state) || !refreshed.assessment.GlobalCarrierClaims.Equal(claims) {
-						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, nil)
-					}
-					if err := requireStableNativeProviderRemainder(current, refreshed, execution.operationContext, stable); err != nil {
-						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
-					}
-					if err := prepareNativeInvocationRemainder(ctx, refreshed); err != nil {
-						return applyContinuationPlan{}, err
-					}
-					prefix, err := nativePrefixApplyInputFor(*refreshed)
-					if err != nil {
-						return applyContinuationPlan{}, err
-					}
-					if gates, err := nativeoperation.MaximumNativeForwardEffectValidationCount(prefix); err != nil || gates != 0 {
-						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
-					}
-					fresh, err := nativeBeforeDelegateInput(*refreshed)
-					if err != nil {
-						return applyContinuationPlan{}, err
-					}
-					if matches, err := prefixRegistryScope.Matches(prefixRegistry, fresh.Registry); err != nil || !matches {
-						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
-					}
-					if stateDirPlan.schedule.managedSuffix != nil {
-						if _, err := continuationConflicts.bind(stateDirPlan.schedule.managedSuffix, fresh, *refreshed); err != nil {
-							return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
-						}
-					} else if gates, err := nativeoperation.MaximumNativeForwardEffectValidationCount(fresh); err != nil || gates != 0 {
-						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
-					}
-					selected, err := continuationConflicts.selection(*refreshed)
-					if err != nil {
-						return applyContinuationPlan{}, err
-					}
-					var schedule applyForwardEffectSchedule
-					if selected.LimitsEffects() {
-						schedule, err = bindNativeReservedContinuation(*refreshed, providerActions, stateDirPlan)
-					} else {
-						schedule, err = equivalentProviderFinalSchedule(stateDirPlan.schedule.finalBinding(), *refreshed, providerActions)
-					}
-					if err != nil {
-						return applyContinuationPlan{}, staleApplyError(options.PlanWasDisclosed, err)
-					}
-					return schedule.continuation, nil
-				})
-				if err != nil {
-					return applyContinuationPlan{}, err
-				}
-				current, currentAuthority, firstEffectRevisions, stateDirBoundaryValidated, revisionsValidated = updated.plan, updated.authority, updated.revisions, updated.stateDirBoundaryValidated, false
-				return continuation, nil
-			}
 		}
 	}
 	if _, present := current.assessment.Reconciliation.CarrierHandoff(); present {
@@ -823,72 +868,6 @@ func executeWithDependencies(
 			return disclose(current), err
 		}
 	}
-	runProviders := func(ctx context.Context, phaseOptions runOptions) (providerPhaseExecution, error) {
-		reserved := stateDirPlan
-		if handoffPhase.settled {
-			reserved.schedule = handoffPhase.schedule
-		}
-		phase, err := runMCPProviderPrerequisitePhase(
-			ctx,
-			&current,
-			providerActions,
-			reserved,
-			currentInput,
-			execution,
-			currentAuthority,
-			effectPaths,
-			store,
-			leases,
-			firstEffectRevisions,
-			executionGuard,
-			phaseOptions,
-			options.ResolveNewConflicts,
-			options.PlanWasDisclosed,
-		)
-		providerFailed = err != nil
-		return phase, err
-	}
-	if executionOptions.afterNativeProviders != nil && len(providerActions) != 0 {
-		afterPrefix := executionOptions.afterNativeCore
-		executionOptions.afterNativeCore = func(ctx context.Context, applied nativeoperation.ApplyResult) (readiness.Assessment, applyContinuationPlan, error) {
-			_, continuation, prefixErr := afterPrefix(ctx, applied)
-			if prefixErr != nil {
-				return readiness.Assessment{}, applyContinuationPlan{}, prefixErr
-			}
-			phaseOptions := executionOptions
-			phaseOptions.currentContinuation = continuation
-			phase, phaseErr := runProviders(ctx, phaseOptions)
-			providerPhase = phase
-			uncompensatedEffectsAttempted = uncompensatedEffectsAttempted || phase.uncompensatedEffectsAttempted
-			return current.assessment, phase.currentContinuation, phaseErr
-		}
-	} else {
-		providerPhase, err = runProviders(ctx, executionOptions)
-	}
-	uncompensatedEffectsAttempted = uncompensatedEffectsAttempted || providerPhase.uncompensatedEffectsAttempted
-	if err != nil {
-		if providerPhase.approvedReport != nil {
-			current.result = *providerPhase.approvedReport
-		}
-		current.result.HostRouteAttempts = append(handoffPhase.retired.HostRouteAttempts, providerPhase.attempts...)
-		current.result.ActionCount += handoffPhase.retired.ActionCount
-		if handoffProgress != nil {
-			current.result.StatefilePath = current.assessment.StatePath
-		}
-		return disclose(current), err
-	}
-	if providerPhase.rebound {
-		leases = providerPhase.leases
-		currentAuthority = providerPhase.authorityEvidence
-		firstEffectRevisions = providerPhase.firstEffectRevisions
-		stateDirBoundaryValidated, revisionsValidated = false, false
-		executionOptions.currentContinuation = providerPhase.currentContinuation
-		if schedule := providerPhase.narrowedSchedule; schedule != nil {
-			executionOptions.applyEffectPlan = &schedule.effectPlan
-			executionOptions.preparedContinuation = schedule.continuation
-		}
-	}
-
 	runResult, err := runWithOptions(
 		ctx,
 		effectPaths,
@@ -899,18 +878,13 @@ func executeWithDependencies(
 		executionOptions,
 	)
 	runResult.ActionCount += handoffPhase.retired.ActionCount
-	prerequisiteAttempts := append(handoffPhase.retired.HostRouteAttempts, providerPhase.attempts...)
-	runResult.HostRouteAttempts = append(prerequisiteAttempts, runResult.HostRouteAttempts...)
+	runResult.HostRouteAttempts = append(handoffPhase.retired.HostRouteAttempts, runResult.HostRouteAttempts...)
 	current.result.CarrierRecordRetirements = runResult.CarrierRecordRetirements
 	if err != nil && handoffFailed && handoffPhase.retired.StatePath != "" {
 		// The native callback may fail after committing newer state/registry.
 		// Preserve that actual successor rather than the native prefix baseline.
 		runResult.State, runResult.GlobalCarrierClaims = handoffPhase.retired.State, handoffPhase.retired.GlobalCarrierClaims
 		runResult.StatePath = handoffPhase.retired.StatePath
-	}
-	if err != nil && providerFailed && handoffPhase.settled {
-		runResult.State, runResult.GlobalCarrierClaims = providerPhase.state, providerPhase.claims
-		runResult.StatePath = current.assessment.StatePath
 	}
 	if nativeInvocations != nil {
 		current.result.PermissionProtection = ownershipobserve.ObservePendingProtections(context.WithoutCancel(ctx), current.context.Paths)
@@ -994,14 +968,12 @@ func newApplyExecutionGuard(
 
 func captureDeclarationRevisions(
 	ctx context.Context,
-	manifestPath string,
-	lockfilePath string,
+	paths ...string,
 ) (mutation.RevisionSet, error) {
 	return mutation.CaptureBoundedFileRevisionSet(
 		ctx,
 		declarationartifact.MaximumBytes,
-		manifestPath,
-		lockfilePath,
+		paths...,
 	)
 }
 

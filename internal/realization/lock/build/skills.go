@@ -16,7 +16,7 @@ import (
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
 
-func lockResolvedSkills(ctx context.Context, inputs []skillLockAssemblyInput, options Options) ([]lock.LockedSubjectContract, error) {
+func lockResolvedSkills(ctx context.Context, inputs []skillLockAssemblyInput, prior lock.LockedSection, options Options) ([]lock.LockedSubjectContract, error) {
 	lockedSkills := make([]lock.LockedSubjectContract, 0, len(inputs))
 
 	for _, input := range inputs {
@@ -24,7 +24,7 @@ func lockResolvedSkills(ctx context.Context, inputs []skillLockAssemblyInput, op
 			return nil, err
 		}
 
-		lockedSkill, err := lockSkill(ctx, input.value, input.skillSetDeclaration, input.artifact)
+		lockedSkill, err := lockSkill(ctx, input, prior)
 		if err != nil {
 			options.Events.Emit(input.event(EventResourceLockFailed, err))
 			return nil, err
@@ -37,20 +37,18 @@ func lockResolvedSkills(ctx context.Context, inputs []skillLockAssemblyInput, op
 	return lockedSkills, nil
 }
 
-func lockSkill(
-	ctx context.Context,
-	value skill.Skill,
-	skillSetDeclaration *skill.SkillSetDeclarationIdentity,
-	resolved resolvedArtifactInput,
-) ([]lock.LockedSubjectContract, error) {
-	var (
-		supply lock.LockedSubjectContract
-		err    error
-	)
-	if value.CompatRepair() {
-		supply, err = lockRepairedSkill(ctx, value, skillSetDeclaration, resolved)
+func lockSkill(ctx context.Context, input skillLockAssemblyInput, prior lock.LockedSection) ([]lock.LockedSubjectContract, error) {
+	value := input.value
+	supply, retained := prior.ExactSupplySubject(value.ID())
+	var err error
+	if retained {
+		if err := verifyRetainedSkill(ctx, input, supply); err != nil {
+			return nil, fmt.Errorf("restore skill %q: %w", value.ID().Name(), err)
+		}
+	} else if value.CompatRepair() {
+		supply, err = lockRepairedSkill(ctx, input)
 	} else {
-		supply, err = lockOriginalSkill(ctx, value, skillSetDeclaration, resolved)
+		supply, err = lockOriginalSkill(ctx, value, input.skillSetDeclaration, input.artifact)
 	}
 	if err != nil {
 		return nil, err

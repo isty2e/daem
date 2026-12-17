@@ -324,44 +324,6 @@ func decodePiMCPAdapterServerEntry(
 	return entry, nil
 }
 
-func canonicalPiMCPAdapterServerEntry(
-	projection PiMCPAdapterServerProjection,
-) (PiMCPAdapterServerEntry, error) {
-	if projection.AdapterContract != aggregate.PiMCPAdapterStdioV1 {
-		return PiMCPAdapterServerEntry{}, newMCPProjectionError(
-			MCPProjectionReasonStaleAdapterContract,
-			projection.AdapterContract,
-			"unsupported pi-mcp-adapter MCP contract",
-		)
-	}
-	if err := validateServerID(projection.ServerID); err != nil {
-		return PiMCPAdapterServerEntry{}, err
-	}
-	if err := validateMCPCommand(projection.Command); err != nil {
-		return PiMCPAdapterServerEntry{}, err
-	}
-	env, err := canonicalMCPEnv(projection.Env)
-	if err != nil {
-		return PiMCPAdapterServerEntry{}, err
-	}
-	return PiMCPAdapterServerEntry{
-		Command:   projection.Command,
-		Args:      append([]string{}, projection.Args...),
-		Env:       env,
-		Lifecycle: piMCPAdapterLifecycleLazy,
-		Disabled:  false,
-	}, nil
-}
-
-// CanonicalPiMCPAdapterServerEntry returns the canonical managed adapter entry bytes.
-func CanonicalPiMCPAdapterServerEntry(projection PiMCPAdapterServerProjection) ([]byte, error) {
-	entry, err := canonicalPiMCPAdapterServerEntry(projection)
-	if err != nil {
-		return nil, err
-	}
-	return encodeMCPJSONServerEntry(entry, projection.ServerID, newPiMCPPlacementCodec(aggregate.MCPPlacementPiProject).spec)
-}
-
 func piMCPAdapterServerEntriesEqual(
 	left PiMCPAdapterServerEntry,
 	right PiMCPAdapterServerEntry,

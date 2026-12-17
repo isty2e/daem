@@ -79,6 +79,9 @@ func TestProjectionSubjectOwnsCanonicalIdentityForEveryPlacement(t *testing.T) {
 			if !graph.Contains(wantProjection) {
 				t.Fatalf("graph does not contain topology projection %s", wantProjection)
 			}
+			if len(graph.Subjects()) != 2 || len(graph.LauncherDependenciesOf(wantProjection)) != 1 {
+				t.Fatalf("expected only the projection and launcher, got %v", graph.Subjects())
+			}
 			for _, subject := range graph.Subjects() {
 				if subject.Kind() == topology.SubjectBinding {
 					t.Fatalf("MCP projection minted parallel binding identity %s", subject)
@@ -136,7 +139,7 @@ func TestServerLoweringIsDeterministicForUnorderedAndSharedFacts(t *testing.T) {
 func TestServersShareDependencyIdentityWithoutFlatteningProjections(t *testing.T) {
 	first := ambientServer(t, "alpha", target.TargetClaudeCode, target.ScopeProject, "npx", nil, nil)
 	second := ambientServer(t, "beta", target.TargetClaudeCode, target.ScopeProject, "npx", nil, nil)
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{second, first}, nil)
+	graph, err := topologymcp.Servers([]desiredmcp.Server{second, first})
 	if err != nil {
 		t.Fatalf("Servers returned error: %v", err)
 	}
@@ -166,7 +169,7 @@ func TestServerRejectsUnsupportedPlacements(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{test.server}, nil)
+			_, err := topologymcp.Servers([]desiredmcp.Server{test.server})
 			if err == nil || !strings.Contains(err.Error(), test.wantText) {
 				t.Fatalf("Server error = %v, want containing %q", err, test.wantText)
 			}
@@ -244,7 +247,7 @@ func TestBindingRejectsForeignBinding(t *testing.T) {
 
 func TestServersRejectDuplicateProjectionSubject(t *testing.T) {
 	server := ambientServer(t, "server", target.TargetClaudeCode, target.ScopeProject, "npx", nil, nil)
-	_, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server, server}, nil)
+	_, err := topologymcp.Servers([]desiredmcp.Server{server, server})
 	if err == nil || !strings.Contains(err.Error(), "duplicate MCP projection subject") {
 		t.Fatalf("Servers error = %v, want duplicate projection", err)
 	}
@@ -313,7 +316,7 @@ func mustEnvironmentReferenceSubject(t *testing.T, name string) topology.Subject
 
 func mustGraph(t *testing.T, server desiredmcp.Server) topology.Graph {
 	t.Helper()
-	graph, err := topologymcp.ServersWithProviderSelections([]desiredmcp.Server{server}, nil)
+	graph, err := topologymcp.Servers([]desiredmcp.Server{server})
 	if err != nil {
 		t.Fatalf("Servers returned error: %v", err)
 	}

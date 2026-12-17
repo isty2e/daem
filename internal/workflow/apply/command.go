@@ -27,6 +27,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
 	executedelegate "github.com/isty2e/daem/internal/effect/execute/delegate"
+	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -44,6 +45,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/recoverygate"
+	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -74,7 +76,6 @@ const (
 	FailureReasonCarrierAbsenceBlocked         FailureReason = "carrier_absence_blocked"
 	FailureReasonRelationOrderRiskExpanded     FailureReason = "relation_order_risk_expanded"
 	FailureReasonRelationOrderUnauthorized     FailureReason = "relation_order_not_authorized"
-	FailureReasonMCPBackendTransition          FailureReason = "mcp_backend_transition_unsupported"
 	FailureReasonDelegateAttemptFailed         FailureReason = "delegate_attempt_failed"
 	FailureReasonHostRouteAttemptFailed        FailureReason = "host_route_attempt_failed"
 	FailureReasonCarrierPostconditionFailed    FailureReason = "carrier_removal_postcondition_failed"
@@ -115,7 +116,6 @@ type Failure struct {
 	phase                     FailurePhase
 	outcome                   FailureOutcome
 	barrier                   recoverygate.State
-	backendTransition         *readiness.MCPBackendTransitionError
 	nativeSupport             nativeSupportReason
 	documentAdmission         *nativeoperation.DocumentAdmissionError
 	selinuxLabel              *storagecommit.SELinuxLabelError
@@ -156,10 +156,7 @@ func ClassifyFailure(err error, result CommandResult) Failure {
 		}
 		failure.cleanupRecordsCleared = failure.cleanupRecordsCleared && step.Outcome == workspacecleanup.Retired
 	}
-	switch failure.reason {
-	case FailureReasonMCPBackendTransition:
-		errors.As(err, &failure.backendTransition)
-	case FailureReasonApplyRefused:
+	if failure.reason == FailureReasonApplyRefused {
 		var nativeSupport nativeSupportError
 		errors.As(err, &nativeSupport)
 		failure.nativeSupport = nativeSupport.reason
@@ -265,10 +262,6 @@ func classifyFailureReason(err error, executionAttempted bool) FailureReason {
 		return FailureReasonRelationOrderUnauthorized
 	}
 
-	var transition *readiness.MCPBackendTransitionError
-	if errors.As(err, &transition) {
-		return FailureReasonMCPBackendTransition
-	}
 	var delegateFailure executedelegate.ExecutionError
 	if errors.As(err, &delegateFailure) {
 		return FailureReasonDelegateAttemptFailed
@@ -315,11 +308,6 @@ func (failure Failure) Detail() string {
 func (failure Failure) PrimaryDetail() string {
 	var detail string
 	switch failure.reason {
-	case FailureReasonMCPBackendTransition:
-		detail = "Pi MCP backend transition is unsupported"
-		if failure.backendTransition != nil {
-			detail = failure.backendTransition.Summary()
-		}
 	case FailureReasonInterruptedApply, FailureReasonInterruptedApplyFileSetFence:
 		detail = "interrupted apply journal is present"
 	case FailureReasonJournalCleanupIncomplete, FailureReasonJournalCleanupFileSetFence:
@@ -338,16 +326,6 @@ func (failure Failure) PrimaryDetail() string {
 		detail = failure.reasonDetail()
 	}
 	return failure.withOutcomeFacts(detail)
-}
-
-func (failure Failure) MCPBackendRepairInstruction() string {
-	if failure.reason != FailureReasonMCPBackendTransition {
-		return ""
-	}
-	if failure.backendTransition != nil {
-		return failure.backendTransition.RepairInstruction()
-	}
-	return "retire the existing binding before re-authoring"
 }
 
 func (failure Failure) NativeSupportRepairInstruction() string {
@@ -431,11 +409,6 @@ func (failure Failure) reasonDetail() string {
 		return "extension order risk expanded after carrier changes"
 	case FailureReasonRelationOrderUnauthorized:
 		return "the updated extension order was not authorized"
-	case FailureReasonMCPBackendTransition:
-		if failure.backendTransition != nil {
-			return failure.backendTransition.Error()
-		}
-		return "Pi MCP backend transition is unsupported; retire the existing binding before re-authoring"
 	case FailureReasonDelegateAttemptFailed:
 		return "a delegated host command attempt failed"
 	case FailureReasonHostRouteAttemptFailed:
@@ -486,11 +459,14 @@ type CommandInput struct {
 	conflictDiscovery      conflictDiscovery
 	approvedHookAssets     reconcile.HookAssetSettlements
 	selectedProjections    reconcile.SelectedProjections
+	handoff                *localHandoff
 	RelationObservations   *relationobserve.Batch
 	ManageUnmanagedMatches bool
 	nativeReplacement      topologyprojection.ReplacementSelection
 	persistenceBudget      *physicalwork.Budget
+	sourceCache            *sourceresolution.ObservationCache
 	ownedRequalification   bool
+	loadSelected           func(context.Context, daempaths.Paths) (desired.Environment, daempaths.Paths, error)
 }
 
 type CommandResult struct {
@@ -504,6 +480,11 @@ type CommandResult struct {
 	StatefilePath            string
 	Reconciliation           reconcile.Result
 	ReconciliationReady      bool
+	PathReleases             []reconcile.PathRelease
+	ScriptChanges            []reconcile.HookAssetChange
+	CarrierReleases          []durablecarrier.ManagedCarrierIdentity
+	PathReleaseProgress      managementrelease.Progress
+	RemainderAttempted       bool
 	NamedWorkOnly            bool
 	DeferredOutputs          []DeferredOutput
 	PreviewFingerprint       string
@@ -538,6 +519,9 @@ type commandContext struct {
 	Selection                    targetselection.Selection
 	NamedSelection               NamedSelection
 	SelectedProjections          reconcile.SelectedProjections
+	handoff                      *localHandoff
+	releaseUnits                 desired.UnmanagedSet
+	possibleSkillUsers           []possibleSkillUser
 	SourceEpoch                  lockobserve.SourceEpoch
 	PersistenceEpoch             readiness.PersistenceEpoch
 	physicalBudget               *physicalwork.Budget
@@ -547,16 +531,17 @@ type commandContext struct {
 }
 
 type commandPlan struct {
-	result                  CommandResult
-	context                 commandContext
-	assessment              readiness.Assessment
-	projectRoot             *rootedpath.CapturedRoot
-	barrier                 recoverygate.EffectAuthority
-	cleanup                 *workspacecleanup.Plan
-	nativePlan              *nativePlanInputs
-	nativeOperation         *nativeconfig.AssessmentOperation
-	handoffReservation      []carrierabsence.Action
-	settledProviderCarriers map[string]struct{}
+	result             CommandResult
+	context            commandContext
+	assessment         readiness.Assessment
+	projectRoot        *rootedpath.CapturedRoot
+	barrier            recoverygate.EffectAuthority
+	cleanup            *workspacecleanup.Plan
+	pathRelease        *managedPathRelease
+	preserved          []preservedReleasePath
+	nativePlan         *nativePlanInputs
+	nativeOperation    *nativeconfig.AssessmentOperation
+	handoffReservation []carrierabsence.Action
 }
 
 func (planned commandPlan) stateAdmission() ownershipobserve.StateAdmission {
@@ -567,10 +552,27 @@ func (planned commandPlan) stateAdmission() ownershipobserve.StateAdmission {
 // needed to render optional diffs without reloading command state.
 type DryRunPlan struct {
 	CommandResult
-	planned commandPlan
+	planned     commandPlan
+	sourceCache *sourceresolution.ObservationCache
 }
 
+// Close releases any temporary source views after the last BuildDiffs call.
+func (plan DryRunPlan) Close() error {
+	return plan.sourceCache.Close()
+}
+
+// PlanDryRun retains source views for diff rendering. Call Close on success.
 func PlanDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
+	input.sourceCache = &sourceresolution.ObservationCache{}
+	plan, err := planDryRun(ctx, input)
+	if err != nil {
+		return plan, errors.Join(err, input.sourceCache.Close())
+	}
+	plan.sourceCache = input.sourceCache
+	return plan, nil
+}
+
+func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 	if len(input.NamedSelection.resources) != 0 || input.ConflictPolicy != StrictConflicts {
 		return planQualifiedApplyPreview(ctx, input)
 	}
@@ -579,7 +581,7 @@ func PlanDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 	if err != nil {
 		return DryRunPlan{}, err
 	}
-	planned, err := planReadinessAtPaths(ctx, input, reconcile.ContextDryRun, paths)
+	planned, err := planReadinessAtPathsWithBarrierValidation(ctx, input, reconcile.ContextDryRun, paths, nil, nil)
 	if !planned.result.ReconciliationReady && canPlanRecoveryCleanup(input, paths, planned.result.LockfilePath) && workspacecleanup.MayQualify(err) {
 		return planDryRunWithRecoveryCleanup(ctx, input, paths, planned, err)
 	}
@@ -626,13 +628,14 @@ func rejectUnsupportedPreviewActions(assessment readiness.Assessment) error {
 // project-root witness. The caller must call PreparedWrite.Close unless it
 // passes the result to Execute or ExecuteWithOptions, which consume and close it.
 func PlanWrite(ctx context.Context, input CommandInput) (*PreparedWrite, error) {
+	input.sourceCache = &sourceresolution.ObservationCache{}
 	qualified, err := qualifyApplyPlan(ctx, input, reconcile.ContextApply)
 	planned := &qualified.plan
 	if err != nil {
-		return unavailablePreparedWrite(planned.result), err
+		return unavailablePreparedWrite(planned.result), errors.Join(err, input.sourceCache.Close())
 	}
 	if input.ExpectedFingerprint != "" && input.ExpectedFingerprint != planned.result.PreviewFingerprint {
-		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeCommandPlan(planned))
+		return unavailablePreparedWrite(planned.result), errors.Join(staleApplyError(true, nil), closeCommandPlan(planned), input.sourceCache.Close())
 	}
 
 	input.selectedProjections = planned.context.SelectedProjections
@@ -693,7 +696,7 @@ func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile
 	if err != nil {
 		return qualified, err
 	}
-	declarations, err := captureDeclarationRevisions(ctx, paths.ManifestPath, lockfilePath)
+	declarations, err := captureDeclarationRevisions(ctx, input.handoff.declarations(paths.ManifestPath, lockfilePath)...)
 	if err != nil {
 		if barrierErr := barrier.Validate(ctx); barrierErr != nil {
 			return qualified, errors.Join(err, barrierErr)
@@ -798,40 +801,6 @@ func BuildDiffs(ctx context.Context, result DryRunPlan) (DryRunDiffCollection, e
 	)
 }
 
-func planReadiness(ctx context.Context, input CommandInput, operationContext reconcile.OperationContext) (commandPlan, error) {
-	paths, err := daempaths.Resolve(input.ManifestPath)
-	if err != nil {
-		return commandPlan{}, err
-	}
-	return planReadinessAtPaths(ctx, input, operationContext, paths)
-}
-
-func planReadinessAtPaths(
-	ctx context.Context,
-	input CommandInput,
-	operationContext reconcile.OperationContext,
-	paths daempaths.Paths,
-) (commandPlan, error) {
-	return planReadinessAtPathsWithBarrier(ctx, input, operationContext, paths, nil)
-}
-
-func planReadinessAtPathsWithBarrier(
-	ctx context.Context,
-	input CommandInput,
-	operationContext reconcile.OperationContext,
-	paths daempaths.Paths,
-	barrier *recoverygate.EffectAuthority,
-) (commandPlan, error) {
-	return planReadinessAtPathsWithBarrierValidation(
-		ctx,
-		input,
-		operationContext,
-		paths,
-		barrier,
-		nil,
-	)
-}
-
 func planReadinessAtPathsWithAssessor(
 	ctx context.Context,
 	input CommandInput,
@@ -850,6 +819,11 @@ func planReadinessAtPathsWithAssessor(
 		return planned, err
 	}
 
+	return planLoadedReadiness(ctx, planned, input, operationContext, assessor)
+}
+
+func planLoadedReadiness(ctx context.Context, planned commandPlan, input CommandInput, operationContext reconcile.OperationContext, assessor readinessAssessor) (commandPlan, error) {
+	loaded, result := planned.context, planned.result
 	assessmentInput := readiness.Input{
 		Context:                 operationContext,
 		Paths:                   loaded.Paths,
@@ -867,7 +841,60 @@ func planReadinessAtPathsWithAssessor(
 		HookContributionEncoder: hookcodec.CanonicalHookContribution,
 		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
 	}
-	planning, observation, err := assessor(ctx, assessmentInput)
+	var release *readiness.PathRelease
+	var err error
+	switch {
+	case input.handoff.releaseOnly():
+		release, err = readiness.PlanLocalRelease(ctx, assessmentInput, loaded.releaseUnits)
+	case input.handoff == nil:
+		release, err = readiness.PlanPathRelease(ctx, assessmentInput)
+	}
+	if err != nil {
+		return planned, err
+	}
+	if release != nil && (len(release.Retiring) != 0 || len(release.Carriers) != 0) {
+		planned.pathRelease, err = preparePathRelease(ctx, loaded, release)
+		if err != nil {
+			return planned, err
+		}
+		for _, state := range release.Retiring {
+			kept, err := preserveReleasePath(loaded, release, state)
+			if err != nil {
+				return planned, err
+			}
+			planned.preserved = append(planned.preserved, kept)
+		}
+		result.PathReleases = release.Retiring
+		result.ScriptChanges = release.ScriptChanges
+		result.CarrierReleases = release.Carriers
+		assessmentInput = release.RemainingInput(assessmentInput)
+	}
+	if input.handoff.releaseOnly() {
+		// There is no ordinary assessment or remainder. The release record
+		// binds the full before and after snapshots, including retained keys.
+		result.Reconciliation, err = reconcile.NewResult(reconcile.ResultInput{Context: operationContext})
+		if err != nil {
+			return planned, err
+		}
+		result.ReconciliationReady, result.NamedWorkOnly = true, true
+		for _, user := range loaded.possibleSkillUsers {
+			result.Diagnostics = append(result.Diagnostics, user.diagnostic())
+		}
+		planned.result = result
+		planned.assessment = readiness.Assessment{
+			StatePath: loaded.Paths.StatefilePath, Owner: release.Owner, Reconciliation: result.Reconciliation,
+		}
+		return planned, nil
+	}
+
+	carrierAdoption := input.handoff != nil && input.handoff.kind() == entity.KindExtension
+	var planning readiness.Assessment
+	var observation *nativeconfig.AssessmentOperation
+	if carrierAdoption {
+		planning, err = readiness.AssessCarrierAdoption(ctx, assessmentInput, input.handoff.ManagementSelection)
+	} else {
+		planning, observation, err = assessor(ctx, assessmentInput)
+	}
 	planned.nativeOperation = observation
 	if err != nil {
 		if errors.Is(err, readiness.ErrSelectedOwnershipTransition) {
@@ -875,37 +902,51 @@ func planReadinessAtPathsWithAssessor(
 		}
 		return planned, err
 	}
+	if input.handoff != nil && !carrierAdoption {
+		if err := requireAdoption(planning, loaded.SelectedProjections); err != nil {
+			return planned, err
+		}
+	}
 
 	deferred := input.deferredOutputs
-	if input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
+	for input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
 		discovered := input.outputConflicts(planning, loaded.SelectedProjections)
-		if len(discovered) != 0 {
-			deferred = slices.Concat(deferred, discovered)
-			selected, err := deferOutputProjections(deferred)
-			if err != nil {
-				return planned, err
-			}
-			if err := closeCommandPlan(&planned); err != nil {
-				return planned, err
-			}
-			assessmentInput.SelectedProjections = selected
-			planning, observation, err = assessor(ctx, assessmentInput)
-			planned.nativeOperation = observation
-			if err != nil {
-				return planned, err
-			}
-			loaded.SelectedProjections = selected
-			planned.context = loaded
+		if len(discovered) == 0 {
+			break
 		}
+		for _, row := range discovered {
+			if loaded.SelectedProjections.Excludes(row.Decision.Subject()) {
+				return planned, fmt.Errorf("already deferred output %q was selected again", row.Decision.Subject())
+			}
+		}
+		deferred = slices.Concat(deferred, discovered)
+		selected, err := deferOutputProjections(deferred)
+		if err != nil {
+			return planned, err
+		}
+		if err := closeCommandPlan(&planned); err != nil {
+			return planned, err
+		}
+		assessmentInput.SelectedProjections = selected
+		planning, observation, err = assessor(ctx, assessmentInput)
+		planned.nativeOperation = observation
+		if err != nil {
+			return planned, err
+		}
+		loaded.SelectedProjections = selected
+		planned.context = loaded
 	}
 
 	result.DeferredOutputs = deferred
 	result.Reconciliation = planning.Reconciliation
+	result.ScriptChanges = slices.Concat(result.ScriptChanges, planning.ScriptChanges(input.ConflictPolicy != StrictConflicts))
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
 	result.AgentConfigDeclarations = loaded.RuntimeEnvironment.AgentConfigIDs()
-	retained := diagnose.RetainedSkillDiscoveryDiagnostics(ctx, loaded.Paths, loaded.RuntimeEnvironment.Skills(), loaded.Selection, planning.Reconciliation)
-	result.Diagnostics = append(result.Diagnostics, loaded.NamedSelection.diagnostics(retained)...)
+	if input.handoff == nil {
+		retained := diagnose.RetainedSkillDiscoveryDiagnostics(ctx, loaded.Paths, loaded.RuntimeEnvironment.Skills(), loaded.Selection, planning.Reconciliation)
+		result.Diagnostics = append(result.Diagnostics, loaded.NamedSelection.diagnostics(retained)...)
+	}
 	if err := ctx.Err(); err != nil {
 		planned.result = result
 		planned.assessment = planning
@@ -915,6 +956,17 @@ func planReadinessAtPathsWithAssessor(
 
 	planned.result = result
 	planned.assessment = planning
+	if planned.pathRelease != nil {
+		// The journal already holds the original State and claims. Compare
+		// the remaining writes against the same epoch as reconciliation.
+		planned.context.PersistenceEpoch = *assessmentInput.PersistenceEpoch
+		if !planned.pathRelease.record.Owner().ExactEqual(planning.Owner) {
+			return planned, fmt.Errorf("management owner changed during apply planning")
+		}
+		if operationContext != reconcile.ContextDryRun && planning.Reconciliation.HasErrors() {
+			return planned, fmt.Errorf("management release requires an executable plan")
+		}
+	}
 	if result.Reconciliation.HasErrors() && ((operationContext == reconcile.ContextDryRun && result.NamedWorkOnly) || input.ConflictPolicy != StrictConflicts) {
 		return planned, nil
 	}
@@ -989,7 +1041,7 @@ func rejectBlockedCarrierAbsences(actions []carrierabsence.Action) error {
 			case selected.IsZero():
 				return fmt.Errorf("%w: cannot verify selected Codex home for %q", ErrCarrierAbsenceBlock, action.Subject().Key())
 			case recorded.IsZero():
-				hint := "unmanage releases management without removing the plugin"
+				hint := "to keep the plugin, exclude it with unmanage and then give up management with release"
 				if _, pending := action.PendingRemoval(); !pending && observed.Result.State() != relationobserve.StateUnavailableEvidence {
 					hint += "; to keep managing it, see daem help attach extension and select the original home"
 				}
@@ -1042,7 +1094,22 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, err
 	}
 
-	environment, paths, err := declarationmanifest.LoadSelected(ctx, paths)
+	load := input.loadSelected
+	if load == nil {
+		load = declarationmanifest.LoadSelected
+	}
+	missingManifest := false
+	if h := input.handoff; h.releaseOnly() && h.kind() == entity.KindAgentConfig && h.Key.IsRoot() {
+		_, statErr := os.Lstat(paths.ManifestPath)
+		missingManifest = os.IsNotExist(statErr)
+	}
+	var environment desired.Environment
+	if !missingManifest {
+		environment, paths, err = load(ctx, paths)
+		if err == nil && input.handoff != nil && input.handoff.kind() == entity.KindExtension {
+			environment, err = declarationmanifest.ResolveSelectedCarrierSources(paths, environment)
+		}
+	}
 	if err != nil {
 		if _, input := declarationmanifest.InputErrorCause(err); input {
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("invalid manifest: %w", err)}
@@ -1057,15 +1124,13 @@ func loadCommandInputsAtPaths(
 		}
 		input.TargetValues = []string{string(environment.AgentConfigs()[0].Target())}
 	}
-	locked, lockfileErr := lockfile.Load(ctx, result.LockfilePath)
+	var locked lock.File
+	var lockfileErr error
+	if !input.handoff.releaseOnly() {
+		locked, lockfileErr = lockfile.Load(ctx, result.LockfilePath)
+	}
 	if lockfileErr == nil && input.nativeReplacement != nil {
-		var selected []lock.LockedSubjectContract
-		for _, contract := range locked.Locked.Subjects() {
-			if contract.EntityID() == input.nativeReplacement.Declaration() {
-				selected = append(selected, contract)
-			}
-		}
-		locked.Locked, err = lock.NewLockedSection(selected, nil)
+		locked, err = locked.AgentConfigOnly(input.nativeReplacement.Declaration())
 		if err != nil {
 			return commandContext{}, result, err
 		}
@@ -1076,12 +1141,14 @@ func loadCommandInputsAtPaths(
 			return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
 		}
 		lockfileMissing = true
-	} else if err := validateSelectedExtensionOrder(
-		environment.Extensions(),
-		locked,
-		aggregatecodec.ExtensionOrderIdentityResolver(paths),
-	); err != nil {
-		return commandContext{}, result, err
+	} else if input.handoff == nil {
+		if err := validateSelectedExtensionOrder(
+			environment.ManagedExtensions(),
+			locked,
+			aggregatecodec.ExtensionOrderIdentityResolver(paths),
+		); err != nil {
+			return commandContext{}, result, err
+		}
 	}
 
 	// Each planning pass owns one persistence epoch. Execute performs a new pass
@@ -1112,6 +1179,29 @@ func loadCommandInputsAtPaths(
 	if err != nil {
 		return commandContext{}, result, err
 	}
+	if missingManifest {
+		environment, err = input.handoff.retainedConfigurations(currentState)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+	}
+	if lockfileMissing {
+		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
+	}
+	if input.handoff.releaseOnly() {
+		selection, err := targetselection.ForDiagnostics(input.TargetValues)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+		loaded := commandContext{
+			Paths: paths, RuntimeEnvironment: environment, Selection: selection, NamedSelection: input.NamedSelection, handoff: input.handoff,
+			PersistenceEpoch: persistenceEpoch, physicalBudget: physicalBudget,
+		}
+		if err := input.handoff.selectRelease(ctx, &loaded, currentState); err != nil {
+			return commandContext{}, result, err
+		}
+		return loaded, result, nil
+	}
 	availableTargets, err := readiness.FromManifestLockAndState(
 		environment,
 		locked,
@@ -1126,13 +1216,23 @@ func loadCommandInputsAtPaths(
 		return commandContext{}, result, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)
 	}
 
-	if lockfileMissing {
-		return commandContext{}, result, commandInputError{cause: fmt.Errorf("%w: %w", ErrReadLockfile, lockfileErr)}
+	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
+	if err != nil {
+		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
+	}
+	runtimeEnvironment, err := environment.WithGeneratedSkills(generatedSkills)
+	if err != nil {
+		return commandContext{}, result, fmt.Errorf("build runtime desired environment: %w", err)
 	}
 
 	selectedProjections := input.selectedProjections
-	if !selectedProjections.Restricted() {
-		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState)
+	if input.handoff != nil {
+		selectedProjections, err = input.handoff.selectAdoption(locked.Locked, currentState, runtimeEnvironment)
+		if err != nil {
+			return commandContext{}, result, err
+		}
+	} else if !selectedProjections.Restricted() {
+		selectedProjections, err = input.NamedSelection.resolve(locked.Locked, selection, currentState, runtimeEnvironment)
 		if err != nil {
 			return commandContext{}, result, err
 		}
@@ -1145,27 +1245,39 @@ func loadCommandInputsAtPaths(
 		}
 	}
 
-	generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
+	hooks, err := environment.ManagedHooks()
 	if err != nil {
-		return commandContext{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
+		return commandContext{}, result, err
 	}
-	runtimeEnvironment, err := environment.WithGeneratedSkills(generatedSkills)
-	if err != nil {
-		return commandContext{}, result, fmt.Errorf("build runtime desired environment: %w", err)
-	}
-
-	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, environment.Hooks(), selection, physicalBudget)
+	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, hooks, selection, physicalBudget)
 	if err != nil {
 		return commandContext{}, result, err
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
-	sourceEpoch, err := nativeconfig.ResolveSourceEpoch(
-		ctx,
-		paths,
-		runtimeEnvironment,
-		locked,
-		selection,
+	var scope lockobserve.SourceScope
+	if input.nativeReplacement == nil {
+		if input.handoff != nil && input.handoff.kind() == entity.KindHook {
+			var ids []entity.ID
+			for _, subject := range selectedProjections.Subjects() {
+				contract, _ := locked.Locked.Subject(subject)
+				ids = append(ids, contract.EntityID())
+			}
+			slices.SortFunc(ids, entity.Compare)
+			input.NamedSelection.resources = slices.Compact(ids)
+		}
+		scope = input.NamedSelection.sourceScope(locked.Locked, selectedProjections)
+		if input.handoff != nil && !input.handoff.Key.IsRoot() {
+			scope, err = lockobserve.OnlyKeySource(selectedProjections.Subjects()[0])
+			if err != nil {
+				return commandContext{}, result, err
+			}
+		}
+	}
+	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
+		ctx, sourceresolution.NewObservationBatch(paths, input.sourceCache),
+		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(),
+		scope,
 	)
 	if err != nil {
 		return commandContext{}, result, fmt.Errorf("resolve lock observation sources: %w", err)
@@ -1176,6 +1288,7 @@ func loadCommandInputsAtPaths(
 		Lockfile:                     locked,
 		Selection:                    selection,
 		NamedSelection:               input.NamedSelection,
+		handoff:                      input.handoff,
 		SelectedProjections:          selectedProjections,
 		SourceEpoch:                  sourceEpoch,
 		PersistenceEpoch:             persistenceEpoch,
@@ -1184,21 +1297,28 @@ func loadCommandInputsAtPaths(
 		ManageUnmanagedMatches:       input.ManageUnmanagedMatches,
 		nativeReplacement:            input.nativeReplacement,
 	}
+	if input.handoff != nil {
+		return context, result, nil
+	}
+	managedSkills, err := runtimeEnvironment.ManagedSkills()
+	if err != nil {
+		return commandContext{}, result, err
+	}
 	skillDiagnostics := diagnose.SkillRepairDiagnosticsFromSourceEpoch(
 		ctx,
 		paths,
-		runtimeEnvironment.Skills(),
+		managedSkills,
 		selection,
 		sourceEpoch,
 	)
 	if err := ctx.Err(); err != nil {
 		return commandContext{}, result, err
 	}
-	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.Extensions(), selection)
+	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.ManagedExtensions(), selection)
 	if err != nil {
 		return commandContext{}, result, err
 	}
-	result.Diagnostics = diagnose.HookCommandDiagnostics(environment.Hooks(), selection)
+	result.Diagnostics = diagnose.HookCommandDiagnostics(hooks, selection)
 	result.Diagnostics = append(result.Diagnostics, hookLocation...)
 	result.Diagnostics = append(result.Diagnostics, piDiagnostics...)
 	result.Diagnostics = append(result.Diagnostics, skillDiagnostics...)

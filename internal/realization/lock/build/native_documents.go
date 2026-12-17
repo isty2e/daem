@@ -20,6 +20,7 @@ import (
 )
 
 type nativeDocumentInput struct {
+	policy    desired.UnmanagedSet
 	config    agentconfig.Config
 	placement configuration.Placement
 }
@@ -39,31 +40,44 @@ func BuildNativeDocumentsWithOptions(ctx context.Context, environment desired.En
 	if err := limits.Validate(); err != nil {
 		return lock.File{}, err
 	}
-	documents := make([]nativeDocumentInput, 0, len(environment.AgentConfigs()))
-	destinations := make(map[aggregate.DocumentAddress]entity.ID, len(environment.AgentConfigs()))
-	for _, config := range environment.AgentConfigs() {
+	documents, err := nativeDocumentInputs(ctx, environment)
+	if err != nil {
+		return lock.File{}, err
+	}
+	return buildResolved(ctx, environment, resolver, options, documents, limits)
+}
+
+func nativeDocumentInputs(ctx context.Context, environment desired.Environment) ([]nativeDocumentInput, error) {
+	configs := environment.ManagedAgentConfigs()
+	documents := make([]nativeDocumentInput, 0, len(configs))
+	destinations := make(map[aggregate.DocumentAddress]entity.ID, len(configs))
+	for _, config := range configs {
 		if err := ctx.Err(); err != nil {
-			return lock.File{}, err
+			return nil, err
 		}
-		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
-			Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax(),
-		})
+		placement, err := nativePlacement(config)
 		if err != nil {
-			return lock.File{}, err
+			return nil, err
 		}
 		address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
 		if err != nil {
-			return lock.File{}, err
+			return nil, err
 		}
 		if config.Ownership() == agentconfig.OwnershipDocument {
 			if existing, duplicate := destinations[address]; duplicate {
-				return lock.File{}, fmt.Errorf("host configurations %q and %q target the same scope %q destination %q", existing, config.ID(), placement.Scope(), placement.Destination())
+				return nil, fmt.Errorf("host configurations %q and %q target the same scope %q destination %q", existing, config.ID(), placement.Scope(), placement.Destination())
 			}
 			destinations[address] = config.ID()
 		}
-		documents = append(documents, nativeDocumentInput{config: config, placement: placement})
+		documents = append(documents, nativeDocumentInput{policy: environment.Unmanaged(), config: config, placement: placement})
 	}
-	return buildResolved(ctx, environment, resolver, options, documents, limits)
+	return documents, nil
+}
+
+func nativePlacement(config agentconfig.Config) (configuration.Placement, error) {
+	return profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
+		Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax(),
+	})
 }
 
 func lockResolvedNativeDocuments(ctx context.Context, documents []nativeDocumentInput, results []sourceTaskResult, limits configdocument.Limits, options Options) ([]lock.LockedSubjectContract, error) {
@@ -103,7 +117,7 @@ func lockResolvedNativeDocument(ctx context.Context, document nativeDocumentInpu
 	bytes := content.Bytes()
 	var keys []aggregate.SubjectContribution
 	if document.config.Ownership() == agentconfig.OwnershipKeys {
-		keys, err = nativefragment.AgentConfigKeyContributions(ctx, document.config, bytes, limits)
+		keys, err = nativefragment.ManagedAgentConfigKeyContributions(ctx, document.config, bytes, limits, document.policy)
 		if err != nil {
 			return nil, err
 		}

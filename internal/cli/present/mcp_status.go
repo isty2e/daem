@@ -18,7 +18,6 @@ type MCPStatus struct {
 	ConfigPath             string               `json:"config_path"`
 	ContentPath            string               `json:"content_path"`
 	AdapterContractVersion string               `json:"adapter_contract_version"`
-	CurrentProviderVersion string               `json:"current_provider_version,omitempty"`
 	Projection             []MCPStatusDimension `json:"projection_dimensions,omitempty"`
 	Host                   []MCPStatusDimension `json:"host_dimensions,omitempty"`
 	Delegate               []MCPStatusDimension `json:"delegate_dimensions,omitempty"`
@@ -53,18 +52,15 @@ func MCPStatusesFrom(observations []mcpobserve.LockedProjectionObservation) ([]M
 	}
 	statuses := make([]MCPStatus, 0, len(observations))
 	for _, observation := range observations {
-		status, err := mcpStatusEvidenceWithProvider(
+		status, err := mcpStatusEvidence(
 			observation.Scope(),
 			observation.Current(),
-			observation.Provider(),
 			observation.LastDelegateAttempt(),
 			runtime,
 		)
 		if err != nil {
 			return nil, err
 		}
-		host := observation.Host()
-		status.Host = append(status.Host, MCPStatusDimension{Dimension: "host_prerequisite", State: string(host.State()), Reason: string(host.Reason()), Detail: host.Detail()})
 		subject := observation.Subject()
 		status.Subject = mcpSubjectFromID(subject)
 		status.Target = string(observation.Target())
@@ -72,7 +68,6 @@ func MCPStatusesFrom(observations []mcpobserve.LockedProjectionObservation) ([]M
 		status.ConfigPath = observation.ConfigPath().String()
 		status.ContentPath = string(observation.ContentPath())
 		status.AdapterContractVersion = string(observation.AdapterContractVersion())
-		status.CurrentProviderVersion = observation.Provider().Version()
 		statuses = append(statuses, status)
 	}
 	return statuses, nil
@@ -81,35 +76,6 @@ func MCPStatusesFrom(observations []mcpobserve.LockedProjectionObservation) ([]M
 func mcpStatusEvidence(
 	scope target.Scope,
 	current mcpobserve.AggregateProjectionObservation,
-	lastDelegateAttempt mcpobserve.LastDelegateAttemptObservation,
-	runtime runtimeprobe.Observation,
-) (MCPStatus, error) {
-	provider, err := mcpobserve.NewProviderPrerequisiteObservation(
-		mcpobserve.ProviderPrerequisiteObservationInput{
-			State: mcpobserve.ProviderNotApplicable,
-		},
-	)
-	if err != nil {
-		return MCPStatus{}, err
-	}
-	status, err := mcpStatusEvidenceWithProvider(
-		scope,
-		current,
-		provider,
-		lastDelegateAttempt,
-		runtime,
-	)
-	if err != nil {
-		return MCPStatus{}, err
-	}
-	status.Host = status.Host[:len(status.Host)-1]
-	return status, nil
-}
-
-func mcpStatusEvidenceWithProvider(
-	scope target.Scope,
-	current mcpobserve.AggregateProjectionObservation,
-	provider mcpobserve.ProviderPrerequisiteObservation,
 	lastDelegateAttempt mcpobserve.LastDelegateAttemptObservation,
 	runtime runtimeprobe.Observation,
 ) (MCPStatus, error) {
@@ -129,7 +95,8 @@ func mcpStatusEvidenceWithProvider(
 		Host: []MCPStatusDimension{
 			mcpStatusDimension("same_scope_ownership", string(current.Ownership.State), string(current.Ownership.Reason)),
 			shadowStatusDimension(current.Shadowing),
-			mcpStatusDimension("provider_prerequisite", string(provider.State()), string(provider.Reason())),
+			mcpStatusDimension("provider_prerequisite", "not_applicable", ""),
+			mcpStatusDimension("host_prerequisite", "not_applicable", ""),
 		},
 		Delegate: []MCPStatusDimension{
 			mcpStatusDimension("delegate_last_attempt", string(lastDelegateAttempt.State), string(lastDelegateAttempt.Reason)),
@@ -206,9 +173,6 @@ func PrintMCPStatusesWithOptions(output io.Writer, statuses []MCPStatus, options
 func printMCPStatusMetadata(output io.Writer, status MCPStatus) {
 	fmt.Fprintf(output, " config_path=%s content_path=%s adapter_contract=%s",
 		Quote(status.ConfigPath), Quote(status.ContentPath), Quote(status.AdapterContractVersion))
-	if status.CurrentProviderVersion != "" {
-		fmt.Fprintf(output, " provider_version=%s", Quote(status.CurrentProviderVersion))
-	}
 }
 
 func mcpSubjectFromID(subject topology.SubjectID) MCPSubject {

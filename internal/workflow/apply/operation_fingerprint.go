@@ -16,21 +16,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 	"github.com/isty2e/daem/internal/topology"
-	"github.com/isty2e/daem/internal/workflow/readiness"
 )
-
-type mcpProviderFingerprintFacts struct {
-	Contribution  topology.SubjectID
-	Carrier       topology.SubjectID
-	Relation      topology.SubjectID
-	Consumers     []topology.SubjectID
-	State         string
-	Reason        string
-	Version       string
-	MappedCodec   string
-	RequiredCodec string
-	FailureDetail string
-}
 
 type pathAuthorityFingerprintFacts struct {
 	Key              string
@@ -226,20 +212,12 @@ func applyOperationIdentity(
 		),
 		ManifestPath: planned.assessment.Owner.ManifestPath(),
 	}
-	managedPaths, err := marshalApplyFingerprintProjection(
-		managedPathFingerprintRows(planned.assessment.Reconciliation.ManagedPaths()),
-	)
+	managedPaths, err := pathApproval(planned)
 	if err != nil {
 		return operationplan.ApplyIdentityInput{}, err
 	}
 	aggregates, err := marshalApplyFingerprintProjection(
 		aggregateFingerprintRows(planned.assessment.Reconciliation.Aggregates()),
-	)
-	if err != nil {
-		return operationplan.ApplyIdentityInput{}, err
-	}
-	mcpProviders, err := marshalApplyFingerprintProjection(
-		mcpProviderFingerprintRows(planned.assessment.MCPProviders),
 	)
 	if err != nil {
 		return operationplan.ApplyIdentityInput{}, err
@@ -295,11 +273,10 @@ func applyOperationIdentity(
 			Relations []relationFingerprintFacts
 			Orders    []relationOrderFingerprintFacts
 			Absences  []carrierAbsenceFingerprintFacts
-			Providers []mcpProviderFingerprintFacts
 			Adoptions []carrierAdoptionFingerprintFacts
 		}{
 			relationFingerprintRows(after.Relations()), relationOrderFingerprintRows(after.RelationOrders()),
-			carrierAbsenceFingerprintRows(expectation.Handoffs().Retirements()), mcpProviderFingerprintRows(planned.assessment.ReservationMCPProviders()),
+			carrierAbsenceFingerprintRows(expectation.Handoffs().Retirements()),
 			carrierAdoptionFingerprintRows(after.CarrierAdoptions()),
 		})
 		if err != nil {
@@ -315,12 +292,12 @@ func applyOperationIdentity(
 		DelegateMode:        string(operationContext),
 		ManagedPaths:        managedPaths,
 		Aggregates:          aggregates,
-		MCPProviders:        mcpProviders,
 		RelationActions:     relationActions,
 		RelationOrders:      relationOrdersJSON,
 		CarrierAdoptions:    carrierAdoptionsJSON,
 		CarrierAbsences:     carrierAbsencesJSON,
 		CarrierHandoffs:     handoffsJSON,
+		PathRelease:         planned.pathRelease.fingerprint(),
 		DelegateActions:     delegateActions,
 		Owner:               ownerJSON,
 		Ownership:           ownership,
@@ -442,28 +419,22 @@ func relationFingerprintRow(action reconcile.RelationAction) relationFingerprint
 	}
 }
 
-func mcpProviderFingerprintRows(
-	prerequisites []readiness.MCPProviderPrerequisite,
-) []mcpProviderFingerprintFacts {
-	rows := make([]mcpProviderFingerprintFacts, 0, len(prerequisites))
-	for _, prerequisite := range prerequisites {
-		observation := prerequisite.Observation()
-		rows = append(rows, mcpProviderFingerprintFacts{
-			Contribution:  observation.Contribution().SubjectID(),
-			Carrier:       observation.Carrier().CarrierSubject(),
-			Relation:      observation.Carrier().RelationSubject(),
-			Consumers:     observation.Consumers(),
-			State:         string(prerequisite.State()),
-			Reason:        string(prerequisite.Reason()),
-			Version:       observation.Version(),
-			MappedCodec:   string(observation.MappedCodec()),
-			RequiredCodec: string(prerequisite.RequiredCodec()),
-			FailureDetail: prerequisite.Detail(),
+func delegateFingerprintRows(
+	actions []reconcile.DelegateAction,
+) []delegateFingerprintFacts {
+	rows := make([]delegateFingerprintFacts, 0, len(actions))
+	for _, action := range actions {
+		rows = append(rows, delegateFingerprintFacts{
+			Subject:      action.Subject(),
+			Target:       string(action.Target()),
+			Scope:        string(action.Scope()),
+			Plan:         delegatePlanFingerprint(action.Plan()),
+			Status:       action.Disposition(),
+			Outcome:      action.PolicyOutcome(),
+			Risks:        action.Risks(),
+			Dependencies: action.Dependencies(),
 		})
 	}
-	sort.Slice(rows, func(left int, right int) bool {
-		return topology.CompareSubjectID(rows[left].Contribution, rows[right].Contribution) < 0
-	})
 	return rows
 }
 

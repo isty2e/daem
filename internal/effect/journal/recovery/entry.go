@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
@@ -15,6 +16,7 @@ type Entry struct {
 	subject           topology.SubjectID
 	target            target.Target
 	consumerTargets   []target.Target
+	hookHosts         []target.Target
 	scope             target.Scope
 	destination       output.Destination
 	contentPath       string
@@ -63,6 +65,24 @@ func NewEntry(
 	return entry, nil
 }
 
+// NewHookAssetEntry preserves the recorded host footprint of a script whose
+// exact placement has been checked by journal admission. Unlike NewEntry, it
+// does not require the State image to supply a consumer.
+func NewHookAssetEntry(address realization.HookAssetAddress, scope target.Scope, consumers, hosts []target.Target, before BeforePathState, after ExpectedPathState) (Entry, error) {
+	entry := Entry{
+		subject: address.Subject, destination: address.Destination, scope: scope,
+		contentKind: realization.PathProjectionFile, consumerTargets: slices.Clone(consumers),
+		hookHosts: slices.Clone(hosts), before: cloneBeforePathState(before), expectedAfter: after.Clone(),
+	}
+	if hosts == nil {
+		return Entry{}, fmt.Errorf("script recovery entry requires an explicit host footprint")
+	}
+	if err := entry.validate(); err != nil {
+		return Entry{}, err
+	}
+	return entry, nil
+}
+
 func (entry Entry) validate() error {
 	if err := entry.subject.Validate(); err != nil {
 		return fmt.Errorf("recovery entry subject: %w", err)
@@ -76,13 +96,21 @@ func (entry Entry) validate() error {
 
 	switch entry.contentKind {
 	case realization.PathProjectionFile, realization.PathProjectionDirectory:
-		if entry.target != "" || len(entry.consumerTargets) == 0 {
+		if entry.target != "" || entry.hookHosts == nil && len(entry.consumerTargets) == 0 {
 			return fmt.Errorf("recovery path entry requires consumer targets and no primary target")
 		}
 		if entry.contentPath != "" || entry.aggregateContract != nil {
 			return fmt.Errorf("recovery path entry must not carry aggregate projection facts")
 		}
-		if _, err := target.NewSet(entry.consumerTargets); err != nil {
+		if entry.hookHosts != nil {
+			for _, targets := range [][]target.Target{entry.consumerTargets, entry.hookHosts} {
+				for index, host := range targets {
+					if _, ok := aggregate.HookPlacementFor(host, entry.scope); !ok || index > 0 && targets[index-1] >= host {
+						return fmt.Errorf("noncanonical or unsupported script target %q", host)
+					}
+				}
+			}
+		} else if _, err := target.NewSet(entry.consumerTargets); err != nil {
 			return fmt.Errorf("recovery entry consumer targets: %w", err)
 		}
 	case "":

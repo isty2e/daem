@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/realization/lock"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
 	skillrecipe "github.com/isty2e/daem/internal/supply/compat/skill/recipe"
@@ -13,14 +12,48 @@ import (
 	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
 
+func verifyRetainedSkill(ctx context.Context, input skillLockAssemblyInput, supply lock.LockedSubjectContract) (resultErr error) {
+	value := input.value
+	identity, view, err := input.artifact.exactArtifact(value.ID())
+	if err != nil {
+		return err
+	}
+	if recipe, repaired := supply.RepairRecipe(); repaired {
+		if !identity.Equal(recipe.Input()) {
+			return fmt.Errorf("skill %q: source differs from the locked repair input", value.ID().Name())
+		}
+		replayed, err := skillrepair.Replay(ctx, recipe, view)
+		if err != nil {
+			return fmt.Errorf("replay skill %q: %w", value.ID().Name(), err)
+		}
+		defer func() { resultErr = errors.Join(resultErr, replayed.Release()) }()
+
+		identity = replayed.Identity()
+		view, err = replayed.View()
+		if err != nil {
+			return err
+		}
+	}
+
+	expected, _ := supply.ExactSupply()
+	if !identity.Equal(expected) {
+		return fmt.Errorf("skill %q: result differs from locked supply", value.ID().Name())
+	}
+	if err := skillcompat.ValidateSkillArtifact(ctx, view, identity.SourceID()); err != nil {
+		return err
+	}
+	if err := validateSkillTargetPolicies(ctx, view, identity.SourceID(), value); err != nil {
+		return err
+	}
+	return view.Verify(ctx, identity)
+}
+
 func lockRepairedSkill(
 	ctx context.Context,
-	value skill.Skill,
-	skillSetDeclaration *skill.SkillSetDeclarationIdentity,
-	original resolvedArtifactInput,
+	input skillLockAssemblyInput,
 ) (locked lock.LockedSubjectContract, resultErr error) {
-	entityID := value.ID()
-	inputIdentity, inputView, err := original.exactArtifact(entityID)
+	value := input.value
+	inputIdentity, inputView, err := input.artifact.exactArtifact(value.ID())
 	if err != nil {
 		return lock.LockedSubjectContract{}, fmt.Errorf("lock skill %q: %w", value.ID().Name(), err)
 	}
@@ -30,6 +63,7 @@ func lockRepairedSkill(
 		inputView,
 		value.InstallName(),
 		value.Targets(),
+		input.additionalRepairTargets...,
 	)
 	if err != nil {
 		return lock.LockedSubjectContract{}, fmt.Errorf("repair skill %q: %w", value.ID().Name(), err)
@@ -85,7 +119,7 @@ func lockRepairedSkill(
 			return lock.LockedSubjectContract{}, fmt.Errorf("lock unchanged skill %q derivation: %w", value.ID().Name(), err)
 		}
 	}
-	correlation, err := skillSetMemberCorrelation(skillSetDeclaration)
+	correlation, err := skillSetMemberCorrelation(input.skillSetDeclaration)
 	if err != nil {
 		return lock.LockedSubjectContract{}, fmt.Errorf("lock repaired skill %q correlation: %w", value.ID().Name(), err)
 	}

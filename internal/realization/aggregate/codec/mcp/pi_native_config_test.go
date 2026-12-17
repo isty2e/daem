@@ -7,6 +7,22 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 )
 
+func canonicalPiNativeServerEntry(serverID string, command string, args []string, env map[string]string) ([]byte, error) {
+	entry := piNativeServerEntry{Command: command, Args: append([]string{}, args...), Env: env, Enabled: true, Exposure: "codemode"}
+	if _, err := canonicalJSONEncodedSize(entry); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := decodePiNativeServerEntry(raw, serverID)
+	if err != nil {
+		return nil, err
+	}
+	return encodeMCPJSONServerEntry(canonical, serverID, mcpConfigSpecForPlacement(aggregate.MCPPlacementPiProject, "native Pi MCP", mcpManagedServersField))
+}
+
 func TestPiNativeCodecCanonicalBytesAndAdapterSeparation(t *testing.T) {
 	canonical, err := canonicalPiNativeServerEntry("context7", "node", []string{"server.js", "--flag"}, map[string]string{"TOKEN": "${SOURCE_TOKEN}"})
 	if err != nil {
@@ -42,7 +58,7 @@ func TestPiNativeCodecCanonicalBytesAndAdapterSeparation(t *testing.T) {
 	}
 }
 
-func TestPiNativeCodecRejectsJSONCAndNamespaceCollision(t *testing.T) {
+func TestPiNativeCodecRejectsAmbiguousSyntaxButReadsExistingCollisions(t *testing.T) {
 	operations, ok := ImplementedMCPPlacementOperationsForContract(aggregate.MCPPlacementPiProject, aggregate.MCPCodecPiNativeStdio)
 	if !ok {
 		t.Fatal("native operations unavailable")
@@ -51,11 +67,13 @@ func TestPiNativeCodecRejectsJSONCAndNamespaceCollision(t *testing.T) {
 		`{// comment
 "mcpServers":{"context7":{"command":"node"}}}`,
 		`{"mcpServers":{"context7":{"command":"node"},"context7":{"command":"node"}}}`,
-		`{"mcpServers":{"foo-bar":{"command":"node"},"foo_bar":{"command":"node"}}}`,
 	} {
 		if _, err := operations.observeCanonical([]byte(content), []string{"context7"}); err == nil {
 			t.Fatalf("ambiguous native document accepted: %s", content)
 		}
+	}
+	if _, err := operations.observeCanonical([]byte(`{"mcpServers":{"foo-bar":{"command":"node"},"foo_bar":{"command":"node"}}}`), []string{"foo-bar"}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := canonicalPiNativeServerEntry("bad.name", "node", nil, nil); err == nil {
 		t.Fatal("invalid upstream name accepted")

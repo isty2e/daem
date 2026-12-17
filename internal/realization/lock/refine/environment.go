@@ -11,6 +11,15 @@ import (
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 )
 
+// ManagedMCPSubjects applies exclusions before admitting active Pi names.
+func ManagedMCPSubjects(environment desired.Environment, encoder MCPContributionEncoder) ([]lock.LockedSubjectContract, error) {
+	servers, err := environment.ManagedMCPServers()
+	if err != nil {
+		return nil, err
+	}
+	return MCPSubjects(servers, encoder)
+}
+
 // ExpectedManagedPaths refines manifest-derived path intent for lock-readiness comparison.
 func ExpectedManagedPaths(
 	environment desired.Environment,
@@ -20,7 +29,7 @@ func ExpectedManagedPaths(
 		return nil, fmt.Errorf("desired environment: %w", err)
 	}
 	contracts := make([]lock.LockedSubjectContract, 0)
-	for _, config := range environment.AgentConfigs() {
+	for _, config := range environment.ManagedAgentConfigs() {
 		if config.Ownership() != agentconfig.OwnershipDocument {
 			continue
 		}
@@ -34,25 +43,38 @@ func ExpectedManagedPaths(
 		}
 		contracts = append(contracts, contract)
 	}
-	for _, value := range environment.Skills() {
+	skills, err := environment.ManagedSkills()
+	if err != nil {
+		return nil, err
+	}
+	for _, value := range skills {
 		projections, err := SkillPathProjections(value)
 		if err != nil {
 			return nil, err
 		}
 		contracts = append(contracts, projections...)
 	}
-	for _, value := range environment.Instructions() {
+	instructionResources, err := environment.ManagedInstructions()
+	if err != nil {
+		return nil, err
+	}
+	for _, value := range instructionResources {
 		projections, err := InstructionsPathProjections(value)
 		if err != nil {
 			return nil, err
 		}
 		contracts = append(contracts, projections...)
 	}
-	hookTopology, err := topologyhook.Lower(environment.HookAssets(), environment.Hooks())
+	hooks, err := environment.ManagedHooks()
 	if err != nil {
 		return nil, err
 	}
-	hookAssetProjections, err := ExpectedHookAssetPaths(environment.HookAssets(), hookTopology, locked)
+	assets := environment.ManagedHookAssets()
+	hookTopology, err := topologyhook.Lower(assets, hooks)
+	if err != nil {
+		return nil, err
+	}
+	hookAssetProjections, err := ExpectedHookAssetPaths(assets, hookTopology, locked)
 	if err != nil {
 		return nil, err
 	}

@@ -243,11 +243,16 @@ func ImplementedMCPPlacementOperationsForContract(id aggregate.MCPPlacementID, c
 		return MCPPlacementOperations{}, false
 	}
 	switch codec {
+	case aggregate.MCPCodecPiAdapterStdio:
+		input := newPiMCPPlacementCodec(id).operationsInput()
+		input.placement = placement
+		operations, err := newMCPPlacementOperations(input)
+		return operations, err == nil
 	case aggregate.MCPCodecPiNativeStdio:
 		operations, err := newPiNativePlacementOperations(placement)
 		return operations, err == nil
-	case aggregate.MCPCodecPiSharedStdio:
-		operations, err := newPiSharedPlacementOperations(placement)
+	case aggregate.MCPCodecPiStdio:
+		operations, err := newPiPlacementOperations(placement)
 		return operations, err == nil
 	}
 	operations, ok := ImplementedMCPPlacementOperationsForPlacement(id)
@@ -257,7 +262,7 @@ func ImplementedMCPPlacementOperationsForContract(id aggregate.MCPPlacementID, c
 // MCPCodecContractImplemented reports whether at least one implemented
 // placement is backed by codecContractID.
 func MCPCodecContractImplemented(codecContractID aggregate.CodecContractID) bool {
-	if codecContractID == aggregate.MCPCodecPiNativeStdio || codecContractID == aggregate.MCPCodecPiSharedStdio {
+	if codecContractID.IsLegacyPiMCP() {
 		_, ok := ImplementedMCPPlacementOperationsForContract(aggregate.MCPPlacementPiProject, codecContractID)
 		return ok
 	}
@@ -270,6 +275,13 @@ func MCPCodecContractImplemented(codecContractID aggregate.CodecContractID) bool
 }
 
 func buildMCPPlacementOperationRows() []MCPPlacementOperations {
+	pi := func(id aggregate.MCPPlacementID) MCPPlacementOperations {
+		operations, ok := ImplementedMCPPlacementOperationsForContract(id, aggregate.MCPCodecPiStdio)
+		if !ok {
+			panic(fmt.Sprintf("missing Pi MCP placement %q", id))
+		}
+		return operations
+	}
 	return []MCPPlacementOperations{
 		mustMCPPlacementOperations(aggregate.MCPPlacementClaudeProject, mcpPlacementOperationsInput{
 			syntax:                claudeProjectMCPConfigSpec().syntax,
@@ -369,14 +381,8 @@ func buildMCPPlacementOperationRows() []MCPPlacementOperations {
 			entryPresent:          codexGlobalMCPServerEntryPresent,
 			parentPresent:         codexGlobalMCPServersParentPresent,
 		}),
-		mustMCPPlacementOperations(
-			aggregate.MCPPlacementPiProject,
-			newPiMCPPlacementCodec(aggregate.MCPPlacementPiProject).operationsInput(),
-		),
-		mustMCPPlacementOperations(
-			aggregate.MCPPlacementPiGlobal,
-			newPiMCPPlacementCodec(aggregate.MCPPlacementPiGlobal).operationsInput(),
-		),
+		pi(aggregate.MCPPlacementPiProject),
+		pi(aggregate.MCPPlacementPiGlobal),
 	}
 }
 

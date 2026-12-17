@@ -51,6 +51,7 @@ type ManagementReleaseInput struct {
 	OperationID string
 	Owner       stateauthority.Authority
 	Controls    []ReleaseControl
+	Storage     *StateStorage
 	Outputs     *ReleaseOutputs
 	Carriers    *ReleaseCarriers
 }
@@ -93,6 +94,13 @@ func NewManagementRelease(input ManagementReleaseInput) (ManagementRelease, erro
 		targets = append(targets, control.Namespace)
 	}
 
+	if input.Storage != nil {
+		storage := *input.Storage
+		if err := storage.validate(input.Controls); err != nil {
+			return ManagementRelease{}, err
+		}
+		input.Storage = &storage
+	}
 	if input.Outputs != nil {
 		outputs := *input.Outputs
 		if outputs.Selected.Validate() != nil || !outputs.Selected.Owner().Equal(input.Owner) {
@@ -172,6 +180,14 @@ func (release ManagementRelease) Validate() error {
 }
 
 func (release ManagementRelease) OperationID() string { return release.input.OperationID }
+
+// WithOperationID assigns the journal name without rebuilding a subset of
+// the control and registry selections approved during planning.
+func (release ManagementRelease) WithOperationID(id string) (ManagementRelease, error) {
+	input := release.input
+	input.OperationID = id
+	return NewManagementRelease(input)
+}
 
 func (release ManagementRelease) Owner() stateauthority.Authority { return release.input.Owner }
 

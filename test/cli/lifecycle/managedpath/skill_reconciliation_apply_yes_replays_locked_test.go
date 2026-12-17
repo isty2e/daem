@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/statefile"
+	"github.com/isty2e/daem/internal/desired"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -438,9 +439,13 @@ func replaceLockedRepairContract(
 	if !replaced {
 		t.Fatalf("locked subject %q not found", original.SubjectID())
 	}
-	file.Locked, err = lock.NewLockedSection(subjects, nil)
+	section, err := lock.NewLockedSection(subjects, nil)
 	if err != nil {
-		t.Fatalf("NewLockedSection returned error: %v", err)
+		t.Fatal(err)
+	}
+	file, err = lock.NewDiscoveryFile(section, file.Locked.SkillListings(), desired.UnmanagedSet{})
+	if err != nil {
+		t.Fatal(err)
 	}
 	return file
 }

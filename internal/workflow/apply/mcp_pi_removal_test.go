@@ -11,18 +11,17 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/subprocess"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 )
 
-func TestPiProviderMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
+func TestPiPackageMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
 	t.Run("unowned sibling edit is preserved", func(t *testing.T) {
-		root, manifestPath := writePiProviderMCPFixture(t)
+		root, manifestPath := writePiPackageMCPFixture(t)
 		t.Setenv("HOME", filepath.Join(root, "home"))
-		applyInitialPiProviderMCP(t, root, manifestPath)
-		writePiProviderManifestWithoutMCP(t, manifestPath)
+		applyInitialPiPackageMCP(t, root, manifestPath)
+		writePiPackageManifestWithoutMCP(t, manifestPath)
 		if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{
 			ManifestPath: manifestPath,
 		}); err != nil {
@@ -39,9 +38,7 @@ func TestPiProviderMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
 			"context7":{
 				"command":"node",
 				"args":["server.js"],
-				"env":{},
-				"lifecycle":"lazy",
-				"disabled":false
+				"env":{}
 			},
 			"concurrent":{"command":"keep"}
 		}}`)
@@ -64,10 +61,10 @@ func TestPiProviderMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
 	})
 
 	t.Run("managed entry edit rejects stale plan", func(t *testing.T) {
-		root, manifestPath := writePiProviderMCPFixture(t)
+		root, manifestPath := writePiPackageMCPFixture(t)
 		t.Setenv("HOME", filepath.Join(root, "home"))
-		applyInitialPiProviderMCP(t, root, manifestPath)
-		writePiProviderManifestWithoutMCP(t, manifestPath)
+		applyInitialPiPackageMCP(t, root, manifestPath)
+		writePiPackageManifestWithoutMCP(t, manifestPath)
 		if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{
 			ManifestPath: manifestPath,
 		}); err != nil {
@@ -111,12 +108,12 @@ func TestPiProviderMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
 		}
 	})
 
-	t.Run("effective fallback change rejects disclosed plan", func(t *testing.T) {
-		root, manifestPath := writePiProviderMCPFixture(t)
+	t.Run("unowned fallback change does not invalidate file approval", func(t *testing.T) {
+		root, manifestPath := writePiPackageMCPFixture(t)
 		homeDir := filepath.Join(root, "home")
 		t.Setenv("HOME", homeDir)
-		applyInitialPiProviderMCP(t, root, manifestPath)
-		writePiProviderManifestWithoutMCP(t, manifestPath)
+		applyInitialPiPackageMCP(t, root, manifestPath)
+		writePiPackageManifestWithoutMCP(t, manifestPath)
 		if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{
 			ManifestPath: manifestPath,
 		}); err != nil {
@@ -129,10 +126,6 @@ func TestPiProviderMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 		selectedPath := filepath.Join(root, aggregate.PiProjectMCPConfigPath)
-		selectedBefore, err := os.ReadFile(selectedPath)
-		if err != nil {
-			t.Fatal(err)
-		}
 		fallbackPath := filepath.Join(homeDir, ".config", "mcp", "mcp.json")
 		fallback := `{"mcpServers":{"context7":{
 			"command":"fallback",
@@ -148,40 +141,31 @@ func TestPiProviderMCPRemovalRevalidatesConcurrentConfigEdits(t *testing.T) {
 			prepared,
 			ExecuteOptions{PlanWasDisclosed: true},
 		)
-		var stale mutation.StalePlanError
-		if !errors.As(err, &stale) {
-			t.Fatalf("ExecuteWithOptions error = %v, want StalePlanError", err)
+		if err != nil {
+			t.Fatal(err)
 		}
-		selectedAfter, readErr := os.ReadFile(selectedPath)
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		if string(selectedAfter) != string(selectedBefore) {
-			t.Fatalf(
-				"stale fallback plan changed selected config:\nbefore=%s\nafter=%s",
-				selectedBefore,
-				selectedAfter,
-			)
+		if after, err := os.ReadFile(selectedPath); err != nil || strings.Contains(string(after), "context7") {
+			t.Fatalf("selected entry not removed: %s %v", after, err)
 		}
 		fallbackAfter, readErr := os.ReadFile(fallbackPath)
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
 		if string(fallbackAfter) != fallback {
-			t.Fatalf("stale fallback plan changed unowned source: %s", fallbackAfter)
+			t.Fatalf("removal changed unowned source: %s", fallbackAfter)
 		}
 	})
 }
 
-func TestPiProviderMCPExactAdoptionIsStateOnlyAndDriftIsFresh(t *testing.T) {
-	root, manifestPath := writePiProviderMCPFixture(t)
+func TestPiPackageMCPExactAdoptionIsStateOnlyAndDriftIsFresh(t *testing.T) {
+	root, manifestPath := writePiPackageMCPFixture(t)
 	t.Setenv("HOME", filepath.Join(root, "home"))
-	writePiProviderInstallation(t, root, "2.15.0")
+	writePiPackageInstallation(t, root, "2.15.0")
 	configPath := filepath.Join(root, aggregate.PiProjectMCPConfigPath)
-	canonical := canonicalPiMCPEntry(t, "context7", "node", []string{"server.js"})
+
 	existing := `{
 		"mcpServers": {
-			"context7": ` + string(canonical) + `,
+			"context7": {"command":"node","args":["server.js"],"env":{}},
 			"manual": {"command": "keep"}
 		},
 		"settings": {"hostConfigDiscovery": "off"}
@@ -253,7 +237,14 @@ func TestPiProviderMCPExactAdoptionIsStateOnlyAndDriftIsFresh(t *testing.T) {
 		loadApplyStatefile(t, statePath),
 		"context7",
 		aggregate.MCPPlacementPiProject,
-		canonical,
+		[]byte(`{
+  "command": "node",
+  "args": [
+    "server.js"
+  ],
+  "env": {}
+}
+`),
 	)
 
 	writeApplyFile(t, configPath, `{
@@ -286,7 +277,7 @@ func TestPiProviderMCPExactAdoptionIsStateOnlyAndDriftIsFresh(t *testing.T) {
 	}
 }
 
-func TestPiProviderMCPAdoptionRejectsLossyProviderConfig(t *testing.T) {
+func TestPiPackageMCPAdoptionRejectsLossyPackageConfig(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -305,15 +296,15 @@ func TestPiProviderMCPAdoptionRejectsLossyProviderConfig(t *testing.T) {
 			content: `{"mcpServers":{"context7":{
 				"command":"node",
 				"args":["server.js"],
-				"providerFutureField":true
+				"unsupportedFutureField":true
 			}}}`,
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			root, manifestPath := writePiProviderMCPFixture(t)
+			root, manifestPath := writePiPackageMCPFixture(t)
 			t.Setenv("HOME", filepath.Join(root, "home"))
-			writePiProviderInstallation(t, root, "2.15.0")
+			writePiPackageInstallation(t, root, "2.15.0")
 			configPath := filepath.Join(root, aggregate.PiProjectMCPConfigPath)
 			writeApplyFile(t, configPath, test.content)
 
@@ -351,15 +342,13 @@ func TestPiProviderMCPAdoptionRejectsLossyProviderConfig(t *testing.T) {
 	}
 }
 
-func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
+func TestPiPackageMCPRemovalWarnsWithoutEvaluatingFallbacks(t *testing.T) {
 	tests := []struct {
-		name           string
-		fallback       string
-		wantDetailPart string
+		name     string
+		fallback string
 	}{
 		{
-			name:           "no fallback",
-			wantDetailPart: "no other same-name definition was observed",
+			name: "no fallback",
 		},
 		{
 			name: "equivalent fallback",
@@ -370,7 +359,6 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 				"lifecycle":"lazy",
 				"disabled":false
 			}}}`,
-			wantDetailPart: "equivalent unowned lower-precedence",
 		},
 		{
 			name: "materially different fallback",
@@ -381,29 +369,26 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 				"lifecycle":"lazy",
 				"disabled":false
 			}}}`,
-			wantDetailPart: "materially different unowned lower-precedence",
 		},
 		{
 			name: "incomparable fallback",
 			fallback: `{"mcpServers":{"context7":{
 				"command":"node",
 				"args":["server.js"],
-				"providerFutureField":true
+				"unsupportedFutureField":true
 			}}}`,
-			wantDetailPart: "incomparable semantics",
 		},
 		{
-			name:           "malformed fallback",
-			fallback:       `{"mcpServers":`,
-			wantDetailPart: "cannot be determined",
+			name:     "malformed fallback",
+			fallback: `{"mcpServers":`,
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			root, manifestPath := writePiProviderMCPFixture(t)
+			root, manifestPath := writePiPackageMCPFixture(t)
 			homeDir := filepath.Join(root, "home")
 			t.Setenv("HOME", homeDir)
-			applyInitialPiProviderMCP(t, root, manifestPath)
+			applyInitialPiPackageMCP(t, root, manifestPath)
 
 			configPath := filepath.Join(root, aggregate.PiProjectMCPConfigPath)
 			writeApplyFile(t, configPath, `{
@@ -437,7 +422,7 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			writePiProviderManifestWithoutMCP(t, manifestPath)
+			writePiPackageManifestWithoutMCP(t, manifestPath)
 			if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{
 				ManifestPath: manifestPath,
 			}); err != nil {
@@ -457,9 +442,9 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 			)
 			if decision.Kind() != reconcile.AggregateRemove ||
 				decision.Reason() != reconcile.ReasonRemovedFromManifest ||
-				!strings.Contains(decision.Detail(), test.wantDetailPart) ||
-				!strings.Contains(decision.Detail(), "provider package removal is separate") ||
-				!strings.Contains(decision.Detail(), "runtime absence is not claimed") {
+				!strings.Contains(decision.Detail(), "another definition may take effect") ||
+				!strings.Contains(decision.Detail(), "Pi mcp.json entry") ||
+				!strings.Contains(decision.Detail(), "/mcp") {
 				t.Fatalf(
 					"removal decision = kind %q reason %q detail %q",
 					decision.Kind(),
@@ -468,9 +453,9 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 				)
 			}
 			if test.fallback != "" &&
-				!strings.Contains(decision.Detail(), fallbackPath) {
+				strings.Contains(decision.Detail(), fallbackPath) {
 				t.Fatalf(
-					"removal detail %q does not identify fallback %q",
+					"removal detail %q identified fallback %q",
 					decision.Detail(),
 					fallbackPath,
 				)
@@ -529,15 +514,15 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 			}
 			if string(settingsAfter) != string(settingsBefore) {
 				t.Fatalf(
-					"provider settings changed:\nbefore=%s\nafter=%s",
+					"package settings changed:\nbefore=%s\nafter=%s",
 					settingsBefore,
 					settingsAfter,
 				)
 			}
 			if _, err := os.Stat(
-				filepath.Join(piProviderPackagePath(root), "package.json"),
+				filepath.Join(piAdapterInstallationPath(root), "package.json"),
 			); err != nil {
-				t.Fatalf("provider package removed with MCP contribution: %v", err)
+				t.Fatalf("package removed with MCP contribution: %v", err)
 			}
 			assertPiMCPStateSubjectMissing(
 				t,
@@ -548,14 +533,14 @@ func TestPiProviderMCPRemovalReportsAndPreservesUnownedFallbacks(t *testing.T) {
 	}
 }
 
-func TestPiProviderMCPRemovalRetainsGlobalProviderAndConsumer(t *testing.T) {
+func TestPiPackageMCPRemovalRetainsGlobalPackageAndConsumer(t *testing.T) {
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "home")
 	agentRoot := filepath.Join(root, "pi-agent")
 	manifestPath := filepath.Join(root, "daem.toml")
 	t.Setenv("HOME", homeDir)
 	t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-	writeApplyFile(t, manifestPath, piSharedProviderManifest(true))
+	writeApplyFile(t, manifestPath, piSharedPackageManifest(true))
 	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{
 		ManifestPath: manifestPath,
 	}); err != nil {
@@ -569,7 +554,7 @@ func TestPiProviderMCPRemovalRetainsGlobalProviderAndConsumer(t *testing.T) {
 			writeApplyFile(
 				t,
 				filepath.Join(agentRoot, "settings.json"),
-				`{"packages":["`+piProviderSource+`"]}`,
+				`{"packages":["`+piPackageSource+`"]}`,
 			)
 			writeApplyFile(
 				t,
@@ -599,7 +584,7 @@ func TestPiProviderMCPRemovalRetainsGlobalProviderAndConsumer(t *testing.T) {
 		t.Fatalf("initial ExecuteWithOptions returned error: %v", err)
 	}
 
-	writeApplyFile(t, manifestPath, piSharedProviderManifest(false))
+	writeApplyFile(t, manifestPath, piSharedPackageManifest(false))
 	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{
 		ManifestPath: manifestPath,
 	}); err != nil {
@@ -617,7 +602,7 @@ func TestPiProviderMCPRemovalRetainsGlobalProviderAndConsumer(t *testing.T) {
 		"project-server",
 	)
 	if decision.Kind() != reconcile.AggregateRemove ||
-		!strings.Contains(decision.Detail(), "provider package removal is separate") {
+		!strings.Contains(decision.Detail(), "Pi mcp.json entry") {
 		t.Fatalf("project removal decision = %#v", decision)
 	}
 	result, err := ExecuteWithOptions(t.Context(), prepared, ExecuteOptions{})
@@ -626,7 +611,7 @@ func TestPiProviderMCPRemovalRetainsGlobalProviderAndConsumer(t *testing.T) {
 	}
 	if len(result.HostRouteAttempts) != 0 {
 		t.Fatalf(
-			"project MCP removal invoked provider route: %#v",
+			"project MCP removal invoked package route: %#v",
 			result.HostRouteAttempts,
 		)
 	}
@@ -652,11 +637,11 @@ func TestPiProviderMCPRemovalRetainsGlobalProviderAndConsumer(t *testing.T) {
 		"pi-mcp-adapter",
 		"package.json",
 	)); err != nil {
-		t.Fatalf("shared global provider was removed: %v", err)
+		t.Fatalf("shared global package was removed: %v", err)
 	}
 }
 
-func piSharedProviderManifest(includeProject bool) string {
+func piSharedPackageManifest(includeProject bool) string {
 	project := ""
 	if includeProject {
 		project = `
@@ -689,29 +674,7 @@ args = ["global.js"]
 `
 }
 
-func canonicalPiMCPEntry(
-	t *testing.T,
-	serverID string,
-	command string,
-	args []string,
-) []byte {
-	t.Helper()
-	canonical, err := mcpcodec.CanonicalPiMCPAdapterServerEntry(
-		mcpcodec.PiMCPAdapterServerProjection{
-			ServerID:        serverID,
-			Command:         command,
-			Args:            args,
-			Env:             map[string]string{},
-			AdapterContract: aggregate.PiMCPAdapterStdioV1,
-		},
-	)
-	if err != nil {
-		t.Fatalf("CanonicalPiMCPAdapterServerEntry returned error: %v", err)
-	}
-	return canonical
-}
-
-func applyInitialPiProviderMCP(
+func applyInitialPiPackageMCP(
 	t *testing.T,
 	root string,
 	manifestPath string,
@@ -722,7 +685,7 @@ func applyInitialPiProviderMCP(
 			_ context.Context,
 			_ subprocess.CommandRequest,
 		) subprocess.CommandResult {
-			writePiProviderInstallation(t, root, "2.15.0")
+			writePiPackageInstallation(t, root, "2.15.0")
 			return subprocess.CommandResult{
 				Started: true, HasExitCode: true, ExitCode: 0,
 			}
@@ -741,7 +704,7 @@ func applyInitialPiProviderMCP(
 	}
 }
 
-func writePiProviderManifestWithoutMCP(t *testing.T, manifestPath string) {
+func writePiPackageManifestWithoutMCP(t *testing.T, manifestPath string) {
 	t.Helper()
 	writeApplyFile(t, manifestPath, `version = 1
 targets = ["pi"]

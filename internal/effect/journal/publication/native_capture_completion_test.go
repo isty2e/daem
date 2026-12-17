@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
@@ -82,20 +83,20 @@ func TestNativeCaptureRequiresDeclaredExactProjectCompletions(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatal(err)
 	}
-	if err := validateNativeCaptureWork(before, after, nil, nil, []durablecarrier.ManagedCarrierClaim{claim}); err != nil {
+	if err := validateNativeCaptureWork(before, after, nil, nil, []durablecarrier.ManagedCarrierClaim{claim}, aggregatecodec.Catalog()); err != nil {
 		t.Fatal("exact declared completion was refused", err)
 	}
-	if err := validateNativeCaptureWork(before, after, nil, nil, nil); err == nil {
+	if err := validateNativeCaptureWork(before, after, nil, nil, nil, aggregatecodec.Catalog()); err == nil {
 		t.Fatal("undeclared carrier state change passed native capture")
 	}
-	if err := validateNativeCaptureWork(before, after, nil, nil, []durablecarrier.ManagedCarrierClaim{foreign}); err == nil {
+	if err := validateNativeCaptureWork(before, after, nil, nil, []durablecarrier.ManagedCarrierClaim{foreign}, aggregatecodec.Catalog()); err == nil {
 		t.Fatal("claim without its exact pending acquisition passed native capture")
 	}
 	lost, err := after.WithPendingCarrierInstalls(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateNativeCaptureWork(before, lost, nil, nil, []durablecarrier.ManagedCarrierClaim{claim}); err == nil {
+	if err := validateNativeCaptureWork(before, lost, nil, nil, []durablecarrier.ManagedCarrierClaim{claim}, aggregatecodec.Catalog()); err == nil {
 		t.Fatal("declared completion authorized loss of unrelated pending history")
 	}
 }

@@ -17,7 +17,7 @@ type lockPublication struct {
 	expected mutationfs.EntryIdentity // nil only for an observed absent entry
 }
 
-func observeLockPublication(ctx context.Context, revisions mutation.RevisionSet, selected string) (lockPublication, previousLock, error) {
+func observeLockPublication(ctx context.Context, revisions mutation.RevisionSet, selected string, standalone bool) (lockPublication, previousLock, error) {
 	requests, err := mutation.BoundedFileRevisionRequests(declarationartifact.MaximumBytes, selected)
 	if err != nil {
 		return lockPublication{}, previousLock{}, err
@@ -42,7 +42,7 @@ func observeLockPublication(ctx context.Context, revisions mutation.RevisionSet,
 		}
 		publication.mode = snapshot.Mode()
 		publication.expected = snapshot.Identity()
-		previous, err = decodePreviousLock(ctx, snapshot.Content())
+		previous, err = decodePreviousLock(ctx, snapshot.Content(), standalone)
 		if err != nil {
 			return lockPublication{}, previousLock{}, err
 		}

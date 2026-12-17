@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -17,6 +18,8 @@ import (
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
+	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 const defaultMaxParallelSourceObservations = 4
@@ -27,15 +30,69 @@ type sourceObservationFact struct {
 	err        error
 }
 
+// SourceScope narrows source reads within the selected targets. Its zero
+// value admits all target-selected sources. A named release can need none.
+type SourceScope struct {
+	only        map[entity.ID]struct{}
+	keys        map[topology.SubjectID]struct{}
+	reconciling bool
+}
+
+func OnlySources(ids []entity.ID) SourceScope {
+	scope := SourceScope{only: make(map[entity.ID]struct{}, len(ids))}
+	for _, id := range ids {
+		scope.only[id] = struct{}{}
+	}
+	return scope
+}
+
+// OnlyKeySource requests evidence for one atomic projection, not a
+// comparison of the complete source file.
+func OnlyKeySource(subject topology.SubjectID) (SourceScope, error) {
+	id, _, ok := topologyprojection.AgentConfigKeyIdentity(subject)
+	if !ok {
+		return SourceScope{}, fmt.Errorf("key source selection requires a native key projection")
+	}
+	scope := OnlySources([]entity.ID{id})
+	scope.keys = map[topology.SubjectID]struct{}{subject: {}}
+	return scope, nil
+}
+
+// ForReconciliation checks locked values, not new membership. With no
+// explicit key selection, all locked keys in the source scope are required.
+func (scope SourceScope) ForReconciliation(keys []topology.SubjectID) SourceScope {
+	scope.reconciling = true
+	if keys != nil {
+		scope.keys = make(map[topology.SubjectID]struct{}, len(keys))
+		for _, key := range keys {
+			scope.keys[key] = struct{}{}
+		}
+	}
+	return scope
+}
+
+func (scope SourceScope) includesKey(subject topology.SubjectID) bool {
+	_, selected := scope.keys[subject]
+	return scope.keys == nil || selected
+}
+
+func (scope SourceScope) includes(id entity.ID) bool {
+	_, ok := scope.only[id]
+	return scope.only == nil || ok
+}
+
 // SourceEpoch owns raw source resolutions for one exact resource selection.
 // It never stores repaired output or authorizes reuse across commands.
 type SourceEpoch struct {
 	MemberDigests   *artifact.MemberDigests
 	selectedTargets []target.Target
+	scope           SourceScope
 	instructions    []instructionObservationCandidate
 	skills          []skillObservationCandidate
 	hookAssets      []hookAssetObservationCandidate
 	nativeDocuments []nativeDocumentObservationCandidate
+	keyRecipes      map[entity.ID]nativeDocumentObservationCandidate
+	resolver        acquisition.BatchResolver
 	byEntity        map[entity.ID]sourceObservationFact
 	initialized     bool
 }
@@ -49,14 +106,19 @@ func ResolveSourceEpoch(
 	locked lock.File,
 	selection targetselection.Selection,
 ) (SourceEpoch, error) {
+	return resolveSourceEpochWithResolver(ctx, sourceresolution.NewObservationBatch(paths, nil), environment, locked, selection)
+}
+
+// ResolveSelectedSourceEpoch uses the same observation batch for ordinary
+// files and any native documents admitted by the selected lock.
+func ResolveSelectedSourceEpoch(ctx context.Context, resolver acquisition.BatchResolver, environment desired.Environment, locked lock.File, selection targetselection.Selection, limits configdocument.Limits, scope SourceScope) (SourceEpoch, error) {
+	if locked.ContainsAgentConfig() {
+		return resolveNativeDocumentSourceEpoch(ctx, resolver, environment, locked, selection, limits, scope)
+	}
 	if err := admitOrdinarySourceEpoch(environment); err != nil {
 		return SourceEpoch{}, err
 	}
-	resolver, err := sourceresolution.NewResolver(paths)
-	if err != nil {
-		return SourceEpoch{}, err
-	}
-	return resolveSourceEpochWithResolver(ctx, resolver, environment, locked, selection)
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil, scope)
 }
 
 func resolveSourceEpochWithResolver(
@@ -69,11 +131,11 @@ func resolveSourceEpochWithResolver(
 	if err := admitOrdinarySourceEpoch(environment); err != nil {
 		return SourceEpoch{}, err
 	}
-	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil)
+	return resolveSourceEpochCandidates(ctx, resolver, environment, locked, selection, nil, SourceScope{})
 }
 
 func admitOrdinarySourceEpoch(environment desired.Environment) error {
-	if len(environment.AgentConfigs()) != 0 {
+	if len(environment.ManagedAgentConfigs()) != 0 {
 		return fmt.Errorf("native source observation requires explicit native selection")
 	}
 	return nil
@@ -86,16 +148,25 @@ func resolveSourceEpochCandidates(
 	locked lock.File,
 	selection targetselection.Selection,
 	nativeDocuments []nativeDocumentObservationCandidate,
+	scope SourceScope,
 ) (SourceEpoch, error) {
-	instructionCandidates := instructionLockObservationCandidates(
-		environment.Instructions(),
-		locked,
-		selection,
-	)
-	skillCandidates := skillLockObservationCandidates(environment.Skills(), locked, selection)
+	instructions, err := environment.ManagedInstructions()
+	if err != nil {
+		return SourceEpoch{}, err
+	}
+	skills, err := environment.ManagedSkills()
+	if err != nil {
+		return SourceEpoch{}, err
+	}
+
+	instructionCandidates := instructionLockObservationCandidates(instructions, locked, selection, environment.Unmanaged())
+	skillCandidates := skillLockObservationCandidates(skills, locked, selection, environment.Unmanaged())
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return SourceEpoch{}, err
+	}
 	hookAssetCandidates, err := hookAssetLockObservationCandidates(
-		environment.HookAssets(),
-		environment.Hooks(),
+		environment.ManagedHookAssets(), hooks,
 		locked,
 		selection,
 	)
@@ -103,53 +174,121 @@ func resolveSourceEpochCandidates(
 		return SourceEpoch{}, err
 	}
 
-	requests := make([]acquisition.Request, 0, len(instructionCandidates)+len(skillCandidates)+len(hookAssetCandidates)+len(nativeDocuments))
-	entities := make([]entity.ID, 0, cap(requests))
-	appendRequest := func(id entity.ID, sourceSpec source.Source) error {
-		request, err := acquisition.NewRequest(
-			acquisition.RequestID(fmt.Sprintf("lock-observe:%s:%s", id.Kind(), id.Name())),
-			len(requests),
-			acquisition.OperationResolve,
-			sourceSpec,
-		)
-		if err != nil {
-			return err
-		}
-		requests = append(requests, request)
-		entities = append(entities, id)
-		return nil
+	if scope.only != nil {
+		instructionCandidates = slices.DeleteFunc(instructionCandidates, func(c instructionObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
+		skillCandidates = slices.DeleteFunc(skillCandidates, func(c skillObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
+		hookAssetCandidates = slices.DeleteFunc(hookAssetCandidates, func(c hookAssetObservationCandidate) bool {
+			return !scope.includes(c.resource.ID())
+		})
 	}
+	// A removal can depend on a different recipe for the same document.
+	// Keep those declarations without authorizing or fetching their outputs.
+	var keyRecipes map[entity.ID]nativeDocumentObservationCandidate
+	if scope.reconciling {
+		keyRecipes = make(map[entity.ID]nativeDocumentObservationCandidate)
+		for _, candidate := range nativeDocuments {
+			if candidate.placement.UsesKeyOwnership() {
+				keyRecipes[candidate.resource.ID()] = candidate
+			}
+		}
+	}
+	nativeDocuments = slices.DeleteFunc(nativeDocuments, func(c nativeDocumentObservationCandidate) bool {
+		placement, _ := c.locked.AgentConfigPlacement()
+		return !selection.Includes(placement.Target()) || !scope.includes(c.resource.ID())
+	})
+
+	var batch sourceObservationBatch
 	for _, candidate := range instructionCandidates {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := batch.add(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
 	for _, candidate := range skillCandidates {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := batch.add(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
 	for _, candidate := range hookAssetCandidates {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if err := batch.add(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
 	for _, candidate := range nativeDocuments {
-		if err := appendRequest(candidate.resource.ID(), candidate.resource.Source()); err != nil {
+		if candidate.emptySelection(scope) {
+			continue
+		}
+		if err := batch.add(candidate.resource.ID(), candidate.resource.Source(), candidate.locked); err != nil {
 			return SourceEpoch{}, err
 		}
 	}
+	byEntity, err := batch.resolve(ctx, resolver)
+	if err != nil {
+		return SourceEpoch{}, err
+	}
 
+	return SourceEpoch{
+		selectedTargets: selection.Targets(),
+		instructions:    instructionCandidates,
+		skills:          skillCandidates,
+		hookAssets:      hookAssetCandidates,
+		nativeDocuments: nativeDocuments,
+		keyRecipes:      keyRecipes,
+		resolver:        resolver,
+		byEntity:        byEntity,
+		scope:           scope,
+		initialized:     true,
+	}, nil
+}
+
+type sourceObservationSlot struct {
+	entity entity.ID
+	read   acquisition.LockedRead
+}
+
+type sourceObservationBatch struct {
+	requests []acquisition.Request
+	slots    []sourceObservationSlot
+}
+
+func (batch *sourceObservationBatch) add(id entity.ID, sourceSpec source.Source, contract lock.LockedSubjectContract) error {
+	identity, ok := contract.ExactSupply()
+	if !ok {
+		return fmt.Errorf("lock observation for %s has no exact supply", id)
+	}
+	read, err := acquisition.ReadForComparison(sourceSpec, identity)
+	if err != nil {
+		return fmt.Errorf("lock observation for %s: %w", id, err)
+	}
+	request, err := acquisition.NewRequest(
+		acquisition.RequestID(fmt.Sprintf("lock-observe:%s:%s", id.Kind(), id.Name())),
+		len(batch.requests),
+		acquisition.OperationResolve,
+		read.Requested(),
+	)
+	if err != nil {
+		return err
+	}
+	batch.requests = append(batch.requests, request)
+	batch.slots = append(batch.slots, sourceObservationSlot{entity: id, read: read})
+	return nil
+}
+
+func (batch sourceObservationBatch) resolve(ctx context.Context, resolver acquisition.BatchResolver) (map[entity.ID]sourceObservationFact, error) {
+	requests, slots := batch.requests, batch.slots
 	results, err := resolver.ResolveBatch(
 		ctx,
 		requests,
 		acquisition.NewBatchOptions(defaultMaxParallelSourceObservations, nil),
 	)
 	if err != nil {
-		return SourceEpoch{}, err
+		return nil, err
 	}
 	if len(results) != len(requests) {
-		return SourceEpoch{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"lock observation source batch returned %d results for %d requests",
 			len(results),
 			len(requests),
@@ -159,37 +298,37 @@ func resolveSourceEpochCandidates(
 	byEntity := make(map[entity.ID]sourceObservationFact, len(results))
 	for index, result := range results {
 		if err := result.Validate(); err != nil {
-			return SourceEpoch{}, fmt.Errorf("lock observation source result[%d]: %w", index, err)
+			return nil, fmt.Errorf("lock observation source result[%d]: %w", index, err)
 		}
 		if !result.Request().Equal(requests[index]) {
-			return SourceEpoch{}, fmt.Errorf("lock observation source result[%d] does not match its request", index)
+			return nil, fmt.Errorf("lock observation source result[%d] does not match its request", index)
 		}
 		fact := sourceObservationFact{
-			source: requests[index].Source(),
+			source: slots[index].read.Declared(),
 			err:    result.Err(),
 		}
 		if fact.err == nil {
 			resolution, ok := result.Resolution()
 			if !ok {
-				return SourceEpoch{}, fmt.Errorf(
+				return nil, fmt.Errorf(
 					"lock observation source result[%d] has no resolution",
 					index,
 				)
 			}
-			fact.resolution = resolution
+			fact.resolution, err = slots[index].read.Correlate(resolution)
+			if err != nil {
+				return nil, fmt.Errorf("lock observation source result[%d]: %w", index, err)
+			}
 		}
-		byEntity[entities[index]] = fact
+		byEntity[slots[index].entity] = fact
 	}
+	return byEntity, ctx.Err()
+}
 
-	return SourceEpoch{
-		selectedTargets: selection.Targets(),
-		instructions:    instructionCandidates,
-		skills:          skillCandidates,
-		hookAssets:      hookAssetCandidates,
-		nativeDocuments: nativeDocuments,
-		byEntity:        byEntity,
-		initialized:     true,
-	}, nil
+// UsesSourceCache reports whether the selected entity's source uses the cache.
+func (epoch SourceEpoch) UsesSourceCache(id entity.ID) bool {
+	fact, ok := epoch.byEntity[id]
+	return ok && sourceresolution.UsesCache(fact.source)
 }
 
 func (epoch SourceEpoch) sourceResolution(
@@ -264,6 +403,23 @@ func (epoch SourceEpoch) SkillResolution(
 	return resolution, err == nil
 }
 
+// InspectionObservations keeps independent checks available if acquisition
+// failed for an instruction, skill or configuration. Missing evidence blocks
+// each dependent placement; validation and replay errors still fail the batch.
+func (epoch SourceEpoch) InspectionObservations(ctx context.Context) (ObservationSet, error) {
+	epoch.instructions = slices.DeleteFunc(slices.Clone(epoch.instructions), func(candidate instructionObservationCandidate) bool {
+		return epoch.byEntity[candidate.resource.ID()].err != nil
+	})
+	epoch.skills = slices.DeleteFunc(slices.Clone(epoch.skills), func(candidate skillObservationCandidate) bool {
+		return epoch.byEntity[candidate.resource.ID()].err != nil
+	})
+	epoch.nativeDocuments = slices.DeleteFunc(slices.Clone(epoch.nativeDocuments), func(candidate nativeDocumentObservationCandidate) bool {
+		fact, present := epoch.byEntity[candidate.resource.ID()]
+		return present && (fact.err != nil || fact.resolution.Identity().Kind() != artifact.ArtifactKindFile)
+	})
+	return epoch.Observations(ctx)
+}
+
 // Observations validates the epoch's raw resolutions against the lockfile.
 func (epoch SourceEpoch) Observations(ctx context.Context) (ObservationSet, error) {
 	if !epoch.initialized {
@@ -281,7 +437,7 @@ func (epoch SourceEpoch) Observations(ctx context.Context) (ObservationSet, erro
 	if err != nil {
 		return ObservationSet{}, err
 	}
-	nativeDocuments, err := nativeDocumentLockObservations(ctx, epoch, epoch.nativeDocuments)
+	nativeDocuments, err := epoch.nativeDocumentLockObservations(ctx)
 	if err != nil {
 		return ObservationSet{}, err
 	}

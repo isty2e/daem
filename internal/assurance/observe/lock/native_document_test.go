@@ -9,6 +9,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
@@ -161,11 +162,11 @@ func TestNativeDocumentSourceEpochSharesBatchAndRetainsRawSiblingWithoutPartialO
 		t.Fatal(err)
 	}
 	recorder := &recordingSourceBatchResolver{inner: resolver}
-	candidates, err := nativeDocumentLockObservationCandidates(t.Context(), fixture.environment.AgentConfigs(), fixture.locked, fixture.selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})
+	candidates, err := nativeDocumentLockObservationCandidates(t.Context(), fixture.environment, fixture.locked, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})
 	if err != nil {
 		t.Fatal(err)
 	}
-	epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, candidates)
+	epoch, err := resolveSourceEpochCandidates(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection, candidates, SourceScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +177,20 @@ func TestNativeDocumentSourceEpochSharesBatchAndRetainsRawSiblingWithoutPartialO
 	if err != nil || len(observations.ExactSupplies()) != 2 {
 		t.Fatalf("mixed observations: %v", err)
 	}
+
+	instruction := fixture.environment.Instructions()[0]
+	named, err := ResolveSelectedSourceEpoch(t.Context(), recorder, fixture.environment, fixture.locked, fixture.selection,
+		configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}, OnlySources([]entity.ID{instruction.ID()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.requests) != 1 || recorder.requests[0].Source() != instruction.Source() {
+		t.Fatal("the named instruction should only acquire its own source")
+	}
+	if _, err := named.NativeSource(t.Context(), fixture.resource); err == nil {
+		t.Fatal("unrequested input provided native evidence")
+	}
+
 	if err := os.Remove(filepath.Join(fixture.root, "source.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -205,11 +220,15 @@ func TestNativeDocumentSourceEpochSelectionMissingLockAndDefaultIsolation(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	empty, err := lockmodel.NewDiscoveryFile(section, nil, fixture.environment.Unmanaged())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, input := range []struct {
 		locked    lockmodel.File
 		selection targetselection.Selection
 	}{
-		{fixture.locked, otherSelection}, {lockmodel.File{Version: lockmodel.CurrentVersion, Locked: section}, fixture.selection},
+		{fixture.locked, otherSelection}, {empty, fixture.selection},
 	} {
 		epoch, err := ResolveNativeDocumentSourceEpoch(t.Context(), fixture.paths, fixture.environment, input.locked, input.selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})
 		if err != nil {

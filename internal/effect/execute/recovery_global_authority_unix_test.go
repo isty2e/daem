@@ -1009,6 +1009,13 @@ func newGlobalFileRecoveryFixture(
 		}
 		currentState = durable.EmptySnapshot()
 	}
+	if nextPath.IsHookAsset() {
+		mutationRequest, err = mutationRequest.WithHookHosts(consumers)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	nextState, err := durable.NewSnapshot(durable.SnapshotInput{
 		ManagedPaths: []durable.ManagedPathState{nextPath},
 		PendingCarrierInstalls: []durablecarrier.PendingCarrierInstall{

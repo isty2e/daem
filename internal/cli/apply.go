@@ -140,6 +140,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				}
 				return response.failure(operationFailure, applyFailureDiagnostic(*manifestPath, err, applyFailurePlanning, planning.CommandResult, *verbose).WithPrefix("apply preview failed: ").WithGuidance(applyWorkflowGuidance(*manifestPath, planning.CommandResult, err)...))
 			}
+			defer planning.Close()
 			mcpStatuses, err := clipresent.MCPStatusesFrom(planning.MCPProjections)
 			if err != nil {
 				return failApplyProjection(response, err, *verbose)
@@ -158,8 +159,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					LockfilePath:         planning.LockfilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(planning.LockOnly),
 					Reconciliation:       planning.Reconciliation,
-					Diagnostics:          planning.Diagnostics,
-					MCPStatuses:          mcpStatuses,
+					ScriptChanges:        planning.ScriptChanges,
+					PathReleases:         planning.PathReleases, CarrierReleases: planning.CarrierReleases,
+					Diagnostics: planning.Diagnostics,
+					MCPStatuses: mcpStatuses,
 				}
 				exitCode := 0
 				if planning.Reconciliation.HasErrors() {
@@ -230,9 +233,11 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					StatefilePath:        readinessPlanning.StatefilePath,
 					LockOnly:             clipresent.LockOnlyResourcesFrom(readinessPlanning.LockOnly),
 					Reconciliation:       readinessPlanning.Reconciliation,
-					MCPStatuses:          mcpStatuses,
-					Diagnostics:          readinessPlanning.Diagnostics,
-					Failure:              &failure,
+					ScriptChanges:        readinessPlanning.ScriptChanges,
+					PathReleases:         readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+					MCPStatuses: mcpStatuses,
+					Diagnostics: readinessPlanning.Diagnostics,
+					Failure:     &failure,
 				}
 				return finishPreparedApplyJSON(response, 1, func(output io.Writer) error {
 					return renderJSON.result(output, jsonInput)
@@ -253,7 +258,12 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				clipresent.PrintActionPlanWithOptions(
 					stderr,
 					"apply",
-					clipresent.HumanPlanInput{Reconciliation: readinessPlanning.Reconciliation, ClaudeHookSettings: readinessPlanning.ClaudeHookSettings},
+					clipresent.HumanPlanInput{
+						Reconciliation:     readinessPlanning.Reconciliation,
+						ScriptChanges:      readinessPlanning.ScriptChanges,
+						ClaudeHookSettings: readinessPlanning.ClaudeHookSettings,
+						PathReleases:       readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+					},
 					clipresent.HumanOptions{Verbose: *verbose},
 				)
 				clipresent.PrintCarrierReconciliationWithOptions(stderr, readinessPlanning.Reconciliation, clipresent.HumanOptions{Verbose: *verbose})
@@ -278,7 +288,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				PermissionProtection: readinessPlanning.PermissionProtection,
 				RecoveryCleanup:      readinessPlanning.RecoveryCleanup,
 				Reconciliation:       readinessPlanning.Reconciliation,
-				DeferredOutputs:      readinessPlanning.DeferredOutputs,
+				ScriptChanges:        readinessPlanning.ScriptChanges,
+				PathReleases:         readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+				DeferredOutputs: readinessPlanning.DeferredOutputs,
 			}); err != nil {
 				return failApplyProjection(response, err, false)
 			}
@@ -300,7 +312,9 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			clipresent.PrintApplyChangesWithOptions(stdout, clipresent.HumanPlanInput{
 				ClaudeHookSettings: readinessPlanning.ClaudeHookSettings,
 				Reconciliation:     readinessPlanning.Reconciliation,
-				MCPStatuses:        mcpStatuses,
+				ScriptChanges:      readinessPlanning.ScriptChanges,
+				PathReleases:       readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+				MCPStatuses: mcpStatuses,
 			}, humanOptions)
 			clipresent.PrintDiagnosticsWithOptions(stdout, readinessPlanning.Diagnostics, humanOptions)
 			clipresent.PrintApplyDeferrals(stdout, "Conflicts to leave unchanged", readinessPlanning.DeferredOutputs)
@@ -371,6 +385,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 					StatefilePath:          result.StatefilePath,
 					LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
 					Reconciliation:         result.Reconciliation,
+					ScriptChanges:          result.ScriptChanges,
+					PathReleases:           readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+					PathReleaseProgress:    result.PathReleaseProgress,
+					RemainderAttempted:     result.RemainderAttempted,
 					ClaudeHookSettings:     result.ClaudeHookSettings,
 					ExecutionAttempted:     result.ExecutionAttempted,
 					CarrierAdoptionResults: result.CarrierAdoptionResults,
@@ -388,6 +406,13 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 			}
 			clipresent.PrintApplyDeferrals(stderr, "Conflicts left unchanged", result.DeferredOutputs)
 			clipresent.PrintRecoveryCleanup(stderr, result.RecoveryCleanup)
+			clipresent.PrintReleases(stderr, result)
+			clipresent.PrintScriptResults(stderr, result, true)
+			if progress := result.PathReleaseProgress; progress.Attempted() && !progress.Settled() {
+				fmt.Fprintln(stderr, "Management release not confirmed. Check daem recover --dry-run before retrying.")
+			} else if progress.Settled() && !result.RemainderAttempted && len(readinessPlanning.Reconciliation.MutatingDecisions()) != 0 {
+				fmt.Fprintln(stderr, "The remaining output changes were not attempted.")
+			}
 			clipresent.PrintDelegateAttemptsWithOptions(stderr, delegateAttemptInputs, humanOptions)
 			clipresent.PrintCarrierHandoffProgressWithOptions(stderr, result.Reconciliation, result.CarrierHandoffProgress, humanOptions)
 			clipresent.PrintCarrierReconciliationAdoptionResultsWithOptions(
@@ -395,7 +420,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				result.Reconciliation,
 				result.CarrierAdoptionResults,
 				err,
-				result.ExecutionAttempted,
+				result.RemainderAttempted,
 				humanOptions,
 			)
 			clipresent.PrintRelationOrderResultsWithOptions(stderr, result.RelationOrderResults, humanOptions)
@@ -424,6 +449,10 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				StatefilePath:          result.StatefilePath,
 				LockOnly:               clipresent.LockOnlyResourcesFrom(result.LockOnly),
 				Reconciliation:         result.Reconciliation,
+				ScriptChanges:          result.ScriptChanges,
+				PathReleases:           readinessPlanning.PathReleases, CarrierReleases: readinessPlanning.CarrierReleases,
+				PathReleaseProgress:    result.PathReleaseProgress,
+				RemainderAttempted:     result.RemainderAttempted,
 				ClaudeHookSettings:     result.ClaudeHookSettings,
 				ExecutionAttempted:     result.ExecutionAttempted,
 				CarrierAdoptionResults: result.CarrierAdoptionResults,
@@ -458,6 +487,8 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 		var presentErr error
 		if *verbose {
 			clipresent.PrintRelationOrderResultsWithOptions(stdout, result.RelationOrderResults, humanOptions)
+			clipresent.PrintReleases(stdout, result)
+			clipresent.PrintScriptResults(stdout, result, false)
 			clipresent.PrintPlanResultWithOptions(stdout, result.Reconciliation, humanOptions, result.DeferredOutputs)
 			presentErr = clipresent.PrintHostRouteAttemptsWithOptions(stdout, result.HostRouteAttempts, humanOptions)
 		} else {
@@ -540,7 +571,7 @@ func applyFailureDiagnostic(
 		diagnostic = diagnostic.WithGuidance(applyRecoverGuidance(result.ManifestPath, requestedManifestPath, "to finish journal cleanup; the file-set fence remains afterward"))
 	case applyworkflow.FailureReasonInterruptedFileSetTransaction:
 		if !missingState {
-			instruction = "retry the interrupted authoring or unmanage operation before apply"
+			instruction = "retry the interrupted declaration edit before apply; for an older extension handoff, use the originating version"
 		}
 	case applyworkflow.FailureReasonFileSetEvidenceInvalid:
 		instruction = "preserve and repair the invalid file-set evidence before apply or recover"
@@ -550,8 +581,6 @@ func applyFailureDiagnostic(
 		instruction = "inspect or reduce StateDir entries so the bounded file-set census can complete"
 	case applyworkflow.FailureReasonFileSetAccessUnprovable:
 		instruction = "restore StateDir access and identity before apply or recover"
-	case applyworkflow.FailureReasonMCPBackendTransition:
-		instruction = applyworkflow.ClassifyFailure(err, result).MCPBackendRepairInstruction()
 	}
 	if instruction != "" {
 		diagnostic = diagnostic.WithGuidance(clipresent.InstructionGuidance(instruction))
@@ -598,7 +627,7 @@ func applyFailurePrimary(stage applyFailureStage, err error, result applyworkflo
 				return clipresent.FailureDiagnosticFromError(cause), failure.Reason()
 			}
 			if failure.Phase() == applyworkflow.FailurePhasePreflight && failure.Reason() == applyworkflow.FailureReasonApplyRefused {
-				if detail, selected := applyworkflow.NamedSelectionRefusalDetail(err); selected {
+				if detail, selected := applyworkflow.SelectionRefusalDetail(err); selected {
 					return clipresent.NewFailureDiagnostic(detail), failure.Reason()
 				}
 				if diagnostic, mismatch := claudeHookProfileDiagnostic(err); mismatch {
@@ -692,7 +721,7 @@ func newRelationOrderRiskAuthorizer(
 }
 
 func applyConfirmationRequired(planning applyworkflow.CommandResult) bool {
-	if len(planning.RecoveryCleanup) != 0 || len(planning.Reconciliation.NativeNarrowings()) != 0 || len(planning.Reconciliation.MutatingDecisions()) != 0 {
+	if len(planning.PathReleases)+len(planning.CarrierReleases) != 0 || len(planning.RecoveryCleanup) != 0 || len(planning.Reconciliation.NativeNarrowings()) != 0 || len(planning.Reconciliation.MutatingDecisions()) != 0 {
 		return true
 	}
 	for _, action := range planning.Reconciliation.Relations() {

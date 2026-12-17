@@ -77,7 +77,6 @@ type runOptions struct {
 	nativeInput                       *nativeoperation.NativeApplyInput
 	nativeInvocations                 *nativeInvocationProgram
 	afterNativeCore                   func(context.Context, nativeoperation.ApplyResult) (readiness.Assessment, applyContinuationPlan, error)
-	afterNativeProviders              func(context.Context, durable.Snapshot, durablecarrier.GlobalCarrierClaims, mutation.OperationFingerprint) (applyContinuationPlan, error)
 	afterHostRoutes                   func(context.Context, durable.Snapshot, durablecarrier.GlobalCarrierClaims) (nativeSegmentResult, error)
 	afterDelegates                    func(context.Context, durable.Snapshot, durablecarrier.GlobalCarrierClaims) (nativeSegmentResult, error)
 	journalStateCodec                 durable.SnapshotCodec
@@ -91,7 +90,6 @@ type runOptions struct {
 	acceptCompensationChanges         func(context.Context) error
 	projectRoot                       *rootedpath.CapturedRoot
 	markExecutionAttempted            func()
-	recoveryProvenancePreflight       recoveryProvenancePreflight
 }
 
 func (options runOptions) markAttempted() {

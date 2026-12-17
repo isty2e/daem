@@ -8,19 +8,23 @@ Define authority to manage an output when manifests share a physical destination
 
 ### Requirement: Prevent overlapping managed output claims
 
-Daem SHALL permit one owner per whole output or overlapping configuration projection. Disjoint contributions in one file can have different owners when they can be edited losslessly. Compare the physical destination and projection, not just the target name or spelled path; an alias or an unselected target does not bypass the check. An equal payload is not co-ownership. Multiple targets consuming one declaration are not multiple owners.
-
-Report `ownership_conflict` with the observed owner when available. Claims for an interrupted acquisition or release stay reserved or active until the owning operation is settled; a missing journal does not turn a reservation into a vacant claim. Removing a declaration alone does not release its claim; apply settles its admitted removal, including qualified retirement of an already absent native configuration. `unmanage` and missing-state release have distinct metadata-only authority.
+Daem SHALL permit one owner per whole output or overlapping configuration projection. Disjoint contributions in one file can have different owners when editable losslessly. Compare physical destination and projection: aliases, unselected targets and equal payloads confer no co-ownership. Multiple consumers of one declaration are not multiple owners. Report `ownership_conflict` with the observed owner when available.
 
 #### Scenario: Two manifests select disjoint MCP bindings in one settings file
 
 - **WHEN** each has an admitted independent contribution at the same physical document
-- **THEN** neither needs authority over the other's binding or over the entire document
+- **THEN** neither needs authority over the other’s binding or over the entire document
 
 #### Scenario: One manifest tries to adopt an output reserved by another
 
-- **WHEN** the first manifest's interrupted operation still owns its reservation
-- **THEN** an otherwise matching adoption cannot steal or treat that reservation as absent
+- **WHEN** acquisition or release is interrupted
+- **THEN** claims remain reserved or active until settlement; even a missing journal cannot establish vacancy for another owner
+
+#### Scenario: A manifest changes before its owner runs apply
+
+- **WHEN** a user edits policy or removes the recipe
+- **THEN** the edit leaves claims intact; apply settles a qualified release or ordinary retirement, including retirement of an already absent native configuration
+- **AND** `release` cannot substitute for missing-State recovery or use its authority
 
 ### Requirement: Keep stored references, claims, and observations distinct
 

@@ -31,16 +31,9 @@ import (
 func interruptHostRelease(t *testing.T, fixture hostReleaseFixture, boundary string) (agentConfigReleaseCandidate, journalrecord.NativeRelease) {
 	t.Helper()
 	budget := physicalwork.NewCaptureBudget(nil)
-	candidate, err := buildAgentConfigRelease(t.Context(), fixture.paths, fixture.request, fixture.contributions, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
 	created := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC)
 	id := journalpublication.OperationID(created)
-	release, err := candidate.release(t.Context(), id, created, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	candidate, release := fixture.legacyRelease(t, id, created, budget)
 	content, err := release.Encode(t.Context(), candidate.codec)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +134,7 @@ func interruptHostRelease(t *testing.T, fixture hostReleaseFixture, boundary str
 func TestAgentConfigReleaseRecoveryPreservesLaterAuthoringEdits(t *testing.T) {
 	for _, boundary := range []string{"journal", "local-files", "own-metadata", "prepared-retirement"} {
 		t.Run(boundary, func(t *testing.T) {
-			fixture := newHostReleaseFixture(t, false)
+			fixture := newHostReleaseFixture(t)
 			hostBefore := readUnmanageFile(t, fixture.host)
 			candidate, release := interruptHostRelease(t, fixture, boundary)
 			manifest := append(bytes.Clone(candidate.files[0].content), []byte("\n# later user authoring\n")...)
@@ -196,7 +189,7 @@ func TestAgentConfigReleaseRecoveryPreservesLaterAuthoringEdits(t *testing.T) {
 func TestAgentConfigReleaseRecoveryUsesTheCompleteLocalCommit(t *testing.T) {
 	for _, boundary := range []string{"journal", "partial-files", "local-files", "own-metadata", "prepared-retirement"} {
 		t.Run(boundary, func(t *testing.T) {
-			fixture := newHostReleaseFixture(t, false)
+			fixture := newHostReleaseFixture(t)
 			hostBefore := readUnmanageFile(t, fixture.host)
 			stop := boundary
 			if boundary == "partial-files" {

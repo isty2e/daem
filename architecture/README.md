@@ -17,13 +17,13 @@ Open **Domain model overview**, then choose the view for the identity or boundar
 | Why one declaration can produce several lock rows, or be locked without any installed file | **Declarations, identities, and exact supply**; **Source-backed skills, instructions, and hook assets** |
 | How two codecs can update disjoint parts of the same Codex `config.toml`, and why that differs from whole-file ownership | **Native documents, ownership modes, and key identity**; **Disjoint projections in a shared settings file** |
 | How the same declaration can narrow ownership to keys or widen it to the whole document | **Changing the scope of native document ownership** |
-| What a Pi MCP binding locks, or what proves that a host package is present and managed | **MCP bindings, provider contributions, and launch identity**; **Extension carriers, host correlation, and claims**; **Declared precedence and observed host sequences** |
+| What a Pi MCP binding locks, or what proves that a host package is present and managed | **MCP bindings, file contracts, and launch identity**; **Extension carriers, host correlation, and claims**; **Declared precedence and observed host sequences** |
 | Why a binding or protection record can exist without a claim, and why a copied skill with extra files can still be up to date | **Output ownership, document bindings, and permission fences**; **Installed baselines and reconciliation decisions** |
 | How recovery can finish a claim after State is committed without repeating a host write | **Effect authority, journals, and recovery evidence** |
 
 ## Execution views
 
-The numbered views show particular routes through the same model: assessment and declaration writes; direct Apply, provider and native continuation; explicit refresh and MCP probe; journal, permission and metadata recovery. Read the view description for the branch it illustrates. The element and view links identify the relevant source and tests in this checkout.
+The numbered views show particular routes through the same model: assessment and declaration writes; direct Apply, Pi record upgrades and native continuation; explicit refresh and MCP probe; journal, permission and metadata recovery. Read the view description for the branch it illustrates. The element and view links identify the relevant source and tests in this checkout.
 
 For `status --diff`, **Shared read-only assessment** shows where Status compares host and locked content. **Plan-bound replacement of agent settings** follows approval for keys or a dedicated file. **Publication of selected file and skill journals** ends at verification on disk, before host mutation. **Active Apply journal rollback** shows a separate, supported recovery route.
 

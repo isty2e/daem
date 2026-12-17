@@ -196,6 +196,19 @@ func nativeApplyWorkFor(input NativeApplyInput) (nativeApplyWork, error) {
 	return work, nil
 }
 
+// PreflightNativeApply checks the ordinary projections that will run together
+// with the already admitted native document phases.
+func PreflightNativeApply(ctx context.Context, input NativeApplyInput) error {
+	work, err := nativeApplyWorkFor(input)
+	if err != nil || !work.changed {
+		return err
+	}
+	ordinary := input.ApplyInput
+	ordinary.ManagedPathEffects = work.managed
+	ordinary.AggregateEffects = work.ordinaryAggregates
+	return execute.PreflightProjectionWork(ctx, ordinary, input.Preparation.AfterState())
+}
+
 func MaximumNativeForwardEffectValidationCount(input NativeApplyInput) (int, error) {
 	work, err := nativeApplyWorkFor(input)
 	if err != nil {

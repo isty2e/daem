@@ -90,6 +90,9 @@ func TestClassifyLockedProjectionsUsesFreshEvidenceInsteadOfAttemptHistory(t *te
 	if got := observations[0].Current().Projection.State; got != ProjectionMissing {
 		t.Fatalf("current projection = %q, want %q despite successful history", got, ProjectionMissing)
 	}
+	if got := observations[0].Current().Shadowing; got.State != ShadowObserverUnsupported || got.Reason != ReasonEffectiveObserverUnsupported {
+		t.Fatalf("effective configuration = %+v; a file check does not observe a reader", got)
+	}
 	if got := observations[0].LastDelegateAttempt().State; got != DelegateAttemptSucceeded {
 		t.Fatalf("last attempt = %q, want %q", got, DelegateAttemptSucceeded)
 	}

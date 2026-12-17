@@ -3,6 +3,8 @@ package generate
 import (
 	"sort"
 
+	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/backend/localfs"
 )
@@ -10,32 +12,41 @@ import (
 // ConsumedLocalPaths returns the deterministic local filesystem inputs read by
 // Build.
 func ConsumedLocalPaths(input Input) ([]string, error) {
-	resolver, err := localfs.NewResolver(input.Paths.ManifestRoot)
+	var sources []source.Source
+	if discovery := input.Discovery; discovery != nil && discovery.Update != nil {
+		if discovery.Previous != nil && discovery.Previous.Version == lock.CurrentVersion {
+			return nil, nil
+		}
+		for _, config := range input.Environment.ManagedAgentConfigs() {
+			if config.Ownership() == agentconfig.OwnershipKeys {
+				sources = append(sources, config.Source())
+			}
+		}
+	} else {
+		sources = input.Environment.EntityArtifactSources()
+		for _, set := range input.Environment.SkillSets() {
+			sources = append(sources, set.Source())
+		}
+	}
+	return LocalInputPaths(input.Paths.ManifestRoot, sources)
+}
+
+// LocalInputPaths maps exactly the sources a build will read to authority paths.
+func LocalInputPaths(root string, sources []source.Source) ([]string, error) {
+	resolver, err := localfs.NewResolver(root)
 	if err != nil {
 		return nil, err
 	}
 	paths := make(map[string]struct{})
-	addResolvedSource := func(sourceSpec source.Source) error {
-		if sourceSpec.Kind() != source.SourceKindLocal {
-			return nil
+	for _, spec := range sources {
+		if spec.Kind() != source.SourceKindLocal {
+			continue
 		}
-		path, err := resolver.LocalInputAuthorityPath(sourceSpec)
+		path, err := resolver.LocalInputAuthorityPath(spec)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		paths[path] = struct{}{}
-		return nil
-	}
-
-	for _, spec := range input.Environment.EntityArtifactSources() {
-		if err := addResolvedSource(spec); err != nil {
-			return nil, err
-		}
-	}
-	for _, set := range input.Environment.SkillSets() {
-		if err := addResolvedSource(set.Source()); err != nil {
-			return nil, err
-		}
 	}
 	result := make([]string, 0, len(paths))
 	for path := range paths {

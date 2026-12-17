@@ -19,6 +19,7 @@ func TestPreparedOrdinaryCommandsRejectMalformedArgumentsInRequestedFormat(t *te
 		{"status"},
 		{"lock"},
 		{"outdated"},
+		{"update"},
 		{"init"},
 		{"list", "resources"},
 		{"list", "outputs"},
@@ -55,7 +56,7 @@ func TestPreparedOrdinaryCommandsRejectMalformedArgumentsInRequestedFormat(t *te
 
 func TestPreparedOrdinaryOperationFailuresDoNotInventAResult(t *testing.T) {
 	for _, command := range [][]string{
-		{"outdated"}, {"init"}, {"list", "resources"}, {"list", "outputs"}, {"list", "paths"},
+		{"outdated"}, {"update"}, {"init"}, {"list", "resources"}, {"list", "outputs"}, {"list", "paths"},
 	} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			root, cwd := manifestHintWorkspace(t)

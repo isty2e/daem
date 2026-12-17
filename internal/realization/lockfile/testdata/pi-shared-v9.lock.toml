@@ -1,0 +1,161 @@
+version = 9
+
+[locked]
+
+  [[locked.subject]]
+    entity_id = "mcp_server:demo"
+    subject_id = "projection/pi.global.mcp-server/demo"
+    mcp_environment_sources = ["DEMO_TOKEN"]
+    ownership = "manifest"
+    on_absent = "remove_binding"
+    [locked.subject.realization]
+      [locked.subject.realization.managed_aggregate]
+        placement_id = "pi.global.agent-config"
+        target = "pi"
+        scope = "global"
+        aggregate_root = "~/.pi/agent/mcp.json"
+        key_path = "/mcpServers/demo"
+        merge_unit = "mcp-server-entry"
+        contribution_cardinality = "exclusive"
+        sibling_retention = "preserve_unmanaged_siblings"
+        sibling_preservation = "canonical_semantic"
+        equivalence = "canonical_semantic"
+        canonical_contribution = "{\n  \"command\": \"node\",\n  \"args\": [\n    \"server.js\"\n  ],\n  \"env\": {\n    \"TOKEN\": \"${DEMO_TOKEN}\"\n  }\n}\n"
+        codec_contract = "pi-shared-mcp-stdio-v1"
+        compared_fields = ["args", "command", "env"]
+    [locked.subject.replay]
+      invocation = "exact"
+      outcome = "exact"
+      derivation = "not_applicable"
+
+      [[locked.subject.replay.exclusion]]
+        component = "Pi MCP reader selection, version and project trust"
+        reason = "HOST_APPROVAL"
+
+      [[locked.subject.replay.exclusion]]
+        component = "launcher executable and runtime environment"
+        reason = "RUNTIME_DEPENDENCY"
+
+      [[locked.subject.replay.exclusion]]
+        component = "endpoint health and server startup"
+        reason = "RUNTIME_READINESS"
+
+      [[locked.subject.replay.exclusion]]
+        component = "runtime tool inventory"
+        reason = "TOOL_INVENTORY"
+
+    [[locked.subject.operation]]
+      operation = "observe"
+      actuation = "no_mutation"
+      authority = "observe"
+      effect_envelope = "not_applicable"
+      idempotency = "not_applicable"
+      verification = "exact_projection"
+      trust_activation = "not_required"
+      recovery = "not_applicable"
+
+    [[locked.subject.operation]]
+      operation = "remove_projection"
+      actuation = "direct_projection"
+      authority = "remove"
+      route_id = "pi-mcp-adapter-stdio.global.remove_binding"
+      route_adapter_contract_version = "pi-shared-mcp-stdio-v1"
+      preconditions = ["managed_binding_baseline", "shared_config_strict_json"]
+      effect_envelope = "complete"
+      idempotency = "idempotent"
+      verification = "exact_projection"
+      trust_activation = "not_required"
+      recovery = "atomic"
+
+    [[locked.subject.operation]]
+      operation = "write_projection"
+      actuation = "direct_projection"
+      authority = "manage"
+      route_id = "pi-mcp-adapter-stdio.global.write_projection"
+      route_adapter_contract_version = "pi-shared-mcp-stdio-v1"
+      preconditions = ["ambient-executable", "no-secret-material", "owned-stdio-entry-or-eligible-adoption", "runtime-env-references"]
+      effect_envelope = "complete"
+      idempotency = "idempotent"
+      verification = "exact_projection"
+      trust_activation = "not_required"
+      recovery = "atomic"
+
+  [[locked.subject]]
+    entity_id = "mcp_server:demo"
+    subject_id = "projection/pi.project.mcp-server/demo"
+    mcp_environment_sources = ["DEMO_TOKEN"]
+    ownership = "manifest"
+    on_absent = "remove_binding"
+    [locked.subject.realization]
+      [locked.subject.realization.managed_aggregate]
+        placement_id = "pi.project.pi-config"
+        target = "pi"
+        scope = "project"
+        aggregate_root = ".pi/mcp.json"
+        key_path = "/mcpServers/demo"
+        merge_unit = "mcp-server-entry"
+        contribution_cardinality = "exclusive"
+        sibling_retention = "preserve_unmanaged_siblings"
+        sibling_preservation = "canonical_semantic"
+        equivalence = "canonical_semantic"
+        canonical_contribution = "{\n  \"command\": \"node\",\n  \"args\": [\n    \"server.js\"\n  ],\n  \"env\": {\n    \"TOKEN\": \"${DEMO_TOKEN}\"\n  }\n}\n"
+        codec_contract = "pi-shared-mcp-stdio-v1"
+        compared_fields = ["args", "command", "env"]
+    [locked.subject.replay]
+      invocation = "exact"
+      outcome = "exact"
+      derivation = "not_applicable"
+
+      [[locked.subject.replay.exclusion]]
+        component = "Pi MCP reader selection, version and project trust"
+        reason = "HOST_APPROVAL"
+
+      [[locked.subject.replay.exclusion]]
+        component = "launcher executable and runtime environment"
+        reason = "RUNTIME_DEPENDENCY"
+
+      [[locked.subject.replay.exclusion]]
+        component = "endpoint health and server startup"
+        reason = "RUNTIME_READINESS"
+
+      [[locked.subject.replay.exclusion]]
+        component = "runtime tool inventory"
+        reason = "TOOL_INVENTORY"
+
+    [[locked.subject.operation]]
+      operation = "observe"
+      actuation = "no_mutation"
+      authority = "observe"
+      effect_envelope = "not_applicable"
+      idempotency = "not_applicable"
+      verification = "exact_projection"
+      trust_activation = "not_required"
+      recovery = "not_applicable"
+
+    [[locked.subject.operation]]
+      operation = "remove_projection"
+      actuation = "direct_projection"
+      authority = "remove"
+      route_id = "pi-mcp-adapter-stdio.project.remove_binding"
+      route_adapter_contract_version = "pi-shared-mcp-stdio-v1"
+      preconditions = ["managed_binding_baseline", "shared_config_strict_json"]
+      effect_envelope = "complete"
+      idempotency = "idempotent"
+      verification = "exact_projection"
+      trust_activation = "not_required"
+      recovery = "atomic"
+
+    [[locked.subject.operation]]
+      operation = "write_projection"
+      actuation = "direct_projection"
+      authority = "manage"
+      route_id = "pi-mcp-adapter-stdio.project.write_projection"
+      route_adapter_contract_version = "pi-shared-mcp-stdio-v1"
+      preconditions = ["ambient-executable", "no-secret-material", "owned-stdio-entry-or-eligible-adoption", "runtime-env-references"]
+      effect_envelope = "complete"
+      idempotency = "idempotent"
+      verification = "exact_projection"
+      trust_activation = "not_required"
+      recovery = "atomic"
+  [locked.discovery]
+    digest = "sha256:2ed6c5f3ef9573719d429e7ca5760e0ecc717d0837e35362e6cdc42627821eff"

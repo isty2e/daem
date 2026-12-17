@@ -110,6 +110,9 @@ func addManagedPathRemovalDemands(
 			return fmt.Errorf("replace effect lacks previous state")
 		}
 		if previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination() {
+			if previous.RetainsInstallation() || effect.RetiresAbsentPrevious() {
+				return add(effect.Scope(), effect.Destination(), expected)
+			}
 			before, err := beforeManagedPathRemovalState(
 				effect,
 				previous.Destination(),
@@ -138,7 +141,7 @@ func addManagedPathRemovalDemands(
 			return err
 		}
 		return add(effect.Scope(), effect.Destination(), expected)
-	case effectpreparation.ManagedPathEffectRecord, effectpreparation.ManagedPathEffectRetireAbsent:
+	case effectpreparation.ManagedPathEffectRecord, effectpreparation.ManagedPathEffectHandoff, effectpreparation.ManagedPathEffectRetireAbsent:
 		return nil
 	default:
 		return fmt.Errorf("unsupported managed path effect kind %q", effect.Kind())

@@ -12,7 +12,6 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 type projectRootFingerprintFacts struct {
@@ -21,6 +20,16 @@ type projectRootFingerprintFacts struct {
 }
 
 func requiresProjectRootAuthority(planned commandPlan) bool {
+	for _, identity := range planned.result.CarrierReleases {
+		if identity.Scope() == target.ScopeProject {
+			return true
+		}
+	}
+	for _, state := range planned.result.PathReleases {
+		if state.Scope() == target.ScopeProject {
+			return true
+		}
+	}
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
 		if decision.InvolvesScope(target.ScopeProject) {
 			return true
@@ -41,11 +50,6 @@ func requiresProjectRootAuthority(planned commandPlan) bool {
 	for _, action := range planned.assessment.Reconciliation.Relations() {
 		if action.InvokesHostRoute() ||
 			isGlobalCarrierPromotionCandidate(planned.assessment.CurrentState, action) {
-			return true
-		}
-	}
-	for _, prerequisite := range planned.assessment.MCPProviders {
-		if prerequisite.State() == readiness.MCPProviderInstallRequired {
 			return true
 		}
 	}
@@ -134,41 +138,6 @@ func projectRootFingerprint(planned commandPlan) (*projectRootFingerprintFacts, 
 		PhysicalRoot:         authority.PhysicalRoot(),
 		AuthorityFingerprint: fingerprint,
 	}, nil
-}
-
-type recoveryProvenancePreflight func(rootedpath.Authority) error
-
-func requireRecoveryProvenance(authority rootedpath.Authority) error {
-	_, err := authority.Provenance()
-	return err
-}
-
-func preflightRecoveryJournalProjectRoot(
-	planned commandPlan,
-	preflight recoveryProvenancePreflight,
-) error {
-	if planned.projectRoot == nil {
-		return rootedpath.NewBoundaryFailure(
-			rootedpath.FailureRootUnavailable,
-			planned.context.Paths.ManifestRoot,
-			"recovery journal requires retained project-root authority",
-			nil,
-		)
-	}
-	if err := planned.projectRoot.ValidateSelection(planned.context.Paths.ManifestRoot); err != nil {
-		return fmt.Errorf("validate recovery journal project root: %w", err)
-	}
-	authority, err := planned.projectRoot.Authority()
-	if err != nil {
-		return fmt.Errorf("read recovery journal project-root authority: %w", err)
-	}
-	if preflight == nil {
-		preflight = requireRecoveryProvenance
-	}
-	if err := preflight(authority); err != nil {
-		return fmt.Errorf("derive recovery journal project-root provenance: %w", err)
-	}
-	return nil
 }
 
 func validateHostRouteProjectRoot(options runOptions, selectedRoot string) error {

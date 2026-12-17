@@ -48,8 +48,8 @@ func TestCompileApplyExecuteGatesReserveOneEnsure(t *testing.T) {
 func TestCompileApplyPrefixAddsOnePhaseWithoutAnotherDescendant(t *testing.T) {
 	t.Parallel()
 	work := ApplyWork{
-		ExecuteGates: 2, ProviderActions: []RouteWork{{InvokesHost: true}},
-		FinalRoutes: []RouteWork{{InvokesHost: true}}, StatefilePath: "/state.json",
+		ExecuteGates: 2,
+		FinalRoutes:  []RouteWork{{InvokesHost: true}}, StatefilePath: "/state.json",
 		GlobalCarrierRetirement: true, GlobalCarrierAdoption: true,
 		Delegates: []DelegateWork{{SchedulesAttempt: true}},
 	}
@@ -126,24 +126,6 @@ func TestCompileApplyPostDelegateWorkSharesEstablishedStateDir(t *testing.T) {
 	}
 }
 
-func TestCompileApplyProviderActionsReserveBarrierEnvelope(t *testing.T) {
-	t.Parallel()
-	envelope, err := CompileApply(ApplyWork{
-		ProviderActions: []RouteWork{{}, {}},
-		StatefilePath:   "/state.json",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	demand := envelope.Demand()
-	if demand.EnsureCalls() != 1 || demand.BarrierValidationCalls() != 3 {
-		t.Fatalf("ensure/barrier = %d/%d, want 1/3", demand.EnsureCalls(), demand.BarrierValidationCalls())
-	}
-	if demand.StateDirValidationCalls() != 1 {
-		t.Fatalf("StateDir validations = %d, want 1", demand.StateDirValidationCalls())
-	}
-}
-
 func TestCompileApplyGlobalCarrierSettlementReservesStateDirEffects(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -184,25 +166,24 @@ func TestCompileApplyGlobalCarrierSettlementReservesStateDirEffects(t *testing.T
 	}
 }
 
-func TestCompileApplyProviderAndFinalEffectsReserveTwoEnsures(t *testing.T) {
+func TestCompileApplyHostRoutesShareOneEnsure(t *testing.T) {
 	t.Parallel()
 	envelope, err := CompileApply(ApplyWork{
-		ExecuteGates:    3,
-		ProviderActions: []RouteWork{{InvokesHost: true}},
-		FinalRoutes:     []RouteWork{{InvokesHost: true, Global: true}},
-		StatefilePath:   "/state.json",
+		ExecuteGates:  3,
+		FinalRoutes:   []RouteWork{{InvokesHost: true}, {InvokesHost: true, Global: true}},
+		StatefilePath: "/state.json",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	demand := envelope.Demand()
-	if demand.EnsureCalls() != 2 || demand.BarrierValidationCalls() != 3 {
-		t.Fatalf("ensure/barrier = %d/%d, want 2/3", demand.EnsureCalls(), demand.BarrierValidationCalls())
+	if demand.EnsureCalls() != 1 || demand.BarrierValidationCalls() != 0 {
+		t.Fatalf("ensure/barrier = %d/%d, want 1/0", demand.EnsureCalls(), demand.BarrierValidationCalls())
 	}
 	if demand.DescendantPath() != "/state.json" {
 		t.Fatalf("descendant path = %q", demand.DescendantPath())
 	}
-	// provider project invoke 7/4 + final global invoke 10/4
+	// Project invoke 7/4 + global invoke 10/4
 	if demand.DescendantValidations() != 17 || demand.DescendantFileCommits() != 8 {
 		t.Fatalf("statefile = %d/%d, want 17/8", demand.DescendantValidations(), demand.DescendantFileCommits())
 	}

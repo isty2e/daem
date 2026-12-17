@@ -14,6 +14,7 @@ import (
 func lockResolvedInstructions(
 	ctx context.Context,
 	inputs []instructionLockAssemblyInput,
+	prior lock.LockedSection,
 	options Options,
 ) ([]lock.LockedSubjectContract, error) {
 	lockedInstructions := make([]lock.LockedSubjectContract, 0, len(inputs))
@@ -83,6 +84,11 @@ func lockResolvedInstructions(
 			wrapped := fmt.Errorf("lock instructions %q materialization: %w", instruction.ID().Name(), err)
 			options.Events.Emit(input.event(EventResourceLockFailed, wrapped))
 			return nil, wrapped
+		}
+		if old, retained := prior.ExactSupplySubject(instruction.ID()); retained && !old.Equal(lockedInstruction) {
+			err := fmt.Errorf("instructions %q: resolved file differs from locked supply", instruction.ID().Name())
+			options.Events.Emit(input.event(EventResourceLockFailed, err))
+			return nil, err
 		}
 		projections, err := refine.InstructionsPathProjections(instruction)
 		if err != nil {

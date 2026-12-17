@@ -1,7 +1,6 @@
 package transaction
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/internal/declarationartifact"
 	"github.com/isty2e/daem/internal/effect/fileset"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 )
 
 func TestRecoveryBindsRecordedDeclarationReferents(t *testing.T) {
@@ -86,7 +86,15 @@ func TestRecoveryBindsRecordedDeclarationReferents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = RecoverInterruptedTransaction(context.Background(), stateDir, manifest, lockfile)
+	recoverPair := func() error {
+		targets, err := declarationartifact.CaptureRecoveryTargets(t.Context(), manifest, lockfile)
+		if err != nil {
+			return err
+		}
+		return RecoverInterruptedTransaction(t.Context(), stateDir, targets, []string{evidence}, physicalwork.NewPathBudget())
+	}
+
+	err = recoverPair()
 	var authority fileset.RecoveryAuthorityError
 	if !errors.As(err, &authority) || authority.Path != lockTarget.Path() {
 		t.Fatalf("recovery error = %v, want recorded lock target refusal", err)
@@ -106,7 +114,7 @@ func TestRecoveryBindsRecordedDeclarationReferents(t *testing.T) {
 	if err := os.Symlink("../dot/z-lock", lockfile); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecoverInterruptedTransaction(context.Background(), stateDir, manifest, lockfile); err != nil {
+	if err := recoverPair(); err != nil {
 		t.Fatal(err)
 	}
 	assertAdapterContent(t, manifest, "manifest-before")

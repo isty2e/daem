@@ -52,8 +52,8 @@ func TestReleasedV6LockKeepsPinsUntilExplicitRelock(t *testing.T) {
 	testkit.WriteFile(t, root, "source.md", changed)
 	run(1, "apply", "--yes")
 	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), original)
-	stale := clijson.DecodeLock(t, []byte(run(1, "outdated", "--check", "--json")))
-	if stale.PreviousStatus != "comparable" || stale.HasChanges == nil || !*stale.HasChanges {
+	stale := clijson.DecodeLock(t, []byte(run(0, "outdated", "--check", "--json")))
+	if stale.PreviousStatus != "comparable" || stale.HasChanges == nil || *stale.HasChanges {
 		t.Fatalf("changed source v6 comparison: %+v", stale)
 	}
 	requireUnavailableLockComparison(t, run(0, "lock", "--dry-run", "--json"), "legacy", "dry-run")

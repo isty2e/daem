@@ -4,11 +4,41 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
+
+// Global /hooks can remain present after its final managed handler leaves.
+// Derive this at both capture and recovery, never from the live document.
+func entriesForClaimCoverage(entries []recoveryEntry, before, after durable.Snapshot) []recoveryEntry {
+	departing := make(map[aggregate.ProjectionAddress]bool)
+	for _, row := range before.ManagedAggregates() {
+		value := row.Contribution()
+		if _, hook := aggregate.HookPlacementForCodec(value.CodecContractID()); hook && value.Scope() == target.ScopeGlobal {
+			departing[value.Address()] = true
+		}
+	}
+	for _, row := range after.ManagedAggregates() {
+		delete(departing, row.Contribution().Address())
+	}
+	if len(departing) == 0 {
+		return entries
+	}
+	result := slices.Clone(entries)
+	for i, entry := range result {
+		if entry.Aggregate == nil || !entry.Before.Existed || !entry.ExpectedAfter.Existed {
+			continue
+		}
+		contract, err := entry.Aggregate.canonical()
+		if err == nil && departing[contract.Address()] {
+			result[i].releasesHookClaim = true
+		}
+	}
+	return result
+}
 
 func usesAbsentAggregateRetirement(entries []recoveryEntry) bool {
 	return slices.ContainsFunc(entries, func(entry recoveryEntry) bool { return entry.RetiresAbsentAggregate })

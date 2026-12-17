@@ -122,6 +122,12 @@ func TestApplyRetainsAssetUsedByEarlierDeferredHook(t *testing.T) {
 			testkit.WriteFile(t, filepath.Dir(claude), filepath.Base(claude), baseline)
 			runHookAssetCLI(t, []string{"apply", "--target", "claude-code", "--yes", "--manifest", manifest}, 0)
 			testkit.AssertPathMissing(t, claude)
+			if scenario.legacy {
+				// A second old record has an unselected part, not a confirmed user.
+				testkit.AssertFileContent(t, asset, installedGuard)
+				assertGuardConsumers(t, root, installedGuard, []string{"codex"})
+				runHookAssetCLI(t, []string{"apply", "--target", "codex", "--yes", "--manifest", manifest}, 0)
+			}
 			testkit.AssertPathMissing(t, asset)
 			state := loadHookAssetState(t, root)
 			if len(state.ManagedAggregates()) != 0 {

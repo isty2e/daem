@@ -19,9 +19,7 @@ func TestMCPJSONRenderAndRestorePreserveUnselectedConcreteValues(t *testing.T) {
 		cases = append(cases, mcpProjectionMutationCase{
 			name: string(placement), placement: placement,
 			canonical: func(serverID, command string) ([]byte, error) {
-				return CanonicalPiMCPAdapterServerEntry(PiMCPAdapterServerProjection{
-					ServerID: serverID, Command: command, AdapterContract: aggregate.PiMCPAdapterStdioV1,
-				})
+				return CanonicalPiServerEntry(placement, serverID, command, nil, nil)
 			},
 		})
 	}

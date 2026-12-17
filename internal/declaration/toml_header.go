@@ -39,8 +39,8 @@ func DecodeManifestHeader(content []byte) (ManifestHeader, error) {
 
 	var header ManifestHeader
 	metadata, err := tomlfields.DecodeAdmitted(context.Background(), content, &header)
-	if err != nil {
-		return ManifestHeader{}, fmt.Errorf("parse manifest header: %w", PositionManifestKeyError(content, DocumentRange{End: len(content)}, metadata, err))
+	if err := ValidateManifestFields(content, DocumentRange{End: len(content)}, metadata, err); err != nil {
+		return ManifestHeader{}, fmt.Errorf("parse manifest header: %w", err)
 	}
 	return header, nil
 }

@@ -91,8 +91,10 @@ Keep these roles separate:
 
 ## Continue From Here
 
-- After changing a source or editing TOML directly, preview `daem lock --dry-run`,
+- After changing a local source or editing TOML directly, preview `daem lock --dry-run`,
   write with `daem lock`, then preview and apply again.
+- To follow a Git branch or tag, check `daem outdated`, then run
+  [`daem update`](cli.md#update) and review `daem apply --dry-run`.
 - [Use local skills or import existing configuration](migration.md).
 - [Choose resources for another host](features.md). Repeat `--target` to select
   multiple hosts; do not use comma-separated values.

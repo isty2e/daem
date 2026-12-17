@@ -39,7 +39,7 @@ func namedApplyApprovalFingerprint(
 func applyFileModes(planned commandPlan, selection reconcile.SelectedProjections) []operationplan.NamedApplyFileMode {
 	var modes []operationplan.NamedApplyFileMode
 	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
-		if !selection.Includes(decision.Subject()) || decision.ContentKind() != realization.PathProjectionFile {
+		if !selection.Includes(decision.Subject()) || decision.RecordsScriptWork() || decision.ContentKind() != realization.PathProjectionFile {
 			continue
 		}
 		mode := operationplan.NamedApplyFileMode{

@@ -24,6 +24,7 @@ const (
 	ManagedPathCreate       ManagedPathDecisionKind = "create"
 	ManagedPathReplace      ManagedPathDecisionKind = "replace"
 	ManagedPathRemove       ManagedPathDecisionKind = "remove"
+	ManagedPathHandoff      ManagedPathDecisionKind = "handoff"
 	ManagedPathRetireAbsent ManagedPathDecisionKind = "retire_absent"
 	ManagedPathRecord       ManagedPathDecisionKind = "record"
 	ManagedPathNoOp         ManagedPathDecisionKind = "noop"
@@ -50,7 +51,7 @@ func (kind ManagedPathDecisionKind) classification() managedPathDecisionClassifi
 		return managedPathDecisionClassification{
 			actionKind: ActionKindDelete, mutatesHost: true, mutatesState: true,
 		}
-	case ManagedPathRecord, ManagedPathRetireAbsent:
+	case ManagedPathHandoff, ManagedPathRecord, ManagedPathRetireAbsent:
 		return managedPathDecisionClassification{
 			actionKind: ActionKindRecord, mutatesState: true,
 		}
@@ -79,48 +80,126 @@ func (kind ManagedPathDecisionKind) actionKind() ActionKind {
 	return kind.classification().actionKind
 }
 
+// PathUse describes one target at an instruction or copied skill placement.
+// Selection, active requests and the installed record are independent.
+type PathUse struct {
+	Target    target.Target
+	Selected  bool
+	Requested bool
+	Recorded  bool
+	Exclusion PathExclusion
+}
+
+type PathExclusion string
+
+const (
+	ExcludedHere     PathExclusion = "here"     // The excluded recipe resolves here.
+	ExcludedRecorded PathExclusion = "recorded" // Only the old association matches.
+	ExcludedPossible PathExclusion = "possible" // No recipe rules out this placement.
+)
+
+// PathRelease identifies the whole installation or individual setting
+// relinquished at a path. It carries no live value or write permission.
+type PathRelease struct {
+	subject     topology.SubjectID
+	scope       target.Scope
+	destination output.Destination
+	consumers   []target.Target
+	hash        artifact.ContentHash
+	kind        realization.PathProjectionContentKind
+	uses        []PathUse
+	setting     *aggregate.ProjectionAddress
+}
+
+func NewPathRelease(state durable.ManagedPathState, uses []PathUse) PathRelease {
+	return PathRelease{
+		subject: state.Subject(), scope: state.Scope(), destination: state.Destination(),
+		consumers: state.ConsumerTargets(), hash: state.ContentHash(), kind: state.ContentKind(),
+		uses: slices.Clone(uses),
+	}
+}
+
+func NewSettingRelease(state durable.ManagedAggregateState) PathRelease {
+	value := state.Contribution()
+	address := value.Address()
+	return PathRelease{
+		subject: state.Subject(), scope: value.Scope(), destination: value.AggregateRoot(),
+		consumers: []target.Target{value.Target()}, setting: &address,
+		hash: artifact.HashFileContent([]byte(value.CanonicalContribution())),
+	}
+}
+
+func (release PathRelease) Subject() topology.SubjectID { return release.subject }
+
+func (release PathRelease) Scope() target.Scope { return release.scope }
+
+func (release PathRelease) Destination() output.Destination { return release.destination }
+
+func (release PathRelease) ConsumerTargets() []target.Target { return slices.Clone(release.consumers) }
+
+func (release PathRelease) ContentHash() artifact.ContentHash { return release.hash }
+
+func (release PathRelease) ContentKind() realization.PathProjectionContentKind { return release.kind }
+
+func (release PathRelease) Uses() []PathUse { return slices.Clone(release.uses) }
+
+func (release PathRelease) Setting() (aggregate.ProjectionAddress, bool) {
+	if release.setting == nil {
+		return aggregate.ProjectionAddress{}, false
+	}
+	return *release.setting, true
+}
+
 type managedPathDecisionFacts struct {
-	desiredMembers   artifact.TreeMembers
-	previousMembers  artifact.TreeMembers
-	subject          topology.SubjectID
-	consumerTargets  []target.Target
-	scope            target.Scope
-	destination      output.Destination
-	desiredHash      artifact.ContentHash
-	liveHash         artifact.ContentHash
-	previousLiveHash artifact.ContentHash
-	contentKind      realization.PathProjectionContentKind
-	placementMode    realization.PathProjectionMode
-	permissionPolicy realization.PathPermissionPolicy
-	desiredFileMode  os.FileMode
-	liveFileMode     os.FileMode
-	previous         *durable.ManagedPathState
-	reason           ActionReason
-	detail           string
+	script                   *ScriptDecision
+	desiredMembers           artifact.TreeMembers
+	previousMembers          artifact.TreeMembers
+	subject                  topology.SubjectID
+	consumerTargets          []target.Target
+	moveSources              []topology.SubjectID
+	uses, previousUses       []PathUse
+	requiresExplicitAdoption bool
+	scope                    target.Scope
+	destination              output.Destination
+	desiredHash              artifact.ContentHash
+	liveHash                 artifact.ContentHash
+	previousLiveHash         artifact.ContentHash
+	contentKind              realization.PathProjectionContentKind
+	placementMode            realization.PathProjectionMode
+	permissionPolicy         realization.PathPermissionPolicy
+	desiredFileMode          os.FileMode
+	liveFileMode             os.FileMode
+	previous                 *durable.ManagedPathState
+	reason                   ActionReason
+	detail                   string
 }
 
 // ManagedPathDecisionInput carries the facts used to construct one managed-path
 // decision. Callers may assemble it incrementally; only successful construction
 // admits a canonical decision.
 type ManagedPathDecisionInput struct {
-	DesiredMembers        artifact.TreeMembers
-	Kind                  ManagedPathDecisionKind
-	Subject               topology.SubjectID
-	ConsumerTargets       []target.Target
-	Scope                 target.Scope
-	Destination           output.Destination
-	DesiredHash           artifact.ContentHash
-	LiveHash              artifact.ContentHash
-	ContentKind           realization.PathProjectionContentKind
-	PlacementMode         realization.PathProjectionMode
-	PermissionPolicy      realization.PathPermissionPolicy
-	DesiredFileMode       os.FileMode
-	LiveFileMode          os.FileMode
-	Previous              *durable.ManagedPathState
-	PreviousObservation   observe.ManagedPathEvidence
-	RetiresAbsentPrevious bool
-	Reason                ActionReason
-	Detail                string
+	Script                   *ScriptDecision
+	DesiredMembers           artifact.TreeMembers
+	Kind                     ManagedPathDecisionKind
+	Subject                  topology.SubjectID
+	ConsumerTargets          []target.Target
+	MoveSources              []topology.SubjectID
+	Uses, PreviousUses       []PathUse
+	RequiresExplicitAdoption bool
+	Scope                    target.Scope
+	Destination              output.Destination
+	DesiredHash              artifact.ContentHash
+	LiveHash                 artifact.ContentHash
+	ContentKind              realization.PathProjectionContentKind
+	PlacementMode            realization.PathProjectionMode
+	PermissionPolicy         realization.PathPermissionPolicy
+	DesiredFileMode          os.FileMode
+	LiveFileMode             os.FileMode
+	Previous                 *durable.ManagedPathState
+	PreviousObservation      observe.ManagedPathEvidence
+	RetiresAbsentPrevious    bool
+	Reason                   ActionReason
+	Detail                   string
 }
 
 type (
@@ -130,6 +209,7 @@ type (
 		retiresAbsentPrevious bool
 	}
 	managedPathRemoveDecision       struct{ facts managedPathDecisionFacts }
+	managedPathHandoffDecision      struct{ facts managedPathDecisionFacts }
 	managedPathRetireAbsentDecision struct{ facts managedPathDecisionFacts }
 	managedPathRecordDecision       struct{ facts managedPathDecisionFacts }
 	managedPathNoOpDecision         struct{ facts managedPathDecisionFacts }
@@ -141,6 +221,7 @@ type ManagedPathDecision struct {
 	create       *managedPathCreateDecision
 	replace      *managedPathReplaceDecision
 	remove       *managedPathRemoveDecision
+	handoff      *managedPathHandoffDecision
 	retireAbsent *managedPathRetireAbsentDecision
 	record       *managedPathRecordDecision
 	noOp         *managedPathNoOpDecision
@@ -159,8 +240,15 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		previousMembers = previous.TreeMembers()
 	}
 	if observed := input.PreviousObservation; observed.Exists() {
-		if previous == nil || observed.Subject() != previous.Subject() || observed.Destination() != previous.Destination() || !observed.MatchesBaseline(previous.ContentHash()) {
+		// A retained file is left as observed. Its contents never authorize deletion.
+		leavesCopy := previous != nil && previous.RetainsInstallation() &&
+			(input.Kind == ManagedPathHandoff || input.Kind == ManagedPathReplace && previous.Destination() != input.Destination)
+		if previous == nil || observed.Subject() != previous.Subject() || observed.Destination() != previous.Destination() ||
+			observed.WrongKind() != "" || !leavesCopy && !observed.MatchesBaseline(previous.ContentHash()) {
 			return ManagedPathDecision{}, fmt.Errorf("previous path observation does not prove the recorded destination and content")
+		}
+		if leavesCopy {
+			previousLiveHash = observed.ContentHash()
 		}
 		if realization.IsInstalledContentSubject(previous.Subject()) && observed.InstalledHash() != "" {
 			previousLiveHash = observed.InstalledHash()
@@ -176,25 +264,32 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		}
 	}
 	facts := managedPathDecisionFacts{
-		desiredMembers:   input.DesiredMembers,
-		previousMembers:  previousMembers,
-		subject:          input.Subject,
-		consumerTargets:  append([]target.Target(nil), input.ConsumerTargets...),
-		scope:            input.Scope,
-		destination:      input.Destination,
-		desiredHash:      input.DesiredHash,
-		liveHash:         input.LiveHash,
-		previousLiveHash: previousLiveHash,
-		contentKind:      input.ContentKind,
-		placementMode:    input.PlacementMode,
-		permissionPolicy: input.PermissionPolicy,
-		desiredFileMode:  input.DesiredFileMode,
-		liveFileMode:     input.LiveFileMode,
-		previous:         previous,
-		reason:           input.Reason,
-		detail:           input.Detail,
+		desiredMembers:  input.DesiredMembers,
+		previousMembers: previousMembers,
+		subject:         input.Subject,
+		consumerTargets: append([]target.Target(nil), input.ConsumerTargets...),
+		moveSources:     slices.Clone(input.MoveSources),
+		uses:            slices.Clone(input.Uses), previousUses: slices.Clone(input.PreviousUses),
+		requiresExplicitAdoption: input.RequiresExplicitAdoption && input.Reason == ReasonUnmanagedOutputExists,
+		scope:                    input.Scope,
+		destination:              input.Destination,
+		desiredHash:              input.DesiredHash,
+		liveHash:                 input.LiveHash,
+		previousLiveHash:         previousLiveHash,
+		contentKind:              input.ContentKind,
+		placementMode:            input.PlacementMode,
+		permissionPolicy:         input.PermissionPolicy,
+		desiredFileMode:          input.DesiredFileMode,
+		liveFileMode:             input.LiveFileMode,
+		previous:                 previous,
+		reason:                   input.Reason,
+		detail:                   input.Detail,
 	}
 
+	if input.Script != nil {
+		s := input.Script.clone()
+		facts.script = &s
+	}
 	var decision ManagedPathDecision
 	if input.RetiresAbsentPrevious && input.Kind != ManagedPathReplace {
 		return ManagedPathDecision{}, fmt.Errorf("retiring an absent previous destination requires relocation")
@@ -206,6 +301,8 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		decision = ManagedPathDecision{replace: &managedPathReplaceDecision{facts: facts, retiresAbsentPrevious: input.RetiresAbsentPrevious}}
 	case ManagedPathRemove:
 		decision = ManagedPathDecision{remove: &managedPathRemoveDecision{facts: facts}}
+	case ManagedPathHandoff:
+		decision = ManagedPathDecision{handoff: &managedPathHandoffDecision{facts: facts}}
 	case ManagedPathRetireAbsent:
 		decision = ManagedPathDecision{retireAbsent: &managedPathRetireAbsentDecision{facts: facts}}
 	case ManagedPathRecord:
@@ -252,6 +349,24 @@ func newManagedPathBlocked(facts managedPathDecisionFacts, reason ActionReason, 
 	return ManagedPathDecision{blocked: &managedPathBlockedDecision{facts: facts}}
 }
 
+// BlockSkillRemoval preserves the recorded placement and participants when a
+// live membership check contradicts removal or cannot establish absence.
+func (decision ManagedPathDecision) BlockSkillRemoval(reason ActionReason) (ManagedPathDecision, error) {
+	id, ok := topologyprojection.EntityID(decision.Subject())
+	if decision.Kind() != ManagedPathRemove || decision.ContentKind() != realization.PathProjectionDirectory ||
+		!ok || !realization.HasDirectPathUses(id) {
+		return ManagedPathDecision{}, fmt.Errorf("membership check requires a skill removal")
+	}
+	switch reason {
+	case ReasonStaleLock:
+		return newManagedPathBlocked(decision.facts(), reason, "skill returned to a local group; run daem lock before applying"), nil
+	case ReasonMissingLiveObservation:
+		return newManagedPathBlocked(decision.facts(), reason, "cannot check whether the skill returned; check the local skill group directories"), nil
+	default:
+		return ManagedPathDecision{}, fmt.Errorf("invalid skill removal block reason %q", reason)
+	}
+}
+
 func (decision ManagedPathDecision) facts() managedPathDecisionFacts {
 	switch {
 	case decision.create != nil:
@@ -260,6 +375,8 @@ func (decision ManagedPathDecision) facts() managedPathDecisionFacts {
 		return decision.replace.facts
 	case decision.remove != nil:
 		return decision.remove.facts
+	case decision.handoff != nil:
+		return decision.handoff.facts
 	case decision.retireAbsent != nil:
 		return decision.retireAbsent.facts
 	case decision.record != nil:
@@ -281,6 +398,8 @@ func (decision ManagedPathDecision) Kind() ManagedPathDecisionKind {
 		return ManagedPathReplace
 	case decision.remove != nil:
 		return ManagedPathRemove
+	case decision.handoff != nil:
+		return ManagedPathHandoff
 	case decision.retireAbsent != nil:
 		return ManagedPathRetireAbsent
 	case decision.record != nil:
@@ -297,6 +416,21 @@ func (decision ManagedPathDecision) Kind() ManagedPathDecisionKind {
 func (decision ManagedPathDecision) Subject() topology.SubjectID { return decision.facts().subject }
 func (decision ManagedPathDecision) ConsumerTargets() []target.Target {
 	return append([]target.Target(nil), decision.facts().consumerTargets...)
+}
+
+func (decision ManagedPathDecision) Uses() []PathUse { return slices.Clone(decision.facts().uses) }
+
+// PreviousUses is set only for a move that subsumes the previous placement.
+func (decision ManagedPathDecision) PreviousUses() []PathUse {
+	return slices.Clone(decision.facts().previousUses)
+}
+
+func (decision ManagedPathDecision) MoveSources() []topology.SubjectID {
+	return slices.Clone(decision.facts().moveSources)
+}
+
+func (decision ManagedPathDecision) RequiresExplicitAdoption() bool {
+	return decision.facts().requiresExplicitAdoption
 }
 
 // PlacementConsumers identifies the consumers of this placement even when
@@ -363,18 +497,14 @@ func (decision ManagedPathDecision) RetiresAbsentPrevious() bool {
 	return decision.replace != nil && decision.replace.retiresAbsentPrevious
 }
 
-// recordsOnlyConsumers reports a record update that leaves the asset's
-// placement, content baseline, and permission policy unchanged.
-func (decision ManagedPathDecision) recordsOnlyConsumers() bool {
-	if decision.Kind() != ManagedPathRecord {
-		return false
+// HandsOffPrevious is a non-deleting departure, including a move to a new script.
+func (decision ManagedPathDecision) HandsOffPrevious() bool {
+	if decision.Kind() == ManagedPathHandoff {
+		return true
 	}
-	facts := decision.facts()
-	previous := facts.previous
-	return previous != nil && facts.scope == previous.Scope() && facts.destination == previous.Destination() &&
-		facts.contentKind == previous.ContentKind() && facts.desiredHash == previous.ContentHash() &&
-		facts.permissionPolicy == previous.PermissionPolicy() && facts.desiredFileMode == previous.FileMode() &&
-		facts.desiredMembers.Equal(previous.TreeMembers()) && !slices.Equal(facts.consumerTargets, previous.ConsumerTargets())
+	previous, ok := decision.PreviousState()
+	return decision.Kind() == ManagedPathReplace && ok && !decision.RetiresAbsentPrevious() && previous.RetainsInstallation() &&
+		(previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination())
 }
 
 // RetiresLivePath reports when a managed destination will be removed, including
@@ -385,7 +515,7 @@ func (decision ManagedPathDecision) RetiresLivePath() bool {
 		return true
 	case ManagedPathReplace:
 		previous, present := decision.PreviousState()
-		return present && !decision.RetiresAbsentPrevious() &&
+		return present && !previous.RetainsInstallation() && !decision.RetiresAbsentPrevious() &&
 			(previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination())
 	default:
 		return false
@@ -428,6 +558,7 @@ func validateManagedPathDecision(decision ManagedPathDecision) error {
 		decision.create != nil,
 		decision.replace != nil,
 		decision.remove != nil,
+		decision.handoff != nil,
 		decision.retireAbsent != nil,
 		decision.record != nil,
 		decision.noOp != nil,
@@ -489,14 +620,26 @@ func validateManagedPathDecision(decision ManagedPathDecision) error {
 	}
 	if decision.RetiresAbsentPrevious() {
 		previous := facts.previous
-		if !aggregate.IsAgentConfigDocumentSubject(facts.subject) || previous == nil ||
+		script := previous != nil && previous.IsHookAsset() && previous.Subject() == facts.subject && previous.Scope() == facts.scope
+		native := previous != nil && aggregate.IsAgentConfigDocumentSubject(facts.subject) &&
+			previous.PermissionPolicy() == realization.PathPermissionsExact && len(facts.consumerTargets) == 1 &&
+			slices.Equal(previous.ConsumerTargets(), facts.consumerTargets)
+		if previous == nil || !native && !script ||
 			previous.Scope() == facts.scope && previous.Destination() == facts.destination ||
 			previous.ContentKind() != realization.PathProjectionFile || facts.contentKind != previous.ContentKind() ||
-			previous.PermissionPolicy() != realization.PathPermissionsExact || facts.permissionPolicy != previous.PermissionPolicy() ||
-			len(facts.consumerTargets) != 1 || !slices.Equal(previous.ConsumerTargets(), facts.consumerTargets) ||
-			facts.liveHash != "" || facts.liveFileMode != 0 {
-			return fmt.Errorf("absent previous destination requires moving a dedicated agent configuration file to an absent destination")
+			facts.permissionPolicy != previous.PermissionPolicy() || facts.liveHash != "" || facts.liveFileMode != 0 {
+			return fmt.Errorf("absent previous destination requires a script or dedicated agent configuration moving to an absent destination")
 		}
+	}
+	if decision.Kind() == ManagedPathHandoff {
+		previous := facts.previous
+		if previous == nil || !previous.RetainsInstallation() || previous.Scope() != facts.scope || previous.Destination() != facts.destination ||
+			len(facts.consumerTargets) != 0 || facts.liveHash != facts.previousLiveHash || facts.contentKind != previous.ContentKind() {
+			return fmt.Errorf("handoff requires a retained installation losing its last managed use")
+		}
+	}
+	if decision.Kind() == ManagedPathRemove && facts.previous != nil && facts.previous.RetainsInstallation() {
+		return fmt.Errorf("cannot remove a retained installation")
 	}
 	if decision.Kind() == ManagedPathRetireAbsent {
 		previous := facts.previous

@@ -8,6 +8,54 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 )
 
+// PiMCPAdapterServerProjection is the normalized project/global projection for
+// the admitted pi-mcp-adapter stdio profile.
+type PiMCPAdapterServerProjection struct {
+	ServerID        string
+	Command         string
+	Args            []string
+	Env             map[string]string
+	AdapterContract string
+}
+
+func canonicalPiMCPAdapterServerEntry(
+	projection PiMCPAdapterServerProjection,
+) (PiMCPAdapterServerEntry, error) {
+	if projection.AdapterContract != aggregate.PiMCPAdapterStdioV1 {
+		return PiMCPAdapterServerEntry{}, newMCPProjectionError(
+			MCPProjectionReasonStaleAdapterContract,
+			projection.AdapterContract,
+			"unsupported pi-mcp-adapter MCP contract",
+		)
+	}
+	if err := validateServerID(projection.ServerID); err != nil {
+		return PiMCPAdapterServerEntry{}, err
+	}
+	if err := validateMCPCommand(projection.Command); err != nil {
+		return PiMCPAdapterServerEntry{}, err
+	}
+	env, err := canonicalMCPEnv(projection.Env)
+	if err != nil {
+		return PiMCPAdapterServerEntry{}, err
+	}
+	return PiMCPAdapterServerEntry{
+		Command:   projection.Command,
+		Args:      append([]string{}, projection.Args...),
+		Env:       env,
+		Lifecycle: piMCPAdapterLifecycleLazy,
+		Disabled:  false,
+	}, nil
+}
+
+// CanonicalPiMCPAdapterServerEntry returns the canonical managed adapter entry bytes.
+func CanonicalPiMCPAdapterServerEntry(projection PiMCPAdapterServerProjection) ([]byte, error) {
+	entry, err := canonicalPiMCPAdapterServerEntry(projection)
+	if err != nil {
+		return nil, err
+	}
+	return encodeMCPJSONServerEntry(entry, projection.ServerID, newPiMCPPlacementCodec(aggregate.MCPPlacementPiProject).spec)
+}
+
 func TestPiMCPPlacementsShareCodecAndKeepDistinctDocuments(t *testing.T) {
 	project, projectOK := ImplementedMCPPlacementOperationsForPlacement(
 		aggregate.MCPPlacementPiProject,
@@ -18,20 +66,20 @@ func TestPiMCPPlacementsShareCodecAndKeepDistinctDocuments(t *testing.T) {
 	if !projectOK || !globalOK {
 		t.Fatalf("Pi operations present = project:%t global:%t", projectOK, globalOK)
 	}
-	if project.Placement().CodecContractID() != aggregate.MCPCodecPiAdapterStdio ||
-		global.Placement().CodecContractID() != aggregate.MCPCodecPiAdapterStdio {
+	if project.Placement().CodecContractID() != aggregate.MCPCodecPiStdio ||
+		global.Placement().CodecContractID() != aggregate.MCPCodecPiStdio {
 		t.Fatalf(
 			"Pi codec contracts = %q/%q, want shared %q",
 			project.Placement().CodecContractID(),
 			global.Placement().CodecContractID(),
-			aggregate.MCPCodecPiAdapterStdio,
+			aggregate.MCPCodecPiStdio,
 		)
 	}
 	if project.Placement().ConfigPath() == global.Placement().ConfigPath() {
 		t.Fatalf("Pi project/global placements share config path %q", project.Placement().ConfigPath())
 	}
-	if _, ok := For(aggregate.MCPCodecPiAdapterStdio); !ok {
-		t.Fatal("shared Pi MCP codec is not registered")
+	if _, ok := For(aggregate.MCPCodecPiStdio); !ok {
+		t.Fatal("Pi MCP codec is not registered")
 	}
 }
 
@@ -199,7 +247,7 @@ func mustPiMCPPlacementOperations(
 	placementID aggregate.MCPPlacementID,
 ) MCPPlacementOperations {
 	t.Helper()
-	operations, ok := ImplementedMCPPlacementOperationsForPlacement(placementID)
+	operations, ok := ImplementedMCPPlacementOperationsForContract(placementID, aggregate.MCPCodecPiAdapterStdio)
 	if !ok {
 		t.Fatalf("Pi placement operations %q are missing", placementID)
 	}

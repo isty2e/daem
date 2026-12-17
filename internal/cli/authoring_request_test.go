@@ -21,7 +21,10 @@ func TestAuthoringRequestsKeepCanonicalRoutesAndFirstShapeFailure(t *testing.T) 
 		{[]string{"remove", "mcp-server"}, []string{"server"}},
 		{[]string{"remove", "extension"}, []string{"extension"}},
 		{[]string{"remove", "skill"}, []string{"skill"}},
-		{[]string{"unmanage", "extension"}, []string{"extension"}},
+		{[]string{"unmanage"}, []string{"extension", "example"}},
+		{[]string{"manage"}, []string{"extension", "example"}},
+		{[]string{"adopt"}, []string{"extension", "example"}},
+		{[]string{"release"}, []string{"extension", "example"}},
 	} {
 		t.Run(strings.Join(test.command, " "), func(t *testing.T) {
 			root, _ := manifestHintWorkspace(t)

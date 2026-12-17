@@ -228,6 +228,29 @@ func printCompactApplyOrderResults(output io.Writer, results []applyworkflow.Rel
 	}
 }
 
+func printReleases(output io.Writer, paths []reconcile.PathRelease, carriers []durablecarrier.ManagedCarrierIdentity, verb string) {
+	for _, identity := range carriers {
+		location := changeLocation([]target.Target{identity.Target()}, identity.Scope())
+		printChangeRow(output, verb, carrierHumanReference(identity).displayName(), location+"; host unchanged")
+	}
+	for _, path := range paths {
+		name := projectionHumanReference(path.Subject()).displayName()
+		location := changeLocation(path.ConsumerTargets(), path.Scope())
+		item := path.Destination().String()
+		if address, setting := path.Setting(); setting {
+			item += " key " + Quote(address.KeyPath().String())
+		}
+		printChangeRow(output, verb, name, location+"; "+item+" unchanged")
+		if uses := path.Uses(); len(uses) > 1 {
+			writePathUses(output, path.Destination().String(), uses)
+		}
+	}
+}
+
+func PrintReleases(output io.Writer, result applyworkflow.CommandResult) {
+	printReleases(output, result.PathReleases, result.CarrierReleases, "Stopped managing")
+}
+
 // PrintApplyChangeResults reports successful apply's independently observed outcomes.
 func PrintApplyChangeResults(output io.Writer, result applyworkflow.CommandResult, planned reconcile.Result) error {
 	rows := &applyResultsWriter{output: output}
@@ -235,6 +258,8 @@ func PrintApplyChangeResults(output io.Writer, result applyworkflow.CommandResul
 		return err
 	}
 	printCompactApplyOrderResults(rows, result.RelationOrderResults, planned.RelationOrders())
+	PrintReleases(rows, result)
+	PrintScriptResults(rows, result, false)
 	printPlanResult(rows, result.Reconciliation, HumanOptions{}, true, result.DeferredOutputs)
 	PrintApplyCarrierRecordRetirements(rows, result.CarrierRecordRetirements)
 	if !rows.started && result.ActionCount == 0 && len(result.DelegateAttempts) == 0 && len(result.CarrierAdoptionResults) == 0 {

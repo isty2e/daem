@@ -12,12 +12,13 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/operationplan"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/recoverygate"
 	lockgenerate "github.com/isty2e/daem/internal/workflow/lock/generate"
 	"github.com/isty2e/daem/internal/workflow/workspacecleanup"
 )
 
-func runLockMutation(ctx context.Context, input LockInput) (result Result, returnErr error) {
+func runLockMutation(ctx context.Context, input LockInput, update *lockbuild.UpdateSelection) (result Result, returnErr error) {
 	if ctx == nil {
 		return Result{}, fmt.Errorf("lock context is required")
 	}
@@ -52,7 +53,7 @@ func runLockMutation(ctx context.Context, input LockInput) (result Result, retur
 		}
 	}()
 	if fenceErr := lockRequireStateDirClear(ctx, paths, stateDirAuthority); fenceErr != nil {
-		if outputPath != paths.LockfilePath || !stateDirAuthority.PresentAtCapture() || !localPublishedFileSet(fenceErr) {
+		if update != nil || outputPath != paths.LockfilePath || !stateDirAuthority.PresentAtCapture() || !localPublishedFileSet(fenceErr) {
 			errorContext.Err = fenceErr
 			return Result{}, errorContext
 		}
@@ -65,7 +66,7 @@ func runLockMutation(ctx context.Context, input LockInput) (result Result, retur
 			return Result{}, errorContext
 		}
 	}
-	optimisticLocalPaths, err := commandLocalPaths(ctx, paths)
+	optimisticLocalPaths, err := commandLocalPaths(ctx, paths, outputPath, update)
 	if err != nil {
 		errorContext.Err = err
 		return Result{}, errorContext
@@ -144,6 +145,7 @@ func runLockMutation(ctx context.Context, input LockInput) (result Result, retur
 		return Result{}, errorContext
 	}
 	generation := lockgenerate.Input{
+		Discovery:            &lockbuild.DiscoveryRequest{Update: update},
 		Paths:                paths,
 		Environment:          environment,
 		UsePersistentCache:   true,
@@ -151,6 +153,16 @@ func runLockMutation(ctx context.Context, input LockInput) (result Result, retur
 		SourceEvents:         input.SourceEvents,
 		Events:               lockBuildProgressSink(input.LockEvents),
 	}
+	if err := lockRequireStateDirClear(ctx, paths, stateDirAuthority); err != nil {
+		errorContext.Err = err
+		return Result{}, errorContext
+	}
+	publication, previous, err := observeLockPublication(ctx, revisions, outputPath, update == nil)
+	if err != nil {
+		errorContext.Err = fmt.Errorf("read lockfile: %w", err)
+		return Result{}, errorContext
+	}
+	generation.Discovery.Previous = previous.choices()
 	currentLocalPaths, err := lockgenerate.ConsumedLocalPaths(generation)
 	if err != nil {
 		errorContext.Err = err
@@ -158,15 +170,6 @@ func runLockMutation(ctx context.Context, input LockInput) (result Result, retur
 	}
 	if !slices.Equal(optimisticLocalPaths, currentLocalPaths) {
 		errorContext.Err = mutation.StaleSnapshotError{}
-		return Result{}, errorContext
-	}
-	if err := lockRequireStateDirClear(ctx, paths, stateDirAuthority); err != nil {
-		errorContext.Err = err
-		return Result{}, errorContext
-	}
-	publication, previous, err := observeLockPublication(ctx, revisions, outputPath)
-	if err != nil {
-		errorContext.Err = fmt.Errorf("read lockfile: %w", err)
 		return Result{}, errorContext
 	}
 	if err := declarationartifact.RequireDisjointLockfile(ctx, publication.path, paths, environment); err != nil {
@@ -250,15 +253,25 @@ func lockStateDirError(err error) error {
 	return err
 }
 
-func commandLocalPaths(ctx context.Context, paths daempaths.Paths) ([]string, error) {
+func commandLocalPaths(ctx context.Context, paths daempaths.Paths, output string, update *lockbuild.UpdateSelection) ([]string, error) {
 	environment, err := loadLockEnvironment(ctx, paths)
 	if err != nil {
 		return nil, err
 	}
-	return lockgenerate.ConsumedLocalPaths(lockgenerate.Input{
-		Paths:       paths,
-		Environment: environment,
-	})
+	input := lockgenerate.Input{Paths: paths, Environment: environment, Discovery: &lockbuild.DiscoveryRequest{Update: update}}
+	local, err := lockgenerate.ConsumedLocalPaths(input)
+	if err != nil || update == nil || len(local) == 0 {
+		return local, err
+	}
+
+	// Only pre-discovery plans may need local key sources during an update.
+	// Confirm that dependency again against the captured bytes after leasing.
+	previous, err := readPreviousLock(ctx, output, false)
+	if err != nil {
+		return nil, fmt.Errorf("read lockfile: %w", err)
+	}
+	input.Discovery.Previous = previous.choices()
+	return lockgenerate.ConsumedLocalPaths(input)
 }
 
 func compileLockOperationProgram(

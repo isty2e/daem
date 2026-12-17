@@ -390,9 +390,6 @@
             "type": "string"
           }
         },
-        "backend": {
-          "type": "string"
-        },
         "command": {
           "$ref": "#/definitions/MCPCommand"
         },
@@ -511,6 +508,12 @@
             ]
           }
         },
+        "unmanaged": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Unmanaged"
+          }
+        },
         "version": {
           "type": "integer",
           "enum": [
@@ -532,7 +535,8 @@
           "type": "boolean"
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "description": "Skill ID for management. Defaults to name. Changing the ID changes which skill daem manages."
         },
         "install_mode": {
           "type": "string"
@@ -607,13 +611,15 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Remove matches from include. After relocking, apply may delete a previously managed skill."
         },
         "include": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Select direct children with glob: or regex: patterns. Run daem lock to pick up new matches."
         },
         "install_mode": {
           "type": "string"
@@ -678,7 +684,20 @@
       "additionalProperties": false,
       "required": [
         "source"
-      ]
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "names"
+          ]
+        },
+        {
+          "required": [
+            "include"
+          ]
+        }
+      ],
+      "description": "Set one nonempty list: names for explicit members or include for selectors. Each child name is its skill ID."
     },
     "SkillTarget": {
       "type": "object",
@@ -718,6 +737,51 @@
         }
       },
       "additionalProperties": false
+    },
+    "Unmanaged": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Non-root JSON Pointers for one agent-config at one target."
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Literal kind/id references. List targetless hook assets separately."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "global",
+            "project"
+          ]
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "claude-code",
+              "opencode",
+              "pi",
+              "antigravity-cli"
+            ]
+          },
+          "description": "Explicit coding agents. Omit only for hook assets."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "resources",
+        "scope"
+      ]
     }
   }
 }

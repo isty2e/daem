@@ -39,7 +39,7 @@ func resolveConcreteSources(
 		tasks = append(tasks, newAgentConfigResolveTask(ordinal, document.config))
 	}
 
-	results, err := sourceTaskResults(ctx, resolver, tasks, options)
+	results, err := resolveInputs(ctx, resolver, tasks, options)
 	if err != nil {
 		return concreteSourceResults{}, err
 	}

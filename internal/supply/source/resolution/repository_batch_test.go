@@ -96,6 +96,28 @@ func TestGitRepositoryBatchKeepsCanonicalRefGroupsDistinct(t *testing.T) {
 	}
 }
 
+func TestGitRepositoryBatchRequiresCacheBeforeSharedAcquisition(t *testing.T) {
+	backend := newRepositoryBatchBackend(t)
+	denied := errors.New("cache preparation refused")
+	resolver := (Resolver{git: backend}).WithCachePreparation(func(context.Context) error {
+		return denied
+	})
+	requests := repositoryBatchRequests(t, "https://example.test/repository.git", "main", 2, 0)
+
+	results, err := resolver.ResolveBatch(t.Context(), requests, acquisition.NewBatchOptions(2, nil))
+	if err != nil || len(results) != len(requests) {
+		t.Fatalf("got %d results, err=%v", len(results), err)
+	}
+	for _, result := range results {
+		if !errors.Is(result.Err(), denied) {
+			t.Fatalf("request %s: got %v, want cache refusal", result.Request().ID(), result.Err())
+		}
+	}
+	if backend.acquisitionCount() != 0 {
+		t.Fatal("acquired a repository snapshot without cache authority")
+	}
+}
+
 func TestGitRepositoryBatchPreparationFailureFansOutAndRetries(t *testing.T) {
 	backend := newRepositoryBatchBackend(t)
 	backend.acquisitionErr = errors.New("repository unavailable")

@@ -2,12 +2,14 @@ package build
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/hookasset"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/desired/skill"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
+	"github.com/isty2e/daem/internal/target"
 )
 
 // lockAssemblyInput is the lock/build boundary between phase-owned facts and snapshot assembly.
@@ -18,10 +20,11 @@ type lockAssemblyInput struct {
 }
 
 type skillLockAssemblyInput struct {
-	value               skill.Skill
-	skillSetDeclaration *skill.SkillSetDeclarationIdentity
-	artifact            resolvedArtifactInput
-	task                assemblyTaskRef
+	value                   skill.Skill
+	skillSetDeclaration     *skill.SkillSetDeclarationIdentity
+	additionalRepairTargets []target.Target
+	artifact                resolvedArtifactInput
+	task                    assemblyTaskRef
 }
 
 type instructionLockAssemblyInput struct {
@@ -131,10 +134,11 @@ func newSkillLockAssemblyInput(
 	task assemblyTaskRef,
 ) (skillLockAssemblyInput, error) {
 	input := skillLockAssemblyInput{
-		value:               lockable.Resource,
-		skillSetDeclaration: cloneSkillSetDeclarationIdentity(lockable.SkillSetDeclaration),
-		artifact:            resolved,
-		task:                task,
+		value:                   lockable.Resource,
+		skillSetDeclaration:     cloneSkillSetDeclarationIdentity(lockable.SkillSetDeclaration),
+		additionalRepairTargets: slices.Clone(lockable.additionalRepairTargets),
+		artifact:                resolved,
+		task:                    task,
 	}
 	if err := input.validate(); err != nil {
 		return skillLockAssemblyInput{}, err

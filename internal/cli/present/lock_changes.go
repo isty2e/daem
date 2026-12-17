@@ -75,7 +75,7 @@ type lockChangeGroup struct {
 
 func printCompactLockChanges(output io.Writer, delta lock.Delta) {
 	if !delta.HasChanges() {
-		fmt.Fprintln(output, "No lockfile changes.")
+		fmt.Fprintln(output, "No changes to locked entries or order.")
 		return
 	}
 
@@ -114,6 +114,9 @@ func printCompactLockChanges(output io.Writer, delta lock.Delta) {
 	}
 
 	fmt.Fprintln(output, "Lockfile changes:")
+	if changes := delta.SkillListingChanges(); len(changes) != 0 {
+		fmt.Fprintf(output, "  skill group revisions changed: %d\n", len(changes))
+	}
 	projection := newLockIdentityProjection(lock.File{}, delta)
 	for _, group := range ordered {
 		group.print(output, projection)

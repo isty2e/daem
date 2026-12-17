@@ -33,7 +33,7 @@ func TestDelegatePersistenceRejectsProjectStateRootReplacedDuringAttempt(t *test
 }
 
 func TestDelegateValidatesStateDirBeforeEveryInvocation(t *testing.T) {
-	fixture := writeProviderOrderAuthorizationFixtureWithTwoDelegates(t)
+	fixture := writePackageOrderAuthorizationFixtureWithTwoDelegates(t)
 	planned := fixture.initialPlan(t)
 	t.Cleanup(func() { _ = planned.Close() })
 	if len(planned.Reconciliation.Delegates()) != 2 {

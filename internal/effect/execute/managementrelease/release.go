@@ -54,25 +54,6 @@ func (options Options) inspection() InspectionOptions {
 	}
 }
 
-func (operation *operation) commitLocal(ctx context.Context, files []fileset.FileTarget) (resultErr error) {
-	if operation.retiring {
-		return fmt.Errorf("a retiring management release cannot start a local transaction")
-	}
-	controls, err := operation.qualifyControls(ctx)
-	if err != nil {
-		return err
-	}
-	stores, err := operation.bindRegistries()
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = errors.Join(resultErr, stores.close()) }()
-	if err := stores.requireBefore(ctx); err != nil {
-		return err
-	}
-	return operation.rename.Commit(ctx, fileset.FileSetInput{StateDir: operation.stateDir, Targets: files}, controls.targets())
-}
-
 // settle resolves only the local direction selected by the containing plan.
 func (operation *operation) settle(ctx context.Context, approved recoveryoperation.ManagementReleaseInspection) (phase fileset.CommitPointPhase, resultErr error) {
 	defer func() {

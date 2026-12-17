@@ -81,8 +81,21 @@ func NewOrdinaryDraft(operationID string, createdAt time.Time, before, after dur
 		return nil, err
 	}
 	input.mutations = slices.Clone(input.mutations)
+	var afterPaths map[recoveryStateKey]recoveryManagedState
 	for index := range input.mutations {
-		input.mutations[index].facts = cloneCaptureMutation(input.mutations[index].facts)
+		action := cloneCaptureMutation(input.mutations[index].facts)
+		if action.HookHostTargets != nil {
+			if afterPaths == nil {
+				afterPaths, err = recoveryStateByAction(input.after)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if err := action.bindHookAssetImages(state, afterPaths); err != nil {
+				return nil, fmt.Errorf("script capture %q: %w", action.Destination, err)
+			}
+		}
+		input.mutations[index].facts = action
 	}
 	demands := make(map[removalRelationKey]recovery.RemovalDemand, input.removalDemands.Len())
 	for _, demand := range input.removalDemands.Demands() {
@@ -96,6 +109,7 @@ func NewOrdinaryDraft(operationID string, createdAt time.Time, before, after dur
 
 func cloneCaptureMutation(value pathMutation) pathMutation {
 	value.ConsumerTargets = slices.Clone(value.ConsumerTargets)
+	value.HookHostTargets = slices.Clone(value.HookHostTargets)
 	if value.PreviousState != nil {
 		previous := *value.PreviousState
 		previous.ConsumerTargets = slices.Clone(previous.ConsumerTargets)
@@ -153,7 +167,8 @@ func (draft *OrdinaryDraft) SupplyBefore(before recovery.BeforePathState) error 
 	draft.pendingBefore, draft.pendingExpected = before, expected.Clone()
 	draft.pending = recoveryEntry{
 		Subject: subjectRefFromAction(action), Target: string(action.Target), Targets: targetStrings(action.ConsumerTargets),
-		Scope: string(action.Scope), Path: action.Destination.String(), ContentPath: string(action.ContentPath), ContentKind: string(action.ContentKind),
+		HookHostTargets: slices.Clone(action.HookHostTargets),
+		Scope:           string(action.Scope), Path: action.Destination.String(), ContentPath: string(action.ContentPath), ContentKind: string(action.ContentKind),
 		Before: persistedBeforePathState(before), ExpectedAfter: persistedExpectedPathState(expected),
 		StateBeforeIdentity: stateBeforeIdentityFromAction(action), StateBefore: stateBefore, StateExpectedAfter: stateExpected,
 		StateIndependent:       action.StateIndependent,
@@ -231,7 +246,7 @@ func (draft *OrdinaryDraft) BeginClaimCoverage(transitions []ownershipmutation.C
 		return draft.reject(fmt.Errorf("record capture cannot begin claim coverage before removal evidence"))
 	}
 	sortRecoveryEntries(draft.entries)
-	coverage, err := newClaimCoverageSession(draft.entries, transitions, intents)
+	coverage, err := newClaimCoverageSession(entriesForClaimCoverage(draft.entries, draft.input.before, draft.input.after), transitions, intents)
 	if err != nil {
 		return draft.reject(err)
 	}

@@ -22,16 +22,42 @@ When removing managed keys, retain the containing file and structural parents, i
 - **WHEN** a managed nested key is blocked by a host value at its ancestor and apply defers that conflict
 - **THEN** apply leaves the ancestor and the blocked key's management unchanged while applying independent keys in the same document
 
+### Requirement: Verify the keys needed by the selected operation
+
+For `ownership = "keys"`, `status` and ordinary `apply` SHALL parse required working sources in the declared grammar. Require a new lock if a required atomic path or normalized value changes or disappears. With a [verified lock](../lockfile/spec.md#requirement-distinguish-a-complete-locked-key-set-from-a-partial-one), an independent addition alone neither blocks work nor invalidates approval against that lock. Whole documents and immutable inputs retain exact checks.
+
+#### Scenario: A sibling arrives after a named preview
+
+- **WHEN** `/timeout` appears beside an unchanged selected `/model` after preview and changes no other fact the plan needs
+- **THEN** the approved update of `/model` can proceed without taking over `/timeout`, even though the working file hash changed
+- **AND** a missing or changed `/model` instead blocks the update until relocking
+
+#### Scenario: An atomic parent replaces a key marked for removal
+
+- **WHEN** `apply --only agent-config/preferences` would remove `/ui/model` and the working source now supplies an atomic `/ui`
+- **THEN** the overlapping parent blocks deletion just as a restored `/ui/model` would
+- **AND** the return check gives no authority to write the parent or select an unlocked key with `--key`
+
 ### Requirement: Retire or move dedicated documents without writing a drifted old path
 
-Daem SHALL delete a removed dedicated document only when its live content matches the recorded baseline. A removed native key or dedicated file that is already absent follows the [managed output retirement rule](../managed-output/spec.md#requirement-retire-management-after-confirming-absence). Dropping a selection does not authorize deletion of a changed value. Host-preserving `unmanage` releases a declaration as a whole; it is not a per-key removal command.
+Daem SHALL delete a removed dedicated document only when its live content matches the recorded baseline. A removed native key or dedicated file that is already absent follows the [managed output retirement rule](../managed-output/spec.md#requirement-retire-management-after-confirming-absence). Dropping a selection does not authorize deletion of a changed value.
 
-A dedicated file can move with the same ID under a newly locked path, target, or scope, with a distinct admitted and absent destination. When the old file is already absent, a qualified move can create the new file from the locked source and retire the old claim without writing the previous path. A move across targets with `--target` requires both targets for a single apply. An alias of the same physical file is not a move. A conflicting old baseline or any occupied new destination still blocks the move.
+#### Scenario: Release a dedicated file or a selected key
+
+- **WHEN** the user requests an explicit [management release](../managed-output/spec.md#requirement-relinquish-own-management-without-removing-the-output)
+- **THEN** daem keeps the current file or selected key value, including any local edits
+
+#### Scenario: Move a dedicated file
+
+- **WHEN** the same ID has a newly locked path, target or scope
+- **THEN** a move requires a distinct, admitted and absent destination; an alias of the same physical file is not a move
+- **AND** a conflicting old baseline or any occupied new destination blocks the move
+- **AND** a move across targets with `--target` requires both targets in one apply
 
 #### Scenario: The old dedicated file is already absent
 
 - **WHEN** the same declaration moves to an admitted unused destination with verified authority
-- **THEN** apply can create the new file and retire the old record without recreating or deleting anything at the old path
+- **THEN** apply can create the new file from the locked source and retire the old claim without writing or deleting anything at the old path
 
 ### Requirement: Transition key and whole-document ownership explicitly
 
@@ -55,3 +81,19 @@ The reverse transition keeps the same declaration ID, target, scope and destinat
 
 - **WHEN** the proposed whole source matches the document but another participant holds key ownership there
 - **THEN** exact byte equality does not authorize whole ownership
+
+### Requirement: Release and reselect an individual managed key
+
+A key-owned declaration SHALL allow release of an independently managed atomic key. Keep its current value or absence, structural parents and sibling management. A key selection cannot split a whole-file claim or change the ownership mode. If a released key is selected for management again, qualify that key independently of any retained document binding or sibling claim.
+
+#### Scenario: A released key changes while its sibling remains managed
+
+- **WHEN** the user releases one of two keys, edits it, then reactivates its original recipe while the other key is still managed
+- **THEN** ordinary apply cannot overwrite or adopt the differing value, even with `--manage-existing`
+- **AND** the other key retains its own baseline and claim
+
+#### Scenario: The last managed key is released and later returns
+
+- **WHEN** the last key is released, then its recipe becomes active again and the unowned key still matches exactly
+- **THEN** release leaves the file intact and drops only the claims and bindings no longer needed
+- **AND** eligible, explicitly approved adoption records the key again without writing its value

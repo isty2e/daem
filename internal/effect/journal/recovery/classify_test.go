@@ -321,6 +321,32 @@ func TestActionExecutionAuthorityComparesAllCanonicalIdentity(t *testing.T) {
 	}
 }
 
+func TestActionPhysicalTargetsAndExecutionAuthority(t *testing.T) {
+	legacy := Action{ConsumerTargets: []target.Target{target.TargetCodex}}
+	pathOnly := legacy
+	pathOnly.hookHosts = []target.Target{}
+	if got := pathOnly.PhysicalTargets(); got == nil || len(got) != 0 || pathOnly.sameExecutionAuthority(legacy) {
+		t.Fatal("path-only footprint fell back to historical consumers")
+	}
+	withHosts := legacy
+	withHosts.hookHosts = []target.Target{target.TargetClaudeCode, target.TargetCodex}
+	clone := cloneActions([]Action{withHosts})[0]
+	if !withHosts.sameExecutionAuthority(clone) || withHosts.sameExecutionAuthority(pathOnly) {
+		t.Fatal("execution authority lost host conflicts")
+	}
+	clone.hookHosts[0] = target.TargetCodex
+	withHosts.PhysicalTargets()[0] = target.TargetCodex
+	if withHosts.PhysicalTargets()[0] != target.TargetClaudeCode || withHosts.sameExecutionAuthority(clone) {
+		t.Fatal("recorded host conflicts are mutable or ignored")
+	}
+	if got := (Action{Target: target.TargetPi}).PhysicalTargets(); len(got) != 1 || got[0] != target.TargetPi {
+		t.Fatal("lost primary target", got)
+	}
+	if got := (Action{}).PhysicalTargets(); len(got) != 0 {
+		t.Fatal("invented a target", got)
+	}
+}
+
 func testAuthority(t *testing.T, fingerprint string) Authority {
 	t.Helper()
 	entry, err := NewEntry(

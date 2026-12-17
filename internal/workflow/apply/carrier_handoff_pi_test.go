@@ -20,18 +20,18 @@ import (
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 )
 
-func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T) {
+func TestPiSourceHandoffConvergesMovingGitToNPMAndAdapterSelector(t *testing.T) {
 	for _, test := range []struct {
-		name, before, after                                       string
-		native, provider, failProvider, failRemoval, lateConflict bool
+		name, before, after                                     string
+		native, adapter, failAdapter, failRemoval, lateConflict bool
 	}{
 		{"moving-git-global", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", false, false, false, false, false},
 		{"native-moving-git-global", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, false, false},
 		{"ordinary-removal-late-conflict", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", false, false, false, false, true},
 		{"native-removal-late-conflict", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, false, true},
-		{"provider-selector", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false, false},
-		{"provider-after-removal-late-conflict", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false, true},
-		{"provider-install-failure", piProviderSource, "npm:pi-mcp-adapter@^2.14.0", false, true, true, false, false},
+		{"adapter-selector", piPackageSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false, false},
+		{"adapter-after-removal-late-conflict", piPackageSource, "npm:pi-mcp-adapter@^2.14.0", false, true, false, false, true},
+		{"adapter-install-failure", piPackageSource, "npm:pi-mcp-adapter@^2.14.0", false, true, true, false, false},
 		{"native-removal-failure", "git:github.com/example/package@main", "npm:replacement-tools@1.0.0", true, false, false, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -61,7 +61,7 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 				writeApplyFile(t, manifest, string(contents)+"\n[instructions.project]\nsource='./instructions.md'\n")
 				policy = IgnoreConflicts
 			}
-			if test.provider {
+			if test.adapter {
 				contents, err := os.ReadFile(manifest)
 				if err != nil {
 					t.Fatal(err)
@@ -86,7 +86,7 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 			if prepared.Reconciliation.HasErrors() {
 				t.Fatal("admitted conditional handoff was reported as a blocked plan")
 			}
-			if test.provider && !prepared.Reconciliation.HasBlockedRelations() {
+			if test.adapter && !prepared.Reconciliation.HasBlockedRelations() {
 				t.Fatal("conditional planning relabeled the actual same-name inventory")
 			}
 			calls := 0
@@ -108,11 +108,11 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 					t.Fatal(err)
 				}
 				if calls == 1 {
-					if test.lateConflict && !test.provider {
+					if test.lateConflict {
 						writeApplyFile(t, filepath.Join(root, "AGENTS.md"), "host instructions\n")
 					}
 					document["packages"] = json.RawMessage(`[]`)
-					if test.provider {
+					if test.adapter {
 						if err := os.RemoveAll(filepath.Join(agent, "npm", "node_modules", "pi-mcp-adapter")); err != nil {
 							t.Fatal(err)
 						}
@@ -121,7 +121,7 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 					if len(loadCarrierClaimsForScope(t, root, manifest, target.ScopeGlobal)) != 0 {
 						t.Fatal("old global claim survived until new install")
 					}
-					if test.failProvider {
+					if test.failAdapter {
 						writeApplyFile(t, settings, "{unavailable-after-install")
 						return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 23}
 					}
@@ -130,12 +130,7 @@ func TestPiSourceHandoffConvergesMovingGitToNPMAndProviderSelector(t *testing.T)
 						t.Fatal(err)
 					}
 					document["packages"] = encoded
-					if test.provider {
-						writeApplyFile(t, filepath.Join(agent, "npm", "node_modules", "pi-mcp-adapter", "package.json"), `{"name":"pi-mcp-adapter","version":"2.16.0"}`)
-						if test.lateConflict {
-							writeApplyFile(t, filepath.Join(root, "AGENTS.md"), "host instructions\n")
-						}
-					}
+
 				}
 				content, err = json.Marshal(document)
 				if err != nil {
@@ -182,15 +177,15 @@ esac
 				}
 				return
 			}
-			if test.failProvider {
+			if test.failAdapter {
 				if err == nil || calls != 2 || len(result.HostRouteAttempts) != 2 || result.ActionCount == 0 || result.StatefilePath == "" ||
 					result.CarrierHandoffProgress == nil || len(result.CarrierHandoffProgress.RetiredClaims) != 1 || !result.CarrierHandoffProgress.Requalified || result.CarrierHandoffProgress.Complete ||
 					result.HostRouteAttempts[0].Operation() != lock.OperationRemove || result.HostRouteAttempts[1].Operation() != lock.OperationInstall {
-					t.Fatal("failed provider hid retirement progress or reordered its attempts", err)
+					t.Fatal("failed adapter hid retirement progress or reordered its attempts", err)
 				}
 				state := loadApplyStatefile(t, result.StatefilePath)
 				if len(state.PendingCarrierInstalls()) != 0 || len(state.PendingCarrierRemovals()) != 0 || len(state.HostRouteAttempts()) != 2 || len(loadCarrierClaimsForScope(t, root, manifest, target.ScopeGlobal)) != 0 {
-					t.Fatal("provider failure lost the committed retirement or failed-attempt history")
+					t.Fatal("adapter failure lost the committed retirement or failed-attempt history")
 				}
 				return
 			}

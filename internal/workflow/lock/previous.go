@@ -30,18 +30,11 @@ type previousLock struct {
 }
 
 func readPreviousLock(ctx context.Context, path string, standalone bool) (previousLock, error) {
-	if standalone {
-		content, err := declarationartifact.Read(ctx, path)
-		if err != nil {
-			return previousReadFailure(err)
-		}
-		return decodePreviousLock(ctx, content)
-	}
-	file, err := lockfile.Load(ctx, path)
+	content, err := declarationartifact.Read(ctx, path)
 	if err != nil {
 		return previousReadFailure(err)
 	}
-	return previousLock{status: PreviousComparable, snapshot: file}, nil
+	return decodePreviousLock(ctx, content, standalone)
 }
 
 func previousReadFailure(err error) (previousLock, error) {
@@ -54,10 +47,24 @@ func previousReadFailure(err error) (previousLock, error) {
 }
 
 func missingPreviousLock() previousLock {
-	return previousLock{status: PreviousMissing, snapshot: lock.File{Version: lock.CurrentVersion}}
+	return previousLock{status: PreviousMissing}
 }
 
-func decodePreviousLock(ctx context.Context, content []byte) (previousLock, error) {
+func (previous previousLock) choices() *lock.File {
+	if previous.snapshot.Version == 0 {
+		return nil
+	}
+	return &previous.snapshot
+}
+
+func decodePreviousLock(ctx context.Context, content []byte, standalone bool) (previousLock, error) {
+	if !standalone {
+		file, err := lockfile.DecodePlan(ctx, content)
+		if err != nil {
+			return previousLock{}, err
+		}
+		return previousLock{status: PreviousComparable, snapshot: file}, nil
+	}
 	file, err := lockfile.DecodeForRelock(ctx, content)
 	if err == nil {
 		return previousLock{status: PreviousComparable, snapshot: file}, nil
@@ -67,6 +74,13 @@ func decodePreviousLock(ctx context.Context, content []byte) (previousLock, erro
 	case errors.Is(err, lockfile.ErrDamagedCurrent):
 		return previousLock{status: PreviousDamaged}, nil
 	case errors.As(err, &versionErr) && versionErr.RelockSupported():
+		prior, err := lockfile.DecodeForReplacement(ctx, content)
+		if err != nil {
+			return previousLock{}, err
+		}
+		if prior != nil {
+			return previousLock{status: PreviousLegacy, snapshot: *prior}, nil
+		}
 		return previousLock{status: PreviousLegacy}, nil
 	default:
 		return previousLock{}, err

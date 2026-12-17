@@ -22,7 +22,7 @@ type carrierHandoffPhaseResult struct {
 	settled   bool
 }
 
-func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequalificationInput, providers []reconcile.RelationAction, forward applyStateDirEffectPlan, options runOptions) (result carrierHandoffPhaseResult, phaseErr error) {
+func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequalificationInput, forward applyStateDirEffectPlan, options runOptions) (result carrierHandoffPhaseResult, phaseErr error) {
 	current := qualification.current
 	expectation, present := current.assessment.Reconciliation.CarrierHandoff()
 	if !present {
@@ -62,19 +62,6 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 			if err := rejectBlockedCarrierHandoffPlan(fresh.assessment.Reconciliation); err != nil {
 				return applyForwardEffectSchedule{}, err
 			}
-			freshProviders, err := providerInstallActions(fresh.assessment.MCPProviders)
-			if err != nil {
-				return applyForwardEffectSchedule{}, err
-			}
-			if len(freshProviders) != len(providers) {
-				return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, nil)
-			}
-			for index, action := range freshProviders {
-				expected := providers[index]
-				if action.Kind() != expected.Kind() || !action.CarrierIdentity().ExactEqual(expected.CarrierIdentity()) || !action.RouteRequest().Equal(expected.RouteRequest()) {
-					return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, nil)
-				}
-			}
 			expected := stable
 			selected, err := qualification.conflicts.selection(*fresh)
 			if err != nil {
@@ -110,7 +97,7 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 			var bindErr error
 			switch {
 			case !selected.LimitsEffects():
-				schedule, bindErr = equivalentProviderFinalSchedule(qualification.schedule.finalBinding(), *fresh, providers)
+				schedule, bindErr = equivalentFinalSchedule(qualification.schedule.finalBinding(), *fresh)
 			case forward.schedule.managedSuffix != nil:
 				native, err := nativeBeforeDelegateInput(*fresh)
 				if err != nil {
@@ -119,9 +106,9 @@ func runCarrierHandoffPrerequisite(ctx context.Context, qualification applyRequa
 				if _, err := qualification.conflicts.bind(forward.schedule.managedSuffix, native, *fresh); err != nil {
 					return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, err)
 				}
-				schedule, bindErr = bindNativeReservedContinuation(*fresh, providers, forward)
+				schedule, bindErr = bindNativeReservedContinuation(*fresh, forward)
 			default:
-				schedule, bindErr = bindReducedOrdinarySchedule(*fresh, providers, forward)
+				schedule, bindErr = bindReducedOrdinarySchedule(*fresh, forward)
 			}
 			if bindErr != nil {
 				return applyForwardEffectSchedule{}, staleApplyError(qualification.guard.planWasDisclosed, bindErr)
@@ -162,8 +149,8 @@ func carrierHandoffRemainderFingerprint(result reconcile.Result, retirements []c
 
 func carrierHandoffSelectedRemainderFingerprint(result reconcile.Result, retirements []carrierabsence.Action, selected *reconcile.SelectedProjections) (mutation.OperationFingerprint, error) {
 	// Inventory revisions change when the admitted removals edit their documents.
-	// Admission and identity/request equality remain mandatory; fresh order and
-	// provider qualification own the corresponding conditional observations.
+	// Admission and identity/request equality remain mandatory; fresh order
+	// observations qualify the remaining work.
 	relations := relationFingerprintRows(result.Relations())
 	for index := range relations {
 		relations[index].Watchpoints = nil

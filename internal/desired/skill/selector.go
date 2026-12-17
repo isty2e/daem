@@ -280,26 +280,10 @@ func selectNames(
 	return names, nil
 }
 
-func selectorSetMatches(
-	name string,
-	include []Selector,
-	exclude []Selector,
-	budget *ExpansionBudget,
-) (bool, error) {
-	if err := budget.validateDeclaration(include, exclude); err != nil {
-		return false, err
-	}
-	includeMatchers, err := newSelectorMatchers(include)
-	if err != nil {
-		return false, fmt.Errorf("include: %w", err)
-	}
-	excludeMatchers, err := newSelectorMatchers(exclude)
-	if err != nil {
-		return false, fmt.Errorf("exclude: %w", err)
-	}
+func selectorSetMatches(ctx context.Context, name string, includeMatchers, excludeMatchers []selectorMatcher, budget *ExpansionBudget) (bool, error) {
 	included := false
 	for _, matcher := range includeMatchers {
-		matched, err := matcher.evaluate(context.Background(), name, budget)
+		matched, err := matcher.evaluate(ctx, name, budget)
 		if err != nil {
 			return false, err
 		}
@@ -312,7 +296,7 @@ func selectorSetMatches(
 		return false, nil
 	}
 	for _, matcher := range excludeMatchers {
-		matched, err := matcher.evaluate(context.Background(), name, budget)
+		matched, err := matcher.evaluate(ctx, name, budget)
 		if err != nil {
 			return false, err
 		}

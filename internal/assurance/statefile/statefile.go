@@ -64,7 +64,7 @@ func decodePersisted(ctx context.Context, content []byte) (durable.Snapshot, pat
 	}
 	factsVersion, located := snapshotFactVersion(version)
 	switch factsVersion {
-	case snapshotV10, previousSnapshotVersion, legacySnapshotVersion, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion:
+	case snapshotV10, previousSnapshotVersion, legacySnapshotVersion, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion, retainedAssetSnapshotVersion, hookEvidenceVersion:
 		codec, err := currentSnapshotCodec(ctx)
 		if err != nil {
 			return durable.Snapshot{}, pathauthority.Reference{}, err
@@ -92,7 +92,7 @@ func statefileDocumentVersion(content []byte) (int, error) {
 
 func decodeSupported(content []byte, version int, codec snapshotCodec) (durable.Snapshot, error) {
 	switch version {
-	case snapshotV10, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion:
+	case snapshotV10, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion, retainedAssetSnapshotVersion, hookEvidenceVersion:
 		return decodeSnapshotDocument[managedAggregateV10DTO](content, version, codec)
 	case previousSnapshotVersion, legacySnapshotVersion:
 		codec.nativeDocuments = false

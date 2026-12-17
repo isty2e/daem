@@ -322,7 +322,7 @@ targets = ["codex"]
 	if err != nil {
 		t.Fatalf("lockbuild.BuildWithOptions returned error: %v", err)
 	}
-	generated, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
+	generated, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
 	if err != nil {
 		t.Fatalf("SkillSetChildren returned error: %v", err)
 	}

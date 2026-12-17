@@ -335,6 +335,35 @@ func TestClaudeHookAndKeyShareSettings(t *testing.T) {
 	}
 }
 
+func TestClaudeHookAddsOccupiedSiblingOnlyWithConsent(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativefixture.SetRecoveryEnvironment(t, root)
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	settings := filepath.Join(workspace, ".claude", "settings.json")
+	first, second := claudeStopHook{"first", "echo first"}, claudeStopHook{"second", "echo second"}
+	writeClaudeHookKeyManifest(t, workspace, "project", "", first)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")
+
+	const both = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo first"}]},{"hooks":[{"type":"command","command":"echo second"}]}]}}`
+	testkit.WriteFile(t, workspace, ".claude/settings.json", both)
+	writeClaudeHookKeyManifest(t, workspace, "project", "", first, second)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes", "--json")
+	if code != 1 || !clijson.DecodeApplyResult(t, []byte(stdout)).HasErrors || !strings.Contains(stdout, "unmanaged_output_exists") {
+		t.Fatalf("ordinary apply: %d %s %s", code, stdout, stderr)
+	}
+	nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes", "--manage-existing")
+	if got := string(testkit.ReadFile(t, settings)); got != both {
+		t.Fatalf("adoption changed settings: %s", got)
+	}
+	nativefixture.RequireLifecycleClean(t, nativefixture.RunLifecycleCommand(t, "status", "--manifest", manifest, "--check", "--json"))
+}
+
 func TestClaudeHookDriftBlocksAnUnrelatedKeyUpdate(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

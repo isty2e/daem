@@ -225,16 +225,6 @@ type CodexGlobalMCPServerEntry struct {
 	EnvVars []string `toml:"env_vars,omitempty"`
 }
 
-// PiMCPAdapterServerProjection is the normalized project/global projection for
-// the admitted pi-mcp-adapter stdio profile.
-type PiMCPAdapterServerProjection struct {
-	ServerID        string
-	Command         string
-	Args            []string
-	Env             map[string]string
-	AdapterContract string
-}
-
 // PiMCPAdapterServerEntry is the canonical managed entry in a
 // pi-mcp-adapter-owned mcp.json document.
 type PiMCPAdapterServerEntry struct {

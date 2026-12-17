@@ -230,8 +230,8 @@ func readHookLockInventory(t *testing.T, args []string) hookAssetInventory {
 	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
 		t.Fatalf("decode inventory: %v\n%s", err, stdout)
 	}
-	if payload.Version != 8 || stderr != "" {
-		t.Fatalf("expected an ordinary v8 inventory without prose on stderr: v%d, %q", payload.Version, stderr)
+	if payload.Version != 9 || stderr != "" {
+		t.Fatalf("expected an ordinary v9 inventory without prose on stderr: v%d, %q", payload.Version, stderr)
 	}
 	return payload.hookAssetInventory
 }

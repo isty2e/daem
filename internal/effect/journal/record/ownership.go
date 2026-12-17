@@ -367,7 +367,7 @@ func recoveryEntryAllowsTransition(
 	if kind == want {
 		return true, nil
 	}
-	return entry.Aggregate != nil &&
+	return entry.Aggregate != nil && !entry.releasesHookClaim &&
 		entry.Before.Existed &&
 		entry.ExpectedAfter.Existed &&
 		kind == ownershipmutation.TransitionAcquire, nil
@@ -376,7 +376,7 @@ func recoveryEntryAllowsTransition(
 func recoveryEntryTransitionKind(entry recoveryEntry) (ownershipmutation.TransitionKind, error) {
 	if entry.Aggregate != nil {
 		switch {
-		case entry.RetiresAbsentAggregate:
+		case entry.RetiresAbsentAggregate || entry.releasesHookClaim:
 			return ownershipmutation.TransitionRelease, nil
 		case !entry.Before.Existed && entry.ExpectedAfter.Existed:
 			return ownershipmutation.TransitionAcquire, nil

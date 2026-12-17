@@ -92,12 +92,12 @@ An inventory row with `kind=hook_asset` identifies a manifest declaration, not a
 
 When consuming JSON, check the envelope family's `schema_version` against the [CLI Reference](https://github.com/isty2e/daem/blob/main/docs/cli.md#json-schema-contract) matching the installed executable's release or source revision; reject unsupported versions rather than assuming future versions are compatible. Check installed help before reusing kinds from older inventory output, which may use internal rather than CLI spelling.
 
-For Pi MCP, inspect the recorded backend and current daem diagnostics. New automatic authoring may record Native from admitted Pi version evidence or retain Adapter with a diagnostic; existing declarations never migrate automatically. Adapter may author an explicit `pi-mcp-adapter` extension alongside the binding. Removing the MCP row keeps that provider; package removal is a separate lifecycle decision. Native qualification never authorizes settings repair, provider removal or backend fallback. Do not infer trust, activation or runtime readiness from version or config convergence.
+For Pi MCP, manage the server entry separately from any `pi-mcp-adapter` extension. Do not select a reader, add a `backend` field, or install or remove a package on the server's behalf. If the manifest or lock uses an older form, follow the [upgrade procedure](https://github.com/isty2e/daem/blob/main/docs/install.md#upgrading-pi-mcp) for the installed revision before adding or changing entries in that file. Check the preview for removals versus management-only changes. A current file does not establish trust, activation or runtime readiness.
 
 For extensions, distinguish the user's removal intents:
 
 - To make the declared relation absent, use `daem remove extension`; a later apply may execute a supported removal route under daem authority.
-- To release management while retaining host-installed state, use `daem unmanage extension`.
+- To keep the extension installed, use `daem unmanage extension` to exclude it, then preview and obtain approval for `daem release extension` to end local management.
 
 ## Manual Manifest Edits
 
@@ -115,7 +115,8 @@ Never apply with a stale or failed lock.
 
 ## Update, Import, And Recovery
 
-- Lockable source updates: start with `daem outdated`. If it reports a pending local file-set record, follow Interrupted Work below before attempting a write. Otherwise, preview with `daem lock --dry-run`, write with `daem lock`, then follow the apply workflow.
+- Local files, mutable S3 objects or manifest edits: preview `daem lock --dry-run`, then write with `daem lock`. Matching source versions stay pinned.
+- Git branch/tag or immutable S3 version updates: check `daem outdated`, then use `daem update` and follow the apply workflow. For one resource, pass the same `kind/id` to both commands. If the selection would also move other group members, review `daem update --dry-run` and confirm the wider scope before updating all sources. For older executables, check `daem help update` before relying on this workflow.
 - Managed Pi Git commit-pin changes: when supported by the installed daem, keep the extension ID, repository locator and scope unchanged, then use manual manifest edit → lock → apply. Inspect the disclosed old/new pins, checkout reset/clean and dependency-script effects. Do not silently substitute refresh, unmanage, or remove/reinstall.
 - An uncertain pin attempt retains management and its exact target. Obtain a new preview and authorization before retrying that same target; settings alone do not complete it. Report unreadable or conflicting settings instead of guessing. Metadata recovery is not native package rollback.
 - Use `daem refresh extension` only for an explicitly selected extension route supported by the installed daem. Preview before execution.
@@ -129,7 +130,7 @@ Keep the original workspace and applicable recovery options. Show the user the r
 - Interrupted apply or an Apply journal left by `replace agent-config`: stop ordinary work and run `daem recover --dry-run`.
 - Interrupted `import agent-config`: do not resend the write. Preview the same request with `--dry-run --json`, even if another command reports invalid file-set evidence or says a newer daem wrote marker version 4. Read `operation` only from a complete, successful preview. For `recovery`, review the files and direction, obtain separate approval, and pass that plan's `fingerprint` to `--yes --expect-plan`. For `capture`, inspect the earlier outcome before seeking approval for a new capture. See [Retrying `import agent-config`](https://github.com/isty2e/daem/blob/main/docs/cli.md#retrying-import-agent-config).
 - Interrupted `add` or `remove`: use `daem recover --declarations --dry-run` with the same manifest selection. Authorize settlement separately from any edit the user still wants to make.
-- If `outdated` stops at a local file-set record, do not infer that the edit completed. For a requested lock refresh, review `daem lock --dry-run` before writing. A `lock` write can clear a verified completed declaration pair and re-resolves floating sources. For a requested apply, preview with `daem apply --dry-run` to see eligible cleanup. Follow the [interrupted-operations guide](https://github.com/isty2e/daem/blob/main/docs/troubleshooting.md#manifest-metadata-update-was-interrupted) for any remaining record.
+- If `outdated` or `update` stops at a local file-set record, do not infer that the edit completed. For a requested lock refresh, review `daem lock --dry-run` before writing. A `lock` write can clear a verified completed declaration pair and keeps matching locked versions. For a requested apply, preview with `daem apply --dry-run` to see eligible cleanup. Follow the [interrupted-operations guide](https://github.com/isty2e/daem/blob/main/docs/troubleshooting.md#manifest-metadata-update-was-interrupted) for any remaining record.
 - Default-user-manifest legacy state: use `daem migrate state --dry-run`, preserving explicit `--manifest`, before authorizing metadata-only transfer. Interrupted migration uses `migrate state --recover --dry-run`; old apply journals use `recover --legacy-user-state --dry-run`. Do not copy/delete state or reinstall outputs to bypass the fence. For legacy authoring metadata, use the matching previous writer's recovery route with the original workspace selection. Changed HOME/XDG namespaces and cache relocation are outside this migration.
 
 ## Failure Rules

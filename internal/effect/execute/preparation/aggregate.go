@@ -28,6 +28,7 @@ const (
 // AggregateEffect is execution's validated view of one aggregate decision.
 // It carries a candidate but no mutation authority.
 type AggregateEffect struct {
+	hookInputs         map[topology.SubjectID]durable.HookInputs
 	kind               AggregateEffectKind
 	documentAddress    aggregate.DocumentAddress
 	codecContractID    aggregate.CodecContractID
@@ -114,7 +115,8 @@ func aggregateEffects(decisions []reconcile.AggregateDecision) ([]AggregateEffec
 		}
 		nativeOperation, hasNativeOperation := decision.NativeOperationContract()
 		effect := AggregateEffect{
-			kind: kind, documentAddress: decision.DocumentAddress(),
+			hookInputs: decision.HookInputs(),
+			kind:       kind, documentAddress: decision.DocumentAddress(),
 			codecContractID: decision.CodecContractID(), projections: projections,
 			before: decision.BeforeDocument(), snapshot: decision.BeforeSnapshot(), codecPlan: decision.CodecPlan(),
 			rendered: decision.Rendered(), evidence: decision.Evidence(),
@@ -272,7 +274,17 @@ func (projection AggregateProjectionEffect) validate(
 		!aggregateProjectionStatesEqual(projection.expected, expected) {
 		return fmt.Errorf("aggregate projection effect differs from document snapshot")
 	}
-	if !projection.RetiresAbsentProjection() && projection.expected.Present() != (projection.desired != nil) {
+	_, hook := aggregate.HookPlacementForCodec(projection.contract.CodecContractID())
+	if projection.desired != nil && !projection.contract.Equal(projection.desired.Contract()) {
+		if !aggregate.IsPiMCPUpgrade(projection.contract, projection.desired.Contract()) ||
+			projection.kind != AggregateEffectRecord || !before.SelectedValueEqual(expected) ||
+			len(projection.previous) != 1 || !projection.previous[0].Contribution().Contract().Equal(projection.contract) ||
+			len(projection.desired.Contributions()) != 1 || projection.desired.Contributions()[0].SubjectID() != projection.previous[0].Subject() {
+			return fmt.Errorf("aggregate contract change must retain the recorded Pi MCP entry")
+		}
+	}
+	remainder := hook && projection.kind == AggregateEffectReplace && projection.desired == nil && len(projection.previous) > 0
+	if !remainder && !projection.RetiresAbsentProjection() && projection.expected.Present() != (projection.desired != nil) {
 		return fmt.Errorf("aggregate projection desired presence differs from expected state")
 	}
 	if _, native := aggregate.AgentConfigSyntaxForCodec(projection.contract.CodecContractID()); native {
@@ -475,6 +487,12 @@ func (subject AggregateSubjectEffect) Contract() aggregate.ProjectionContract {
 }
 
 func (projection AggregateProjectionEffect) Kind() AggregateEffectKind { return projection.kind }
+
+// DropsManagement also covers the last managed handler leaving a nonempty container.
+func (projection AggregateProjectionEffect) DropsManagement() bool {
+	return projection.desired == nil && len(projection.previous) > 0
+}
+
 func (projection AggregateProjectionEffect) Contract() aggregate.ProjectionContract {
 	return projection.contract.Clone()
 }

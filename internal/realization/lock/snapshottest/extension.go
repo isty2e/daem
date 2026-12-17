@@ -27,7 +27,7 @@ func ExtensionCarrierFile(
 	if len(contracts) != 1 {
 		t.Fatalf("locked subjects = %#v, want one extension-derived carrier", contracts)
 	}
-	file := lock.File{Version: lock.CurrentVersion, Locked: section}
+	file := lock.File{Version: lock.LegacyVersion, Locked: section}
 	return file, DelegatedRelation(t, contracts[0])
 }
 

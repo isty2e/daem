@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 )
 
 func TestAbsentRetirementRefusesReplacementAfterAction(t *testing.T) {
@@ -30,6 +31,7 @@ func TestAbsentRetirementRefusesReplacementAfterAction(t *testing.T) {
 		Subject: previous.Subject(), Scope: previous.Scope(), Destination: previous.Destination(),
 		ContentKind: previous.ContentKind(), PermissionPolicy: previous.PermissionPolicy(),
 		Previous: &previous,
+		Script:   &reconcile.ScriptDecision{Hosts: []target.Target{target.TargetCodex}},
 	})
 	if err != nil {
 		t.Fatal(err)

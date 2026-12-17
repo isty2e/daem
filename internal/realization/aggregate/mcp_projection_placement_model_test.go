@@ -203,14 +203,45 @@ func TestImplementedMCPPlacementsExposeCurrentRowsOnly(t *testing.T) {
 	}
 }
 
-func TestImplementedMCPPlacementIncludesPiProviderRows(t *testing.T) {
+func TestImplementedMCPPlacementIncludesPiStdioRows(t *testing.T) {
 	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 		placement, ok := aggregate.ImplementedMCPPlacement(target.TargetPi, scope)
 		if !ok {
 			t.Fatalf("ImplementedMCPPlacement(%q, %q) is missing", target.TargetPi, scope)
 		}
-		if placement.CodecContractID() != aggregate.MCPCodecPiAdapterStdio {
-			t.Fatalf("Pi %q codec = %q, want %q", scope, placement.CodecContractID(), aggregate.MCPCodecPiAdapterStdio)
+		if placement.CodecContractID() != aggregate.MCPCodecPiStdio {
+			t.Fatalf("Pi %q codec = %q, want %q", scope, placement.CodecContractID(), aggregate.MCPCodecPiStdio)
+		}
+	}
+}
+
+func TestPiMCPRecordedPlacementRequiresExactCodec(t *testing.T) {
+	for _, id := range []aggregate.MCPPlacementID{aggregate.MCPPlacementPiProject, aggregate.MCPPlacementPiGlobal} {
+		current, ok := aggregate.MCPPlacementForID(id)
+		if !ok || current.CodecContractID() != aggregate.MCPCodecPiStdio || !reflect.DeepEqual(current.ComparedFields(), []string{"args", "command", "env"}) {
+			t.Fatalf("unexpected Pi placement: %v", current)
+		}
+		next, err := current.ProjectionContract("demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, codec := range []aggregate.CodecContractID{aggregate.MCPCodecPiNativeStdio, aggregate.MCPCodecPiAdapterStdio, aggregate.MCPCodecPiStdio} {
+			stored, ok := aggregate.MCPPlacementForCodec(id, codec)
+			if !ok || stored.CodecContractID() != codec {
+				t.Fatalf("missing %s at %s", codec, id)
+			}
+			old, err := stored.ProjectionContract("demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if old.Address() != next.Address() || aggregate.IsPiMCPUpgrade(old, next) != (codec != current.CodecContractID()) || aggregate.IsPiMCPUpgrade(next, old) {
+				t.Fatalf("wrong management transition: %s at %s", codec, id)
+			}
+		}
+		for _, codec := range []aggregate.CodecContractID{"", "future", aggregate.MCPCodecClaudeProjectStdio} {
+			if _, ok := aggregate.MCPPlacementForCodec(id, codec); ok {
+				t.Fatalf("unexpected fallback for %q at %s", codec, id)
+			}
 		}
 	}
 }

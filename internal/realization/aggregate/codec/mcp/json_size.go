@@ -49,7 +49,7 @@ func isCanonicalJSONServerEntry(value any) bool {
 		OpenCodeProjectMCPServerEntry,
 		OpenCodeGlobalMCPServerEntry,
 		PiMCPAdapterServerEntry,
-		piSharedServerEntry,
+		piServerEntry,
 		piNativeServerEntry:
 		return true
 	default:

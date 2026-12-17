@@ -7,6 +7,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/instructions"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -21,10 +22,11 @@ func instructionLockObservationCandidates(
 	instructionResources []instructions.Instructions,
 	locked lock.File,
 	selection targetselection.Selection,
+	unmanaged desired.UnmanagedSet,
 ) []instructionObservationCandidate {
 	candidates := make([]instructionObservationCandidate, 0, len(instructionResources))
 	for _, resource := range instructionResources {
-		if len(selectedLockedManagedPathTargets(locked, resource.ID(), selection)) == 0 {
+		if len(selectedLockedManagedPathTargets(locked, resource.ID(), resource.Scope(), selection, unmanaged)) == 0 {
 			continue
 		}
 

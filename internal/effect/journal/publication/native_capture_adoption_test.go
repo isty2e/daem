@@ -1,6 +1,7 @@
 package publication
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
@@ -104,7 +106,7 @@ func TestNativeCaptureWholeRecordCoversOnlyItsOwnExactKeyRetirement(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			err = validateNativeCaptureWork(before, after, nil, mutations, nil)
+			err = validateNativeCaptureWork(before, after, nil, mutations, nil, aggregatecodec.Catalog())
 			if (err == nil) != (variant == "matched record") {
 				t.Fatal("capture confused exact adoption with unsupported key retirement", err)
 			}
@@ -112,14 +114,14 @@ func TestNativeCaptureWholeRecordCoversOnlyItsOwnExactKeyRetirement(t *testing.T
 	}
 }
 
-func TestNativeCapturePiSharedTransitionRequiresItsOwnUnchangedDocument(t *testing.T) {
+func TestNativeCapturePiUpgradeRequiresItsOwnUnchangedDocument(t *testing.T) {
 	const stdio = `{"command":"node","args":[],"env":{}}`
 	const native = `{"command":"node","args":[],"env":{},"enabled":true,"exposure":"codemode"}`
 	const original = `{"mcpServers":{"migrate":` + native + `,"neighbor":` + stdio + `}}`
 	const edited = `{"settings":{"outside":true},"mcpServers":{"migrate":` + native + `,"neighbor":` + stdio + `}}`
 	before := selectionState(t, piMCPCaptureRow(t, "migrate", aggregate.MCPCodecPiNativeStdio, native))
 	live := aggregate.ExistingDocument([]byte(original))
-	codec, ok := mcpcodec.For(aggregate.MCPCodecPiSharedStdio)
+	codec, ok := mcpcodec.For(aggregate.MCPCodecPiStdio)
 	if !ok {
 		t.Fatal("shared Pi codec is missing")
 	}
@@ -135,7 +137,7 @@ func TestNativeCapturePiSharedTransitionRequiresItsOwnUnchangedDocument(t *testi
 		{name: "changed file outside entry", server: "migrate", expects: edited},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			row := piMCPCaptureRow(t, scenario.server, aggregate.MCPCodecPiSharedStdio, stdio)
+			row := piMCPCaptureRow(t, scenario.server, aggregate.MCPCodecPiStdio, stdio)
 			contract := row.Contribution().Contract()
 			selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{contract})
 			if err != nil {
@@ -162,8 +164,91 @@ func TestNativeCapturePiSharedTransitionRequiresItsOwnUnchangedDocument(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := validateNativeCaptureWork(before, selectionState(t, row), nil, mutations, nil); (err == nil) != scenario.allowed {
-				t.Fatalf("shared Record coverage allowed = %t, want %t: %v", err == nil, scenario.allowed, err)
+			if err := validateNativeCaptureWork(before, selectionState(t, row), nil, mutations, nil, aggregatecodec.Catalog()); (err == nil) != scenario.allowed {
+				t.Fatalf("Pi record coverage allowed = %t, want %t: %v", err == nil, scenario.allowed, err)
+			}
+		})
+	}
+}
+
+func TestPiMCPUpgradeCaptureReplaysOnlyAuthorizedRemovals(t *testing.T) {
+	const server = `{"command":"node","enabled":true,"exposure":"codemode"}`
+	const original = `{"mcpServers":{"keep":` + server + `,"drop":` + server + `},"unowned":true}`
+	keep := piMCPCaptureRow(t, "keep", aggregate.MCPCodecPiNativeStdio, server)
+	drop := piMCPCaptureRow(t, "drop", aggregate.MCPCodecPiNativeStdio, server)
+	current := piMCPCaptureRow(t, "keep", aggregate.MCPCodecPiStdio, `{"command":"node"}`)
+	before := selectionState(t, keep, drop)
+	contracts := []aggregate.ProjectionContract{keep.Contribution().Contract(), drop.Contribution().Contract()}
+	selection, err := aggregate.NewSelection(contracts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := mcpcodec.For(aggregate.MCPCodecPiNativeStdio)
+	live := aggregate.ExistingDocument([]byte(original))
+	old, failure := reader.Read(live, selection)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	retain, _ := old.State(contracts[0])
+	remove, _ := old.State(contracts[1])
+	record, err := aggregate.NewPiMCPRetention(retain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retire, err := aggregate.NewProjectionIntent(remove, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := aggregate.NewPlan(old, []aggregate.ProjectionIntent{record, retire})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, failure := reader.Render(live, plan)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+
+	for _, scenario := range []string{"verified removal", "unrelated edit", "wrong after value", "wrong before value", "missing retirement", "wrong subject"} {
+		t.Run(scenario, func(t *testing.T) {
+			expected := result
+			initial := before
+			after := selectionState(t, current)
+			switch scenario {
+			case "unrelated edit":
+				changed := aggregate.ExistingDocument(append(result.Document().Content(), ' '))
+				expected, err = aggregate.NewRestoredDocument(changed, result.Expected())
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "wrong after value":
+				after = selectionState(t, piMCPCaptureRow(t, "keep", aggregate.MCPCodecPiStdio, `{"command":"local"}`))
+			case "wrong before value":
+				initial = selectionState(t, keep, piMCPCaptureRow(t, "drop", aggregate.MCPCodecPiNativeStdio, `{"command":"other","enabled":true,"exposure":"codemode"}`))
+			case "wrong subject":
+				after = selectionState(t, piMCPCaptureRow(t, "drop", aggregate.MCPCodecPiStdio, `{"command":"node"}`))
+			}
+			var changes []journalrecord.ManagedAggregateMutation
+			for i, row := range []durable.ManagedAggregateState{keep, drop} {
+				kind := journalrecord.AggregateMutationRecord
+				if i == 1 {
+					if scenario == "missing retirement" {
+						continue
+					}
+					kind = journalrecord.AggregateMutationRemove
+				}
+				mutation, err := journalrecord.NewManagedAggregateMutation(kind, row.Subject(), contracts[i], live, old, expected, 0o640)
+				if err != nil {
+					t.Fatal(err)
+				}
+				changes = append(changes, mutation)
+			}
+			captures, err := journalrecord.NormalizeCaptureMutations(nil, changes, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = validateNativeCaptureWork(initial, after, nil, captures, nil, aggregatecodec.Catalog())
+			if (err == nil) != (scenario == "verified removal") {
+				t.Fatalf("Pi MCP upgrade capture: %v", err)
 			}
 		})
 	}
@@ -176,6 +261,20 @@ func piMCPCaptureRow(t *testing.T, server string, codec aggregate.CodecContractI
 		t.Fatalf("Pi project placement is missing for %s", codec)
 	}
 	contribution, err := placement.Contribution(server, canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := mcpcodec.For(codec)
+	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{contribution.Contract()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`{"mcpServers":{%q:%s}}`, server, canonical)
+	snapshot, failure := reader.Read(aggregate.ExistingDocument([]byte(raw)), selection)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	contribution, err = placement.Contribution(server, snapshot.States()[0].DeclaredProjection())
 	if err != nil {
 		t.Fatal(err)
 	}

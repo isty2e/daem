@@ -51,6 +51,32 @@ func TestNormalizeDomainsExclusiveAncestorSubsumesPathButKeepsHostIntent(t *test
 	assertMutationTestDomainMode(t, normalized, encodedKey("host-scope", "codex", "project"), AccessShared)
 }
 
+func TestUnattributedScriptProtectsOnlyThePhysicalPath(t *testing.T) {
+	req := PhysicalPathRequest{Path: filepath.Join(t.TempDir(), "script"), Access: AccessExclusive, Effect: PathEffectDirectoryEntry, Scope: "project"}
+	if _, err := NewPhysicalPathDomain(req); err == nil {
+		t.Fatal("ordinary physical path without a host was accepted")
+	}
+
+	req.PathOnly = true
+	domain, err := NewPhysicalPathDomain(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locks, err := mutationTestStore(t).normalize([]Domain{domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMutationTestDomainMode(t, locks, pathKey(domain.canonicalPath), AccessExclusive)
+	for _, host := range []string{"", "codex", "claude-code"} {
+		assertMutationTestDomainMissing(t, locks, encodedKey("host-target", host))
+		assertMutationTestDomainMissing(t, locks, encodedKey("host-scope", host, "project"))
+	}
+	req.Target = "codex"
+	if _, err := NewPhysicalPathDomain(req); err == nil {
+		t.Fatal("path-only request silently discarded a host")
+	}
+}
+
 func TestNormalizeDomainsOrdersMixedKeysAndEscalatesRoutes(t *testing.T) {
 	pathDomain := mutationTestLogicalDomain(t, filepath.Join(t.TempDir(), "path"), AccessExclusive)
 	complete := mutationTestRouteDomain(t, "codex", "global", "plugin", RouteContainmentCompletePaths)

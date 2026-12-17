@@ -9,7 +9,6 @@ import (
 	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/target"
-	authoringworkflow "github.com/isty2e/daem/internal/workflow/authoring"
 )
 
 type AuthoringLockfile struct {
@@ -30,8 +29,13 @@ type ManifestAuthoringJSONOutput struct {
 	HasErrors     bool                           `json:"has_errors"`
 	Changes       []ManifestAuthoringJSONChange  `json:"changes"`
 	Unchanged     []AuthoringJSONResourceObject  `json:"unchanged,omitempty"`
-	Management    *UnmanageManagementJSON        `json:"management,omitempty"`
-	Host          *UnmanageHostJSON              `json:"host,omitempty"`
+	Policy        string                         `json:"policy,omitempty"`
+	Selected      []PolicyUnitJSON               `json:"selected,omitempty"`
+	Placements    []PolicyPlacementJSON          `json:"placements,omitempty"`
+	Management    string                         `json:"management,omitempty"`
+	Host          string                         `json:"host,omitempty"`
+	NeedsLock     *bool                          `json:"needs_lock,omitempty"`
+	NextStep      string                         `json:"next_step,omitempty"`
 	Warnings      []string                       `json:"warnings,omitempty"`
 	Summary       []ImportAuthoringJSONSummary   `json:"summary,omitempty"`
 	Scans         []ImportAuthoringJSONScan      `json:"scans,omitempty"`
@@ -44,6 +48,7 @@ type ManifestAuthoringJSONChange struct {
 	ChangeKind     string                      `json:"change_kind,omitempty"`
 	Status         string                      `json:"status,omitempty"`
 	ResourceID     string                      `json:"resource_id"`
+	Key            string                      `json:"key,omitempty"`
 	Resource       AuthoringJSONResourceObject `json:"resource"`
 	Target         string                      `json:"target,omitempty"`
 	Targets        []string                    `json:"targets,omitempty"`
@@ -60,22 +65,6 @@ type ManifestAuthoringJSONChange struct {
 type ManifestAuthoringJSONLockfile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
-}
-
-type UnmanageManagementJSON struct {
-	Status    string                  `json:"status"`
-	Statefile UnmanageManagedFileJSON `json:"statefile"`
-	Registry  UnmanageManagedFileJSON `json:"registry"`
-}
-
-type UnmanageManagedFileJSON struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
-}
-
-type UnmanageHostJSON struct {
-	State            string `json:"state"`
-	AmbientConsumers string `json:"ambient_consumers,omitempty"`
 }
 
 type ImportAuthoringJSONSummary struct {
@@ -207,54 +196,6 @@ func ManifestAuthoringResourceJSON(input ManifestAuthoringResourceJSONInput) Man
 		result.Unchanged = []AuthoringJSONResourceObject{authoringJSONResource(input.ResourceKind, input.ResourceName)}
 	}
 	return result
-}
-
-// UnmanageExtensionJSONFrom projects one host-preserving unmanage result into
-// the manifest-authoring JSON envelope.
-func UnmanageExtensionJSONFrom(
-	result authoringworkflow.UnmanageExtensionResult,
-) ManifestAuthoringJSONOutput {
-	change := ManifestAuthoringJSONChange{
-		Operation:  "unmanage",
-		ChangeKind: string(result.ManifestStatus),
-		Status:     string(result.ManagementStatus),
-		ResourceID: authoringResourceID(
-			string(AuthoringResourceExtension),
-			result.ResourceID,
-		),
-		Resource: authoringJSONResource(
-			string(AuthoringResourceExtension),
-			result.ResourceID,
-		),
-		Target: string(result.Target),
-		Scope:  string(result.Scope),
-	}
-	host := &UnmanageHostJSON{State: "retained"}
-	if result.AmbientConsumersUnobservable {
-		host.AmbientConsumers = "unobservable"
-	}
-	return ManifestAuthoringJSONOutput{
-		Command:       "unmanage",
-		Mode:          string(result.Mode),
-		Operation:     "unmanage",
-		ManifestPath:  result.ManifestPath,
-		Lockfile:      authoringLockfileJSON(AuthoringLockfile{Path: result.LockfilePath, Status: string(result.LockfileStatus)}),
-		ResourceCount: 1,
-		HasErrors:     false,
-		Changes:       []ManifestAuthoringJSONChange{change},
-		Management: &UnmanageManagementJSON{
-			Status: string(result.ManagementStatus),
-			Statefile: UnmanageManagedFileJSON{
-				Path:   result.StatefilePath,
-				Status: string(result.StatefileStatus),
-			},
-			Registry: UnmanageManagedFileJSON{
-				Path:   result.RegistryPath,
-				Status: string(result.RegistryStatus),
-			},
-		},
-		Host: host,
-	}
 }
 
 func ImportManifestAuthoringJSON(input ImportManifestAuthoringJSONInput) ManifestAuthoringJSONOutput {

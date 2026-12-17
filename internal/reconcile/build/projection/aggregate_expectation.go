@@ -59,9 +59,17 @@ func expectedAggregateSubjects(
 				detail: "expected aggregate contribution is absent from lock",
 			})
 		case !actual.Equal(contract):
+			detail := "locked aggregate contribution does not match manifest lowering"
+			prior, ok, err := actual.ManagedAggregateContribution()
+			if err != nil {
+				return nil, nil, err
+			}
+			if ok && aggregate.IsPiMCPUpgrade(prior.Contribution().Contract(), contribution.Contribution().Contract()) {
+				detail = "run daem lock again even if the manifest is unchanged: Pi MCP now manages only the file entry; explicit packages stay declared"
+			}
 			blocked = append(blocked, aggregateBlockedSubject{
 				item: contribution, reason: reconcile.ReasonStaleLock,
-				detail: "locked aggregate contribution does not match manifest lowering",
+				detail: detail,
 			})
 		}
 	}

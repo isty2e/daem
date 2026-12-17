@@ -64,6 +64,11 @@ TOML or importing configuration, run `lock` explicitly. Removing a declaration
 removes its stale lock entry on the next successful lock; it does not delete
 the host output. That requires a separately reviewed apply.
 
+For example, if the `main` branch moved while you edited a local file,
+`lock` records the edit and keeps the previous commit. `outdated` checks
+the branch, and [`update`](cli.md#update) records the new commit. You can
+review and apply each change separately.
+
 ## Statefile
 
 The statefile records what daem last installed or explicitly registered, not
@@ -147,8 +152,9 @@ independent. `install_to` selects a cataloged root, not an arbitrary path.
 Only copy placement can execute; apply refuses symlink/hardlink modes before
 host, state or journal mutation.
 
-Groups share a source root/settings and lock each child separately. Selectors
-expand at lock time; status/apply use locked members, not upstream rediscovery.
+A group shares a source root and settings. The lock records its members.
+`status` and `apply` check whether a local skill has returned before deleting
+its installation. They leave new, unrelated skills for the next lock.
 See [Skills](manifest.md#skills) and [Skill Groups](manifest.md#skill-groups).
 
 ### Hooks
@@ -169,11 +175,11 @@ See [Hook Assets](manifest.md#hook-assets).
 ### MCP Server Bindings
 
 MCP bindings configure stdio commands, arguments and environment references.
-Removing a binding leaves its executable and packages in place. In [shared Pi
-settings](../examples/pi-shared-project-mcp-stdio.toml), the binding specifies
-what to write while Pi selects the reader. Existing Native and Adapter records
-keep their file contracts. See [Pi MCP](host-integrations.md#pi-mcp) for reader
-diagnostics and the transition.
+Removing a binding leaves its executable and packages in place. In the
+[Pi example](../examples/pi-project-mcp-stdio.toml), the binding selects one
+entry in `.pi/mcp.json`. Pi decides how to read it. A Pi package has its own
+extension declaration and management record. See [Pi MCP](host-integrations.md#pi-mcp)
+for startup behavior and diagnostics.
 
 `probe mcp-server` is an explicit bounded runtime check; confirmed Claude Code
 project apply may also run the locked command. Past success does not replace
@@ -184,7 +190,8 @@ fresh checks. See [MCP Servers](manifest.md#mcp-servers).
 Extensions declare host plugin/package relations, not package-store ownership.
 Add/remove edit manifest and lock; apply may install or remove. Removal requires
 exact authority, fresh evidence and no remaining daem-known shared consumer.
-Refresh is separate; unmanage retains host state; prune is unsupported.
+To keep an installation, [exclude it and release management](cli.md#unmanage).
+Refresh is separate. Daem does not prune the package store.
 Relation convergence does not prove exact version, enablement, trust, bundled
 contributions or readiness. See [Host Integrations](host-integrations.md).
 
@@ -193,10 +200,7 @@ contributions or readiness. See [Host Integrations](host-integrations.md).
 Preview before each write: use `--dry-run` for authoring, lock, apply, and
 recovery. `status` and `doctor` are read-only; doctor checks passive prerequisites
 without launching host CLIs, package managers, credential helpers, or servers.
-For Native Pi MCP, status may run an isolated, bounded `pi --version` command
-and inspect settings/source metadata without changing managed configuration or
-state. It does not query npm, pnpm or Bun installation roots; see
-[Pi Native And Adapter](host-integrations.md#pi-native-and-adapter).
+For Pi MCP, status checks the selected file and ownership without running Pi.
 `probe` is the separate command for an explicitly authorized runtime check.
 
 A preview does not authorize a later command to ignore changed inputs. Applying

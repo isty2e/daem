@@ -47,11 +47,8 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return applyAuthorityEvidence{}, err
 	}
 	result := planned.result
-	builder := operationplan.NewBuilder(
-		operationplan.RevisionsFirstEffect,
-		[]string{result.ManifestPath, result.LockfilePath},
-		0,
-	)
+	declarations := planned.context.handoff.declarations(result.ManifestPath, result.LockfilePath)
+	builder := operationplan.NewBuilder(operationplan.RevisionsFirstEffect, declarations, 0)
 	physicalOccupancies := make(physicalOccupancyIndex)
 	nativeActors := make(map[aggregate.DocumentAddress]aggregate.DocumentAddress)
 	if planned.nativePlan != nil {
@@ -63,14 +60,13 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	}
 	registryAccess := mutation.AccessShared
 	requiresRegistry := planned.nativePlan != nil
-	if err := builder.AddLogicalPair(result.ManifestPath, mutation.AccessShared, mutation.AccessShared); err != nil {
-		return applyAuthorityEvidence{}, err
-	}
-	if err := builder.AddLogicalPair(result.LockfilePath, mutation.AccessShared, mutation.AccessShared); err != nil {
-		return applyAuthorityEvidence{}, err
+	for _, path := range declarations {
+		if err := builder.AddLogicalPair(path, mutation.AccessShared, mutation.AccessShared); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
 	}
 	stateReferentAccess := mutation.AccessShared
-	if planned.nativePlan != nil && planned.nativePlan.opaque {
+	if planned.pathRelease != nil || planned.nativePlan != nil && planned.nativePlan.opaque {
 		stateReferentAccess = mutation.AccessExclusive
 	}
 	if err := builder.AddLogicalPair(planned.assessment.StatePath, mutation.AccessExclusive, stateReferentAccess); err != nil {
@@ -106,7 +102,17 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
-	if err := builder.AddLogical(metadataTransactionPath, mutation.AccessExclusive, mutation.PathEffectDirectoryEntry); err != nil {
+	if release := planned.pathRelease; release != nil {
+		if err := builder.AddLogicalPair(metadataTransactionPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+		if err := builder.AddDocumentWritePair(release.statePath, "metadata", "project"); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+		if _, selected := release.record.Outputs(); selected {
+			requiresRegistry, registryAccess = true, mutation.AccessExclusive
+		}
+	} else if err := builder.AddLogical(metadataTransactionPath, mutation.AccessExclusive, mutation.PathEffectDirectoryEntry); err != nil {
 		return applyAuthorityEvidence{}, err
 	}
 	if planned.nativePlan != nil {
@@ -119,10 +125,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		requiresRegistry, registryAccess = true, mutation.AccessExclusive
 		break
 	}
-	localSources, err := localEntityArtifactSourceAuthorityPaths(
-		planned.context.Paths,
-		planned.context.RuntimeEnvironment,
-	)
+	localSources, err := planned.context.localSourcePaths()
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
@@ -231,6 +234,9 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if err := physicalOccupancies.register(path, occupancy); err != nil {
 			return err
 		}
+		if len(consumers) == 0 && kind == physicalOccupancyWholePath {
+			return builder.AddPathOnlyPair(path, string(scope), write, true)
+		}
 		for _, consumer := range consumers {
 			if kind == physicalOccupancyWholePath {
 				if err := builder.AddInstalledPathPair(path, string(consumer), string(scope), write); err != nil {
@@ -289,19 +295,22 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return addNativeDocument(document, write)
 	}
 
-	for _, decision := range planned.assessment.Reconciliation.MutatingManagedPaths() {
-		consumers := decision.ConsumerTargets()
-		previous, hasPrevious := decision.PreviousState()
-		if len(consumers) == 0 && hasPrevious {
-			consumers = previous.ConsumerTargets()
+	for _, decision := range planned.assessment.Reconciliation.ManagedPaths() {
+		if !decision.MutatesState() {
+			// A new handler can reuse a managed file without changing its row.
+			if script, ok := decision.Script(); !ok || decision.Kind() != reconcile.ManagedPathNoOp || len(script.Accepted) == 0 {
+				continue
+			}
 		}
+		consumers := decision.PhysicalTargets(false)
+		previous, hasPrevious := decision.PreviousState()
 		native := aggregate.IsAgentConfigDocumentSubject(decision.Subject())
-		write := decision.Kind() != reconcile.ManagedPathRetireAbsent
+		write := decision.MutatesState() && decision.Kind() != reconcile.ManagedPathHandoff && decision.Kind() != reconcile.ManagedPathRetireAbsent
 		if err := addWholePath(decision.Scope(), decision.Destination(), consumers, native, write); err != nil {
 			return applyAuthorityEvidence{}, err
 		}
 		if hasPrevious && (previous.Scope() != decision.Scope() || previous.Destination() != decision.Destination()) {
-			if err := addWholePath(previous.Scope(), previous.Destination(), previous.ConsumerTargets(), native, write && !decision.RetiresAbsentPrevious()); err != nil {
+			if err := addWholePath(previous.Scope(), previous.Destination(), decision.PhysicalTargets(true), native, write && !decision.RetiresAbsentPrevious() && !previous.RetainsInstallation()); err != nil {
 				return applyAuthorityEvidence{}, err
 			}
 		}
@@ -366,6 +375,14 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		}
 	}
 	carrierRegistryAdded := false
+	if planned.pathRelease != nil {
+		if _, selected := planned.pathRelease.record.Carriers(); selected {
+			if err := builder.AddLogicalPair(planned.context.Paths.CarrierClaimRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
+				return applyAuthorityEvidence{}, err
+			}
+			carrierRegistryAdded = true
+		}
+	}
 	for _, action := range planned.assessment.Reconciliation.Relations() {
 		if action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry && !carrierRegistryAdded {
 			if err := builder.AddLogicalPair(
@@ -386,23 +403,6 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			); err != nil {
 				return applyAuthorityEvidence{}, err
 			}
-		}
-	}
-	for _, prerequisite := range planned.assessment.MCPProviders {
-		action, present, err := prerequisite.InstallAction()
-		if err != nil {
-			return applyAuthorityEvidence{}, fmt.Errorf("derive MCP provider route authority: %w", err)
-		}
-		if !present {
-			continue
-		}
-		if err := builder.AddRoute(
-			string(action.Target()),
-			string(action.Scope()),
-			action.RouteRequest().RouteID(),
-			mutation.RouteContainmentUnknown,
-		); err != nil {
-			return applyAuthorityEvidence{}, err
 		}
 	}
 	for _, action := range planned.assessment.Reconciliation.CarrierAbsences() {
@@ -466,7 +466,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if planned.nativePlan != nil {
 			view, err = planned.assessment.NativeObservedDocuments(scope)
 		} else {
-			view, err = recoverygate.ObserveDocumentRegistry(ctx, planned.context.Paths.OwnershipRegistryPath, physical)
+			view, err = planned.context.PersistenceEpoch.ObserveDocuments(ctx, planned.context.Paths, scope)
 		}
 		if err != nil {
 			return applyAuthorityEvidence{}, err
@@ -487,6 +487,11 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		}
 	}
 	plan := builder.Compile()
+	if len(planned.preserved) != 0 {
+		if err := requireReleaseDisjoint(planned, physical, plan.Facts()); err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+	}
 	domains, err := recoverygate.LowerDomainSteps(plan.DomainSteps())
 	if err != nil {
 		return applyAuthorityEvidence{}, err

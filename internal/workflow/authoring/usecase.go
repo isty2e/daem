@@ -338,12 +338,7 @@ func recoverAuthoringFileSetBeforeRead(
 	if lockfilePath == "" {
 		lockfilePath = paths.LockfilePath
 	}
-	return recoverMetadataFileSetBeforeRead(
-		ctx,
-		paths,
-		[]string{paths.ManifestPath, lockfilePath},
-		barrier,
-	)
+	return recoverMetadataFileSetBeforeRead(ctx, paths, lockfilePath, barrier)
 }
 
 func (mode AuthoringMode) usePersistentCache() (bool, error) {

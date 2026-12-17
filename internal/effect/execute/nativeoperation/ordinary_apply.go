@@ -59,7 +59,7 @@ func bindNativeOrdinaryApply(ctx context.Context, input NativeApplyInput, work n
 			return err
 		}
 		if previous, exists := effect.PreviousState(); exists && (previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination()) {
-			if err := authority.bindPhysicalAuthority(previous.Scope(), previous.Destination(), previous.ConsumerTargets()); err != nil {
+			if err := authority.bindPhysicalAuthority(previous.Scope(), previous.Destination(), effect.PreviousPhysicalTargets()); err != nil {
 				return err
 			}
 		}

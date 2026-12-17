@@ -183,8 +183,15 @@ func TestPiPinChangePublicCLIDisclosesRetainsAndResumes(t *testing.T) {
 			if code := run("refresh", "extension", "tools-managed", "--dry-run"); code != 1 || !strings.Contains(stdout.String()+stderr.String(), "pending pin change") {
 				t.Fatalf("pending refresh=%d: %s %s", code, &stdout, &stderr)
 			}
-			if code := run("unmanage", "extension", "tools-managed", "--target", "pi", "--scope", scope, "--json"); code != 1 {
+			if code := run("unmanage", "extension", "tools-managed", "--target", "pi", "--scope", scope, "--json"); code != 0 {
 				t.Fatalf("pending unmanage=%d: %s %s", code, &stdout, &stderr)
+			}
+			if code := run("release", "extension", "tools-managed", "--target", "pi", "--scope", scope, "--yes"); code != 1 {
+				t.Fatalf("gave up pending pin: %d %s %s", code, &stdout, &stderr)
+			}
+			testkit.WriteFile(t, root, "daem.toml", nextDeclaration)
+			if code := run("lock"); code != 0 {
+				t.Fatalf("restore lock: %d %s %s", code, &stdout, &stderr)
 			}
 
 			for _, changed := range []struct {

@@ -158,7 +158,7 @@ targets = ["antigravity-cli"]
 	}
 }
 
-func TestRunApplyAllowsSupportedTargetSelectionWhenInstructionAlsoHasUnsupportedTarget(t *testing.T) {
+func TestApplyShowsUnselectedOpenCodeRequestBesideCodexInstruction(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")
 	lockfilePath := filepath.Join(tempDir, "daem.lock.toml")
@@ -187,7 +187,7 @@ targets = ["codex", "opencode"]
 	if !strings.Contains(stdout.String(), `create resource="instruction/project" target=codex`) {
 		t.Fatalf("stdout = %q, want codex create action", stdout.String())
 	}
-	if strings.Contains(stdout.String(), "opencode") {
-		t.Fatalf("stdout = %q, want unsupported non-selected target omitted", stdout.String())
+	if !strings.Contains(stdout.String(), "selected codex; requested codex, opencode") {
+		t.Fatalf("expected a shared request with only Codex selected: %s", stdout.String())
 	}
 }

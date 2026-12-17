@@ -21,11 +21,19 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
+func (loaded commandContext) localSourcePaths() ([]string, error) {
+	env := loaded.RuntimeEnvironment
+	if loaded.handoff.releaseOnly() {
+		return nil, nil
+	}
+	if loaded.handoff != nil {
+		return localArtifactSourceAuthorityPaths(loaded.Paths, env.SelectedArtifactSources(loaded.NamedSelection.resources))
+	}
+	return localEntityArtifactSourceAuthorityPaths(loaded.Paths, env)
+}
+
 func rejectLocalSourceMutationOverlap(planned commandPlan) error {
-	authorityPaths, err := localEntityArtifactSourceAuthorityPaths(
-		planned.context.Paths,
-		planned.context.RuntimeEnvironment,
-	)
+	authorityPaths, err := planned.context.localSourcePaths()
 	if err != nil {
 		return err
 	}
@@ -67,12 +75,16 @@ func localEntityArtifactSourceAuthorityPaths(
 	paths daempaths.Paths,
 	environment desired.Environment,
 ) ([]string, error) {
+	return localArtifactSourceAuthorityPaths(paths, environment.EntityArtifactSources())
+}
+
+func localArtifactSourceAuthorityPaths(paths daempaths.Paths, sources []source.Source) ([]string, error) {
 	resolver, err := localfs.NewResolver(paths.ManifestRoot)
 	if err != nil {
 		return nil, err
 	}
 	seen := make(map[string]struct{})
-	for _, sourceSpec := range environment.EntityArtifactSources() {
+	for _, sourceSpec := range sources {
 		if sourceSpec.Kind() != source.SourceKindLocal {
 			continue
 		}
@@ -127,7 +139,7 @@ func hostMutationPaths(planned commandPlan) ([]string, error) {
 			return nil, err
 		}
 		paths = append(paths, path)
-		if previous, present := decision.PreviousState(); present && previous.Destination() != decision.Destination() {
+		if previous, present := decision.PreviousState(); present && !decision.HandsOffPrevious() && previous.Destination() != decision.Destination() {
 			path, err := resolveManagedMutationPath(planned, previous.Subject(), previous.Destination())
 			if err != nil {
 				return nil, err

@@ -15,34 +15,37 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/topology"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type projectionPlanningInput struct {
-	operationContext        reconcile.OperationContext
-	environment             desired.Environment
-	locked                  lock.LockedSection
-	selectedTargets         reconcile.SelectedTargets
-	selectedProjections     reconcile.SelectedProjections
-	supplyObservations      []observe.ExactSupplyObservation
-	managedPathStates       []durable.ManagedPathState
-	managedPathEvidence     []observe.ManagedPathEvidence
-	installedHookUses       reconcile.HookAssetUses
-	desiredHookUses         reconcile.HookAssetUses
-	aggregateExpected       []lock.LockedSubjectContract
-	aggregateDesired        []aggregate.SubjectContribution
-	aggregateConstraints    []reconcileprojection.AggregateSubjectConstraint
-	aggregateRemovalNotices []reconcileprojection.AggregateRemovalNotice
-	aggregateStates         []durable.ManagedAggregateState
-	aggregateEvidence       []observe.AggregateEvidence
-	aggregateFailures       []observe.AggregateObservationFailure
-	aggregatePreconditions  []observe.AggregatePreconditionEvidence
-	manageUnmanagedMatches  bool
-	owner                   stateauthority.Authority
-	ownership               []observe.OwnershipObservation
-	codecs                  aggregate.CodecCatalog
-	nativeNarrowings        []reconcile.NativeNarrowingAction
-	nativeWholeAdoptions    []reconcileprojection.NativeWholeAdoptionPlan
+	hookProposals          map[topology.SubjectID]reconcile.HookProposal
+	hooks                  topologyhook.Model
+	operationContext       reconcile.OperationContext
+	environment            desired.Environment
+	locked                 lock.LockedSection
+	selectedTargets        reconcile.SelectedTargets
+	selectedProjections    reconcile.SelectedProjections
+	supplyObservations     []observe.ExactSupplyObservation
+	currentState           durable.Snapshot
+	managedPathStates      []durable.ManagedPathState
+	managedPathEvidence    []observe.ManagedPathEvidence
+	installedHookUses      reconcile.HookAssetUses
+	desiredHookUses        reconcile.HookAssetUses
+	aggregateExpected      []lock.LockedSubjectContract
+	aggregateDesired       []aggregate.SubjectContribution
+	aggregateConstraints   []reconcileprojection.AggregateSubjectConstraint
+	aggregateStates        []durable.ManagedAggregateState
+	aggregateEvidence      []observe.AggregateEvidence
+	aggregateFailures      []observe.AggregateObservationFailure
+	aggregatePreconditions []observe.AggregatePreconditionEvidence
+	manageUnmanagedMatches bool
+	owner                  stateauthority.Authority
+	ownership              []observe.OwnershipObservation
+	codecs                 aggregate.CodecCatalog
+	nativeNarrowings       []reconcile.NativeNarrowingAction
+	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
 
 func buildProjectionDecisions(input projectionPlanningInput) (
@@ -55,19 +58,27 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		return nil, nil, err
 	}
 
-	expectations, err := managedPathExpectations(input.environment, input.locked)
+	expectations, constraints, err := ordinaryPathExpectations(input.environment, input.locked, reconcileprojection.ManagedPathReleaseInput{
+		Context: input.operationContext,
+		Before:  input.currentState, SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
+		Owner: input.owner, Ownership: input.ownership,
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("derive managed path lock expectations: %w", err)
 	}
 	managedPaths, err := reconcileprojection.BuildManagedPathDecisions(reconcileprojection.ManagedPathInput{
-		Context: input.operationContext,
-		Locked:  input.locked, Expectations: expectations, SelectedTargets: input.selectedTargets,
+		Context:             input.operationContext,
+		Locked:              input.locked,
+		Expectations:        expectations,
+		Constraints:         constraints,
+		SelectedTargets:     input.selectedTargets,
 		SelectedProjections: input.selectedProjections,
 		SupplyObservations:  input.supplyObservations,
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
 		InstalledHookUses:      input.installedHookUses,
-		RetainedHookUses:       input.installedHookUses.After(input.desiredHookUses, aggregates),
+		Scripts:                reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
+		ExcludedScripts:        excludedScripts(input.environment),
 		Owner:                  input.owner, Ownership: input.ownership,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})
@@ -90,6 +101,17 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		}
 	}
 	return managedPaths, aggregates, nil
+}
+
+func excludedScripts(environment desired.Environment) map[topology.SubjectID]bool {
+	excluded := make(map[topology.SubjectID]bool)
+	for _, unit := range environment.Unmanaged().Units() {
+		if unit.Resource().Kind() == entity.KindHookAsset {
+			subject, _ := topologyhook.AssetSubjectID(unit.Resource(), unit.Scope())
+			excluded[subject] = true
+		}
+	}
+	return excluded
 }
 
 func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconcile.AggregateDecision, error) {
@@ -134,9 +156,8 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 	}
 	aggregates, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
 		Locked: aggregateLocked, Expected: input.aggregateExpected, Desired: input.aggregateDesired,
-		Constraints:    constraints,
-		RemovalNotices: input.aggregateRemovalNotices,
-		States:         input.aggregateStates, Evidence: input.aggregateEvidence,
+		Constraints: constraints,
+		States:      input.aggregateStates, Evidence: input.aggregateEvidence,
 		ObservationFailures:    input.aggregateFailures,
 		PreconditionEvidence:   input.aggregatePreconditions,
 		SelectedTargets:        input.selectedTargets,
@@ -148,6 +169,9 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build managed aggregate decisions: %w", err)
+	}
+	for i := range aggregates {
+		aggregates[i] = aggregates[i].SettleHookInputs(input.hookProposals, input.currentState, input.selectedProjections)
 	}
 	return aggregates, nil
 }

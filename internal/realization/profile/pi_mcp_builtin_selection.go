@@ -2,7 +2,6 @@ package profile
 
 import (
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/isty2e/daem/internal/target"
@@ -25,7 +24,7 @@ const (
 )
 
 // PiMCPBuiltinSelection retains separate user and project settings evidence.
-// Its zero value cannot qualify a Native projection.
+// Its zero value indicates unavailable evidence.
 type PiMCPBuiltinSelection struct {
 	global  piMCPBuiltinState
 	project piMCPBuiltinState
@@ -57,27 +56,14 @@ func ResolvePiMCPBuiltinSelection(globalDirectives, projectDirectives []string) 
 	return PiMCPBuiltinSelection{global: global, project: project}
 }
 
-func (selection PiMCPBuiltinSelection) requireEnabled(scope target.Scope) error {
-	states := []piMCPBuiltinState{selection.project}
-	if scope == target.ScopeGlobal {
-		states = append(states, selection.global)
-	}
-	if slices.Contains(states, piMCPBuiltinDisabled) {
-		return ErrPiNativeBuiltinDisabled
-	}
-	for _, state := range states {
-		if state != piMCPBuiltinEnabled {
-			return ErrPiNativeBuiltinUnobserved
-		}
-	}
-	return nil
-}
-
 // BuiltinEnabled reports whether the modeled settings select the builtin for
 // the requested scope. It does not describe installed or active runtime code.
 func (selection PiMCPBuiltinSelection) BuiltinEnabled(scope target.Scope) (enabled bool, observed bool) {
-	err := selection.requireEnabled(scope)
-	return err == nil, err == nil || err == ErrPiNativeBuiltinDisabled
+	if selection.project == piMCPBuiltinDisabled || scope == target.ScopeGlobal && selection.global == piMCPBuiltinDisabled {
+		return false, true
+	}
+	enabled = selection.project == piMCPBuiltinEnabled && (scope != target.ScopeGlobal || selection.global == piMCPBuiltinEnabled)
+	return enabled, enabled
 }
 
 func applyPiMCPBuiltinMatch(current piMCPBuiltinState, match piMCPBuiltinMatch, desired piMCPBuiltinState) piMCPBuiltinState {

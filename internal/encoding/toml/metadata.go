@@ -14,6 +14,9 @@ type Metadata struct {
 	digest    [32]byte
 }
 
+// Index returns the source positions collected during this decode.
+func (metadata Metadata) Index() Index { return metadata.index }
+
 func (metadata Metadata) Keys() []Key {
 	keys := make([]Key, 0, len(metadata.index.keys))
 	for _, key := range metadata.index.keys {

@@ -77,6 +77,10 @@ to a format v0.7.2 cannot read, even if the projects manage different files.
 For journals from earlier releases, follow the
 [version-specific recovery precautions](troubleshooting.md#pre-10-durable-authority-schemas).
 
+If you manage Pi MCP servers, save the previous manifest and lockfile and
+coordinate the upgrade across all writers sharing the manifest or data directory.
+The same manifest v1 text can mean different things to different versions.
+
 Run the installer again to select the latest stable release, or pass an exact
 `--version`. You can also repeat the download command above to get the current
 installer first.
@@ -94,10 +98,11 @@ replacement fails after backup publication, the current executable remains but
 `daem.previous` may now contain that same executable. Do not run concurrent
 installers against one directory.
 
-Before running a mutating command with the new binary:
+Check the new binary with `daem version --json`. If you manage Pi MCP
+servers, follow [Upgrading Pi MCP](#upgrading-pi-mcp) below. Otherwise,
+before running a mutating command with the new binary:
 
 ```sh
-daem version --json
 daem status
 daem apply --dry-run --diff
 ```
@@ -106,13 +111,132 @@ Upgrading the executable does not rewrite manifests, lockfiles, statefiles,
 host configuration, recovery state, or managed output. Normal daem commands
 may migrate or reject persisted formats according to their own contracts.
 
-### Lockfile Schema 7
+### Upgrading Pi MCP
 
-This version writes schema 7 for all lockfiles, including manifests with
-`agent_config`. `status`, `apply`, and `outdated` can read a valid schema 6
-lockfile without rewriting it or changing its pinned sources. If your lockfile
-is schema 3–5, or daem reports that the schema 6 contents cannot be used as a
-locked plan, preview and regenerate it explicitly:
+A Pi MCP declaration now requests just an entry in `mcp.json`. In v0.7.2,
+omitting `backend` selected Adapter and required a package. **Even if your
+TOML needs no edit, check the lock and each workspace's management records.**
+Follow the [recovery precautions above](#upgrade) first. This version cannot
+recover pre-v15 journals, including v13. For supported interrupted operations,
+`recover` uses the recorded evidence, not the manifest's current MCP syntax.
+
+The commands below assume the project manifest in the current directory.
+For a different workspace, pass the same `--manifest` to every command.
+
+#### Prepare the manifest
+
+1. Keep `version = 1`. Delete `backend` from every `[[mcp_server]]`, even on
+   excluded recipes. Remove the field entirely, whether its value is `"native"`,
+   `"adapter"`, `"shared"` or empty. Don't add anything if it was absent.
+2. Keep the names, scopes, commands, argument order and environment references
+   of servers you want to keep managing. Check [Pi names](manifest.md#mcp-servers)
+   and [the file format](host-integrations.md#what-changes-in-the-file).
+   Older Adapter files may use JSONC or `mcp-servers`, which daem won't convert.
+3. Keep existing `[[extension]]` declarations, including any `pi-mcp-adapter`
+   added by an older helper. Deleting a declaration can request an uninstall.
+   Decide separately whether to keep managing the package, remove it or
+   [leave it installed](#keeping-installed-content).
+
+#### Choose what to do with older names
+
+Suppose you want to keep managing `good` but the same project file also
+contains `my.demo`. That second name can't enter a new Pi lock.
+
+- **Delete the managed entry:** omit its Pi recipe and any matching exclusion.
+  Apply can remove `my.demo` under its old rules while upgrading the record
+  for `good`. A new name is a separate installation. Do not add it yet.
+- **Keep the entry but stop managing it:** exclude the exact name. To keep
+  the recipe, preview the exclusion and then write it:
+
+  ```sh
+  daem unmanage mcp-server my.demo --target pi --scope project --dry-run
+  daem unmanage mcp-server my.demo --target pi --scope project
+  ```
+
+  Alternatively, with or without the recipe, add this to the manifest:
+
+  ```toml
+  [[unmanaged]]
+  resources = ["mcp-server/my.demo"]
+  scope = "project"
+  targets = ["pi"]
+  ```
+
+  Review the release in ordinary apply after relocking, or preview and
+  approve a local handoff now, without a current lock:
+
+  ```sh
+  daem release mcp-server my.demo --target pi --scope project --dry-run
+  daem release mcp-server my.demo --target pi --scope project
+  ```
+
+  Release requires the recorded ownership and no blocking pending operation.
+  It doesn't require the live entry to match and doesn't change it.
+
+#### Review the lock and apply in each workspace
+
+Review each preview before proceeding. Run `daem lock` if the lock is stale
+or missing:
+
+```sh
+daem lock --dry-run
+daem lock
+daem apply --dry-run
+```
+
+Read the action for each server. The `--diff` file count does not include
+individual `mcp.json` entries, even when the plan removes one.
+
+An older Native or Adapter binding needs a new lock before publication, even
+if daem can read the old one. The `pi-shared-mcp-stdio-v1` identifier already
+means the current format. You don't need to relock or change management just
+because it says `shared`. [Schema 6 replacement](#lockfile-schema-9) doesn't
+show a comparison, so check the new lock and the apply preview.
+
+For each retained Native or Adapter record, daem checks that the same entry
+still matches both the recorded baseline and the newly locked stdio fields.
+A matching upgrade changes only management, keeping the owner, file identity,
+bytes and permissions. If a sibling also needs removal, only that deletion
+changes the file. A sibling already absent can leave management without a
+write to the file. An old lock alone doesn't prove this workspace manages an
+entry. Review any proposed creation or [adoption](cli.md#adopt) separately.
+
+If the preview is correct, confirm `daem apply` and check `daem status --check`.
+Only then add or edit declarations for that file, relock and review any new
+adoptions. If the preview is blocked, see [Pi MCP troubleshooting](troubleshooting.md#pi-mcp-entry-is-blocked-or-missing-in-pi).
+
+### Keeping installed content
+
+Upgrade all readers of a shared manifest before adding
+[`[[unmanaged]]`](manifest.md#management-exclusions). Older readers reject
+the field. Do not delete exclusions to force a downgrade: that can bring
+resources back under management or request their removal. Settle interrupted
+operations with a compatible version first.
+
+In v0.7.2, `unmanage extension` also released local management. Now
+[`unmanage`](cli.md#unmanage) keeps the recipe and records the exclusion.
+Follow it with [`release`](cli.md#release) for a local handoff. Update scripts
+that parse [authoring and reconciliation JSON](cli.md#json-schema-contract).
+For hooks, an existing unowned handler needs explicit adoption even if daem
+already manages other handlers in that file.
+
+### Lockfile Schema 9
+
+New lockfiles use schema 9. It records the revision used to list each skill
+group and checks which configuration keys belong in the lock. `status` and
+`apply` still read valid schemas 6–8 without rewriting them. Upgrade everyone
+who reads a shared lockfile before committing a new one. Keep the old lock
+if you may need to roll back the executable.
+
+Older locks do not record a separate revision for an `include` group. If
+`lock` cannot determine which Git commit to keep, use the matching manifest
+to review `daem update --dry-run`. Run `daem update` if you want those
+versions, or set `ref` to a full commit ID and run `daem lock`. When upgrading
+a lock with key-managed configurations, `update` may need their original
+sources to verify the keys it would retain.
+
+If your lockfile is schema 3–5, or daem reports that the schema 6 contents
+cannot be used as a locked plan, preview and regenerate it explicitly:
 
 ```sh
 daem lock --dry-run
@@ -121,21 +245,18 @@ daem status
 daem apply --dry-run --diff
 ```
 
-Relocking resolves the current manifest sources again. A readable schema 6
-lock works as a comparison baseline for `outdated`; `lock --dry-run` previews
-the new resolution without comparing it to the older file. Review the new lock
-and the apply preview before applying. Relocking does not change host
-configuration. Older daem versions cannot read the regenerated lockfile. If a
-team shares that file, coordinate the daem upgrade before committing the new
-lockfile. Rolling back only the executable does not restore lockfile
-compatibility.
+`lock --dry-run` compares valid schema 7 and 8 locks. For schema 6, `lock`
+preserves usable version choices but reports a replacement without a
+comparison. If the old contents are unusable, daem resolves the manifest
+afresh. Review the new lock and the apply preview before applying.
 
 Other unsupported schemas remain refusals; these commands do not grant a generic
 lockfile migration or downgrade path.
 
-If you automate `lock` or `outdated`, update your decoder for
-[lock comparison JSON v6](cli.md#outdated). It reports `previous_status` and
-uses `null` for comparisons it could not perform.
+For automation, `outdated` now checks for upstream updates against an existing
+lock. Use `lock --dry-run` to check working changes. Update your decoder for
+[lock comparison JSON v7](cli.md#lock-comparison-json), including
+`skill_listing_changes` and `null` for unavailable comparisons.
 
 ## Roll Back The Executable
 
@@ -156,9 +277,14 @@ Rollback restores only the executable. Manifests, lockfiles, statefiles, recover
 journals, shared ownership records, and host changes remain in place. If you
 find a pending v0.7.2 journal after switching binaries and have made no writes
 with the new version in any workspace sharing the data directory, switch back
-to v0.7.2 to finish recovery, then upgrade again. If `daem.previous` is
-v0.7.2, use `--rollback`. Otherwise, install v0.7.2 in a separate directory
-with `--version v0.7.2` and `--bin-dir`, and run that copy for recovery.
+to v0.7.2 with its original manifest and lock to finish recovery, then upgrade
+again. If `daem.previous` is v0.7.2, use `--rollback`. Otherwise, install
+v0.7.2 in a separate directory with `--version v0.7.2` and `--bin-dir`, and
+run that copy for recovery.
+
+After the new version writes in **any** workspace sharing that data directory,
+finish recovery with a compatible version. Swapping binaries or restoring
+only the manifest cannot roll back management records.
 
 If the previous executable rejects data written by the newer version, use the
 newer verified release for that data. If the old version refuses the shared

@@ -35,10 +35,9 @@ const (
 type mcpPublicExampleCase struct {
 	filename         string
 	placementID      aggregate.MCPPlacementID
-	codec            aggregate.CodecContractID
 	wantDelegateRuns int
-	providerSource   string
-	providerVersion  string
+	packageSource    string
+	packageVersion   string
 }
 
 var mcpPublicExampleCases = []mcpPublicExampleCase{
@@ -49,19 +48,8 @@ var mcpPublicExampleCases = []mcpPublicExampleCase{
 	{filename: "codex-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementCodexProject},
 	{filename: "opencode-global-mcp-stdio.toml", placementID: aggregate.MCPPlacementOpenCodeGlobal},
 	{filename: "opencode-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementOpenCodeProject},
-	{filename: "pi-shared-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementPiProject, codec: aggregate.MCPCodecPiSharedStdio},
-	{
-		filename:        "pi-global-mcp-stdio.toml",
-		placementID:     aggregate.MCPPlacementPiGlobal,
-		providerSource:  "npm:pi-mcp-adapter@^2.13.0",
-		providerVersion: "2.15.0",
-	},
-	{
-		filename:        "pi-project-mcp-stdio.toml",
-		placementID:     aggregate.MCPPlacementPiProject,
-		providerSource:  "npm:pi-mcp-adapter@^2.13.0",
-		providerVersion: "2.15.0",
-	},
+	{filename: "pi-global-mcp-stdio.toml", placementID: aggregate.MCPPlacementPiGlobal},
+	{filename: "pi-project-mcp-stdio.toml", placementID: aggregate.MCPPlacementPiProject},
 }
 
 func TestMCPPublicCLIExampleManifestsLockApplyAndReportStatus(t *testing.T) {
@@ -76,24 +64,21 @@ func TestMCPPublicCLIExampleManifestsLockApplyAndReportStatus(t *testing.T) {
 			t.Setenv("CODEX_TOKEN", mcpPublicExampleSecretCanary)
 
 			operations, ok := mcptest.OperationsForPlacementID(test.placementID)
-			if test.codec != "" {
-				operations, ok = mcpcodec.ImplementedMCPPlacementOperationsForContract(test.placementID, test.codec)
-			}
 			if !ok {
 				t.Fatalf("implemented MCP placement operations %q not found", test.placementID)
 			}
 			placement := operations.Placement()
 			testkit.WriteFile(t, project.root, "daem.toml", string(readRepoFile(t, "examples", test.filename)))
 
-			assertMCPPublicExampleDryRunLock(t, project, placement, test)
+			assertMCPPublicExampleDryRunLock(t, project, placement)
 			runMCPLock(t, project)
-			lockedProjection := assertMCPPublicExampleWrittenLock(t, project, placement, test)
+			lockedProjection := assertMCPPublicExampleWrittenLock(t, project, placement)
 
 			applyOutput := runMCPPublicExampleApply(t, project, home, placement, test)
 			assertNoPublicMCPOutputLeaks(t, applyOutput)
 			assertMCPPublicExampleHostProjection(t, project.root, home, operations, lockedProjection)
 
-			statusOutput := runMCPPublicExampleStatus(t, project, placement, test)
+			statusOutput := runMCPPublicExampleStatus(t, project, placement)
 			assertNoPublicMCPOutputLeaks(t, statusOutput)
 		})
 	}
@@ -103,21 +88,14 @@ func assertMCPPublicExampleDryRunLock(
 	t *testing.T,
 	project mcpCLIProject,
 	placement aggregate.MCPPlacement,
-	test mcpPublicExampleCase,
 ) {
 	t.Helper()
 	exitCode, stdout, stderr := runMCPCLI(t, "lock", "--manifest", project.manifestPath, "--dry-run", "--json")
 	if exitCode != 0 || stderr != "" {
 		t.Fatalf("lock dry-run exitCode=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
 	}
-	var payload clijson.Lock
-	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
-		t.Fatalf("decode lock dry-run JSON: %v\nstdout=%s", err, stdout)
-	}
+	payload := clijson.DecodeLock(t, []byte(stdout))
 	wantSubjects := 1
-	if test.providerSource != "" {
-		wantSubjects = 2
-	}
 	if payload.EntryCounts.Subjects != wantSubjects || len(payload.SubjectChanges) != wantSubjects {
 		t.Fatalf("lock dry-run counts subjects=%d changes=%#v, want %d subjects", payload.EntryCounts.Subjects, payload.SubjectChanges, wantSubjects)
 	}
@@ -141,7 +119,7 @@ func assertMCPPublicExampleDryRunLock(
 		realization.ContentPath,
 		realization.AdapterContractVersion,
 	)
-	assertMCPPublicExampleDryRunProvider(t, payload.SubjectChanges, placement, test)
+
 	assertNoPublicMCPOutputLeaks(t, stdout)
 }
 
@@ -149,7 +127,6 @@ func assertMCPPublicExampleWrittenLock(
 	t *testing.T,
 	project mcpCLIProject,
 	placement aggregate.MCPPlacement,
-	test mcpPublicExampleCase,
 ) aggregate.ManagedContribution {
 	t.Helper()
 	locked, err := lockfile.Load(t.Context(), project.lockfilePath)
@@ -157,9 +134,6 @@ func assertMCPPublicExampleWrittenLock(
 		t.Fatalf("load written lockfile: %v", err)
 	}
 	wantSubjects := 1
-	if test.providerSource != "" {
-		wantSubjects = 2
-	}
 	if len(locked.Locked.Subjects()) != wantSubjects {
 		t.Fatalf("written lock subjects = %#v, want %d", locked.Locked.Subjects(), wantSubjects)
 	}
@@ -176,10 +150,6 @@ func assertMCPPublicExampleWrittenLock(
 	}
 	if !found {
 		t.Fatalf("written lock subjects = %#v, want MCP projection subject", locked.Locked.Subjects())
-	}
-	if test.providerSource != "" &&
-		!lockedEntitySubjectPresent(locked.Locked.Subjects(), mcpPublicExampleProviderID(placement), topology.SubjectHostRelation) {
-		t.Fatalf("written lock subjects = %#v, want explicit Pi provider relation", locked.Locked.Subjects())
 	}
 	contribution := testkit.LockedManagedAggregateContribution(t, contract)
 	if strings.TrimSpace(contribution.CanonicalContribution()) == "" {
@@ -251,17 +221,17 @@ func runMCPPublicExampleApply(
 	hostRouteExecutor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
 		Runner: func(_ context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
 			hostRouteRequests = append(hostRouteRequests, request)
-			if test.providerSource == "" {
+			if test.packageSource == "" {
 				t.Fatalf("placement %q unexpectedly invoked a host route", placement.ID())
 			}
-			assertMCPPublicExamplePiInstallRequest(t, request, project.root, placement, test.providerSource)
-			writeMCPPublicExamplePiProviderState(
+			assertMCPPublicExamplePiInstallRequest(t, request, project.root, placement, test.packageSource)
+			writeMCPPublicExamplePiPackageState(
 				t,
 				project.root,
 				home,
 				placement,
-				test.providerSource,
-				test.providerVersion,
+				test.packageSource,
+				test.packageVersion,
 			)
 			return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 0}
 		},
@@ -293,7 +263,7 @@ func runMCPPublicExampleApply(
 		t.Fatalf("delegate runs = %d, want %d for placement %q", delegateRuns, test.wantDelegateRuns, placement.ID())
 	}
 	wantHostRouteRuns := 0
-	if test.providerSource != "" {
+	if test.packageSource != "" {
 		wantHostRouteRuns = 1
 	}
 	if len(hostRouteRequests) != wantHostRouteRuns {
@@ -401,7 +371,6 @@ func runMCPPublicExampleStatus(
 	t *testing.T,
 	project mcpCLIProject,
 	placement aggregate.MCPPlacement,
-	test mcpPublicExampleCase,
 ) string {
 	t.Helper()
 	exitCode, stdout, stderr := runMCPCLI(
@@ -416,7 +385,7 @@ func runMCPPublicExampleStatus(
 		t.Fatalf("status exitCode=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
 	}
 	payload := clijson.DecodePlan(t, []byte(stdout))
-	assertMCPPublicExampleStatusPayload(t, payload, placement, test)
+	assertMCPPublicExampleStatusPayload(t, payload, placement)
 	return stdout
 }
 
@@ -424,7 +393,6 @@ func assertMCPPublicExampleStatusPayload(
 	t *testing.T,
 	payload clijson.Plan,
 	placement aggregate.MCPPlacement,
-	test mcpPublicExampleCase,
 ) {
 	t.Helper()
 	wantContentPath, err := placement.ContentPath(mcpPublicExampleServerID)
@@ -481,14 +449,13 @@ func assertMCPPublicExampleStatusPayload(
 	}
 	assertMCPJSONDimensionInGroup(t, payload, "projection", projectionDimension, "projected", "")
 	assertMCPJSONDimensionInGroup(t, payload, "host", "same_scope_ownership", "managed", "")
-	if placement.Target() != target.TargetPi || placement.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
-		assertMCPJSONDimensionInGroup(t, payload, "host", "effective_shadowing", "unobserved", "EFFECTIVE_OBSERVER_UNSUPPORTED")
-	}
-	if test.providerVersion != "" {
-		if status.CurrentProviderVersion != test.providerVersion {
-			t.Fatalf("provider version = %q, want %q", status.CurrentProviderVersion, test.providerVersion)
+	assertMCPJSONDimensionInGroup(t, payload, "host", "effective_shadowing", "unobserved", "EFFECTIVE_OBSERVER_UNSUPPORTED")
+	if placement.Target() == target.TargetPi {
+		if status.AdapterContractVersion != piMCPWireContract || status.CurrentProviderVersion != "" {
+			t.Fatalf("wrong file contract or package claim: %#v", status)
 		}
-		assertMCPJSONDimensionInGroup(t, payload, "host", "provider_prerequisite", "current", "")
+		assertMCPJSONDimensionInGroup(t, payload, "host", "provider_prerequisite", "not_applicable", "")
+		assertMCPJSONDimensionInGroup(t, payload, "host", "host_prerequisite", "not_applicable", "")
 	}
 }
 
@@ -502,31 +469,6 @@ func mcpPublicExampleProjectionChange(
 		}
 	}
 	return clijson.LockSubjectChange{}, false
-}
-
-func assertMCPPublicExampleDryRunProvider(
-	t *testing.T,
-	changes []clijson.LockSubjectChange,
-	placement aggregate.MCPPlacement,
-	test mcpPublicExampleCase,
-) {
-	t.Helper()
-	if test.providerSource == "" {
-		return
-	}
-	providerID := mcpPublicExampleProviderID(placement)
-	for _, change := range changes {
-		if change.Subject.Kind == string(topology.SubjectHostRelation) &&
-			change.Subject.Name == providerID &&
-			change.Status == "added" {
-			return
-		}
-	}
-	t.Fatalf("lock dry-run changes = %#v, want explicit provider relation %q", changes, providerID)
-}
-
-func mcpPublicExampleProviderID(placement aggregate.MCPPlacement) string {
-	return "pi-mcp-adapter-" + string(placement.Scope())
 }
 
 func assertMCPPublicExamplePiInstallRequest(
@@ -543,11 +485,11 @@ func assertMCPPublicExamplePiInstallRequest(
 	}
 	if request.Command != "pi" || !slices.Equal(request.Args, wantArgs) ||
 		request.WorkDir != projectRoot {
-		t.Fatalf("Pi provider request = %#v, want command=pi args=%v workdir=%q", request, wantArgs, projectRoot)
+		t.Fatalf("Pi package request = %#v, want command=pi args=%v workdir=%q", request, wantArgs, projectRoot)
 	}
 }
 
-func writeMCPPublicExamplePiProviderState(
+func writeMCPPublicExamplePiPackageState(
 	t *testing.T,
 	projectRoot string,
 	home string,

@@ -88,7 +88,7 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, r
 			aliases[address] = struct{}{}
 		}
 	}
-	for _, config := range input.Environment.AgentConfigs() {
+	for _, config := range input.Environment.ManagedAgentConfigs() {
 		if !input.Selection.Includes(config.Target()) {
 			continue
 		}
@@ -259,7 +259,7 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	if err != nil {
 		return nil, err
 	}
-	registry := &observedRegistry{RegistryReader: reader}
+	registry := &observedRegistry{RegistryReader: reader, epoch: epoch}
 	documents, err := journal.ObserveNativeDocuments(ctx, journalobservation.Input{
 		Owner: owner, Before: before, Aliases: addresses, OrdinaryAliases: ordinaryAliases, Roots: roots,
 		Protection: protection,
@@ -342,15 +342,12 @@ func SelectProtectionRoots(locations nativehostpath.Locations) (journalnamespace
 
 type observedRegistry struct {
 	ownershipmutation.RegistryReader
+	epoch  *readiness.PersistenceEpoch
 	actual ownership.Registry
 }
 
 func (reader *observedRegistry) LoadForClaimRemovals(ctx context.Context, claims []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
-	registry, err := reader.RegistryReader.LoadForClaimRemovals(ctx, claims, depth, budget)
-	if err == nil {
-		reader.actual = registry
-	}
-	return registry, err
+	return reader.capture(reader.RegistryReader.LoadForClaimRemovals(ctx, claims, depth, budget))
 }
 
 func (reader *observedRegistry) LoadForDocuments(ctx context.Context, owner stateauthority.Authority, missing []pathauthority.Provisional, removals []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
@@ -358,9 +355,13 @@ func (reader *observedRegistry) LoadForDocuments(ctx context.Context, owner stat
 	if !ok {
 		return ownership.Registry{}, fmt.Errorf("selected Registry reader cannot qualify missing native history")
 	}
-	registry, err := qualified.LoadForDocuments(ctx, owner, missing, removals, depth, budget)
-	if err == nil {
-		reader.actual = registry
+	return reader.capture(qualified.LoadForDocuments(ctx, owner, missing, removals, depth, budget))
+}
+
+func (reader *observedRegistry) capture(registry ownership.Registry, err error) (ownership.Registry, error) {
+	if err != nil {
+		return ownership.Registry{}, err
 	}
-	return registry, err
+	reader.actual, err = reader.epoch.RemainingOwnership(registry)
+	return reader.actual, err
 }

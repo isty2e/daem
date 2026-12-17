@@ -341,7 +341,7 @@ func validateRecoveryJournalRelationships(journal recoveryJournal) error {
 		return err
 	}
 	if err := validateRecoveryClaimCoverage(
-		journal.Entries,
+		entriesForClaimCoverage(journal.Entries, journal.StatefileBefore, journal.StatefileAfter),
 		claimTransitions,
 		provisionalAcquires,
 	); err != nil {

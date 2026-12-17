@@ -10,13 +10,15 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeMCPNamespaceLockAdmissionPreservesHostFiles(t *testing.T) {
+func TestPiMCPNamespaceLockAdmissionPreservesHostFiles(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		globalName string
 		localName  string
 		wantError  bool
 	}{
+		{"invalid punctuation", "my.demo", "foo", true},
+		{"case sensitive", "foo-bar", "Foo_bar", false},
 		{"normalized collision", "foo-bar", "foo_bar", true},
 		{"exact-name override", "foo-bar", "foo-bar", false},
 		{"distinct names", "foo-bar", "foo_baz", false},
@@ -35,7 +37,7 @@ func TestPiNativeMCPNamespaceLockAdmissionPreservesHostFiles(t *testing.T) {
 				testkit.WriteFile(t, project.root, "home/.pi/agent/mcp.json", config)
 
 				binding := func(name, scope string) string {
-					return fmt.Sprintf("\n[[mcp_server]]\nname = %q\ntargets = [\"pi\"]\nscope = %q\nbackend = \"native\"\ntransport = \"stdio\"\ncommand = \"node\"\n", name, scope)
+					return fmt.Sprintf("\n[[mcp_server]]\nname = %q\ntargets = [\"pi\"]\nscope = %q\ntransport = \"stdio\"\ncommand = \"node\"\n", name, scope)
 				}
 				global := binding(test.globalName, "global")
 				local := binding(test.localName, "project")

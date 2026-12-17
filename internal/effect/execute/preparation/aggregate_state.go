@@ -25,6 +25,12 @@ func AfterAggregates(snapshot durable.Snapshot, effects []AggregateEffect) (dura
 			if err != nil {
 				return durable.Snapshot{}, fmt.Errorf("aggregate effect[%d] state subject %q: %w", index, item.SubjectID(), err)
 			}
+			if inputs, ok := effect.hookInputs[item.SubjectID()]; ok {
+				state, err = state.WithHookInputs(inputs)
+				if err != nil {
+					return durable.Snapshot{}, err
+				}
+			}
 			replacements[item.SubjectID()] = state
 			delete(removeSubjects, item.SubjectID())
 		}

@@ -8,7 +8,7 @@ import (
 )
 
 func TestAgentConfigFailureIdentityNamesTheInvokedLeaf(t *testing.T) {
-	for _, verb := range []string{"add", "remove", "import", "unmanage", "replace"} {
+	for _, verb := range []string{"add", "remove", "import", "replace"} {
 		t.Run(verb, func(t *testing.T) {
 			options := RunOptions{Context: t.Context()}
 			stdout, stderr, code := runCLIEdge(t, []string{verb, "agent-config", "--json"}, options)
@@ -39,14 +39,14 @@ func TestAgentConfigPathStaysWithinItsGrammar(t *testing.T) {
 
 func TestAgentConfigRejectsUnreleasedCommandAndFlagNames(t *testing.T) {
 	options := RunOptions{Context: t.Context()}
-	for _, verb := range []string{"add", "remove", "import", "unmanage", "replace"} {
+	for _, verb := range []string{"add", "remove", "import", "unmanage", "manage", "adopt", "release", "replace"} {
 		t.Run(verb, func(t *testing.T) {
 			stdout, stderr, code := runCLIEdge(t, []string{verb, "host-config", "--json"}, options)
 			if code != 2 {
 				t.Fatalf("old subject: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 			}
-			if verb == "import" {
-				clijson.DecodeFailure(t, stdout, "import", "usage")
+			if verb != "add" && verb != "remove" && verb != "replace" {
+				clijson.DecodeFailure(t, stdout, verb, "usage")
 			} else if stdout != "" || stderr == "" {
 				t.Fatalf("old subject selected a JSON leaf: stdout=%q stderr=%q", stdout, stderr)
 			}

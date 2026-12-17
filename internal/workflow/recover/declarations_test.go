@@ -16,6 +16,39 @@ import (
 	"github.com/isty2e/daem/test/testkit/metadatatx"
 )
 
+func TestDeclarationRecoveryRetainsAbsentLock(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		visible  int
+		want     fileset.RecoveryDisposition
+		manifest string
+	}{
+		{"before publication", 0, fileset.RecoveryRollback, "before"},
+		{"after publication", 2, fileset.RecoveryFinalize, "after"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := declarationRecoveryPaths(t)
+			metadatatx.WritePrefix(t, paths.StateDir, []metadatatx.Write{
+				{Path: paths.ManifestPath, Before: &metadatatx.Image{Content: []byte("before"), Mode: 0o600}, After: []byte("after")},
+				{Path: paths.LockfilePath, Retain: true},
+			}, tc.visible)
+			prepared := prepareDeclarationRecovery(t, paths)
+			plan, ok := prepared.DeclarationDisclosure()
+			if !ok || plan.Action != tc.want || plan.RemovesLockfile {
+				t.Fatalf("unexpected preview: %+v", plan)
+			}
+			result, err := Execute(t.Context(), prepared, ExecuteOptions{})
+			if err != nil || result.DeclarationRecoveryPhase() != DeclarationRecoveryCompleted {
+				t.Fatalf("settlement = %s, %v", result.DeclarationRecoveryPhase(), err)
+			}
+			assertRecoveryBytes(t, paths.ManifestPath, tc.manifest)
+			if _, err := os.Lstat(paths.LockfilePath); !os.IsNotExist(err) {
+				t.Fatalf("expected absent lock: %v", err)
+			}
+		})
+	}
+}
+
 func TestDeclarationRecoveryRestoresPublishedManifest(t *testing.T) {
 	paths := declarationRecoveryPaths(t)
 	marker := metadatatx.WriteInterruptedPair(t, paths.StateDir, paths.ManifestPath, paths.LockfilePath, "manifest after\n", "lock after\n", false)

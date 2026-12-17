@@ -10,20 +10,23 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 // ManagedPathState is the durable baseline for one subject-owned path.
 type ManagedPathState struct {
-	subject          topology.SubjectID
-	consumerTargets  []target.Target
-	scope            target.Scope
-	destination      output.Destination
-	contentHash      artifact.ContentHash
-	members          artifact.TreeMembers
-	contentKind      realization.PathProjectionContentKind
-	permissionPolicy realization.PathPermissionPolicy
-	fileMode         os.FileMode
+	subject            topology.SubjectID
+	consumerTargets    []target.Target
+	scope              target.Scope
+	destination        output.Destination
+	contentHash        artifact.ContentHash
+	members            artifact.TreeMembers
+	contentKind        realization.PathProjectionContentKind
+	permissionPolicy   realization.PathPermissionPolicy
+	fileMode           os.FileMode
+	retainInstallation bool
+	hookWork           *HookAssetWork
 }
 
 // NewManagedPathState constructs one validated managed-path baseline.
@@ -51,10 +54,26 @@ func NewManagedPathState(
 		permissionPolicy: permissionPolicy,
 		fileMode:         fileMode.Perm(),
 	}
+	if len(canonicalTargets) == 0 {
+		state.hookWork = &HookAssetWork{}
+	}
 	if err := state.validate(); err != nil {
 		return ManagedPathState{}, err
 	}
 	return state, nil
+}
+
+// RetainInstallation relinquishes deletion of this exact script when its
+// last managed consumer leaves. A replacement has its own lifetime.
+func (state ManagedPathState) RetainInstallation() (ManagedPathState, error) {
+	state.retainInstallation = true
+	return state, state.validate()
+}
+
+func (state ManagedPathState) RetainsInstallation() bool { return state.retainInstallation }
+
+func (snapshot Snapshot) HasRetainedInstallations() bool {
+	return slices.ContainsFunc(snapshot.managedPaths, ManagedPathState.RetainsInstallation)
 }
 
 func (state ManagedPathState) validate() error {
@@ -64,11 +83,17 @@ func (state ManagedPathState) validate() error {
 	if state.subject.Kind() != topology.SubjectProjection {
 		return fmt.Errorf("managed path state requires projection subject")
 	}
-	_, entityBacked := topologyprojection.EntityID(state.subject)
+	id, entityBacked := topologyprojection.EntityID(state.subject)
 	if !entityBacked {
 		return fmt.Errorf("managed path state requires entity-backed projection subject identity")
 	}
-	if len(state.consumerTargets) == 0 {
+	if state.retainInstallation || state.hookWork != nil {
+		asset, err := topologyhook.AssetSubjectID(id, state.scope)
+		if err != nil || asset != state.subject || state.contentKind != realization.PathProjectionFile {
+			return fmt.Errorf("script work and retention require an installed hook asset")
+		}
+	}
+	if state.hookWork == nil && len(state.consumerTargets) == 0 {
 		return fmt.Errorf("managed path state requires at least one consumer target")
 	}
 	canonicalTargets, err := target.CanonicalSet(state.consumerTargets)
@@ -103,9 +128,13 @@ func (state ManagedPathState) validate() error {
 // Subject returns the projection subject that owns this baseline.
 func (state ManagedPathState) Subject() topology.SubjectID { return state.subject }
 
-// ConsumerTargets returns a defensive copy of every target sharing this path.
+// ConsumerTargets returns the original consumer list, never inferred hook users.
 func (state ManagedPathState) ConsumerTargets() []target.Target {
 	return append([]target.Target(nil), state.consumerTargets...)
+}
+
+func (state ManagedPathState) IsHookAsset() bool {
+	return realization.IsHookAssetSubject(state.subject)
 }
 
 // Scope returns the host scope of the managed path.
@@ -191,6 +220,9 @@ func (state ManagedPathState) Equal(other ManagedPathState) bool {
 	if state.subject != other.subject ||
 		state.scope != other.scope ||
 		state.destination != other.destination ||
+		state.retainInstallation != other.retainInstallation ||
+		(state.hookWork == nil) != (other.hookWork == nil) ||
+		state.hookWork != nil && !state.hookWork.Equal(*other.hookWork) ||
 		state.contentHash != other.contentHash ||
 		!state.members.Equal(other.members) ||
 		state.contentKind != other.contentKind ||

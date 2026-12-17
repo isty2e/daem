@@ -147,6 +147,7 @@ func (prepared *PreparedWrite) Close() error {
 		return nil
 	}
 	planned := lifecycle.planned
+	cache := lifecycle.request.sourceCache
 	lifecycle.state = preparedWriteClosed
 	lifecycle.planned = commandPlan{}
 	lifecycle.request = CommandInput{}
@@ -155,7 +156,7 @@ func (prepared *PreparedWrite) Close() error {
 	lifecycle.declarationRevisions = mutation.RevisionSet{}
 	lifecycle.mu.Unlock()
 
-	return closeCommandPlan(&planned)
+	return errors.Join(closeCommandPlan(&planned), cache.Close())
 }
 
 func closeCommandPlan(planned *commandPlan) error {
@@ -181,6 +182,12 @@ func cloneCommandResult(result CommandResult) CommandResult {
 	cloned := result
 	cloned.CarrierHandoffProgress = cloneCarrierHandoffProgress(result.CarrierHandoffProgress)
 	cloned.RecoveryCleanup = slices.Clone(result.RecoveryCleanup)
+	cloned.PathReleases = slices.Clone(result.PathReleases)
+	cloned.ScriptChanges = slices.Clone(result.ScriptChanges)
+	for i, change := range result.ScriptChanges {
+		cloned.ScriptChanges[i] = change.Clone()
+	}
+	cloned.CarrierReleases = slices.Clone(result.CarrierReleases)
 	cloned.Reconciliation = result.Reconciliation.Clone()
 	cloned.DeferredOutputs = slices.Clone(result.DeferredOutputs)
 	cloned.AgentConfigDeclarations = slices.Clone(result.AgentConfigDeclarations)

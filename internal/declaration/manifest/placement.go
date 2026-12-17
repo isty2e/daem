@@ -56,6 +56,11 @@ func ValidatePlacement(paths daempaths.Paths, environment desired.Environment) e
 			return projectScopeFromUserDefaultError(paths, fmt.Sprintf("agent_config %q", config.ID().Name()))
 		}
 	}
+	for _, unit := range environment.Unmanaged().Units() {
+		if unit.Scope() == target.ScopeProject {
+			return projectScopeFromUserDefaultError(paths, fmt.Sprintf("unmanaged %s %q", unit.Resource().Kind().PublicName(), unit.Resource().Name()))
+		}
+	}
 
 	return nil
 }

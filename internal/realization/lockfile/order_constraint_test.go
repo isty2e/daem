@@ -226,7 +226,7 @@ func orderLockfile(t *testing.T, extensions []desiredextension.Extension) lock.F
 	if err != nil {
 		t.Fatalf("NewLockedSection returned error: %v", err)
 	}
-	return lock.File{Version: lock.CurrentVersion, Locked: section}
+	return currentLockfile(t, section)
 }
 
 func lockfileOrderExtension(

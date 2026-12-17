@@ -13,6 +13,7 @@ import (
 )
 
 type deferredOutputJSON struct {
+	planJSONPathParticipation
 	Subject     *planJSONSubject  `json:"subject"`
 	Resource    *planJSONResource `json:"resource,omitempty"`
 	ResourceID  string            `json:"resource_id,omitempty"`
@@ -40,7 +41,8 @@ func projectDeferredOutputs(values []applyworkflow.DeferredOutput, settings dura
 			output.Targets = targetStrings(path.PlacementConsumers())
 		}
 		rows = append(rows, deferredOutputJSON{
-			Subject: output.Subject, Resource: output.Resource, ResourceID: output.ResourceID,
+			planJSONPathParticipation: output.planJSONPathParticipation,
+			Subject:                   output.Subject, Resource: output.Resource, ResourceID: output.ResourceID,
 			Target: output.Target, Targets: output.Targets, Scope: output.Scope,
 			Destination: output.Destination, KeyPath: output.KeyPath, Reason: reason, Late: value.Late,
 		})
@@ -66,7 +68,13 @@ func PrintApplyDeferrals(output io.Writer, heading string, values []applyworkflo
 			if !value.Dependent {
 				description = managedPathBlockReason(path)
 			}
-			printChangeRow(output, "  Leave", name, changeLocation(path.PlacementConsumers(), path.Scope())+"; "+description)
+			location := changeLocation(managedPathRowTargets(path), path.Scope())
+			destinations := path.Destination().String()
+			if previous, ok := path.PreviousState(); ok && previous.Destination() != path.Destination() {
+				destinations = previous.Destination().String() + " -> " + destinations
+			}
+			printChangeRow(output, "  Leave", name, location+"; "+destinations+"; "+description)
+			fmt.Fprint(output, managedParticipation(path))
 			continue
 		}
 		item, _ := value.Decision.Aggregate()

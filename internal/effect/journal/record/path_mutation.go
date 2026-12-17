@@ -23,6 +23,7 @@ const (
 	CaptureCreate       CaptureKind = "create"
 	CaptureReplace      CaptureKind = "replace"
 	CaptureRemove       CaptureKind = "remove"
+	CaptureHandoff      CaptureKind = "handoff"
 	CaptureRecord       CaptureKind = "record"
 	CaptureRetireAbsent CaptureKind = "retire_absent"
 )
@@ -45,6 +46,7 @@ type pathMutation struct {
 	Subject            topology.SubjectID
 	Target             target.Target
 	ConsumerTargets    []target.Target
+	HookHostTargets    []target.Target
 	Scope              target.Scope
 	Destination        output.Destination
 	ContentPath        output.ContentPath
@@ -67,6 +69,7 @@ type pathMutation struct {
 // CaptureMutation is an immutable normalized input projection, not host authority.
 type CaptureMutation struct {
 	facts       pathMutation
+	source      aggregate.Document
 	initialized bool
 }
 
@@ -157,6 +160,7 @@ type (
 	managedPathCreateMutation       struct{ facts managedPathMutationFacts }
 	managedPathReplaceMutation      struct{ facts managedPathMutationFacts }
 	managedPathRemoveMutation       struct{ facts managedPathMutationFacts }
+	managedPathHandoffMutation      struct{ facts managedPathMutationFacts }
 	managedPathRetireAbsentMutation struct{ facts managedPathMutationFacts }
 	managedPathRecordMutation       struct{ facts managedPathMutationFacts }
 )
@@ -167,8 +171,10 @@ type ManagedPathMutation struct {
 	create       *managedPathCreateMutation
 	replace      *managedPathReplaceMutation
 	remove       *managedPathRemoveMutation
+	handoff      *managedPathHandoffMutation
 	retireAbsent *managedPathRetireAbsentMutation
 	record       *managedPathRecordMutation
+	hookHosts    []target.Target
 }
 
 func (mutation ManagedPathMutation) Validate() error { return mutation.validate() }
@@ -179,6 +185,31 @@ func (mutation ManagedPathMutation) Subject() topology.SubjectID { return mutati
 
 func (mutation ManagedPathMutation) ConsumerTargets() []target.Target {
 	return slices.Clone(mutation.facts().consumerTargets)
+}
+
+// WithHookHosts binds the related host conflicts for this script installation.
+// An explicit empty set means path-only protection, not a legacy entry.
+func (mutation ManagedPathMutation) WithHookHosts(hosts []target.Target) (ManagedPathMutation, error) {
+	canonical, err := target.CanonicalSet(hosts)
+	if err != nil {
+		return ManagedPathMutation{}, err
+	}
+	facts := mutation.facts()
+	if err := validateHookHostTargets(facts.subject, facts.scope, facts.destination.String(), facts.contentKind, canonical); err != nil {
+		return ManagedPathMutation{}, err
+	}
+	mutation.hookHosts = canonical
+	return mutation, nil
+}
+
+func (mutation ManagedPathMutation) validateForCapture() error {
+	if err := mutation.validate(); err != nil {
+		return err
+	}
+	if mutation.hookHosts == nil && isHookAsset(mutation.Subject()) {
+		return fmt.Errorf("script journal mutation requires explicit hook hosts")
+	}
+	return nil
 }
 
 func (mutation ManagedPathMutation) Scope() target.Scope { return mutation.facts().scope }
@@ -235,6 +266,20 @@ func NewManagedPathReplaceMutation(
 ) (ManagedPathMutation, error) {
 	facts := newManagedPathMutationFacts(subject, consumers, scope, destination, desiredHash, liveHash, contentKind, expectedMode, &previous)
 	mutation := ManagedPathMutation{replace: &managedPathReplaceMutation{facts: facts}}
+	return mutation, mutation.validate()
+}
+
+// NewManagedPathDeparture preserves the selected host image when only the
+// management record and claim are leaving.
+func NewManagedPathDeparture(previous durable.ManagedPathState, liveHash artifact.ContentHash) (ManagedPathMutation, error) {
+	if !previous.RetainsInstallation() {
+		return NewManagedPathRemoveMutation(previous, liveHash)
+	}
+	facts := newManagedPathMutationFacts(
+		previous.Subject(), previous.ConsumerTargets(), previous.Scope(), previous.Destination(),
+		liveHash, liveHash, previous.ContentKind(), 0, &previous,
+	)
+	mutation := ManagedPathMutation{handoff: &managedPathHandoffMutation{facts: facts}}
 	return mutation, mutation.validate()
 }
 
@@ -315,6 +360,8 @@ func (mutation ManagedPathMutation) facts() managedPathMutationFacts {
 		return mutation.replace.facts
 	case mutation.remove != nil:
 		return mutation.remove.facts
+	case mutation.handoff != nil:
+		return mutation.handoff.facts
 	case mutation.retireAbsent != nil:
 		return mutation.retireAbsent.facts
 	case mutation.record != nil:
@@ -332,6 +379,8 @@ func (mutation ManagedPathMutation) kind() CaptureKind {
 		return CaptureReplace
 	case mutation.remove != nil:
 		return CaptureRemove
+	case mutation.handoff != nil:
+		return CaptureHandoff
 	case mutation.retireAbsent != nil:
 		return CaptureRetireAbsent
 	case mutation.record != nil:
@@ -375,7 +424,9 @@ func (mutation ManagedPathMutation) validate() error {
 		}
 	}
 	if len(facts.consumerTargets) == 0 {
-		return fmt.Errorf("managed path journal mutation requires consumer targets")
+		if err := validateHookHostTargets(facts.subject, facts.scope, facts.destination.String(), facts.contentKind, nil); err != nil {
+			return fmt.Errorf("managed path journal mutation requires consumer targets outside a script placement: %w", err)
+		}
 	}
 	previous := target.Target("")
 	for index, consumer := range facts.consumerTargets {
@@ -400,7 +451,14 @@ func (mutation ManagedPathMutation) validate() error {
 		if err := facts.liveHash.ValidateManaged(); err != nil {
 			return fmt.Errorf("managed path replace journal mutation live hash: %w", err)
 		}
+	case CaptureHandoff:
+		if facts.previous == nil || !facts.previous.RetainsInstallation() || facts.liveHash != facts.desiredHash {
+			return fmt.Errorf("script handoff requires its retained live baseline")
+		}
 	case CaptureRemove:
+		if facts.previous != nil && facts.previous.RetainsInstallation() {
+			return fmt.Errorf("cannot journal deletion of a retained installation")
+		}
 		if facts.previous == nil {
 			return fmt.Errorf("managed path remove journal mutation requires previous state and live hash")
 		}
@@ -433,14 +491,18 @@ func pathMutationFromManaged(
 ) pathMutation {
 	facts := mutation.facts()
 	result := pathMutation{
-		Kind: mutation.kind(), Subject: facts.subject, ConsumerTargets: append([]target.Target(nil), facts.consumerTargets...),
-		Scope: facts.scope, Destination: facts.destination, DesiredHash: facts.desiredHash,
+		Kind: mutation.kind(), Subject: facts.subject, ConsumerTargets: slices.Clone(facts.consumerTargets),
+		HookHostTargets: slices.Clone(mutation.hookHosts),
+		Scope:           facts.scope, Destination: facts.destination, DesiredHash: facts.desiredHash,
 		ExpectedExists:   mutation.kind() != CaptureRemove && mutation.kind() != CaptureRetireAbsent,
 		ExpectedPathMode: facts.expectedMode,
 		LiveExists:       evidence.Exists(), LiveHash: facts.liveHash,
 		LivePathExists: evidence.Exists(), LivePathHash: facts.liveHash,
 		LivePathMode: evidence.FileMode(),
 		ContentKind:  facts.contentKind,
+	}
+	if mutation.kind() == CaptureHandoff {
+		result.ExpectedPathMode = evidence.FileMode()
 	}
 	if facts.previous != nil {
 		result.PreviousState = previousPathStateFromManaged(*facts.previous)
@@ -480,7 +542,7 @@ func NormalizeCaptureMutations(
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, CaptureMutation{facts: path, initialized: true})
+		result = append(result, CaptureMutation{facts: path, source: mutation.before, initialized: true})
 	}
 	return result, nil
 }
@@ -503,7 +565,7 @@ func managedPathEvidenceByKey(
 		indexed[key] = item
 	}
 	for index, mutation := range mutations {
-		if err := mutation.validate(); err != nil {
+		if err := mutation.validateForCapture(); err != nil {
 			return nil, fmt.Errorf("managed path journal mutation[%d]: %w", index, err)
 		}
 		facts := mutation.facts()
@@ -516,7 +578,7 @@ func managedPathEvidenceByKey(
 			if item.Exists() {
 				return nil, fmt.Errorf("managed path mutation[%d] %s expected absent evidence for %q", index, mutation.kind(), facts.destination)
 			}
-		case CaptureReplace, CaptureRemove, CaptureRecord:
+		case CaptureHandoff, CaptureReplace, CaptureRemove, CaptureRecord:
 			if !item.Matches(facts.liveHash) {
 				return nil, fmt.Errorf(
 					"managed path mutation[%d] evidence for %q does not match live hash %q",
@@ -560,7 +622,7 @@ func captureRecoveryExpectedAfter(
 			Managed:     true,
 			ContentHash: string(action.DesiredHash),
 		}, nil
-	case CaptureRemove, CaptureRetireAbsent:
+	case CaptureHandoff, CaptureRemove, CaptureRetireAbsent:
 		expected, err := expectedPathStateFromMutation(action)
 		if err != nil {
 			return recovery.ExpectedPathState{}, recoveryManagedMembership{}, err
@@ -609,7 +671,7 @@ func expectedPermissionMode(applies bool, mode os.FileMode) *recovery.Permission
 
 func expectedPathKindForAction(action pathMutation) (string, error) {
 	if action.ContentKind != "" {
-		if !action.Subject.IsZero() && len(action.ConsumerTargets) != 0 {
+		if !action.Subject.IsZero() && (len(action.ConsumerTargets) != 0 || action.HookHostTargets != nil) {
 			switch action.ContentKind {
 			case realization.PathProjectionFile:
 				return recovery.PathKindFile, nil

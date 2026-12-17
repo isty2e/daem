@@ -139,6 +139,10 @@ func TestCLIRecoversMetadataOnlyAgentConfigReleaseAndPreservesFenceProjection(t 
 	if err != nil {
 		t.Fatal(err)
 	}
+	code, refusal := runAgentConfigUnmanageCLI(t, "release", "agent-config", "preferences", "--manifest", paths.ManifestPath, "--dry-run", "--json")
+	if code != 1 || !bytes.Contains(refusal, []byte("recover")) {
+		t.Fatalf("release did not direct the user to the interrupted operation: %d %s", code, refusal)
+	}
 	safety := ownershiptest.ArmPermissionRecovery(t, paths, ".pi/settings.json")
 
 	prepared, err := workflowrecover.Plan(t.Context(), workflowrecover.PlanInput{ManifestPath: paths.ManifestPath})

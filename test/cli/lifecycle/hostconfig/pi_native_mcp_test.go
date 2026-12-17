@@ -4,62 +4,22 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
-	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiSharedMCPAuthoringAndRelockingDoNotQueryPi(t *testing.T) {
+func TestPiMCPApplyConvergesAndRemovesWithMissingPi(t *testing.T) {
 	project := newMCPCLIProject(t)
-	log := installNativeVersionFixture(t, project.root, "1.0.2")
-	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
-	exit, stdout, stderr := runMCPCLI(t, "add", "mcp-server", "context7", "node", "--manifest", project.manifestPath, "--target", "pi", "--scope", "project", "--arg", "server.js")
-	if exit != 0 {
-		t.Fatalf("add = %d, %s, %s", exit, stdout, stderr)
-	}
-	testkit.AssertPathMissing(t, log)
-	manifest, err := declarationmanifest.Decode(testkit.ReadFile(t, project.manifestPath))
-	if err != nil || len(manifest.Extensions()) != 0 || len(manifest.MCPServers()) != 1 || manifest.MCPServers()[0].Bindings()[0].Backend() != desiredmcp.BackendShared {
-		t.Fatalf("shared manifest = %#v, %v", manifest, err)
-	}
-	before := testkit.ReadFile(t, project.lockfilePath)
-	locked, err := lockfile.Load(t.Context(), project.lockfilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(locked.Locked.Subjects()) != 1 {
-		t.Fatalf("shared settings have fictional package subjects: %#v", locked.Locked.Subjects())
-	}
-	projection, present, err := locked.Locked.Subjects()[0].ManagedAggregateContribution()
-	if err != nil || !present || projection.Contribution().CodecContractID() != aggregate.MCPCodecPiSharedStdio {
-		t.Fatalf("recorded shared projection = %#v, %v", projection, err)
-	}
-	if _, provider := locked.Locked.Subjects()[0].MCPProviderContribution(); provider {
-		t.Fatal("shared settings have an adapter dependency")
-	}
-	testkit.AssertPathMissing(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath))
-	t.Setenv("PATH", t.TempDir())
-	runMCPLock(t, project)
-	if string(before) != string(testkit.ReadFile(t, project.lockfilePath)) {
-		t.Fatal("lock regeneration reselected backend")
-	}
-}
-
-func TestPiNativeMCPApplyConvergesAndRemovesWithMissingPi(t *testing.T) {
-	project := newMCPCLIProject(t)
-	log := installNativeVersionFixture(t, project.root, "1.0.2")
+	log := installPiVersionFixture(t, project.root, "1.0.2")
 	unsetEnvForMCPDelegateTest(t, "SOURCE_TOKEN")
-	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
+	testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest("project"))
 	testkit.WriteFile(t, project.root, aggregate.PiProjectMCPConfigPath, `{"unmanaged":true,"mcpServers":{"manual":{"command":"echo","env":{"TOKEN":"host-only"}}}}`)
 	runMCPLock(t, project)
 	exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 	if exit != 0 {
-		t.Fatalf("native apply = %d, %s, %s", exit, stdout, stderr)
+		t.Fatalf("Pi MCP apply = %d, %s, %s", exit, stdout, stderr)
 	}
 	configPath := filepath.Join(project.root, aggregate.PiProjectMCPConfigPath)
 	var config struct {
@@ -68,7 +28,7 @@ func TestPiNativeMCPApplyConvergesAndRemovesWithMissingPi(t *testing.T) {
 			Command  string            `json:"command"`
 			Args     []string          `json:"args"`
 			Env      map[string]string `json:"env"`
-			Enabled  bool              `json:"enabled"`
+			Enabled  *bool             `json:"enabled"`
 			Exposure string            `json:"exposure"`
 		} `json:"mcpServers"`
 	}
@@ -76,25 +36,17 @@ func TestPiNativeMCPApplyConvergesAndRemovesWithMissingPi(t *testing.T) {
 		t.Fatal(err)
 	}
 	managed := config.Servers["context7"]
-	if !config.Unmanaged || len(config.Servers) != 2 || managed.Command != "node" || !managed.Enabled || managed.Exposure != "codemode" || managed.Env["TOKEN"] != "${SOURCE_TOKEN}" {
-		t.Fatalf("native config = %#v", config)
+	if !config.Unmanaged || len(config.Servers) != 2 || managed.Command != "node" || managed.Enabled != nil || managed.Exposure != "" || managed.Env["TOKEN"] != "${SOURCE_TOKEN}" {
+		t.Fatalf("Pi MCP config = %#v", config)
 	}
-	calls := strings.Fields(string(testkit.ReadFile(t, log)))
-	if len(calls) == 0 {
-		t.Fatal("native apply skipped fixed-contract qualification")
-	}
-	for _, call := range calls {
-		if call != "--version" {
-			t.Fatalf("unexpected package/server operation: %q", calls)
-		}
-	}
+	testkit.AssertPathMissing(t, log)
 
 	testkit.WriteFile(t, project.root, "daem.toml", "version = 1\ntargets = [\"pi\"]\n")
 	t.Setenv("PATH", t.TempDir())
 	runMCPLock(t, project)
 	exit, stdout, stderr = runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 	if exit != 0 {
-		t.Fatalf("stored-native removal with missing Pi = %d, %s, %s", exit, stdout, stderr)
+		t.Fatalf("stored Pi removal with missing Pi = %d, %s, %s", exit, stdout, stderr)
 	}
 	config.Servers = nil
 	if err := json.Unmarshal(testkit.ReadFile(t, configPath), &config); err != nil {
@@ -105,41 +57,11 @@ func TestPiNativeMCPApplyConvergesAndRemovesWithMissingPi(t *testing.T) {
 	}
 }
 
-func TestPiNativeMCPQualificationRefusesBeforePublication(t *testing.T) {
-	for _, test := range []struct{ name, version, settings string }{
-		{"old host", "1.0.1", "{}"},
-		{"disabled builtin", "1.0.2", `{"extensions":["-builtin:mcp"]}`},
-		{"adapter replacement", "1.0.2", `{"packages":["npm:pi-mcp-adapter@2.15.0"]}`},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			project := newMCPCLIProject(t)
-			installNativeVersionFixture(t, project.root, test.version)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
-			testkit.WriteFile(t, project.root, ".pi/settings.json", test.settings)
-			runMCPLock(t, project)
-			exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
-			if exit == 0 {
-				t.Fatalf("unqualified native publication succeeded: %s/%s", stdout, stderr)
-			}
-			testkit.AssertPathMissing(t, filepath.Join(project.root, aggregate.PiProjectMCPConfigPath))
-			testkit.AssertFileContent(t, filepath.Join(project.root, ".pi/settings.json"), test.settings)
-			locked, err := lockfile.Load(t.Context(), project.lockfilePath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			projection, present, err := locked.Locked.Subjects()[0].ManagedAggregateContribution()
-			if err != nil || !present || projection.Contribution().CodecContractID() != aggregate.MCPCodecPiNativeStdio {
-				t.Fatal("qualification failure changed the recorded backend")
-			}
-		})
-	}
+func piMCPManifest(scope string) string {
+	return "version = 1\ntargets = [\"pi\"]\n\n[[mcp_server]]\nname = \"context7\"\ntargets = [\"pi\"]\nscope = \"" + scope + "\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"server.js\"]\nenv = { TOKEN = { from_env = \"SOURCE_TOKEN\" } }\n"
 }
 
-func nativePiManifest(scope string) string {
-	return "version = 1\ntargets = [\"pi\"]\n\n[[mcp_server]]\nname = \"context7\"\ntargets = [\"pi\"]\nscope = \"" + scope + "\"\nbackend = \"native\"\ntransport = \"stdio\"\ncommand = \"node\"\nargs = [\"server.js\"]\nenv = { TOKEN = { from_env = \"SOURCE_TOKEN\" } }\n"
-}
-
-func installNativeVersionFixture(t *testing.T, root string, version string) string {
+func installPiVersionFixture(t *testing.T, root string, version string) string {
 	t.Helper()
 	bin := filepath.Join(root, "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
@@ -155,17 +77,17 @@ func installNativeVersionFixture(t *testing.T, root string, version string) stri
 	return log
 }
 
-func TestPiNativeMCPGlobalRemovalWithMissingPi(t *testing.T) {
+func TestPiMCPGlobalRemovalWithMissingPi(t *testing.T) {
 	project := newMCPCLIProject(t)
 	t.Setenv("HOME", filepath.Join(project.root, "home"))
 	t.Setenv("PI_CODING_AGENT_DIR", "")
-	installNativeVersionFixture(t, project.root, "1.0.2")
+	installPiVersionFixture(t, project.root, "1.0.2")
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
-	testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("global"))
+	testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest("global"))
 	runMCPLock(t, project)
 	exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes")
 	if exit != 0 {
-		t.Fatalf("global native apply = %d, %s, %s", exit, stdout, stderr)
+		t.Fatalf("global Pi MCP apply = %d, %s, %s", exit, stdout, stderr)
 	}
 	globalPath := filepath.Join(project.root, "home", ".pi", "agent", "mcp.json")
 	if _, err := os.Stat(globalPath); err != nil {

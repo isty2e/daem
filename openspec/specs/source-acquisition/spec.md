@@ -36,12 +36,12 @@ Symbolic names exclude leading or trailing `/`, `//`, `..`, `@{`, whitespace, `~
 
 #### Scenario: A floating declaration advances
 
-- **WHEN** the same admitted branch selector resolves to a new commit on a later lock
+- **WHEN** the same admitted branch selector resolves to a new commit during an explicit update
 - **THEN** the source identity stays the same while `resolved_ref` records the new commit
 
 ### Requirement: Reuse a qualified cache for a pinned Git commit
 
-For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Try the declared remote when cache data is missing. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly. `lock --dry-run` and `outdated` use temporary caches.
+For a full remote commit pin, daem SHALL try the qualified cache for the declared locator before contacting the remote. Reuse a verified export or prepare one from a complete cached snapshot. Root listings qualify only their selected tree or file. Try the declared remote when cache data is missing. A proven absent path, authority failure or failed observation is not a cache miss. Resolve symbolic selectors freshly when choosing a version. `lock --dry-run`, `update --dry-run` and `outdated` use temporary caches.
 
 #### Scenario: A cached exact remote pin is available with no network
 
@@ -57,6 +57,12 @@ For a full remote commit pin, daem SHALL try the qualified cache for the declare
 
 - **WHEN** the cached commit's tree proves that the selected path is absent
 - **THEN** daem reports a source path error without refreshing the remote
+
+#### Scenario: A moving Git selector still has a compatible lock
+
+- **WHEN** the lock records commit A for the declared repository, path and selector, and the branch or tag has moved to B
+- **THEN** when `lock`, `status`, `apply` or their rechecks need that input, they request A and verify the locked input and any derived output against the original declaration
+- **AND** if A is unavailable or fails verification, daem reports the failure without substituting B
 
 ### Requirement: Observe Git format at the declared source
 
@@ -75,7 +81,7 @@ Current source resolution refuses a symlink as the selected artifact or inside i
 
 An S3 URI `s3://bucket/key` selects one object, not a prefix or bucket. Reject query strings, fragments, embedded credentials, empty keys and keys ending in `/`. The source can request `version_id` and override `region`; otherwise region and credentials come from the AWS SDK configuration. Formats are `file` (default), `tar`, and `tar.gz` (`tgz` is an alias). Do not mix values from different source kinds; unused empty fields that the decoder treats as absent do not select another kind.
 
-`resolved_ref` records the returned VersionId, or the requested ID if none is returned. Always record the materialized content hash. An exact verified hit for an explicitly versioned source can be resolved without AWS configuration, credentials or network access. Unversioned sources refetch on a later resolution. An ETag alone is not immutable identity.
+`resolved_ref` records the returned VersionId, or the requested ID if none is returned. Always record the materialized content hash. When choosing a version without a `version_id`, fetch the current object. When synchronizing or consuming a matching lock, request its recorded immutable version, even if the declaration omitted `version_id`. A verified hit for that exact request permits reuse without AWS configuration, credentials or network access. Without an immutable version, refetch and compare the observed identity. An ETag alone is not a version, and S3 can overwrite the `null` version.
 
 #### Scenario: A versioned object has a verified exact cache hit
 
@@ -86,6 +92,26 @@ An S3 URI `s3://bucket/key` selects one object, not a prefix or bucket. Reject q
 
 - **WHEN** a global skill uses a project-relative local source path
 - **THEN** daem rejects it instead of resolving it differently according to the caller's directory
+
+#### Scenario: A versionless declaration selected an immutable S3 version
+
+- **WHEN** the lock records version A and the current object is now version B
+- **THEN** if `lock`, `status` or `apply` needs the object, daem uses A or reports that A could not be obtained or verified; it never substitutes B
+
+#### Scenario: An S3 null version changes in place
+
+- **WHEN** a selected whole-file input with version ID `null` is overwritten with different content under the same version ID
+- **THEN** daem reads the object again and detects that the content no longer matches the lock
+
+### Requirement: Read working inputs only for required checks
+
+`status` and ordinary `apply` SHALL request source contents only for required checks and effects. Read working inputs afresh, including S3 objects without an immutable version. Distinguish changes to [required keys](../native-document-lifecycle/spec.md#requirement-verify-the-keys-needed-by-the-selected-operation) from changes to the whole object. An unavailable or invalid required source cannot establish absence.
+
+#### Scenario: No operation depends on an unversioned object
+
+- **WHEN** a valid lock records zero active keys and no selected effect or check depends on the working object
+- **THEN** `status` and `apply` do not fetch it to look for new keys
+- **AND** if deletion of a live managed key instead depends on its absence from that object, daem must check the current contents even with zero active keys
 
 ### Requirement: Enforce source budgets on data, not just reported sizes
 

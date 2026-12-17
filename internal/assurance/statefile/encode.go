@@ -17,6 +17,12 @@ import (
 )
 
 func persistedSnapshot(snapshot durable.Snapshot) snapshotDTO {
+	if snapshot.HasHookAssetEvidence() {
+		return persistedSnapshotAtVersion(snapshot, hookEvidenceVersion)
+	}
+	if snapshot.HasRetainedInstallations() {
+		return persistedSnapshotAtVersion(snapshot, retainedAssetSnapshotVersion)
+	}
 	if snapshot.HasRecordedCodexHome() {
 		return persistedSnapshotAtVersion(snapshot, codexHomeSnapshotVersion)
 	}
@@ -59,13 +65,22 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 			mode := uint32(state.FileMode())
 			fileMode = &mode
 		}
-		consumerTargets := make([]string, 0, len(state.ConsumerTargets()))
-		for _, consumer := range state.ConsumerTargets() {
-			consumerTargets = append(consumerTargets, string(consumer))
+		var consumerTargets, prepared, legacy targetList
+		if work, current := state.HookAssetWork(); current {
+			prepared = persistedTargets(work.Prepared())
+			legacy = persistedTargets(work.Legacy())
+		} else {
+			consumerTargets = persistedTargets(state.ConsumerTargets())
+		}
+		var retain json.RawMessage
+		if state.RetainsInstallation() {
+			retain = json.RawMessage("true")
 		}
 		persisted.ManagedPaths = append(persisted.ManagedPaths, managedPathDTO{
-			Subject:          persistedSubject(state.Subject()),
-			ConsumerTargets:  consumerTargets,
+			RetainInstallation: retain,
+			Subject:            persistedSubject(state.Subject()),
+			ConsumerTargets:    consumerTargets,
+			PreparedTargets:    prepared, LegacyTargets: legacy,
 			Scope:            string(state.Scope()),
 			Destination:      state.Destination().String(),
 			ContentHash:      string(state.ContentHash()),
@@ -80,6 +95,7 @@ func persistedSnapshotAtVersion(snapshot durable.Snapshot, version int) snapshot
 		persisted.ManagedAggregateBaselines = append(
 			persisted.ManagedAggregateBaselines,
 			managedAggregateV10DTO{
+				HookAssetEvidence:     persistedHookEvidence(state.HookInputs()),
 				Subject:               persistedSubject(state.Subject()),
 				PlacementID:           contribution.PlacementID(),
 				Target:                string(contribution.Target()),

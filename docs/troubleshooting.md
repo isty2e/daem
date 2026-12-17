@@ -33,7 +33,7 @@ exit-code behavior.
   [drift](#a-managed-output-drifted),
   [same-name skills at several paths](#same-skill-name-at-multiple-agent-paths).
 - MCP: [missing environment sources](#missing-mcp-environment-sources),
-  [Pi provider or config mismatch](#pi-mcp-provider-or-config-is-not-current).
+  [Pi entry blocked or missing in Pi](#pi-mcp-entry-is-blocked-or-missing-in-pi).
 - Extensions: [unclaimed carrier](#external-carrier-is-present-but-unclaimed),
   [order change](#extension-order-changed-after-carrier-updates),
   [refresh failure](#extension-refresh-was-refused-or-failed),
@@ -236,16 +236,17 @@ two can keep apply blocked. To consolidate into the previously configured
 `CODEX_HOME`, start with no interrupted work and leave plugin declarations
 unchanged:
 
-1. Select the home that contains the managed `agent_config` files and save their
-   declarations. Preview `daem unmanage agent-config <id> --dry-run` for each,
-   then run it without `--dry-run`. It releases management without editing the
-   Codex files.
+1. Select the home that contains the managed `agent_config` files. For each,
+   preview `daem unmanage agent-config <id> --dry-run`, then run it without
+   `--dry-run`. Confirm `daem release agent-config <id>` to release local
+   management without editing the Codex files. Keep the recipes.
 2. Select the original `~/.codex` location. Save and remove the declarations
    for the global instructions, MCP entries, or hooks managed there. Run
    `daem lock` and preview `daem apply --target codex --dry-run` before applying
    their removal.
 3. Select the destination home, restore the saved declarations, and run
-   `daem lock`. Preview `daem apply --target codex --manage-existing --dry-run`
+   `daem lock`. Clear each exclusion with `daem manage agent-config <id>`.
+   Preview `daem apply --target codex --manage-existing --dry-run`
    and confirm the plan if it shows the expected new outputs and matching settings.
 
 ## Same Skill Name At Multiple Agent Paths
@@ -314,62 +315,43 @@ start the server later.
 Put the variable names, not their values, in the manifest. A defined empty
 value counts as present; that does not establish authentication.
 
-## Pi MCP Provider Or Config Is Not Current
+## Pi MCP Entry Is Blocked Or Missing In Pi
 
-Start with the recorded form. `backend = "shared"` writes configuration
-independently of the reader; an omitted backend means legacy Adapter.
+If daem rejects `backend` or asks you to relock an older Pi entry, start
+with [Upgrading Pi MCP](install.md#upgrading-pi-mcp). The server no longer
+requires a package, even if the declaration never had that field.
 
-```bash
+```sh
 daem status --target pi --verbose
 daem apply --target pi --dry-run --diff
+daem doctor --target pi
 ```
 
-- If shared settings are current but the server does not appear in Pi, run
-  `daem doctor --target pi`. Check whether the builtin is excluded, whether
-  there's an Adapter installation, and whether the same name appears at both
-  scopes. These checks use settings and installed metadata without running Pi.
-- To move a legacy entry to the shared form without removing it from the file,
-  follow [Switching Existing Pi Entries To The Shared Form](host-integrations.md#switching-existing-pi-entries-to-the-shared-form).
-- For Native, `host_prerequisite = unqualified` reports an unobservable/incompatible
-  Pi version, disabled/unobserved builtin, configured Adapter intent or unobserved
-  settings. Inspect its reason and detail; daem neither repairs settings nor
-  changes the backend. Plain status still reports the other targets, while
-  `status --check` and dry-run fail for the blocker. Confirmed apply refuses the
-  selected plan before publication; use an explicit `--target` for independent work.
-  Enabled Native servers connect at Pi startup, subject to project trust.
-- A configured Adapter package must be removed from user/project settings before
-  Native qualification, even with `extensions: []`, an exclusion filter or an
-  `autoload: false` delta. Installation absence is not an exception, and Native
-  qualification does not execute npm/pnpm/Bun location queries. See
-  [Pi Native And Adapter](host-integrations.md#pi-native-and-adapter) for the
-  bounded source-intent checks.
-- To switch between the two legacy forms, follow
-  [Moving From Adapter To Native](host-integrations.md#moving-from-adapter-to-native).
-- For Adapter, `provider_prerequisite` reports package presence and the freshly observed
-  exact version separately from config projection. Supported stable versions
-  are `>=2.13.0` and `<3.0.0`; `2.15.0` is the deeply inspected artifact, not a
-  permanently pinned version.
-- A project provider may require Pi project trust before it loads. A global
-  provider can read project MCP layers even under `pi --no-approve`; an
-  unowned eager entry may execute before trust. Legacy Adapter entries use `lazy`; daem
-  does not sanitize other project MCP files. Review `.mcp.json` and
-  `.pi/mcp.json` before using a global provider.
-- A conflicting `effective_shadowing` names a higher-layer same-name definition.
-  Review the six provider layers in the Host Integration Contract; daem mutates only the
-  selected `.pi/mcp.json` or agent-root `mcp.json`.
-- `EFFECTIVE_STATE_UNOBSERVED` means a supported effective-config observer lacks
-  usable current evidence. Inspect the reported Pi layers before treating the
-  binding as unshadowed. `EFFECTIVE_OBSERVER_UNSUPPORTED` instead identifies a
-  placement without that observer; it is available in verbose/JSON output,
-  not repeated as a per-resource basic warning.
-- After removing a managed binding, a lower unowned definition may become
-  effective. That is reported as fallback, not deleted.
-- If the package was manually removed or disabled, rerun the reviewed apply.
-  Historical install evidence never substitutes for fresh package and config
-  observation.
-
-Use `daem remove extension <provider-id>` only when the provider package itself
-is also undesired. Removing only the MCP row intentionally keeps the provider.
+- **Name rejected:** Check active Pi names at both scopes. `a-b` conflicts
+  with `a_b`, even in separate declarations in different scopes. `--ignore`
+  can't fix a declaration. If the conflict is with an entry already in the
+  destination file, inspect who owns it. A deferred removal of `a_b` also
+  defers an insertion of `a-b` that depends on it. Spelling changes do not
+  transfer ownership.
+- **Missing or changed entry:** Check the selected project or Pi agent root,
+  the recorded definition and the [supported file fields](host-integrations.md#what-changes-in-the-file).
+  A missing managed entry is a conflict, not a request to reinstall. For an
+  upgrade, restore the previously managed value and keep its declared stdio
+  fields unchanged, or arrange a separate [release](cli.md#release).
+  Matching only the new command is not enough. Daem won't repair a different
+  value or adopt it to finish an upgrade.
+- **Changes can't be combined:** Apply old record upgrades and removals
+  first. Leave additions, new adoptions and edits out of that file's plan
+  until the next lock and apply. `--ignore` cannot split an unsupported
+  combination. If one file requires both old Native and old Adapter formats,
+  daem won't guess which to use. Preserve the file and records for diagnosis.
+- **Current in daem, missing in Pi:** `status` checks the entry, not which
+  definition Pi loads. Check `doctor` for an excluded builtin, a configured
+  Adapter, the same name at both scopes or unavailable evidence. Review
+  [startup and trust risks](host-integrations.md#pi-mcp), then inspect `/mcp`
+  in the intended Pi session. A global Adapter can run eager project entries
+  before trust. Removing one definition can expose another. Daem doesn't
+  change Pi settings or install a reader to resolve this.
 
 ## External Carrier Is Present But Unclaimed
 
@@ -620,7 +602,7 @@ is unchanged.
 
 ## Manifest Metadata Update Was Interrupted
 
-An interrupted `add`, `remove`, `unmanage` or `import agent-config` can leave a
+An interrupted `add`, `remove`, `manage`, `unmanage` or `import agent-config` can leave a
 published metadata marker. A command that requires a settled file set can stop
 with `interrupted file-set transaction`. `daem lock --dry-run` can still
 compare the files as they stand; its success does not clear the marker or
@@ -630,19 +612,19 @@ command and the record it left:
 | Evidence | Action |
 | --- | --- |
 | Active Apply journal (`interrupted_apply`), including after `replace agent-config` | Start with `daem recover --dry-run` using the original manifest selection. Finish journal recovery before retrying a write; it leaves independent declaration transactions alone. |
-| Interrupted `unmanage agent-config` with a management-release journal | Preview `daem recover` with `--dry-run` under the original selection. It settles the release's own file-set and then its management records without changing host content. |
+| Interrupted legacy `unmanage agent-config` with a management-release journal | Preview `daem recover` with `--dry-run` under the original selection. It settles the release's own file-set and then its management records without changing host content. |
 | Already-retired journal with cleanup left (`journal_cleanup_incomplete`) | If you intend to apply, start with `daem apply --dry-run`. It shows cleanup if the records qualify. To clear only the journal, start with `daem recover --dry-run`. |
 | Interrupted `import agent-config` | Do not resend the approved write. Preview the same request with `--dry-run --json`. If it offers `operation: "recovery"`, review the files and direction and approve the new recovery fingerprint. See [Retrying `import agent-config`](cli.md#retrying-import-agent-config). |
-| Interrupted `add` or `remove` involving only the manifest and default lockfile | Run `daem recover --declarations --dry-run` with the same manifest selection. Keep `--declarations` when you [approve the current plan](#approving-a-recovery-plan) to settle the record without making a new edit. |
-| The selected manifest and default lockfile already match the completed update | `daem outdated` still refuses. To refresh the lockfile, `daem lock` can clear a verified completed record, then resolves sources again, so floating inputs can advance. A blocking retired journal is cleared first if both records qualify. If you intend to apply, `daem apply --dry-run` shows eligible cleanup without performing it. |
-| Interrupted `unmanage` with a file-set record that includes State or a registry | Retry the write with the original workspace and resource selection only if you still want the release. The command checks the recorded files against its write scope, settles the record, then prepares the new release. Otherwise leave the record in place. |
+| Interrupted `add`, `remove`, `manage` or `unmanage` involving only the manifest and default lockfile | Run `daem recover --declarations --dry-run` with the same manifest selection. Keep `--declarations` when you [approve the current plan](#approving-a-recovery-plan) to settle the record without making a new edit. |
+| The selected manifest and default lockfile already match the completed update | `daem outdated` and `daem update` still refuse. `daem lock` can clear a verified completed record and synchronize the manifest while retaining matching versions. A blocking retired journal is cleared first if both records qualify. If you intend to apply, `daem apply --dry-run` shows eligible cleanup without performing it. |
+| Older `unmanage extension` record covering State or a registry | Preserve the record. Use the version that wrote it with the original workspace and selection to finish the release. The new policy commands and `recover --declarations` cannot settle it. |
 | Interrupted state migration | Use `daem migrate state --recover --dry-run`. |
 | Marker version 1 or 2 | Current daem preserves it. Finish recovery with the version that wrote it before upgrading. |
 | Invalid/incomplete evidence, out-of-authority target or unclassifiable before/after image | Preserve diagnostics/state for manual inspection; repair before journal recovery. Never edit recorded files independently or delete the marker. |
 | StateDir access/identity cannot be established | Restore it before recovery, even if a journal was observed. An accessible RecoveryDir child is insufficient. Do not retry a write as if a marker existed. |
 | Bounded census overflow with accessible StateDir | Journal recovery may proceed if RecoveryDir is readable, but the census fence remains. This is neither a marker nor named residue; do not infer a retry or prefix-deletion remedy. |
 
-After an interrupted `import agent-config`, `outdated` or a lock write can
+After an interrupted `import agent-config`, `outdated`, `update` or a lock write can
 reject the capture record as invalid evidence or say that marker version 4
 was written by a newer daem. The import command reads that format. Use its
 capture recovery preview before attempting an upgrade or manual repair.
@@ -661,7 +643,7 @@ recorded-target diagnostic helps identify the mismatch; do not delete the
 marker or treat its paths alone as permission to modify another file.
 
 Markerless `.daem-tmp-*`, legacy `.metadata-stage-*`, `.daem-tombstone-*` or
-`.daem-cleanup-*` residue is a separate fence. Authoring/unmanage retry, refresh
+`.daem-cleanup-*` residue is a separate fence. Authoring retries, refresh
 and recover do not remove it. Preserve it; never delete, rename or empty by
 prefix. `recover` reporting `no recoverable journal operation` does not mean the
 state directory is clear: any observed continuing file-set fence still blocks
@@ -670,8 +652,7 @@ Preserve the residue, selected manifest/lock, state/registry records, and error
 output for manual analysis of its origin and any retained backup data; the name
 alone cannot establish safe disposal. If a recoverable journal exists, resolve
 it first, then follow the table for any remaining marker. Leftover siblings
-still block until independently resolved. `unmanage` does not inspect or repair
-metadata transactions while journal authority remains.
+still block until independently resolved.
 
 ## Lockfile Is Missing Or Stale
 
@@ -682,10 +663,10 @@ daem lock --dry-run --verbose
 daem lock
 ```
 
-`add` and `remove` update the manifest and lockfile together. A floating source
-can resolve differently on a later lock; use `daem outdated` when you only want
-to inspect whether locked sources can advance and no file-set record is pending.
-If one is pending, see [Manifest Metadata Update Was Interrupted](#manifest-metadata-update-was-interrupted).
+`add` and `remove` update the manifest and lockfile together. If a branch
+moved but `lock` reports no change, it kept the recorded commit. Check
+`daem outdated`, then run [`daem update`](cli.md#update) to advance it.
+If daem reports a pending transaction, see [Manifest Metadata Update Was Interrupted](#manifest-metadata-update-was-interrupted).
 
 ## Lockfile Is Damaged
 
@@ -695,7 +676,7 @@ The previous lock could not be compared, and floating sources may resolve to
 different versions. Preview host changes with `daem apply --dry-run --diff`
 after rebuilding if you intend to apply the result.
 
-Rebuilding requires an intact current-version header and a damaged TOML body.
+Rebuilding requires an intact schema 7, 8 or 9 header and a damaged TOML body.
 If the version is unreadable or the contents are valid TOML but do not match
 the lock schema, restore a known-good lockfile instead. For a newer schema,
 use a daem version that reads it. If the lock destination overlaps an input,
@@ -749,7 +730,7 @@ pin, not the previously managed pin.
    show the target. Confirm the resulting management with a fresh status.
 
 `recover` handles daem journals, not native Pi rollback. Removal, refresh,
-adoption and unmanage cannot abandon a pending pin change. If the original
+adoption and release cannot abandon a pending pin change. If the original
 pending target or exact scoped evidence cannot be restored, there is no
 supported automatic cancel or rollback; preserve evidence for manual analysis.
 See [Pi pin transitions](../openspec/specs/carrier-lifecycle/spec.md#requirement-keep-a-managed-pi-git-pin-transition-exact-and-resumable).
@@ -775,8 +756,8 @@ daem apply --dry-run --verbose
 - Global removal proves only that no other daem manifest claims the same
   carrier. It cannot detect arbitrary external projects that still use it.
 
-Use `unmanage extension` instead when the intended outcome is to retain the Pi
-relation and release only daem's management authority.
+To keep the Pi relation, exclude it with `unmanage extension` and then
+use `release extension` to give up local management.
 
 ## A Managed Output Drifted
 
@@ -812,13 +793,10 @@ Choose the intended direction before changing files:
   general automatic baseline-restore or force-overwrite command. If the baseline
   is unavailable or uncertain, stop for manual analysis rather than deleting
   state or replacing the output speculatively.
-- **Release ownership:** removing a declaration and applying is a removal path,
-  not a way to leave the output in place. For an agent configuration declaration,
-  [`unmanage agent-config`](cli.md#unmanage-agent-config) keeps the current file
-  contents and releases the whole declaration's management. It can also
-  release retained management after you remove the declaration. For an
-  eligible extension, [`unmanage extension`](cli.md#unmanage-extension) keeps
-  the host relation; it cannot release a pending Pi pin change.
+- **Release ownership:** removing a declaration and applying requests removal.
+  To keep the output, [exclude it](cli.md#unmanage) and [release it](cli.md#release).
+  If the declaration is already gone, specify its original scope and target
+  when excluding it. A pending Pi pin change still blocks release.
 
 If the reason is `wrong_output_kind`, the recorded file or directory has been
 replaced by another kind of entry, such as a symlink. Daem leaves it alone.
@@ -839,18 +817,25 @@ and `daem apply`. When the removed key or dedicated file is already absent at
 its recorded destination, apply drops the management records without writing
 the configuration.
 
+If `status` reports `stale_lock` for a key you planned to remove, check the
+sources that feed the same file. For example, after you drop `ui.model` and
+relock, restoring `ui.model` or setting `ui` to a string blocks deletion.
+Review `daem lock --dry-run` and relock the values you want. If the check
+reports `missing_live_observation` for the source, restore access and make
+sure the source parses, even if the lock lists no keys for it.
+
 When a key has changed since daem last applied it, dropping the key from its
 source or removing the declaration does not let apply delete the changed value.
 If you want the key gone, save any changes you need, remove only that key from
-the host file, and preview apply again. If the declaration still manages other
-keys, `unmanage agent-config` would also release their management. To keep managing
+the host file, and preview apply again. To keep the key but stop managing
+it, pass the same `--key` pointer to [`unmanage` and `release`](cli.md#unmanage).
+Omitting `--key` selects the entire configuration. To keep managing
 the current value, add that value back to the source, run `daem lock`, and
 preview apply again.
 
-For a dedicated file that has changed, apply leaves it in place. After removing
-the declaration, use `unmanage agent-config` to release management and keep the
-file. If you want the file gone, save any changes you need, delete the file, and
-preview apply again.
+For a dedicated file that has changed, apply leaves it in place. To keep the
+file, exclude the configuration and release it. If you want it gone, save
+any changes you need, delete the file, and preview apply again.
 
 ## NFS-Backed Home Or Workspace
 

@@ -9,5 +9,5 @@ import (
 
 func decodeBlockFields(content []byte, span declaration.DocumentRange, target any) error {
 	metadata, err := tomlfields.DecodeAdmitted(context.Background(), content[span.Start:span.End], target)
-	return declaration.PositionManifestKeyError(content, span, metadata, err)
+	return declaration.ValidateManifestFields(content, span, metadata, err)
 }

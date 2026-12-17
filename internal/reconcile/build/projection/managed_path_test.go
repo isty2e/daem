@@ -15,6 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
+	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/test/outputtest"
 )
@@ -332,6 +333,53 @@ func TestBuildManagedPathDecisionsCorrelatesExactCrossPlacementRelocation(t *tes
 	}
 }
 
+func TestMergeCannotDeferAnUnqualifiedSuccessor(t *testing.T) {
+	const oldPath, nextPath = ".opencode/skills/oracle", ".agents/skills/oracle"
+	installed := []target.Target{target.TargetOpenCode}
+	_, _, old := managedPathLock(t, "oracle", "oracle", installed, "before")
+	locked, supply, next := managedPathLockAt(t, "oracle", "oracle",
+		[]target.Target{target.TargetCodex, target.TargetOpenCode},
+		map[target.Target]string{target.TargetOpenCode: ".agents/skills"}, "after")
+
+	input := ManagedPathInput{
+		Locked: locked, Expectations: []ManagedPathExpectation{managedPathExpectation(t, next)},
+		SelectedTargets: planSelectedTargets(t, target.TargetOpenCode),
+		States: []durable.ManagedPathState{
+			managedPathState(t, old, installed, oldPath, "before"),
+			managedPathState(t, next, []target.Target{target.TargetCodex}, nextPath, "before"),
+		},
+		Evidence: []observe.ManagedPathEvidence{
+			managedPathEvidence(t, old, oldPath, true, "edited"),
+			managedPathEvidence(t, next, nextPath, true, "before"),
+		},
+	}
+	for _, tc := range []struct {
+		name         string
+		observations []observe.ExactSupplyObservation
+		wantDeferred int
+	}{
+		{"missing", nil, 0},
+		{"stale", []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, true)}, 0},
+		{"current", []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input.SupplyObservations = tc.observations
+			paths, err := BuildManagedPathDecisions(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := reconcile.NewResult(reconcile.ResultInput{Context: reconcile.ContextApply, ManagedPaths: paths})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deferred := result.OutputConflicts(topologyhook.Model{}, nil, reconcile.HookAssetSettlements{}, input.Evidence)
+			if !result.HasErrors() || len(deferred) != tc.wantDeferred {
+				t.Fatalf("drift at departure, %s arrival evidence: deferred %d, want %d", tc.name, len(deferred), tc.wantDeferred)
+			}
+		})
+	}
+}
+
 func TestReconcileManagedPathDesiredKeepsUnsupportedPlacementModePending(t *testing.T) {
 	_, _, projection := managedPathLock(t, "oracle", "oracle", []target.Target{target.TargetCodex}, "desired")
 	state := managedPathState(t, projection, []target.Target{target.TargetCodex}, ".agents/skills/oracle", "desired")
@@ -343,7 +391,7 @@ func TestReconcileManagedPathDesiredKeepsUnsupportedPlacementModePending(t *test
 		PlacementMode: realization.PathProjectionSymlink,
 	}
 
-	decision := reconcileManagedPathDesired(facts, current, state, true, nil, false)
+	decision := reconcileManagedPathDesired(facts, current, state, nil)
 	if decision.Kind() != reconcile.ManagedPathReplace || decision.Reason() != reconcile.ReasonContentChanged ||
 		decision.Detail() != "current path kind cannot satisfy the desired placement mode" {
 		t.Fatalf("decision = %#v, want pending replacement for unsupported placement mode", decision)

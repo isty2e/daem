@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
 func TestListOutputsUsesLockedSupplyAndClassifiesAggregateSubjects(t *testing.T) {
@@ -104,12 +105,20 @@ targets = ["codex"]
 	stdout.Reset()
 	stderr.Reset()
 	statusExit := testkit.RunVerboseCLI(
-		[]string{"status", "--manifest", manifestPath, "--target", "codex", "--check"},
+		[]string{"status", "--manifest", manifestPath, "--target", "codex", "--check", "--json"},
 		&stdout,
 		&stderr,
 	)
-	if statusExit == 0 {
-		t.Fatalf("status unexpectedly ignored missing source: stdout=%q stderr=%q", stdout.String(), stderr.String())
+	if statusExit != 1 {
+		t.Fatalf("status --check exit=%d: stdout=%q stderr=%q", statusExit, stdout.String(), stderr.String())
+	}
+	status := clijson.DecodePlan(t, stdout.Bytes())
+	reasons := make(map[string]string)
+	for _, row := range status.Actions {
+		reasons[row.ResourceID] = row.Reason
+	}
+	if *status.CheckClean || reasons["skill/oracle"] != "missing_live_observation" || reasons["hook/review"] != "unmanaged_output_exists" {
+		t.Fatalf("expected unavailable skill source alongside independently observed hook, got %+v", status.Actions)
 	}
 }
 

@@ -100,9 +100,6 @@ func TestApplyHookAssetEnrollment(t *testing.T) {
 			default:
 				testkit.AssertFileContent(t, codexHooks, localHook)
 				wantDeferrals[hookKind] = 1
-				if test.lateHook {
-					wantDeferrals[assetKind] = 1
-				}
 			}
 			if !maps.Equal(deferredKinds, wantDeferrals) {
 				t.Fatalf("deferred outputs = %v, want %v", deferredKinds, wantDeferrals)

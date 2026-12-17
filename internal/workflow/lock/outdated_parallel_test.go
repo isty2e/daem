@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestRunOutdatedReportsChangesWithoutWritingLockfile(t *testing.T) {
+func TestRunOutdatedIgnoresWorkingChangesWithoutWritingLockfile(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")
 	writeWorkflowTestFile(t, tempDir, "instructions/project.md", "before\n")
@@ -29,18 +29,24 @@ targets = ["codex"]
 	}
 	writeWorkflowTestFile(t, tempDir, "instructions/project.md", "after\n")
 
-	result, err := RunOutdated(context.Background(), OutdatedInput{ManifestPath: manifestPath})
-	if err != nil {
-		t.Fatalf("RunOutdated returned error: %v", err)
+	for _, parallelism := range []int{0, 1} {
+		result, err := RunOutdated(context.Background(), OutdatedInput{MaxParallelSourceOps: parallelism, ManifestPath: manifestPath})
+		if err != nil {
+			t.Fatalf("RunOutdated returned error: %v", err)
+		}
+		if result.LockfilePath != written.LockfilePath {
+			t.Fatalf("LockfilePath = %q, want %q", result.LockfilePath, written.LockfilePath)
+		}
+		if result.PreviousStatus() != PreviousComparable {
+			t.Fatalf("previous status = %q, want comparable", result.PreviousStatus())
+		}
+		if requireComparison(t, result).HasChanges() {
+			t.Fatal("outdated followed working edits")
+		}
 	}
-	if result.LockfilePath != written.LockfilePath {
-		t.Fatalf("LockfilePath = %q, want %q", result.LockfilePath, written.LockfilePath)
-	}
-	if result.PreviousStatus() != PreviousComparable {
-		t.Fatalf("previous status = %q, want comparable", result.PreviousStatus())
-	}
-	if !requireComparison(t, result).HasChanges() {
-		t.Fatal("Delta.HasChanges() = false, want true")
+	syncPreview, err := RunLock(t.Context(), LockInput{ManifestPath: manifestPath, DryRun: true})
+	if err != nil || !requireComparison(t, syncPreview).HasChanges() {
+		t.Fatalf("lock preview omitted working edits: %v", err)
 	}
 	afterLockfile, err := os.ReadFile(written.LockfilePath)
 	if err != nil {
@@ -48,6 +54,17 @@ targets = ["codex"]
 	}
 	if string(afterLockfile) != string(beforeLockfile) {
 		t.Fatal("RunOutdated changed lockfile bytes")
+	}
+
+	if err := os.Remove(filepath.Join(tempDir, "instructions/project.md")); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := RunUpdate(t.Context(), LockInput{ManifestPath: manifestPath}, nil)
+	if err != nil || requireComparison(t, updated).HasChanges() {
+		t.Fatalf("update read an unavailable working file: %v", err)
+	}
+	if data, err := os.ReadFile(written.LockfilePath); err != nil || string(data) != string(beforeLockfile) {
+		t.Fatal("update changed the locked working input", err)
 	}
 }
 
@@ -77,53 +94,6 @@ func TestRunLockDefaultParallelismWritesSameLockfileAsSequential(t *testing.T) {
 	}
 	if string(defaultContent) != string(sequentialContent) {
 		t.Fatalf("default lockfile bytes differ from sequential:\n%s\n---\n%s", defaultContent, sequentialContent)
-	}
-}
-
-func TestRunOutdatedSequentialParallelismPreservesNoWriteBehavior(t *testing.T) {
-	tempDir := t.TempDir()
-	manifestPath := filepath.Join(tempDir, "daem.toml")
-	writeWorkflowTestFile(t, tempDir, "instructions/project.md", "before\n")
-	writeWorkflowTestFile(t, tempDir, "daem.toml", `version = 1
-targets = ["codex"]
-
-[instructions.project]
-source = "instructions/project.md"
-targets = ["codex"]
-`)
-
-	written, err := RunLock(context.Background(), LockInput{ManifestPath: manifestPath})
-	if err != nil {
-		t.Fatalf("RunLock returned error: %v", err)
-	}
-	beforeLockfile, err := os.ReadFile(written.LockfilePath)
-	if err != nil {
-		t.Fatalf("ReadFile returned error: %v", err)
-	}
-	writeWorkflowTestFile(t, tempDir, "instructions/project.md", "after\n")
-
-	result, err := RunOutdated(context.Background(), OutdatedInput{
-		ManifestPath:         manifestPath,
-		MaxParallelSourceOps: 1,
-	})
-	if err != nil {
-		t.Fatalf("RunOutdated returned error: %v", err)
-	}
-	if result.LockfilePath != written.LockfilePath {
-		t.Fatalf("LockfilePath = %q, want %q", result.LockfilePath, written.LockfilePath)
-	}
-	if result.PreviousStatus() != PreviousComparable {
-		t.Fatalf("previous status = %q, want comparable", result.PreviousStatus())
-	}
-	if !requireComparison(t, result).HasChanges() {
-		t.Fatal("Delta.HasChanges() = false, want true")
-	}
-	afterLockfile, err := os.ReadFile(written.LockfilePath)
-	if err != nil {
-		t.Fatalf("ReadFile after outdated returned error: %v", err)
-	}
-	if string(afterLockfile) != string(beforeLockfile) {
-		t.Fatal("RunOutdated with MaxParallelSourceOps=1 changed lockfile bytes")
 	}
 }
 

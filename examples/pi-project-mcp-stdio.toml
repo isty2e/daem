@@ -1,20 +1,9 @@
-# Provider-mediated Pi project MCP example.
-#
-# This example retains the Adapter contract. The explicit pi-mcp-adapter
-# package reads project .pi/mcp.json after Pi trusts and loads the project.
-# Daem installs the declared provider through Pi before projecting the binding.
-# It does not prove project trust, provider activation, server connectivity,
-# authentication, or discovered tools.
+# Configure .pi/mcp.json in this project. Pi decides whether to trust the
+# project and when to start the server. Review the command before opening Pi.
+# Set CONTEXT7_API_TOKEN in Pi's environment, not in this file.
 
 version = 1
 targets = ["pi"]
-
-[[extension]]
-id = "pi-mcp-adapter-project"
-carrier = "pi-package"
-targets = ["pi"]
-scope = "project"
-source = { host_source = "npm:pi-mcp-adapter@^2.13.0" }
 
 [[mcp_server]]
 name = "context7"

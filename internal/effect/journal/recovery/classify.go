@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -232,7 +233,8 @@ func actionFromEntry(entry Entry) Action {
 	action := Action{
 		subject:             entry.subject,
 		Target:              entry.target,
-		ConsumerTargets:     append([]target.Target(nil), entry.consumerTargets...),
+		ConsumerTargets:     slices.Clone(entry.consumerTargets),
+		hookHosts:           slices.Clone(entry.hookHosts),
 		Scope:               entry.scope,
 		Destination:         entry.destination.String(),
 		ContentPath:         entry.contentPath,

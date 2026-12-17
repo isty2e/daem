@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
@@ -20,8 +21,8 @@ import (
 )
 
 type recoveryManagedState struct {
-	identity    recoveryStateIdentity
-	contentHash string
+	path    durable.ManagedPathState
+	targets []target.Target
 }
 
 type recoveryStateKey struct {
@@ -60,6 +61,28 @@ func recoveryStateKeyForManagedPath(state durable.ManagedPathState) recoveryStat
 	}
 }
 
+// Script requests select work, not journal identities. Bind the draft copy only
+// after both complete images (including their handlers) are available.
+func (action *pathMutation) bindHookAssetImages(before, after map[recoveryStateKey]recoveryManagedState) error {
+	key := recoveryStateKeyForAction(*action)
+	old, had := before[key]
+	next, has := after[key]
+	if had != (action.PreviousState != nil) || had && recoveryStateKeyForPreviousState(*action.PreviousState) != key {
+		return fmt.Errorf("previous installation does not match statefile_before")
+	}
+	if has != (action.Kind == CaptureCreate || action.Kind == CaptureReplace || action.Kind == CaptureRecord) {
+		return fmt.Errorf("expected installation does not match statefile_after")
+	}
+	if had {
+		if !slices.Equal(old.path.ConsumerTargets(), action.PreviousState.ConsumerTargets) {
+			return fmt.Errorf("previous script consumers do not match statefile_before")
+		}
+		action.PreviousState.ConsumerTargets = old.targets
+	}
+	action.ConsumerTargets = next.targets
+	return nil
+}
+
 func captureRecoveryStateBefore(action pathMutation, state map[recoveryStateKey]recoveryManagedState) (recoveryManagedMembership, error) {
 	if action.StateIndependent {
 		return recoveryManagedMembership{Managed: false}, nil
@@ -75,8 +98,8 @@ func captureRecoveryStateBefore(action pathMutation, state map[recoveryStateKey]
 	if !ok {
 		return recoveryManagedMembership{}, fmt.Errorf("missing state observation for %q", action.Destination)
 	}
-	if current.contentHash != string(action.PreviousState.ContentHash) {
-		return recoveryManagedMembership{}, fmt.Errorf("state observation %q hash %q does not match action previous state hash %q", action.Destination, current.contentHash, action.PreviousState.ContentHash)
+	if current.path.ContentHash() != action.PreviousState.ContentHash {
+		return recoveryManagedMembership{}, fmt.Errorf("state observation %q hash %q does not match action previous state hash %q", action.Destination, current.path.ContentHash(), action.PreviousState.ContentHash)
 	}
 	if err := validateRecoveryManagedIdentity(current, recoveryStateIdentityFromPrevious(*action.PreviousState)); err != nil {
 		return recoveryManagedMembership{}, fmt.Errorf("state observation %q identity does not match action previous state: %w", action.Destination, err)
@@ -84,7 +107,7 @@ func captureRecoveryStateBefore(action pathMutation, state map[recoveryStateKey]
 
 	return recoveryManagedMembership{
 		Managed:     true,
-		ContentHash: current.contentHash,
+		ContentHash: string(current.path.ContentHash()),
 	}, nil
 }
 
@@ -96,40 +119,33 @@ func recoveryStateByAction(snapshot durable.Snapshot) (map[recoveryStateKey]reco
 		if _, exists := state[key]; exists {
 			return nil, fmt.Errorf("duplicate managed state for %q", managedPath.Destination())
 		}
-		state[key] = recoveryManagedState{
-			identity:    recoveryStateIdentityFromManagedPath(managedPath),
-			contentHash: string(managedPath.ContentHash()),
-		}
+		state[key] = recoveryManagedState{path: managedPath, targets: snapshot.PathIdentityTargets(managedPath)}
 	}
 
 	return state, nil
 }
 
 func validateRecoveryJournalStatefile(snapshot durable.Snapshot, entries []recoveryEntry, before bool) error {
-	paths := snapshot.ManagedPaths()
-	stateByKey := make(map[recoveryStateKey]recoveryManagedState, len(paths))
-	for _, state := range paths {
-		key := recoveryStateKeyForManagedPath(state)
-		stateByKey[key] = recoveryManagedState{
-			identity:    recoveryStateIdentityFromManagedPath(state),
-			contentHash: string(state.ContentHash()),
-		}
+	stateByKey, err := recoveryStateByAction(snapshot)
+	if err != nil {
+		return err
 	}
+	hasHookEvidence := snapshot.HasHookAssetEvidence()
 
 	stateName := "statefile_after"
 	if before {
 		stateName = "statefile_before"
 	}
 	for index, entry := range entries {
+		key, err := recoveryStateKeyForEntry(entry)
+		if err != nil {
+			return fmt.Errorf("recovery journal %s entries[%d]: %w", stateName, index, err)
+		}
 		if entry.StateIndependent {
 			continue
 		}
 		expected := entry.StateExpectedAfter
 		expectedIdentity := recoveryStateIdentityFromEntry(entry)
-		key, err := recoveryStateKeyForEntry(entry)
-		if err != nil {
-			return fmt.Errorf("recovery journal %s entries[%d]: %w", stateName, index, err)
-		}
 		if before {
 			expected = entry.StateBefore
 			if entry.StateBeforeIdentity != nil {
@@ -140,11 +156,36 @@ func validateRecoveryJournalStatefile(snapshot durable.Snapshot, entries []recov
 				}
 			}
 		}
+		if hasHookEvidence && entry.HookHostTargets == nil && isHookAsset(key.subject) {
+			return fmt.Errorf("recovery journal %s entries[%d]: script requires hook_host_targets", stateName, index)
+		}
 		if err := validateRecoveryEntryState(stateByKey, key, expectedIdentity, expected); err != nil {
 			return fmt.Errorf("recovery journal %s does not match entries[%d]: %w", stateName, index, err)
 		}
+		if entry.HookHostTargets != nil && expected.Managed {
+			if err := stateByKey[key].validateHookHosts(entry.HookHostTargets); err != nil {
+				return fmt.Errorf("recovery journal %s entries[%d]: %w", stateName, index, err)
+			}
+		}
 	}
 
+	return nil
+}
+
+// The images can prove a minimum footprint, not the full set: requests and
+// live references are known only to the operation that recorded the hosts.
+func (state recoveryManagedState) validateHookHosts(hosts []target.Target) error {
+	for _, value := range state.targets {
+		if !slices.Contains(hosts, value) {
+			return fmt.Errorf("hook_host_targets omits recorded target %q", value)
+		}
+	}
+	work, _ := state.path.HookAssetWork()
+	for _, value := range append(work.Prepared(), work.Legacy()...) {
+		if !slices.Contains(hosts, value) {
+			return fmt.Errorf("hook_host_targets omits script work for %q", value)
+		}
+	}
 	return nil
 }
 
@@ -171,7 +212,7 @@ func validateRecoveryEntryState(
 	resource, exists := state[key]
 	if !expected.Managed {
 		if exists {
-			return fmt.Errorf("expected unmanaged state for %q, found managed hash %q", key.path, resource.contentHash)
+			return fmt.Errorf("expected unmanaged state for %q, found managed hash %q", key.path, resource.path.ContentHash())
 		}
 
 		return nil
@@ -179,8 +220,8 @@ func validateRecoveryEntryState(
 	if !exists {
 		return fmt.Errorf("expected managed state for %q", key.path)
 	}
-	if resource.contentHash != expected.ContentHash {
-		return fmt.Errorf("expected state hash %q for %q, found %q", expected.ContentHash, key.path, resource.contentHash)
+	if string(resource.path.ContentHash()) != expected.ContentHash {
+		return fmt.Errorf("expected state hash %q for %q, found %q", expected.ContentHash, key.path, resource.path.ContentHash())
 	}
 	if err := validateRecoveryManagedIdentity(resource, identity); err != nil {
 		return err
@@ -217,6 +258,13 @@ func validateRecoveryEntries(entries []recoveryEntry) error {
 		identity := recoveryStateIdentityFromEntry(entry)
 		if err := validateRecoveryStateIdentity(identity); err != nil {
 			return fmt.Errorf("%s state identity: %w", context, err)
+		}
+		subject, err := entry.Subject.canonical()
+		if err != nil {
+			return fmt.Errorf("%s state identity: %w", context, err)
+		}
+		if err := entry.validateHookAsset(subject); err != nil {
+			return fmt.Errorf("%s: %w", context, err)
 		}
 		switch entry.Scope {
 		case string(target.ScopeGlobal):
@@ -255,10 +303,6 @@ func validateRecoveryEntries(entries []recoveryEntry) error {
 			return fmt.Errorf("%s.state_before: %w", context, err)
 		}
 
-		subject, err := entry.Subject.canonical()
-		if err != nil {
-			return fmt.Errorf("%s state identity: %w", context, err)
-		}
 		key := recoveryEntryKey{
 			subject: subject, target: entry.Target,
 			targets: strings.Join(entry.Targets, "\x00"), scope: entry.Scope,
@@ -317,6 +361,45 @@ func validateRecoveryManagedMembership(state recoveryManagedMembership) error {
 	return nil
 }
 
+func isHookAsset(subject topology.SubjectID) bool {
+	id, ok := topologyprojection.EntityID(subject)
+	return ok && id.Kind() == entity.KindHookAsset
+}
+
+func validateHookHostTargets(subject topology.SubjectID, scope target.Scope, path string, kind realization.PathProjectionContentKind, hosts []target.Target) error {
+	id, ok := topologyprojection.EntityID(subject)
+	if !ok || id.Kind() != entity.KindHookAsset {
+		return fmt.Errorf("hook hosts require a hook asset")
+	}
+	return profile.ValidateManagedPathOccupancy(id, subject.Namespace(), hosts, scope, path, kind)
+}
+
+func (entry recoveryEntry) validateHookAsset(subject topology.SubjectID) error {
+	if isHookAsset(subject) && entry.StateIndependent {
+		return fmt.Errorf("script effect requires State membership checks")
+	}
+	if entry.HookHostTargets == nil {
+		prior := entry.StateBeforeIdentity
+		if isHookAsset(subject) && len(entry.Targets) == 0 || prior != nil && prior.ContentKind != "" && len(prior.Targets) == 0 {
+			return fmt.Errorf("historical managed path identity requires consumer targets")
+		}
+		return nil
+	}
+	if err := validateHookHostTargets(subject, target.Scope(entry.Scope), entry.Path, realization.PathProjectionContentKind(entry.ContentKind), entry.HookHostTargets); err != nil {
+		return fmt.Errorf("hook_host_targets: %w", err)
+	}
+	if !entry.StateBefore.Managed && !entry.StateExpectedAfter.Managed {
+		return fmt.Errorf("script effect requires a managed installation")
+	}
+	if !entry.StateExpectedAfter.Managed && len(entry.Targets) != 0 {
+		return fmt.Errorf("unmanaged script after-image cannot supply targets")
+	}
+	if prior := entry.StateBeforeIdentity; prior != nil && (prior.Subject != entry.Subject || prior.Path != entry.Path || prior.Scope != entry.Scope || prior.ContentKind != entry.ContentKind) {
+		return fmt.Errorf("state_before_identity: script must identify the same installation")
+	}
+	return nil
+}
+
 func validateRecoveryStateIdentity(identity recoveryStateIdentity) error {
 	subject, err := identity.Subject.canonical()
 	if err != nil {
@@ -334,7 +417,7 @@ func validateRecoveryStateIdentity(identity recoveryStateIdentity) error {
 		if _, entityBacked := topologyprojection.EntityID(subject); !entityBacked {
 			return fmt.Errorf("managed path identity requires entity-backed projection subject")
 		}
-		if identity.Target != "" || len(identity.Targets) == 0 {
+		if identity.Target != "" || len(identity.Targets) == 0 && !isHookAsset(subject) {
 			return fmt.Errorf("managed path identity requires consumer targets and no primary target")
 		}
 	} else {
@@ -410,7 +493,7 @@ func validateRecoveryStateIdentity(identity recoveryStateIdentity) error {
 }
 
 func validateRecoveryManagedIdentity(actual recoveryManagedState, expected recoveryStateIdentity) error {
-	actualIdentity := actual.identity
+	actualIdentity := actual.identity()
 	actualSubject, err := actualIdentity.Subject.canonical()
 	if err != nil {
 		return err
@@ -435,14 +518,15 @@ func validateRecoveryManagedIdentity(actual recoveryManagedState, expected recov
 	return nil
 }
 
-func recoveryStateIdentityFromManagedPath(state durable.ManagedPathState) recoveryStateIdentity {
+func (managed recoveryManagedState) identity() recoveryStateIdentity {
+	state := managed.path
 	return recoveryStateIdentity{
 		Subject: persistedSubjectRef{
 			Kind:      string(state.Subject().Kind()),
 			Namespace: state.Subject().Namespace(),
 			Name:      state.Subject().Key(),
 		},
-		Targets:     targetStrings(state.ConsumerTargets()),
+		Targets:     targetStrings(managed.targets),
 		Scope:       string(state.Scope()),
 		Path:        state.Destination().String(),
 		ContentKind: string(state.ContentKind()),

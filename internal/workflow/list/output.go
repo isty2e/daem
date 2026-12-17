@@ -51,6 +51,7 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 		generatedSkills, err := locked.Locked.SkillSetChildren(
 			environment.Skills(),
 			environment.SkillSets(),
+			environment.Unmanaged(),
 		)
 		if err != nil {
 			return result, fmt.Errorf("expand skill groups from lockfile: %w", err)
@@ -77,7 +78,11 @@ func RunOutputs(ctx context.Context, input Input) (result OutputResult, resultEr
 	if err != nil {
 		return result, err
 	}
-	settings, _, err := nativeconfig.SelectClaudeHookSettings(paths, before, environment.Hooks(), selection, budget)
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return result, err
+	}
+	settings, _, err := nativeconfig.SelectClaudeHookSettings(paths, before, hooks, selection, budget)
 	if err != nil {
 		return result, err
 	}

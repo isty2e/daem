@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
@@ -19,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/diagnose"
 	"github.com/isty2e/daem/internal/findings"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
@@ -28,6 +30,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -52,6 +55,10 @@ type CommandResult struct {
 	StatefilePath           string
 	LockfileMissing         bool
 	Reconciliation          reconcile.Result
+	PathReleases            []reconcile.PathRelease
+	ScriptChanges           []reconcile.HookAssetChange
+	CarrierReleases         []durablecarrier.ManagedCarrierIdentity
+	PathExclusions          []desired.ManagementUnit
 	AgentConfigDeclarations []entity.ID // nil until a complete assessment is available
 	Diagnostics             []findings.Diagnostic
 	LockOnly                []readiness.UnsupportedProjection
@@ -63,6 +70,8 @@ type CommandResult struct {
 // It does not certify runtime readiness or permission to apply.
 func (result CommandResult) CheckClean() bool {
 	return result.PermissionProtection.KnownClear() && !result.LockfileMissing &&
+		len(result.PathReleases) == 0 &&
+		len(result.CarrierReleases) == 0 &&
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
@@ -72,8 +81,15 @@ func (result CommandResult) CheckClean() bool {
 		!result.Reconciliation.HasBlockedCarrierAbsences()
 }
 
-func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
-	loaded, result, err := loadCommandInputs(ctx, input)
+func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr error) {
+	var cache sourceresolution.ObservationCache
+	defer func() {
+		if err := cache.Close(); err != nil {
+			returnErr = errors.Join(returnErr, err)
+		}
+	}()
+
+	loaded, result, err := loadCommandInputs(ctx, input, &cache)
 	if err != nil {
 		return result, err
 	}
@@ -89,7 +105,7 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		loaded.SourceEpoch.MemberDigests = members
 	}
 	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
-	operation, err := nativeconfig.AssessRetained(ctx, readiness.Input{
+	assessmentInput := readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
 		Resolver:                resolver,
@@ -103,7 +119,24 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 		Codecs:                  aggregatecodec.Catalog(),
 		HookContributionEncoder: hookcodec.CanonicalHookContribution,
 		MCPContributionEncoder:  mcpcodec.CanonicalMCPBindingContribution,
-	})
+	}
+	for _, unit := range loaded.RuntimeEnvironment.Unmanaged().Units() {
+		if realization.HasDirectPathUses(unit.Resource()) && loaded.Selection.Includes(unit.Target()) {
+			result.PathExclusions = append(result.PathExclusions, unit)
+		}
+	}
+	release, err := readiness.PlanPathRelease(ctx, assessmentInput)
+	if err != nil {
+		return result, err
+	}
+	if release != nil {
+		result.PathReleases = release.Retiring
+		result.ScriptChanges = release.ScriptChanges
+		result.CarrierReleases = release.Carriers
+		assessmentInput = release.RemainingInput(assessmentInput)
+	}
+
+	operation, err := nativeconfig.AssessRetained(ctx, assessmentInput)
 	if err != nil {
 		if readiness.IsRelationReconciliationError(err) {
 			return result, fmt.Errorf("inspect carrier relation status: %w", err)
@@ -112,6 +145,7 @@ func Run(ctx context.Context, input CommandInput) (CommandResult, error) {
 	}
 	assessment := operation.Assessment()
 	result.Reconciliation = assessment.Reconciliation
+	result.ScriptChanges = append(result.ScriptChanges, assessment.ScriptChanges(false)...)
 	if input.ShowDiff {
 		native, _ := operation.NativeInput()
 		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver, &native)
@@ -153,7 +187,7 @@ type commandInputs struct {
 	Diagnostics        []findings.Diagnostic
 }
 
-func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, CommandResult, error) {
+func loadCommandInputs(ctx context.Context, input CommandInput, cache *sourceresolution.ObservationCache) (commandInputs, CommandResult, error) {
 	paths, err := daempaths.Resolve(input.ManifestPath)
 	if err != nil {
 		return commandInputs{}, CommandResult{}, err
@@ -182,7 +216,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 	result.LockfileMissing = lockfileMissing
 	if !lockfileMissing {
 		if err := lockrefine.ValidateCurrentExtensionOrder(
-			environment.Extensions(),
+			environment.ManagedExtensions(),
 			locked,
 			aggregatecodec.ExtensionOrderIdentityResolver(paths),
 		); err != nil {
@@ -222,7 +256,7 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 
 	runtimeEnvironment := environment
 	if !lockfileMissing {
-		generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets())
+		generatedSkills, err := locked.Locked.SkillSetChildren(environment.Skills(), environment.SkillSets(), environment.Unmanaged())
 		if err != nil {
 			return commandInputs{}, result, fmt.Errorf("expand skill groups from lockfile: %w", err)
 		}
@@ -231,37 +265,42 @@ func loadCommandInputs(ctx context.Context, input CommandInput) (commandInputs, 
 			return commandInputs{}, result, fmt.Errorf("build runtime desired environment: %w", err)
 		}
 	}
-	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, environment.Hooks(), selection, budget)
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return commandInputs{}, result, err
+	}
+	settings, hookLocation, err := nativeconfig.SelectClaudeHookSettings(paths, currentState, hooks, selection, budget)
 	if err != nil {
 		return commandInputs{}, result, err
 	}
 	paths.ClaudeHookSettings = settings.Path()
 	result.ClaudeHookSettings = settings
-	sourceEpoch, err := nativeconfig.ResolveSourceEpoch(
-		ctx,
-		paths,
-		runtimeEnvironment,
-		locked,
-		selection,
+	sourceEpoch, err := lockobserve.ResolveSelectedSourceEpoch(
+		ctx, sourceresolution.NewObservationBatch(paths, cache),
+		runtimeEnvironment, locked, selection, nativeconfig.DocumentLimits(), lockobserve.SourceScope{}.ForReconciliation(nil),
 	)
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("resolve lock observation sources: %w", err)
 	}
+	managedSkills, err := runtimeEnvironment.ManagedSkills()
+	if err != nil {
+		return commandInputs{}, result, err
+	}
 	skillDiagnostics := diagnose.SkillRepairDiagnosticsFromSourceEpoch(
 		ctx,
 		paths,
-		runtimeEnvironment.Skills(),
+		managedSkills,
 		selection,
 		sourceEpoch,
 	)
 	if err := ctx.Err(); err != nil {
 		return commandInputs{}, result, err
 	}
-	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.Extensions(), selection)
+	piDiagnostics, err := diagnose.PiPackageSourceDiagnostics(environment.ManagedExtensions(), selection)
 	if err != nil {
 		return commandInputs{}, result, err
 	}
-	diagnostics := diagnose.HookCommandDiagnostics(environment.Hooks(), selection)
+	diagnostics := diagnose.HookCommandDiagnostics(hooks, selection)
 	diagnostics = append(diagnostics, hookLocation...)
 	diagnostics = append(diagnostics, piDiagnostics...)
 	diagnostics = append(diagnostics, skillDiagnostics...)

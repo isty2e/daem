@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -22,7 +23,6 @@ type OutputConflict struct {
 // OutputConflicts returns the decisions that cannot be separated from an
 // ordinary output conflict, in the result's display order.
 func (result Result) OutputConflicts(
-	failures []observe.AggregateObservationFailure,
 	desiredHooks topologyhook.Model,
 	installedAssetUses HookAssetUses,
 	approved HookAssetSettlements,
@@ -32,21 +32,28 @@ func (result Result) OutputConflicts(
 	if !approved.Empty() {
 		decisions = withPendingHookAssetDecisions(decisions, approved, paths)
 	}
-	unavailable := unavailableConflictDocuments(failures)
 	held := make(map[topology.SubjectID]struct{})
 	var pending []topology.SubjectID
 	for _, decision := range decisions {
 		subject := decision.Subject()
-		if _, present := held[subject]; !present && decision.hasOrdinaryConflict(unavailable) {
+		if _, present := held[subject]; !present && decision.hasOrdinaryConflict() {
 			held[subject] = struct{}{}
 			pending = append(pending, subject)
+		}
+	}
+	for i, d := range decisions {
+		if path, ok := d.ManagedPath(); ok && !path.IsBlocked() && !approved.permits(path) {
+			blocked := newManagedPathBlocked(path.facts(), ReasonHookAssetInUse, "deferral would add an unapproved script withdrawal or retirement")
+			decisions[i] = Decision{managedPath: &blocked}
+			held[path.Subject()] = struct{}{}
+			pending = append(pending, path.Subject())
 		}
 	}
 	if len(pending) == 0 {
 		return nil
 	}
 
-	current := result.hookAssetSettlements(installedAssetUses, nil)
+	current := result.HookAssetSettlements(installedAssetUses)
 	dependencies := result.conflictDependencies(decisions, desiredHooks, current, approved)
 	for index := 0; index < len(pending); index++ {
 		for _, dependent := range dependencies[pending[index]] {
@@ -57,21 +64,21 @@ func (result Result) OutputConflicts(
 		}
 	}
 
-	// A consumer registration is not a file prerequisite. Evaluate its
-	// support after all dependent hook writes have been identified.
-	withheld := make(map[topology.SubjectID]ManagedPathDecision)
-	for _, settlement := range approved.effects {
-		if settlement.enrollmentDeferred(held) {
-			withheld[settlement.path.Subject()] = settlement.path
-		}
-	}
-
 	var conflicts []OutputConflict
 	for _, decision := range decisions {
 		if _, present := held[decision.Subject()]; present {
-			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: !decision.hasOrdinaryConflict(unavailable)})
-		} else if path, found := withheld[decision.Subject()]; found {
-			conflicts = append(conflicts, OutputConflict{Decision: Decision{managedPath: &path}, Dependent: true})
+			dependent := !decision.hasOrdinaryConflict()
+			if dependent {
+				// Deferring a related output must not hide a separate declaration,
+				// ownership or lock failure.
+				if path, ok := decision.ManagedPath(); ok && path.IsBlocked() {
+					return nil
+				}
+				if entry, ok := decision.Aggregate(); ok && entry.IsBlocked() && entry.Reason() != ReasonAggregateSiblingBlocked {
+					return nil
+				}
+			}
+			conflicts = append(conflicts, OutputConflict{Decision: decision, Dependent: dependent})
 		}
 	}
 	return conflicts
@@ -100,7 +107,7 @@ func withPendingHookAssetDecisions(
 				continue
 			}
 		}
-		if blocked, conflict := settlement.noLongerRecordable(bySubject[subject]); conflict {
+		if blocked, conflict := settlement.lostReuse(bySubject[subject]); conflict {
 			decision := Decision{managedPath: &blocked}
 			if found {
 				decisions[index] = decision
@@ -134,7 +141,16 @@ func (result Result) conflictDependencies(
 		}
 	}
 
+	for _, path := range result.managedPaths {
+		for _, source := range path.facts().moveSources {
+			couple([]topology.SubjectID{source, path.Subject()})
+		}
+	}
+
 	for _, document := range result.aggregates {
+		if document.CodecContractID().IsPiMCP() {
+			document.piMCPDependencies(couple, link)
+		}
 		_, native := aggregate.AgentConfigSyntaxForCodec(document.CodecContractID())
 		var byKey map[output.KeyPath]topology.SubjectID
 		if native {
@@ -184,18 +200,16 @@ func (result Result) conflictDependencies(
 		}
 	}
 
-	// Retirement and dropping a consumer both depend on releasing the
-	// installed use. A record-only change does not publish a prerequisite.
-	consumerRecords := make(map[topology.SubjectID]struct{})
-	for _, settlement := range current.effects {
-		if settlement.path.recordsOnlyConsumers() {
-			consumerRecords[settlement.path.Subject()] = struct{}{}
-		}
-	}
+	// Only a retirement depends on the old occupants leaving. File entry and
+	// repair can still proceed for approved demand if their handlers wait.
 	for _, settlements := range []HookAssetSettlements{current, approved} {
 		for _, settlement := range settlements.effects {
+			script, _ := settlement.path.Script()
 			for _, hook := range settlement.releasing {
 				link(hook, settlement.path.Subject())
+				if script.NeedsDeparture {
+					link(settlement.path.Subject(), hook)
+				}
 			}
 		}
 	}
@@ -205,12 +219,53 @@ func (result Result) conflictDependencies(
 			continue
 		}
 		for _, asset := range desiredHooks.AssetSubjectsOf(hook.Subject()) {
-			if _, recordOnly := consumerRecords[asset]; !recordOnly {
-				link(asset, hook.Subject())
-			}
+			link(asset, hook.Subject())
 		}
 	}
 	return dependencies
+}
+
+// A retained legacy entry cannot be upgraded separately from a sibling
+// retirement. By contrast, only an insertion depends on freeing a name.
+func (document AggregateDecision) piMCPDependencies(couple func([]topology.SubjectID), link func(topology.SubjectID, topology.SubjectID)) {
+	var legacy []topology.SubjectID
+	upgrading := false
+	drops := make(map[string][]topology.SubjectID)
+	adds := make(map[string]topology.SubjectID)
+	for _, projection := range document.projections {
+		for _, state := range projection.previous {
+			if state.Contribution().CodecContractID().IsLegacyPiMCP() {
+				legacy = append(legacy, state.Subject())
+				upgrading = upgrading || projection.desired != nil
+			}
+		}
+		if len(projection.deltas) != 1 {
+			continue
+		}
+		subject := projection.deltas[0].subject
+		name, ok := topologymcp.ServerID(subject)
+		if !ok {
+			continue
+		}
+		key, err := aggregate.PiMCPNamespace(name)
+		if err != nil {
+			continue
+		}
+		switch {
+		case projection.desired == nil && len(projection.previous) != 0:
+			drops[key] = append(drops[key], subject)
+		case projection.desired != nil && len(projection.previous) == 0 && !projection.before.Present():
+			adds[key] = subject
+		}
+	}
+	if upgrading {
+		couple(legacy)
+	}
+	for key, add := range adds {
+		for _, drop := range drops[key] {
+			link(drop, add)
+		}
+	}
 }
 
 type configurationPlacement struct {
@@ -239,43 +294,22 @@ func (decision Decision) configurationPlacement() (string, configurationPlacemen
 	return "", configurationPlacement{}, false
 }
 
-func unavailableConflictDocuments(failures []observe.AggregateObservationFailure) map[aggregate.DocumentCodecKey]struct{} {
-	unavailable := make(map[aggregate.DocumentCodecKey]struct{})
-	for _, failure := range failures {
-		switch failure.Reason() {
-		case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey,
-			aggregate.CodecFailureSelectedShapeUnsupported, aggregate.CodecFailurePreservationUndefined:
-		default:
-			if !failure.ReadUnavailable() {
-				continue
-			}
-		}
-		unavailable[failure.DocumentCodecKey()] = struct{}{}
+func ordinaryObservationConflict(failure observe.AggregateObservationFailure) bool {
+	switch failure.Reason() {
+	case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey,
+		aggregate.CodecFailureSelectedShapeUnsupported, aggregate.CodecFailurePreservationUndefined:
+		return true
+	default:
+		return failure.ReadUnavailable()
 	}
-	return unavailable
 }
 
-func (decision Decision) hasOrdinaryConflict(unavailable map[aggregate.DocumentCodecKey]struct{}) bool {
+func (decision Decision) hasOrdinaryConflict() bool {
 	if path, present := decision.ManagedPath(); present {
 		return path.IsBlocked() && path.Reason().isOrdinaryOutputConflict()
 	}
 	value, present := decision.Aggregate()
-	if !present || !value.IsBlocked() {
-		return false
-	}
-	if value.Reason().isOrdinaryOutputConflict() {
-		return true
-	}
-	if value.Reason() != ReasonMissingLiveObservation && value.Reason() != ReasonInvalidDesiredState {
-		return false
-	}
-	contract := value.delta.contract
-	key, err := aggregate.NewDocumentCodecKey(contract.Address().Document(), contract.CodecContractID())
-	if err != nil {
-		return false
-	}
-	_, blocked := unavailable[key]
-	return blocked
+	return present && value.IsBlocked() && (value.Reason().isOrdinaryOutputConflict() || value.delta.liveConflict)
 }
 
 func (reason ActionReason) isOrdinaryOutputConflict() bool {

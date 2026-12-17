@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -27,10 +28,11 @@ func skillLockObservationCandidates(
 	skills []skill.Skill,
 	locked lock.File,
 	selection targetselection.Selection,
+	unmanaged desired.UnmanagedSet,
 ) []skillObservationCandidate {
 	candidates := make([]skillObservationCandidate, 0, len(skills))
 	for _, resource := range skills {
-		selectedTargets := selectedLockedManagedPathTargets(locked, resource.ID(), selection)
+		selectedTargets := selectedLockedManagedPathTargets(locked, resource.ID(), resource.Scope(), selection, unmanaged)
 		if len(selectedTargets) == 0 {
 			continue
 		}
@@ -167,7 +169,9 @@ func validateSelectedSkillTargetPolicies(
 func selectedLockedManagedPathTargets(
 	locked lock.File,
 	entityID entity.ID,
+	scope target.Scope,
 	selection targetselection.Selection,
+	unmanaged desired.UnmanagedSet,
 ) []target.Target {
 	result := make([]target.Target, 0)
 	seen := make(map[target.Target]struct{})
@@ -184,7 +188,9 @@ func selectedLockedManagedPathTargets(
 			continue
 		}
 		for _, consumer := range projection.ConsumerTargets() {
-			if !selection.Includes(consumer) {
+			// A stale lock can name a previous placement of this same recipe.
+			if !selection.Includes(consumer) || unmanaged.ExcludesResource(entityID, scope, consumer) ||
+				(scope != projection.Scope() && unmanaged.ExcludesResource(entityID, projection.Scope(), consumer)) {
 				continue
 			}
 			if _, duplicate := seen[consumer]; duplicate {

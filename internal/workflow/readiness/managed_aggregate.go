@@ -29,11 +29,14 @@ import (
 )
 
 type managedAggregatePlanningInputs struct {
-	expected             []lock.LockedSubjectContract
-	desired              []aggregate.SubjectContribution
-	states               []durable.ManagedAggregateState
-	hooks                topologyhook.Model
-	hookAssetConstraints []reconcileprojection.AggregateSubjectConstraint
+	resolvedAssets          map[topology.SubjectID]string
+	hookProposals           map[topology.SubjectID]reconcile.HookProposal
+	expected                []lock.LockedSubjectContract
+	desired                 []aggregate.SubjectContribution
+	states                  []durable.ManagedAggregateState
+	hooks                   topologyhook.Model
+	hookAssetConstraints    []reconcileprojection.AggregateSubjectConstraint
+	nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
 	aggregateDocumentObservations
 }
 
@@ -60,6 +63,7 @@ type aggregateDocumentObservations struct {
 	failures      []observe.AggregateObservationFailure
 	preconditions []observe.AggregatePreconditionEvidence
 	codexReads    map[string]configRead
+	retainedPiMCP map[aggregate.ProjectionAddress]aggregate.ProjectionContract
 }
 
 func buildManagedAggregatePlanningInputs(
@@ -76,28 +80,29 @@ func buildManagedAggregatePlanningInputs(
 	projections reconcile.SelectedProjections,
 	native ...nativeAssessmentSources,
 ) (managedAggregatePlanningInputs, error) {
-	lowered, err := topologyhook.Lower(environment.HookAssets(), environment.Hooks())
+	hooks, err := environment.ManagedHooks()
+	if err != nil {
+		return managedAggregatePlanningInputs{}, err
+	}
+	assets := environment.ManagedHookAssets()
+	lowered, err := topologyhook.Lower(assets, hooks)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower Hook topology: %w", err)
 	}
 	expected, err := lockrefine.HookContributions(
-		environment.Hooks(),
+		hooks,
 		lowered,
 		hookEncoder,
 	)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected Hook contributions: %w", err)
 	}
-	mcpExpected, err := lockrefine.MCPSubjects(
-		environment.MCPServers(),
-		environment.Extensions(),
-		mcpEncoder,
-	)
+	mcpExpected, err := lockrefine.ManagedMCPSubjects(environment, mcpEncoder)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected MCP contributions: %w", err)
 	}
 	expected = append(expected, mcpExpected...)
-	expectedAssetPaths, err := lockrefine.ExpectedHookAssetPaths(environment.HookAssets(), lowered, locked)
+	expectedAssetPaths, err := lockrefine.ExpectedHookAssetPaths(assets, lowered, locked)
 	if err != nil {
 		return managedAggregatePlanningInputs{}, fmt.Errorf("lower expected HookAsset paths: %w", err)
 	}
@@ -110,7 +115,7 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, err
 	}
 	desiredContributions, err := commandhook.ContributionsWithAvailablePaths(
-		environment.Hooks(),
+		hooks,
 		lowered,
 		assetPaths.available,
 		hookEncoder,
@@ -123,16 +128,22 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, fmt.Errorf("refine desired MCP contributions: %w", err)
 	}
 	desiredContributions = append(desiredContributions, mcpDesired...)
+	var nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
 	if len(native) != 0 {
-		if len(native[0].sources) != 0 && len(native[0].lockedInventory) != 0 {
-			return managedAggregatePlanningInputs{}, fmt.Errorf("native observation cannot mix fresh sources and frozen inventory contributions")
+		if len(native[0].lockedInventory) != 0 && (len(native[0].sources) != 0 || len(native[0].inspection.blocked) != 0) {
+			return managedAggregatePlanningInputs{}, fmt.Errorf("native observation cannot mix source checks and frozen inventory contributions")
 		}
-		inventory, err := aggregateContributionsFromContracts(native[0].lockedInventory)
+		frozen := native[0].lockedInventory
+		if len(native[0].inspection.keys) != 0 {
+			frozen = native[0].inspection.keys
+		}
+		nativeSourceConstraints = native[0].inspection.constraints
+		contributions, err := aggregateContributionsFromContracts(frozen)
 		if err != nil {
 			return managedAggregatePlanningInputs{}, err
 		}
-		expected = append(expected, native[0].lockedInventory...)
-		desiredContributions = append(desiredContributions, inventory...)
+		expected = append(expected, frozen...)
+		desiredContributions = append(desiredContributions, contributions...)
 		for _, source := range native[0].sources {
 			placement, _ := source.SourceContract().AgentConfigPlacement()
 			if placement.Ownership() != agentconfig.OwnershipKeys {
@@ -160,6 +171,13 @@ func buildManagedAggregatePlanningInputs(
 		}
 	}
 	states := currentState.ManagedAggregates()
+	if !environment.Unmanaged().Empty() {
+		for _, state := range states {
+			if selection.Includes(state.Contribution().Target()) && projections.Includes(state.Subject()) && excludedSetting(environment.Unmanaged(), state) {
+				return managedAggregatePlanningInputs{}, fmt.Errorf("management release required before reconciling %q", state.Subject())
+			}
+		}
+	}
 	if len(native) != 0 && native[0].preparation != nil {
 		states = native[0].preparation.RemainingManagedAggregates()
 	}
@@ -196,8 +214,9 @@ func buildManagedAggregatePlanningInputs(
 		return managedAggregatePlanningInputs{}, err
 	}
 	return managedAggregatePlanningInputs{
-		expected: expected, desired: desiredContributions, states: states, hooks: lowered,
+		expected: expected, desired: desiredContributions, states: states, hooks: lowered, resolvedAssets: assetPaths.available,
 		hookAssetConstraints:          hookAssetConstraints,
+		nativeSourceConstraints:       nativeSourceConstraints,
 		aggregateDocumentObservations: observations,
 	}, nil
 }
@@ -310,27 +329,20 @@ func observeAggregateDocuments(
 ) (aggregateDocumentObservations, error) {
 	contractsByDocument := make(map[aggregate.DocumentCodecKey]map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
 	contractsByAddress := make(map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
-	piDocumentCodecs := make(map[aggregate.DocumentAddress]aggregate.CodecContractID)
+	retained := reconcileprojection.PiMCPRetentions(desiredContributions, states, reconcile.SelectedProjections{})
 	addContract := func(contract aggregate.ProjectionContract) error {
 		address := contract.Address()
 		if !selection.Includes(address.Document().Target()) {
 			return nil
 		}
 		if previous, duplicate := contractsByAddress[address]; duplicate && !previous.Equal(contract) {
-			if aggregate.IsPiMCPSharedTransition(contract, previous) {
+			if aggregate.IsPiMCPUpgrade(contract, previous) {
 				return nil
 			}
-			if err := piMCPBackendTransition(contract, previous); err != nil {
-				return err
-			}
+
 			return fmt.Errorf("aggregate document contains contract drift at %q", address.KeyPath().String())
 		}
-		if _, pi := profile.PiMCPContractForCodec(contract.CodecContractID()); pi {
-			if previous, present := piDocumentCodecs[address.Document()]; present && previous != contract.CodecContractID() {
-				return fmt.Errorf("Pi MCP document %q mixes managed configuration forms; transition its existing entries together before adding or removing entries", address.Document().AggregateRoot())
-			}
-			piDocumentCodecs[address.Document()] = contract.CodecContractID()
-		}
+
 		document := contract.DocumentCodecKey()
 		contracts := contractsByDocument[document]
 		if contracts == nil {
@@ -342,7 +354,11 @@ func observeAggregateDocuments(
 		return nil
 	}
 	for _, item := range desiredContributions {
-		if err := addContract(item.Contribution().Contract()); err != nil {
+		contract := item.Contribution().Contract()
+		if prior, ok := retained[contract.Address()]; ok {
+			contract = prior
+		}
+		if err := addContract(contract); err != nil {
 			return aggregateDocumentObservations{}, err
 		}
 	}
@@ -376,8 +392,11 @@ func observeAggregateDocuments(
 		failures:      make([]observe.AggregateObservationFailure, 0),
 		preconditions: make([]observe.AggregatePreconditionEvidence, 0),
 		codexReads:    make(map[string]configRead),
+		retainedPiMCP: retained,
 	}
 	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
+	// Both codec views must describe the same guarded image.
+	piReads := make(map[aggregate.DocumentAddress]configRead)
 	for _, address := range documents {
 		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		contracts := make([]aggregate.ProjectionContract, 0, len(contractsByDocument[address]))
@@ -466,6 +485,8 @@ func observeAggregateDocuments(
 			if retainedMode != nil {
 				mode = retainedMode.FileMode()
 			}
+		} else if prior, present := piReads[address.DocumentAddress()]; present {
+			document, mode = prior.document, prior.mode
 		} else {
 			physical, err := resolver(logical)
 			if err != nil {
@@ -482,6 +503,9 @@ func observeAggregateDocuments(
 					return aggregateDocumentObservations{}, &observe.AggregateDocumentTypeError{Address: address.DocumentAddress()}
 				}
 				return aggregateDocumentObservations{}, fmt.Errorf("read aggregate document %q: %w", logical, err)
+			}
+			if address.DocumentAddress().Target() == target.TargetPi {
+				piReads[address.DocumentAddress()] = read
 			}
 			if read.unavailable != "" {
 				failed, err := observe.NewUnavailableAggregateObservation(selected, read.unavailable)

@@ -25,6 +25,13 @@ type Lock struct {
 	HasChanges             *bool                       `json:"has_changes"`
 	SubjectChanges         []LockSubjectChange         `json:"subject_changes"`
 	OrderConstraintChanges []LockOrderConstraintChange `json:"order_constraint_changes"`
+	SkillListingChanges    []LockSkillListingChange    `json:"skill_listing_changes"`
+}
+
+type LockSkillListingChange struct {
+	Declaration string `json:"declaration"`
+	Before      string `json:"before"`
+	After       string `json:"after"`
 }
 
 type LockChangeCounts struct {

@@ -7,6 +7,29 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 )
 
+func TestSourceRequestRoundTrip(t *testing.T) {
+	specs := []Source{
+		mustLocalSource(t, "path?mode=link", LocalSourceModeVendor),
+		mustS3Source(t, "s3://bucket/a%3Fb", "version+/=", "region", S3ObjectFormatFile),
+		mustS3Source(t, "s3://bucket/archive", "", "", S3ObjectFormatTarGzip),
+	}
+	for _, ref := range []string{"main", "refs/heads/main", "refs/tags/main", strings.Repeat("a", 40)} {
+		specs = append(specs, mustGitSource(t, "https://example.test/repo.git", "dir+one/file", ref))
+	}
+	for _, original := range specs {
+		id, err := SourceIDFor(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if decoded, err := FromID(id); err != nil || decoded != original {
+			t.Fatalf("did not recover %s: %v", id, err)
+		}
+		if _, err := FromID(id + "&unknown=x"); err == nil {
+			t.Fatalf("accepted a noncanonical variant of %s", id)
+		}
+	}
+}
+
 func TestSourceIDForGitSource(t *testing.T) {
 	sourceSpec := mustGitSource(
 		t,

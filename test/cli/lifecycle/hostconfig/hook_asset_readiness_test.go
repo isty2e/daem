@@ -67,7 +67,7 @@ func TestStatusInspectsMissingAssetUsedBySelectedHook(t *testing.T) {
 	runHookAssetCLI(t, []string{"apply", "--target", "codex", "--yes", "--manifest", manifest}, 0)
 	testkit.AssertPathMissing(t, filepath.Join(root, ".codex", "hooks.json"))
 	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "# Independent instructions\n")
-	assertGuardConsumers(t, root, installedGuard, []string{"claude-code", "codex"})
+	assertGuardConsumers(t, root, installedGuard, []string{"claude-code"})
 }
 
 func TestApplyIgnoreContinuesAfterLateHookAssetConflict(t *testing.T) {

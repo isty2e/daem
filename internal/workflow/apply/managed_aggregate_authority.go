@@ -3,6 +3,7 @@ package apply
 import (
 	"sort"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -55,11 +56,12 @@ type aggregateProjectionFingerprintFacts struct {
 }
 
 type aggregateSubjectFingerprintFacts struct {
-	Subject     topology.SubjectID
-	Kind        reconcile.AggregateDecisionKind
-	Reason      reconcile.ActionReason
-	Detail      string
-	MutatesHost bool
+	ChangingSubject string `json:",omitempty"`
+	Subject         topology.SubjectID
+	Kind            reconcile.AggregateDecisionKind
+	Reason          reconcile.ActionReason
+	Detail          string
+	MutatesHost     bool
 }
 
 type aggregateProjectionStateFingerprintFacts struct {
@@ -72,6 +74,8 @@ type aggregateProjectionStateFingerprintFacts struct {
 type aggregateContributionFingerprintFacts struct {
 	Subject       topology.SubjectID
 	CanonicalHash string
+	Complete      bool     `json:",omitempty"`
+	Inputs        []string `json:",omitempty"`
 }
 
 func aggregateFingerprintRows(decisions []reconcile.AggregateDecision) []aggregateFingerprintFacts {
@@ -84,6 +88,7 @@ func aggregateFingerprintRows(decisions []reconcile.AggregateDecision) []aggrega
 			BeforeExists: before.Exists(),
 			AfterExists:  after.Exists(),
 		}
+		inputs := decision.HookInputs()
 		for _, projection := range decision.Projections() {
 			projectionRow := aggregateProjectionFingerprintFacts{
 				Kind: projection.Kind(), Reason: projection.Reason(), Detail: projection.Detail(),
@@ -92,19 +97,20 @@ func aggregateFingerprintRows(decisions []reconcile.AggregateDecision) []aggrega
 				After:    aggregateProjectionStateFingerprint(projection.Expected()),
 			}
 			if desired, present := projection.Desired(); present {
-				projectionRow.Desired = aggregateContributionFingerprints(desired.Contributions())
+				projectionRow.Desired = aggregateContributionFingerprints(desired.Contributions(), inputs)
 			}
 			for _, state := range projection.PreviousStates() {
-				projectionRow.Previous = append(projectionRow.Previous, aggregateContributionFingerprintFacts{
-					Subject:       state.Subject(),
-					CanonicalHash: string(artifact.HashFileContent([]byte(state.Contribution().CanonicalContribution()))),
-				})
+				projectionRow.Previous = append(projectionRow.Previous, contributionFingerprint(state.Subject(), state.Contribution(), state.HookInputs()))
 			}
 			for _, subject := range projection.SubjectDecisions() {
+				var changing string
+				if subject.Kind() != reconcile.AggregateNoOp {
+					changing = subject.Subject().String()
+				}
 				projectionRow.Subjects = append(
 					projectionRow.Subjects,
 					aggregateSubjectFingerprintFacts{
-						Subject:     subject.Subject(),
+						Subject: subject.Subject(), ChangingSubject: changing,
 						Kind:        subject.Kind(),
 						Reason:      subject.Reason(),
 						Detail:      subject.Detail(),
@@ -163,13 +169,18 @@ func aggregateProjectionStateFingerprint(
 	}
 }
 
-func aggregateContributionFingerprints(values []aggregate.SubjectContribution) []aggregateContributionFingerprintFacts {
+func contributionFingerprint(subject topology.SubjectID, contribution aggregate.ManagedContribution, inputs durable.HookInputs) aggregateContributionFingerprintFacts {
+	row := aggregateContributionFingerprintFacts{Subject: subject, CanonicalHash: string(artifact.HashFileContent([]byte(contribution.CanonicalContribution()))), Complete: inputs.Complete()}
+	for _, a := range inputs.Substitutions() {
+		row.Inputs = append(row.Inputs, a.Subject.String(), a.Destination.String())
+	}
+	return row
+}
+
+func aggregateContributionFingerprints(values []aggregate.SubjectContribution, inputs map[topology.SubjectID]durable.HookInputs) []aggregateContributionFingerprintFacts {
 	result := make([]aggregateContributionFingerprintFacts, 0, len(values))
 	for _, item := range values {
-		result = append(result, aggregateContributionFingerprintFacts{
-			Subject:       item.SubjectID(),
-			CanonicalHash: string(artifact.HashFileContent([]byte(item.Contribution().CanonicalContribution()))),
-		})
+		result = append(result, contributionFingerprint(item.SubjectID(), item.Contribution(), inputs[item.SubjectID()]))
 	}
 	return result
 }

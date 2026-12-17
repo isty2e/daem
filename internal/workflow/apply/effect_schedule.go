@@ -16,7 +16,7 @@ import (
 )
 
 // applyForwardEffectSchedule is the exact Apply-owned structural schedule used
-// for provider-suffix comparison and structural State Barrier lowering. The
+// for handoff comparison and structural State Barrier lowering. The
 // Effect-owned core is consumed here; rollback and outer continuations remain
 // later migration units.
 type applyForwardEffectSchedule struct {
@@ -42,18 +42,16 @@ func (schedule applyForwardEffectSchedule) finalBinding() applyFinalScheduleBind
 	}
 }
 
-func equivalentProviderFinalSchedule(
+func equivalentFinalSchedule(
 	reserved applyFinalScheduleBinding,
 	current commandPlan,
-	providerActions []reconcile.RelationAction,
 ) (applyForwardEffectSchedule, error) {
-	applyInput, err := applyEffectInput(current, providerActions)
+	applyInput, err := applyEffectInput(current)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
 	currentSchedule, err := compileApplyForwardEffectSchedule(
 		current,
-		providerActions,
 		applyInput,
 	)
 	if err != nil {
@@ -68,8 +66,8 @@ func equivalentProviderFinalSchedule(
 	return currentSchedule, nil
 }
 
-func bindReducedOrdinarySchedule(fresh commandPlan, providers []reconcile.RelationAction, reserved applyStateDirEffectPlan) (applyForwardEffectSchedule, error) {
-	current, err := stateDirEffectPlanFor(fresh, providers)
+func bindReducedOrdinarySchedule(fresh commandPlan, reserved applyStateDirEffectPlan) (applyForwardEffectSchedule, error) {
+	current, err := stateDirEffectPlanFor(fresh)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
@@ -87,10 +85,9 @@ func bindReducedOrdinarySchedule(fresh commandPlan, providers []reconcile.Relati
 // carrier, order, or delegate work the containing reservation authorizes.
 func bindNativeReservedContinuation(
 	fresh commandPlan,
-	providers []reconcile.RelationAction,
 	reserved applyStateDirEffectPlan,
 ) (applyForwardEffectSchedule, error) {
-	input, err := applyScheduleInputFor(fresh, providers, fresh.assessment.CurrentState, operationplan.EffectSequence(), 0)
+	input, err := applyScheduleInputFor(fresh, fresh.assessment.CurrentState, operationplan.EffectSequence(), 0)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
@@ -111,16 +108,14 @@ func bindNativeReservedContinuation(
 
 func compileApplyForwardEffectSchedule(
 	current commandPlan,
-	providerActions []reconcile.RelationAction,
 	applyInput execute.ApplyInput,
 ) (applyForwardEffectSchedule, error) {
-	envelope, executeGates, err := applyEnvelopeFor(current, providerActions, applyInput)
+	envelope, executeGates, err := applyEnvelopeFor(current, applyInput)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
 	return compileApplyForwardEffectScheduleWithEnvelope(
 		current,
-		providerActions,
 		applyInput,
 		envelope,
 		executeGates,
@@ -129,7 +124,6 @@ func compileApplyForwardEffectSchedule(
 
 func compileApplyForwardEffectScheduleWithEnvelope(
 	current commandPlan,
-	providerActions []reconcile.RelationAction,
 	applyInput execute.ApplyInput,
 	envelope operationplan.Envelope,
 	executeGates int,
@@ -140,7 +134,6 @@ func compileApplyForwardEffectScheduleWithEnvelope(
 	}
 	input, err := applyScheduleInputFor(
 		current,
-		providerActions,
 		applyInput.CurrentState,
 		effectPlan.Segment(),
 		executeGates,
@@ -218,8 +211,7 @@ func nativeBeforeDelegateInput(current commandPlan) (nativeoperation.NativeApply
 
 func applyScheduleInputFor(
 	current commandPlan,
-	providerActions []reconcile.RelationAction,
-	postProviderState durable.Snapshot,
+	baseline durable.Snapshot,
 	effectSegment operationplan.EffectNode,
 	executeGates int,
 ) (applyScheduleInput, error) {
@@ -240,29 +232,26 @@ func applyScheduleInputFor(
 	if err != nil {
 		return applyScheduleInput{}, err
 	}
-	providerRoutes, err := applyRouteScheduleFacts(
-		"apply/provider/route",
-		current.assessment.CurrentState,
-		providerActions,
-		current.context.Lockfile,
-		current.context.Paths.ManifestRoot,
-	)
-	if err != nil {
-		return applyScheduleInput{}, err
-	}
-	finalRelations, err := finalRelationActions(current, postProviderState)
+	finalRelations, err := finalRelationActions(current, baseline)
 	if err != nil {
 		return applyScheduleInput{}, err
 	}
 	finalRoutes, err := applyRouteScheduleFacts(
 		"apply/final/route",
-		postProviderState,
+		baseline,
 		finalRelations,
 		current.context.Lockfile,
 		current.context.Paths.ManifestRoot,
 	)
 	if err != nil {
 		return applyScheduleInput{}, err
+	}
+	if current.pathRelease != nil {
+		for _, route := range finalRoutes {
+			if route.preflight.rejected() {
+				return applyScheduleInput{}, route.preflight.attemptError()
+			}
+		}
 	}
 	carrierRemovals, err := commandCarrierScheduleFacts(current)
 	if err != nil {
@@ -287,7 +276,6 @@ func applyScheduleInputFor(
 	return applyScheduleInput{
 		handoffRemovals:         handoffFacts,
 		handoffGlobalRetirement: len(handoffGlobal) != 0,
-		providerRoutes:          providerRoutes,
 		coreChanged:             executeGates != 0,
 		core:                    effectSegment,
 		hasGlobalRetirement:     len(globalRetirements) != 0,
@@ -295,7 +283,6 @@ func applyScheduleInputFor(
 		finalRoutes:             finalRoutes,
 		orderClasses:            orders,
 		mayReclassifyOrder: relationOrderMayReclassifyBeforeExecution(
-			providerActions,
 			finalRelations,
 			current.assessment.Reconciliation.CarrierAbsences(),
 		),

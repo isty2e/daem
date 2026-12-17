@@ -31,7 +31,6 @@ type mcpProjectionLockSpec struct {
 	ReplayExclusions         []ReplayExclusion
 	WritePreconditions       []string
 	RemovePreconditions      []string
-	ProviderRequired         bool
 }
 
 // MCPProjectionSubjectInput carries facts already selected by Desired,
@@ -40,7 +39,6 @@ type MCPProjectionSubjectInput struct {
 	Graph                topology.Graph
 	EntityID             entity.ID
 	PlacementID          aggregate.MCPPlacementID
-	CodecContractID      aggregate.CodecContractID
 	ServerID             string
 	RequestedOnAbsent    desiredmcp.OnAbsent
 	LauncherCommand      string
@@ -48,17 +46,6 @@ type MCPProjectionSubjectInput struct {
 	CanonicalProjection  string
 	DelegatePlan         *delegate.DelegatePlan
 	CredentialReferences []string
-	ProviderContribution *extensiontopology.ContributionReference
-}
-
-// MCPPlacementRequiresProviderContribution reports whether one admitted MCP
-// placement must be bound to an explicit provider contribution.
-func MCPPlacementRequiresProviderContribution(placementID aggregate.MCPPlacementID) (bool, error) {
-	spec, ok := mcpProjectionLockSpecFor(placementID)
-	if !ok {
-		return false, fmt.Errorf("unsupported MCP placement %q", placementID)
-	}
-	return spec.ProviderRequired, nil
 }
 
 // MCPEnvironmentSources returns the stable host environment names required by
@@ -67,8 +54,7 @@ func (contract LockedSubjectContract) MCPEnvironmentSources() []string {
 	return append([]string(nil), contract.mcpEnvironmentSources...)
 }
 
-// MCPProviderContribution returns the exact selected provider contribution
-// foreign key when this MCP projection is provider-mediated.
+// MCPProviderContribution returns the foreign key recorded by older Adapter locks.
 func (contract LockedSubjectContract) MCPProviderContribution() (
 	extensiontopology.ContributionReference,
 	bool,
@@ -101,7 +87,7 @@ func NewMCPProjectionSubjectContract(input MCPProjectionSubjectInput) (LockedSub
 			input.ServerID,
 		)
 	}
-	spec, ok := mcpProjectionLockSpecForCodec(input.PlacementID, input.CodecContractID)
+	spec, ok := mcpProjectionLockSpecFor(input.PlacementID)
 	if !ok {
 		return LockedSubjectContract{}, fmt.Errorf("unsupported MCP placement %q", input.PlacementID)
 	}
@@ -130,13 +116,6 @@ func NewMCPProjectionSubjectContract(input MCPProjectionSubjectInput) (LockedSub
 	if err := spec.validateCredentialDependencies(input.Graph, projectionSubject, input.CredentialReferences); err != nil {
 		return LockedSubjectContract{}, err
 	}
-	if err := spec.validateProviderContribution(
-		input.Graph,
-		projectionSubject,
-		input.ProviderContribution,
-	); err != nil {
-		return LockedSubjectContract{}, err
-	}
 	if err := validateMCPDelegatePlanCorrelation(
 		input.DelegatePlan,
 		input.LauncherCommand,
@@ -162,69 +141,16 @@ func NewMCPProjectionSubjectContract(input MCPProjectionSubjectInput) (LockedSub
 		return LockedSubjectContract{}, err
 	}
 	return NewLockedSubjectContract(LockedSubjectContractInput{
-		EntityID:                input.EntityID,
-		SubjectID:               projectionSubject,
-		Realization:             &realization,
-		DelegatePlan:            input.DelegatePlan,
-		MCPEnvironmentSources:   input.CredentialReferences,
-		MCPProviderContribution: input.ProviderContribution,
-		Ownership:               OwnershipManifest,
-		OnAbsent:                OnAbsentRemoveBinding,
-		Replay:                  replay,
-		OperationContracts:      contracts,
+		EntityID:              input.EntityID,
+		SubjectID:             projectionSubject,
+		Realization:           &realization,
+		DelegatePlan:          input.DelegatePlan,
+		MCPEnvironmentSources: input.CredentialReferences,
+		Ownership:             OwnershipManifest,
+		OnAbsent:              OnAbsentRemoveBinding,
+		Replay:                replay,
+		OperationContracts:    contracts,
 	})
-}
-
-func (spec mcpProjectionLockSpec) validateProviderContribution(
-	graph topology.Graph,
-	projection topology.SubjectID,
-	reference *extensiontopology.ContributionReference,
-) error {
-	if reference == nil {
-		if spec.ProviderRequired {
-			return fmt.Errorf("%s requires an explicit provider contribution", spec.label())
-		}
-		return nil
-	}
-	if !spec.ProviderRequired {
-		return fmt.Errorf("%s does not admit a provider contribution", spec.label())
-	}
-	if err := reference.Validate(); err != nil {
-		return fmt.Errorf("%s provider contribution: %w", spec.label(), err)
-	}
-	if reference.Kind() != "mcp-client" || reference.Key() != "default" {
-		return fmt.Errorf(
-			"%s provider contribution must be mcp-client/default",
-			spec.label(),
-		)
-	}
-	if !graph.Contains(reference.SubjectID()) ||
-		!graph.Contains(reference.ProviderSubjectID()) {
-		return fmt.Errorf(
-			"%s provider contribution %q or provider %q is missing",
-			spec.label(),
-			reference.SubjectID(),
-			reference.ProviderSubjectID(),
-		)
-	}
-	provider, ok := graph.ProviderOf(reference.SubjectID())
-	if !ok || provider != reference.ProviderSubjectID() {
-		return fmt.Errorf(
-			"%s contribution %q is not provided by %q",
-			spec.label(),
-			reference.SubjectID(),
-			reference.ProviderSubjectID(),
-		)
-	}
-	if slices.Contains(graph.BoundTargetsOf(reference.SubjectID()), projection) {
-		return nil
-	}
-	return fmt.Errorf(
-		"%s contribution %q is not bound to projection %q",
-		spec.label(),
-		reference.SubjectID(),
-		projection,
-	)
 }
 
 func validateMCPDelegatePlanCorrelation(
@@ -274,48 +200,20 @@ func mcpProjectionLockSpecFor(id aggregate.MCPPlacementID) (mcpProjectionLockSpe
 	return mcpProjectionLockSpec{}, false
 }
 
-func mcpProjectionLockSpecForCodec(id aggregate.MCPPlacementID, codec aggregate.CodecContractID) (mcpProjectionLockSpec, bool) {
-	spec, ok := mcpProjectionLockSpecFor(id)
-	if !ok || codec == "" || codec == spec.Placement.CodecContractID() {
+// A stored contract must match its own codec, not the current placement default.
+func storedMCPProjectionLockSpec(placement aggregate.MCPPlacement) (mcpProjectionLockSpec, bool) {
+	spec, ok := mcpProjectionLockSpecFor(placement.ID())
+	if !ok || placement.CodecContractID() == spec.Placement.CodecContractID() {
 		return spec, ok
 	}
-	selected, ok := aggregate.MCPPlacementForCodec(id, codec)
-	if !ok {
+	switch placement.CodecContractID() {
+	case aggregate.MCPCodecPiAdapterStdio:
+		return storedPiAdapterProjectionSpec(placement), true
+	case aggregate.MCPCodecPiNativeStdio:
+		return storedPiNativeProjectionSpec(placement), true
+	default:
 		return mcpProjectionLockSpec{}, false
 	}
-	piContract, ok := profile.PiMCPContractForCodec(codec)
-	if !ok {
-		return mcpProjectionLockSpec{}, false
-	}
-	spec.Placement = selected
-	spec.ProviderRequired = piContract.RequiresProvider()
-	if codec == aggregate.MCPCodecPiSharedStdio {
-		spec.Label = "shared Pi MCP"
-		spec.WritePreconditions = []string{"ambient-executable", "runtime-env-references", "no-secret-material", "owned-stdio-entry-or-eligible-adoption"}
-		spec.RemovePreconditions = []string{"managed_binding_baseline", "shared_config_strict_json"}
-		spec.ReplayExclusions = []ReplayExclusion{
-			{Component: "Pi MCP reader selection, version and project trust", Reason: ReplayExclusionHostApproval},
-			{Component: "launcher executable and runtime environment", Reason: ReplayExclusionRuntimeDependency},
-			{Component: "endpoint health and server startup", Reason: ReplayExclusionRuntimeReadiness},
-			{Component: "runtime tool inventory", Reason: ReplayExclusionToolInventory},
-		}
-		return spec, true
-	}
-
-	spec.Label = "native Pi MCP"
-	spec.WritePreconditions = []string{"ambient-executable", "no-native-install-or-cleanup-step", "native-pi-mcp-host-qualified", "runtime-env-references", "no-secret-material", "no-server-lifecycle-control"}
-	spec.RemovePreconditions = []string{
-		"managed_binding_baseline",
-		"native_config_strict_json",
-		"unsupported_managed_fields_absent",
-	}
-	spec.ReplayExclusions = []ReplayExclusion{
-		{Component: "Pi version, builtin/extension selection, and project trust", Reason: ReplayExclusionHostApproval},
-		{Component: "launcher executable and runtime environment", Reason: ReplayExclusionRuntimeDependency},
-		{Component: "endpoint health and server startup", Reason: ReplayExclusionRuntimeReadiness},
-		{Component: "runtime tool inventory", Reason: ReplayExclusionToolInventory},
-	}
-	return spec, true
 }
 
 func (spec mcpProjectionLockSpec) placement() (aggregate.MCPPlacement, error) {
@@ -404,7 +302,7 @@ func mcpRouteContract(placement aggregate.MCPPlacement, operation profile.Operat
 	if !ok {
 		return RouteContractRef{}, fmt.Errorf("MCP placement %q has no unique %s route", placement.ID(), operation)
 	}
-	if placement.CodecContractID() == aggregate.MCPCodecPiNativeStdio || placement.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
+	if placement.Target() == target.TargetPi {
 		return RouteContractRef{RouteID: route.RouteID(), AdapterContractVersion: string(placement.CodecContractID())}, nil
 	}
 	return RouteContractRef{

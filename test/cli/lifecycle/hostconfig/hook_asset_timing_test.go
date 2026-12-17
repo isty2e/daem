@@ -108,7 +108,13 @@ func TestPropertyApplyIgnoreAtEitherQualificationBoundary(t *testing.T) {
 					_, fileErr := os.Stat(filepath.Join(root, "AGENTS.md"))
 					t.Fatalf("execute: %v (independent AGENTS.md absent=%t)", err, errors.Is(fileErr, os.ErrNotExist))
 				}
-				if late {
+				if test.selectCodex {
+					// Claude Code still uses the same file. Ending Codex's use has
+					// no file action that a local edit could defer.
+					if len(result.DeferredOutputs) != 0 {
+						t.Fatalf("unrelated file conflict deferred work: %+v", result.DeferredOutputs)
+					}
+				} else if late {
 					found := false
 					for _, output := range result.DeferredOutputs {
 						if path, ok := output.Decision.ManagedPath(); ok && output.Late {
@@ -187,5 +193,5 @@ func TestApplyIgnoreDoesNotTurnApprovedHookAssetRecordIntoFileCreation(t *testin
 	testkit.AssertPathMissing(t, filepath.Join(root, ".codex", "hooks.json"))
 	testkit.AssertFileContent(t, claudePath, previousClaude)
 	testkit.AssertFileContent(t, filepath.Join(root, "AGENTS.md"), "# Independent instructions\n")
-	assertGuardConsumers(t, root, installedGuard, []string{"claude-code", "codex"})
+	assertGuardConsumers(t, root, installedGuard, []string{"claude-code"})
 }

@@ -13,6 +13,18 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
+// HasDirectPathUses identifies resources whose targets choose one path
+// placement each. Hook assets instead follow the hooks that reference them.
+func HasDirectPathUses(id entity.ID) bool {
+	return id.Kind() == entity.KindInstructions || id.Kind() == entity.KindSkill
+}
+
+// IsHookAssetSubject identifies a script projection independently of its users.
+func IsHookAssetSubject(subject topology.SubjectID) bool {
+	id, ok := topologyprojection.EntityID(subject)
+	return ok && id.Kind() == entity.KindHookAsset
+}
+
 // IsInstalledContentSubject identifies copied artifacts whose permissions are
 // chosen on creation rather than reconciled against the installed path.
 func IsInstalledContentSubject(subject topology.SubjectID) bool {

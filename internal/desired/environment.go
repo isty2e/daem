@@ -59,6 +59,7 @@ type Spec struct {
 	MCPServers   []mcp.Server
 	Extensions   []extension.Extension
 	AgentConfigs []agentconfig.Config
+	Unmanaged    UnmanagedSet
 }
 
 // Environment is the immutable canonical desired aggregate root.
@@ -74,6 +75,7 @@ type Environment struct {
 	mcpServers   []mcp.Server
 	extensions   []extension.Extension
 	agentConfigs []agentconfig.Config
+	unmanaged    UnmanagedSet
 }
 
 // New constructs and validates one canonical desired environment.
@@ -101,6 +103,7 @@ func New(spec Spec) (Environment, error) {
 		mcpServers:   append([]mcp.Server(nil), spec.MCPServers...),
 		extensions:   append([]extension.Extension(nil), spec.Extensions...),
 		agentConfigs: append([]agentconfig.Config(nil), spec.AgentConfigs...),
+		unmanaged:    spec.Unmanaged,
 	}
 	if err := environment.validateFamilies(); err != nil {
 		return Environment{}, err
@@ -194,6 +197,13 @@ func (environment Environment) validateFamilies() error {
 		if err := addEntityID(seenIDs, value.ID()); err != nil {
 			return err
 		}
+		if value.Ownership() == agentconfig.OwnershipDocument {
+			for _, unit := range environment.unmanaged.ForConfig(value).units {
+				if !unit.key.IsRoot() {
+					return fmt.Errorf("agent_config %q: unmanaged keys require key ownership", value.ID().Name())
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -225,6 +235,13 @@ func (environment Environment) validateHookAssetReferences() error {
 			}
 			if asset.Scope() != selectedHook.Scope() {
 				return fmt.Errorf("hook %q: hook asset %q scope %q does not match hook scope %q", selectedHook.ID().Name(), asset.ID().Name(), asset.Scope(), selectedHook.Scope())
+			}
+			if environment.unmanaged.ExcludesResource(asset.ID(), asset.Scope(), "") {
+				for _, consumer := range selectedHook.Targets() {
+					if !environment.unmanaged.ExcludesResource(selectedHook.ID(), selectedHook.Scope(), consumer) {
+						return fmt.Errorf("hook %q on %s requires unmanaged %s hook asset %q", selectedHook.ID().Name(), consumer, asset.Scope(), reference.ID())
+					}
+				}
 			}
 		}
 	}
@@ -278,6 +295,7 @@ func (environment Environment) spec() Spec {
 		Hooks: environment.hooks, HookAssets: environment.hookAssets,
 		Instructions: environment.instructions, MCPServers: environment.mcpServers,
 		Extensions: environment.extensions, AgentConfigs: environment.agentConfigs,
+		Unmanaged: environment.unmanaged,
 	}
 }
 
@@ -286,6 +304,13 @@ func (environment Environment) spec() Spec {
 func (environment Environment) WithGeneratedSkills(values []skill.Skill) (Environment, error) {
 	spec := environment.spec()
 	spec.Skills = append(append([]skill.Skill(nil), spec.Skills...), values...)
+	return New(spec)
+}
+
+// WithUnmanaged replaces the portable policy without changing any recipe.
+func (environment Environment) WithUnmanaged(policy UnmanagedSet) (Environment, error) {
+	spec := environment.spec()
+	spec.Unmanaged = policy
 	return New(spec)
 }
 
@@ -301,7 +326,10 @@ func (environment Environment) WithExtensions(values []extension.Extension) (Env
 func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error) {
 	for _, config := range environment.agentConfigs {
 		if config.ID() == id {
-			return New(Spec{Targets: []target.Target{config.Target()}, CodexHome: environment.codexHome, Defaults: environment.defaults, AgentConfigs: []agentconfig.Config{config}})
+			return New(Spec{
+				Targets: []target.Target{config.Target()}, CodexHome: environment.codexHome, Defaults: environment.defaults,
+				AgentConfigs: []agentconfig.Config{config}, Unmanaged: environment.unmanaged.ForConfig(config),
+			})
 		}
 	}
 	return Environment{}, fmt.Errorf("agent configuration declaration %q was not found", id)
@@ -310,7 +338,10 @@ func (environment Environment) AgentConfigOnly(id entity.ID) (Environment, error
 // AgentConfigsOnly retains native declarations and canonical defaults without
 // introducing source work for another resource family.
 func (environment Environment) AgentConfigsOnly() (Environment, error) {
-	return New(Spec{Targets: environment.Targets(), CodexHome: environment.codexHome, Defaults: environment.defaults, AgentConfigs: environment.AgentConfigs()})
+	return New(Spec{
+		Targets: environment.Targets(), CodexHome: environment.codexHome, Defaults: environment.defaults,
+		AgentConfigs: environment.agentConfigs, Unmanaged: environment.unmanaged.forAgentConfigs(),
+	})
 }
 
 // Targets returns normalized top-level targets in authored order.
@@ -318,6 +349,9 @@ func (environment Environment) Targets() []target.Target { return environment.ta
 
 // CodexHome is the authored literal selector, or empty if omitted.
 func (environment Environment) CodexHome() string { return environment.codexHome }
+
+// Unmanaged returns the explicit selections, including those with no current recipe.
+func (environment Environment) Unmanaged() UnmanagedSet { return environment.unmanaged }
 
 // Skills returns a defensive copy of canonical direct and expanded Skills.
 func (environment Environment) Skills() []skill.Skill {
@@ -348,18 +382,47 @@ func (environment Environment) Instructions() []instructions.Instructions {
 // source-backed entities. Selector roots and non-artifact relations are not
 // entity artifact inputs.
 func (environment Environment) EntityArtifactSources() []source.Source {
-	result := make([]source.Source, 0, len(environment.skills)+len(environment.hookAssets)+len(environment.instructions)+len(environment.agentConfigs))
+	return environment.entityArtifactSources(nil)
+}
+
+// ReturningArtifactSources identifies the inputs needed to lift exact
+// exclusions, including members expanded from the recorded listing.
+func (environment Environment) ReturningArtifactSources(selected UnmanagedSet) []source.Source {
+	returning := make(map[entity.ID]bool)
+	for _, unit := range selected.units {
+		if environment.unmanaged.contains(unit) {
+			returning[unit.Resource()] = true
+		}
+	}
+	return environment.entityArtifactSources(returning)
+}
+
+func (environment Environment) SelectedArtifactSources(ids []entity.ID) []source.Source {
+	selected := make(map[entity.ID]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = true
+	}
+	return environment.entityArtifactSources(selected)
+}
+
+func (environment Environment) entityArtifactSources(selected map[entity.ID]bool) []source.Source {
+	var result []source.Source
+	add := func(id entity.ID, input source.Source) {
+		if selected == nil || selected[id] {
+			result = append(result, input)
+		}
+	}
 	for _, value := range environment.skills {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	for _, value := range environment.hookAssets {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	for _, value := range environment.instructions {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	for _, value := range environment.agentConfigs {
-		result = append(result, value.Source())
+		add(value.ID(), value.Source())
 	}
 	return result
 }

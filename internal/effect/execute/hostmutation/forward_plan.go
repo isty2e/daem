@@ -8,15 +8,17 @@ import (
 
 func ForwardEffectNodes(builder *operationplan.EffectStructureBuilder, managed ManagedPathSchedule, aggregates []effectpreparation.AggregateEffect, promotions *applyprogram.PromotionSchedule) []operationplan.EffectNode {
 	var nodes []operationplan.EffectNode
-	for operation := range managed.Operations(ManagedPathPublishPhase) {
-		effect := operation.Effect()
+	appendPath := func(operation ManagedPathOperation) {
 		prefix := operation.ScheduleReference()
-		if !effect.MutatesHost() {
-			nodes = append(nodes, applyprogram.CheckedStep(builder, prefix+"/record", operationplan.EffectStepObservation))
-		} else {
+		if operation.mutatesHost() {
 			nodes = append(nodes, applyprogram.ForwardObligation(builder, prefix, operationplan.EffectStepPersistence))
+		} else {
+			nodes = append(nodes, applyprogram.CheckedStep(builder, prefix+"/record", operationplan.EffectStepObservation))
 		}
-		nodes = append(nodes, promotions.ForKeys(builder, ProvisionalAcquireKeysForManagedPath(effect, ManagedPathPublishPhase))...)
+	}
+	for operation := range managed.Operations(ManagedPathPublishPhase) {
+		appendPath(operation)
+		nodes = append(nodes, promotions.ForKeys(builder, ProvisionalAcquireKeysForManagedPath(operation.Effect(), ManagedPathPublishPhase))...)
 	}
 	for index, effect := range aggregates {
 		prefix := AggregateScheduleReference(index)
@@ -32,10 +34,7 @@ func ForwardEffectNodes(builder *operationplan.EffectStructureBuilder, managed M
 		nodes = append(nodes, promotions.ForKeys(builder, ProvisionalAcquireKeysForAggregate(effect))...)
 	}
 	for operation := range managed.Operations(ManagedPathRetirePhase) {
-		if !operation.Effect().MutatesHost() {
-			continue
-		}
-		nodes = append(nodes, applyprogram.ForwardObligation(builder, operation.ScheduleReference(), operationplan.EffectStepPersistence))
+		appendPath(operation)
 	}
 	return nodes
 }

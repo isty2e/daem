@@ -275,6 +275,7 @@ type ProjectionIntent struct {
 	before          ProjectionState
 	desired         *ContributionSet
 	retainsObserved bool
+	mergedHooks     string
 }
 
 // NewProjectionIntent constructs one address-correlated before/after intent.
@@ -312,7 +313,34 @@ func NewAbsentProjectionRetirement(before ProjectionState) (ProjectionIntent, er
 	return ProjectionIntent{before: cloneProjectionState(before), retainsObserved: true}, nil
 }
 
+// NewPiMCPRetention keeps the entire live entry during a management upgrade.
+// The successor contribution belongs to State, not to this document edit.
+func NewPiMCPRetention(before ProjectionState) (ProjectionIntent, error) {
+	if err := before.Validate(); err != nil {
+		return ProjectionIntent{}, err
+	}
+	switch before.Contract().CodecContractID() {
+	case MCPCodecPiAdapterStdio, MCPCodecPiNativeStdio, MCPCodecPiStdio:
+		if before.Present() {
+			return ProjectionIntent{before: cloneProjectionState(before), retainsObserved: true}, nil
+		}
+	}
+	return ProjectionIntent{}, fmt.Errorf("retention requires a present Pi MCP server")
+}
+
 func (intent ProjectionIntent) RetainsObserved() bool { return intent.retainsObserved }
+
+// WithMergedHooks binds the complete physical projection, including handlers
+// outside management. Only Desired contributes to the next State.
+func (intent ProjectionIntent) WithMergedHooks(canonical string) (ProjectionIntent, error) {
+	if _, ok := HookPlacementForCodec(intent.before.contract.CodecContractID()); !ok || !intent.before.Present() || intent.retainsObserved || canonical == "" {
+		return ProjectionIntent{}, fmt.Errorf("a hook merge requires an existing hook projection")
+	}
+	intent.mergedHooks = canonical
+	return intent, nil
+}
+
+func (intent ProjectionIntent) MergedHooks() string { return intent.mergedHooks }
 
 func (intent ProjectionIntent) Before() ProjectionState { return cloneProjectionState(intent.before) }
 
@@ -344,9 +372,16 @@ func NewPlan(before Snapshot, intents []ProjectionIntent) (Plan, error) {
 		var canonicalIntent ProjectionIntent
 		var err error
 		if intent.retainsObserved {
-			canonicalIntent, err = NewAbsentProjectionRetirement(intent.before)
+			if intent.before.Present() && !intent.before.EmptyHookContainer() {
+				canonicalIntent, err = NewPiMCPRetention(intent.before)
+			} else {
+				canonicalIntent, err = NewAbsentProjectionRetirement(intent.before)
+			}
 		} else {
 			canonicalIntent, err = NewProjectionIntent(intent.before, intent.desired)
+		}
+		if err == nil && intent.mergedHooks != "" {
+			canonicalIntent, err = canonicalIntent.WithMergedHooks(intent.mergedHooks)
 		}
 		if err != nil {
 			return Plan{}, fmt.Errorf("aggregate plan intent[%d]: %w", index, err)
@@ -488,7 +523,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 }
 
 func cloneProjectionIntent(intent ProjectionIntent) ProjectionIntent {
-	result := ProjectionIntent{before: cloneProjectionState(intent.before), retainsObserved: intent.retainsObserved}
+	result := ProjectionIntent{mergedHooks: intent.mergedHooks, before: cloneProjectionState(intent.before), retainsObserved: intent.retainsObserved}
 	if intent.desired != nil {
 		copy := ContributionSet{items: intent.desired.Contributions()}
 		result.desired = &copy
@@ -543,6 +578,12 @@ func validateExpectedProjectionStates(plan Plan, expected Snapshot) error {
 		if intent.retainsObserved {
 			if !intent.before.SelectedValueEqual(state) {
 				return fmt.Errorf("rendered document changes a retained projection")
+			}
+			continue
+		}
+		if intent.mergedHooks != "" {
+			if !state.present || state.canonicalProjection != intent.mergedHooks {
+				return fmt.Errorf("rendered document differs from the merged hook projection")
 			}
 			continue
 		}

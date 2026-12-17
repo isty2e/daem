@@ -10,7 +10,7 @@ import (
 	"github.com/isty2e/daem/test/testkit"
 )
 
-func TestPiNativeLinkedAdapterRefusalPreservesOutputsAndRetirement(t *testing.T) {
+func TestPiMCPLeavesLinkedAdapterUntouched(t *testing.T) {
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 	for _, field := range []string{"packages", "extensions"} {
 		for _, scope := range []string{"global", "project"} {
@@ -18,10 +18,10 @@ func TestPiNativeLinkedAdapterRefusalPreservesOutputsAndRetirement(t *testing.T)
 				for _, managed := range []bool{false, true} {
 					t.Run(fmt.Sprintf("%s/%s/%s/managed=%t", field, scope, settingsScope, managed), func(t *testing.T) {
 						project := newMCPCLIProject(t)
-						installNativeVersionFixture(t, project.root, "1.0.2")
+						installPiVersionFixture(t, project.root, "1.0.2")
 						agentRoot := filepath.Join(project.root, "agent")
 						t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-						testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+						testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 						configBase := filepath.Join(project.root, ".pi")
 						if scope == "global" {
 							configBase = agentRoot
@@ -31,7 +31,7 @@ func TestPiNativeLinkedAdapterRefusalPreservesOutputsAndRetirement(t *testing.T)
 						runMCPLock(t, project)
 						if managed {
 							if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit != 0 {
-								t.Fatalf("initial Native apply = %d: %s/%s", exit, stdout, stderr)
+								t.Fatalf("initial Pi MCP apply = %d: %s/%s", exit, stdout, stderr)
 							}
 						}
 						configBefore := string(testkit.ReadFile(t, configPath))
@@ -68,20 +68,24 @@ func TestPiNativeLinkedAdapterRefusalPreservesOutputsAndRetirement(t *testing.T)
 							if command == "status" {
 								flag = "--check"
 							}
-							if exit, stdout, stderr := runMCPCLI(t, command, "--manifest", project.manifestPath, flag); exit == 0 {
-								t.Fatalf("linked Adapter permitted %s: %s/%s", command, stdout, stderr)
+							if exit, stdout, stderr := runMCPCLI(t, command, "--manifest", project.manifestPath, flag); exit != 0 {
+								t.Fatalf("linked Adapter blocked %s: %s/%s", command, stdout, stderr)
 							}
-							testkit.AssertFileContent(t, configPath, configBefore)
+							if managed {
+								testkit.AssertFileContent(t, configPath, configBefore)
+							} else {
+								assertPiPeerConfig(t, configPath, "node")
+							}
 							testkit.AssertFileContent(t, project.lockfilePath, lockBefore)
 							testkit.AssertFileContent(t, settingsPath, string(wire))
 							testkit.AssertFileContent(t, target, extension)
 							if got, err := os.Readlink(link); err != nil || got != target {
-								t.Fatalf("refusal changed the configured symlink: %q/%v", got, err)
+								t.Fatalf("apply changed the configured symlink: %q/%v", got, err)
 							}
 							if managed {
 								testkit.AssertFileContent(t, statePath, stateBefore)
 							} else {
-								testkit.AssertPathMissing(t, statePath)
+								testkit.ReadFile(t, statePath)
 							}
 						}
 
@@ -113,16 +117,16 @@ func TestPiNativeLinkedAdapterRefusalPreservesOutputsAndRetirement(t *testing.T)
 	}
 }
 
-func TestPiNativeLinkedUnrelatedSourcesConverge(t *testing.T) {
+func TestPiMCPLinkedUnrelatedSourcesConverge(t *testing.T) {
 	t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 	for _, field := range []string{"packages", "extensions"} {
 		for _, scope := range []string{"global", "project"} {
 			t.Run(field+"/"+scope, func(t *testing.T) {
 				project := newMCPCLIProject(t)
-				installNativeVersionFixture(t, project.root, "1.0.2")
+				installPiVersionFixture(t, project.root, "1.0.2")
 				agentRoot, targetRoot := filepath.Join(project.root, "agent"), t.TempDir()
 				t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-				testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+				testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 				testkit.WriteFile(t, targetRoot, "package.json", `{"name":"unrelated"}`)
 				testkit.WriteFile(t, targetRoot, "index.ts", "export {};\n")
 				testkit.WriteFile(t, agentRoot, "links/package.json", `{}`)

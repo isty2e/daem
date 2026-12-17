@@ -50,10 +50,7 @@ func newRecoveryMutationAuthority(
 			_ = authority.close()
 			return nil, err
 		}
-		targets := append([]target.Target(nil), action.ConsumerTargets...)
-		if action.Target != "" {
-			targets = []target.Target{action.Target}
-		}
+		targets := action.PhysicalTargets()
 		if err := authority.bindPhysicalAuthority(action.Scope, destination, targets); err != nil {
 			_ = authority.close()
 			return nil, err

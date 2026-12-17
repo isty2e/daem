@@ -21,7 +21,7 @@ import (
 
 // Native whole-file aliases use their containing observation, never a second
 // expansion of the legacy HOME spelling into a different physical document.
-func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationResolver, requests []liveobserve.ManagedPathRequest, native ...nativeAssessmentSources) ([]observe.ManagedPathEvidence, error) {
+func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationResolver, requests []liveobserve.ManagedPathRequest, inspect bool, native ...nativeAssessmentSources) ([]observe.ManagedPathEvidence, error) {
 	var ordinary []liveobserve.ManagedPathRequest
 	var projected []observe.ManagedPathEvidence
 	type requestKey struct {
@@ -55,7 +55,11 @@ func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationRe
 		}
 		projected = append(projected, evidence)
 	}
-	result, err := liveobserve.ManagedPathEvidence(ctx, resolver, ordinary)
+	read := liveobserve.ManagedPathEvidence
+	if inspect {
+		read = liveobserve.InspectManagedPathEvidence
+	}
+	result, err := read(ctx, resolver, ordinary)
 	if err != nil {
 		return nil, err
 	}

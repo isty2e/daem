@@ -11,16 +11,16 @@ import (
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
-func TestPiMCPProviderContributionAdmitsOnlyExactNPMProviderIdentity(t *testing.T) {
+func TestStoredPiMCPProviderContributionAdmitsOnlyExactNPMProviderIdentity(t *testing.T) {
 	for _, sourceRef := range []string{
 		"npm:pi-mcp-adapter@^2.13.0",
 		"npm:pi-mcp-adapter@2.15.0",
 		"npm:pi-mcp-adapter@^2.99.0",
 	} {
 		carrier := piProviderProfileCarrier(t, target.ScopeProject, sourceRef)
-		contribution, admitted, err := profile.PiMCPProviderContribution(carrier)
+		contribution, admitted, err := profile.StoredPiMCPProviderContribution(carrier)
 		if err != nil || !admitted {
-			t.Fatalf("PiMCPProviderContribution(%q) = admitted=%t err=%v", sourceRef, admitted, err)
+			t.Fatalf("StoredPiMCPProviderContribution(%q) = admitted=%t err=%v", sourceRef, admitted, err)
 		}
 		if contribution.Kind() != "mcp-client" ||
 			contribution.Key() != "default" ||
@@ -35,13 +35,13 @@ func TestPiMCPProviderContributionAdmitsOnlyExactNPMProviderIdentity(t *testing.
 		"github:acme/other-package",
 	} {
 		carrier := piProviderProfileCarrier(t, target.ScopeProject, sourceRef)
-		if _, admitted, err := profile.PiMCPProviderContribution(carrier); err != nil || admitted {
-			t.Fatalf("PiMCPProviderContribution(%q) = admitted=%t err=%v, want unrelated", sourceRef, admitted, err)
+		if _, admitted, err := profile.StoredPiMCPProviderContribution(carrier); err != nil || admitted {
+			t.Fatalf("StoredPiMCPProviderContribution(%q) = admitted=%t err=%v, want unrelated", sourceRef, admitted, err)
 		}
 	}
 }
 
-func TestPiMCPProviderContributionRejectsUnboundedOrOutOfProfileSelectors(t *testing.T) {
+func TestStoredPiMCPProviderContributionRejectsUnboundedOrOutOfProfileSelectors(t *testing.T) {
 	for _, sourceRef := range []string{
 		"npm:pi-mcp-adapter",
 		"npm:pi-mcp-adapter@latest",
@@ -52,9 +52,9 @@ func TestPiMCPProviderContributionRejectsUnboundedOrOutOfProfileSelectors(t *tes
 		"npm:pi-mcp-adapter@~2.15.0",
 	} {
 		carrier := piProviderProfileCarrier(t, target.ScopeProject, sourceRef)
-		if _, admitted, err := profile.PiMCPProviderContribution(carrier); err == nil || admitted {
+		if _, admitted, err := profile.StoredPiMCPProviderContribution(carrier); err == nil || admitted {
 			t.Fatalf(
-				"PiMCPProviderContribution(%q) = admitted=%t err=%v, want rejection",
+				"StoredPiMCPProviderContribution(%q) = admitted=%t err=%v, want rejection",
 				sourceRef,
 				admitted,
 				err,
@@ -63,65 +63,26 @@ func TestPiMCPProviderContributionRejectsUnboundedOrOutOfProfileSelectors(t *tes
 	}
 }
 
-func TestPiMCPProviderContributionRejectsCredentialBearingDurableSource(t *testing.T) {
+func TestStoredPiMCPProviderContributionRejectsCredentialBearingDurableSource(t *testing.T) {
 	carrier := piProviderProfileCarrier(
 		t,
 		target.ScopeProject,
 		"npm:pi-mcp-adapter@token = actual-secret",
 	)
-	_, admitted, err := profile.PiMCPProviderContribution(carrier)
+	_, admitted, err := profile.StoredPiMCPProviderContribution(carrier)
 	if err == nil || admitted {
-		t.Fatalf("PiMCPProviderContribution = admitted:%t error:%v, want authority rejection", admitted, err)
+		t.Fatalf("StoredPiMCPProviderContribution = admitted:%t error:%v, want authority rejection", admitted, err)
 	}
 	if strings.Contains(err.Error(), "actual-secret") {
-		t.Fatalf("PiMCPProviderContribution exposed source credential: %q", err)
+		t.Fatalf("StoredPiMCPProviderContribution exposed source credential: %q", err)
 	}
 }
 
-func TestMCPProviderCodecForCurrentVersionMapsStableCompatibleFamily(t *testing.T) {
-	carrier := piProviderProfileCarrier(
-		t,
-		target.ScopeProject,
-		"npm:pi-mcp-adapter@^2.13.0",
-	)
-	contribution, admitted, err := profile.PiMCPProviderContribution(carrier)
-	if err != nil || !admitted {
-		t.Fatalf("PiMCPProviderContribution = admitted=%t err=%v", admitted, err)
-	}
-	for _, version := range []string{"2.13.0", "2.15.0", "2.99.7"} {
-		codec, err := profile.MCPProviderCodecForCurrentVersion(
-			target.TargetPi,
-			carrier,
-			contribution.Reference(),
-			version,
-		)
-		if err != nil || codec != "pi-mcp-adapter-stdio-v1" {
-			t.Fatalf("version %q codec = %q err=%v", version, codec, err)
-		}
-	}
-	for _, version := range []string{
-		"2.12.9",
-		"2.15.0-beta.1",
-		"3.0.0",
-		"v2.15.0",
-		"2.15",
-	} {
-		if _, err := profile.MCPProviderCodecForCurrentVersion(
-			target.TargetPi,
-			carrier,
-			contribution.Reference(),
-			version,
-		); err == nil {
-			t.Fatalf("version %q unexpectedly mapped", version)
-		}
-	}
-}
-
-func TestPiMCPProviderContributionRejectsLookalikeNonNPMSource(t *testing.T) {
+func TestStoredPiMCPProviderContributionRejectsLookalikeNonNPMSource(t *testing.T) {
 	carrier := piProviderProfileCarrier(t, target.ScopeProject, "./pi-mcp-adapter")
-	_, admitted, err := profile.PiMCPProviderContribution(carrier)
+	_, admitted, err := profile.StoredPiMCPProviderContribution(carrier)
 	if err == nil || admitted || !strings.Contains(err.Error(), "requires npm source identity") {
-		t.Fatalf("PiMCPProviderContribution = admitted=%t err=%v", admitted, err)
+		t.Fatalf("StoredPiMCPProviderContribution = admitted=%t err=%v", admitted, err)
 	}
 }
 

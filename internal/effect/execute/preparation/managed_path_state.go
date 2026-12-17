@@ -23,12 +23,34 @@ func AfterManagedPaths(snapshot durable.Snapshot, effects []ManagedPathEffect) (
 		if _, duplicate := replacements[effect.Subject()]; duplicate {
 			return durable.Snapshot{}, fmt.Errorf("duplicate managed path state replacement for subject %q", effect.Subject())
 		}
+		if script := effect.facts().script; script != nil && script.WithdrawalOnly {
+			previous, _ := effect.PreviousState()
+			next, err := script.Record(previous)
+			if err != nil {
+				return durable.Snapshot{}, err
+			}
+			replacements[effect.Subject()] = next
+			delete(removals, effect.Subject())
+			continue
+		}
 		state, err := durable.NewManagedPathState(
 			effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(), effect.DesiredHash(),
 			effect.ContentKind(), effect.PermissionPolicy(), effect.StateFileMode(),
 		)
 		if err != nil {
 			return durable.Snapshot{}, fmt.Errorf("managed path effect[%d] state: %w", index, err)
+		}
+		if previous, ok := effect.PreviousState(); ok && previous.RetainsInstallation() && previous.Scope() == state.Scope() && previous.Destination() == state.Destination() {
+			state, err = state.RetainInstallation()
+			if err != nil {
+				return durable.Snapshot{}, err
+			}
+		}
+		if script := effect.facts().script; script != nil {
+			state, err = script.Record(state)
+			if err != nil {
+				return durable.Snapshot{}, err
+			}
 		}
 		state, err = state.WithTreeMembers(effect.facts().desiredMembers)
 		if err != nil {

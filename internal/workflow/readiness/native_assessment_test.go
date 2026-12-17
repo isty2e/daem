@@ -87,7 +87,7 @@ func TestNativeAssessmentRequiresRetainedStateDocumentsBeforeRetirementPlanning(
 		t.Fatal(err)
 	}
 	input := Input{Environment: environment, Selection: fixture.input.Selection}
-	facts, err := prepareNativeAssessmentSources(t.Context(), input, fixture.observation.Before, lockobserve.SourceEpoch{})
+	facts, err := prepareNativeAssessmentSources(t.Context(), input, fixture.observation.Before, lockobserve.SourceEpoch{}, nativeSourceInspection{})
 	if err == nil || facts.input != nil || len(facts.sources) != 0 {
 		t.Fatal("native state retirement planning did not require retained document evidence", err)
 	}

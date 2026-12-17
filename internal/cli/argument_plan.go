@@ -168,8 +168,12 @@ type authoringArgumentPlan struct {
 }
 
 func prepareAuthoringArguments(flags *flag.FlagSet, arguments []string, positionalCount int) authoringArgumentPlan {
+	return prepareOperandArguments(flags, arguments, positionalCount, authoringOptionSpelling)
+}
+
+func prepareOperandArguments(flags *flag.FlagSet, arguments []string, positionalCount int, spelling optionSpelling) authoringArgumentPlan {
 	plan := authoringArgumentPlan{}
-	cursor := optionCursor{flags: flags, arguments: slices.Clone(arguments), spelling: authoringOptionSpelling}
+	cursor := optionCursor{flags: flags, arguments: slices.Clone(arguments), spelling: spelling}
 	for {
 		token, present := cursor.next()
 		if !present {

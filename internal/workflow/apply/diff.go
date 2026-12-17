@@ -133,7 +133,7 @@ func BuildDryRunDiffs(
 		}
 
 		currentContent := []byte(nil)
-		if decision.Kind() == reconcile.ManagedPathReplace && !decision.RetiresAbsentPrevious() {
+		if decision.Kind() == reconcile.ManagedPathReplace && !decision.RetiresAbsentPrevious() && !decision.HandsOffPrevious() {
 			currentLimit := min(MaximumDryRunDiffInputBytes, budget.remainingBytes)
 			var omitted bool
 			var readErr error
@@ -394,7 +394,7 @@ func diffableManagedFileDecisions(
 
 func managedFileDiffNeedsProjectRoot(decisions []reconcile.ManagedPathDecision) bool {
 	for _, decision := range decisions {
-		if decision.Kind() == reconcile.ManagedPathReplace && !decision.RetiresAbsentPrevious() && decision.Scope() == target.ScopeProject {
+		if decision.Kind() == reconcile.ManagedPathReplace && !decision.RetiresAbsentPrevious() && !decision.HandsOffPrevious() && decision.Scope() == target.ScopeProject {
 			return true
 		}
 	}

@@ -353,7 +353,7 @@ func TestRelationOrderObservationFailureSuppressesLaterDelegate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	combined := lock.File{Version: lock.CurrentVersion, Locked: section}
+	combined := lock.File{Version: lock.LegacyVersion, Locked: section}
 	delegatePlan, present := mcpLocked.Locked.Subjects()[0].DelegatePlan()
 	if !present {
 		t.Fatal("MCP lock subject has no delegate plan")
@@ -486,7 +486,7 @@ func relationOrderTestLockAtScope(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return lock.File{Version: lock.CurrentVersion, Locked: section}
+	return lock.File{Version: lock.LegacyVersion, Locked: section}
 }
 
 func relationOrderTestPaths(t testing.TB, root string) daempaths.Paths {

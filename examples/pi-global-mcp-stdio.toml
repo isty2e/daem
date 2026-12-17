@@ -1,24 +1,10 @@
-# Provider-mediated Pi global MCP example.
-#
-# This example retains the Adapter contract. The explicit pi-mcp-adapter
-# package reads mcp.json from the Pi agent root, which defaults to ~/.pi/agent
-# and follows PI_CODING_AGENT_DIR when set. Daem installs the declared provider
-# through Pi before projecting the binding. It stores only the environment
-# source name and does not prove provider activation, server connectivity,
-# authentication, or discovered tools.
-# WARNING: a global provider can read project .mcp.json and .pi/mcp.json even
-# under pi --no-approve. Daem authors this entry as lazy, but unowned eager
-# project entries may execute before trust. Review those files separately.
+# Configure mcp.json under PI_CODING_AGENT_DIR (default: ~/.pi/agent).
+# Review the command first: Pi may connect on startup. A project
+# may define the same name. Check /mcp in the intended Pi session.
+# Set CONTEXT7_API_TOKEN in Pi's environment, not in this file.
 
 version = 1
 targets = ["pi"]
-
-[[extension]]
-id = "pi-mcp-adapter-global"
-carrier = "pi-package"
-targets = ["pi"]
-scope = "global"
-source = { host_source = "npm:pi-mcp-adapter@^2.13.0" }
 
 [[mcp_server]]
 name = "context7"

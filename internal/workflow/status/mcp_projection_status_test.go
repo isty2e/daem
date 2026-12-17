@@ -420,7 +420,7 @@ func TestRunSelectsStateOnlyMCPSubjectForRemoval(t *testing.T) {
 	writeTestFile(t, tempDir, "daem.toml", `version = 1
 targets = ["claude-code"]
 `)
-	writeStatusLockfile(t, filepath.Join(tempDir, "daem.lock.toml"), lock.File{Version: lock.CurrentVersion})
+	writeStatusLockfile(t, filepath.Join(tempDir, "daem.lock.toml"), lock.File{Version: lock.LegacyVersion})
 	canonical := canonicalStatusMCPEntry(t, "context7", "npx")
 	writeTestFile(t, tempDir, aggregate.ClaudeProjectMCPConfigPath, `{
   "mcpServers": {

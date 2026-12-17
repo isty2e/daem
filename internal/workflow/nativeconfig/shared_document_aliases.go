@@ -59,7 +59,7 @@ func ordinaryDocumentAliasCandidates(input readiness.Input, before durable.Snaps
 		for _, hook := range input.Environment.Hooks() {
 			declared[hook.ID()] = struct{}{}
 		}
-		for _, extension := range input.Environment.Extensions() {
+		for _, extension := range input.Environment.ManagedExtensions() {
 			declared[extension.ID()] = struct{}{}
 		}
 		for _, subject := range input.Lockfile.Locked.Subjects() {

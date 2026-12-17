@@ -15,7 +15,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/operationplan"
-	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/recoverygate"
@@ -41,15 +40,7 @@ func inspectManagementRelease(ctx context.Context, source journalinventory.Activ
 
 func managementReleaseControlProtection(paths daempaths.Paths, budget *physicalwork.Budget) func(context.Context, []pathauthority.Exact) error {
 	return func(ctx context.Context, controls []pathauthority.Exact) error {
-		scope, err := ownership.NewDocumentScope(controls, nil)
-		if err != nil {
-			return err
-		}
-		registry, err := ownershipstore.ReadProtectionRegistryBounded(ctx, paths.OwnershipRegistryPath, physicalwork.MaximumPhysicalPathDepth, budget)
-		if err != nil {
-			return err
-		}
-		return scope.RequireWritable(registry)
+		return ownershipstore.RequireWritableControls(ctx, paths.OwnershipRegistryPath, controls, physicalwork.MaximumPhysicalPathDepth, budget)
 	}
 }
 
@@ -96,11 +87,12 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 		return recoveryAuthorityEvidence{}, fmt.Errorf("management release recovery requires its recorded metadata scope")
 	}
 	controls := plan.LocalControls()
+	stateDecision := plan.Inspection().State
 	if _, present := release.Outputs(); present {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
-	} else if len(controls) != 0 {
+	} else if len(controls) != 0 || stateDecision.Writes() {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessShared, mutation.AccessShared); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
@@ -126,6 +118,12 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 			continue
 		}
 		if err := builder.AddDocumentWritePair(control.Target.Path, "metadata", "project"); err != nil {
+			return recoveryAuthorityEvidence{}, err
+		}
+	}
+
+	if stateDecision.Writes() {
+		if err := builder.AddDocumentWritePair(stateDecision.Path, "metadata", "project"); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
 	}

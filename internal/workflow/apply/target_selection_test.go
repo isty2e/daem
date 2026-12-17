@@ -15,7 +15,7 @@ func TestPlanDryRunPreservesCanonicalTargetSelectionSentinel(t *testing.T) {
 	manifestPath := filepath.Join(root, "daem.toml")
 	lockfilePath := filepath.Join(root, "daem.lock.toml")
 	writeApplyManifestFile(t, manifestPath)
-	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.CurrentVersion})
+	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.LegacyVersion})
 
 	_, err := PlanDryRun(context.Background(), CommandInput{
 		ManifestPath: manifestPath,

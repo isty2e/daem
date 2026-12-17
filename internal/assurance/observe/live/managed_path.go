@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 // ManagedPathRequest is one typed observation request derived from a locked
@@ -33,6 +34,16 @@ func ManagedPathEvidence(
 	resolver DestinationResolver,
 	requests []ManagedPathRequest,
 ) ([]observe.ManagedPathEvidence, error) {
+	return managedPathEvidence(ctx, resolver, requests, false)
+}
+
+// InspectManagedPathEvidence omits unavailable instruction and skill reads.
+// A missing result blocks that placement. A missing file has a result.
+func InspectManagedPathEvidence(ctx context.Context, resolver DestinationResolver, requests []ManagedPathRequest) ([]observe.ManagedPathEvidence, error) {
+	return managedPathEvidence(ctx, resolver, requests, true)
+}
+
+func managedPathEvidence(ctx context.Context, resolver DestinationResolver, requests []ManagedPathRequest, inspect bool) ([]observe.ManagedPathEvidence, error) {
 	if resolver == nil {
 		return nil, fmt.Errorf("managed path destination resolver is required")
 	}
@@ -76,12 +87,16 @@ func ManagedPathEvidence(
 	result := make([]observe.ManagedPathEvidence, 0, len(keys))
 	for _, key := range keys {
 		request := unique[key]
-		evidence, err := observeManagedPathEvidence(
-			ctx,
-			resolver,
-			request,
-		)
+		hostPath, err := resolver(request.Destination)
 		if err != nil {
+			return nil, err
+		}
+		evidence, err := observeManagedPathEvidence(ctx, hostPath, request)
+		if err != nil {
+			id, ok := topologyprojection.EntityID(request.Subject)
+			if inspect && ok && realization.HasDirectPathUses(id) && ctx.Err() == nil {
+				continue
+			}
 			return nil, err
 		}
 		result = append(result, evidence)
@@ -91,14 +106,10 @@ func ManagedPathEvidence(
 
 func observeManagedPathEvidence(
 	ctx context.Context,
-	resolver DestinationResolver,
+	hostPath string,
 	request ManagedPathRequest,
 ) (observe.ManagedPathEvidence, error) {
 	destination := request.Destination
-	hostPath, err := resolver(destination)
-	if err != nil {
-		return observe.ManagedPathEvidence{}, err
-	}
 	info, err := os.Lstat(hostPath)
 	if err != nil {
 		if os.IsNotExist(err) {

@@ -102,6 +102,7 @@ func Observe(ctx context.Context, barrier recoverygate.EffectAuthority, barrierE
 		if err != nil {
 			return nil, err
 		}
+		pending.profile = pending.profile.WithManagementRelease()
 		pending.journal, err = pending.observeJournal(ctx, storagecommit.Adapter{}, budget)
 		if err != nil {
 			return nil, err

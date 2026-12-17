@@ -28,20 +28,6 @@ func (catalog Catalog) HasMCPTarget(selectedTarget target.Target) bool {
 	return false
 }
 
-// HasMCPProviderAuthoring reports whether any compiled MCP surface for target
-// admits provider authoring. Invalid targets and hosts without a provider
-// profile are missing, matching owner-catalog not-found semantics.
-func (catalog Catalog) HasMCPProviderAuthoring(selectedTarget target.Target) bool {
-	for _, view := range catalog.views {
-		if view.key.Kind() == entity.KindMCPServer &&
-			view.key.Target() == selectedTarget &&
-			view.providerAuthoring {
-			return true
-		}
-	}
-	return false
-}
-
 // LookupMCPBySubject returns the compiled MCP surface named by a topology
 // projection subject. Invalid, non-projection, and foreign-namespace subjects
 // are missing, matching owner MCPPlacementForSubject not-found semantics.

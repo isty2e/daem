@@ -80,28 +80,18 @@ func TestProductCatalogMatchesOwnerMCPRows(t *testing.T) {
 		if !view.IsDefaultVariant() {
 			t.Fatalf("MCP surface %q is not the default variant", view.ID())
 		}
-		_, wantProvider := profile.MCPProviderAuthoringProfileForTarget(placement.Target())
-		if view.ProviderAuthoringAdmitted() != wantProvider {
-			t.Fatalf("provider authoring = %v want %v for %s", view.ProviderAuthoringAdmitted(), wantProvider, placement.Target())
-		}
 		if placement.Target() == target.TargetPi {
 			piCodecs[placement.CodecContractID()]++
 		}
-		var wantPurposes []ObservationPurpose
 		if _, hasProbe := view.RuntimeProbe(); hasProbe {
 			probeCount++
-			wantPurposes = append(wantPurposes, ObservationRuntimeProbe)
-		}
-		wantEffective := placement.ID() == aggregate.MCPPlacementPiProject || placement.ID() == aggregate.MCPPlacementPiGlobal
-		if wantEffective {
-			wantPurposes = append(wantPurposes, ObservationEffectiveConfiguration)
-		}
-		if view.SupportsObservation(ObservationEffectiveConfiguration) != wantEffective || !slices.Equal(view.ObservationPurposes(), wantPurposes) {
-			t.Fatalf("observation purposes for %s = %v, want %v", placement.ID(), view.ObservationPurposes(), wantPurposes)
+			if placement.Target() == target.TargetPi {
+				t.Fatal("Pi server acquired a runtime probe")
+			}
 		}
 	}
 
-	if len(piCodecs) != 1 || piCodecs[aggregate.MCPCodecPiAdapterStdio] != 2 {
+	if len(piCodecs) != 1 || piCodecs[aggregate.MCPCodecPiStdio] != 2 {
 		t.Fatalf("Pi codec sharing = %v", piCodecs)
 	}
 	if probeCount != 2 {

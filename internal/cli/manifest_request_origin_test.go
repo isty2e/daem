@@ -98,7 +98,7 @@ func TestManifestHintsKeepImplicitUserOriginAcrossReadCommands(t *testing.T) {
 		{name: "status", args: []string{"status"}},
 		{name: "lock preview", args: []string{"lock", "--dry-run"}},
 		{name: "apply missing lock", args: []string{"apply", "--dry-run"}, code: 1},
-		{name: "outdated", args: []string{"outdated"}},
+		{name: "outdated", args: []string{"outdated"}, code: 1},
 	} {
 		t.Run(command.name, func(t *testing.T) {
 			root, _ := manifestHintWorkspace(t)

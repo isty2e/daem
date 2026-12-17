@@ -143,14 +143,27 @@ func (pair FinalizationPair) rejectControlOverlap(controls []string, budget root
 	if len(pair.requests) != len(pair.referents) {
 		return fmt.Errorf("declaration pair was not captured")
 	}
+	return requireDisjointControls(pair.referents, controls, budget)
+}
+
+// RequireDisjointControls checks the same protected entries at publication as
+// at recovery. Both targets have already been resolved to physical referents.
+func RequireDisjointControls(manifest, lockfile declarationartifact.MutationTarget, controls []string, budget rootedpath.PhysicalTraversalBudget) error {
+	return requireDisjointControls([2]string{manifest.Path(), lockfile.Path()}, controls, budget)
+}
+
+func requireDisjointControls(referents [2]string, controls []string, budget rootedpath.PhysicalTraversalBudget) error {
 	depth := mutationfs.MaximumPhysicalPathDepth
 	var destinations [2]mutation.DirectoryEntryAuthorityObservation
-	for index, path := range pair.referents {
+	for index, path := range referents {
 		var err error
 		destinations[index], err = mutation.ObserveDirectoryEntryAuthorityBounded(path, depth, budget)
 		if err != nil {
 			return err
 		}
+	}
+	if destinations[0].MayOverlap(destinations[1]) {
+		return fileset.ErrDifferentFinalizationPair
 	}
 	for _, path := range controls {
 		if path == "" {

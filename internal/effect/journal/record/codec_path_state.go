@@ -7,7 +7,23 @@ import (
 	"io"
 
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
+	"github.com/isty2e/daem/internal/target"
 )
+
+// Only omission selects the historical protection rules; [] is path-only.
+type hookHostTargets []target.Target
+
+func (hosts *hookHostTargets) UnmarshalJSON(content []byte) error {
+	var values []target.Target
+	if err := json.Unmarshal(content, &values); err != nil {
+		return err
+	}
+	if values == nil {
+		return fmt.Errorf("hook_host_targets must not be null")
+	}
+	*hosts = values
+	return nil
+}
 
 func (entry *recoveryEntry) UnmarshalJSON(content []byte) error {
 	if entry == nil {

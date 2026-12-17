@@ -491,8 +491,8 @@ func mcpSnapshotFromObservation(
 		if err != nil {
 			return aggregate.Snapshot{}, err
 		}
-		if present && projection.contract.CodecContractID() == aggregate.MCPCodecPiSharedStdio {
-			declared, err := piSharedDeclaredProjection(projection.contract, projection.serverID, canonical)
+		if present && projection.contract.CodecContractID() == aggregate.MCPCodecPiStdio {
+			declared, err := piDeclaredProjection(projection.contract, projection.serverID, canonical)
 			if err != nil {
 				return aggregate.Snapshot{}, err
 			}
@@ -519,6 +519,9 @@ func mcpCodecFailure(
 	fallback aggregate.CodecFailureReason,
 	contentPath aggregate.ContentPath,
 ) *aggregate.CodecFailure {
+	if collision, ok := err.(*aggregate.CodecFailure); ok {
+		return collision
+	}
 	reason := fallback
 	if code, ok := MCPProjectionReasonCodeOf(err); ok {
 		switch code {

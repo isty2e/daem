@@ -67,6 +67,7 @@ func TestRunCommandPreservesHelpOnUnsupportedPlatform(t *testing.T) {
 		{"init", "--help"},
 		{"lock", "--help"},
 		{"outdated", "--help"},
+		{"update", "--help"},
 		{"recover", "--help"},
 		{"migrate", "--help"},
 		{"migrate", "state", "--help"},
@@ -78,6 +79,9 @@ func TestRunCommandPreservesHelpOnUnsupportedPlatform(t *testing.T) {
 		{"remove", "skill", "--help"},
 		{"remove", "agent-config", "--help"},
 		{"unmanage", "--help"},
+		{"manage", "--help"},
+		{"release", "--help"},
+		{"adopt", "--help"},
 		{"unmanage", "extension", "--help"},
 		{"unmanage", "agent-config", "--help"},
 	}
@@ -111,7 +115,6 @@ func TestRunCommandPreservesUnknownCommandDiagnosticsOnUnsupportedPlatform(t *te
 		{args: []string{"unknown"}, want: `unknown command "unknown"`},
 		{args: []string{"add", "unknown"}, want: `unknown add resource "unknown"`},
 		{args: []string{"remove", "unknown"}, want: `unknown remove resource "unknown"`},
-		{args: []string{"unmanage", "unknown"}, want: `unknown unmanage resource "unknown"`},
 	}
 	for _, test := range tests {
 		var stdout bytes.Buffer
@@ -136,6 +139,7 @@ func TestWorkspacePreflightScope(t *testing.T) {
 		{"init"},
 		{"lock"},
 		{"outdated"},
+		{"update"},
 		{"recover"},
 		{"refresh"},
 	}
@@ -145,7 +149,7 @@ func TestWorkspacePreflightScope(t *testing.T) {
 	for _, subject := range []string{"extension", "instruction", "hook", "agent-config", "mcp-server", "skill"} {
 		gated = append(gated, []string{"remove", subject})
 	}
-	gated = append(gated, []string{"unmanage", "extension"})
+	gated = append(gated, []string{"manage"}, []string{"unmanage"}, []string{"adopt"}, []string{"release"}, []string{"unmanage", "unknown"})
 	gated = append(gated, []string{"unmanage", "agent-config"})
 	gated = append(gated, []string{"import", "agent-config"}, []string{"replace", "agent-config"}, []string{"migrate", "metadata"})
 	for _, args := range gated {
@@ -169,8 +173,6 @@ func TestWorkspacePreflightScope(t *testing.T) {
 		{"remove"},
 		{"remove", "skill-group"},
 		{"remove", "unknown"},
-		{"unmanage"},
-		{"unmanage", "unknown"},
 	}
 	for _, args := range ungated {
 		if requiresWorkspaceRuntime(args) {
@@ -194,6 +196,7 @@ func TestRootCommandHelpDispatch(t *testing.T) {
 		"lock":      {"lock", "--help"},
 		"migrate":   {"migrate", "--help"},
 		"outdated":  {"outdated", "--help"},
+		"update":    {"update", "--help"},
 		"probe":     {"probe", "--help"},
 		"recover":   {"recover", "--help"},
 		"refresh":   {"refresh", "--help"},
@@ -201,7 +204,8 @@ func TestRootCommandHelpDispatch(t *testing.T) {
 		"replace":   {"replace", "--help"},
 		"status":    {"status", "--help"},
 		"unmanage":  {"unmanage", "--help"},
-		"version":   {"version", "--help"},
+		"manage":    {"manage", "--help"}, "adopt": {"adopt", "--help"}, "release": {"release", "--help"},
+		"version": {"version", "--help"},
 	}
 	for command, args := range examples {
 		t.Run(command, func(t *testing.T) {
@@ -415,7 +419,7 @@ func TestPlatformAssessmentRunsOnlyForCommandsThatConsumeIt(t *testing.T) {
 		{name: "version", args: []string{"version"}, wantExit: 0},
 		{name: "version alias", args: []string{"--version"}, wantExit: 0},
 		{name: "unknown command", args: []string{"unknown"}, wantExit: 2},
-		{name: "unknown unmanage subject", args: []string{"unmanage", "unknown"}, wantExit: 2},
+		{name: "unknown remove subject", args: []string{"remove", "unknown"}, wantExit: 2},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -485,12 +489,16 @@ func platformGatedCommandExamples(manifestPath string) [][]string {
 		{"init", "--manifest", manifestPath},
 		{"lock", "--manifest", manifestPath},
 		{"outdated", "--manifest", manifestPath},
+		{"update", "--manifest", manifestPath},
 		{"recover", "--yes", "--manifest", manifestPath},
 		{"migrate", "state", "--yes", "--manifest", manifestPath},
 		{"migrate", "metadata", "--dry-run", "--manifest", manifestPath},
 		{"refresh", "extension", "example", "--yes", "--manifest", manifestPath},
 		{"remove", "skill", "example", "--manifest", manifestPath},
 		{"unmanage", "extension", "example", "--manifest", manifestPath},
+		{"manage", "skill/example", "--manifest", manifestPath},
+		{"adopt", "skill", "example", "--dry-run", "--manifest", manifestPath},
+		{"release", "skill", "example", "--yes", "--manifest", manifestPath},
 	}
 	for _, verb := range []string{"remove", "import", "unmanage", "replace"} {
 		examples = append(examples, []string{verb, "agent-config", "example", "--manifest", manifestPath})

@@ -120,7 +120,11 @@ func loadCommandInputs(
 	if err != nil {
 		return commandInputs{}, result, fmt.Errorf("invalid manifest: %w", err)
 	}
-	server, binding, err := selectedMCPBinding(environment.MCPServers(), input.ServerName, selectedTarget, selectedScope)
+	servers, err := environment.ManagedMCPServers()
+	if err != nil {
+		return commandInputs{}, result, err
+	}
+	server, binding, err := selectedMCPBinding(servers, input.ServerName, selectedTarget, selectedScope)
 	if err != nil {
 		return commandInputs{}, result, err
 	}
@@ -139,7 +143,7 @@ func loadCommandInputs(
 		return commandInputs{}, result, fmt.Errorf("read lockfile: %w", err)
 	}
 	if err := lockrefine.ValidateCurrentExtensionOrder(
-		environment.Extensions(),
+		environment.ManagedExtensions(),
 		locked,
 		aggregatecodec.ExtensionOrderIdentityResolver(paths),
 	); err != nil {

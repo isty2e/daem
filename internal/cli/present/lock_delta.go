@@ -19,6 +19,13 @@ func PrintDeltaSummaryWithOptions(output io.Writer, delta lock.Delta, options Hu
 		return
 	}
 
+	if changes := delta.SkillListingChanges(); len(changes) != 0 {
+		fmt.Fprintf(output, "skill group revisions changed: %d\n", len(changes))
+		for _, change := range changes {
+			fmt.Fprintf(output, "  - %s: %s -> %s\n", change.After.Declaration.String(), change.Before.Revision, change.After.Revision)
+		}
+	}
+
 	projection := newLockIdentityProjection(lock.File{}, delta)
 	counts := delta.Counts()
 	fmt.Fprintf(

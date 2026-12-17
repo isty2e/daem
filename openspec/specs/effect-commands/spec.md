@@ -31,6 +31,17 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **THEN** apply asks whether to defer the new conflict unless the invocation already opted into ignoring new conflicts
 - **AND** a continued apply never brings back an earlier deferral, even if its value is now current
 
+#### Scenario: A live Pi name would collide with a new entry
+
+- **WHEN** a surviving `a_b` conflicts with a proposed `a-b` in one file
+- **THEN** treat the insertion as an ordinary output conflict. If a planned removal of `a_b` is deferred, disclose and defer its dependent insertion in the same decision, whether discovered initially or late
+- **AND** under `--ignore` recheck the reduced plan and perform only independently eligible work. A conflict between active declarations is not deferrable
+
+#### Scenario: One legacy entry drifts during a Pi upgrade
+
+- **WHEN** a live conflict affects a retained server or an omitted sibling in the same upgrade, before approval or while rechecking unstarted work
+- **THEN** deferring it leaves all participating legacy records and entries in that file unchanged. Show the conflict and dependent rows together. Keep independent checks, including hard blockers, and never revive an earlier deferral
+
 #### Scenario: A late hook conflict changes an approved asset retirement
 
 - **WHEN** an approved apply would retire an asset but a newly deferred hook still uses its installed file
@@ -42,23 +53,27 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 - **WHEN** the user deferred the conflicts and no change remains
 - **THEN** apply succeeds with zero changes and reports the deferrals; `status --check` still inspects all requested outputs
 
-#### Scenario: A Pi MCP provider settles before a conflict in independent direct work
+#### Scenario: A stale Pi lock still requires a package before direct work
 
-- **WHEN** the ordinary provider prerequisite has settled and daem observes a new output conflict before executing the remaining direct work
-- **THEN** an invocation that opted into deferral continues without prompting, or interactive apply asks before continuing with the qualified remainder
-- **AND** the continuation cannot expand its authority or replay the prerequisite
-- **AND** stopping reports the settled attempt and leaves the remaining work unstarted
+- **WHEN** a historical plan would have installed a Pi MCP provider before discovering an independent conflict in direct work
+- **THEN** do not start that sequence. Require a fresh lock for the outdated binding. Deferring a conflict cannot authorize the obsolete prerequisite or its continuation
+- **AND** after relocking, a separately requested package follows normal ordering. If a real host command has settled, the remaining native work follows the next scenario
 
 #### Scenario: A settled host command exposes a conflict in the protected native suffix
 
 - **WHEN** the host command has settled and an independent, unstarted output conflicts in the remaining native phase
 - **THEN** apply uses the existing deferral policy or asks the operator, and continues only with the retained work admitted by that phase's reservation
-- **AND** it keeps the completed work and reports a deferred output separately from selected actions
+- **AND** it keeps the completed work without replaying the command and reports a deferred output separately from selected actions. If it stops, it reports the settled attempt and leaves the remainder unstarted
 - **AND** a changed already-settled output or failed host attempt is not an unstarted deferral
 
 ### Requirement: Qualify named apply work
 
-`--only` selects declared instruction, skill, or agent configuration outputs. An exact atomic `--key` selects only a current locked key of one selected configuration. Apply SHALL preserve unselected contributions and their management. Named selection does not include carrier or delegate effects or changes of document ownership mode.
+`--only` selects one placement per declared instruction, skill or agent configuration after filters. Include recorded departures for a declared instruction or skill. `--key` selects an exact locked atomic key of one configuration for host work. For release, an explicit exclusion can identify a unit without an active projection. Apply SHALL preserve unselected management and contributions. Exclude carrier, delegate and document ownership mode changes.
+
+#### Scenario: Only the departing user is selected
+
+- **WHEN** a declared instruction still has a recorded Codex use at `AGENTS.md` but now requests only Pi there
+- **THEN** `--only instruction/project --target codex` selects the departure, without adding Pi or selecting other outputs
 
 #### Scenario: The source removes a key from a named configuration
 
@@ -74,6 +89,70 @@ Interactive apply SHALL disclose the proposed ready work and the outputs it woul
 
 - **WHEN** a named request selects independent work and a diagnostic applies only to an unselected skill
 - **THEN** the diagnostic does not classify the selected plan or result or invalidate its approval
+
+#### Scenario: A named release no longer has a locked installation
+
+- **WHEN** an explicit exclusion and the selected targets identify one [eligible instruction or copied skill](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output) after lock contraction
+- **THEN** named apply can release that installation without expanding the selection to another placement
+- **AND** repeating the selection after settlement proposes no further change for it
+
+#### Scenario: Select a shared placement among several for one instruction
+
+- **WHEN** `instruction/project` has a separate `CLAUDE.md` and the user needs to replace Codex with Pi at `AGENTS.md`
+- **THEN** `--only instruction/project` alone is ambiguous
+- **AND** `--only instruction/project --target codex --target pi` selects the recorded departure and current request on `AGENTS.md` without selecting `CLAUDE.md` or unrelated Pi work
+
+#### Scenario: A former placement and a surviving placement need different work
+
+- **WHEN** Codex leaves `instruction/project`, the workspace still manages its `AGENTS.md` and Claude Code needs an update to `CLAUDE.md`
+- **THEN** `apply --only instruction/project` reports both placements and refuses to choose one
+- **AND** adding `--target codex` selects only the recorded departure, subject to the ordinary retirement checks
+
+#### Scenario: The named placement covers only the arrival
+
+- **WHEN** a named selection would add Antigravity CLI to `AGENTS.md` but leave its old association at `GEMINI.md` outside the selection
+- **THEN** refuse before either change, identify both paths and explain how to preview the ordinary apply covering both
+
+#### Scenario: An excluded key is no longer supplied
+
+- **WHEN** a named key selection identifies an exact declared exclusion and its own recorded atomic key but no current locked value
+- **THEN** it can only give up management of that key, never remove, replace or adopt its value
+
+### Requirement: Qualify the selected work without requiring independent sources
+
+Apply SHALL qualify the selected work, its authority and the uses it must preserve. Request source contents only when needed for those decisions or for execution. Keep applicable command-wide checks. An independent source failure SHALL NOT change the named plan or invalidate its approval. If a required source is unavailable at preflight, refuse the selected plan before starting its effects. Neither `--yes` nor `--ignore` permits dropping work for that reason.
+
+#### Scenario: An independent source disappears after a named preview
+
+- **WHEN** a user previews `apply --only instruction/project` for Codex and an independent Codex configuration source then becomes unavailable
+- **THEN** if the selection, effects and authority are unchanged, the user can still run `apply --only instruction/project --yes --expect-plan <fingerprint>` with that approval
+- **AND** apply refuses a request for both resources before either change if the configuration needs that source
+
+#### Scenario: The instruction is itself an input to another resource
+
+- **WHEN** a named update would overwrite the local source of an unselected configuration
+- **THEN** apply refuses the write even though it does not need that configuration’s contents to detect the overlap
+
+### Requirement: Recheck the reason for a removal
+
+When deleting a managed key or skill depends on its absence from a working source, apply SHALL check that absence against all applicable current declarations. Check in preview and preflight, then recheck the approved work under the write leases. If the item returns or a new value overlaps it, require relocking. If the check fails, block the requested plan. Do not skip the removal silently or add the item to the plan.
+
+#### Scenario: The item returns after approval
+
+- **WHEN** a key or skill returns before the initial execution recheck of an approved removal
+- **THEN** apply refuses before effects, even with `--expect-plan` where supported
+- **AND** if a return is first found when rechecking the remainder after a committed release, keep the release and stop the remainder
+
+#### Scenario: The working root cannot be checked
+
+- **WHEN** a selected deletion depends on a local group that could still supply the skill but its root is unreadable at preflight
+- **THEN** apply refuses the selected plan before effects, even with `--ignore`
+- **AND** removing the group declaration and relocking eliminates the need to check that former root
+
+#### Scenario: No host deletion is needed
+
+- **WHEN** the operation only releases management or retires a record after confirming the output is already absent
+- **THEN** it requires no source read to check for a return and never installs the item
 
 ### Requirement: Keep preview-bound approval at a fixed selection
 
@@ -139,6 +218,8 @@ Phase, outcome and typed causal facts drive JSON errors. Distinguish cancellatio
 
 `recover` SHALL select the workspace-wide state/recovery paths, not desired resources or a target filter. Active journal rollback/finalization, verified retained cleanup, permission-only recovery and explicit missing-state ownership release are distinct. Apply-journal recovery leaves independent declaration transactions alone; a [native management release journal](../interrupted-operations/spec.md#requirement-recover-native-management-release-without-replaying-host-changes) can settle its own file-set. `--legacy-user-state` selects only the old default-user operation, and `--baseline-tree` supplies [verified old skill evidence](../interrupted-operations/spec.md#requirement-recover-an-active-journal-from-recorded-authority-rather-than-desired-state). Missing-state release selects exact settled claims and bindings, can include multiple manifests sharing the statefile, and does not mutate host content.
 
+For a [common management release](../interrupted-operations/spec.md#requirement-restore-state-for-the-recorded-release-phase), `recover` follows the recorded phase and journal format. A missing State file does not authorize `--release-output-ownership` while the journal is active.
+
 `--declarations` selects only [the ordinary declaration pair](../interrupted-operations/spec.md#requirement-settle-a-declaration-pair-without-replaying-the-edit). It cannot be combined with `--legacy-user-state`, `--baseline-tree`, or `--release-output-ownership`. If the pair is absent or unqualified, do not fall back to another recovery kind.
 
 Interactive confirmation authorizes the plan disclosed in that invocation. `recover --yes` selects currently eligible work under the supplied selectors, without `--expect-plan`. The work can differ from an earlier `--dry-run`, even if the recovery kind is unchanged. Approval limited to the old preview does not authorize that write. [Active and cleanup-only recovery](../interrupted-operations/spec.md) retain distinct evidence and revalidation requirements.
@@ -199,3 +280,176 @@ The result distinguishes planned, refused, cancelled, observed relation, attempt
 
 - **WHEN** refresh observed start but the child could not finish within the disclosed timeout
 - **THEN** its result does not claim no host effects or automatically retry a different route
+
+### Requirement: Reconcile selected targets without selecting their peers
+
+For shared instructions and copied skills, `apply --target` SHALL reconcile only selected uses. A selected active use can require a shared write. Disclose the output, selection and known peers separately before approval. Do not enroll or drop an unselected user, or write solely for one. Apply the [shared output rules](../managed-output/spec.md#requirement-resolve-shared-uses-before-changing-an-indivisible-output) even to work selected by name.
+
+#### Scenario: First apply for just one declared target
+
+- **WHEN** Codex and Pi request the same missing project `AGENTS.md` and only Codex is selected
+- **THEN** the preview shows Codex as selected and Pi as sharing the destination
+- **AND** an approved apply creates the file once and records only the Codex use
+
+#### Scenario: A selected target moves to a separate file
+
+- **WHEN** Codex and Antigravity CLI share a managed `AGENTS.md`, the locked source changes, and Antigravity CLI now requests a missing `GEMINI.md`
+- **THEN** an approved ordinary apply for Antigravity CLI alone installs the new content at `GEMINI.md` and leaves Codex managing the unchanged `AGENTS.md`
+- **AND** selecting both targets from the same starting point also updates `AGENTS.md` if the existing file matches its baseline
+
+#### Scenario: Select a shared instruction rather than the departing target
+
+- **WHEN** Codex and Pi shared a managed `AGENTS.md`, the user removes Codex from `instruction/project`, and the current lock supplies new content for Pi at that sole placement
+- **THEN** with the file still matching its baseline, `apply --target codex` retires only the Codex use and leaves the content unchanged
+- **AND** from the same starting point, `apply --only instruction/project` without a target filter also updates the file for Pi but leaves unrelated Pi settings alone
+
+### Requirement: Bind relevant sharing to approval
+
+Before changing an instruction or copied skill, daem SHALL bind the selection, recorded and requested uses, applicable exclusions and linked changes at the affected outputs to approval. Recheck those facts under the write leases. Include them in named preview binding and in any comparison with the approved remainder. Target order and independent placements do not change these sharing facts.
+
+#### Scenario: A new target would share the same write
+
+- **WHEN** after a Codex-only named preview, Pi starts requesting the same `AGENTS.md` and the user relocks without changing the proposed file contents
+- **THEN** `apply --yes --only instruction/project --target codex --expect-plan <old-fingerprint>` refuses before writing
+- **AND** adding only an independent `GEMINI.md` instead does not by itself invalidate the preview
+
+#### Scenario: A potential skill user changes during confirmation
+
+- **WHEN** the user approves a standalone release and the set of groups, candidate skills, targets or destinations that could request the selected directory changes before the write check
+- **THEN** refuse the whole request before changing State or claims, even if the proposed reduction is identical. Recheck the declarations, not the contents of the group sources
+
+### Requirement: Limit a local handoff to the requested direction
+
+`adopt <kind> <id>…` and `release <kind> <id>…` SHALL select the same independently manageable units. Qualify the requested direction before approval and again under the write leases. Change only that management and inseparable dependencies. Never edit the manifest or lock, write host outputs, change their permissions or invoke host commands. Refuse the entire request if other work is necessary; do not drop actions to make it fit. Report an already satisfied request without writing.
+
+#### Scenario: A local request conflicts with the manifest
+
+- **WHEN** the user asks to adopt an excluded unit or to release one with a confirmed active request
+- **THEN** daem refuses without changing local management or the shared policy
+- **AND** the user can change [shared policy](../manifest-authoring/spec.md#requirement-distinguish-removal-from-host-preserving-management-release) separately and request a fresh plan
+
+#### Scenario: Joining or leaving an installation that stays managed
+
+- **WHEN** the requested change is only to add or drop a consumer of a file that would stay managed
+- **THEN** neither `adopt` nor `release` performs that change or claims a handoff; identify the ordinary apply work instead
+
+#### Scenario: Release a sourced key in two workspaces
+
+- **WHEN** `unmanage agent-config preferences --key /model` has excluded a locally edited value and the user approves `release agent-config preferences --key /model`
+- **THEN** daem releases the exact claim without replacing the changed value or releasing sibling keys
+- **AND** a second workspace applying the exclusion retains its own value and releases only its own management; the shared source stays unchanged
+
+#### Scenario: The exclusion disappears between release preview and execution
+
+- **WHEN** the user approves a release but the selected recipe is active again at the write check
+- **THEN** daem stops without releasing management or running the newly applicable reconciliation
+
+#### Scenario: Only one of two settings should change hands
+
+- **WHEN** `/model` matches its active recipe but is unowned, and the same configuration has a managed `/old` key that ordinary apply would delete
+- **THEN** an approved adoption of `/model` alone leaves `/old` and its management intact
+- **AND** daem refuses an adoption-only request for the entire configuration before adopting `/model` or deleting `/old`
+
+#### Scenario: The matching file disappears after approval
+
+- **WHEN** an instruction was approved for adoption but is missing at the pre-write check
+- **THEN** daem refuses without creating the file or recording management
+
+#### Scenario: The same key is handed back twice
+
+- **WHEN** the manifest now excludes `/model` and the user requests its release twice without intervening changes
+- **THEN** the first release gives up the existing management of `/model` without changing the file or sibling management
+- **AND** the second reports that no further release is needed, without claiming that the file matches the recipe
+
+### Requirement: Name the units changing hands
+
+Each `adopt` or `release` request SHALL name one kind and one or more literal IDs of that kind. Each change needs one unambiguous placement per resource after filtering. Count uses of one shared placement together. Neither missing operands nor a preceding import selects work. A proven no-change retry need not reconstruct a former path.
+
+#### Scenario: Select only the newly imported skills
+
+- **WHEN** `import --merge` adds `oracle` and `lint` beside an older unowned match and the user approves `adopt skill oracle lint` with a current lock
+- **THEN** daem adopts only the two named eligible skills and leaves the older match unmanaged
+
+#### Scenario: One requested skill has two independent installations
+
+- **WHEN** `adopt skill oracle lint` identifies one eligible `oracle` but two independent placements of `lint`
+- **THEN** daem identifies the ambiguity before adopting either skill and explains how to narrow the request
+
+### Requirement: Use explicit consent for the selected operation
+
+`adopt` SHALL supply consent to adopt an eligible existing match, not approval to write. Require an active recipe and current locked output. `release` grants no adoption consent. Both allow `--dry-run`, or execution with interactive approval or `--yes`. Reject mixed directions and combinations with `--only`, `--manage-existing`, `--expect-plan` or `--ignore`. Where applicable, use `--target` and `--scope` to narrow placement and `--key` for exact atomic keys of one key-owned configuration.
+
+#### Scenario: Adopt an existing project instruction for Codex while Pi is excluded
+
+- **WHEN** the user requests `adopt instruction project --target codex` for an unowned `AGENTS.md` that exactly matches the active Codex projection and Pi is excluded at that destination
+- **THEN** before approval daem identifies the file, the Codex use and Pi’s exclusion, and explains that future Codex updates can change the file Pi reads
+- **AND** after approval and a successful recheck, daem records only Codex without changing the file or Pi’s exclusion
+
+#### Scenario: Selecting Codex alone does not authorize takeover
+
+- **WHEN** Codex requests a matching unowned `AGENTS.md`, Pi is excluded there and the user runs `apply --only instruction/project --target codex --manage-existing --yes`
+- **THEN** daem leaves the file and management unchanged and explains why the user must name the installation with `adopt`
+
+#### Scenario: Adoption cannot create a missing file
+
+- **WHEN** an instruction has a current recipe and lock, but its destination is absent
+- **THEN** `adopt instruction project --yes` refuses without creating the file
+- **AND** ordinary `apply --only instruction/project --manage-existing --yes` can create it under the usual checks
+
+#### Scenario: Select a script for handoff
+
+- **WHEN** a user names a script with `adopt hook_asset guard` or `release hook_asset guard`
+- **THEN** use the resource and scope to select the installation. Reject `--target` in either direction. The targets of hooks requesting this file do not identify separate copies
+- **AND** [giving back the script](../hooks/spec.md#scenario-release-just-the-asset) does not require settling or confirming any continuing handler. Check the active requests in scope and disclose the surviving relationships. Neither a file-only handoff nor its retry changes those handlers
+
+#### Scenario: Select a script without a remaining target
+
+- **WHEN** the user asks for ordinary reconciliation of the whole scope and the recorded installation has neither users nor targets
+- **THEN** include it in the [ordinary script assessment](../hooks/spec.md#requirement-preserve-hook-and-asset-dependencies-during-deferral) even when the available target set is empty. An explicit target list, even one naming all available tools, cannot select it on its own. Neither can an unrelated `--only` selection
+- **AND** only whole-scope apply or named asset release can select the asset’s own [exclusion](../hooks/spec.md#scenario-an-excluded-script-still-lists-the-selected-tool), even if one or more targets remain on record. A target filter does not select ordinary cleanup of an excluded asset either. A selected handler’s release still carries its own obligations
+
+### Requirement: Qualify a handoff using exact retained authority
+
+For release with a manifest, daem SHALL require an explicit exclusion. Require exact own authority for every reduction. An eligible retained claim or pending extension record can suffice without a recipe, current lock, source or matching host value. Refuse ambiguity, conflicting authority, unresolved protection or unqualified recovery evidence. Omission alone never requests release. Without a manifest, permit only the supported whole `agent-config` release.
+
+#### Scenario: The source of an excluded key is gone
+
+- **WHEN** the manifest explicitly excludes one recorded key and the workspace can establish its own authority and the claims that must remain
+- **THEN** an approved `release` can give back that key without fetching the source, changing its live value or releasing its siblings
+
+#### Scenario: The manifest itself is gone
+
+- **WHEN** `release agent-config preferences` establishes manifest absence and qualifies the exact retained management of that whole configuration
+- **THEN** it can release that management after approval without creating a manifest or lock
+- **AND** unreadable or invalid input does not qualify as absence
+
+### Requirement: Disclose each direction of a management change
+
+In human and JSON results, daem SHALL distinguish joining or leaving a managed output, adoption, release, ordinary retirement and changes to installed content. Disclose the direction, affected units, shared uses and conditional work before confirmation. Management-only changes require approval. `--manage-existing` permits eligible adoption, not confirmation. Only named `--yes --only … --expect-plan` binds an earlier apply preview.
+
+#### Scenario: A group might request a directory after release
+
+- **WHEN** a [standalone skill release](../skills/spec.md#requirement-release-a-recorded-skill-without-expanding-groups) is eligible but an `include` group could request the same directory
+- **THEN** show the warning in the human preview and before prompting for confirmation or executing with `--yes`. Include it in `diagnostics` in JSON previews and write results
+- **AND** identify the released skill, group, possible child, target, scope and directory. Explain that managing the directory again may require explicit `adopt`
+- **AND** do not count the warning as an action, a request for the path, a change to `handoff.resources` or proof of settlement. A warning alone does not make the command fail. A retry with nothing to release has no such warning
+
+#### Scenario: A matching file is adopted and then given back
+
+- **WHEN** a workspace adopts a matching unowned instruction, a user excludes it, and the workspace then approves release
+- **THEN** each preview identifies the management change and each result confirms its own direction without reporting a file creation or deletion
+
+#### Scenario: Release finishes but a later acquisition stops
+
+- **WHEN** a release settles and the previously approved adoption of a separate file no longer qualifies
+- **THEN** the failed invocation reports the settled release and the unperformed adoption separately, even if neither file changed
+
+#### Scenario: The release outcome cannot be established
+
+- **WHEN** a storage error leaves the outcome of a release unknown
+- **THEN** the result reports that uncertainty and does not claim either completion or rollback
+
+#### Scenario: Only the release was selected
+
+- **WHEN** a named apply with `--manage-existing` selects only an excluded instruction and another unowned file matches its own recipe
+- **THEN** the flag does not select the other file or give daem management of it

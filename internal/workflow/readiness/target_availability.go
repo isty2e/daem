@@ -44,7 +44,11 @@ func projectionTargetSet(environment desired.Environment, locked lock.File, stat
 		}
 	}
 	for _, managedPath := range state.ManagedPaths() {
-		for _, consumer := range managedPath.ConsumerTargets() {
+		consumers := managedPath.ConsumerTargets()
+		if work, current := managedPath.HookAssetWork(); current {
+			consumers = append(work.Prepared(), work.Legacy()...)
+		}
+		for _, consumer := range consumers {
 			targets[consumer] = struct{}{}
 		}
 	}
@@ -60,6 +64,11 @@ func declaredTargetSet(environment desired.Environment) map[target.Target]struct
 	add := func(values []target.Target) {
 		for _, selected := range values {
 			targets[selected] = struct{}{}
+		}
+	}
+	for _, unit := range environment.Unmanaged().Units() {
+		if unit.Target() != "" {
+			targets[unit.Target()] = struct{}{}
 		}
 	}
 	for _, skill := range environment.Skills() {

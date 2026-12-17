@@ -2,78 +2,98 @@
 
 ## Purpose
 
-Publish shared Pi MCP settings independently of the reader that consumes them. Retain the meaning of existing Native and Adapter declarations and management records. The [host guide](../../../docs/host-integrations.md#pi-mcp) describes the shared form, reader diagnostics and transition.
+Manage Pi server entries independently of reader packages. The [host guide](../../../docs/host-integrations.md#pi-mcp) explains the supported settings, reader diagnostics and how to upgrade existing management records.
 
 ## Requirements
 
-### Requirement: Publish shared Pi MCP settings without selecting a reader
+### Requirement: Manage one Pi server entry per binding
 
-`backend = "shared"` SHALL write one strict JSON `mcpServers` entry in project `.pi/mcp.json` or in `mcp.json` under the selected Pi agent root. A new entry contains the declared stdio command, ordered arguments and symbolic environment references. Do not add reader defaults. When updating a managed entry, preserve its explicit `exposure`, `lifecycle`, `enabled` and `disabled` options and an explicit stdio `type`. Per-tool policy is outside this file contract. Compare declared fields for convergence and retain the supported option values in recovery evidence. Removing an entry preserves unrelated settings, servers and packages.
+Daem SHALL publish a Pi stdio binding as one strict JSON `mcpServers` entry in project `.pi/mcp.json` or `mcp.json` under the selected Pi agent root. Compare command, ordered arguments and symbolic environment references. Keep ordinary document, ownership, exact adoption and physical location checks. A server does not select a reader, assert runtime readiness or admit Pi import.
 
-The shared form SHALL use the ordinary physical path, ownership and exact-adoption checks. A different unmanaged same-name entry in the selected file is a conflict. Project and agent-root placement must identify distinct physical entries. Use names compatible with the builtin namespace without rewriting them; refuse declared names that collide there. Different occurrences across settings layers are reader-selection evidence, not authority to overwrite another file.
+#### Scenario: Publish a new entry without a Pi executable
 
-MCP `add` uses the shared form when the manifest has no Pi bindings. An existing declared Pi context keeps its form for new peers until explicitly transitioned. Shared authoring does not invoke `pi --version` or implicitly declare a package. An explicit Adapter source uses the ordinary Pi-extension lifecycle, including a valid prerelease or another major version. Do not bind a shared entry to a provider contribution or use runtime evidence to admit a shared config write or the unrelated package request. When legacy Adapter authoring supplies a missing provider, its default selector remains `^2.13.0`.
+- **WHEN** an admitted project binding maps `TOKEN` to `DEMO_TOKEN` and no package or Pi executable is present
+- **THEN** the approved write publishes the declared command, arguments and `${DEMO_TOKEN}` reference, with no enablement, exposure, lifecycle or transport defaults
+- **AND** a subsequent clean check establishes configuration convergence only
 
-`doctor` MAY report passive settings and installed metadata evidence, including a range mismatch, an excluded builtin, a configured Adapter or a server name present at both scopes. It SHALL distinguish unavailable evidence from an observed mismatch. Neither ordinary file convergence nor these observations prove reader selection at runtime, activation, trust, connectivity or tool availability.
+#### Scenario: Update an entry with reader options
 
-#### Scenario: A shared entry accompanies an explicitly selected Adapter prerelease
+- **WHEN** a managed command changes and the live entry contains an explicit `type: "stdio"`, boolean `enabled` or `disabled`, or string `exposure` or `lifecycle`
+- **THEN** preserve those options and capture their actual values for recovery; a difference in those options alone does not request a write
+- **AND** refuse unsupported managed fields, malformed options, non-stdio transport, JSONC and alternate server-map keys rather than rewriting them as the supported form
 
-- **WHEN** a valid Pi extension declaration selects an Adapter prerelease outside the legacy provider profile and the manifest declares a shared server
-- **THEN** lock retains the exact package request, apply uses the ordinary extension route, and the shared projection has no provider prerequisite or backend-specific codec claim
+#### Scenario: Keep unrelated authority intact
 
-### Requirement: Transition matching legacy Pi entries without changing the host file
+- **WHEN** another file contains the same name or a different unmanaged entry occupies the selected address
+- **THEN** leave the other file alone and treat the different entry at the selected address as a conflict. Refuse project and agent-root locations that alias the same physical entry
+- **AND** ordinary authorized removal removes the selected managed entry including its options, not siblings or packages. Release leaves the entry untouched
 
-An explicit change to `backend = "shared"` SHALL retain the existing managed subject and ownership. For an existing legacy row, read the same document through the recorded legacy codec and the shared codec. Require the recorded legacy baseline and the shared declaration to match their respective observations. Confirmed apply replaces the management row without rewriting the host file. Reject drift, missing entries and changes to the server's command, args or references in that transition. Keep other changes to the same file in a subsequent apply. Use the ordinary guarded aggregate record and recovery path; interruption leaves the file in place and retains the before/after management evidence.
+#### Scenario: Two names map to one builtin tool namespace
 
-An omitted Pi backend continues to mean legacy Adapter. Explicit `native` and `adapter` keep their original lock, observation, retirement and recovery formats. Other targets reject the `backend` field. A declared/loaded-lock Pi context is homogeneous. Transitions between the two legacy forms still require retirement and re-add.
+- **WHEN** active Pi bindings include a name outside `[A-Za-z0-9_-]+` or distinct spellings such as `a-b` and `a_b` with the same case-sensitive name after replacing hyphens with underscores
+- **THEN** refuse the new binding set. Check across both scopes after exclusions. Allow the same spelling at separate scopes. Never use the normalized name as server identity
 
-#### Scenario: Upgrade Pi without changing a declaration
+#### Scenario: An unmanaged name would collide with an insertion
 
-- **WHEN** an existing omitted-backend declaration is read under a new Pi version
-- **THEN** it remains Adapter and is not silently rewritten as Native
+- **WHEN** the actual candidate would add `a-b` alongside a surviving `a_b` in the selected file, including re-entry after retirement or a late sibling edit
+- **THEN** block the colliding insertion. Only publish a rechecked remainder under the [deferral rules](../effect-commands/spec.md). Apply the rule to newly present keys against all surviving valid Pi names, independent of management and iteration order
+- **AND** a pair already present in the file or an unrelated key such as `my.demo` does not itself block other work, including legacy comparison and removal. Do not inspect a second file to decide this write
+- **AND** do not turn a missing, still-managed Pi entry into an insertion. Apply the existing missing-output conflict rule
 
-#### Scenario: Transition while leaving a configured server in place
+#### Scenario: An approved removal would clear the namespace
 
-- **WHEN** the current Pi file matches the recorded legacy row and the unchanged stdio values are explicitly declared as shared
-- **THEN** apply records shared management without modifying the entry, its reader options or any other byte of that file
+- **WHEN** an otherwise admitted candidate removes `a_b` and introduces `a-b` in the same file
+- **THEN** judge the final map. If the removal is later deferred or fails to qualify, the insertion cannot proceed alongside `a_b`. Renaming does not transfer ownership
 
-### Requirement: Qualify a Native binding from observed host prerequisites
+### Requirement: Keep Pi packages independent of server entries
 
-Native publication SHALL require observable stable Pi `>=1.0.2,<2.0.0`, admitted builtin selection, and no identified Adapter replacement intent in the selected settings. Status reports qualification per binding, preserving other rows and the causal reason. `status --check` and dry-run reflect a blocker; confirmed apply refuses a blocked selected plan rather than applying only the healthy targets. No settings repair, provider removal or fallback to Adapter is implied.
+Daem SHALL treat an explicit Pi package as an ordinary extension. A server creates no package request, prerequisite, ordering edge, claim or release authority. Package operations confer no authority over server entries. Reader evidence cannot block or authorize file management.
 
-Recognized Adapter intent includes direct npm, an alias to the registry package, the official Git source and local metadata naming the package. Package filters, `extensions: []`, autoload settings and installation presence do not prove intent absent. Do not inspect package-manager installation inventories to claim disabled-Adapter coexistence. Use Pi's modeled settings-source dispatch, not generic Git identity from extension declarations. For unmodeled syntax or unreadable/malformed present required metadata, do not claim qualification by default.
+#### Scenario: An operator keeps an older extension
 
-The selected builtin semantics distinguish forced inclusion/exclusion from plain entries and respect user precedence and the last matching project override. The [selectors](../../../internal/realization/profile/pi_mcp_builtin_selection.go) define exact aliases and supported slash-free patterns. A decisive supported override can resolve uncertainty. Local metadata checks for package and direct-extension entries are bounded to the selected directory or a file's configured and resolved target parents, including chained links, not recursive searches or extension execution. Settings pattern classification precedes local path whitespace handling. These checks do not certify arbitrary custom runtime replacement or full Pi matcher parity.
+- **WHEN** a Pi server and an explicitly selected `pi-mcp-adapter` coexist, including an otherwise valid prerelease or a different major version
+- **THEN** lock retains the package request as declared and does not qualify it against a server version range
+- **AND** omitting or excluding the server does not retire the package. Releasing the package does not retire, reconfigure or block the server
 
-#### Scenario: A configured Adapter is filtered out in project settings
+### Requirement: Preserve retained Pi entries when upgrading their records
 
-- **WHEN** selected settings contain an Adapter package, even with no installed copy or with an exclusion filter
-- **THEN** the Native binding remains unqualified rather than treating that filter as proof of coexistence
+Daem SHALL verify each retained Native or Adapter entry under both the recorded and current formats. Only approved apply can change the management record. Preserve its subject, address, owner and complete entry value. An upgrade alone cannot write the file. A separately authorized retirement in that document can remove the omitted sibling in the same recoverable operation.
 
-### Requirement: Reconcile Native files without inferring project trust
+#### Scenario: Preserve an installation through the upgrade
 
-Native SHALL use the strict JSON project `.pi/mcp.json` or selected Pi agent-root `mcp.json`, with the supported command, ordered args, exact `${SOURCE}` environment aliases, `enabled = true`, and `exposure = "codemode"`. The [codec](../../../internal/realization/aggregate/codec/mcp/pi_native_config.go) accepts omitted enablement and exposure where they have those defaults, optional `type = "stdio"`, and the `codemode-deferred` exposure alias. It does not accept Adapter fields, JSONC, HTTP/OAuth, `cwd`, timeouts, per-tool exposure, or command interpolation. Names use letters, digits, underscores and hyphens; colliding normalized tool namespaces are refused, not renamed. Native activation can connect at startup; codemode is not lazy-server execution.
+- **WHEN** the previous managed baseline matches the observed entry and its stdio fields match the new lock at the same address
+- **THEN** disclose a management-only change. Without any sibling to remove, preserve file identity, bytes and mode
+- **AND** on interruption retain the recorded before and expected after evidence. Once settled, the unchanged binding needs no further transition
 
-Project and user config entries must be physically distinct even through aliases. The trusted project full entry replaces a same-name user entry; a transport-free project entry can override flags only while a user definition survives. Equivalent or replaced lower definitions do not alone block. Same-name managed peers still require desired or recorded contribution evidence and ordinary adoption/ownership checks. Removal reports surviving fallback excluding peers retired by that operation, and does not delete unowned override bytes. Scope selection does not change when the host root environment changes or trust is granted.
+#### Scenario: The old entry or new request differs
 
-#### Scenario: A project override relies on a removed user server
+- **WHEN** the entry is missing, unreadable under either format, differs from the old baseline, or the request changes the command, argument order or environment references
+- **THEN** refuse conversion without creating, repairing, deleting or adopting the entry. Explain what must be restored or changed separately
 
-- **WHEN** the project record changes only enablement or exposure and its user definition is removed
-- **THEN** the project record does not independently define a surviving server and its unowned bytes are not changed
+#### Scenario: The operator does not want to keep managing an old entry
 
-### Requirement: Correlate and qualify the Adapter provider separately
+- **WHEN** an exclusion selects an eligible local release instead of a retained binding
+- **THEN** hand back the recorded entry without conversion or a reader prerequisite. An exact exclusion can refer to an old name such as `my.demo` without declaring it as a new server
 
-An Adapter binding SHALL correlate with a unique eligible explicit `pi-mcp-adapter` package relation. Project uses its selected project package or an unambiguous explicit-global provider; global requires global. The [provider profile](../../../internal/realization/profile/pi_mcp_provider_profile.go) admits canonical exact or caret-bounded stable npm selectors `>=2.13.0,<3.0.0`. It checks observed installed version separately from requested source. Unobservable or incompatible installed evidence is not a missing package that may be reinstalled. The inspected `2.15.0` is not a version ceiling.
+#### Scenario: Remove a managed entry rather than releasing it
 
-Apply establishes and observes the eligible provider before writing the selected Pi config contribution. The Adapter codec admits canonical command/args, exact environment aliases, lazy lifecycle and enabled state (including modeled defaults), JSONC and unambiguous aliases; malformed, conflicting or unmodeled managed input refuses.
+- **WHEN** a server no longer has a recipe or an exclusion and ordinary removal is due
+- **THEN** use the recorded format, ownership and baseline to qualify that removal. Preserve unrelated entries and refuse unsafe or stale changes
+- **AND** report the selected entry being removed, not the absence of a running server. Another definition can become active; do not select a fallback or remove a package on that basis
 
-The provider's modeled config layers in increasing precedence are `~/.config/mcp/mcp.json`, `~/.agents/mcp.json`, `~/.agents/mcp/mcp.json`, the Pi agent root's `mcp.json`, project `.mcp.json`, and project `.pi/mcp.json`. Daem observes active layers and eligible imports for equivalence, shadowing and fallback, but writes only the selected Pi-owned file: the agent-root file globally or `.pi/mcp.json` for a project. It observes host-config discovery when enabled and does not enable it silently. Removing an MCP declaration leaves its provider declaration intact.
+#### Scenario: Retain one server and retire another from the same earlier installation
 
-Global providers may read unowned project MCP files before project trust, including eager entries. Legacy Adapter writes use lazy entries, warn on shared global use and do not sanitize other files. Neither provider qualification nor written entries prove trust, activation, connectivity or tools. Pi MCP is not an admitted import route.
+- **WHEN** `good` matches both views and `my.demo` is omitted, still managed and eligible for deletion from the same Adapter document
+- **THEN** one approved apply removes only `my.demo` and updates the record for `good`. Disclose both effects. Never require publication, adoption or release of `my.demo` first
+- **AND** preserve the full value of `good`, including reader options, and unrelated siblings. A proven absence can retire management without a file write. Interruption uses the same operation's before and after evidence; retry after settlement repeats neither change
 
-To switch between the two legacy forms, first retire the old managed bindings using their stored codecs. Retire unused Adapter providers separately; do not remove a provider with other managed consumers. Remaining external Adapter intent may still block legacy Native admission and does not grant daem the right to remove it.
+#### Scenario: A current-format sibling already exists
 
-#### Scenario: The selected Adapter version cannot be observed
+- **WHEN** an earlier server is eligible for retirement beside an unchanged current entry with reader options the old format cannot interpret
+- **THEN** verify the current entry under its own contract and preserve its entire value. Only the old entry belongs to the retirement selection. A file requiring two distinct legacy formats is blocked rather than interpreted with a guessed format
 
-- **WHEN** the package is present but its installed version cannot qualify for the binding
-- **THEN** apply reports a prerequisite refusal instead of reinstalling and treating the config as verified
+#### Scenario: A document requires work that cannot be combined with the upgrade
+
+- **WHEN** legacy work would coincide with an insertion, acquisition or content update in the same file
+- **THEN** block the combination even under `--ignore`, preserve independent assessments and explain how to stage new work after the upgrade and retirements. Do not implicitly release a server
+- **AND** when the combination itself is supported, apply the [conflict rules](../effect-commands/spec.md) to the whole upgrade group

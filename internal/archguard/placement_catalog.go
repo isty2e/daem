@@ -296,10 +296,7 @@ var packagePlacementRows = []packagePlacementRow{
 		id:        "assurance.observation.mcp",
 		placement: specializedPlacement(affinityAssurance, roleObservationAdapter, specializationProtocol, "MCP"),
 		packages: []string{
-			"internal/assurance/observe/mcp/effective",
 			"internal/assurance/observe/mcp/effective/host",
-			"internal/assurance/observe/mcp/provider",
-			"internal/assurance/observe/mcp/provider/host",
 			"internal/assurance/runtimeprobe/mcp",
 		},
 	},

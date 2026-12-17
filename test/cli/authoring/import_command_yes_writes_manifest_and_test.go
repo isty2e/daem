@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -302,6 +303,55 @@ scope = "project"
 	instruction := findImportedInstruction(t, config.Instructions(), "codex_project")
 	if targets := instruction.Targets(); len(targets) != 2 {
 		t.Fatalf("targets = %#v, want two targets", targets)
+	}
+}
+
+func TestAdoptAfterImportMergeLeavesOtherMatchesUnmanaged(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	testkit.SetDefaultRootEnv(t, home)
+	testkit.WithWorkingDirectory(t, root)
+	testkit.WriteFile(t, root, "daem.toml", `version = 1
+targets = ["codex"]
+
+[[skill]]
+name = "existing"
+scope = "project"
+source = { path = "skills/existing", mode = "vendor" }
+`)
+	writeSkill := func(parent, name string) {
+		testkit.WriteFile(t, parent, "skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: Example\n---\n")
+	}
+	writeSkill(root, "existing")
+	writeSkill(filepath.Join(root, ".agents"), "existing")
+	for _, name := range []string{"oracle", "lint"} {
+		writeSkill(filepath.Join(home, ".agents"), name)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		exit, stdout, stderr := testkit.RunCapturedCLI(append(args, "--manifest", filepath.Join(root, "daem.toml"))...)
+		if exit != 0 {
+			t.Fatalf("%v: exit=%d stdout=%s stderr=%s", args, exit, stdout, stderr)
+		}
+		return stdout
+	}
+	run("import", "--target", "codex", "--scope", "global", "--merge")
+	run("lock")
+	run("adopt", "skill", "oracle", "lint", "--yes")
+	var inventory struct {
+		Managed, Unmanaged []struct {
+			ID string `json:"resource_id"`
+		}
+	}
+	data := run("list", "outputs", "--json")
+	if err := json.Unmarshal([]byte(data), &inventory); err != nil {
+		t.Fatal(err)
+	}
+	if len(inventory.Managed) != 2 || len(inventory.Unmanaged) != 1 || inventory.Unmanaged[0].ID != "skill/existing" {
+		t.Fatalf("unexpected management after adoption: %s", data)
 	}
 }
 

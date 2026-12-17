@@ -19,6 +19,7 @@ type Manifest struct {
 	MCPServers   []MCPServer             `toml:"mcp_server"`
 	Extensions   []Extension             `toml:"extension"`
 	AgentConfigs []AgentConfig           `toml:"agent_config"`
+	Unmanaged    []Unmanaged             `toml:"unmanaged"`
 }
 
 type Defaults struct {
@@ -127,7 +128,6 @@ type MCPServer struct {
 	Targets   []string                   `toml:"targets"`
 	Scope     string                     `toml:"scope"`
 	Transport string                     `toml:"transport"`
-	Backend   string                     `toml:"backend"`
 	Command   MCPCommand                 `toml:"command"`
 	Args      []string                   `toml:"args"`
 	Env       map[string]MCPEnvReference `toml:"env"`

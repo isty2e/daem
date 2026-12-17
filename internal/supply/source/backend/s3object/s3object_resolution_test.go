@@ -117,6 +117,47 @@ func TestResolveS3VersionCorrelationMatrix(t *testing.T) {
 	}
 }
 
+func TestS3LockComparisonRequestsOnlyImmutableRevisions(t *testing.T) {
+	for _, test := range []struct {
+		name, declared, returned, requested string
+	}{
+		{"server assigned", "", "A", "A"},
+		{"unversioned", "", "", ""},
+		{"suspended", "", "null", ""},
+		{"explicit null", "null", "null", "null"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &fakeS3Client{
+				bodies:    [][]byte{[]byte("original"), []byte("different")},
+				versionID: test.returned,
+			}
+			resolver, err := newResolverWithClient(t.TempDir(), client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			declared := sourcetest.S3(t, "s3://daem/guide", test.declared, "us-east-1", sourcepkg.S3ObjectFormatFile)
+			first, err := resolver.Resolve(t.Context(), declared, noOperationOptions)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Even a response with the right revision must carry its own digest.
+			observed, err := acquisition.ResolveForComparison(t.Context(), resolver, declared, first.Identity())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := aws.ToString(client.input.VersionId); got != test.requested || client.callCount() != 2 {
+				t.Fatalf("GetObject calls=%d last version=%q, want two reads ending at %q", client.callCount(), got, test.requested)
+			}
+			id := observed.Identity()
+			if id.SourceID() != first.Identity().SourceID() || id.ResolvedRef() != first.Identity().ResolvedRef() ||
+				id.ContentHash() != artifact.HashFileContent([]byte("different")) {
+				t.Fatalf("comparison lost the declaration or the returned content: %+v", id)
+			}
+		})
+	}
+}
+
 func TestResolveEmitsS3BackendEvents(t *testing.T) {
 	client := &fakeS3Client{
 		body:      []byte("project instructions\n"),

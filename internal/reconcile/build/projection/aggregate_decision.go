@@ -36,6 +36,8 @@ type aggregateProjectionDecision struct {
 	desired            *aggregate.ContributionSet
 	previous           []durable.ManagedAggregateState
 	managedBaseline    string
+	handlersQualified  bool
+	unowned            *aggregate.ContributionSet
 	hasManagedBaseline bool
 	absentSubjects     map[topology.SubjectID]struct{}
 	before             aggregate.ProjectionState
@@ -52,6 +54,7 @@ type aggregateSubjectDelta struct {
 	kind          reconcile.AggregateDecisionKind
 	reason        reconcile.ActionReason
 	detail        string
+	liveFailure   *observe.AggregateObservationFailure
 	mutatesHost   bool
 	retiresAbsent bool
 }
@@ -106,6 +109,7 @@ func (projection aggregateProjectionDecision) canonicalInput() reconcile.Aggrega
 			Kind:          delta.kind,
 			Reason:        delta.reason,
 			Detail:        delta.detail,
+			LiveFailure:   delta.liveFailure,
 			MutatesHost:   delta.mutatesHost,
 			RetiresAbsent: delta.retiresAbsent,
 		})

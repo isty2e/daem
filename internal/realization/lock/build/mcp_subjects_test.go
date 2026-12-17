@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +20,6 @@ import (
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
-	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
 func TestBuildLocksMCPServersAsExactProjectionSubjectsWithoutSourceTasks(t *testing.T) {
@@ -221,11 +221,11 @@ func TestBuildLocksAntigravityGlobalMCPServerWithoutDelegatePlan(t *testing.T) {
 	}
 }
 
-func TestBuildLocksPiMCPProjectionWithExactProviderForeignKey(t *testing.T) {
-	provider := testPiPackageExtension(
+func TestBuildLocksPiMCPIndependentlyOfExplicitPackage(t *testing.T) {
+	pkg := testPiPackageExtension(
 		t,
 		"pi-mcp-adapter-project",
-		"npm:pi-mcp-adapter@^2.13.0",
+		"npm:pi-mcp-adapter@3.0.0-rc.1",
 		target.ScopeProject,
 	)
 	server := testMCPServerForPlacement(
@@ -241,7 +241,7 @@ func TestBuildLocksPiMCPProjectionWithExactProviderForeignKey(t *testing.T) {
 		context.Background(),
 		lockEnvironment(t, desired.Spec{
 			MCPServers: []desiredmcp.Server{server},
-			Extensions: []desiredextension.Extension{provider},
+			Extensions: []desiredextension.Extension{pkg},
 		}),
 		nil,
 		Options{},
@@ -259,53 +259,28 @@ func TestBuildLocksPiMCPProjectionWithExactProviderForeignKey(t *testing.T) {
 		)
 	}
 
-	reference, ok := mcpSubjects[0].MCPProviderContribution()
-	if !ok {
-		t.Fatal("Pi MCP projection is missing provider contribution")
+	if _, ok := mcpSubjects[0].MCPProviderContribution(); ok {
+		t.Fatal("Pi server acquired a package dependency")
 	}
-	expectedCarrier, err := extensiontopology.NewCarrier(provider.CarrierKey())
-	if err != nil {
-		t.Fatalf("NewCarrier returned error: %v", err)
-	}
-	if reference.ProviderSubjectID() != expectedCarrier.SubjectID() ||
-		reference.Kind() != "mcp-client" ||
-		reference.Key() != "default" {
-		t.Fatalf("provider reference = %#v, want mcp-client/default from exact carrier", reference)
+	standalone := mustBuildMCPFile(t, server)
+	if standalone.Locked.Len() != 1 || !standalone.Locked.Subjects()[0].Equal(mcpSubjects[0]) {
+		t.Fatal("explicit package changed the server contract")
 	}
 	projection := mustAggregateContribution(t, mcpSubjects[0])
-	if projection.AggregateRoot().String() != aggregate.PiProjectMCPConfigPath ||
-		projection.CodecContractID() != aggregate.MCPCodecPiAdapterStdio {
-		t.Fatalf("projection = %#v, want Pi project adapter projection", projection)
+	if projection.AggregateRoot().String() != aggregate.PiProjectMCPConfigPath || projection.CodecContractID() != aggregate.MCPCodecPiStdio {
+		t.Fatalf("unexpected Pi file projection: %#v", projection)
 	}
-	for _, forbidden := range []string{
-		"npm:pi-mcp-adapter",
-		"^2.13.0",
-		"2.15.0",
-	} {
-		if strings.Contains(projection.CanonicalContribution(), forbidden) {
-			t.Fatalf("MCP projection copied provider source/version %q", forbidden)
-		}
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(projection.CanonicalContribution()), &entry); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestBuildRejectsPiMCPWithoutExplicitCompatibleProvider(t *testing.T) {
-	server := testMCPServerForPlacement(
-		t,
-		"context7",
-		target.TargetPi,
-		target.ScopeProject,
-		"node",
-		[]string{"server.js"},
-		nil,
-	)
-	_, err := buildWithTestOptions(
-		context.Background(),
-		lockEnvironment(t, desired.Spec{MCPServers: []desiredmcp.Server{server}}),
-		nil,
-		Options{},
-	)
-	if err == nil || !strings.Contains(err.Error(), "requires one explicit compatible provider") {
-		t.Fatalf("BuildWithOptions error = %v, want missing-provider diagnostic", err)
+	want := map[string]any{
+		"command": "node",
+		"args":    []any{"server.js"},
+		"env":     map[string]any{"API_TOKEN": "${CONTEXT7_API_TOKEN}"},
+	}
+	if !reflect.DeepEqual(entry, want) || !slices.Equal(mcpSubjects[0].MCPEnvironmentSources(), []string{"CONTEXT7_API_TOKEN"}) {
+		t.Fatalf("unexpected stdio entry: %v", entry)
 	}
 }
 

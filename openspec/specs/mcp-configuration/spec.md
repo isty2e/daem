@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Declare and reconcile an admitted stdio server binding. This is not a package installer or a statement that an agent has started or can use a server. [Pi MCP](../pi-mcp/spec.md) defines shared publication and the retained legacy contracts; explicit runtime probes are a separate operation.
+Declare and reconcile an admitted stdio server binding. This is not a package installer or a statement that an agent has started or can use a server. [Pi MCP](../pi-mcp/spec.md) defines the Pi file format and upgrades from previous management records; explicit runtime probes are a separate operation.
 
 ## Requirements
 
@@ -17,6 +17,16 @@ A [portable command](../../../internal/desired/mcp/scalar.go) is one token match
 - **WHEN** the manifest defaults to global but an MCP declaration does not explicitly select global
 - **THEN** it cannot authorize a user-level MCP configuration write
 
+#### Scenario: Read an earlier Pi declaration in manifest v1
+
+- **WHEN** a Pi server omits `backend`
+- **THEN** interpret it as a request for the selected file entry regardless of installed readers, package declarations, prior lock or local management history
+
+#### Scenario: A removed field is still present
+
+- **WHEN** `[[mcp_server]]` for any target explicitly includes `backend`, even `""`, `"adapter"`, `"native"` or `"shared"`, including in an excluded recipe
+- **THEN** reject the declaration before editing files or changing management. Identify the field and direct the operator to remove it and relock. Do not echo arbitrary submitted values or delete an extension
+
 ### Requirement: Preserve the selected host binding and environment grammar
 
 Daem SHALL write only the exact selected config contribution, preserving unrelated content. Manifest aliases use `{ from_env = "SOURCE" }`, not literal values. The codec implements the following shape contracts:
@@ -26,10 +36,10 @@ Daem SHALL write only the exact selected config contribution, preserving unrelat
 | Codex | Project `.codex/config.toml` or global `config.toml` under the selected Codex home, `mcp_servers.<name>` | No project env. Global same-name `env_vars`, sorted and deduplicated. A native string name, an object with `name`, and an object with `name` and `source = "local"` import equivalently. |
 | Claude Code | Project `.mcp.json` or global top-level `~/.claude.json` `mcpServers` | In both scopes, each `env` value must be an exact `${SOURCE}` reference, not a literal, default expansion or compound interpolation. |
 | OpenCode | Project `opencode.json` or global `~/.config/opencode/opencode.json`, strict JSON `/mcp/<name>` with local type | No project env. Global `environment` values must be exact `{env:SOURCE}`, not shell, file or compound interpolation. |
-| Pi | Project `.pi/mcp.json` or user `mcp.json` at the Pi agent root | Symbolic `${SOURCE}` aliases; the recorded shared or legacy file contract. |
+| Pi | Project `.pi/mcp.json` or user `mcp.json` at the Pi agent root | Symbolic `${SOURCE}` aliases; the [Pi entry contract](../pi-mcp/spec.md). |
 | Antigravity CLI | Global `~/.gemini/config/mcp_config.json` only | Same-name ambient names recorded in the lock. No native `env`, including interpolated forms, and no aliases. |
 
-Known or unowned sibling auth/session/trust fields are not owned by naming a server. In a managed entry the host-specific accepted shapes do not admit arbitrary remote URLs, OAuth, headers, `cwd`, timeout, enablement, or tool-policy keys. Pi's supported enablement/default fields are defined separately.
+Known or unowned sibling auth/session/trust fields are not owned by naming a server. In a managed entry the host-specific accepted shapes do not admit arbitrary remote URLs, OAuth, headers, `cwd`, timeout, enablement, or tool-policy keys. Pi's supported reader options are defined separately.
 
 Unrelated settings and same-name definitions outside the selected authority are not managed by matching a name. Codex TOML preserves unmanaged values and comments, including comments within a removed entry; a comments-only file can remain after the last server is removed. JSON-family edits use the shared [document rules](../agent-configuration/spec.md#requirement-limit-structured-editing-to-the-selected-values).
 
@@ -51,7 +61,7 @@ For OpenCode MCP, the selected primary is strict JSON. An existing cataloged JSO
 
 ### Requirement: Resolve environment values only for the invocation that uses them
 
-Lock and apply SHALL validate environment names and supported mappings without looking up values to plan, publish, or remove an MCP binding. Installing its provider also does not require those values. Published configuration contains only the references admitted by the host format.
+Lock and apply SHALL validate environment names and supported mappings without looking up values to plan, publish, or remove an MCP binding. Published configuration contains only the references admitted by the host format.
 
 Doctor reports missing source names from the environment it inspects without launching the binding. That observation does not establish a future host's environment or authentication. An admitted probe or executable delegate SHALL resolve the selected request's references before launch and not start the server if a source is absent. A defined empty value counts as present. Hosts that launch a server independently use their own environment; Antigravity inherits it without a native env field.
 

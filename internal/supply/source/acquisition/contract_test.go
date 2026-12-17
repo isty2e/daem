@@ -75,6 +75,71 @@ func TestResolutionRequiresCorrelatedIdentityAndMatchingViewKind(t *testing.T) {
 	}
 }
 
+func TestGitLockComparisonRejectsSubstitution(t *testing.T) {
+	git := func(ref string) source.Source {
+		t.Helper()
+		spec, err := source.NewGitSource("https://example.org/repo", "guide.md", ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return spec
+	}
+	main := git("main")
+	view, file := testResolutionFacts(t, main, false)
+	identity := func(spec source.Source, revision string) artifact.ExactIdentity {
+		t.Helper()
+		id, err := source.SourceIDFor(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := artifact.NewExactIdentity(id, artifact.ResolvedRef(revision), file.Kind(), file.ContentHash())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+
+	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	locked := identity(main, a)
+	read, err := ReadForComparison(main, locked)
+	if err != nil || read.Requested() != git(a) {
+		t.Fatalf("main at A: request=%v error=%v", read.Requested(), err)
+	}
+	pinned, err := NewResolution(git(a), identity(git(a), a), view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := read.Correlate(pinned)
+	if err != nil || !restored.Identity().Equal(locked) {
+		t.Fatalf("lost the declaration or artifact identity: %v", err)
+	}
+	if _, err := git("refs/heads/main").AtRevision(locked.SourceID(), locked.ResolvedRef()); err == nil {
+		t.Fatal("attributed the result to an edited selector")
+	}
+
+	for _, otherRead := range []struct {
+		spec     source.Source
+		revision string
+	}{{git(b), b}, {git("refs/heads/main"), a}} {
+		// An edited selector cannot borrow the old pin, nor can an answer
+		// for that selector satisfy the original request just by matching bytes.
+		edited, err := ReadForComparison(otherRead.spec, locked)
+		if err != nil || edited.Requested() != otherRead.spec {
+			t.Fatalf("edited declaration: request=%v error=%v", edited.Requested(), err)
+		}
+		other, err := NewResolution(otherRead.spec, identity(otherRead.spec, otherRead.revision), view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := read.Correlate(other); err == nil {
+			t.Fatal("accepted a response for another request")
+		}
+	}
+	if _, err := ReadForComparison(main, identity(main, "invalid")); err == nil {
+		t.Fatal("invalid locked revision fell back to main")
+	}
+}
+
 func TestResolutionDoesNotCacheViewLivenessOrIdentityVerification(t *testing.T) {
 	sourceSpec := sourcetest.Local(t, "skills/demo", source.LocalSourceModeVendor)
 	root := filepath.Join(t.TempDir(), "artifact")

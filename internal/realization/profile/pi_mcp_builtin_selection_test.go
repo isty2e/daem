@@ -33,14 +33,15 @@ func TestPiMCPBuiltinSelectionRetainsUnobservedEvidenceAndDecisiveOverrides(t *t
 			}
 			for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 				accepted := test.projectState == piMCPBuiltinEnabled && (scope == target.ScopeProject || test.globalState == piMCPBuiltinEnabled)
-				if err := selection.requireEnabled(scope); (err == nil) != accepted {
-					t.Fatalf("%s accepted=%t; want %t: %v", scope, err == nil, accepted, err)
+				disabled := test.projectState == piMCPBuiltinDisabled || scope == target.ScopeGlobal && test.globalState == piMCPBuiltinDisabled
+				if enabled, observed := selection.BuiltinEnabled(scope); enabled != accepted || observed != (accepted || disabled) {
+					t.Fatalf("%s enabled=%t observed=%t; want %t, %t", scope, enabled, observed, accepted, accepted || disabled)
 				}
 			}
 		})
 	}
 	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
-		if err := (PiMCPBuiltinSelection{}).requireEnabled(scope); err == nil {
+		if enabled, observed := (PiMCPBuiltinSelection{}).BuiltinEnabled(scope); enabled || observed {
 			t.Fatalf("zero-value selection qualified %s", scope)
 		}
 	}

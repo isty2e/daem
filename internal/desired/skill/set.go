@@ -138,14 +138,48 @@ func (set SkillSet) Select(childNames []string) ([]string, error) {
 // Selects reports whether one canonical direct child belongs to this set.
 // Unlike Select, a non-matching child is a valid negative membership result.
 func (set SkillSet) Selects(name string) (bool, error) {
+	matched, err := set.MatchingCandidates(context.Background(), []string{name}, NewExpansionBudget())
+	return len(matched) != 0, err
+}
+
+// MatchingCandidates filters known names without requiring the candidates
+// to exhaust this group's membership or satisfy every include selector.
+func (set SkillSet) MatchingCandidates(ctx context.Context, names []string, budget *ExpansionBudget) ([]string, error) {
+	if ctx == nil || budget == nil {
+		return nil, fmt.Errorf("skill candidate check requires a context and expansion budget")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := set.Validate(); err != nil {
-		return false, err
+		return nil, err
 	}
-	canonicalName, err := cleanName(name)
-	if err != nil || canonicalName != name {
-		return false, ErrInvalidSkillSetChildName
+	if err := budget.validateDeclaration(set.include, set.exclude); err != nil {
+		return nil, err
 	}
-	return selectorSetMatches(name, set.include, set.exclude, NewExpansionBudget())
+	include, err := newSelectorMatchers(set.include)
+	if err != nil {
+		return nil, fmt.Errorf("include: %w", err)
+	}
+	exclude, err := newSelectorMatchers(set.exclude)
+	if err != nil {
+		return nil, fmt.Errorf("exclude: %w", err)
+	}
+
+	var matched []string
+	for _, name := range names {
+		if canonical, err := cleanName(name); err != nil || canonical != name {
+			return nil, ErrInvalidSkillSetChildName
+		}
+		ok, err := selectorSetMatches(ctx, name, include, exclude, budget)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			matched = append(matched, name)
+		}
+	}
+	return matched, ctx.Err()
 }
 
 // Child constructs one selected canonical Skill using a caller-supplied child

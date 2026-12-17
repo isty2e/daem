@@ -3,27 +3,37 @@ views {
     title 'Shared read-only assessment'
     description '''
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
-      with its own selection and preview checks. Output inventory uses a different Readiness entry point; it does not call Status.
-      Reconciliation distinguishes a missing managed key from other entries blocked by the shared document.
+      with its own selection and preview checks. Both assess remaining work after projecting any path release.
+      Output inventory uses the original management records; it does not call Status.
+      For a working configuration, Readiness checks the required locked values. A proposed deletion can
+      require another source read, even from a declaration with no locked keys. Reconciliation uses the
+      result to distinguish the failed check from other entries blocked by the shared document.
       With `status --diff`, Status compares independently qualified entries against the lock and installed baseline,
       even when Apply is blocked.
-      This assessment cannot authorize host writes. Only legacy Native Pi qualification can make an isolated version observation;
-      shared Pi settings do not use reader qualification. An explicit legacy-to-shared transition plans a record-only
-      aggregate action after verifying both contracts against one document observation.
+      This assessment cannot authorize host writes. For Pi MCP it observes the selected file and ownership,
+      not a reader or version. Readiness groups requests by physical file. Reconciliation checks retained older
+      entries against both their recorded baseline and the new lock on one observation. An unsupported combination
+      blocks the document, not assessment of independent work.
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
+    link ../internal/workflow/readiness/managed_path_release.go 'Shared path release planning'
     link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
+    link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
+    link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
+    link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/workflow/apply/command.go 'Apply preview'
     link ../internal/workflow/nativeconfig/assessment.go 'Shared assessment composition'
 
     daem.cli.run -> daem.commands.status 'Run selected inspection'
     daem.commands.status -> daem.barrier 'Require applicable journal and file-set barriers to be clear'
     daem.commands.status -> daem.io.declaration 'Load selected manifest and lock, if present'
-    daem.commands.status -> daem.services.native 'Open command-local persistence epoch and assess selection'
+    daem.commands.status -> daem.services.readiness 'Identify recorded uses to release without changing State'
+    daem.commands.status -> daem.services.native 'Assess the remaining selection'
     daem.services.native -> daem.services.readiness 'Pass current state, locked facts and qualified native inputs'
     daem.services.readiness -> daem.io.observe 'Observe selected supply, outputs and relations'
     daem.services.readiness -> daem.owners.reconcile 'Build decisions from locked and qualified current facts'
+    daem.services.readiness -> daem.io.observe 'Check any key or skill whose removal depends on its absence'
     daem.commands.status -> daem.cli.run 'Return status facts and, for --diff, per-output comparisons'
     daem.cli.run -> daem.cli.present 'Render the status report, masking or omitting sensitive content'
   }
@@ -31,17 +41,17 @@ views {
   dynamic view lockPreview {
     title 'Lockfile comparison without publication'
     description '''
-      Standalone lock preview checks legacy user state and shared metadata, then uses the selected manifest and lockfile
-      as they stand. It resolves sources in a temporary cache. It does not qualify local recovery or grant write authority;
-      a later lock write checks its own file-set fence and publication scope.
+      Lock preview reads the selected files as they stand and keeps matching versions. Update preview and outdated
+      require a clear file set and a matching lock. They select movable versions before acquisition. All three use
+      a temporary cache. A later write checks its own file-set fence and publication scope.
     '''
     link ../internal/workflow/lock/lock.go 'Preview selection and shared lock generation'
     link ../internal/workflow/lock/mutation.go 'Separate publication authority'
 
-    daem.cli.run -> daem.commands.lock 'Request a standalone lock preview'
-    daem.commands.lock -> daem.barrier 'Check legacy user state and shared metadata'
+    daem.cli.run -> daem.commands.lock 'Request a lock or source update preview'
+    daem.commands.lock -> daem.barrier 'Check legacy user state and shared metadata; also require a clear file set for updates'
     daem.commands.lock -> daem.io.declaration 'Read the selected manifest and current lockfile'
-    daem.commands.lock -> daem.services.generate 'Resolve inputs without the persistent cache'
+    daem.commands.lock -> daem.services.generate 'Resolve requested inputs without the persistent cache'
     daem.commands.lock -> daem.cli.run 'Return the candidate and any available comparison'
   }
 
@@ -51,9 +61,13 @@ views {
       An add or remove write may settle an interrupted transaction within its own declaration write scope. It builds
       the newly requested edit against the settled files, not from recorded arguments. It commits the edited manifest
       with the lock built under the write leases; an unchanged lock remains a retained target.
-      Standalone lock and outdated share generation, not this publication.
+      Policy edits share the transaction. Unmanage narrows a matching lock offline or retains the entry for later
+      synchronization. An old package reference cannot be left dangling by a partial lock edit. Manage checks the
+      returning recipe against the lock before clearing an exclusion. Add and Manage check prospective Pi names.
+      Standalone lock, update and outdated share generation, not this publication.
     '''
     link ../internal/workflow/authoring/mutation.go 'Prospective generation and write'
+    link ../internal/workflow/authoring/management_edit.go 'Exclusion edits under declaration leases'
     link ../internal/workflow/lock/generate/generate.go 'Shared resolver, lock builder and encoder'
     link ../internal/declaration/transaction/transaction.go 'Manifest and default lockfile transaction'
 
@@ -65,7 +79,7 @@ views {
     daem.commands.author -> daem.io.leases 'Acquire the write and source domains'
     daem.commands.author -> daem.io.fileset 'Settle any admitted interrupted write before reloading the candidate'
     daem.commands.author -> daem.barrier 'Revalidate and supply a guard for any persistent cache write'
-    daem.commands.author -> daem.services.generate 'Request the prospective locked snapshot'
+    daem.commands.author -> daem.services.generate 'Build against the selected lock after any recovery'
     daem.services.generate -> daem.owners.realization 'Assemble the locked realization contracts'
     daem.owners.realization -> daem.io.source 'Resolve required artifacts through the supplied resolver'
     daem.services.generate -> daem.io.declaration 'Encode the validated lockfile'

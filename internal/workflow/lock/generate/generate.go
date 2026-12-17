@@ -21,6 +21,7 @@ import (
 // Input carries canonical desired facts and source-boundary options for one
 // prospective lock generation.
 type Input struct {
+	Discovery              *lockbuild.DiscoveryRequest
 	Paths                  daempaths.Paths
 	Environment            desired.Environment
 	UsePersistentCache     bool
@@ -62,6 +63,36 @@ func Build(ctx context.Context, input Input) (Result, error) {
 		return Result{}, err
 	}
 
+	return resolve(ctx, input, func(resolver acquisition.Resolver) (lock.File, error) {
+		if len(input.Environment.AgentConfigs()) != 0 {
+			return lockbuild.BuildNativeDocumentsWithOptions(ctx, input.Environment, resolver, input.BuildOptions(), input.NativeDocumentLimits)
+		}
+		return lockbuild.BuildWithOptions(ctx, input.Environment, resolver, input.BuildOptions())
+	})
+}
+
+// BuildOptions supplies the same native encoders and order identities to
+// lock generation and offline qualification of existing choices.
+func (input Input) BuildOptions() lockbuild.Options {
+	return lockbuild.Options{
+		Discovery:               input.Discovery,
+		MaxParallelSourceOps:    input.MaxParallelSourceOps,
+		Events:                  input.Events,
+		SourceEvents:            input.SourceEvents,
+		HookContributionEncoder: input.HookEncoder,
+		MCPContributionEncoder:  input.MCPEncoder,
+		ExtensionOrderIdentity:  input.ExtensionOrderIdentity,
+	}
+}
+
+// Restore reuses the standard preview/write cache boundary for a policy edit.
+func Restore(ctx context.Context, input Input, prior lockbuild.PolicyLock, selected desired.UnmanagedSet) (Result, error) {
+	return resolve(ctx, input, func(resolver acquisition.Resolver) (lock.File, error) {
+		return prior.Restore(ctx, selected, resolver, input.NativeDocumentLimits)
+	})
+}
+
+func resolve(ctx context.Context, input Input, build func(acquisition.Resolver) (lock.File, error)) (Result, error) {
 	resolverPaths := input.Paths
 	if !input.UsePersistentCache {
 		tempCacheDir, err := os.MkdirTemp("", "daem-lock-")
@@ -80,20 +111,7 @@ func Build(ctx context.Context, input Input) (Result, error) {
 		baseResolver = baseResolver.WithCachePreparation(input.PreparePersistentCache)
 	}
 
-	options := lockbuild.Options{
-		MaxParallelSourceOps:    input.MaxParallelSourceOps,
-		Events:                  input.Events,
-		SourceEvents:            input.SourceEvents,
-		HookContributionEncoder: input.HookEncoder,
-		MCPContributionEncoder:  input.MCPEncoder,
-		ExtensionOrderIdentity:  input.ExtensionOrderIdentity,
-	}
-	var lockfileSnapshot lock.File
-	if len(input.Environment.AgentConfigs()) != 0 {
-		lockfileSnapshot, err = lockbuild.BuildNativeDocumentsWithOptions(ctx, input.Environment, baseResolver, options, input.NativeDocumentLimits)
-	} else {
-		lockfileSnapshot, err = lockbuild.BuildWithOptions(ctx, input.Environment, baseResolver, options)
-	}
+	lockfileSnapshot, err := build(baseResolver)
 	if err != nil {
 		return Result{}, err
 	}

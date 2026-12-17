@@ -19,16 +19,43 @@ When passive host evidence lacks source provenance but a specific transition can
 
 ### Requirement: Adopt only an exact external relation and release it explicitly
 
-`apply --manage-existing` SHALL record an external carrier without a host command only when the declared locked relation is source-exact, current and qualified for both installation and removal, with an available scope-selected claim store and no conflicting claim. The admitted rows are Claude Code project/global, Codex global, OpenCode project/global and exact stored-source Pi project/global. Antigravity CLI observation has no recoverable marketplace provenance; installation-created removal claims do not authorize external adoption there.
+`adopt extension <id>` and ordinary `apply --manage-existing` SHALL record an external carrier without a host command only for a current, source-exact locked relation qualified for installation and removal, with an available scope-selected claim store and no conflicting claim. Eligible rows are Claude Code project/global, Codex global, OpenCode project/global and exact stored-source Pi project/global. [Local handoffs](../effect-commands/spec.md) require passive evidence.
 
-`present_unclaimed` suggests an adoption preview for an eligible relation. Use `present_unclaimed_ineligible` with a blocker when lifecycle evidence is missing. Name-only, merely equivalent, shadowed, ambiguous, stale or source-inexact relations are not adoptable. An existing install recovery can complete a matching claim from its evidence; it is not ordinary adoption.
+#### Scenario: Classify an external relation
 
-Adding or removing a declaration edits the manifest and lock, not the host. Omission requests absence at apply time. `unmanage extension` instead releases exact management and retains the host relation, including when the declaration was already removed. Refuse other owners' claims or pending operations that cannot be released; do not use unmanage for host recovery or blind pending settlement. There is no carrier `on_absent` override.
+- **WHEN** an observed relation lacks a claim
+- **THEN** `present_unclaimed` suggests an adoption preview for an eligible relation; missing lifecycle evidence yields `present_unclaimed_ineligible` with a blocker
+- **AND** name-only, equivalent but inexact, shadowed, ambiguous, stale or source-inexact relations are not adoptable
+- **AND** install recovery can complete a matching claim from its own evidence, separately from adoption
 
 #### Scenario: An external Antigravity relation matches by plugin name
 
-- **WHEN** `--manage-existing` cannot prove the marketplace source of that installed relation
-- **THEN** it does not create a claim or invoke the host
+- **WHEN** the CLI observation cannot prove the marketplace source
+- **THEN** neither adoption route creates a claim or invokes the host to adopt it, even if daem can record removal authority for its own installations
+
+#### Scenario: A previously managed extension has lost its declaration
+
+- **WHEN** an explicit exclusion identifies the relation after the user already removed its recipe
+- **THEN** approved apply can release its exact own management without removing the relation or invoking the host
+- **AND** a foreign claim or ineligible pending operation cannot be released; a pending Pi pin transition blocks release and cannot be cancelled by editing policy
+- **AND** omission alone requests absence, with no carrier `on_absent` override
+
+#### Scenario: Release a Pi package after a manual exclusion
+
+- **WHEN** a manual exclusion selects a Pi package for standalone release without a lock or for the release phase of apply, and Pi servers remain active
+- **THEN** qualify the exact own claim or releasable pending fact from the recorded identity and scope under leases. No server requires a replacement package, even if an earlier lock associated them
+- **AND** leave the servers, their management and the installed package untouched. Do not invoke Pi or rewrite the lock to perform the release. Keep ordinary checks for the remainder of apply
+
+#### Scenario: Release a Pi server while keeping a package
+
+- **WHEN** the operator hands back a server entry managed alongside an explicit Pi package
+- **THEN** keep the package claim and settings intact. Neither this release nor a satisfied retry needs to qualify an MCP reader
+
+#### Scenario: Replace a package ID without reinstalling the package
+
+- **WHEN** the operator replaces a Pi package recipe under a different ID and explicitly excludes the old ID
+- **THEN** qualify the old release from its recorded identity. Do not allow duplicate carrier declarations, transfer the claim or reacquire the same scoped package in that release
+- **AND** check overlap by carrier identity, not ID or raw selector. A separate adoption requires the exact stored source, even if a different selector is otherwise valid
 
 ### Requirement: Select carrier work from the workspace that owns it
 
@@ -125,7 +152,7 @@ An admitted pin change SHALL keep the extension ID, locator spelling, target and
 
 Before invoking the scoped install, record the exact old claim, provenance and requested new pin. Update the claim only on successful execution plus fresh observation of the exact new relation, with `pin_transition_observed` provenance. Native Pi may already reset/clean the checkout or run dependency scripts before publishing settings. On failure or uncertainty preserve the old claim and pending request until verified settlement. A history persistence failure after a proven commit does not restore the old claim.
 
-Retry requires the same desired target and unambiguous exact old or new settings. Even if settings already show the new pin, retry invokes Pi; observation alone cannot settle the transition. Missing, third-pin or ambiguous relations need operator repair first. Pending pin state blocks removal, unmanage, adoption and refresh of the affected relation; Pi refresh also checks known pending pins in the other scope because its route is not scope-local. Generic recovery does not replay or cancel the host pin change.
+Retry requires the same desired target and unambiguous exact old or new settings. Even if settings already show the new pin, retry invokes Pi; observation alone cannot settle the transition. Missing, third-pin or ambiguous relations need operator repair first. Pending pin state blocks removal, release, adoption and refresh of the affected relation; Pi refresh also checks known pending pins in the other scope because its route is not scope-local. Generic recovery does not replay or cancel the host pin change.
 
 #### Scenario: The child left the new pin in settings before interruption
 

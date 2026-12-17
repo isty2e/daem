@@ -101,14 +101,12 @@ func TestLockAndOutdatedDistinguishSharedCoverageFromPlacementChanges(t *testing
 				t.Fatalf("preview exited %d: stdout=%q stderr=%q", code, preview, stderr)
 			}
 			code, checked, stderr := testkit.RunCapturedCLI("outdated", "--check", "--manifest", manifest)
-			if code != 1 || stderr != "" {
+			if code != 1 || !strings.Contains(stderr, "daem lock") {
 				t.Fatalf("outdated check exited %d: stdout=%q stderr=%q", code, checked, stderr)
 			}
 
 			fields := compactLockBlock(preview, "~ instruction/project")
-			if fields != compactLockBlock(checked, "~ instruction/project") {
-				t.Fatalf("default comparison differs:\n%s\n%s", preview, checked)
-			}
+
 			const transition = "      targets (project): codex, opencode -> codex"
 			if tc.rendering == "" {
 				if fields != transition {

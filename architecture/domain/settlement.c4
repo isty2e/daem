@@ -54,12 +54,17 @@ model {
         key contributions without duplicating its effects as ordinary projection decisions. Result rows and their
         rendered messages describe work; neither substitutes for approval, a lease, or a revalidated effect plan.
 
-        The hook codec reads complete literal path operands, including quoted filenames. Readiness matches only
-        recorded managed paths at the same root or an alias of that root. Readiness observes both the desired
-        and recorded placement of selected paths. Reconciliation derives consumers of an unchanged path from
-        installed references and admitted hook changes. Apply retains the installed path while a hook uses it.
-        Status inspects paths still used by selected installed hooks. Output inventory uses the same recorded
-        references to report complete consumers and checks ownership at recorded and prospective paths separately.
+        The hook codec separates complete path operands from possible matches in opaque arguments. Readiness
+        checks the root and its aliases. A path reference and a verified input to a managed command are separate
+        facts. Neither requests installation. Reconciliation compares installed and proposed uses at each
+        address, settles explicit requests and withdraws selected outstanding work. Deferral restores the
+        previous handler and its evidence before any remaining work is approved for execution.
+        Releasing a handler ends management of a script used only by released hooks. If a managed hook
+        still uses it, State records that this installation must survive its last managed use.
+        A move then releases the old path without deleting it. The new path has its own baseline.
+        Status inspects paths still used by selected installed hooks. Output inventory separates preparation,
+        older targets, inputs and references from candidates. It checks ownership at recorded and prospective
+        paths separately. Apply protects each physical endpoint even when no related host needs protection.
         Readiness matches each selected hook asset path against the lock before expanding hook commands. A missing
         or stale path blocks the dependent hook without removing its settings placement from ownership observation.
         Deferring a hook can hold a dependent registration or release without blocking independent writes.
@@ -75,15 +80,33 @@ model {
     pathDecision = domainObject 'Managed path decision' 'One physical occupancy decision: write, record, no-op, or block.' {
       description '''
         `ManagedPathDecision` distinguishes create/replace/remove from State-only record/retire-absent, no-op, and
-        refusal. An exact but unmanaged existing path can be recorded only with `apply --manage-existing`
-        (`managed_existing`). At an already recorded location, matching live content can update a stale baseline,
+        refusal. Ordinary apply can record an unmanaged match with `--manage-existing` (`managed_existing`).
+        The internal planner withholds this permission for instructions and copied skills where an excluded
+        peer installs, or could install in the absence of its recipe. This does not prevent creation.
+        At an already recorded location, matching live content can update a stale baseline,
         permission policy or exact mode, or consumer set (`state_stale`). Neither kind of record writes host content.
         A removed output already absent at its recorded placement retires State and its claim without deleting
         or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses
         separate evidence for the previous and replacement locations.
+
+        A shared instruction or copied skill has one baseline. Follow each selected target from its recorded
+        placement to its requested placement. A split or merge can change the other users at either end.
+        Defer linked changes together, leaving independent placements eligible. Renaming an installation
+        requires all recorded users. Never drop its last user ahead of a requested successor.
+
+        When the last use ends, the internal planner releases an installation if an excluded recipe covers
+        it or all recorded uses there are excluded. Otherwise a recorded exclusion or a possible placement
+        without a recipe holds the old path against removal, including by rename or relocation. Proved
+        absence can retire the record.
+
+        Apply plans other work against the State and claims that would remain after release. It retains
+        the selected path even after the State row disappears so another action cannot reclaim it. Once the
+        release settles and the journal retires, Apply checks the remaining work against fresh observations.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
       link ../../internal/reconcile/build/projection/managed_path_reconcile.go 'Baseline, drift, and movement'
+      link ../../internal/reconcile/build/projection/managed_path_release.go 'Shared placement and ownership checks'
+      link ../../internal/reconcile/build/projection/managed_path_last_use.go 'Recorded exclusions, recipe destinations and protected paths'
     }
     aggregateDecision = domainObject 'Aggregate decision' 'One document decision, distinct projections, and member deltas.' {
       description '''
@@ -91,7 +114,12 @@ model {
         The projection decisions keep observed/expected evidence and subject-specific membership changes. For
         example, a known absent hook member can retire from State without editing the document. Other members
         keep their ownership, and an empty Hooks container is preserved. Distinct codec decisions can be composed
-        after physical placement is qualified.
+        after physical placement is qualified. A shared claim on /hooks survives until its last managed
+        handler leaves. A handler already present outside management still needs exact, explicit adoption.
+
+        A Pi MCP upgrade retains the entire observed entry and changes its State contribution. A retirement
+        in that file uses the recorded codec to remove a sibling or prove it absent. Retaining a present entry
+        is neither a deletion nor an absent retirement. The current contribution is not an old-format upsert.
       '''
       link ../../internal/reconcile/managed_aggregate.go 'Aggregate decision and subject deltas'
       link ../../internal/realization/aggregate/compose/document.go 'Shared document composition'
@@ -144,7 +172,7 @@ model {
         `recoverygate.EffectAuthority` preserves captured StateDir identity and the recovery-root and mutation
         revision requests for a forward command. It supplies evidence to lease and revalidation boundaries.
         `ForwardEffectAuthority` consumes reserved work and can hand off the selected descendant reservation.
-        An exact State owner key is durable provenance, distinct from this command's live authority to proceed.
+        An exact State owner key is durable provenance, distinct from this command\'s live authority to proceed.
       '''
       link ../../internal/recoverygate/authority.go 'Forward authority and reservation'
       link ../../internal/recoverygate/state_dir_authority.go 'Retained directory incarnation'
@@ -179,24 +207,27 @@ model {
         Ordinary Apply records before/expected-after State and selected entries, claim transitions, provisional
         acquires, and any declared removal intent. Native Apply can also retain qualified physical document groups,
         selected images and member evidence, and exact claim and binding fragments. A NativeRelease record instead
-        describes metadata and control-file retirement for `unmanage agent-config`; it does not reapply host content.
+        describes the older combined `unmanage agent-config` transaction. Only recovery still uses it.
+        For Pi MCP upgrades alone, the current contract joins the after row. With any old retirement, the
+        recorded contract joins the before row. In both cases the other side must prove the one-way change for
+        the exact subject, owner and address, preserving the entire selected value. All participants share the
+        same file images. Only verified removals can explain a changed document.
         Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
         placements. They fingerprint the before and expected-after State and identify the images for those effects.
-        Fresh management release qualifies the exact local controls, original registries, and readable record
-        before publication. After confirming terminal controls and the retained witness, the file-set seals its
-        own evidence before removing it. The seal lets recovery finish interrupted cleanup without reading
-        later manifest or lock edits. The witness selects Before or After even when State is unchanged;
-        any recorded State image must still match. After registry settlement, retirement moves the record
-        and witness together, and retired residue permits cleanup only. Older journals keep their recovery paths.
+        A v29 management release records the State images needed while the journal is active. The witness
+        selects the required State and whether to release the original claims. For a v28 release, first check
+        for a pending file-set transaction or cleanup seal. After settlement, retirement moves
+        the record, witness and any images together. Retired residue permits cleanup only.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
+      link ../../internal/effect/journal/record/path_mutation.go 'Whole-file evidence for covered changes'
       link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
       link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
       link ../../internal/effect/execute/managementrelease/fresh.go 'Qualify a fresh release before publishing its journal'
       link ../../internal/effect/fileset/commit_rename_cleanup.go 'Resume cleanup of the exact terminal file-set evidence'
-      link ../../internal/effect/execute/managementrelease/complete.go 'Settle the local file-set and ownership before retirement'
+      link ../../internal/effect/execute/managementrelease/complete.go 'Settle the recorded local change and ownership before retirement'
       link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
       link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }
@@ -304,9 +335,16 @@ views 'Domain model' {
       State. Claims say who owns an output, while the journal relates one authorized effect to evidence for its
       before and expected-after phases. Open the other Domain model views for each identity and relationship.
     '''
-    include daem.owners.desired.environment, daem.owners.topology.graph, daem.owners.topology.subjectId,
-      daem.owners.supply.exactArtifact, daem.owners.realization.lockedSubject, daem.owners.realization.lockSnapshot,
-      daem.owners.assurance.installedState, daem.owners.outputIdentity.registry, daem.owners.reconcile.decisions,
+    include
+      daem.owners.desired.environment,
+      daem.owners.topology.graph,
+      daem.owners.topology.subjectId,
+      daem.owners.supply.exactArtifact,
+      daem.owners.realization.lockedSubject,
+      daem.owners.realization.lockSnapshot,
+      daem.owners.assurance.installedState,
+      daem.owners.outputIdentity.registry,
+      daem.owners.reconcile.decisions,
       daem.owners.effect.journalRecord
     exclude * -> * where kind is not domainRelation
   }
@@ -321,9 +359,16 @@ views 'Domain model' {
     '''
     link ../../internal/workflow/apply/native_shared_source_command_test.go 'Native decisions on shared and separate documents'
     link ../../test/cli/lifecycle/managedpath/skill_membership_test.go 'Tree membership and replacement'
-    include daem.owners.realization.lockSnapshot, daem.owners.assurance.installedState, daem.owners.assurance.pathBaseline,
-      daem.owners.assurance.aggregateBaseline, daem.owners.assurance.pathEvidence, daem.owners.assurance.aggregateEvidence,
-      daem.owners.reconcile.decisions, daem.owners.reconcile.pathDecision, daem.owners.reconcile.aggregateDecision,
+    include
+      daem.owners.realization.lockSnapshot,
+      daem.owners.assurance.installedState,
+      daem.owners.assurance.pathBaseline,
+      daem.owners.assurance.aggregateBaseline,
+      daem.owners.assurance.pathEvidence,
+      daem.owners.assurance.aggregateEvidence,
+      daem.owners.reconcile.decisions,
+      daem.owners.reconcile.pathDecision,
+      daem.owners.reconcile.aggregateDecision,
       daem.owners.outputIdentity.registry
     exclude * -> * where kind is not domainRelation
   }
@@ -339,10 +384,20 @@ views 'Domain model' {
     '''
     link ../../internal/effect/execute/ownership_apply_test.go 'Committed State with a reserved claim'
     link ../../internal/cli/unmanage_agent_config_recovery_test.go 'Metadata-only release and its file-set'
-    include daem.owners.reconcile.decisions, daem.safety.operationBasis, daem.barrier.effectAuthority, daem.barrier.recoveryObservation,
-      daem.owners.effect.journalRecord, daem.owners.effect.physicalPlacement, daem.owners.effect.claimTransition,
-      daem.owners.assurance.installedState, daem.owners.outputIdentity.claim, daem.owners.outputIdentity.registry,
-      daem.owners.effect.recoveryBasis, daem.owners.effect.fileSetRecord, daem.owners.outputIdentity.permissionProtection
+    include
+      daem.owners.reconcile.decisions,
+      daem.safety.operationBasis,
+      daem.barrier.effectAuthority,
+      daem.barrier.recoveryObservation,
+      daem.owners.effect.journalRecord,
+      daem.owners.effect.physicalPlacement,
+      daem.owners.effect.claimTransition,
+      daem.owners.assurance.installedState,
+      daem.owners.outputIdentity.claim,
+      daem.owners.outputIdentity.registry,
+      daem.owners.effect.recoveryBasis,
+      daem.owners.effect.fileSetRecord,
+      daem.owners.outputIdentity.permissionProtection
     exclude * -> * where kind is not domainRelation
   }
 
@@ -354,8 +409,13 @@ views 'Domain model' {
       retained keys while preserving released content. Keys-to-whole needs `--manage-existing` and an existing
       exact match; it records the new ownership and retires the earlier keys without rewriting the document.
     '''
-    include daem.owners.reconcile.nativeNarrowing, daem.owners.reconcile.nativeWholeAdoption, daem.owners.reconcile.pathDecision,
-      daem.owners.realization.documentObservation, daem.owners.assurance.pathBaseline, daem.owners.assurance.aggregateBaseline,
+    include
+      daem.owners.reconcile.nativeNarrowing,
+      daem.owners.reconcile.nativeWholeAdoption,
+      daem.owners.reconcile.pathDecision,
+      daem.owners.realization.documentObservation,
+      daem.owners.assurance.pathBaseline,
+      daem.owners.assurance.aggregateBaseline,
       daem.owners.outputIdentity.claim
     exclude * -> * where kind is not domainRelation
   }

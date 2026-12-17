@@ -11,7 +11,6 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
-	mcpeffective "github.com/isty2e/daem/internal/assurance/observe/mcp/effective"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
@@ -45,11 +44,8 @@ type Assessment struct {
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
 	ManagedPathEvidence    []observe.ManagedPathEvidence
 	AggregateEvidence      []observe.AggregateEvidence
-	AggregateFailures      []observe.AggregateObservationFailure
 	AggregatePreconditions []observe.AggregatePreconditionEvidence
 	MCPProjections         []mcpobserve.LockedProjectionObservation
-	MCPEffective           []mcpeffective.Observation
-	MCPProviders           []MCPProviderPrerequisite
 	Reconciliation         reconcile.Result
 	RelationObservations   relationobserve.Batch
 	SequenceEdits          []selecteddoc.SelectedDocumentEdit
@@ -60,15 +56,23 @@ type Assessment struct {
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
 	NativeApproval         []journalobservation.ApprovalEvidence
+	removalSources         keyMemberships
 	nativeRegistry         ownership.Registry
-	forecastProviders      []MCPProviderPrerequisite
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
 }
 
+func (assessment Assessment) ScriptChanges(allowDeferral bool) []reconcile.HookAssetChange {
+	return assessment.Reconciliation.ScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, allowDeferral)
+}
+
+func (assessment Assessment) RemainingScriptChanges(selection reconcile.SelectedProjections) []reconcile.HookAssetChange {
+	return assessment.Reconciliation.RemainingScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, true, selection)
+}
+
 func (assessment Assessment) HookAssetSettlements() reconcile.HookAssetSettlements {
-	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses, assessment.desiredHookUses)
+	return assessment.Reconciliation.HookAssetSettlements(assessment.installedHookUses)
 }
 
 func (assessment Assessment) OutputConflicts(
@@ -77,7 +81,7 @@ func (assessment Assessment) OutputConflicts(
 ) []reconcile.OutputConflict {
 	pending := approved.Pending(selection, assessment.CurrentState.ManagedPaths())
 	return assessment.Reconciliation.OutputConflicts(
-		assessment.AggregateFailures, assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
+		assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
 	)
 }
 
@@ -109,6 +113,13 @@ type Input struct {
 	NativeReplacement       topologyprojection.ReplacementSelection
 }
 
+func reconciliationTargets(selection targetselection.Selection) (reconcile.SelectedTargets, error) {
+	if selection.Unfiltered() {
+		return reconcile.SelectWholeScope(selection.Targets())
+	}
+	return reconcile.NewSelectedTargets(selection.Targets())
+}
+
 // Assess sequences fresh observations and persistence reads, then delegates
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
@@ -118,7 +129,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if input.Lockfile.ContainsAgentConfig() && input.Native == nil {
 		return Assessment{}, fmt.Errorf("native configuration assessment requires its containing observation operation")
 	}
-	selectedTargets, err := reconcile.NewSelectedTargets(input.Selection.Targets())
+	selectedTargets, err := reconciliationTargets(input.Selection)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("normalize selected targets: %w", err)
 	}
@@ -136,7 +147,11 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		}
 		sourceEpoch = &resolved
 	}
-	lockObservations, err := sourceEpoch.Observations(ctx)
+	checkSources := sourceEpoch.Observations
+	if input.Context == reconcile.ContextInspect {
+		checkSources = sourceEpoch.InspectionObservations
+	}
+	lockObservations, err := checkSources(ctx)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("inspect lockfile freshness: %w", err)
 	}
@@ -156,7 +171,12 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		return Assessment{}, fmt.Errorf("native configuration history requires its containing observation operation")
 	}
 
-	native, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch)
+	supplies := lockObservations.ExactSupplies()
+	inspection, err := inspectNativeSources(ctx, input, *sourceEpoch, currentState, supplies)
+	if err != nil {
+		return Assessment{}, err
+	}
+	native, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection)
 	if err != nil {
 		return Assessment{}, NativeAssessmentError(err)
 	}
@@ -168,7 +188,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.Lockfile,
 		input.Selection,
 		selectedTargets,
-		lockObservations.ExactSupplies(),
+		supplies,
 		currentState,
 		globalCarrierClaims,
 		input.ManageUnmanagedMatches,
@@ -180,13 +200,22 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		input.Readbacks,
 		persistenceEpoch.physicalBudget,
 		input.SelectedProjections,
+		persistenceEpoch.releasing,
 		native,
 	)
 	if err != nil {
 		return Assessment{}, err
 	}
-	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch); err != nil {
+	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
 		return Assessment{}, NativeAssessmentError(err)
+	}
+	if native.removals != nil {
+		assessment.removalSources = native.removals.observed
+		if !assessment.Reconciliation.HasErrors() {
+			if err := assessment.RecheckKeyRemovals(ctx); err != nil {
+				return Assessment{}, NativeAssessmentError(err)
+			}
+		}
 	}
 	return assessment, nil
 }
@@ -211,6 +240,7 @@ func buildAssessment(
 	readbacks *liveobserve.Readbacks,
 	physicalBudget *physicalwork.Budget,
 	projections reconcile.SelectedProjections,
+	releasing *ownership.OwnOutputRelease,
 	native ...nativeAssessmentSources,
 ) (Assessment, error) {
 	allCarrierClaims := append(
@@ -235,6 +265,10 @@ func buildAssessment(
 		wholeAdoptions = native[0].preparation.WholeAdoptions()
 	}
 	knownAssets, err := recordedHookAssets(states, resolver)
+	if err != nil {
+		return Assessment{}, err
+	}
+	addresses, err := knownAssets.includeRequests(locked.Locked)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -266,28 +300,29 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	desiredUses, err := knownAssets.uses(aggregateInputs.desired, codecs)
+	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, projections)
+	aggregateInputs.hookProposals = proposals
 	if err != nil {
 		return Assessment{}, err
 	}
-	var mcpContracts []lock.LockedSubjectContract
-	if !projections.Restricted() {
-		selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
-		if err != nil {
-			return Assessment{}, err
-		}
-		selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
-			return projections.Excludes(contract.SubjectID())
-		})
-		mcpContracts, err = observationCoveredMCPProjectionContracts(
-			selectedMCPContracts, aggregateInputs.evidence, aggregateInputs.failures,
-		)
-		if err != nil {
-			return Assessment{}, err
-		}
+	selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
+	if err != nil {
+		return Assessment{}, err
+	}
+	selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
+		return !projections.Includes(contract.SubjectID())
+	})
+	mcpContracts, err := observationCoveredMCPProjectionContracts(
+		selectedMCPContracts, aggregateInputs.aggregateDocumentObservations,
+	)
+	if err != nil {
+		return Assessment{}, err
+	}
+	if projections.Restricted() && len(mcpContracts) != len(selectedMCPContracts) {
+		return Assessment{}, fmt.Errorf("selected MCP setting lacks matching observation evidence")
 	}
 	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
-	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, native...)
+	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, operationContext == reconcile.ContextInspect, native...)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
@@ -303,6 +338,7 @@ func buildAssessment(
 			aggregateInputs.ownershipProjections(),
 			currentState,
 			selection,
+			releasing,
 		)
 	}
 	if err != nil {
@@ -333,9 +369,17 @@ func buildAssessment(
 	}
 	if len(native) != 0 {
 		planInput.nativeSources = native[0].sources
+		planInput.keyRemovals = native[0].removals
+	}
+	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
+	if err != nil {
+		return Assessment{}, err
+	}
+	if err := validatePiMCPDestinations(paths.ManifestRoot, resolver, planInput); err != nil {
+		return Assessment{}, err
 	}
 	if projections.Restricted() {
-		assessment, err := assembleAssessment(planInput)
+		assessment, err := assembleAssessment(ctx, planInput)
 		if err != nil {
 			return Assessment{}, err
 		}
@@ -346,25 +390,8 @@ func buildAssessment(
 		return assessment, nil
 	}
 
-	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
-	if err != nil {
-		return Assessment{}, err
-	}
-	mcpEffective, err := observeProviderEffectiveMCP(
-		ctx,
-		paths,
-		resolver,
-		mcpContracts,
-		currentState,
-		selection,
-		codecs,
-		configReader,
-	)
-	if err != nil {
-		return Assessment{}, err
-	}
 	var declaredCodex []desiredextension.Extension
-	for _, declaration := range environment.Extensions() {
+	for _, declaration := range environment.ManagedExtensions() {
 		if declaration.Target() == target.TargetCodex && selection.Includes(target.TargetCodex) {
 			declaredCodex = append(declaredCodex, declaration)
 		}
@@ -393,22 +420,17 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, fmt.Errorf("inspect carrier relation inventory: %w", err)
 	}
-	providerObservations, err := observeMCPProviders(ctx, paths, locked, mcpContracts)
-	if err != nil {
-		return Assessment{}, fmt.Errorf("observe MCP provider versions: %w", err)
-	}
 	extensionOrderFacts, err := observeExtensionOrderFacts(paths, locked, selectedTargets, native...)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("plan extension order: %w", err)
 	}
 
 	planInput.carrierIntents = carrierIntents
-	planInput.mcpEffective = mcpEffective
+
 	planInput.relationObservations = relationObservations
-	planInput.providerObservations = providerObservations
 	planInput.extensionOrderFacts = extensionOrderFacts
 	planInput.mcpContracts = mcpContracts
-	assessment, err := assembleAssessment(planInput)
+	assessment, err := assembleAssessment(ctx, planInput)
 	if err != nil {
 		return Assessment{}, err
 	}

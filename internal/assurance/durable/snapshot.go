@@ -198,12 +198,7 @@ func (snapshot Snapshot) ManagedPaths() []ManagedPathState {
 
 // ManagedAggregates returns defensive canonical copies of aggregate baselines.
 func (snapshot Snapshot) ManagedAggregates() []ManagedAggregateState {
-	result := make([]ManagedAggregateState, 0, len(snapshot.managedAggregates))
-	for _, state := range snapshot.managedAggregates {
-		cloned, _ := NewManagedAggregateState(state.subject, state.contribution)
-		result = append(result, cloned)
-	}
-	return result
+	return append([]ManagedAggregateState(nil), snapshot.managedAggregates...)
 }
 
 // PendingCarrierInstalls returns write-ahead install correlation facts.

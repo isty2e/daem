@@ -10,12 +10,14 @@ import (
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
+	"github.com/isty2e/daem/internal/output/ownership"
 	daempaths "github.com/isty2e/daem/internal/paths"
 )
 
 // PersistenceEpoch binds the canonical state and shared carrier claims observed
 // for one readiness decision. The zero value is intentionally not an epoch.
 type PersistenceEpoch struct {
+	releasing           *ownership.OwnOutputRelease
 	currentState        durable.Snapshot
 	physicalStateCodec  statefile.PhysicalCodec
 	missingState        statefile.MissingState
@@ -23,6 +25,29 @@ type PersistenceEpoch struct {
 	owner               stateauthority.Authority
 	physicalBudget      *physicalwork.Budget
 	initialized         bool
+}
+
+// RemainingOwnership applies the same projected handoff as Snapshot before
+// qualifying native document membership against the registry.
+func (epoch PersistenceEpoch) RemainingOwnership(registry ownership.Registry) (ownership.Registry, error) {
+	return remainingOwnership(registry, epoch.releasing)
+}
+
+// ObserveDocuments qualifies the ordinary writer's comparison view, including
+// sibling claims that survive a planned release in the same file.
+func (epoch PersistenceEpoch) ObserveDocuments(ctx context.Context, paths daempaths.Paths, scope ownership.DocumentScope) (ownership.DocumentRegistryView, error) {
+	registry, err := loadOutputRegistry(ctx, paths)
+	if err != nil {
+		return ownership.DocumentRegistryView{}, err
+	}
+	registry, err = epoch.RemainingOwnership(registry)
+	if err != nil {
+		return ownership.DocumentRegistryView{}, err
+	}
+	if err := scope.RequireWritable(registry); err != nil {
+		return ownership.DocumentRegistryView{}, err
+	}
+	return registry.Documents(scope)
 }
 
 // NewPersistenceEpochWithBudget retains the allocation used by the selected

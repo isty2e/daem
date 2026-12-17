@@ -13,6 +13,7 @@ import (
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/supply/artifact"
+	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/acquisition"
 	sourcecache "github.com/isty2e/daem/internal/supply/source/cache"
 )
@@ -35,14 +36,14 @@ func newImmutableLookupIdentity(
 	if sourceID == "" {
 		return immutableLookupIdentity{}, false, fmt.Errorf("immutable S3 lookup source id is required")
 	}
-	if versionID == "" {
+	if !source.IsImmutableS3Version(versionID) {
 		return immutableLookupIdentity{}, false, nil
 	}
 	return immutableLookupIdentity{SourceID: sourceID, VersionID: versionID}, true, nil
 }
 
 func (identity immutableLookupIdentity) key() (sourcecache.Key, error) {
-	if identity.SourceID == "" || identity.VersionID == "" {
+	if identity.SourceID == "" || !source.IsImmutableS3Version(identity.VersionID) {
 		return sourcecache.Key{}, fmt.Errorf("immutable S3 lookup identity is incomplete")
 	}
 	return sourcecache.NewKey("s3-immutable", string(identity.SourceID), identity.VersionID)

@@ -6,12 +6,83 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 )
+
+func TestDiscoveryWireKeepsVersionBoundaries(t *testing.T) {
+	section, err := lock.NewLockedSection(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := lock.NewDiscoveryFile(section, nil, desired.UnmanagedSet{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := marshalLockfileForTest(t, staged)
+	if _, err := DecodeForRelock(t.Context(), []byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if previous, err := DecodeForReplacement(t.Context(), []byte(text)); err != nil || previous == nil || previous.Version != lock.CurrentVersion {
+		t.Fatalf("replacement refused current lock: %v", err)
+	}
+
+	for name, wire := range map[string]string{
+		"missing evidence":      "version = 9\n[locked]\n",
+		"legacy header":         replaceLockfileStringOnce(t, text, "version = 9", "version = 8"),
+		"empty legacy evidence": "version = 8\n[locked.discovery]\n",
+		"unknown field":         text + "\nunknown = 1\n",
+		"wrong shape":           text + "\nskill_group = []\n",
+		"missing source":        text + "\n[[locked.discovery.excluded_key]]\nentity_id = 'agent-config:unbound'\nkey = '/model'\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := DecodePlan(t.Context(), []byte(wire)); err == nil || got.Version != 0 {
+				t.Fatal("accepted unqualified evidence")
+			}
+		})
+	}
+}
+
+func TestInactiveSkillWireRejectsAmbiguousMembership(t *testing.T) {
+	active := marshalLockfileForTest(t, legacyLockfileWithSubjects(t, directSkillSubjectContract(t, "oracle")))
+	member := func(id string) string {
+		return fmt.Sprintf(`
+[[locked.inactive_skill]]
+entity_id = %q
+declaration_identity = "skill-set-declaration:v2:sha256:%s"
+`, id, strings.Repeat("a", 64))
+	}
+	alpha := member("skill:alpha")
+	valid := active + alpha
+	if _, err := loadContent(t.Context(), []byte(valid)); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, contents := range map[string]string{
+		"duplicate member":    valid + alpha,
+		"active and inactive": active + member("skill:oracle"),
+		"noncanonical order":  active + member("skill:beta") + alpha,
+		"wrong kind":          active + member("hook:alpha"),
+		"invalid name":        active + member("skill:.."),
+		"bad declaration":     active + strings.Replace(alpha, ":sha256:", ":bogus:", 1),
+		"unknown facet":       valid + "content_hash = 'not a pin'\n",
+		"wrong shape":         "version = 8\n[locked]\ninactive_skill = []\n",
+		"v8 field in v7":      replaceLockfileStringOnce(t, valid, "version = 8", "version = 7"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if file, err := loadContent(t.Context(), []byte(contents)); err == nil || file.Version != 0 {
+				t.Fatalf("accepted invalid membership: %+v, %v", file, err)
+			}
+			if err := validateReplacementContent(t.Context(), []byte(contents)); err == nil {
+				t.Fatal("authorized replacement of invalid membership")
+			}
+		})
+	}
+}
 
 type malformedLockfileCase struct {
 	name      string

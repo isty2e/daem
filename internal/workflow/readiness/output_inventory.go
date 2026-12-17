@@ -21,7 +21,7 @@ import (
 
 // OutputInventoryInput contains the persisted declaration and observation
 // capabilities needed to classify selected output occupancy. It deliberately
-// omits source, provider, relation, order, and delegate observation.
+// omits source, relation, order, and delegate observation.
 type OutputInventoryInput struct {
 	Paths                   daempaths.Paths
 	Resolver                liveobserve.DestinationResolver
@@ -45,6 +45,13 @@ type OutputInventoryAssessment struct {
 	HookAssetLockRequired bool
 
 	installedHookUses reconcile.HookAssetUses
+}
+
+func (assessment OutputInventoryAssessment) RecordedScript(state durable.ManagedPathState) (reconcile.ScriptSnapshot, bool) {
+	if _, ok := assessment.installedHookUses[state.Subject()]; !ok {
+		return reconcile.ScriptSnapshot{}, false
+	}
+	return assessment.installedHookUses.Snapshot(state), true
 }
 
 // RecordedPathConsumers includes recorded hook references to the path
@@ -74,7 +81,7 @@ func AssessOutputInventory(
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("%w: %w", targetselection.ErrInvalid, err)
 	}
-	selectedTargets, err := reconcile.NewSelectedTargets(selection.Targets())
+	selectedTargets, err := reconciliationTargets(selection)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("normalize selected targets: %w", err)
 	}
@@ -128,7 +135,7 @@ func AssessOutputInventory(
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, managedInputs.requests, native...)
+	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, managedInputs.requests, false, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
 	}
@@ -144,6 +151,7 @@ func AssessOutputInventory(
 			aggregateInputs.ownershipProjections(),
 			currentState,
 			selection,
+			nil,
 		)
 	}
 	if err != nil {

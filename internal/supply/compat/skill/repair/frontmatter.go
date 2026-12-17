@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	skillcompat "github.com/isty2e/daem/internal/supply/compat/skill"
+	"github.com/isty2e/daem/internal/target"
 	"gopkg.in/yaml.v3"
 )
 
@@ -67,28 +69,83 @@ func planAndApplyFrontmatterDelimiter(
 	return nil
 }
 
-func planAndApplyFrontmatterString(
+func planAndApplyName(
 	ctx context.Context,
 	root string,
 	sourceID artifact.SourceID,
-	field string,
-	oldValue *string,
-	newValue string,
+	installName string,
+	before skillcompat.SkillFrontmatter,
+	required, additional []target.Target,
 	draft *repairDraft,
 ) error {
-	state, err := skillDocumentState(ctx, root, "SKILL.md")
-	if err != nil {
-		if errors.Is(err, documentlimit.ErrTooLarge) {
-			return err
+	needsName := func(consumer target.Target) bool {
+		return needsNameRepair(skillcompat.FrontmatterDiagnostics(sourceID, installName, consumer, before))
+	}
+	mandatory := slices.ContainsFunc(required, needsName)
+	var requesters []target.Target
+	if !mandatory {
+		for _, consumer := range additional {
+			if needsName(consumer) {
+				requesters = append(requesters, consumer)
+			}
 		}
-		draft.addManual(fmt.Sprintf("read SKILL.md: %v", err))
-		return newManualError(*draft)
+		if len(requesters) == 0 {
+			return nil
+		}
 	}
 
-	lines := splitLines(state.Content)
+	state, err := skillDocumentState(ctx, root, "SKILL.md")
+	if err != nil {
+		return err
+	}
+	operation, output, err := planNameEdit(state.Content, before, installName)
+	if err != nil {
+		manual, ok := err.(ManualError)
+		if !mandatory && (ok || errors.Is(err, documentlimit.ErrTooLarge)) {
+			return nil
+		}
+		if ok {
+			manual.actions = draft.actions()
+			return manual
+		}
+		return fmt.Errorf("construct SKILL.md name repair: %w", err)
+	}
+
+	// Every name repair sets the install name. An optional request only
+	// counts if that same profile accepts the edited document.
+	if !mandatory {
+		after, err := skillcompat.ParseSkillFrontmatter(output)
+		if err != nil || after.Name != installName {
+			return nil
+		}
+		acceptsEdit := func(consumer target.Target) bool {
+			diagnostics := skillcompat.FrontmatterDiagnostics(sourceID, installName, consumer, after)
+			return !slices.ContainsFunc(diagnostics, skillcompat.Diagnostic.Blocking)
+		}
+		if !slices.ContainsFunc(requesters, acceptsEdit) {
+			return nil
+		}
+	}
+
+	if err := applyOperation(ctx, root, operation); err != nil {
+		return fmt.Errorf("apply SKILL.md name repair: %w", err)
+	}
+	draft.operations = append(draft.operations, operation)
+	return nil
+}
+
+func planNameEdit(
+	content []byte,
+	before skillcompat.SkillFrontmatter,
+	installName string,
+) (skillrecipe.Operation, []byte, error) {
+	manual := func(reason string) (skillrecipe.Operation, []byte, error) {
+		return skillrecipe.Operation{}, nil, ManualError{reasons: []string{reason}}
+	}
+
+	lines := splitLines(content)
 	if len(lines) == 0 || !isOpeningDelimiter(lines[0].Text) {
-		draft.addManual(fmt.Sprintf("SKILL.md frontmatter opening delimiter must be exact before setting %s", field))
-		return newManualError(*draft)
+		return manual("SKILL.md frontmatter opening delimiter must be exact before setting name")
 	}
 
 	closingIndex := -1
@@ -99,56 +156,25 @@ func planAndApplyFrontmatterString(
 		}
 	}
 	if closingIndex < 0 {
-		draft.addManual(fmt.Sprintf("SKILL.md frontmatter closing delimiter is required before setting %s", field))
-		return newManualError(*draft)
+		return manual("SKILL.md frontmatter closing delimiter is required before setting name")
 	}
 
-	replacement := []byte(field + ": " + yamlStringScalar(newValue))
-	for index := 1; index < closingIndex; index++ {
-		if !bytes.HasPrefix(lines[index].Text, []byte(field+":")) {
+	replacement := []byte("name: " + yamlStringScalar(installName))
+	oldValue, present := before.StringField("name")
+	if !present {
+		offset := len(lines[0].Text) + len(lines[0].Ending)
+		return newSetFrontmatterStringOperation("name", nil, installName, offset, nil, append(replacement, lineEnding(lines)...), content)
+	}
+	for _, line := range lines[1:closingIndex] {
+		if !bytes.HasPrefix(line.Text, []byte("name:")) {
 			continue
 		}
-		if !isSimpleScalarLine(lines[index].Text, field) {
-			draft.addManual(fmt.Sprintf("SKILL.md frontmatter field %q uses a complex YAML form; edit it manually", field))
-			return newManualError(*draft)
+		if !isSimpleScalarLine(line.Text, "name") {
+			break
 		}
-		operation, err := newSetFrontmatterStringOperation(
-			field,
-			oldValue,
-			newValue,
-			lines[index].Offset,
-			lines[index].Text,
-			replacement,
-			state.Content,
-		)
-		if err != nil {
-			return fmt.Errorf("construct SKILL.md frontmatter repair: %w", err)
-		}
-		if err := applyOperation(ctx, root, operation); err != nil {
-			return fmt.Errorf("apply SKILL.md frontmatter repair: %w", err)
-		}
-		draft.operations = append(draft.operations, operation)
-		return nil
+		return newSetFrontmatterStringOperation("name", &oldValue, installName, line.Offset, line.Text, replacement, content)
 	}
-
-	if oldValue != nil {
-		draft.addManual(fmt.Sprintf("SKILL.md frontmatter field %q uses a complex YAML form; edit it manually", field))
-		return newManualError(*draft)
-	}
-
-	ending := lineEnding(lines)
-	insertOffset := lines[0].Offset + len(lines[0].Text) + len(lines[0].Ending)
-	newBytes := append([]byte{}, replacement...)
-	newBytes = append(newBytes, ending...)
-	operation, err := newSetFrontmatterStringOperation(field, nil, newValue, insertOffset, nil, newBytes, state.Content)
-	if err != nil {
-		return fmt.Errorf("construct SKILL.md frontmatter insertion: %w", err)
-	}
-	if err := applyOperation(ctx, root, operation); err != nil {
-		return fmt.Errorf("apply SKILL.md frontmatter insertion: %w", err)
-	}
-	draft.operations = append(draft.operations, operation)
-	return nil
+	return manual(`SKILL.md frontmatter field "name" uses a complex YAML form; edit it manually`)
 }
 
 func newReplaceBytesOperation(
@@ -185,18 +211,18 @@ func newSetFrontmatterStringOperation(
 	oldBytes []byte,
 	newBytes []byte,
 	input []byte,
-) (skillrecipe.Operation, error) {
+) (skillrecipe.Operation, []byte, error) {
 	if offset < 0 || offset > len(input) || len(oldBytes) > len(input)-offset {
-		return skillrecipe.Operation{}, fmt.Errorf("repair byte range is outside SKILL.md")
+		return skillrecipe.Operation{}, nil, fmt.Errorf("repair byte range is outside SKILL.md")
 	}
 	if err := checkSkillDocumentReplacementSize(len(input), len(oldBytes), len(newBytes)); err != nil {
-		return skillrecipe.Operation{}, err
+		return skillrecipe.Operation{}, nil, err
 	}
 	output := replaceAt(input, offset, oldBytes, newBytes)
 	if err := documentlimit.CheckSize(int64(len(output))); err != nil {
-		return skillrecipe.Operation{}, err
+		return skillrecipe.Operation{}, nil, err
 	}
-	return skillrecipe.NewSetFrontmatterStringOperation(
+	operation, err := skillrecipe.NewSetFrontmatterStringOperation(
 		"SKILL.md",
 		field,
 		oldValue,
@@ -207,6 +233,7 @@ func newSetFrontmatterStringOperation(
 		artifact.HashFileContent(input),
 		artifact.HashFileContent(output),
 	)
+	return operation, output, err
 }
 
 func loadFrontmatter(

@@ -24,6 +24,13 @@ type jsonOutput struct {
 	HasChanges             *bool                       `json:"has_changes"`
 	SubjectChanges         []jsonSubjectChange         `json:"subject_changes"`
 	OrderConstraintChanges []jsonOrderConstraintChange `json:"order_constraint_changes"`
+	SkillListingChanges    []jsonSkillListingChange    `json:"skill_listing_changes"`
+}
+
+type jsonSkillListingChange struct {
+	Declaration string `json:"declaration"`
+	Before      string `json:"before"`
+	After       string `json:"after"`
 }
 
 type jsonEntryCounts struct {
@@ -138,7 +145,7 @@ type jsonSkillSetCorrelation struct {
 	DeclarationIdentity string `json:"declaration_identity"`
 }
 
-// JSONInput is the stable command-output contract for lock and outdated JSON.
+// JSONInput is shared by the lock, update and outdated comparison modes.
 type JSONInput struct {
 	Command        string
 	Mode           string
@@ -175,6 +182,13 @@ func PrintJSON(output io.Writer, input JSONInput) error {
 		payload.HasChanges = &hasChanges
 		payload.SubjectChanges = changes
 		payload.OrderConstraintChanges = jsonOrderConstraintChanges(delta, projection)
+		listings := delta.SkillListingChanges()
+		payload.SkillListingChanges = make([]jsonSkillListingChange, 0, len(listings))
+		for _, change := range listings {
+			payload.SkillListingChanges = append(payload.SkillListingChanges, jsonSkillListingChange{
+				Declaration: change.After.Declaration.String(), Before: string(change.Before.Revision), After: string(change.After.Revision),
+			})
+		}
 	}
 
 	encoder := json.NewEncoder(output)

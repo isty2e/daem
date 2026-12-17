@@ -7,8 +7,10 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/contractversion"
+	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/topology"
@@ -22,6 +24,10 @@ type HumanPlanInput struct {
 	Comparisons        map[topology.SubjectID]statusworkflow.Comparison
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result
+	ScriptChanges      []reconcile.HookAssetChange
+	PathReleases       []reconcile.PathRelease
+	CarrierReleases    []durablecarrier.ManagedCarrierIdentity
+	PathExclusions     []desired.ManagementUnit
 	MCPStatuses        []MCPStatus
 }
 
@@ -38,6 +44,7 @@ type PlanJSONInput struct {
 	PermissionProtection ownershipobserve.ProtectionObservation
 	RecoveryCleanup      []applyworkflow.RecoveryCleanupStep
 	Command              string
+	Handoff              *HandoffJSON
 	Mode                 string
 	NamedWorkOnly        bool
 	DeferredOutputs      []applyworkflow.DeferredOutput
@@ -47,6 +54,10 @@ type PlanJSONInput struct {
 	CheckClean           *bool
 	LockOnly             LockOnlyResources
 	Reconciliation       reconcile.Result
+	ScriptChanges        []reconcile.HookAssetChange
+	PathReleases         []reconcile.PathRelease
+	CarrierReleases      []durablecarrier.ManagedCarrierIdentity
+	PathExclusions       []desired.ManagementUnit
 	HostRouteAttempts    []durableattempt.HostRouteAttempt
 	Diagnostics          []findings.Diagnostic
 	MCPStatuses          []MCPStatus
@@ -55,16 +66,19 @@ type PlanJSONInput struct {
 type planJSONOutput struct {
 	SchemaVersion        int                         `json:"schema_version"`
 	Command              string                      `json:"command"`
+	Handoff              *HandoffJSON                `json:"handoff,omitempty"`
 	Mode                 string                      `json:"mode"`
 	Selection            string                      `json:"selection,omitempty"`
 	DeferredOutputs      []deferredOutputJSON        `json:"deferred_outputs,omitempty"`
 	Fingerprint          string                      `json:"fingerprint,omitempty"`
-	Lockfile             planJSONLockfile            `json:"lockfile"`
+	Lockfile             *planJSONLockfile           `json:"lockfile,omitempty"`
 	LockOnly             LockOnlyResources           `json:"lock_only"`
 	ActionCount          int                         `json:"action_count"`
 	HasErrors            bool                        `json:"has_errors"`
 	CheckClean           *bool                       `json:"check_clean,omitempty"`
+	PathExclusions       []planJSONPathExclusion     `json:"path_exclusions,omitempty"`
 	Actions              []planJSONAction            `json:"actions"`
+	HookAssetUses        []hookAssetUseJSON          `json:"hook_asset_uses"`
 	NativeNarrowings     []nativeNarrowingActionJSON `json:"native_narrowing_actions,omitempty"`
 	DelegateActions      []delegateActionJSON        `json:"delegate_actions,omitempty"`
 	RelationActions      []relationActionJSON        `json:"relation_actions,omitempty"`
@@ -84,7 +98,29 @@ type planJSONLockfile struct {
 	Missing bool   `json:"missing"`
 }
 
+type planJSONPathUse struct {
+	Target    string `json:"target"`
+	Selected  bool   `json:"selected"`
+	Requested bool   `json:"requested"`
+	Recorded  bool   `json:"recorded"`
+	Exclusion string `json:"exclusion,omitempty"`
+}
+
+type planJSONPathExclusion struct {
+	ResourceID string `json:"resource_id"`
+	Scope      string `json:"scope"`
+	Target     string `json:"target"`
+}
+
+type planJSONPathParticipation struct {
+	Uses                     []planJSONPathUse  `json:"uses,omitempty"`
+	PreviousUses             []planJSONPathUse  `json:"previous_uses,omitempty"`
+	MoveSources              []*planJSONSubject `json:"move_sources,omitempty"`
+	RequiresExplicitAdoption bool               `json:"requires_explicit_adoption,omitempty"`
+}
+
 type planJSONAction struct {
+	planJSONPathParticipation
 	Kind                     string                 `json:"kind"`
 	Reason                   string                 `json:"reason"`
 	Subject                  *planJSONSubject       `json:"subject,omitempty"`
@@ -178,7 +214,7 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 
 	hostRouteAttempts := hostRouteJSONAttempts(input.HostRouteAttempts)
 	reconciliation := input.Reconciliation
-	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings, input.DeferredOutputs)
+	actions, err := planJSONActionsForPlan(reconciliation, input.ClaudeHookSettings, input.DeferredOutputs, input.PathReleases, input.CarrierReleases)
 	if err != nil {
 		return err
 	}
@@ -191,21 +227,20 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		RecoveryCleanup:      recoveryCleanupJSONRows(input.RecoveryCleanup, false),
 		SchemaVersion:        contractversion.ReconciliationPlanJSON,
 		Command:              input.Command,
+		Handoff:              input.Handoff,
 		Mode:                 input.Mode,
 		Selection:            applyScopeJSON(input.NamedWorkOnly, deferred),
 		DeferredOutputs:      deferred,
 		Fingerprint:          input.Fingerprint,
-		Lockfile: planJSONLockfile{
-			Path:    input.LockfilePath,
-			Missing: input.LockfileMissing,
-		},
-		LockOnly:    input.LockOnly,
-		ActionCount: len(actions),
+		LockOnly:             input.LockOnly,
+		ActionCount:          len(actions),
 		HasErrors: input.LockfileMissing ||
 			reconciliation.HasErrors() ||
 			hasErrorDiagnostics(input.Diagnostics),
 		CheckClean:        input.CheckClean,
+		PathExclusions:    pathExclusionRows(input.PathExclusions),
 		Actions:           actions,
+		HookAssetUses:     hookAssetUseRows(input.ScriptChanges),
 		NativeNarrowings:  nativeNarrowingJSONActions(reconciliation.NativeNarrowings()),
 		DelegateActions:   delegateJSONActions(reconciliation.Delegates()),
 		RelationActions:   relationJSONActions(reconciliation.Relations()),
@@ -216,6 +251,9 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		HostRouteAttempts: hostRouteAttempts,
 		Diagnostics:       planJSONDiagnostics(input.Diagnostics),
 		MCPStatuses:       input.MCPStatuses,
+	}
+	if input.Command != "release" {
+		payload.Lockfile = &planJSONLockfile{Path: input.LockfilePath, Missing: input.LockfileMissing}
 	}
 
 	encoder := json.NewEncoder(output)
@@ -233,8 +271,47 @@ func applyScopeJSON(named bool, deferred []deferredOutputJSON) string {
 	return ""
 }
 
-func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput) ([]planJSONAction, error) {
-	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount())
+func pathExclusionRows(units []desired.ManagementUnit) []planJSONPathExclusion {
+	var rows []planJSONPathExclusion
+	for _, unit := range units {
+		id := unit.Resource()
+		rows = append(rows, planJSONPathExclusion{ResourceID: ResourceReference(id.Kind(), id.Name()), Scope: string(unit.Scope()), Target: string(unit.Target())})
+	}
+	return rows
+}
+
+func planJSONActionsForPlan(planResult reconcile.Result, settings durable.ClaudeHookSettings, deferred []applyworkflow.DeferredOutput, releases []reconcile.PathRelease, carriers []durablecarrier.ManagedCarrierIdentity) ([]planJSONAction, error) {
+	result := make([]planJSONAction, 0, planResult.ProjectionDecisionCount()+len(releases)+len(carriers))
+	for _, identity := range carriers {
+		result = append(result, planJSONAction{
+			Kind: "release", Reason: "excluded", Subject: carrierIdentityDisclosureFor(identity).relationSubject,
+			Target: string(identity.Target()), Scope: string(identity.Scope()),
+		})
+	}
+	for _, release := range releases {
+		resourceID, resource := planJSONEntityResource(release.Subject())
+		row := planJSONAction{
+			Kind: "release", Reason: "excluded", Subject: planJSONSubjectFor(release.Subject()),
+			ResourceID: resourceID, Resource: resource, Scope: string(release.Scope()), Destination: release.Destination().String(),
+			StateHash: string(release.ContentHash()),
+		}
+		if address, setting := release.Setting(); setting {
+			content, keys, err := aggregateJSONAddress(release.Subject(), address)
+			if err != nil {
+				return nil, err
+			}
+			row.Target = string(address.Document().Target())
+			row.ContentPath, row.KeyPath = content, keys
+			row.Projection = &planJSONProjection{
+				Target: row.Target, Scope: row.Scope, ConfigPath: row.Destination,
+				ContentPath: content, KeyPath: keys,
+			}
+		} else {
+			row.Targets, row.ContentKind = targetStrings(release.ConsumerTargets()), string(release.ContentKind())
+			row.Uses = pathUseRows(release.Uses())
+		}
+		result = append(result, row)
+	}
 	for _, decision := range retainedApplyDecisions(planResult.Decisions(), deferred) {
 		action, err := planJSONActionForDecision(decision, settings)
 		if err != nil {

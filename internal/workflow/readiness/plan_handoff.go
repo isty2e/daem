@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"context"
 	"fmt"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -20,11 +21,10 @@ type carrierPlanningFacts struct {
 
 type assessmentDecisionPlan struct {
 	result      reconcile.Result
-	providers   []MCPProviderPrerequisite
 	projections []mcpobserve.LockedProjectionObservation
 }
 
-func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
+func buildCarrierEntryFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
 	relations, err := reconcilehostroute.BuildRelationActions(reconcilehostroute.RelationInput{
 		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, PendingInstalls: input.currentState.PendingCarrierInstalls(),
@@ -41,6 +41,14 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 	if err != nil {
 		return carrierPlanningFacts{}, newRelationReconciliationError(err)
 	}
+	return carrierPlanningFacts{relations: relations, adoptions: adoptions}, nil
+}
+
+func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
+	facts, err := buildCarrierEntryFacts(input, claims, pending, observations)
+	if err != nil {
+		return carrierPlanningFacts{}, err
+	}
 	absences, err := reconcilehostroute.BuildCarrierAbsenceActions(reconcilehostroute.CarrierAbsenceInput{
 		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, AllClaims: claims, PendingRemovals: pending,
@@ -49,18 +57,20 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 	if err != nil {
 		return carrierPlanningFacts{}, fmt.Errorf("plan carrier retirements: %w", err)
 	}
-	return carrierPlanningFacts{relations: relations, adoptions: adoptions, absences: absences}, nil
+	facts.absences = absences
+	return facts, nil
 }
 
 // assembleAssessment publishes only current facts. The after-plan has no
 // Snapshot/Registry authority and is sealed as prospective before publication.
-func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
+func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessment, error) {
+	removals := make(skillRemovalChecks)
 	if input.selectedProjections.Restricted() {
-		current, err := planAssessmentDecisions(input, carrierPlanningFacts{}, nil)
+		current, err := planAssessmentDecisions(ctx, input, removals, carrierPlanningFacts{}, nil)
 		if err != nil {
 			return Assessment{}, err
 		}
-		return assessmentFromPlan(input, current, nil), nil
+		return assessmentFromPlan(input, current), nil
 	}
 
 	actual, err := buildCarrierPlanningFacts(input, input.allCarrierClaims, input.currentState.PendingCarrierRemovals(), input.relationObservations)
@@ -81,11 +91,10 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 	if err != nil {
 		return Assessment{}, err
 	}
-	current, err := planAssessmentDecisions(input, actual, orders)
+	current, err := planAssessmentDecisions(ctx, input, removals, actual, orders)
 	if err != nil {
 		return Assessment{}, err
 	}
-	var forecastProviders []MCPProviderPrerequisite
 	if !handoffs.Empty() {
 		projected, err := buildCarrierPlanningFacts(input, handoffs.ProspectiveClaims(), handoffs.ProspectivePendingRemovals(), handoffs.ProspectiveObservations())
 		if err != nil {
@@ -95,7 +104,7 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 		if err != nil {
 			return Assessment{}, err
 		}
-		after, err := planAssessmentDecisions(input, projected, afterOrders)
+		after, err := planAssessmentDecisions(ctx, input, removals, projected, afterOrders)
 		if err != nil {
 			return Assessment{}, err
 		}
@@ -107,23 +116,22 @@ func assembleAssessment(input assessmentPlanInput) (Assessment, error) {
 		if err != nil {
 			return Assessment{}, err
 		}
-		forecastProviders = after.providers
 	}
 	if current.result.IsProspective() {
 		return Assessment{}, fmt.Errorf("current assessment cannot contain prospective reconciliation")
 	}
-	return assessmentFromPlan(input, current, forecastProviders), nil
+	return assessmentFromPlan(input, current), nil
 }
 
-func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPlan, forecastProviders []MCPProviderPrerequisite) Assessment {
+func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPlan) Assessment {
 	return Assessment{
 		StatePath: input.paths.StatefilePath, CurrentState: input.currentState, GlobalCarrierClaims: input.globalCarrierClaims,
 		ManagedPathEvidence: input.managedEvidence, AggregateEvidence: input.aggregateInputs.evidence,
-		AggregateFailures: input.aggregateInputs.failures, AggregatePreconditions: input.aggregateInputs.preconditions,
-		MCPProjections: current.projections, MCPEffective: input.mcpEffective.Current, MCPProviders: current.providers,
-		Reconciliation: current.result, RelationObservations: input.relationObservations,
+		AggregatePreconditions: input.aggregateInputs.preconditions,
+		MCPProjections:         current.projections,
+		Reconciliation:         current.result, RelationObservations: input.relationObservations,
 		Owner: input.owner, OwnerReference: input.ownerReference, Ownership: input.ownershipObservations,
-		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources, forecastProviders: forecastProviders,
+		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources,
 		hooks: input.aggregateInputs.hooks, installedHookUses: input.installedHookUses, desiredHookUses: input.desiredHookUses,
 	}
 }
@@ -182,11 +190,4 @@ func (assessment Assessment) ReservationReconciliation() reconcile.Result {
 		return expectation.After()
 	}
 	return assessment.Reconciliation.Clone()
-}
-
-func (assessment Assessment) ReservationMCPProviders() []MCPProviderPrerequisite {
-	if _, present := assessment.Reconciliation.CarrierHandoff(); present {
-		return append([]MCPProviderPrerequisite(nil), assessment.forecastProviders...)
-	}
-	return append([]MCPProviderPrerequisite(nil), assessment.MCPProviders...)
 }

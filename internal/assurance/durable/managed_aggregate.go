@@ -11,6 +11,7 @@ import (
 type ManagedAggregateState struct {
 	subject      topology.SubjectID
 	contribution aggregate.ManagedContribution
+	hookInputs   HookInputs
 }
 
 // NewManagedAggregateState constructs one validated aggregate baseline.
@@ -46,5 +47,5 @@ func (state ManagedAggregateState) Contribution() aggregate.ManagedContribution 
 
 // Equal reports semantic equality between aggregate baselines.
 func (state ManagedAggregateState) Equal(other ManagedAggregateState) bool {
-	return state.subject == other.subject && state.contribution.Equal(other.contribution)
+	return state.subject == other.subject && state.contribution.Equal(other.contribution) && state.hookInputs.Equal(other.hookInputs)
 }

@@ -134,7 +134,7 @@ func agentConfigKeyRetirementGuidance(group agentConfigKeyConflicts, manifestPat
 		"keys blocked from removal because their values differ from the recorded baseline: "+strings.Join(labels, ", "))}
 	if !stillDeclared {
 		guidance = append(guidance, agentConfigReleaseGuidance(identity.declaration, identity.document.Target(), identity.document.Scope(), manifestPath,
-			"to keep the current values and release management, preview unmanage")...)
+			"to keep the current values, preview the exclusion with unmanage")...)
 	}
 	return append(guidance, InstructionGuidance("to delete keys that are no longer wanted, first save any changes you need, remove only those keys from the host file, then preview apply again"))
 }
@@ -156,7 +156,7 @@ func agentConfigDocumentRetirementGuidance(decision reconcile.ManagedPathDecisio
 	targets := previous.ConsumerTargets()
 	if len(targets) == 1 {
 		guidance = append(guidance, agentConfigReleaseGuidance(id, targets[0], decision.Scope(), manifestPath,
-			"to keep the file and release management, preview unmanage")...)
+			"to keep the file, preview the exclusion with unmanage")...)
 	}
 	return append(guidance, InstructionGuidance("to remove the file, save any changes you need, delete it, then preview apply again"))
 }
@@ -169,6 +169,7 @@ func agentConfigReleaseGuidance(id entity.ID, selected target.Target, scope targ
 	return []Guidance{
 		InstructionGuidance(instruction),
 		agentConfigPreviewGuidance("unmanage", id, manifestPath, "", "--target", string(selected), "--scope", string(scope)),
+		agentConfigPreviewGuidance("release", id, manifestPath, "after writing the exclusion, preview giving up local management", "--target", string(selected), "--scope", string(scope)),
 	}
 }
 

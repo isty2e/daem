@@ -41,6 +41,8 @@ func TestMCPStatusEvidencePreservesPublicGroupsRowsAndOrder(t *testing.T) {
 	if !slices.Equal(got.Host, []MCPStatusDimension{
 		{Dimension: "same_scope_ownership", State: "unobserved"},
 		{Dimension: "effective_shadowing", State: string(mcpobserve.ShadowCarrierCollision), Reason: string(mcpobserve.ReasonConfigShadowed)},
+		{Dimension: "provider_prerequisite", State: "not_applicable"},
+		{Dimension: "host_prerequisite", State: "not_applicable"},
 	}) {
 		t.Fatalf("host dimensions = %#v", got.Host)
 	}

@@ -2,16 +2,21 @@ package lock
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/isty2e/daem/internal/contractversion"
 	"github.com/isty2e/daem/internal/desired/entity"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/topology"
+	resourcetopology "github.com/isty2e/daem/internal/topology/resource"
 )
 
 // CurrentVersion is the supported canonical lock snapshot schema version.
 const CurrentVersion = contractversion.LockfileSchema
+
+// LegacyVersion represents plans read from schemas 6–8 without discovery evidence.
+const LegacyVersion = 8
 
 // File is the canonical reproducible lock snapshot.
 type File struct {
@@ -29,20 +34,21 @@ func (file File) ContainsAgentConfig() bool {
 	return false
 }
 
-// LockedSection is the one canonical, deterministically ordered locked-subject collection.
+// LockedSection holds ordered subjects, order constraints and inactive group members.
 type LockedSection struct {
 	subjects         []LockedSubjectContract
+	inactiveSkills   []InactiveSkill
 	orderConstraints []hostrelation.RelationOrderConstraint
 	bySubject        map[topology.SubjectID]int
-	byEntity         map[entity.ID][]int
 	byOrderClass     map[hostrelation.OrderClassID]int
+	discovery        *discovery
 }
 
-// NewLockedSection validates, sorts, and defensively copies one complete
-// subject and cross-subject order-constraint collection.
+// NewLockedSection validates, sorts and defensively copies the lock facts.
 func NewLockedSection(
 	subjects []LockedSubjectContract,
 	orderConstraints []hostrelation.RelationOrderConstraint,
+	inactive ...InactiveSkill,
 ) (LockedSection, error) {
 	canonical := append([]LockedSubjectContract(nil), subjects...)
 	for index, subject := range canonical {
@@ -67,11 +73,14 @@ func NewLockedSection(
 		return LockedSection{}, err
 	}
 	bySubject := make(map[topology.SubjectID]int, len(canonical))
-	byEntity := make(map[entity.ID][]int)
 	for index, subject := range canonical {
 		bySubject[subject.SubjectID()] = index
-		byEntity[subject.EntityID()] = append(byEntity[subject.EntityID()], index)
 	}
+	canonicalInactive, err := canonicalInactiveSkills(inactive, collectionIndex.exactSupplyByEntity)
+	if err != nil {
+		return LockedSection{}, err
+	}
+
 	canonicalOrder, byOrderClass, err := validateLockedOrderConstraints(
 		canonical,
 		bySubject,
@@ -82,9 +91,9 @@ func NewLockedSection(
 	}
 	return LockedSection{
 		subjects:         canonical,
+		inactiveSkills:   canonicalInactive,
 		orderConstraints: canonicalOrder,
 		bySubject:        bySubject,
-		byEntity:         byEntity,
 		byOrderClass:     byOrderClass,
 	}, nil
 }
@@ -121,19 +130,11 @@ func (section LockedSection) Subject(id topology.SubjectID) (LockedSubjectContra
 
 // ExactSupplySubject returns the canonical exact-Supply resource subject for one Desired entity.
 func (section LockedSection) ExactSupplySubject(id entity.ID) (LockedSubjectContract, bool) {
-	if id.Validate() != nil {
+	subject, err := resourcetopology.Subject(id)
+	if err != nil {
 		return LockedSubjectContract{}, false
 	}
-	for _, index := range section.byEntity[id] {
-		contract := section.subjects[index]
-		if contract.SubjectID().Kind() != topology.SubjectResource {
-			continue
-		}
-		if _, hasSupply := contract.ExactSupply(); hasSupply {
-			return contract, true
-		}
-	}
-	return LockedSubjectContract{}, false
+	return section.Subject(subject)
 }
 
 // Len returns the number of canonical locked subjects.
@@ -144,15 +145,33 @@ func (section LockedSection) OrderLen() int { return len(section.orderConstraint
 
 // Validate rejects malformed or non-canonical lock snapshots.
 func Validate(file File) error {
-	if file.Version != CurrentVersion {
+	if file.Version != CurrentVersion && file.Version != LegacyVersion {
 		return fmt.Errorf("unsupported lockfile version %d", file.Version)
 	}
 	canonical, err := NewLockedSection(
 		file.Locked.subjects,
 		file.Locked.orderConstraints,
+		file.Locked.inactiveSkills...,
 	)
 	if err != nil {
 		return err
+	}
+	if file.Version == CurrentVersion {
+		if file.Locked.discovery == nil {
+			return fmt.Errorf("missing lock discovery evidence")
+		}
+		checked, err := NewDiscoveryFile(canonical, file.Locked.discovery.groups, file.Locked.discovery.exclusions)
+		if err != nil {
+			return err
+		}
+		if checked.Locked.DiscoveryDigest() != file.Locked.DiscoveryDigest() {
+			return fmt.Errorf("inconsistent lock discovery evidence")
+		}
+	} else if file.Locked.discovery != nil {
+		return fmt.Errorf("schema %d cannot carry lock discovery evidence", file.Version)
+	}
+	if !slices.Equal(canonical.inactiveSkills, file.Locked.inactiveSkills) {
+		return fmt.Errorf("inactive skill collection is not in canonical order")
 	}
 	if canonical.Len() != file.Locked.Len() {
 		return fmt.Errorf("locked subject collection length changed during validation")
@@ -204,8 +223,10 @@ type DeltaCounts struct {
 
 // Delta compares two reproducible lock snapshots.
 type Delta struct {
-	entries      []DeltaEntry
-	orderEntries []OrderDeltaEntry
+	entries           []DeltaEntry
+	orderEntries      []OrderDeltaEntry
+	listingChanges    []SkillListingChange
+	membershipChanged bool
 }
 
 // BuildDelta compares canonical lock snapshots by SubjectID.
@@ -240,8 +261,12 @@ func BuildDelta(before File, after File) Delta {
 		}
 	}
 	return Delta{
-		entries:      entries,
-		orderEntries: buildOrderDelta(before, after),
+		entries:        entries,
+		orderEntries:   buildOrderDelta(before, after),
+		listingChanges: compareSkillListings(before.Locked, after.Locked),
+		membershipChanged: before.Version == CurrentVersion && after.Version == CurrentVersion &&
+			(!slices.Equal(before.Locked.inactiveSkills, after.Locked.inactiveSkills) ||
+				!before.Locked.ExcludedKeys().Equal(after.Locked.ExcludedKeys())),
 	}
 }
 
@@ -279,11 +304,11 @@ func (delta Delta) Counts() DeltaCounts {
 	return counts
 }
 
-// HasChanges reports whether any subject or relative-order constraint changed.
+// HasChanges includes discovery changes even when no installation is selected.
 func (delta Delta) HasChanges() bool {
 	counts := delta.Counts()
 	orderCounts := delta.OrderCounts()
-	return counts.Added != 0 ||
+	return len(delta.listingChanges) != 0 || delta.membershipChanged || counts.Added != 0 ||
 		counts.Removed != 0 ||
 		counts.Changed != 0 ||
 		orderCounts.Added != 0 ||

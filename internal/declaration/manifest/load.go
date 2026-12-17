@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/isty2e/daem/internal/declaration"
+	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
 	declarationnormalize "github.com/isty2e/daem/internal/declaration/normalize"
 	"github.com/isty2e/daem/internal/declarationartifact"
 	"github.com/isty2e/daem/internal/desired"
@@ -25,6 +26,30 @@ func LoadSelected(ctx context.Context, paths daempaths.Paths) (desired.Environme
 		return desired.Environment{}, daempaths.Paths{}, err
 	}
 	return resolved, paths.WithCodexHomeOverride(resolved.CodexHome()), nil
+}
+
+// DecodePolicy validates the exclusions together with their recipes while
+// retaining the source spans needed by the policy editor.
+func DecodePolicy(content []byte) (desired.Environment, []declarationcodec.UnmanagedBlock, error) {
+	blocks, err := declarationcodec.ScanUnmanagedBlocks(content)
+	if err != nil {
+		return desired.Environment{}, nil, err
+	}
+	env, err := Decode(content)
+	return env, blocks, err
+}
+
+// LoadHandoffPolicy validates placement without resolving carrier sources.
+// A local handoff can inspect an installation, but cannot run its provider.
+func LoadHandoffPolicy(ctx context.Context, paths daempaths.Paths) (desired.Environment, daempaths.Paths, error) {
+	env, err := Load(ctx, paths.ManifestPath)
+	if err == nil {
+		err = ValidatePlacement(paths, env)
+	}
+	if err != nil {
+		return desired.Environment{}, daempaths.Paths{}, selectedInputError{cause: err}
+	}
+	return env, paths.WithCodexHomeOverride(env.CodexHome()), nil
 }
 
 // Load decodes and normalizes a manifest file.

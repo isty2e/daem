@@ -142,6 +142,21 @@ func TestNFSSingleClientLifecycle(t *testing.T) {
 		run("status", "--manifest", manifest, "--check")
 		run("apply", "--manifest", manifest, "--yes")
 	}
+	before := string(testkit.ReadFile(t, installed))
+	for _, command := range []string{"unmanage", "release", "manage", "adopt"} {
+		args := []string{command, "skill", "probe", "--manifest", manifest}
+		run(append(args, "--dry-run")...)
+		if command == "adopt" || command == "release" {
+			args = append(args, "--yes")
+		}
+		run(args...)
+		testkit.AssertFileContent(t, installed, before)
+		if command == "release" || command == "manage" {
+			run("lock", "--manifest", manifest)
+		}
+	}
+	run("status", "--manifest", manifest, "--check")
+
 	doctor := run("doctor", "--manifest", manifest, "--json")
 	var report struct {
 		HasErrors bool `json:"has_errors"`

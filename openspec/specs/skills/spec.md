@@ -58,14 +58,120 @@ A group SHALL use a Git or local directory root and exactly one of nonempty `nam
 
 ### Requirement: Resolve selector-backed membership at lock comparison
 
-`lock` and `outdated` SHALL list direct child directories of the selected roots and apply the [selector grammar](../../../internal/desired/skill/selector.go). `glob:` uses Go's `path.Match` including character classes and brackets for literal metacharacters; `/` and `\` are not admitted in glob patterns. `regex:` uses Go regular expressions, with anchoring available for full-name matches. Selectors address names, not paths; `name:` and `[[skill_set]]` are not alternate public forms. During lock generation, every include must match and the final set after exclusion must be nonempty; excludes may match nothing. Each selected child is validated as a skill. Results are deterministic by resource name and source identity.
+`lock` SHALL list direct child directories at the selected roots. Use the [retained version](../lockfile/spec.md#requirement-keep-the-version-used-to-discover-keys-and-skills) for synchronization. For each listing, apply the [selector grammar](../../../internal/desired/skill/selector.go) to direct child directory names. Record provenance by declaration, not position. Order results deterministically by resource name and source identity.
 
-Each child's locked provenance is correlated with the group declaration, not its array position. `apply` and `status` use that recorded membership and require the declaration identity to still match. They do not relist roots for new children. Changing a selector that owns locked membership can make the lock stale; normal removal follows relocking and state-owned reconciliation. `doctor` shares one local listing view for its checks and does not expand remote groups.
+#### Scenario: Compare or update a moving source
+
+- **WHEN** a user runs `outdated` or `update`
+- **THEN** daem lists only selected moving Git groups
+- **AND** if a named update would reselect other members, daem identifies the wider impact and requires a whole update
+
+#### Scenario: Check an installation against locked membership
+
+- **WHEN** a user runs `status` or `apply`
+- **THEN** daem SHALL use locked membership and check local groups when removal depends on a skill still being absent
+
+#### Scenario: Select directory names
+
+- **WHEN** a user writes selectors for a group
+- **THEN** `glob:` uses Go’s `path.Match`, including character classes and brackets for literal metacharacters, and forbids `/` and `\`
+- **AND** `regex:` uses Go regular expressions with anchoring available for full-name matches
+- **AND** selectors address names, not paths, and neither `name:` nor `[[skill_set]]` is an alternate public form
+
+#### Scenario: Apply group filters before management exclusions
+
+- **WHEN** daem expands a group, even if every installation will be unmanaged
+- **THEN** lock generation still requires every `include` to match and the set after the group’s `exclude` filters to be nonempty, though an `exclude` need not match
+- **AND** daem checks all selected IDs and destinations for conflicts but validates contents only for children with a managed target
+- **AND** the group retains any immutable listing version without an installation input for inactive members
 
 #### Scenario: An upstream child starts matching after the lock
 
-- **WHEN** a new skill directory appears below a selector root after lock generation
-- **THEN** ordinary status and apply do not add it, while a new lock comparison can see it
+- **WHEN** a new independent skill directory appears below a selector root after lock generation
+- **THEN** `status` and `apply` use recorded membership without relisting for discovery and require the declaration identity to match
+- **AND** `lock --dry-run` can see the addition in a local directory, and `outdated` can see it on a moving Git ref; synchronizing at the old commit cannot add it
+- **AND** `doctor` shares one local listing view for its checks and does not expand remote groups
+
+#### Scenario: A skill returns under another matching local group
+
+- **WHEN** the user locks the departure of `beta` from one group, then restores it in another local `include` group that would supply the same installation
+- **THEN** `status` and `apply` report the return and require relocking before removal, even if the first root still lacks `beta`
+- **AND** a group whose filters or placements rule out that installation needs no listing for this check
+- **AND** checking the direct child names does not select other new skills or fetch their contents
+
+#### Scenario: Check a pending removal
+
+- **WHEN** the last use of an installed skill ends without a locked successor
+- **THEN** daem checks the direct child directory names of every local `include` group that could supply the departing use or the directory to be deleted
+- **AND** if any required listing is unavailable, daem blocks removal
+- **AND** neither a move to a locked successor nor retirement of an already absent directory requires this check
+
+#### Scenario: A recipe disappears or its selector changes
+
+- **WHEN** a removed recipe or a changed selector invalidates the locked provenance
+- **THEN** the lock is stale and relocking can lead to ordinary removal under the rules for [managed outputs](../managed-output/spec.md)
+
+### Requirement: Preserve management across skill declaration forms
+
+Given the same host, management records and command selection, daem SHALL produce the same host actions and ownership changes for equivalent direct, `names` and expanded `include` skills. Compare expanded IDs, installed names, resolved content, targets, scope, placements, policies and management selections. Exclusions identify an installation by skill ID, target and scope. Neither group provenance nor the listing version is part of that identity. Regrouping alone does not transfer ownership.
+
+#### Scenario: Rewrite a group before another workspace relinquishes management
+
+- **WHEN** a group is replaced with equivalent direct skills and the same installation remains excluded from management after relocking
+- **THEN** applying the change in another workspace that manages those skills releases only that installation, leaves its tree in place and keeps its siblings managed
+
+#### Scenario: Two skills share an installed name
+
+- **WHEN** independently declared skill IDs use the same installed name at distinct destinations with nonoverlapping target and scope pairs
+- **THEN** a management declaration for one of those IDs does not apply to the other
+
+#### Scenario: A local extra survives release but prevents new adoption
+
+- **WHEN** a user adds a local file beside the unchanged shipped files of a copied skill with recorded membership
+- **THEN** the extra alone does not make the managed skill drift, and releasing it keeps the entire tree
+- **AND** if the same recipe is reactivated, the unowned tree with that extra no longer passes whole-tree adoption, even with `--manage-existing`
+
+### Requirement: Release a recorded skill without expanding groups
+
+Standalone `release skill` SHALL qualify each installation from the manifest and local authority without reading the lock, listing sources or scanning for installed members. A selector match cannot establish membership, select a placement or authorize release. If every recorded use here is selected and explicitly excluded, a possible new user alone warrants a [warning](../effect-commands/spec.md#scenario-a-group-might-request-a-directory-after-release), not refusal.
+
+#### Scenario: Only the potential new user is excluded
+
+- **WHEN** only Codex is recorded at `.agents/skills/debug`, its recipe is gone and the sole exclusion is for Antigravity CLI, whose `include` group could supply `debug` there
+- **THEN** refuse the request, even with `--yes`, and identify the group, possible use and path. The group is the only possible covering recipe, so neither release nor a no-change result is justified
+- **AND** refuse if resolving membership could select another recorded placement. Ignore an excluded candidate that adds nothing to an already qualified selection
+- **AND** if an excluded direct declaration or `names` member covers this exact installation instead, the [last-use rule](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output) can authorize release when the covering exclusion and all departures are selected and no other use needs it
+
+#### Scenario: Only the recorded user is excluded
+
+- **WHEN** Codex alone is recorded at `.agents/skills/debug`, its recipe is gone, Codex is excluded and the only possible remaining request comes from an active Antigravity CLI `include` group
+- **THEN** warn and allow the qualified release whether the group contains `debug` or only `lint`. Leave the tree intact and drop only this workspace’s management of that installation
+- **AND** from the same starting point, ordinary `apply` uses [qualified membership](#requirement-resolve-selector-backed-membership-at-lock-comparison). With both targets selected and a matching baseline, it can switch users in place if `debug` is present or release the installation if absent
+- **AND** after standalone release, if the group supplies `debug` and Codex remains excluded there, even a matching tree requires [explicit adoption](../managed-output/spec.md#scenario-an-excluded-peer-could-use-the-same-installation) for Antigravity CLI. `apply --manage-existing` cannot take it over
+
+#### Scenario: An active request is already known
+
+- **WHEN** a direct declaration or explicit `names` member actively requests the directory, even for another target outside the filters or under a different ID
+- **THEN** refuse standalone release. Neither a pattern nor an explicit exclusion for a different use can override that request
+- **AND** a selector matching an ID already fixed by a direct declaration or `names` member cannot supply that ID again in a valid expansion. Do not manufacture a second request or duplicate-ID error
+
+#### Scenario: The installed directory differs from the ID
+
+- **WHEN** `skill/debug` was installed as `pretty` and an active group could supply `skill/pretty` at the same directory
+- **THEN** assess `pretty` with its own selectors, targets and exclusions. Disclose the possible request on `debug` without treating `pretty` as evidence for releasing `debug`
+- **AND** a group that rules out the child or can only install it at an unrelated root creates no such warning
+- **AND** after release, check entry for `skill/pretty` on its own terms. An exclusion for `skill/debug` alone does not prevent `apply --manage-existing` from adopting a matching `skill/pretty`
+
+#### Scenario: A recorded use could move across scopes
+
+- **WHEN** the same recorded target could move the same skill from project to global and determining whether the departure is independent requires group membership
+- **THEN** refuse rather than using `--scope project` to split [the two ends](../apply-lifecycle/spec.md#requirement-keep-dependent-placement-changes-together). A possible new user at the old address does not relax that check
+
+#### Scenario: Retry beside another installation
+
+- **WHEN** OpenCode and Claude Code each have their own recorded `debug`, the recipe is gone, only OpenCode is excluded and no group can cover the other installation
+- **THEN** select only OpenCode’s recorded copy. Its optional write root at `.claude/skills` cannot select the Claude Code copy
+- **AND** after that release, the same unrestricted request reports no change, subject to the [usual authority checks](../effect-commands/spec.md#requirement-qualify-a-handoff-using-exact-retained-authority)
 
 ### Requirement: Bound group expansion without accepting a partial selection
 

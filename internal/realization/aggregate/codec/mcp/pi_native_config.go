@@ -19,24 +19,8 @@ type piNativeServerEntry struct {
 	Exposure string            `json:"exposure"`
 }
 
-func canonicalPiNativeServerEntry(serverID string, command string, args []string, env map[string]string) ([]byte, error) {
-	entry := piNativeServerEntry{Command: command, Args: append([]string{}, args...), Env: env, Enabled: true, Exposure: "codemode"}
-	if _, err := canonicalJSONEncodedSize(entry); err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(entry)
-	if err != nil {
-		return nil, err
-	}
-	canonical, err := decodePiNativeServerEntry(raw, serverID)
-	if err != nil {
-		return nil, err
-	}
-	return encodeMCPJSONServerEntry(canonical, serverID, mcpConfigSpecForPlacement(aggregate.MCPPlacementPiProject, "native Pi MCP", mcpManagedServersField))
-}
-
 func decodePiNativeServerEntry(raw json.RawMessage, serverID string) (piNativeServerEntry, error) {
-	if _, err := aggregate.PiNativeMCPNamespace(serverID); err != nil {
+	if _, err := aggregate.PiMCPNamespace(serverID); err != nil {
 		return piNativeServerEntry{}, fmt.Errorf("native Pi MCP server name must contain only letters, digits, underscores and hyphens")
 	}
 	var fields map[string]json.RawMessage
@@ -122,14 +106,7 @@ func admitPiNativeDocument(content []byte, spec mcpConfigSpec) error {
 			return fmt.Errorf("native Pi mcpServers must be a JSON object")
 		}
 	}
-	names := make([]string, 0, len(servers))
-	for name := range servers {
-		if _, err := aggregate.PiNativeMCPNamespace(name); err == nil {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	return aggregate.AdmitPiNativeMCPNamespaces(names)
+	return nil
 }
 
 func newPiNativePlacementOperations(placement aggregate.MCPPlacement) (MCPPlacementOperations, error) {

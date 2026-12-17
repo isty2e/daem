@@ -18,7 +18,9 @@ func printApplyPreviewPlan(output io.Writer, planning applyworkflow.CommandResul
 	input := clipresent.HumanPlanInput{
 		ClaudeHookSettings: planning.ClaudeHookSettings,
 		Reconciliation:     planning.Reconciliation,
-		MCPStatuses:        mcpStatuses,
+		ScriptChanges:      planning.ScriptChanges,
+		PathReleases:       planning.PathReleases, CarrierReleases: planning.CarrierReleases,
+		MCPStatuses: mcpStatuses,
 	}
 	if !options.Verbose && !planning.Reconciliation.HasErrors() {
 		clipresent.PrintLockOnlyResourceSummary(output, clipresent.LockOnlyResourcesFrom(planning.LockOnly))

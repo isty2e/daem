@@ -17,11 +17,11 @@ Define which facts a query returns and what its result means. A declared item, a
 
 ### Requirement: Compare lock identities without confusing them with effects
 
-`lock` and `outdated` SHALL report comparable identity changes using their shared [lock-comparison family](../../../internal/cli/present/lock_json.go). Distinguish `comparable` from `missing` (an empty comparison baseline), `legacy` and `damaged` (new counts without comparison; comparison members are `null`). `outdated` uses only comparable or missing evidence and compares valid schema 6 without rewriting it. It follows the [local file-set admission rule](../interrupted-operations/spec.md#requirement-keep-declaration-transactions-and-journal-authority-separate). `--check` fails if the new exact identities would change. An old or damaged file's replacement is admitted only by the [lockfile rules](../lockfile/spec.md).
+`lock`, `update` and `outdated` SHALL report comparable identity changes using their shared [lock-comparison family](../../../internal/cli/present/lock_json.go). Distinguish `comparable` from `missing` (an empty comparison baseline), `legacy` and `damaged` (new counts without comparison; comparison members are `null`). `outdated` and `update --dry-run` compare the same selected upstream candidates, including revision changes without active outputs. Report changes to recorded group revisions in `skill_listing_changes`, with the declaration fingerprint and both revisions. A new format alone does not change `has_changes`. Both need a comparable lock, including valid schema 6, and use disposable caches. Use `lock --dry-run` for working edits. Each preview follows the [local file-set admission rule](../interrupted-operations/spec.md#requirement-keep-declaration-transactions-and-journal-authority-separate). `--check` fails if the new exact identities would change. An old or damaged file's replacement is admitted only by the [lockfile rules](../lockfile/spec.md).
 
 Identify named resource and placement without inventing a primary target for shared consumers or a target for exact source-only facts. Reasons distinguish exact source ID, resolved ref, content kind and hash in order, use broader exact Supply change when a facet cannot be decomposed, and retain separate derivation, environment, provider and other named contract changes.
 
-Default human `lock`, `lock --dry-run` and `outdated` SHALL use the same change list for the same comparable delta. The list uses labeled changes and before/after values where both values can be safely shown; otherwise it identifies the changed fact without exposing those values. `--verbose` keeps the detailed reason list. `--check` does not select a different human list.
+Default human `lock`, `lock --dry-run`, `update`, `update --dry-run` and `outdated` SHALL use the same change list for the same comparable delta. The list uses labeled changes and before/after values where both values can be safely shown; otherwise it identifies the changed fact without exposing those values. `--verbose` keeps the detailed reason list. `--check` does not select a different human list.
 
 In this default list, a changed entry SHALL report a change to its exact Supply without a duplicate derivation reason when the recorded derivation on each side is a direct resolution of that side's exact Supply. Omit the duplicate only when the entry displays the corresponding Supply change. Retain the separate derivation reason for other derivation changes.
 
@@ -37,7 +37,7 @@ Report changed order classes without sorting their members by declaration name. 
 #### Scenario: An agent configuration destination changes independently of its source
 
 - **WHEN** two comparable snapshots contain the resource entry for the same agent configuration declaration but record different destination paths
-- **THEN** the default and verbose human summaries of `lock` and `outdated` name the path change on that entry, whether or not the source also changed
+- **THEN** the default and verbose human summaries of `lock` and its preview name the path change on that entry, whether or not the source also changed
 - **AND** any named source changes remain visible, without implying that any host file has moved or been written
 
 #### Scenario: An agent configuration setting changes at the same destination
@@ -47,7 +47,7 @@ Report changed order classes without sorting their members by declaration name. 
 
 #### Scenario: Direct resolution repeats a source revision change
 
-- **WHEN** `lock` or `outdated` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
+- **WHEN** `lock`, `update` or `outdated` compares a matched entry with a changed resolved source revision and both derivations directly record their corresponding exact Supply
 - **THEN** the default summary names the revision change once instead of adding a separate derivation reason
 - **AND** the detailed reason list still reports both changes
 
@@ -95,24 +95,47 @@ Default human lock output SHALL identify its result as a lockfile change before 
 
 ### Requirement: Report all recorded consumers of a managed hook asset
 
-`list outputs` SHALL select and report a managed hook asset using all targets in its path record and all targets of recorded hooks that reference the same placement and scope. Ownership blockers include those targets and the targets of any matching locked projection at that placement. A different prospective path uses only its own targets. A hook present only in a declaration, lock, or unmanaged file adds no recorded consumer. A missing or changed live file does not erase recorded uses.
+`list outputs` SHALL distinguish recorded users, preparation, unattributed older targets and unresolved evidence for each managed installation. A hook present only in a declaration, lock or unmanaged file adds no recorded consumer. A missing or changed live script does not erase recorded uses. Selection for inspection grants no authority to make a change.
+
+#### Scenario: Read a managed script in output inventory v9
+
+- **WHEN** inventory reports a managed hook asset
+- **THEN** show [the remaining preparation and older evidence](../durable-management-formats/spec.md#requirement-preserve-script-evidence-independently-of-file-management) as `prepared_targets` and `legacy_targets`. Project the older `consumer_targets` only into the latter of these two arrays
+- **AND** show `substitution_targets` for inputs verified for the recorded commands at this exact address, `referencing_targets` for verified recorded references and `candidate_targets` for unknown inputs or references, including possible matches inside compound arguments. Keep possible last structural matches discoverable as candidates even if a root now names a verified different project
+- **AND** decide per handler before combining targets. A target may have more than one role. `targets` is the union of `prepared_targets`, `legacy_targets`, `substitution_targets` and `referencing_targets`. Candidate status alone adds no target to that union. Keep every array sorted and distinct, including `[]`
+- **AND** filter on `targets` or `candidate_targets` without shortening any list. Without a filter include the managed script even when all lists are empty. Explain which work remains separately selectable and which matches are uncertain. Other output kinds keep their rules
+
+#### Scenario: A surviving handler still has a path after handback
+
+- **WHEN** a managed hook retains evidence of v1 but the user has taken back the file
+- **THEN** do not invent a managed script row or transfer the target to v2. On fresh takeover of v1 include that target again, even when the file has an open preparation. This target need not be requesting the file or accepting it now
 
 #### Scenario: A recorded hook uses an asset missing its target in older state
 
 - **WHEN** a recorded Claude Code hook references a managed asset whose path record lists only Codex and the desired hook and asset declarations have been removed
-- **THEN** `list outputs --target claude-code` lists the managed asset once with both Claude Code and Codex in its complete consumer set
+- **THEN** `list outputs --target claude-code` lists the asset once. Show Claude Code as a reference and Codex as legacy coverage. Include both in `targets` without asserting a Codex substitution
 - **AND** the query leaves the host and management records unchanged
+
+#### Scenario: A recorded root alias stops resolving
+
+- **WHEN** a script has no preparation or legacy targets and its only structural match is a Codex literal whose root alias is lost or redirected
+- **THEN** `list outputs --target codex` still finds the installation. List Codex as a candidate, not a confirmed reference. Distinguish an unverified root from a verified different project. Neither observation changes retention or management
+
+#### Scenario: No target remains on an installation
+
+- **WHEN** the last user left while another request remained and that request has since disappeared
+- **THEN** unfiltered inventory still reports the managed file. Do not assign either former target to it. A subsequent literal user appears through its own reference, without reviving the earlier target list
 
 #### Scenario: A newly declared hook is not yet managed
 
-- **WHEN** a locked change would add a new target's hook to an already-managed asset but that hook is not yet recorded as using the asset
+- **WHEN** a locked change would add a new target’s hook to an already-managed asset but that hook is not yet recorded as using the asset
 - **THEN** the new hook does not add that target to the managed asset row
 
 #### Scenario: A replacement is locked at a different destination
 
 - **WHEN** the recorded path has an ownership conflict and a different locked destination is occupied by an unmanaged file
-- **THEN** the ownership blocker reports the recorded path and its recorded consumers, even if the old file is absent
-- **AND** the query reports the unmanaged file at the proposed path only for its own selected targets
+- **THEN** report the recorded path even if its file is absent. Select the blocker using recorded coverage, unresolved candidates and matching locked projections at that placement. Keep the latter distinct from recorded users
+- **AND** report the unmanaged file at the proposed path only for its own selected targets
 
 ### Requirement: Keep recorded hook outputs visible across lock drift
 
@@ -134,11 +157,31 @@ When a selected hook lacks a matching locked asset path, `list outputs` SHALL st
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.
 
-Status does not mutate managed settings or state. It can observe the bounded Pi Native version when required, without invoking package inventory queries, installation or servers. `host_prerequisite` names a separate dimension from Adapter `provider_prerequisite`; non-Native rows report the former as `not_applicable`. The [Native reason codes](../../../internal/assurance/observe/mcp/host_prerequisite.go) distinguish unqualified version, unobserved settings, disabled or unobserved builtin, and configured Adapter intent. A Native blocker is one binding's typed evidence, not a reason to drop other targets. Unsupported effective observation is distinct from a supported observer that could not observe; neither proves no shadow. Attempt history is not current relation or runtime proof. A failure that prevents assessment or delivery, or a usage error, still prevents success.
+Status does not mutate managed settings or state. For Pi MCP entries, report the selected projection and ownership without invoking Pi. In `mcp_statuses`, `provider_prerequisite` and `host_prerequisite` are `not_applicable`; omit `current_provider_version`. Report `effective_shadowing` as `unobserved` with `EFFECTIVE_OBSERVER_UNSUPPORTED`. Unsupported effective observation is distinct from a supported observer that could not observe; neither proves no shadow. Attempt history is not current relation or runtime proof. A failure that prevents assessment or delivery, or a usage error, still prevents success.
 
 If the selected Codex plugin home cannot be verified, or its inventory cannot be read or interpreted, report the affected plugin observations as unavailable and preserve independent results. An unchanged acquisition may retain its existing management without verifying the plugin at the selected home. Retention alone does not fail the check; unavailable evidence needed to check a selected plugin does.
 
 When selected Codex work shares a configuration document that cannot be read or parsed, report its dependent checks as unavailable, not absent. Preserve independently observed rows; an unavailable check on selected work makes `--check` nonclean.
+
+If a required configuration source cannot be acquired, status SHALL report the affected locked or previously managed outputs as blocked and preserve independent results. A failed check does not establish that a key is absent. Distinguish an unavailable source (`missing_live_observation`) from a confirmed lock mismatch (`stale_lock`), including when the previous installation is pending removal.
+
+Check the [selected values](../native-document-lifecycle/spec.md#requirement-verify-the-keys-needed-by-the-selected-operation) and the [reason for each live removal](../effect-commands/spec.md#requirement-recheck-the-reason-for-a-removal). If only one key differs from the lock, distinguish that key from its siblings blocked by the shared document (`aggregate_lock_blocked`). Leave independent additions for `lock` to discover.
+
+#### Scenario: An independent key or skill appears after locking
+
+- **WHEN** a working source gains an independent key or a new matching skill and the selected installation is otherwise clean
+- **THEN** `status --check` succeeds whether the verified set of active items for that source is empty or not
+- **AND** `lock --dry-run` can show the addition, but `status` does not enroll it
+
+#### Scenario: A pending deletion no longer has a confirmed basis
+
+- **WHEN** `status` finds that a key or skill slated for deletion has returned, or cannot check the required source
+- **THEN** it distinguishes the need to relock from an unavailable check, keeps independent results visible and reports `check_clean: false` under `--check --json`
+
+#### Scenario: An independent instruction and a setting pending removal
+
+- **WHEN** the lock no longer includes a managed setting and status cannot verify its source
+- **THEN** the setting is blocked rather than scheduled for deletion, the independent instruction still has a result, and `--check --json` reports `check_clean: false`
 
 #### Scenario: A plan is pending but has no errors
 
@@ -149,6 +192,16 @@ When selected Codex work shares a configuration document that cannot be read or 
 
 - **WHEN** the selected Codex plugin inventory cannot be read but an independent target can be observed
 - **THEN** ordinary status reports both results and `--check` returns nonzero with `check_clean: false`
+
+#### Scenario: Only a Pi record needs upgrading
+
+- **WHEN** the approved operation would change management but leave the Pi file intact
+- **THEN** show the pending management change without predicting a file write. The check is not clean until the record is current
+
+#### Scenario: One Pi document cannot be changed as requested
+
+- **WHEN** a would-be namespace collision or incompatible combination of old and new work affects a Pi document but other outputs can still be assessed
+- **THEN** report the blocked work and the independent results. Ordinary status can succeed. `status --check` fails and reports `check_clean: false` in JSON. A known blockage is not an unreadable workspace
 
 ### Requirement: Present scoped facts without inflating counts
 
@@ -186,7 +239,12 @@ Owner `permission_protection` is independent of `--target`. An omitted field can
 
 Typed check status differs from ordinary diagnostic severity. Human default output lists warnings, errors, skipped and unsupported checks and counts successes; verbose expands success evidence. Warnings/skips/unsupported checks alone do not fail the command. Errors fail. JSON retains all typed checks and the separate reported error status.
 
-For selected shared Pi MCP declarations, report [passive reader evidence](../pi-mcp/spec.md#requirement-publish-shared-pi-mcp-settings-without-selecting-a-reader) without running `pi --version` or treating the evidence as publication authority.
+For [Pi MCP entries](../pi-mcp/spec.md), report passive reader evidence without running `pi --version` or using that evidence to approve a write.
+
+#### Scenario: A reader or its metadata cannot be confirmed
+
+- **WHEN** a selected Pi server's settings or scoped configuration cannot be read
+- **THEN** distinguish unavailable evidence from an excluded builtin, a configured Adapter or the same name observed at both scopes. Do not qualify a reader against old version ranges or infer trust, activation, connectivity or tool availability
 
 #### Scenario: A storage scratch check succeeds
 
@@ -254,3 +312,59 @@ Body disclosure SHALL be opt-in and limited to the qualified subject and bounded
 
 - **WHEN** the normal status result is available but the extra read changes underfoot or exceeds its work budget
 - **THEN** preserve the row and check result with the cause of unavailable or omitted detail, without retrying via a less qualified source
+
+### Requirement: Distinguish declared intent from local management
+
+`status` SHALL distinguish a selected exclusion from a pending local release, and a request to manage from established ownership. A pending or blocked transition is not clean under `--check`. A qualified exclusion with no local work is not itself a blocker. Keep independent rows visible when an observation is unavailable. Inventory of a recipe, an exclusion or an installed output alone does not prove a transfer.
+
+#### Scenario: The configuration source is unavailable but the instruction is independent
+
+- **WHEN** `status` can assess a Codex project instruction but cannot obtain the required source for a selected setting in the same project
+- **THEN** it reports the instruction and identifies the affected setting and why it could not be checked
+- **AND** `status --check --json` reports `check_clean: false` without treating the setting as absent or removed
+
+#### Scenario: An independent key or skill appears after locking
+
+- **WHEN** a working source gains an independent key or a new matching skill and the selected installation is otherwise clean
+- **THEN** `status --check` succeeds whether the verified set of active items for that source is empty or not
+- **AND** `lock --dry-run` can show the addition, but `status` does not enroll it
+
+#### Scenario: A pending deletion no longer has a confirmed basis
+
+- **WHEN** `status` finds that a key or skill slated for deletion has returned, or cannot check the required source
+- **THEN** it distinguishes the need to relock from an unavailable check, keeps independent results visible and reports `check_clean: false` under `--check --json`
+
+#### Scenario: Two workspaces read one exclusion
+
+- **WHEN** one workspace has released its instruction and the other still manages its copy
+- **THEN** only the latter reports a pending release, even if the two files have identical contents
+- **AND** neither `status` nor `list` changes either copy or its management
+
+#### Scenario: A recipe is active again
+
+- **WHEN** the declaration and lock select a previously released instruction that still exists without an owner
+- **THEN** status distinguishes an occupied unowned path from a current managed file or a missing file to create
+- **AND** an inability to establish ownership or observe the required content is not evidence of absence
+
+#### Scenario: A shared file still needs an update for the remaining target
+
+- **WHEN** a targeted apply drops the Codex use of `AGENTS.md` but leaves the older content in place for Pi
+- **THEN** `status --target pi` shows the pending update against the newer locked source
+
+#### Scenario: A declared peer is not yet recorded
+
+- **WHEN** both Codex and Pi request a shared current file but only Codex has applied
+- **THEN** `status --target codex` shows Pi’s declared use separately from the recorded Codex use, without counting Pi’s pending join as Codex work
+- **AND** `status --target pi --check` reports the pending join, not a missing file or an adoption
+
+#### Scenario: An excluded peer shares the requested destination
+
+- **WHEN** Codex requests a skill tree and Pi is explicitly excluded at the [same destination](../managed-output/spec.md#requirement-resolve-shared-uses-before-changing-an-indivisible-output)
+- **THEN** `status --target codex --check` identifies both targets and reports a pending update if the tree is already managed for Codex and qualifies for that update
+- **AND** if the workspace has no management of the tree, status distinguishes a missing tree eligible for creation, an existing match requiring `adopt` rather than `--manage-existing` and a conflict that prevents entry
+
+#### Scenario: The last use is unresolved
+
+- **WHEN** the project instruction recipe is gone, only Pi is excluded and both Codex and Pi are still recorded at `AGENTS.md`
+- **THEN** `status --check` reports a [hold](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output), names the conflicting uses and explains how to request release
+- **AND** it does not report a pending deletion or a completed handoff

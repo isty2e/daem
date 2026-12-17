@@ -32,7 +32,7 @@ func TestExecuteRetiresAlreadyAbsentCarrierClaim(t *testing.T) {
 			for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 				t.Run(string(scope), func(t *testing.T) {
 					root, manifestPath, lockfilePath, missing, previous, _ := writeApplyClaudePluginCarrierCommandFixtureForScope(t, scope)
-					writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.CurrentVersion})
+					writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.LegacyVersion})
 					claim := seedApplyCarrierClaimWithProvenance(
 						t,
 						root,
@@ -107,7 +107,7 @@ func TestExecuteRetiresAlreadyAbsentCarrierClaim(t *testing.T) {
 
 func TestPlanWritePlansPresentClaudeCarrierRemovalRoute(t *testing.T) {
 	root, manifestPath, lockfilePath, _, previous, relation := writeApplyClaudePluginCarrierCommandFixtureForScope(t, target.ScopeProject)
-	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.CurrentVersion})
+	writeApplyLockfile(t, lockfilePath, lock.File{Version: lock.LegacyVersion})
 	claim := seedApplyCarrierClaim(t, root, manifestPath, previous, target.ScopeProject)
 	present := applyClaudeObservationBatch(t, previous, relation, applyClaudePluginCarrierInventory(
 		t,

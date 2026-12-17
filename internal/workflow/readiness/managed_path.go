@@ -100,7 +100,7 @@ func buildManagedPathPlanningInputs(
 		// Inventory selects each recorded HookAsset by its recorded uses.
 		if !desiredSelected || hookAsset && !observeHookRelocations {
 			consumers = installedHooks.ObservationTargets(state)
-			if !selectedManagedPathConsumers(consumers, selection) {
+			if !selectedManagedPathConsumers(consumers, selection) && !(hookAsset && selection.Unfiltered()) {
 				continue
 			}
 		}

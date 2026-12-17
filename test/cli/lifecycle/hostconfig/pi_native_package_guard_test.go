@@ -10,7 +10,7 @@ import (
 	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
-func TestPiNativeConfiguredAdapterRefusesRegardlessOfFiltersAndLayers(t *testing.T) {
+func TestPiMCPIgnoresAdapterFiltersAndLayers(t *testing.T) {
 	for _, test := range []struct {
 		name, layer, scope, entry string
 	}{
@@ -23,7 +23,7 @@ func TestPiNativeConfiguredAdapterRefusesRegardlessOfFiltersAndLayers(t *testing
 			entry, layer, scope := test.entry, test.layer, test.scope
 
 			project := newMCPCLIProject(t)
-			installNativeVersionFixture(t, project.root, "1.0.2")
+			installPiVersionFixture(t, project.root, "1.0.2")
 			agentRoot := filepath.Join(project.root, "agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
 			settings := `{"packages":[` + entry + `]}`
@@ -32,7 +32,7 @@ func TestPiNativeConfiguredAdapterRefusesRegardlessOfFiltersAndLayers(t *testing
 				settingsPath = filepath.Join(project.root, ".pi", "settings.json")
 			}
 			testkit.WriteFile(t, filepath.Dir(settingsPath), filepath.Base(settingsPath), settings)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest(scope))
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest(scope))
 			runMCPLock(t, project)
 			lockBefore := string(testkit.ReadFile(t, project.lockfilePath))
 
@@ -41,38 +41,26 @@ func TestPiNativeConfiguredAdapterRefusesRegardlessOfFiltersAndLayers(t *testing
 				t.Fatalf("configured intent suppressed status: %d, %s, %s", exit, stdout, stderr)
 			}
 			report := clijson.DecodePlan(t, []byte(stdout))
-			if !report.HasErrors || len(report.MCPStatuses) != 1 {
-				t.Fatalf("configured intent lacks binding refusal: %#v", report)
+			if report.HasErrors || len(report.MCPStatuses) != 1 {
+				t.Fatalf("configured package blocked the binding: %#v", report)
 			}
-			found := false
-			for _, dimension := range report.MCPStatuses[0].Host {
-				if dimension.Dimension == "host_prerequisite" && dimension.State == "unqualified" && dimension.Reason == "HOST_ADAPTER_CONFIGURED" {
-					found = true
-				}
-			}
-			if !found {
-				t.Fatalf("package filters changed intent classification: %#v", report.MCPStatuses)
-			}
-			if exit, stdout, stderr := runMCPCLI(t, "status", "--check", "--manifest", project.manifestPath, "--json"); exit == 0 {
-				t.Fatalf("configured Adapter passed the status check: %s/%s", stdout, stderr)
-			}
-
-			if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit == 0 {
-				t.Fatalf("configured Adapter allowed publication: %s/%s", stdout, stderr)
-			}
+			assertMCPJSONDimensionInGroup(t, report, "host", "host_prerequisite", "not_applicable", "")
+			assertMCPJSONDimensionInGroup(t, report, "host", "provider_prerequisite", "not_applicable", "")
+			runMCPCLIExpect(t, 0, "independent configuration", "apply", "--manifest", project.manifestPath, "--yes")
+			runMCPCLIExpect(t, 0, "converged", "status", "--manifest", project.manifestPath, "--check")
 			configPath := filepath.Join(project.root, aggregate.PiProjectMCPConfigPath)
 			if scope == "global" {
 				configPath = filepath.Join(agentRoot, "mcp.json")
 			}
-			testkit.AssertPathMissing(t, configPath)
-			testkit.AssertPathMissing(t, filepath.Join(project.root, ".daem", "state.json"))
+			testkit.ReadFile(t, configPath)
+			testkit.ReadFile(t, filepath.Join(project.root, ".daem", "state.json"))
 			testkit.AssertFileContent(t, project.lockfilePath, lockBefore)
 			testkit.AssertFileContent(t, settingsPath, settings)
 		})
 	}
 }
 
-func TestPiNativeConfiguredAdapterPreservesPublishedFilesWithoutLocationQueries(t *testing.T) {
+func TestPiMCPConfiguredAdapterPreservesPublishedFilesWithoutLocationQueries(t *testing.T) {
 	for _, test := range []struct {
 		manager, metadata string
 	}{
@@ -84,20 +72,20 @@ func TestPiNativeConfiguredAdapterPreservesPublishedFilesWithoutLocationQueries(
 			manager, metadata := test.manager, test.metadata
 
 			project := newMCPCLIProject(t)
-			installNativeVersionFixture(t, project.root, "1.0.2")
+			installPiVersionFixture(t, project.root, "1.0.2")
 			t.Setenv("SOURCE_TOKEN", "fixture-runtime-secret")
 			agentRoot := filepath.Join(project.root, "agent")
 			t.Setenv("PI_CODING_AGENT_DIR", agentRoot)
-			testkit.WriteFile(t, project.root, "daem.toml", nativePiManifest("project"))
+			testkit.WriteFile(t, project.root, "daem.toml", piMCPManifest("project"))
 			runMCPLock(t, project)
 			if exit, stdout, stderr := runMCPCLI(t, "apply", "--manifest", project.manifestPath, "--yes"); exit != 0 {
-				t.Fatalf("initial Native apply = %d, %s, %s", exit, stdout, stderr)
+				t.Fatalf("initial Pi MCP apply = %d, %s, %s", exit, stdout, stderr)
 			}
 			configPath := filepath.Join(project.root, ".pi", "mcp.json")
 			statePath := filepath.Join(project.root, ".daem", "state.json")
 			config, state, lock := string(testkit.ReadFile(t, configPath)), string(testkit.ReadFile(t, statePath)), string(testkit.ReadFile(t, project.lockfilePath))
 			legacyRoot := filepath.Join(project.root, "legacy", "node_modules")
-			log := installNativePackageLocationFixture(t, project.root, manager, "root -g", legacyRoot)
+			log := installPackageLocationFixture(t, project.root, manager, "root -g", legacyRoot)
 			settings := `{"packages":[{"source":"npm:pi-mcp-adapter@2.15.0","extensions":[]}],"npmCommand":["` + manager + `"]}`
 			testkit.WriteFile(t, agentRoot, "settings.json", settings)
 			if metadata != "absent" {
@@ -109,8 +97,8 @@ func TestPiNativeConfiguredAdapterPreservesPublishedFilesWithoutLocationQueries(
 			}
 
 			for _, args := range [][]string{{"status", "--check", "--json"}, {"apply", "--yes"}} {
-				if exit, stdout, stderr := runMCPCLI(t, append(args, "--manifest", project.manifestPath)...); exit == 0 {
-					t.Fatalf("configured Adapter allowed %v: %s/%s", args, stdout, stderr)
+				if exit, stdout, stderr := runMCPCLI(t, append(args, "--manifest", project.manifestPath)...); exit != 0 {
+					t.Fatalf("configured Adapter blocked %v: %s/%s", args, stdout, stderr)
 				}
 				testkit.AssertFileContent(t, configPath, config)
 				testkit.AssertFileContent(t, statePath, state)
@@ -123,7 +111,7 @@ func TestPiNativeConfiguredAdapterPreservesPublishedFilesWithoutLocationQueries(
 	}
 }
 
-func installNativePackageLocationFixture(t *testing.T, root, manager, argv, response string) string {
+func installPackageLocationFixture(t *testing.T, root, manager, argv, response string) string {
 	t.Helper()
 	log := filepath.Join(root, "package-location-calls.txt")
 	t.Setenv("DAEM_PACKAGE_LOCATION_LOG", log)

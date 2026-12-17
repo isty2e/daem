@@ -46,14 +46,15 @@ func PrintUsage(output io.Writer, context UsageContext) {
 	lines := []string{
 		"daem - manage declarative agent environments",
 		"Usage: daem <command> [options]",
-		"Start",
+		"Start, edit and resolve",
 		"  init       Create a starter manifest.",
 		"  import     Build desired state from existing agent files.",
-		"Author",
 		"  add        Add a resource and refresh the lockfile.",
 		"  remove     Remove desired state and refresh the lockfile.",
-		"Resolve",
-		"  lock       Resolve the manifest into an exact lockfile.",
+		"  unmanage   Exclude resources and keep their recipes.",
+		"  manage     Clear exclusions for supplied resources.",
+		"  lock       Sync declarations and working inputs, keeping locked versions.",
+		"  update     Advance all or selected source versions.",
 		"  outdated   Check whether locked sources can advance.",
 		"Inspect and diagnose",
 		"  list       List declared resources or managed outputs.",
@@ -61,16 +62,16 @@ func PrintUsage(output io.Writer, context UsageContext) {
 		"  version    Show this executable's embedded build identity.",
 		"  doctor     Check passive environment prerequisites.",
 		"  probe      Run an explicitly authorized runtime check.",
-		"Operate",
+		"Operate and reconcile",
 		"  refresh    Refresh one explicitly selected host extension.",
 		"  attach     Record the original home of a managed Codex plugin.",
-		"  unmanage   Stop managing a resource while retaining host state.",
-		"Reconcile",
+		"  adopt      Record existing matches under local management.",
+		"  release    Give up local management and keep installed content.",
 		"  replace    Explicitly replace selected configuration values.",
 		"  apply      Reconcile the locked environment.",
 		"  recover    Recover an operation or finish journal cleanup.",
 		"  migrate    Move legacy user-state authority without reinstalling.",
-		"",
+
 		"First project: daem init",
 		"Existing setup: daem import --target <target>",
 		"More help: daem help <command>",
@@ -240,6 +241,11 @@ func helpPages(context UsageContext) map[string]helpPage {
 	diff := helpRow{"--diff", "Show content changes. Requires --dry-run and is mutually exclusive with --json."}
 	check := helpRow{"--check", "Return non-zero when the command's clean predicate fails; output is unchanged."}
 	yes := helpRow{"--yes", "Authorize non-interactive runtime effects after the same planning, stale-state, and authority checks."}
+	updateNotes := []helpRow{
+		{"", "Requires a lock matching the manifest. Use lock --dry-run to check working inputs."},
+		{"", "Omit the resource to follow all moving Git refs and versioned S3 objects. Select one with kind/id or kind id: skill, instruction, hook_asset or agent-config."},
+		{"", "A selected group member cannot move other members. Preview the whole update if the group changes together."},
+	}
 	pages := map[string]helpPage{
 		"add": groupPage("daem add", "add a resource and refresh the lockfile", []helpRow{
 			{"extension", "Host-native extension row."},
@@ -266,10 +272,7 @@ func helpPages(context UsageContext) map[string]helpPage {
 		"attach": groupPage("daem attach", "record the original home of retained management records", []helpRow{
 			{"extension", "Attach selected settled Codex plugin records."},
 		}, "Attachment updates management records only. It does not install, move, or remove any plugin."),
-		"unmanage": groupPage("daem unmanage", "release daem management while retaining host state", []helpRow{
-			{"extension", "Release one exact extension relation."},
-			{"agent-config", "Stop managing a complete agent configuration declaration."},
-		}, "Unmanage writes metadata by default and never invokes a host route. Target and scope are safety filters."),
+
 		"migrate": {
 			Path: "daem migrate", Usage: "daem migrate <subject>",
 			Summary: "move management metadata without changing installed outputs",
@@ -311,12 +314,15 @@ func helpPages(context UsageContext) map[string]helpPage {
 			[]helpRow{workspace, {"--update-source", "Update only existing declared source keys; missing values release keys."}, {"--target <target>", "One coding agent for initial capture."}, {"--scope <scope>", "Initial capture: a scope supported by the selected agent."}, {"--config-path <path>", "Initial file path relative to the agent's configuration root."}, {"--key <pointer>", "RFC 6901 selector; repeatable. Initial objects expand to atomic leaves."}, {"--ownership keys|document", "Initial keys (default) or explicit raw whole-document capture."}, {"--syntax <grammar>", "Initial profile-supported grammar override."}, {"--source-dir <path>", "Initial local source directory (default: manifest-name.d)."}, {"--merge", "Required for initial capture into an existing manifest."}, {"--source <path>", "Update into a new local source and switch reference; never overwrite a destination."}, dryRun, diff, jsonOutputWithDiff, verbose, {"--yes --expect-plan <fingerprint>", "Approve the named-file and plaintext-risk disclosure from the reviewed dry-run."}},
 			[]helpRow{{"", "Only source/declaration artifacts change; host files, lock, state and ownership records do not."}, {"", "In-place updates edit a named source file, including its other readers. Only known selected-manifest readers are listed."}, {"", "Pending capture publication is previewed/recovered instead of starting a new capture. Recovery is terminal; review another dry-run afterward."}},
 			[]string{"daem import agent-config pi-ui --target pi --scope global --config-path settings.json --key /quietStartup --merge --dry-run --diff", "daem import agent-config pi-ui --update-source --dry-run --json"}, cliDocumentReference),
-		"lock": leaf("daem lock", "daem lock [--manifest <path>] [--dry-run] [--json|--verbose]", "resolve the manifest into an exact lockfile", nil,
+		"lock": leaf("daem lock", "daem lock [--manifest <path>] [--dry-run] [--json|--verbose]", "synchronize the manifest and working inputs with the lockfile", nil,
 			[]helpRow{workspace, dryRun, jsonOutput, verbose},
-			[]helpRow{{"", "The lockfile is always daem.lock.toml beside the selected manifest."}, {"", "Writes by default; the same floating manifest may resolve differently over time."}, {"", "Preview uses the files as they stand without checking or clearing the workspace's local recovery records. A write checks recovery separately."}},
+			[]helpRow{{"", "The lockfile is always daem.lock.toml beside the selected manifest."}, {"", "Keep existing version choices for unchanged sources. Use update to advance them."}, {"", "Preview uses the files as they stand without checking or clearing the workspace's local recovery records. A write checks recovery separately."}},
 			[]string{"daem lock", "daem lock --dry-run --verbose"}, cliDocumentReference),
-		"outdated": leaf("daem outdated", "daem outdated [--manifest <path>] [--check] [--json|--verbose]", "check whether locked sources can advance", nil,
-			[]helpRow{workspace, check, jsonOutput, verbose}, nil,
+		"update": leaf("daem update", "daem update [<kind> <id>|<kind>/<id>] [--manifest <path>] [--dry-run] [--json|--verbose]", "write new source versions to the lockfile without applying them", nil,
+			[]helpRow{workspace, dryRun, jsonOutput, verbose}, updateNotes,
+			[]string{"daem update --dry-run", "daem update skill/review"}, cliDocumentReference),
+		"outdated": leaf("daem outdated", "daem outdated [<kind> <id>|<kind>/<id>] [--manifest <path>] [--check] [--json|--verbose]", "preview the same source choices as update --dry-run", nil,
+			[]helpRow{workspace, check, jsonOutput, verbose}, updateNotes,
 			[]string{"daem outdated --check"}, cliDocumentReference),
 		"status": leaf("daem status", "daem status [--manifest <path>] [--target <target> ...] [--check] [--diff] [--json|--verbose]", "compare desired, locked, managed, and live state", nil,
 			[]helpRow{workspace, target, check, {"--diff", "Show observed managed differences (human output only)."}, jsonOutput, verbose},
@@ -349,10 +355,10 @@ func helpPages(context UsageContext) map[string]helpPage {
 		[]helpRow{
 			{"", "Admitted target/scope pairs: " + context.MCPAuthoringPlacements + "."},
 			{"", "Target omission succeeds only when the manifest identifies one admitted row."},
-			{"", "For Pi, add writes the shared form without selecting a runtime. Existing Pi declarations keep their recorded form."},
-			{"", "Only an existing legacy Adapter context can cause add to declare a missing pi-mcp-adapter provider."},
+			{"", "For Pi, add declares only an mcp.json entry. It does not select a reader or add a package."},
+			{"", "Pi names use ASCII letters, digits, _ and -. Distinct names must not match after replacing - with _ across both scopes."},
 			{"", "Environment mappings follow the selected placement's rules. Repeating add requires the complete matching map; it does not edit existing servers."},
-			{"", "Explicit backends and non-stdio transports are manifest-only. Writes by default."},
+			{"", "Only stdio is supported. Writes by default."},
 		},
 		[]string{"daem add mcp-server context7 npx --arg -y --arg @upstash/context7-mcp", "daem add mcp-server local-mcp local-mcp-server --target codex --dry-run"}, manifestDocumentReference)
 	pages["probe mcp-server"] = leaf("daem probe mcp-server", "daem probe mcp-server <name> [--manifest <path>] [--target <target>] [--scope <scope>] [options]", "launch one locked MCP command and test runtime dimensions",
@@ -370,16 +376,30 @@ func helpPages(context UsageContext) map[string]helpPage {
 		[]helpRow{{"--original-home <path>", "Required. Relative paths start at the manifest directory."}, workspace, dryRun, {"--json", "Emit one JSON report for --dry-run."}},
 		[]helpRow{{"", "No current declaration or lockfile entry is required."}, {"", "New attachments need an exact plugin entry and no unfinished work. A record already attached at that home is left unchanged. Confirm new attachments once in a terminal."}, {"", "Only management metadata changes. Future apply can manage or remove the selected plugins at the recorded home."}},
 		[]string{"daem attach extension documents --original-home \"$HOME/.codex\" --dry-run"}, cliDocumentReference)
-	pages["unmanage extension"] = leaf("daem unmanage extension", "daem unmanage extension <id> [--manifest <path>] [--target <target>] [--scope <scope>] [--dry-run] [--diff] [--json|--verbose]", "release one exact extension relation while retaining host state",
-		[]helpRow{{"<id>", "Exact extension id; no bulk or wildcard selection."}},
-		[]helpRow{workspace, {"--target <target>", "Require the selected extension to use this exact target."}, {"--scope <scope>", "Require the selected extension to use this exact scope."}, dryRun, diff, jsonOutputWithDiff, verbose},
-		[]helpRow{{"", "Unmanage removes the declaration when present, refreshes the lockfile, and releases only the exact daem claim."}, {"", "It never invokes a host route and always retains host state. Global ambient or manual consumers remain unobservable."}, {"", "Unmanage refuses while apply recovery or journal cleanup remains."}, {"", "Writes by default. Target and scope are safety filters, not redirection."}},
-		[]string{"daem unmanage extension context7 --dry-run --diff", "daem unmanage extension formatter --target opencode --scope project"}, cliDocumentReference)
-	pages["unmanage agent-config"] = leaf("daem unmanage agent-config", "daem unmanage agent-config <id> [--manifest <path>] [--target <target>] [--scope <scope>] [--dry-run] [--diff] [--json|--verbose]", "stop managing a declaration and keep the agent's configuration intact",
-		[]helpRow{{"<id>", "Exact declaration or retained management identity; no per-key release."}},
-		[]helpRow{workspace, {"--target <target>", "Select one exact retained target."}, {"--scope <scope>", "Select one exact retained scope."}, dryRun, diff, jsonOutputWithDiff, verbose},
-		[]helpRow{{"", "Removes any remaining declaration and locked outputs, then releases only its own recorded management."}, {"", "Sources and a current lock are not required. Missing declaration/lock files remain absent; conflicting or ambiguous identities refuse."}, {"", "Host bytes, including drift, and other owners are preserved. Writes by default; interrupted management release is completed with daem recover."}},
-		[]string{"daem unmanage agent-config preferences --dry-run --diff", "daem unmanage agent-config preferences --target codex --scope global"}, cliDocumentReference)
+	operands := []helpRow{
+		{"<kind>", "instruction, skill, hook, hook_asset, mcp-server, extension or agent-config."},
+		{"<id> ...", "One or more literal IDs of that kind, or one kind/id reference. Put -- before an ID starting with '-'."},
+	}
+	key := helpRow{"--key <pointer>", "One non-root JSON Pointer for one key-owned agent-config. Omit for the whole resource."}
+	policyOptions := []helpRow{workspace, target, scope, key, dryRun, diff, jsonOutputWithDiff, verbose}
+	localOptions := []helpRow{workspace, target, scope, key, dryRun, yes, jsonOutput, verbose}
+	const units = " <kind> <id> ... [--manifest <path>] [--target <target> ...] [--scope <scope>] [--key <pointer>]"
+	const edit = units + " [--dry-run [--diff]] [--json|--verbose]"
+	const handoff = units + " [--dry-run|--yes] [--json|--verbose]"
+	policyRule := helpRow{"", "Writes policy by default. Preview with --dry-run. Neither local management nor installed content changes."}
+	localRule := helpRow{"", "Select one installation per ID. Preview with --dry-run. Confirm writes in a terminal or use --yes. JSON requires --dry-run or --yes. No manifest, lock or installed content changes."}
+	pages["unmanage"] = leaf("daem unmanage", "daem unmanage"+edit, "exclude resources from management and keep their recipes", operands, policyOptions,
+		[]helpRow{policyRule, {"", "Unlike v0.7.2, this does not release an extension claim. Use release for local handoff or apply for reconciliation."}, {"", "Needs no source. If the lock cannot be narrowed safely, run daem lock before applying. Specify both --scope and --target for a missing recipe."}},
+		[]string{"daem unmanage extension context7 --dry-run --diff", "daem unmanage agent-config preferences --key /model"}, cliDocumentReference)
+	pages["manage"] = leaf("daem manage", "daem manage"+edit, "clear exclusions for supplied resources", operands, policyOptions,
+		[]helpRow{policyRule, {"", "Requires a matching lock and the returning recipe. Use adopt for an existing match or apply for reconciliation."}},
+		[]string{"daem manage skill oracle lint --target codex --dry-run", "daem manage agent-config preferences --key /model"}, cliDocumentReference)
+	pages["adopt"] = leaf("daem adopt", "daem adopt"+handoff, "record eligible existing matches under local management", operands, localOptions,
+		[]helpRow{localRule, {"", "Requires an active recipe and a current locked match. Later updates to a shared path can affect excluded readers. Use apply to create, update or join a managed installation."}},
+		[]string{"daem adopt skill oracle lint --dry-run", "daem adopt instruction project --target codex --yes"}, cliDocumentReference)
+	pages["release"] = leaf("daem release", "daem release"+handoff, "give up local management without removing installed content", operands, localOptions,
+		[]helpRow{localRule, {"", "First exclude the resource with unmanage. No source or current lock is required. Without a manifest, only whole agent-config release from retained records is available."}, {"", "Use apply instead to drop one consumer of an installation that stays managed."}},
+		[]string{"daem release extension context7 --dry-run", "daem release agent-config preferences --key /model --yes"}, cliDocumentReference)
 	return pages
 }
 
@@ -429,7 +449,7 @@ func addRemovalPages(pages map[string]helpPage, workspace helpRow, target helpRo
 	pages["remove agent-config"] = leaf("daem remove agent-config", "daem remove agent-config <id> [--target <target>] [--scope <scope>] [options]", "remove an agent configuration declaration and refresh the lockfile",
 		[]helpRow{{"<id>", "Exact agent_config.id in the manifest."}},
 		[]helpRow{workspace, {"--target <target>", "Require this declaration to have the selected target."}, {"--scope <scope>", "Require this declaration to have the selected scope."}, dryRun, diff, jsonOutput, verbose},
-		[]helpRow{{"", "Removes a whole declaration; no per-key removal. Writes by default."}, {"", "Use apply --dry-run to preview cleanup. To keep the agent's settings and release management, use unmanage agent-config instead."}, {"", "For an ID beginning with '-', put all options before --, followed by the ID."}},
+		[]helpRow{{"", "Removes a whole declaration; no per-key removal. Writes by default."}, {"", "Use apply --dry-run to preview cleanup. To keep the agent's settings and release management, use unmanage agent-config and then release instead."}, {"", "For an ID beginning with '-', put all options before --, followed by the ID."}},
 		[]string{"daem remove agent-config preferences --dry-run --diff"}, reference)
 	resources := []struct {
 		kind, operand, summary string
@@ -443,7 +463,7 @@ func addRemovalPages(pages map[string]helpPage, workspace helpRow, target helpRo
 	for _, resource := range resources {
 		rules := []helpRow{{"", "Omitted target and scope remove the unique whole resource; ambiguous matches require enough selectors to identify one row."}}
 		if resource.kind == "mcp-server" {
-			rules = append(rules, helpRow{"", "Removing a Pi Adapter MCP row keeps its explicit pi-mcp-adapter package declaration; remove that extension separately. Native requires no provider package."})
+			rules = append(rules, helpRow{"", "Removing a Pi MCP server keeps any package declaration. After apply, another definition may take effect; check /mcp in the Pi session."})
 		}
 		rules = append(rules, helpRow{"", "Writes by default. Carrier uninstall effects remain apply work, not manifest authoring."})
 		pages["remove "+resource.kind] = leaf("daem remove "+resource.kind, "daem remove "+resource.kind+" "+resource.operand+" [options]", resource.summary,
