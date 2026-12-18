@@ -410,8 +410,8 @@ func observeAggregateSelections(
 		codexReads:    make(map[string]configRead),
 	}
 	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
-	// Both codec views must describe the same guarded image.
-	piReads := make(map[aggregate.DocumentAddress]configRead)
+	// All views of a document share its image or its read failure.
+	reads := make(map[aggregate.DocumentAddress]configRead)
 observeSelection:
 	for _, selected := range selections {
 		address := selected.DocumentCodecKey()
@@ -515,27 +515,27 @@ observeSelection:
 			if retainedMode != nil {
 				mode = retainedMode.FileMode()
 			}
-		} else if prior, present := piReads[address.DocumentAddress()]; present {
-			document, mode = prior.document, prior.mode
 		} else {
-			physical, err := resolver(logical)
-			if err != nil {
-				return aggregateDocumentObservations{}, fmt.Errorf("resolve aggregate document %q: %w", logical, err)
-			}
-			var read configRead
-			if address.DocumentAddress().Target() == target.TargetCodex {
-				read, err = result.readCodexAggregateDocument(ctx, physical, codec.MaximumDocumentBytes(), codexPathBudget, nil)
-			} else {
-				read.document, read.mode, err = readAggregateDocument(ctx, physical, codec.MaximumDocumentBytes())
-			}
-			if err != nil {
-				if errors.Is(err, filesnapshot.ErrNotRegular) || errors.Is(err, filesnapshot.ErrSymlink) {
-					return aggregateDocumentObservations{}, &observe.AggregateDocumentTypeError{Address: address.DocumentAddress()}
+			read, present := reads[address.DocumentAddress()]
+			if !present {
+				physical, err := resolver(logical)
+				if err != nil {
+					return aggregateDocumentObservations{}, fmt.Errorf("resolve aggregate document %q: %w", logical, err)
 				}
-				return aggregateDocumentObservations{}, fmt.Errorf("read aggregate document %q: %w", logical, err)
-			}
-			if address.DocumentAddress().Target() == target.TargetPi {
-				piReads[address.DocumentAddress()] = read
+				if address.DocumentAddress().Target() == target.TargetCodex {
+					read, err = result.readCodexAggregateDocument(ctx, physical, codec.MaximumDocumentBytes(), codexPathBudget, nil)
+				} else {
+					read, err = readAggregateDocument(ctx, physical, codec.MaximumDocumentBytes())
+				}
+				if err != nil {
+					if errors.Is(err, filesnapshot.ErrNotRegular) || errors.Is(err, filesnapshot.ErrSymlink) {
+						return aggregateDocumentObservations{}, &observe.AggregateDocumentTypeError{Address: address.DocumentAddress()}
+					}
+					return aggregateDocumentObservations{}, fmt.Errorf("read aggregate document %q: %w", logical, err)
+				}
+				reads[address.DocumentAddress()] = read
+			} else if read.document.ContentSize() > codec.MaximumDocumentBytes() {
+				return aggregateDocumentObservations{}, filesnapshot.ErrLimitExceeded
 			}
 			if read.unavailable != "" {
 				failed, err := observe.NewUnavailableAggregateObservation(selected, read.unavailable)

@@ -16,7 +16,7 @@ func TestReadAggregateDocumentEnforcesPhysicalReadLimit(t *testing.T) {
 	if err := os.WriteFile(path, []byte("12345"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := readAggregateDocument(t.Context(), path, 4); !errors.Is(err, filesnapshot.ErrLimitExceeded) {
+	if _, err := readAggregateDocument(t.Context(), path, 4); !errors.Is(err, filesnapshot.ErrLimitExceeded) {
 		t.Fatalf("readAggregateDocument error = %v, want ErrLimitExceeded", err)
 	}
 }

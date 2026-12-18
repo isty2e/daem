@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -69,7 +70,7 @@ func (observations *aggregateDocumentObservations) readCodexAggregateDocument(
 	}
 	if !retained {
 		var err error
-		read.document, read.mode, err = readAggregateDocument(ctx, physical, maximumBytes)
+		read, err = readAggregateDocument(ctx, physical, maximumBytes)
 		if err != nil {
 			if reason := liveobserve.ConfigurationReadUnavailable(err); reason != "" && ctx.Err() == nil {
 				read = configRead{unavailable: reason}
@@ -118,14 +119,19 @@ func readAggregateDocument(
 	ctx context.Context,
 	path string,
 	maximumBytes int64,
-) (aggregate.Document, os.FileMode, error) {
+) (configRead, error) {
 	snapshot, exists, err := filesnapshot.ReadRegularFileSnapshotContext(ctx, path, maximumBytes)
-	if !exists && err == nil {
-		return aggregate.AbsentDocument(), 0, nil
+	if canceled := ctx.Err(); canceled != nil {
+		return configRead{}, canceled
 	}
-
 	if err != nil {
-		return aggregate.Document{}, 0, err
+		if reason := liveobserve.ConfigurationReadUnavailable(err); reason == observe.DocumentReadPermission {
+			return configRead{unavailable: reason}, nil
+		}
+		return configRead{}, err
 	}
-	return aggregate.ExistingDocument(snapshot.Content()), snapshot.Mode(), nil
+	if !exists {
+		return configRead{document: aggregate.AbsentDocument()}, nil
+	}
+	return configRead{document: aggregate.ExistingDocument(snapshot.Content()), mode: snapshot.Mode()}, nil
 }
