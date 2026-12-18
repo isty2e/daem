@@ -54,7 +54,7 @@ func TestGlobalAggregateControl(t *testing.T) {
 		{"unregistered", true, nil, reconcile.ReasonOwnershipClaimMissing},
 		{"foreign", false, []ownership.Claim{foreign}, reconcile.ReasonOwnershipConflict},
 		{"reserved", true, []ownership.Claim{reserved}, reconcile.ReasonOwnershipReserved},
-		{"unexplained", false, []ownership.Claim{active}, reconcile.ReasonOwnershipConflict},
+		{"local record missing", false, []ownership.Claim{active}, reconcile.ReasonOwnershipStateConflict},
 		{"overlap", false, nil, reconcile.ReasonOwnershipConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
