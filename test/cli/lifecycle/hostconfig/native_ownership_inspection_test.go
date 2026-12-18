@@ -421,3 +421,28 @@ func TestInventorySeparatesTreeChangesFromDisjointKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestGlobalClaimMissingOnlyLocalRecord(t *testing.T) {
+	p := newMCPCLIProject(t)
+	host := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", host)
+	testkit.WriteFile(t, p.root, "guide.md", "keep\n")
+	install := func(manifest string) {
+		t.Helper()
+		testkit.WriteFile(t, p.root, "daem.toml", manifest+codexProjectGuide)
+		runMCPLock(t, p)
+		runMCPCLIExpect(t, 0, "install", "apply", "--manifest", p.manifestPath, "--yes")
+	}
+	install("version=1\ntargets=['pi']\n")
+	state := testkit.ReadFile(t, filepath.Join(p.root, ".daem", "state.json"))
+	install(piMCPManifest("global"))
+	testkit.WriteFile(t, p.root, ".daem/state.json", string(state))
+
+	const reason = "ownership_state_conflict"
+	report := inventoryAt(t, p, []string{filepath.Join(host, "mcp.json")})
+	if len(report.Blocked) != 1 || report.Blocked[0].Reason != reason {
+		t.Errorf("global registration without its record: %+v", report)
+	}
+	requirePlanReason(t, settingPlan(t, p, 0, "status"), reason)
+	requirePlanReason(t, settingPlan(t, p, 1, "apply", "--dry-run", "--manage-existing"), reason)
+}

@@ -157,6 +157,12 @@ func (p *SettingClaims) BlockPlacement(destination output.Destination, detail st
 	p.placementFailures[destination] = detail
 }
 
+func (p SettingClaims) MatchesGlobal(destination output.Destination, address ownership.ManagedAddress) bool {
+	return slices.ContainsFunc(p.global, func(entry globalPlacement) bool {
+		return entry.destination == destination && entry.address.Equal(address)
+	})
+}
+
 func (p SettingClaims) PlacementFailure(document aggregate.DocumentAddress, unit output.Footprint, configuration bool) string {
 	if document.Scope() != target.ScopeGlobal {
 		return ""

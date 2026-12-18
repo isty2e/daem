@@ -154,6 +154,10 @@ func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentA
 			if inventory && c.facts.StateMissing && other == unit && document.Scope() == target.ScopeGlobal && claim.State() == ownership.ClaimActive {
 				return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "active registration has no local State file"}
 			}
+			if claim.State() == ownership.ClaimActive && other == unit && !history.RegistrationRequired &&
+				document.Scope() == target.ScopeGlobal && c.facts.MatchesGlobal(document.AggregateRoot(), claim.Address()) {
+				return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "active registration has no matching local State record"}
+			}
 			if claim.State() == ownership.ClaimActive && record.Registration == claim.Address() {
 				if other == unit && (same || declaration.IsZero() && prior.IsZero()) {
 					continue
