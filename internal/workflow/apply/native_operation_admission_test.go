@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -101,6 +103,7 @@ func nativeAggregatePlanningInput(t *testing.T, kind reconcile.AggregateDecision
 	return projectionbuild.AggregateInput{
 		Locked: locked, Expected: projections, Desired: desiredItems, States: states,
 		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected,
+		ProjectClaims:          ownershiptest.Unclaimed(evidence),
 		ManageUnmanagedMatches: kind == reconcile.AggregateRecord, Codecs: catalog,
 	}, before
 }

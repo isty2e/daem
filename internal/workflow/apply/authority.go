@@ -315,6 +315,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			}
 		}
 	}
+	var projectSettingEffect bool
 	for _, decision := range planned.assessment.Reconciliation.Aggregates() {
 		document := decision.DocumentAddress()
 		_, native := nativeActors[document]
@@ -331,6 +332,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if !decision.MutatesHost() && !decision.MutatesState() {
 			continue
 		}
+		projectSettingEffect = projectSettingEffect || document.Scope() == target.ScopeProject
 		if native || nativeCodec {
 			if err := addNativeDocument(document, true); err != nil {
 				return applyAuthorityEvidence{}, err
@@ -464,9 +466,18 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	}
 	if requiresRegistry || len(requests) != 0 {
 		if planned.nativePlan != nil {
-			view, err = planned.assessment.NativeObservedDocuments(scope)
+			view, err = planned.assessment.ObservedDocuments(scope)
 		} else {
 			view, err = planned.context.PersistenceEpoch.ObserveDocuments(ctx, planned.context.Paths, scope)
+			if err == nil && projectSettingEffect {
+				observed, err := planned.assessment.ObservedDocuments(scope)
+				if err != nil {
+					return applyAuthorityEvidence{}, err
+				}
+				if !observed.Equal(view) {
+					return applyAuthorityEvidence{}, fmt.Errorf("project setting ownership changed during planning")
+				}
+			}
 		}
 		if err != nil {
 			return applyAuthorityEvidence{}, err

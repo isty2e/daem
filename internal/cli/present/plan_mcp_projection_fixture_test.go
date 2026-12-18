@@ -3,6 +3,8 @@ package clipresent
 import (
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
@@ -63,6 +65,7 @@ func mcpProjectionPlan(t *testing.T) reconcile.Result {
 		Expected:        []lock.LockedSubjectContract{contract},
 		Desired:         []aggregate.SubjectContribution{contribution},
 		Evidence:        []observe.AggregateEvidence{evidence},
+		ProjectClaims:   ownershiptest.Unclaimed(evidence),
 		SelectedTargets: selectedTargets,
 		Codecs:          aggregatecodec.Catalog(),
 	})

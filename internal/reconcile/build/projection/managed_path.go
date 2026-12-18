@@ -33,6 +33,7 @@ type ManagedPathInput struct {
 	ManageUnmanagedMatches bool
 	Owner                  stateauthority.Authority
 	Ownership              []observe.OwnershipObservation
+	ProjectClaims          observe.ProjectClaims
 	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
 	// whose declarations were removed or moved to another selected agent.
 	AbsentAgentConfigRetirements map[topology.SubjectID]reconcile.ActionReason
@@ -53,6 +54,7 @@ type ManagedPathInventoryInput struct {
 	Evidence          []observe.ManagedPathEvidence
 	Owner             stateauthority.Authority
 	Ownership         []observe.OwnershipObservation
+	ProjectClaims     observe.ProjectClaims
 	InstalledHookUses reconcile.HookAssetUses
 }
 
@@ -102,6 +104,7 @@ func BuildManagedPathInventoryDecisions(
 		Evidence:          input.Evidence,
 		Owner:             input.Owner,
 		Ownership:         input.Ownership,
+		ProjectClaims:     input.ProjectClaims,
 		InstalledHookUses: input.InstalledHookUses,
 	}, managedPathInventoryPurpose, nil)
 }
@@ -130,7 +133,7 @@ func buildManagedPathDecisions(
 			return nil, err
 		}
 	}
-	ownershipEvidence, ownershipConflicts, err := ownershipObservations(input.Ownership)
+	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.ProjectClaims)
 	if err != nil {
 		return nil, err
 	}
@@ -349,9 +352,7 @@ func buildManagedPathDecisions(
 		decision = enforceManagedPathOwnership(
 			decision,
 			hasState,
-			input.Owner,
-			ownershipEvidence,
-			ownershipConflicts,
+			checks,
 		)
 		decisions = append(decisions, decision)
 	}
@@ -422,7 +423,7 @@ func buildManagedPathDecisions(
 		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
 		if inventoryHookAsset {
 			address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
-			reason, detail := managedPathPlacementOwnershipBlock(address, subject, true, input.Owner, ownershipEvidence, ownershipConflicts)
+			reason, detail := managedPathPlacementOwnershipBlock(address, subject, true, checks.owner, checks.global, checks.conflicts)
 			if reason != "" {
 				facts := reconcile.ManagedPathDecisionInput{
 					Subject: subject, Scope: state.Scope(), Destination: state.Destination(),
@@ -577,9 +578,7 @@ func buildManagedPathDecisions(
 		decision = enforceManagedPathOwnership(
 			decision,
 			true,
-			input.Owner,
-			ownershipEvidence,
-			ownershipConflicts,
+			checks,
 		)
 		decisions = append(decisions, decision)
 	}

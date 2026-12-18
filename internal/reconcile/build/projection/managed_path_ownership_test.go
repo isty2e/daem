@@ -94,7 +94,7 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := enforceManagedPathOwnership(decision, true, owner, observations, conflicts)
+			got := enforceManagedPathOwnership(decision, true, ownershipChecks{owner: owner, global: observations, conflicts: conflicts})
 			if got.Kind() != test.wantKind || got.Reason() != test.wantReason {
 				t.Fatalf("decision = %s/%s, want %s/%s", got.Kind(), got.Reason(), test.wantKind, test.wantReason)
 			}
@@ -147,7 +147,7 @@ func TestManagedPathOwnershipForeignClaimOverridesPreliminaryUnmanagedBlock(t *t
 		Scope: target.ScopeGlobal, Destination: destination,
 	}, reconcile.ReasonUnmanagedOutputExists, "destination exists but is not recorded as managed")
 
-	got := enforceManagedPathOwnership(decision, false, requester, observations, conflicts)
+	got := enforceManagedPathOwnership(decision, false, ownershipChecks{owner: requester, global: observations, conflicts: conflicts})
 	if got.Kind() != reconcile.ManagedPathBlocked || got.Reason() != reconcile.ReasonOwnershipConflict ||
 		!strings.Contains(got.Detail(), foreign.ManifestPath()) {
 		t.Fatalf("decision = %s/%s %q, want foreign ownership conflict", got.Kind(), got.Reason(), got.Detail())

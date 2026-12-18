@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -329,6 +331,7 @@ func nativePrefixInput(t *testing.T, current string, previous, desired []nativeP
 		t.Fatal(err)
 	}
 	input.Evidence = []observe.AggregateEvidence{evidence}
+	input.ProjectClaims = ownershiptest.Unclaimed(input.Evidence...)
 	return input
 }
 

@@ -137,7 +137,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 	if observed != nil {
 		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, observed)
 	} else {
-		ownershipResult, err = buildOwnershipObservations(
+		ownershipResult, _, err = buildOwnershipObservations(
 			ctx,
 			input.Paths,
 			liveDestinationResolver(input.Resolver),
@@ -159,6 +159,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 	plan.managedEvidence = managedEvidence
 	plan.owner = ownershipResult.Owner
 	plan.ownership = qualifiedOwnership
+	plan.projectClaims = ownershipResult.ProjectClaims
 	return planOutputInventory(plan)
 }
 

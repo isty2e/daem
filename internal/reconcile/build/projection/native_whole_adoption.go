@@ -93,9 +93,6 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 		}
 		return NativeWholeAdoptionPlan{decision: decision, initialized: true}, nil
 	}
-	if !input.Current.Exists() {
-		return block(reconcile.ReasonDriftedOutput, "native whole adoption requires an existing document; it cannot create a replacement")
-	}
 	rows := make(map[topology.SubjectID]durable.ManagedAggregateState)
 	for _, row := range input.Before.ManagedAggregates() {
 		if err := ctx.Err(); err != nil {
@@ -124,7 +121,7 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 	}
 	for _, binding := range input.Ownership.CurrentBindings() {
 		if !binding.Owner().Equal(input.Ownership.Owner()) || binding.Destination() != document.AggregateRoot() {
-			return block(reconcile.ReasonOwnershipConflict, "native whole adoption overlaps another stored document participant")
+			return block(reconcile.ReasonOwnershipConflict, fmt.Sprintf("native whole adoption overlaps a document binding by manifest %q", binding.Owner().ManifestPath()))
 		}
 	}
 	before := input.Ownership.BeforeClaims()
@@ -138,8 +135,11 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 	}
 	for _, claim := range input.Ownership.CurrentClaims() {
 		if !claim.OwnedBy(input.Ownership.Owner()) || claim.State() != ownership.ClaimActive || !slices.ContainsFunc(before, claim.Equal) {
-			return block(reconcile.ReasonOwnershipConflict, "native whole adoption overlaps ownership outside its active retiring fragment")
+			return block(reconcile.ReasonOwnershipConflict, fmt.Sprintf("native whole adoption overlaps a claim by manifest %q", claim.Owner().ManifestPath()))
 		}
+	}
+	if !input.Current.Exists() {
+		return block(reconcile.ReasonDriftedOutput, "native whole adoption requires an existing document; it cannot create a replacement")
 	}
 	decision, err := reconcileUnmanagedPath(facts, input.Current, input.ManageUnmanagedMatches, nil).canonical()
 	if err != nil {

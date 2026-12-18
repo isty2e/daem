@@ -97,12 +97,7 @@ func TestAggregateProjectionOwnershipRejectsUnsafeGlobalClaimStates(t *testing.T
 			if err != nil {
 				t.Fatalf("ownershipObservations returned error: %v", err)
 			}
-			got := enforceAggregateProjectionOwnership(
-				test.projection,
-				test.owner,
-				observations,
-				conflicts,
-			)
+			got := enforceAggregateProjectionOwnership(test.projection, ownershipChecks{owner: test.owner, global: observations, conflicts: conflicts})
 			if got.Kind() != reconcile.AggregateBlocked || got.Reason() != test.wantReason {
 				t.Fatalf(
 					"projection = %s/%s, want %s/%s",
@@ -128,7 +123,7 @@ func TestAggregateProjectionOwnershipAdmitsNewAndSelfOwnedGlobalProjection(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := enforceAggregateProjectionOwnership(projection, owner, observations, conflicts)
+	got := enforceAggregateProjectionOwnership(projection, ownershipChecks{owner: owner, global: observations, conflicts: conflicts})
 	if got.Kind() != reconcile.AggregateCreate || got.Reason() != reconcile.ReasonMissingOutput {
 		t.Fatalf("new projection = %s/%s, want create/missing_output", got.Kind(), got.Reason())
 	}
@@ -139,7 +134,7 @@ func TestAggregateProjectionOwnershipAdmitsNewAndSelfOwnedGlobalProjection(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	got = enforceAggregateProjectionOwnership(projection, owner, observations, conflicts)
+	got = enforceAggregateProjectionOwnership(projection, ownershipChecks{owner: owner, global: observations, conflicts: conflicts})
 	if got.Kind() != reconcile.AggregateCreate || got.Reason() != reconcile.ReasonMissingOutput {
 		t.Fatalf("self-owned projection = %s/%s, want preserved decision", got.Kind(), got.Reason())
 	}

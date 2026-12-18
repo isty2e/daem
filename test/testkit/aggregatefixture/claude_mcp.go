@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
@@ -68,7 +70,7 @@ func ClaudeProjectMCP(t testing.TB, before aggregate.Document, specs []MCPEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{Locked: locked, Expected: contracts, Desired: desired, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: codecs})
+	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{ProjectClaims: ownershiptest.Unclaimed(evidence), Locked: locked, Expected: contracts, Desired: desired, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: codecs})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
@@ -140,6 +141,27 @@ func TestNativeWholeProducerRefusesForcedAdoptionAndLaterBlockers(t *testing.T) 
 				t.Fatal("blocked adoption exposed usable successor state")
 			}
 		})
+	}
+}
+
+func TestMissingProjectDocumentDoesNotHideCompetingKeyOnWidening(t *testing.T) {
+	fixture := newNativePlanningFixture(t, target.ScopeProject, "extension-settings/test.json")
+	foreign := fixture.foreignClaim(t, false)
+	fixture.persistBefore(t, fixture.observation.Before, []ownership.Claim{foreign})
+	if err := os.Remove(fixture.hostPath); err != nil {
+		t.Fatal(err)
+	}
+	fixture.observe(t)
+
+	plan, err := PrepareNativeWholeAdoption(t.Context(), fixture.adoption(t, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plan.Decision().Reason(); got != reconcile.ReasonOwnershipConflict || len(plan.RetiredSubjects()) != 0 {
+		t.Fatalf("widening must retain the prior keys and report an ownership conflict, got %s", got)
+	}
+	if !strings.Contains(plan.Decision().Detail(), foreign.Owner().ManifestPath()) {
+		t.Fatalf("widening did not identify the competing owner: %s", plan.Decision().Detail())
 	}
 }
 

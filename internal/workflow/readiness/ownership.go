@@ -31,14 +31,14 @@ func buildOwnershipObservations(
 	currentState durable.Snapshot,
 	selection targetselection.Selection,
 	releasing *ownership.OwnOutputRelease,
-) (ownershipobserve.Result, error) {
+) (ownershipobserve.Result, ownership.Registry, error) {
 	registry, err := loadOutputRegistry(ctx, paths)
 	if err != nil {
-		return ownershipobserve.Result{}, err
+		return ownershipobserve.Result{}, ownership.Registry{}, err
 	}
 	registry, err = remainingOwnership(registry, releasing)
 	if err != nil {
-		return ownershipobserve.Result{}, err
+		return ownershipobserve.Result{}, ownership.Registry{}, err
 	}
 	result, err := ownershipobserve.Build(ownershipobserve.Input{
 		Paths:           paths,
@@ -51,9 +51,9 @@ func buildOwnershipObservations(
 		Registry:        registry,
 	})
 	if err != nil {
-		return ownershipobserve.Result{}, err
+		return ownershipobserve.Result{}, ownership.Registry{}, err
 	}
-	return result, nil
+	return result, registry, nil
 }
 
 func remainingOwnership(registry ownership.Registry, releasing *ownership.OwnOutputRelease) (ownership.Registry, error) {

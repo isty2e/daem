@@ -43,6 +43,7 @@ type projectionPlanningInput struct {
 	manageUnmanagedMatches bool
 	owner                  stateauthority.Authority
 	ownership              []observe.OwnershipObservation
+	projectClaims          observe.ProjectClaims
 	codecs                 aggregate.CodecCatalog
 	nativeNarrowings       []reconcile.NativeNarrowingAction
 	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
@@ -80,6 +81,7 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		Scripts:                reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
 		ExcludedScripts:        excludedScripts(input.environment),
 		Owner:                  input.owner, Ownership: input.ownership,
+		ProjectClaims:                input.projectClaims,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})
 	if err != nil {
@@ -165,6 +167,7 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
 		Owner:                  input.owner,
 		Ownership:              input.ownership,
+		ProjectClaims:          input.projectClaims,
 		Codecs:                 input.codecs,
 	})
 	if err != nil {

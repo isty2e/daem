@@ -57,7 +57,7 @@ type Assessment struct {
 	NativeSources          []lockobserve.NativeSourceObservation
 	NativeApproval         []journalobservation.ApprovalEvidence
 	removalSources         keyMemberships
-	nativeRegistry         ownership.Registry
+	observedRegistry       ownership.Registry
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
@@ -85,10 +85,10 @@ func (assessment Assessment) OutputConflicts(
 	)
 }
 
-// NativeObservedDocuments exposes only comparison facts from the already
-// qualified native read, not closed roots or a publishable Registry candidate.
-func (assessment Assessment) NativeObservedDocuments(scope ownership.DocumentScope) (ownership.DocumentRegistryView, error) {
-	return assessment.nativeRegistry.Documents(scope)
+// ObservedDocuments projects the registry used for reconciliation onto the
+// physical namespaces selected for approval.
+func (assessment Assessment) ObservedDocuments(scope ownership.DocumentScope) (ownership.DocumentRegistryView, error) {
+	return assessment.observedRegistry.Documents(scope)
 }
 
 // Input contains canonical inputs for shared non-mutating apply/status
@@ -325,10 +325,12 @@ func buildAssessment(
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
 	var ownershipResult ownershipobserve.Result
+	var observedRegistry ownership.Registry
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
+		observedRegistry = native[0].input.Registry
 		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0].input)
 	} else {
-		ownershipResult, err = buildOwnershipObservations(
+		ownershipResult, observedRegistry, err = buildOwnershipObservations(
 			ctx,
 			paths,
 			liveDestinationResolver(resolver),
@@ -363,6 +365,7 @@ func buildAssessment(
 		installedHookUses: installedUses, desiredHookUses: desiredUses,
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
+		projectClaims:         ownershipResult.ProjectClaims,
 		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,
 	}
 	if len(native) != 0 {
@@ -382,9 +385,7 @@ func buildAssessment(
 			return Assessment{}, err
 		}
 		assessment.OrdinaryCodexHome = ordinaryCodexHome
-		if len(native) != 0 && native[0].input != nil {
-			assessment.nativeRegistry = native[0].input.Registry
-		}
+		assessment.observedRegistry = observedRegistry
 		return assessment, nil
 	}
 
@@ -433,11 +434,11 @@ func buildAssessment(
 		return Assessment{}, err
 	}
 	assessment.OrdinaryCodexHome = ordinaryCodexHome
+	assessment.observedRegistry = observedRegistry
 	var retiring []durablecarrier.ManagedCarrierClaim
 	handoff, hasHandoff := assessment.Reconciliation.CarrierHandoff()
 	var handoffs reconcile.CarrierHandoffs
 	if len(native) != 0 && native[0].input != nil {
-		assessment.nativeRegistry = native[0].input.Registry
 		retiring = assessment.Reconciliation.CarrierRetirementClaims()
 	}
 	if hasHandoff {

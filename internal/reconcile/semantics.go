@@ -6,7 +6,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 )
 
-// IsOwnershipBlock reports whether the reason denies global managed-address authority.
+// IsOwnershipBlock reports a refusal based on managed output ownership.
 func (reason ActionReason) IsOwnershipBlock() bool {
 	switch reason {
 	case ReasonOwnershipObservationMissing,

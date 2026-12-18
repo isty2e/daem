@@ -3,6 +3,8 @@ package projection
 import (
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -193,5 +195,6 @@ func mixedDocumentCodecsInput(t *testing.T) AggregateInput {
 		input.States = append(input.States, row)
 		input.Evidence = append(input.Evidence, evidence)
 	}
+	input.ProjectClaims = ownershiptest.Unclaimed(input.Evidence...)
 	return input
 }

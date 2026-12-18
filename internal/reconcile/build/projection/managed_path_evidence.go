@@ -240,12 +240,18 @@ func sameManagedPathConsumers(left []target.Target, right []target.Target) bool 
 func enforceManagedPathOwnership(
 	decision managedPathDecision,
 	hasState bool,
-	owner stateauthority.Authority,
-	observations map[ownershipObservationKey]observe.OwnershipObservation,
-	conflicts map[ownershipObservationKey]struct{},
+	checks ownershipChecks,
 ) managedPathDecision {
 	preblocked := decision.IsBlocked()
 	input := decision.input
+	if reason, detail := checks.projectFileBlock(input); reason != "" {
+		if reason == reconcile.ReasonOwnershipObservationMissing && preblocked && preventsProjectCheck(decision.Reason()) {
+			return decision
+		}
+		return newManagedPathBlocked(input, reason, detail)
+	}
+
+	owner, observations, conflicts := checks.owner, checks.global, checks.conflicts
 	relocating := input.Previous != nil &&
 		(input.Previous.Scope() != input.Scope || input.Previous.Destination() != input.Destination)
 	if !relocating {

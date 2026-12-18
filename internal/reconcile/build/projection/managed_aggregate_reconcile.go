@@ -5,7 +5,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/hook"
@@ -21,9 +20,7 @@ func reconcileAggregateDocument(
 	preconditionsByDocument map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,
 	manageUnmanagedMatches bool,
 	replacement *topologyprojection.AgentConfigKeySelection,
-	owner stateauthority.Authority,
-	ownershipEvidence map[ownershipObservationKey]observe.OwnershipObservation,
-	ownershipConflicts map[ownershipObservationKey]struct{},
+	checks ownershipChecks,
 	codecs aggregate.CodecCatalog,
 ) (aggregateDecision, error) {
 	decision, err := reconcileAggregateDocumentSemantics(
@@ -38,12 +35,7 @@ func reconcileAggregateDocument(
 	if err != nil {
 		return aggregateDecision{}, err
 	}
-	return enforceAggregateDecisionOwnership(
-		decision,
-		owner,
-		ownershipEvidence,
-		ownershipConflicts,
-	), nil
+	return enforceAggregateDecisionOwnership(decision, checks), nil
 }
 
 func reconcileAggregateDocumentSemantics(

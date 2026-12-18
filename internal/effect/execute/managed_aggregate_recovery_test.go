@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
@@ -501,12 +503,14 @@ func TestApplyRollsBackMixedAggregateProjectionRowsAfterStatefileFailure(t *test
 
 	desiredItems := managedAggregateItems(t, alphaAfter, gamma, adopt)
 	previousItems := managedAggregateItems(t, alphaBefore, beta, gamma)
+	evidence := managedAggregateEvidence(t, beforeItems, before)
 	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
+		ProjectClaims:          ownershiptest.Unclaimed(evidence),
 		Locked:                 managedLockedSection(t, alphaAfter, gamma, adopt),
 		Expected:               []lock.LockedSubjectContract{alphaAfter, gamma, adopt},
 		Desired:                desiredItems,
 		States:                 managedAggregateStates(t, previousItems),
-		Evidence:               []observe.AggregateEvidence{managedAggregateEvidence(t, beforeItems, before)},
+		Evidence:               []observe.AggregateEvidence{evidence},
 		SelectedTargets:        testSelectedTargets(t, target.TargetClaudeCode),
 		ManageUnmanagedMatches: true,
 		Codecs:                 testAggregateCodecs(),

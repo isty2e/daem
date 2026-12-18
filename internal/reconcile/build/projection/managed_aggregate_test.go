@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/hook"
@@ -173,9 +175,11 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 	requests := aggregateItems(t, guard, other)
 	contract := requests[0].Contribution().Contract()
 	live := aggregateDocumentFor(t, contract, requests[:1])
+	liveEvidence := aggregateEvidence(t, contract, live)
 	facts := InventoryEvidence{
-		Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, live)},
-		Codecs:   aggregatecodec.Catalog(),
+		Evidence:      []observe.AggregateEvidence{liveEvidence},
+		ProjectClaims: ownershiptest.Unclaimed(liveEvidence),
+		Codecs:        aggregatecodec.Catalog(),
 	}
 
 	// The same command bytes may represent a rendered handler or an unresolved template.

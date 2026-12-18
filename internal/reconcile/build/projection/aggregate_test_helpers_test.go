@@ -5,10 +5,15 @@ import (
 
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func buildAggregateDecisionsForTest(input AggregateInput) ([]reconcile.AggregateDecision, error) {
 	input.Codecs = aggregatecodec.Catalog()
+	input.ProjectClaims = ownershiptest.Unclaimed(input.Evidence...)
+	for _, failure := range input.ObservationFailures {
+		ownershiptest.CheckUnclaimed(&input.ProjectClaims, failure.Selection())
+	}
 	return BuildAggregateDecisions(input)
 }
 

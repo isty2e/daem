@@ -1,4 +1,4 @@
-// Package ownership converts resolved global outputs and the shared claim registry into planner observations.
+// Package ownership converts resolved outputs and the shared claim registry into planner observations.
 package ownership
 
 import (
@@ -42,14 +42,15 @@ type ManagedPathInput struct {
 	ConsumerTargets []target.Target
 }
 
-// Result contains the selected state authority and global managed-address observations.
+// Result separates global ownership evidence from project interference.
 type Result struct {
 	Owner          stateauthority.Authority
 	OwnerReference pathauthority.Reference
 	Observations   []observe.OwnershipObservation
+	ProjectClaims  observe.ProjectClaims
 }
 
-// Build resolves and canonicalizes global output identities without mutating the registry.
+// Build resolves selected placements without mutating the registry.
 func Build(input Input) (Result, error) {
 	if input.Resolver == nil {
 		return Result{}, fmt.Errorf("ownership observation destination resolver is required")
@@ -67,6 +68,30 @@ func Build(input Input) (Result, error) {
 	}
 
 	byKey := make(map[observationKey]observe.OwnershipObservation)
+	var project observe.ProjectClaims
+	addProjection := func(address aggregate.ProjectionAddress) error {
+		document := address.Document()
+		if !input.Selection.Includes(document.Target()) {
+			return nil
+		}
+		if document.Scope() == target.ScopeGlobal {
+			return addObservation(byKey, input.Resolver, input.Registry, document.AggregateRoot(), address.Footprint())
+		}
+		if _, checked := project.Competing(document, address.Footprint()); checked {
+			return nil
+		}
+		// An unresolved placement has no observation. Keep other subjects inspectable.
+		resolved, err := input.Resolver(document.AggregateRoot())
+		if err != nil {
+			return nil
+		}
+		location, err := mutation.ObserveDirectoryEntryAuthority(resolved)
+		if err != nil {
+			return nil
+		}
+		return project.Check(document, address.Footprint(), location, input.Registry, nil)
+	}
+
 	for _, desired := range input.ManagedPaths {
 		if desired.Scope != target.ScopeGlobal || !managedPathSelected(desired.ConsumerTargets, input.Selection) {
 			continue
@@ -79,17 +104,7 @@ func Build(input Input) (Result, error) {
 		if err := address.Validate(); err != nil {
 			return Result{}, fmt.Errorf("aggregate projection[%d]: %w", index, err)
 		}
-		document := address.Document()
-		if document.Scope() != target.ScopeGlobal || !input.Selection.Includes(document.Target()) {
-			continue
-		}
-		if err := addObservation(
-			byKey,
-			input.Resolver,
-			input.Registry,
-			document.AggregateRoot(),
-			address.Footprint(),
-		); err != nil {
+		if err := addProjection(address); err != nil {
 			return Result{}, err
 		}
 	}
@@ -109,18 +124,7 @@ func Build(input Input) (Result, error) {
 		}
 	}
 	for _, state := range input.StateAggregates {
-		contribution := state.Contribution()
-		if contribution.Scope() != target.ScopeGlobal ||
-			!input.Selection.Includes(contribution.Target()) {
-			continue
-		}
-		if err := addObservation(
-			byKey,
-			input.Resolver,
-			input.Registry,
-			contribution.AggregateRoot(),
-			contribution.Footprint(),
-		); err != nil {
+		if err := addProjection(state.Contribution().Address()); err != nil {
 			return Result{}, err
 		}
 	}
@@ -139,7 +143,7 @@ func Build(input Input) (Result, error) {
 	for _, key := range keys {
 		observations = append(observations, byKey[key])
 	}
-	return Result{Owner: owner, OwnerReference: statefileAuthority.Reference(), Observations: observations}, nil
+	return Result{Owner: owner, OwnerReference: statefileAuthority.Reference(), Observations: observations, ProjectClaims: project}, nil
 }
 
 func validateRegistryStateAuthority(

@@ -30,6 +30,7 @@ type AggregateInput struct {
 	ManageUnmanagedMatches bool
 	Owner                  stateauthority.Authority
 	Ownership              []observe.OwnershipObservation
+	ProjectClaims          observe.ProjectClaims
 	Codecs                 aggregate.CodecCatalog
 }
 
@@ -129,7 +130,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	if err != nil {
 		return nil, err
 	}
-	ownershipEvidence, ownershipConflicts, err := ownershipObservations(input.Ownership)
+	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.ProjectClaims)
 	if err != nil {
 		return nil, err
 	}
@@ -258,9 +259,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 			preconditions,
 			input.ManageUnmanagedMatches,
 			replacement,
-			input.Owner,
-			ownershipEvidence,
-			ownershipConflicts,
+			checks,
 			input.Codecs,
 		)
 		if err != nil {

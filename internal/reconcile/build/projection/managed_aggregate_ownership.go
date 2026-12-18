@@ -3,8 +3,6 @@ package projection
 import (
 	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -13,19 +11,12 @@ import (
 
 func enforceAggregateDecisionOwnership(
 	decision aggregateDecision,
-	owner stateauthority.Authority,
-	observations map[ownershipObservationKey]observe.OwnershipObservation,
-	conflicts map[ownershipObservationKey]struct{},
+	checks ownershipChecks,
 ) aggregateDecision {
 	changed := false
 	for index := range decision.projections {
 		before := decision.projections[index]
-		after := enforceAggregateProjectionOwnership(
-			before,
-			owner,
-			observations,
-			conflicts,
-		)
+		after := enforceAggregateProjectionOwnership(before, checks)
 		decision.projections[index] = after
 		if before.kind != after.kind || before.reason != after.reason ||
 			before.detail != after.detail {
@@ -43,13 +34,16 @@ func enforceAggregateDecisionOwnership(
 
 func enforceAggregateProjectionOwnership(
 	projection aggregateProjectionDecision,
-	owner stateauthority.Authority,
-	observations map[ownershipObservationKey]observe.OwnershipObservation,
-	conflicts map[ownershipObservationKey]struct{},
+	checks ownershipChecks,
 ) aggregateProjectionDecision {
-	reason, detail := aggregateOwnershipBlock(projection.contract, len(projection.previous) != 0, owner, observations, conflicts)
-	if reason == "" || reason == reconcile.ReasonOwnershipObservationMissing && projection.kind == reconcile.AggregateBlocked {
+	reason, detail := aggregateOwnershipBlock(projection.contract, len(projection.previous) != 0, checks)
+	if reason == "" {
 		return projection
+	}
+	if reason == reconcile.ReasonOwnershipObservationMissing && projection.kind == reconcile.AggregateBlocked {
+		if projection.contract.Address().Document().Scope() == target.ScopeGlobal || preventsProjectCheck(projection.reason) {
+			return projection
+		}
 	}
 	return blockAggregateProjection(projection, reason, detail)
 }
@@ -57,25 +51,23 @@ func enforceAggregateProjectionOwnership(
 func aggregateOwnershipBlock(
 	contract aggregate.ProjectionContract,
 	hasState bool,
-	owner stateauthority.Authority,
-	observations map[ownershipObservationKey]observe.OwnershipObservation,
-	conflicts map[ownershipObservationKey]struct{},
+	checks ownershipChecks,
 ) (reconcile.ActionReason, string) {
 	address := contract.Address()
 	document := address.Document()
-	if document.Scope() != target.ScopeGlobal {
-		return "", ""
+	if document.Scope() == target.ScopeProject {
+		return checks.projectBlock(document, address.Footprint())
 	}
 
 	key := ownershipObservationKey{
 		destination: document.AggregateRoot(),
 		footprint:   address.Footprint(),
 	}
-	observation, observed := observations[key]
-	if !observed || owner.IsZero() {
+	observation, observed := checks.global[key]
+	if !observed || checks.owner.IsZero() {
 		return reconcile.ReasonOwnershipObservationMissing, "durable ownership observation and owner authority are required for a global aggregate projection"
 	}
-	if _, conflicted := conflicts[key]; conflicted {
+	if _, conflicted := checks.conflicts[key]; conflicted {
 		return reconcile.ReasonOwnershipConflict, "global aggregate projection overlaps another managed address"
 	}
 
@@ -94,7 +86,7 @@ func aggregateOwnershipBlock(
 	if _, native := aggregate.AgentConfigSyntaxForCodec(contract.CodecContractID()); native && hasState {
 		matches = observation.CorrelatesClaimAddress()
 	}
-	if !matches || !claim.OwnedBy(owner) {
+	if !matches || !claim.OwnedBy(checks.owner) {
 		return reconcile.ReasonOwnershipConflict, fmt.Sprintf("global aggregate projection is claimed by manifest %q", claim.Owner().ManifestPath())
 	}
 	if claim.State() == ownership.ClaimReserved {

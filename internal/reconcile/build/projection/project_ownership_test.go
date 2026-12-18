@@ -1,0 +1,130 @@
+package projection
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/isty2e/daem/internal/assurance/observe"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/aggregate/codec"
+	"github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/outputtest"
+)
+
+type projectLocation struct {
+	exact   pathauthority.Exact
+	missing pathauthority.Provisional
+}
+
+func (l projectLocation) Exact() (pathauthority.Exact, bool) { return l.exact, !l.exact.IsZero() }
+func (l projectLocation) Provisional() (pathauthority.Provisional, bool) {
+	return l.missing, !l.missing.IsZero()
+}
+
+func TestProjectHookRequiresOwnershipCheckBeforeOfferingAdoption(t *testing.T) {
+	guard := aggregateHookContract(t, "guard", "echo guard")
+	desired := aggregateItems(t, guard)
+	contract := desired[0].Contribution().Contract()
+	live := aggregateDocumentFor(t, contract, desired)
+	input := AggregateInput{
+		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard},
+		Desired: desired, Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, live)},
+		SelectedTargets: planSelectedTargets(t, target.TargetCodex), Codecs: aggregatecodec.Catalog(),
+	}
+	decisions, err := BuildAggregateDecisions(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := onlyAggregateDecision(t, decisions).Reason(); got != reconcile.ReasonOwnershipObservationMissing {
+		t.Fatalf("unchecked hook exposed a deferrable conflict: %s", got)
+	}
+}
+
+func TestProjectInterference(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	self := aggregateOwnershipAuthority(t, root, "self")
+	foreign := aggregateOwnershipAuthority(t, root, "foreign")
+	document, err := aggregate.NewDocumentAddress(target.TargetPi, target.ScopeProject, outputtest.Parse(t, ".pi/settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := pathtest.DarwinCaseSensitive(filepath.Join(root, "cfg"))
+	file := pathtest.DarwinCaseSensitive(filepath.Join(parent.Key(), "Café"))
+	missing, err := pathauthority.NewProvisional(file.Key(), file.Witness(), parent.Key(), parent.Witness())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact, provisional := projectLocation{exact: file}, projectLocation{missing: missing}
+	a, b := outputtest.KeyFootprint(t, "a"), outputtest.KeyFootprint(t, "b")
+	whole := output.WholePathFootprint()
+
+	claim := func(path pathauthority.Exact, unit output.Footprint, owner stateauthority.Authority, reserved bool) ownership.Claim {
+		t.Helper()
+		address, err := ownership.NewManagedAddress(path, unit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c ownership.Claim
+		if reserved {
+			c, err = ownership.NewReservedClaim(address, owner, "pending")
+		} else {
+			c, err = ownership.NewActiveClaim(address, owner)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	activeA, activeB := claim(file, a, foreign, false), claim(file, b, foreign, false)
+	reservedA, reservedB := claim(file, a, self, true), claim(file, b, self, true)
+	own := claim(file, a, self, false)
+	if reason, _ := (ownershipChecks{owner: self}).projectBlock(document, a); reason != reconcile.ReasonOwnershipObservationMissing {
+		t.Fatalf("unchecked project key: %s", reason)
+	}
+	for _, tc := range []struct {
+		name     string
+		location projectLocation
+		unit     output.Footprint
+		claims   []ownership.Claim
+		local    []ownership.Claim
+		want     reconcile.ActionReason
+	}{
+		{"checked empty", exact, a, nil, nil, ""},
+		{"disjoint", exact, a, []ownership.Claim{activeB}, nil, ""},
+		{"parent key", exact, outputtest.KeyFootprint(t, "a", "sub"), []ownership.Claim{activeA}, nil, reconcile.ReasonOwnershipConflict},
+		{"foreign reservation", exact, a, []ownership.Claim{claim(file, a, foreign, true)}, nil, reconcile.ReasonOwnershipConflict},
+		{"own global", exact, a, []ownership.Claim{own}, nil, reconcile.ReasonOwnershipConflict},
+		{"own native", exact, a, []ownership.Claim{own}, []ownership.Claim{own}, ""},
+		{"native and foreign", exact, whole, []ownership.Claim{own, activeB}, []ownership.Claim{own}, reconcile.ReasonOwnershipConflict},
+		{"own reservation", exact, a, []ownership.Claim{reservedA}, nil, reconcile.ReasonOwnershipReserved},
+		{"reservation sorts first", exact, whole, []ownership.Claim{reservedA, activeB}, nil, reconcile.ReasonOwnershipConflict},
+		{"foreign sorts first", exact, whole, []ownership.Claim{activeA, reservedB}, nil, reconcile.ReasonOwnershipConflict},
+		{"provisional ancestor", provisional, a, []ownership.Claim{claim(parent, whole, foreign, false)}, nil, reconcile.ReasonOwnershipConflict},
+		{"provisional exact key", provisional, a, []ownership.Claim{activeA}, nil, reconcile.ReasonOwnershipConflict},
+		{"provisional disjoint", provisional, a, []ownership.Claim{activeB}, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checks := ownershipChecks{owner: self}
+			registry, err := ownership.NewRegistry(tc.claims)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checks.project.Check(document, tc.unit, tc.location, registry, tc.local); err != nil {
+				t.Fatal(err)
+			}
+			got, detail := checks.projectBlock(document, tc.unit)
+			if got != tc.want || tc.want == reconcile.ReasonOwnershipConflict && tc.unit == whole && !strings.Contains(detail, foreign.ManifestPath()) {
+				t.Fatalf("got %s (%s), want %s", got, detail, tc.want)
+			}
+		})
+	}
+}

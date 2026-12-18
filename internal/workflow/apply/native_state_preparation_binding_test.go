@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -143,6 +145,7 @@ args = ["-y", "@upstash/context7-mcp"]
 	}
 	remove, err := projectionbuild.BuildAggregateDecisions(projectionbuild.AggregateInput{
 		Locked: locked, States: rows, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
+		ProjectClaims: ownershiptest.Unclaimed(evidence),
 	})
 	if err != nil || len(remove) != 1 || remove[0].IsBlocked() || !remove[0].MutatesHost() {
 		t.Fatal("actual MCP before/absence did not produce a removing decision", err)

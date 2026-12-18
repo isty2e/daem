@@ -4,12 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -122,16 +121,11 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	if err != nil {
 		return Assessment{}, err
 	}
-	var ownership []observe.OwnershipObservation
+	var ownership ownershipobserve.Result
 	for _, address := range inputs.ownershipProjections() {
-		if address.Document().Scope() != target.ScopeGlobal {
-			continue
-		}
-		observed, err := projection.Global(ctx, address.Document(), address.Footprint())
-		if err != nil {
+		if err := collectNativeOwnership(ctx, projection, address.Document(), address.Footprint(), &ownership); err != nil {
 			return Assessment{}, err
 		}
-		ownership = append(ownership, observed)
 	}
 	targets, err := reconcile.NewSelectedTargets(input.Selection.Targets())
 	if err != nil {
@@ -140,7 +134,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	decisions, err := reconcileprojection.BuildNativeReplacementDecisions(reconcileprojection.AggregateInput{
 		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired,
 		States: inputs.states, Evidence: observations.evidence, ObservationFailures: observations.failures,
-		SelectedTargets: targets, Owner: input.Native.Owner, Ownership: ownership, Codecs: input.Codecs,
+		SelectedTargets: targets, Owner: input.Native.Owner, Ownership: ownership.Observations, ProjectClaims: ownership.ProjectClaims, Codecs: input.Codecs,
 	}, keySelection)
 	if err != nil {
 		return Assessment{}, err
@@ -156,9 +150,9 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	return Assessment{
 		StatePath: input.Paths.StatefilePath, CurrentState: before, GlobalCarrierClaims: claims,
 		Reconciliation: result, AggregateEvidence: observations.evidence,
-		Owner: input.Native.Owner, Ownership: ownership, SelectedTargets: targets,
-		OwnerReference: input.Native.OwnerReference,
-		NativeSources:  []lockobserve.NativeSourceObservation{source},
-		nativeRegistry: input.Native.Registry,
+		Owner: input.Native.Owner, Ownership: ownership.Observations, SelectedTargets: targets,
+		OwnerReference:   input.Native.OwnerReference,
+		NativeSources:    []lockobserve.NativeSourceObservation{source},
+		observedRegistry: input.Native.Registry,
 	}, nil
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
@@ -202,6 +204,7 @@ func hookAggregateInsertionEffect(t *testing.T, before aggregate.Document) effec
 	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
 		Locked: locked, Expected: []lock.LockedSubjectContract{lockedContract},
 		Desired: []aggregate.SubjectContribution{item}, Evidence: []observe.AggregateEvidence{evidence},
+		ProjectClaims:   ownershiptest.Unclaimed(evidence),
 		SelectedTargets: testSelectedTargets(t, target.TargetCodex),
 		Codecs:          testAggregateCodecs(),
 	})

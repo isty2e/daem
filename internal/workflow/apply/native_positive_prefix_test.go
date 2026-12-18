@@ -3,6 +3,8 @@ package apply
 import (
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -186,6 +188,7 @@ func TestPositiveNativePrefixAndFreshSuffixPreserveDistinctRetirements(t *testin
 	input := projectionbuild.AggregateInput{
 		Locked: desired.file.Locked, Expected: desired.observed.Projections(), Desired: items,
 		States: states, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
+		ProjectClaims: ownershiptest.Unclaimed(evidence),
 	}
 	complete, err := projectionbuild.BuildAggregateDecisions(input)
 	if err != nil {

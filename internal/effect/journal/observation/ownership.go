@@ -20,9 +20,10 @@ import (
 )
 
 type nativePlanningOwnershipBaseline struct {
-	namespace  journalnamespace.DocumentNamespace
-	comparison pathauthority.Exact
-	claims     []ownership.Claim
+	namespace     journalnamespace.DocumentNamespace
+	comparison    pathauthority.Exact
+	claims        []ownership.Claim
+	projectClaims []ownership.Claim
 }
 
 // OwnershipProjection answers read-only questions about the batch's
@@ -85,6 +86,21 @@ func (batch Batch) Ownership(ctx context.Context) (OwnershipProjection, error) {
 			}
 		}
 		baseline := nativePlanningOwnershipBaseline{namespace: namespace, comparison: comparison, claims: claims}
+		var projects []aggregate.DocumentAddress
+		for _, alias := range namespace.Addresses() {
+			if alias.Scope() == target.ScopeProject {
+				projects = append(projects, alias)
+			}
+		}
+		recorded, err := before.Footprints(ctx, projects)
+		if err != nil {
+			return OwnershipProjection{}, err
+		}
+		for _, claim := range claims {
+			if _, ok := recorded[claim.Address().Footprint()]; ok {
+				baseline.projectClaims = append(baseline.projectClaims, claim)
+			}
+		}
 		for _, alias := range namespace.Addresses() {
 			baselines[alias] = baseline
 		}
@@ -101,6 +117,19 @@ func (projection OwnershipProjection) validate(ctx context.Context) error {
 		return fmt.Errorf("native ownership projection and context are required")
 	}
 	return errors.Join(ctx.Err(), projection.budget.RequireCapturePending())
+}
+
+// Project leaves this namespace's verified project claims to local participant
+// checks. Even this owner's global claims still compete with the project.
+func (projection OwnershipProjection) Project(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint, checks *observe.ProjectClaims) error {
+	if err := projection.validate(ctx); err != nil {
+		return err
+	}
+	baseline, present := projection.baselines[alias]
+	if !present {
+		return fmt.Errorf("project ownership requires an observed alias")
+	}
+	return checks.Check(alias, footprint, baseline.namespace.Observation(), projection.registry, baseline.projectClaims)
 }
 
 func (projection OwnershipProjection) Global(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint) (observe.OwnershipObservation, error) {

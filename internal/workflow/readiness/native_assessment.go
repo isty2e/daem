@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
+	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
@@ -270,30 +271,29 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	if !ordinary.Owner.Equal(native.Owner) {
 		return ownershipobserve.Result{}, fmt.Errorf("state authority changed during native assessment")
 	}
-	result := ordinary.Observations
 	for _, alias := range nativePaths {
-		if alias.Scope() != target.ScopeGlobal {
-			continue
-		}
-		observed, err := projection.Global(ctx, alias, output.WholePathFootprint())
-		if err != nil {
+		if err := collectNativeOwnership(ctx, projection, alias, output.WholePathFootprint(), &ordinary); err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		result = append(result, observed)
 	}
 	for _, address := range nativeProjections {
-		if address.Document().Scope() != target.ScopeGlobal {
-			continue
-		}
-		observed, err := projection.Global(ctx, address.Document(), address.Footprint())
-		if err != nil {
+		if err := collectNativeOwnership(ctx, projection, address.Document(), address.Footprint(), &ordinary); err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		result = append(result, observed)
 	}
-	ordinary.Owner = native.Owner
-	ordinary.Observations = result
 	return ordinary, nil
+}
+
+func collectNativeOwnership(ctx context.Context, projection journalobservation.OwnershipProjection, alias aggregate.DocumentAddress, footprint output.Footprint, result *ownershipobserve.Result) error {
+	if alias.Scope() == target.ScopeProject {
+		return projection.Project(ctx, alias, footprint, &result.ProjectClaims)
+	}
+	observed, err := projection.Global(ctx, alias, footprint)
+	if err != nil {
+		return err
+	}
+	result.Observations = append(result.Observations, observed)
+	return nil
 }
 
 func retainedNativeDocument(native []nativeAssessmentSources, address aggregate.DocumentAddress) (aggregate.Document, *recovery.PermissionMode, bool) {
