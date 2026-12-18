@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
@@ -55,26 +54,21 @@ func TestNativeSourcePartitionPreservesActualAbsenceAndOtherIntent(t *testing.T)
 				}
 			}
 			fixture.refreshEpoch(t)
-			prepared, err := PrepareNativeSources(t.Context(), fixture.input)
+			prepared, err := fixture.assessModes(t.Context(), false)
 			if variant == "retargeted" {
-				if err == nil || prepared.Validate() == nil || len(prepared.RemainingManagedPaths()) != 0 {
+				if err == nil {
 					t.Fatal("a different placement reused the old whole baseline", err)
 				}
 				return
 			}
-			if err != nil || prepared.Validate() != nil || len(prepared.Narrowings()) != 0 || len(prepared.RemainingManagedPaths()) != 1 || !prepared.RemainingManagedPaths()[0].Equal(fixture.observation.Before.ManagedPaths()[0]) {
+			if err != nil || len(prepared.narrowings) != 0 || prepared.control.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
 				t.Fatal("absence, whole intent or a different declaration consumed prior ownership", err)
-			}
-			remaining := prepared.RemainingManagedPaths()
-			remaining[0] = durable.ManagedPathState{}
-			if !prepared.RemainingManagedPaths()[0].Equal(fixture.observation.Before.ManagedPaths()[0]) {
-				t.Fatal("returned remaining rows mutated the partition")
 			}
 			wantSources := 1
 			if variant == "declaration removed" || variant == "unselected" {
 				wantSources = 0
 			}
-			if len(prepared.Sources()) != wantSources {
+			if len(prepared.sources) != wantSources {
 				t.Fatal("selected source coverage changed")
 			}
 		})
@@ -99,8 +93,8 @@ func TestNativeSourcePartitionDiscardsEarlierValidSourceOnLaterFailure(t *testin
 		t.Fatal("first source must actually remain usable", err)
 	}
 	requireNativePreparationFile(t, secondPath, []byte(`{"changed":true}`))
-	prepared, err := PrepareNativeSources(t.Context(), fixture.input)
-	if err == nil || prepared.Validate() == nil || len(prepared.Sources()) != 0 || len(prepared.Narrowings()) != 0 || len(prepared.RemainingManagedPaths()) != 0 {
+	prepared, err := fixture.assessModes(t.Context(), false)
+	if err == nil || len(prepared.sources) != 0 || len(prepared.narrowings) != 0 {
 		t.Fatal("late source failure returned a usable earlier prefix", err)
 	}
 }

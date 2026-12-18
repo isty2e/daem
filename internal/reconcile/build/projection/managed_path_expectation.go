@@ -45,6 +45,20 @@ func (expectation ManagedPathExpectation) decisionInput() reconcile.ManagedPathD
 	}
 }
 
+func supplyFileFacts(facts *reconcile.ManagedPathDecisionInput, supply lock.LockedSubjectContract) error {
+	use, ok := supply.ExactFileUse()
+	if !ok || use.Scope() != facts.Scope {
+		return fmt.Errorf("managed file subject %q exact file use is missing or has the wrong scope", facts.Subject)
+	}
+	materialized, ok := supply.MaterializedFileIdentity()
+	if !ok {
+		return fmt.Errorf("managed file subject %q materialized identity is missing", facts.Subject)
+	}
+	facts.DesiredHash = materialized.ContentHash()
+	facts.DesiredFileMode = managedFileDesiredMode(facts.PermissionPolicy, facts.DesiredFileMode, use.Executable())
+	return nil
+}
+
 // Subject returns the expected projection identity.
 func (expectation ManagedPathExpectation) Subject() topology.SubjectID {
 	return expectation.subject()

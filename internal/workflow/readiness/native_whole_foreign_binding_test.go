@@ -45,9 +45,9 @@ func TestNativeWholeAdoptionRefusesForeignProjectBindingWithoutClaim(t *testing.
 		t.Fatal(err)
 	}
 	reads, budget := fixture.reader.reads, fixture.observation.Budget.RemainingBytes()
-	plan, err := PrepareNativeWholeAdoption(t.Context(), fixture.adoption(t, true))
-	if err != nil || plan.Validate() != nil || !plan.Decision().IsBlocked() || len(plan.RetiredSubjects()) != 0 {
-		t.Fatal("whole adoption ignored a foreign project-key participant without an exclusive claim", err)
+	plan := fixture.adoption(t, true)
+	if !plan.file.IsBlocked() || len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) {
+		t.Fatal("whole adoption ignored a foreign project-key participant without an exclusive claim")
 	}
 	hostAfter, hostErr := os.ReadFile(fixture.hostPath)
 	registryAfter, registryErr := os.ReadFile(fixture.registryPath)

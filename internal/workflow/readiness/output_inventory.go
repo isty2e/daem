@@ -133,7 +133,11 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, plan.managedInputs.requests, false, native...)
+	paths, err := preparePathObservations(ctx, plan.managedInputs.requests, native...)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
+	managedEvidence, err := paths.observe(ctx, input.Resolver, false)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
 	}

@@ -237,26 +237,28 @@ func sameManagedPathConsumers(left []target.Target, right []target.Target) bool 
 	return true
 }
 
+func (checks ownershipChecks) enforceSettingFileOwnership(decision managedPathDecision) managedPathDecision {
+	finding := checks.settingFileBlock(decision.input, decision.Kind() != reconcile.ManagedPathNoOp)
+	if finding.Overrides(decision.Reason()) {
+		return newManagedPathBlocked(decision.input, finding.Reason, finding.Detail)
+	}
+	return decision
+}
+
 func enforceManagedPathOwnership(
 	decision managedPathDecision,
 	hasState bool,
 	checks ownershipChecks,
 ) managedPathDecision {
-	preblocked := decision.IsBlocked()
 	input := decision.input
+	if aggregate.IsAgentConfigDocumentSubject(input.Subject) {
+		return checks.enforceSettingFileOwnership(decision)
+	}
 	if decision.Reason().IsLockReadinessError() {
 		return decision
 	}
-	if reason, detail := checks.settingFileBlock(input, decision.Kind() != reconcile.ManagedPathNoOp); reason != "" {
-		if reason == reconcile.ReasonOwnershipObservationMissing && preblocked && preventsProjectCheck(decision.Reason()) {
-			return decision
-		}
-		return newManagedPathBlocked(input, reason, detail)
-	}
-	if aggregate.IsAgentConfigDocumentSubject(input.Subject) {
-		return decision
-	}
 
+	preblocked := decision.IsBlocked()
 	owner, observations, conflicts := checks.owner, checks.global, checks.conflicts
 	relocating := input.Previous != nil &&
 		(input.Previous.Scope() != input.Scope || input.Previous.Destination() != input.Destination)

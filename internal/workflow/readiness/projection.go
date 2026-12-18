@@ -46,8 +46,6 @@ type projectionPlanningInput struct {
 	ownership              []observe.OwnershipObservation
 	settings               setting.Control
 	codecs                 aggregate.CodecCatalog
-	nativeNarrowings       []reconcile.NativeNarrowingAction
-	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
 
 func buildProjectionDecisions(input projectionPlanningInput) (
@@ -83,7 +81,6 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		ExcludedScripts:        excludedScripts(input.environment),
 		Owner:                  input.owner, Ownership: input.ownership,
 		Settings:                     input.settings,
-		WholeAdoptions:               input.nativeWholeAdoptions,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})
 	if err != nil {
@@ -104,47 +101,9 @@ func excludedScripts(environment desired.Environment) map[topology.SubjectID]boo
 }
 
 func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconcile.AggregateDecision, error) {
-	aggregateLocked := input.locked
-	if len(input.nativeNarrowings) != 0 {
-		consumed := make(map[topology.SubjectID]struct{})
-		for _, action := range input.nativeNarrowings {
-			for _, item := range action.DesiredContributions() {
-				consumed[item.SubjectID()] = struct{}{}
-			}
-		}
-		var remaining []lock.LockedSubjectContract
-		for _, subject := range input.locked.Subjects() {
-			if _, found := consumed[subject.SubjectID()]; !found {
-				remaining = append(remaining, subject)
-			}
-		}
-		var err error
-		aggregateLocked, err = lock.NewLockedSection(remaining, input.locked.OrderConstraints())
-		if err != nil {
-			return nil, err
-		}
-	}
-	constraints := append([]reconcileprojection.AggregateSubjectConstraint(nil), input.aggregateConstraints...)
-	for _, adoption := range input.nativeWholeAdoptions {
-		decision := adoption.Decision()
-		if !decision.IsBlocked() {
-			continue
-		}
-		change, ok := input.settings.Change(decision.Subject())
-		if !ok {
-			return nil, fmt.Errorf("whole adoption lacks its recorded participants")
-		}
-		for _, key := range change.Keys {
-			constraint, err := reconcileprojection.NewAggregateSubjectConstraint(key, decision.Reason(), decision.Detail())
-			if err != nil {
-				return nil, err
-			}
-			constraints = append(constraints, constraint)
-		}
-	}
 	aggregates, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Locked: aggregateLocked, Expected: input.aggregateExpected, Desired: input.aggregateDesired,
-		Constraints: constraints,
+		Locked: input.locked, Expected: input.aggregateExpected, Desired: input.aggregateDesired,
+		Constraints: input.aggregateConstraints,
 		States:      input.aggregateStates, Evidence: input.aggregateEvidence,
 		ObservationFailures:    input.aggregateFailures,
 		PreconditionEvidence:   input.aggregatePreconditions,

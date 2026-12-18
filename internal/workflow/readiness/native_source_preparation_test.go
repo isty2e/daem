@@ -46,7 +46,6 @@ import (
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
-	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/source"
 
@@ -56,8 +55,16 @@ import (
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
+type nativeModeFixtureInput struct {
+	Environment desired.Environment
+	Selection   targetselection.Selection
+	SourceEpoch lockobserve.SourceEpoch
+	Documents   journalpublication.NativeDocumentObservationBatch
+	Codecs      aggregate.CodecCatalog
+}
+
 type nativePreparationFixture struct {
-	input        NativeSourcePreparationInput
+	input        nativeModeFixtureInput
 	observation  journalobservation.Input
 	config       agentconfig.Config
 	paths        daempaths.Paths
@@ -217,7 +224,7 @@ func newNativePreparationFixtureAt(t *testing.T, scope target.Scope, fragment, n
 		t.Fatal(err)
 	}
 	fixture := nativePreparationFixture{
-		input:       NativeSourcePreparationInput{Environment: environment, Selection: selection, Documents: documents, Codecs: codecs},
+		input:       nativeModeFixtureInput{Environment: environment, Selection: selection, Documents: documents, Codecs: codecs},
 		observation: observation, config: config, paths: paths, sourcePath: sourcePath,
 		hostPath: hostPath, registryPath: registryPath, original: original, codec: codec,
 	}
@@ -261,31 +268,21 @@ func TestNativeSourcePreparationConsumesActualWholeBeforeGenericRemoval(t *testi
 					t.Fatal(err)
 				}
 				remainingBytes := fixture.observation.Budget.RemainingBytes()
-				prepared, err := PrepareNativeSources(t.Context(), fixture.input)
-				if err != nil || prepared.Validate() != nil || len(prepared.Sources()) != 1 || len(prepared.Narrowings()) != 1 || len(prepared.RemainingManagedPaths()) != 0 {
+				prepared, err := fixture.assessModes(t.Context(), false)
+				if err != nil || len(prepared.sources) != 1 || len(prepared.narrowings) != 1 || !prepared.control.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
 					t.Fatal("real source and persisted whole baseline did not form a pre-removal transition", err)
 				}
-				action := prepared.Narrowings()[0]
+				action := prepared.narrowings[0]
 				if !action.Baseline().Equal(fixture.observation.Before.ManagedPaths()[0]) || !bytes.Equal(action.CurrentDocument().Content(), fixture.original) {
 					t.Fatal("partition lost actual before state or original bytes")
 				}
 				_, hasPlan := action.KeyPlan()
-				if hasPlan == (fragment == `{}`) || (len(prepared.Sources()[0].Projections()) == 0) != (fragment == `{}`) {
+				if hasPlan == (fragment == `{}`) || (len(prepared.sources[0].Projections()) == 0) != (fragment == `{}`) {
 					t.Fatal("empty source became absent intent or a content deletion")
 				}
-				state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.input.Documents.Evidence().BeforeState(), Narrowings: prepared.Narrowings(), StateCodec: fixture.codec})
+				state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.input.Documents.Evidence().BeforeState(), Narrowings: prepared.narrowings, StateCodec: fixture.codec})
 				if err != nil || len(state.ManagedPathEffects()) != 0 || len(state.AfterState().ManagedPaths()) != 0 || len(state.Narrowings()) != 1 || (len(state.AfterState().ManagedAggregates()) == 0) != (fragment == `{}`) {
 					t.Fatal("produced narrowing lost its state-only release or manufactured whole deletion", err)
-				}
-				views := prepared.Narrowings()
-				views[0] = reconcile.NativeNarrowingAction{}
-				if prepared.Narrowings()[0].Validate() != nil {
-					t.Fatal("returned narrowing slice mutated preparation")
-				}
-				sources := prepared.Sources()
-				sources[0] = lockobserve.NativeSourceObservation{}
-				if prepared.Sources()[0].Validate() != nil {
-					t.Fatal("returned source slice mutated preparation")
 				}
 				hostAfter, hostErr := os.ReadFile(fixture.hostPath)
 				registryAfter, registryErr := os.ReadFile(fixture.registryPath)
@@ -318,8 +315,8 @@ func TestNativeSourcePreparationFailureHasNoUsablePrefix(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prepared, err := PrepareNativeSources(ctx, fixture.input)
-			if err == nil || prepared.Validate() == nil || len(prepared.Narrowings()) != 0 || len(prepared.Sources()) != 0 || len(prepared.RemainingManagedPaths()) != 0 {
+			prepared, err := fixture.assessModes(ctx, false)
+			if err == nil || len(prepared.narrowings) != 0 || len(prepared.sources) != 0 {
 				t.Fatal("failed readiness exposed a usable source/action/state prefix", err)
 			}
 			if fault == "canceled" && !errors.Is(err, context.Canceled) {
@@ -365,11 +362,11 @@ func TestNativeSourcePreparationPreservesOtherRowsInCompleteBefore(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := PrepareNativeSources(t.Context(), fixture.input)
-	if err != nil || len(prepared.Narrowings()) != 1 || len(prepared.RemainingManagedPaths()) != 1 || !prepared.RemainingManagedPaths()[0].Equal(other) || !fixture.input.Documents.Evidence().BeforeState().Equal(complete) {
+	prepared, err := fixture.assessModes(t.Context(), false)
+	if err != nil || len(prepared.narrowings) != 1 || prepared.control.Incorporated(other.Subject()) || !fixture.input.Documents.Evidence().BeforeState().Equal(complete) {
 		t.Fatal("narrowing consumed unrelated state or truncated canonical before", err)
 	}
-	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: complete, Narrowings: prepared.Narrowings(), StateCodec: fixture.codec})
+	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: complete, Narrowings: prepared.narrowings, StateCodec: fixture.codec})
 	if err != nil || len(state.AfterState().ManagedPaths()) != 1 || !state.AfterState().ManagedPaths()[0].Equal(other) {
 		t.Fatal("state consumer lost a row outside the narrowing", err)
 	}

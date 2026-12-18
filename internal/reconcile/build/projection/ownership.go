@@ -33,33 +33,26 @@ func newOwnershipChecks(owner stateauthority.Authority, global []observe.Ownersh
 	return ownershipChecks{owner: owner, global: indexed, conflicts: conflicts, control: settings}, nil
 }
 
-// A lock or placement failure can prevent observation in the first place.
-// A deferrable live conflict must never hide an unchecked placement.
-func preventsProjectCheck(reason reconcile.ActionReason) bool {
-	return reason.IsLockReadinessError() || reason == reconcile.ReasonDestinationConflict || reason == reconcile.ReasonMissingLiveObservation
-}
-
-func (checks ownershipChecks) settingFileBlock(input reconcile.ManagedPathDecisionInput, transition bool) (reconcile.ActionReason, string) {
+func (checks ownershipChecks) settingFileBlock(input reconcile.ManagedPathDecisionInput, transition bool) setting.Finding {
 	if !aggregate.IsAgentConfigDocumentSubject(input.Subject) {
-		return "", ""
+		return setting.Finding{}
 	}
-	check := func(subject topology.SubjectID, scope target.Scope, destination output.Destination, consumers []target.Target) (reconcile.ActionReason, string) {
+	check := func(subject topology.SubjectID, scope target.Scope, destination output.Destination, consumers []target.Target) setting.Finding {
 		if len(consumers) != 1 {
-			return reconcile.ReasonOwnershipObservationMissing, "project configuration file requires one target"
+			return setting.Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: "project configuration file requires one target"}
 		}
 		document, err := aggregate.NewDocumentAddress(consumers[0], scope, destination)
 		if err != nil {
-			return reconcile.ReasonOwnershipObservationMissing, err.Error()
+			return setting.Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: err.Error()}
 		}
-		finding := checks.control.Plan(subject, document, output.WholePathFootprint(), transition)
-		return finding.Reason, finding.Detail
+		return checks.control.Plan(subject, document, output.WholePathFootprint(), transition)
 	}
 
 	if previous := input.Previous; previous != nil {
-		reason, detail := check(previous.Subject(), previous.Scope(), previous.Destination(), previous.ConsumerTargets())
-		if reason != "" || previous.Scope() == input.Scope && previous.Destination() == input.Destination &&
+		finding := check(previous.Subject(), previous.Scope(), previous.Destination(), previous.ConsumerTargets())
+		if finding.Reason != "" || previous.Scope() == input.Scope && previous.Destination() == input.Destination &&
 			(len(input.ConsumerTargets) == 0 || sameManagedPathConsumers(previous.ConsumerTargets(), input.ConsumerTargets)) {
-			return reason, detail
+			return finding
 		}
 	}
 	return check(input.Subject, input.Scope, input.Destination, input.ConsumerTargets)

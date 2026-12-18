@@ -5,7 +5,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -26,13 +25,11 @@ func (selected selectedTargets) Includes(target target.Target) bool {
 	return ok
 }
 
-func expectedAggregateSubjects(
-	locked lock.LockedSection,
-	values []lock.LockedSubjectContract,
+func (input AggregateInput) expectedAggregateSubjects(
 	selection selectedTargets,
-	projections reconcile.SelectedProjections,
-	codecs aggregate.CodecCatalog,
 ) (map[topology.SubjectID]aggregate.SubjectContribution, []aggregateBlockedSubject, error) {
+	values, locked := input.Expected, input.Locked
+	projections := input.SelectedProjections
 	expected := make(map[topology.SubjectID]aggregate.SubjectContribution, len(values))
 	blocked := make([]aggregateBlockedSubject, 0)
 	for index, contract := range values {
@@ -74,7 +71,7 @@ func expectedAggregateSubjects(
 		}
 	}
 	for _, contract := range locked.Subjects() {
-		if !projections.Includes(contract.SubjectID()) {
+		if !projections.Includes(contract.SubjectID()) || input.Settings.Incorporated(contract.SubjectID()) {
 			continue
 		}
 		contribution, ok, err := aggregateContributionFromLocked(contract)
@@ -84,7 +81,7 @@ func expectedAggregateSubjects(
 		if !ok || !selection.Includes(contribution.Contribution().Target()) {
 			continue
 		}
-		if _, admitted := codecs.Lookup(contribution.Contribution().CodecContractID()); !admitted {
+		if _, admitted := input.Codecs.Lookup(contribution.Contribution().CodecContractID()); !admitted {
 			continue
 		}
 		if _, declared := expected[contract.SubjectID()]; !declared {

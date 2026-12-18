@@ -31,7 +31,6 @@ import (
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
-	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -224,7 +223,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if err != nil {
 		return Assessment{}, err
 	}
-	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
+	if _, err := verifyNativeSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
 		return Assessment{}, NativeAssessmentError(err)
 	}
 	if native.removals != nil {
@@ -266,22 +265,7 @@ func buildAssessment(
 		globalCarrierClaims.Claims()...,
 	)
 
-	if projections.Restricted() && len(native) != 0 && native[0].preparation != nil {
-		if err := rejectSelectedOwnershipTransitions(projections, *native[0].preparation); err != nil {
-			return Assessment{}, err
-		}
-		native = append([]nativeAssessmentSources(nil), native...)
-		native[0].preparation = nil
-	}
-
 	states := currentState.ManagedPaths()
-	var narrowings []reconcile.NativeNarrowingAction
-	var wholeAdoptions []reconcileprojection.NativeWholeAdoptionPlan
-	if len(native) != 0 && native[0].preparation != nil {
-		states = native[0].preparation.RemainingManagedPaths()
-		narrowings = native[0].preparation.Narrowings()
-		wholeAdoptions = native[0].preparation.WholeAdoptions()
-	}
 	knownAssets, err := recordedHookAssets(states, resolver)
 	if err != nil {
 		return Assessment{}, err
@@ -313,32 +297,8 @@ func buildAssessment(
 			}
 		}
 	}
-	if err := aggregateInputs.observeForPlanning(ctx, resolver, selection, codecs, physicalBudget, projections, native...); err != nil {
-		return Assessment{}, err
-	}
-	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, projections)
-	aggregateInputs.hookProposals = proposals
-	if err != nil {
-		return Assessment{}, err
-	}
-	selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
-	if err != nil {
-		return Assessment{}, err
-	}
-	selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
-		return !projections.Includes(contract.SubjectID())
-	})
-	mcpContracts, err := observationCoveredMCPProjectionContracts(
-		selectedMCPContracts, aggregateInputs.aggregateDocumentObservations,
-	)
-	if err != nil {
-		return Assessment{}, err
-	}
-	if projections.Restricted() && len(mcpContracts) != len(selectedMCPContracts) {
-		return Assessment{}, fmt.Errorf("selected MCP setting lacks matching observation evidence")
-	}
 	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
-	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, operationContext == reconcile.ContextInspect, native...)
+	pathReads, err := preparePathObservations(ctx, managedInputs.requests, native...)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
@@ -375,8 +335,59 @@ func buildAssessment(
 	}
 	ownershipResult.Observations = qualifiedOwnership
 	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.SettingClaims)
-	if len(native) != 0 && native[0].preparation != nil {
-		settings = settings.WithChanges(native[0].preparation.changes)
+	var narrowings []reconcile.NativeNarrowingAction
+	if len(native) != 0 && len(native[0].configurations) != 0 {
+		modes, err := native[0].observeModes(ctx, projections, pathReads.retained, codecs)
+		if err != nil {
+			return Assessment{}, err
+		}
+		settings, err = settings.ResolveModes(modes.evidence, manageUnmanagedMatches)
+		if err != nil {
+			return Assessment{}, err
+		}
+		narrowings, err = modes.renderNarrowings(ctx, settings)
+		if err != nil {
+			return Assessment{}, err
+		}
+		managedInputs.states = slices.DeleteFunc(managedInputs.states, func(state durable.ManagedPathState) bool {
+			return settings.Incorporated(state.Subject())
+		})
+		for key := range pathReads.retained {
+			if settings.Incorporated(key.subject) {
+				delete(pathReads.retained, key)
+			}
+		}
+		aggregateInputs.projectModes(settings)
+		ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
+	}
+
+	if err := aggregateInputs.observeForPlanning(ctx, resolver, selection, codecs, physicalBudget, projections, native...); err != nil {
+		return Assessment{}, err
+	}
+	managedEvidence, err := pathReads.observe(ctx, resolver, operationContext == reconcile.ContextInspect)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
+	}
+	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, projections)
+	aggregateInputs.hookProposals = proposals
+	if err != nil {
+		return Assessment{}, err
+	}
+	selectedMCPContracts, err := selectedMCPProjectionContracts(locked, selection)
+	if err != nil {
+		return Assessment{}, err
+	}
+	selectedMCPContracts = slices.DeleteFunc(selectedMCPContracts, func(contract lock.LockedSubjectContract) bool {
+		return !projections.Includes(contract.SubjectID())
+	})
+	mcpContracts, err := observationCoveredMCPProjectionContracts(
+		selectedMCPContracts, aggregateInputs.aggregateDocumentObservations,
+	)
+	if err != nil {
+		return Assessment{}, err
+	}
+	if projections.Restricted() && len(mcpContracts) != len(selectedMCPContracts) {
+		return Assessment{}, fmt.Errorf("selected MCP setting lacks matching observation evidence")
 	}
 
 	planInput := assessmentPlanInput{
@@ -391,7 +402,7 @@ func buildAssessment(
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
 		settings:              settings,
-		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,
+		nativeNarrowings:      narrowings,
 	}
 	if len(native) != 0 {
 		planInput.nativeSources = native[0].sources

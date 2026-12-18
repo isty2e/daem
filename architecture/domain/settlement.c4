@@ -135,6 +135,7 @@ model {
         into the source before narrowing. An empty selection keeps the file without a key plan. The action consumes
         the old baseline and new key subjects rather than running separate path and aggregate decisions for them.
       '''
+      link ../../internal/reconcile/build/setting/mode.go 'Check ownership of the recorded file and requested keys'
       link ../../internal/reconcile/native_narrowing.go 'Validated action inputs and optional key plan'
       link ../../internal/workflow/readiness/document_narrowing.go 'Bounded preparation and render check before publishing the action'
       link ../../internal/reconcile/build/documenttransition/plan.go 'Decide from recorded whole-file ownership and observed keys'
@@ -143,13 +144,13 @@ model {
     }
     nativeWholeAdoption = domainObject 'Key-to-whole adoption' 'An exact whole-file record plus prior key retirements.' {
       description '''
-        `NativeWholeAdoptionPlan` records a whole-file baseline without changing host bytes. It needs the actual
+        `setting.Control` admits a whole-file record without changing host bytes. It needs the verified
         source, matching existing content, `--manage-existing`, and the exact active claims for the
         prior key subjects of the same declaration and document. It cannot consume another participant, omit old
         keys, or retarget the file. A blocked decision does not retire its earlier key subjects.
       '''
-      link ../../internal/reconcile/build/setting/control.go 'Registration and participant checks'
-      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Exact source and retirements'
+      link ../../internal/reconcile/build/setting/mode.go 'Check registrations, participants, content and consent'
+      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Normalize the placement and the expected file'
       link ../../internal/workflow/readiness/native_planning_ownership_test.go 'Actual before evidence without host mutation'
     }
   }

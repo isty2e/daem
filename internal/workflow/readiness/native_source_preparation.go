@@ -6,211 +6,163 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
-	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-
+	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	"github.com/isty2e/daem/internal/desired"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
-	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
-
-	"github.com/isty2e/daem/internal/target"
-	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
-
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-type NativeSourcePreparationInput struct {
-	Environment            desired.Environment
-	Selection              targetselection.Selection
-	SelectedProjections    reconcile.SelectedProjections
-	SourceEpoch            lockobserve.SourceEpoch
-	Documents              journalpublication.NativeDocumentObservationBatch
-	Codecs                 aggregate.CodecCatalog
-	ManageUnmanagedMatches bool
-	inspection             nativeSourceInspection
+type nativeConfiguration struct {
+	request setting.ModeRequest
+	failure setting.Finding
+	source  lockobserve.NativeSourceObservation
+	keys    []lock.LockedSubjectContract
 }
 
-// NativeSourcePreparation partitions declaration-mode transitions before generic
-// removal planning. It is not a complete assessment or execution authority.
-type NativeSourcePreparation struct {
-	ownership   journalobservation.OwnershipProjection
-	changes     []setting.ModeChange
-	sources     []lockobserve.NativeSourceObservation
-	narrowings  []reconcile.NativeNarrowingAction
-	remaining   []durable.ManagedPathState
-	adoptions   []projection.NativeWholeAdoptionPlan
-	aggregates  []durable.ManagedAggregateState
-	initialized bool
-}
-
-func (preparation NativeSourcePreparation) Validate() error {
-	if !preparation.initialized {
-		return fmt.Errorf("native source preparation is required")
-	}
-	return nil
-}
-
-func (preparation NativeSourcePreparation) Sources() []lockobserve.NativeSourceObservation {
-	return slices.Clone(preparation.sources)
-}
-
-func (preparation NativeSourcePreparation) Narrowings() []reconcile.NativeNarrowingAction {
-	return slices.Clone(preparation.narrowings)
-}
-
-func (preparation NativeSourcePreparation) WholeAdoptions() []projection.NativeWholeAdoptionPlan {
-	return slices.Clone(preparation.adoptions)
-}
-
-// RemainingManagedAggregates excludes successful state-only whole adoptions
-// from generic key removal. The document batch retains the complete Before.
-func (preparation NativeSourcePreparation) RemainingManagedAggregates() []durable.ManagedAggregateState {
-	return slices.Clone(preparation.aggregates)
-}
-
-// RemainingManagedPaths excludes only baselines consumed by typed narrowings.
-// The complete before Snapshot remains in the containing observation batch.
-func (preparation NativeSourcePreparation) RemainingManagedPaths() []durable.ManagedPathState {
-	return slices.Clone(preparation.remaining)
-}
-
-func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInput) (NativeSourcePreparation, error) {
-	ownership, err := input.Documents.Evidence().InspectOwnership(ctx)
+func configurationRequest(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract) (nativeConfiguration, error) {
+	request, err := projection.ConfigurationMode(source)
 	if err != nil {
-		return NativeSourcePreparation{}, err
+		return nativeConfiguration{}, err
 	}
-	if err := input.Environment.Validate(); err != nil {
-		return NativeSourcePreparation{}, err
+	config := nativeConfiguration{request: request}
+	if !config.request.Whole {
+		config.keys = projections
+		for _, contract := range projections {
+			config.request.Keys = append(config.request.Keys, contract.SubjectID())
+		}
 	}
-	documentLimits := input.Documents.Evidence().DocumentLimits()
-	if err := documentLimits.Validate(); err != nil {
-		return NativeSourcePreparation{}, err
-	}
+	return config, nil
+}
 
-	sources, err := input.SourceEpoch.NativeSources(ctx, input.inspection.verifiable(input.Environment.ManagedAgentConfigs()), input.Selection)
-	if err != nil {
-		return NativeSourcePreparation{}, err
+func nativeConfigurations(sources []lockobserve.NativeSourceObservation, inspection nativeSourceInspection) ([]nativeConfiguration, error) {
+	var configs []nativeConfiguration
+	for _, source := range sources {
+		config, err := configurationRequest(source.SourceContract(), source.Projections())
+		if err != nil {
+			return nil, err
+		}
+		config.source = source
+		configs = append(configs, config)
 	}
-	slices.SortFunc(sources, func(left, right lockobserve.NativeSourceObservation) int {
-		return topology.CompareSubjectID(left.SourceContract().SubjectID(), right.SourceContract().SubjectID())
+	configs = append(configs, inspection.failed...)
+	slices.SortFunc(configs, func(a, b nativeConfiguration) int {
+		return topology.CompareSubjectID(a.request.File, b.request.File)
 	})
+	return configs, nil
+}
 
-	before := input.Documents.Evidence().BeforeState().ManagedPaths()
-	byDeclaration := make(map[entity.ID][]durable.ManagedPathState)
-	for _, state := range before {
+type nativeModes struct {
+	evidence   []setting.ModeEvidence
+	narrowings map[topology.SubjectID]NativeNarrowingActionInput
+}
+
+func (facts nativeAssessmentSources) observeModes(ctx context.Context, selected reconcile.SelectedProjections, live map[pathRequestKey]observe.ManagedPathEvidence, codecs aggregate.CodecCatalog) (nativeModes, error) {
+	batch := facts.input.Documents.Evidence()
+	before := batch.BeforeState()
+	history := make(setting.ModeHistory)
+	files := make(map[topology.SubjectID]durable.ManagedPathState)
+	for _, state := range before.ManagedPaths() {
 		if !aggregate.IsAgentConfigDocumentSubject(state.Subject()) {
 			continue
 		}
-		id, entityBacked := topologyprojection.EntityID(state.Subject())
-		if entityBacked {
-			byDeclaration[id] = append(byDeclaration[id], state)
+		if len(state.ConsumerTargets()) != 1 {
+			return nativeModes{}, fmt.Errorf("configuration file requires one recorded target")
 		}
+		doc, err := aggregate.NewDocumentAddress(state.ConsumerTargets()[0], state.Scope(), state.Destination())
+		if err != nil {
+			return nativeModes{}, err
+		}
+		history.Record(state.Subject(), doc)
+		files[state.Subject()] = state
 	}
-	consumed := make(map[topology.SubjectID]struct{})
+	for _, state := range before.ManagedAggregates() {
+		history.Record(state.Subject(), state.Contribution().Address().Document())
+	}
+
+	modes := nativeModes{narrowings: make(map[topology.SubjectID]NativeNarrowingActionInput)}
+	for _, config := range facts.configurations {
+		change, changing, err := history.Change(config.request, selected)
+		if err != nil {
+			return nativeModes{}, err
+		}
+		if !changing {
+			continue
+		}
+		doc := change.Document
+		_, unavailable := batch.UnavailableDocument(doc)
+		item := setting.ModeEvidence{ModeChange: change, Unavailable: unavailable, SourceFailure: config.failure}
+		if unavailable || config.failure.Reason != "" {
+			modes.evidence = append(modes.evidence, item)
+			continue
+		}
+		if change.Widening {
+			item.Participants, err = facts.ownership.Participants(ctx, doc)
+			if err != nil {
+				return nativeModes{}, err
+			}
+			whole, _ := config.source.WholeProjection()
+			item.Desired, err = projection.WholeFileExpectation(config.source.SourceContract(), whole)
+			if err != nil {
+				return nativeModes{}, err
+			}
+			item.Current = live[pathRequestKey{change.File, doc.AggregateRoot()}]
+		} else {
+			current, _, observed := batch.Document(doc)
+			if !observed {
+				return nativeModes{}, fmt.Errorf("native narrowing has no retained document observation")
+			}
+			modes.narrowings[change.File] = NativeNarrowingActionInput{
+				Source: config.source, Baseline: files[change.File], Current: current, DocumentLimits: batch.DocumentLimits(), Codecs: codecs,
+			}
+		}
+		modes.evidence = append(modes.evidence, item)
+	}
+	return modes, ctx.Err()
+}
+
+func (m nativeModes) renderNarrowings(ctx context.Context, control setting.Control) ([]reconcile.NativeNarrowingAction, error) {
 	var actions []reconcile.NativeNarrowingAction
-	var changes []setting.ModeChange
-	for _, source := range sources {
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		if placement.Ownership() != agentconfig.OwnershipKeys {
+	for _, item := range m.evidence {
+		if !control.Incorporated(item.File) {
 			continue
 		}
-		baselines := byDeclaration[source.SourceContract().EntityID()]
-		if len(baselines) == 0 {
-			continue
-		}
-		if len(baselines) != 1 {
-			return NativeSourcePreparation{}, fmt.Errorf("native declaration has more than one prior whole-document baseline")
-		}
-		baseline := baselines[0]
-		alias, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
+		action, err := BuildNativeNarrowingAction(ctx, m.narrowings[item.File])
 		if err != nil {
-			return NativeSourcePreparation{}, err
+			return nil, err
 		}
-		if baseline.Destination() != alias.AggregateRoot() || baseline.Scope() != alias.Scope() || !slices.Equal(baseline.ConsumerTargets(), []target.Target{placement.Target()}) {
-			return NativeSourcePreparation{}, fmt.Errorf("narrowing requires the recorded configuration placement")
-		}
-		_, unavailable := input.Documents.Evidence().UnavailableDocument(alias)
-		change := setting.ModeChange{File: baseline.Subject(), Unavailable: unavailable}
-		for _, contract := range source.Projections() {
-			change.Keys = append(change.Keys, contract.SubjectID())
-		}
-		changes = append(changes, change)
-		if unavailable || ownership.RequireBaseline(alias) != nil {
-			continue
-		}
-		current, _, observed := input.Documents.Evidence().Document(alias)
-		if !observed {
-			return NativeSourcePreparation{}, fmt.Errorf("native narrowing has no retained document observation")
-		}
-		action, err := BuildNativeNarrowingAction(ctx, NativeNarrowingActionInput{
-			Source: source, Baseline: baseline, Current: current,
-			DocumentLimits: documentLimits, Codecs: input.Codecs,
-		})
-		if err != nil {
-			return NativeSourcePreparation{}, err
-		}
-		if _, duplicate := consumed[baseline.Subject()]; duplicate {
-			return NativeSourcePreparation{}, fmt.Errorf("native narrowing repeats a prior baseline")
-		}
-		consumed[baseline.Subject()] = struct{}{}
 		actions = append(actions, action)
 	}
-	remaining := make([]durable.ManagedPathState, 0, len(before)-len(consumed))
-	for _, state := range before {
-		if _, narrowed := consumed[state.Subject()]; !narrowed {
-			remaining = append(remaining, state)
-		}
+	return actions, ctx.Err()
+}
+
+// A converted unit still participates in the control comparison but has
+// no ordinary operation in the historical approval fingerprint.
+func (m nativeModes) ordinaryObservations(control setting.Control, observations []observe.OwnershipObservation) []observe.OwnershipObservation {
+	type unit struct {
+		destination output.Destination
+		footprint   output.Footprint
 	}
-	beforeKeys := input.Documents.Evidence().BeforeState().ManagedAggregates()
-	retiredKeys := make(map[topology.SubjectID]struct{})
-	var adoptions []projection.NativeWholeAdoptionPlan
-	for _, source := range sources {
-		request := NativeWholeAdoptionInput{Source: source, Documents: input.Documents, ManageUnmanagedMatches: input.ManageUnmanagedMatches}
-		change := request.change()
-		if len(change.Keys) == 0 {
-			continue
+	converted := make(map[unit]bool)
+	for _, change := range m.evidence {
+		dest := change.Document.AggregateRoot()
+		if control.Incorporated(change.File) {
+			converted[unit{dest, output.WholePathFootprint()}] = true
 		}
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		alias, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
-		if err != nil {
-			return NativeSourcePreparation{}, err
-		}
-		_, change.Unavailable = input.Documents.Evidence().UnavailableDocument(alias)
-		changes = append(changes, change)
-		if change.Unavailable || ownership.RequireBaseline(alias) != nil || input.SelectedProjections.Excludes(change.File) {
-			continue
-		}
-		adoption, err := request.prepare(ctx, ownership, change)
-		if err != nil {
-			return NativeSourcePreparation{}, err
-		}
-		for _, subject := range adoption.RetiredSubjects() {
-			if _, duplicate := retiredKeys[subject]; duplicate {
-				return NativeSourcePreparation{}, fmt.Errorf("native whole adoptions repeat a retiring key")
+		for _, key := range change.Keys {
+			if control.Incorporated(key.Subject) {
+				_, path, _ := topologyprojection.AgentConfigKeyIdentity(key.Subject)
+				footprint, _ := output.NewKeyFootprint(path)
+				converted[unit{key.Document.AggregateRoot(), footprint}] = true
 			}
-			retiredKeys[subject] = struct{}{}
-		}
-		adoptions = append(adoptions, adoption)
-	}
-	remainingKeys := make([]durable.ManagedAggregateState, 0, len(beforeKeys)-len(retiredKeys))
-	for _, state := range beforeKeys {
-		if _, retired := retiredKeys[state.Subject()]; !retired {
-			remainingKeys = append(remainingKeys, state)
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return NativeSourcePreparation{}, err
-	}
-	return NativeSourcePreparation{
-		sources: sources, narrowings: actions, remaining: remaining,
-		ownership: ownership,
-		changes:   changes,
-		adoptions: adoptions, aggregates: remainingKeys, initialized: true,
-	}, nil
+	return slices.DeleteFunc(observations, func(item observe.OwnershipObservation) bool {
+		return converted[unit{item.Destination(), item.Footprint()}]
+	})
 }

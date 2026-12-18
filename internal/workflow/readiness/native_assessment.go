@@ -42,12 +42,12 @@ type NativeAssessmentInput struct {
 }
 
 type nativeAssessmentSources struct {
-	ownership   journalobservation.OwnershipProjection
-	input       *NativeAssessmentInput
-	sources     []lockobserve.NativeSourceObservation
-	removals    *keyRemovalChecks
-	preparation *NativeSourcePreparation
-	inspection  nativeSourceInspection
+	ownership      journalobservation.OwnershipProjection
+	input          *NativeAssessmentInput
+	sources        []lockobserve.NativeSourceObservation
+	removals       *keyRemovalChecks
+	configurations []nativeConfiguration
+	inspection     nativeSourceInspection
 }
 
 func (input NativeAssessmentInput) validatePersistenceEpoch(ctx context.Context, epoch *PersistenceEpoch, before durable.Snapshot) error {
@@ -107,25 +107,39 @@ func requireOrdinaryNativeSourceAgreement(ctx context.Context, resolver liveDest
 	return fmt.Errorf("ordinary document %q has no retained native namespace", logical)
 }
 
-func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) (nativeAssessmentSources, error) {
+// verifyNativeSources also runs at the end of assessment. A fresh source
+// check can invalidate the assessment, never replace its ownership facts.
+func verifyNativeSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) ([]lockobserve.NativeSourceObservation, error) {
 	sources, err := epoch.NativeSources(ctx, inspection.verifiable(input.Environment.ManagedAgentConfigs()), input.Selection)
 	if err != nil {
-		return nativeAssessmentSources{}, err
+		return nil, err
 	}
-	if len(sources) != 0 && (input.Native == nil || input.Native.Documents == nil) {
-		return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
+	if input.Native == nil || input.Native.Documents == nil {
+		if len(sources) != 0 {
+			return nil, fmt.Errorf("native source requires its selected document observation")
+		}
+		return nil, nil
+	}
+	if err := requireNativeSourcePermissions(sources, input.Native.Documents, before); err != nil {
+		return nil, err
+	}
+	if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, before); err != nil {
+		return nil, err
+	}
+	if err := input.Native.Budget.RequireCapturePending(); err != nil {
+		return nil, err
+	}
+	return sources, nil
+}
+
+func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) (nativeAssessmentSources, error) {
+	sources, err := verifyNativeSources(ctx, input, before, epoch, inspection)
+	if err != nil {
+		return nativeAssessmentSources{}, err
 	}
 	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection}
 	if epoch.ChecksKeyRemovals() && before.ContainsAgentConfig() {
 		facts.removals = &keyRemovalChecks{epoch: epoch, host: input.Native, observed: make(keyMemberships)}
-	}
-	if input.Native != nil && input.Native.Documents != nil {
-		if err := requireNativeSourcePermissions(facts.sources, input.Native.Documents, before); err != nil {
-			return nativeAssessmentSources{}, err
-		}
-		if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, before); err != nil {
-			return nativeAssessmentSources{}, err
-		}
 	}
 
 	requireDocument := func(address aggregate.DocumentAddress) error {
@@ -145,46 +159,25 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		}
 	}
 
-	for _, source := range facts.sources {
-		if len(source.Projections()) == 0 {
+	facts.configurations, err = nativeConfigurations(sources, inspection)
+	if err != nil {
+		return nativeAssessmentSources{}, err
+	}
+	for _, config := range facts.configurations {
+		if config.failure.Reason != "" || !config.request.Whole && len(config.keys) == 0 {
 			continue
 		}
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
-		if err != nil {
-			return nativeAssessmentSources{}, err
-		}
-		if err := requireDocument(address); err != nil {
+		if err := requireDocument(config.request.Document); err != nil {
 			return nativeAssessmentSources{}, err
 		}
 	}
 	if input.Native != nil && input.Native.Documents != nil {
-		prepared, err := PrepareNativeSources(ctx, NativeSourcePreparationInput{
-			Environment: input.Environment, Selection: input.Selection, SourceEpoch: epoch,
-			inspection:          inspection,
-			SelectedProjections: input.SelectedProjections,
-			Documents:           *input.Native.Documents,
-			Codecs:              input.Codecs, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
-		})
+		facts.ownership, err = input.Native.Documents.Evidence().InspectOwnership(ctx)
 		if err != nil {
 			return nativeAssessmentSources{}, err
 		}
-		facts.preparation = &prepared
-		facts.ownership = prepared.ownership
 	}
 	return facts, nil
-}
-
-// ErrSelectedOwnershipTransition rejects an ownership change outside the authority of a named apply request.
-var ErrSelectedOwnershipTransition = errors.New("--only cannot change document ownership mode; preview a full apply")
-
-func rejectSelectedOwnershipTransitions(projections reconcile.SelectedProjections, prepared NativeSourcePreparation) error {
-	for _, change := range prepared.changes {
-		if change.Includes(projections) {
-			return ErrSelectedOwnershipTransition
-		}
-	}
-	return nil
 }
 
 func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, facts nativeAssessmentSources) (ownershipobserve.Result, error) {

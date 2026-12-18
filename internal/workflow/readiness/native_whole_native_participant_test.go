@@ -61,9 +61,9 @@ func TestNativeWholeProducerRetainsOtherNativeDeclarationAndAlias(t *testing.T) 
 				fixture.observation.Aliases = append(fixture.observation.Aliases, contract.Address().Document())
 			}
 			fixture.persistBefore(t, before, nil)
-			plan, err := PrepareNativeWholeAdoption(t.Context(), fixture.adoption(t, true))
-			if err != nil || !plan.Decision().IsBlocked() || len(plan.RetiredSubjects()) != 0 {
-				t.Fatal("whole adoption consumed another declaration or alias", err)
+			plan := fixture.adoption(t, true)
+			if !plan.file.IsBlocked() || len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) {
+				t.Fatal("whole adoption consumed another declaration or alias")
 			}
 		})
 	}

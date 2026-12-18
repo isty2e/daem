@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/desired"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/filesnapshot"
@@ -22,6 +22,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
@@ -127,32 +128,9 @@ func lowerManagedAggregates(
 	desiredContributions = append(desiredContributions, mcpDesired...)
 	var nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
 	if len(native) != 0 {
-		frozen := native[0].inspection.keys
 		nativeSourceConstraints = native[0].inspection.constraints
-		contributions, err := aggregateContributionsFromContracts(frozen)
-		if err != nil {
-			return managedAggregatePlanningInputs{}, err
-		}
-		expected = append(expected, frozen...)
-		desiredContributions = append(desiredContributions, contributions...)
-		for _, source := range native[0].sources {
-			placement, _ := source.SourceContract().AgentConfigPlacement()
-			if placement.Ownership() != agentconfig.OwnershipKeys {
-				continue
-			}
-			narrowed := false
-			if native[0].preparation != nil {
-				for _, action := range native[0].preparation.Narrowings() {
-					if action.SourceContract().EntityID() == source.SourceContract().EntityID() {
-						narrowed = true
-						break
-					}
-				}
-			}
-			if narrowed {
-				continue
-			}
-			contracts := source.Projections()
+		for _, config := range native[0].configurations {
+			contracts := config.keys
 			contributions, err := aggregateContributionsFromContracts(contracts)
 			if err != nil {
 				return managedAggregatePlanningInputs{}, err
@@ -168,14 +146,23 @@ func lowerManagedAggregates(
 	}, nil
 }
 
+func (inputs *managedAggregatePlanningInputs) projectModes(settings setting.Control) {
+	inputs.states = slices.DeleteFunc(inputs.states, func(state durable.ManagedAggregateState) bool {
+		return settings.Incorporated(state.Subject())
+	})
+	inputs.desired = slices.DeleteFunc(inputs.desired, func(item aggregate.SubjectContribution) bool {
+		return settings.Incorporated(item.SubjectID())
+	})
+	inputs.expected = slices.DeleteFunc(inputs.expected, func(item lock.LockedSubjectContract) bool {
+		return settings.Incorporated(item.SubjectID())
+	})
+}
+
 func (inputs *managedAggregatePlanningInputs) observeForPlanning(
 	ctx context.Context, resolver liveobserve.DestinationResolver, selection targetselection.Selection,
 	codecs aggregate.CodecCatalog, physicalBudget *physicalwork.Budget, projections reconcile.SelectedProjections,
 	native ...nativeAssessmentSources,
 ) error {
-	if len(native) != 0 && native[0].preparation != nil {
-		inputs.states = native[0].preparation.RemainingManagedAggregates()
-	}
 	var pathBudget rootedpath.PhysicalTraversalBudget
 	if physicalBudget != nil {
 		pathBudget = physicalBudget

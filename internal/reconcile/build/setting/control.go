@@ -2,7 +2,6 @@ package setting
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -15,23 +14,11 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-// A ModeChange links the file and every participating key, including a
-// widening that lacks consent and a narrowing to no keys.
-type ModeChange struct {
-	File        topology.SubjectID
-	Keys        []topology.SubjectID
-	Unavailable bool
-}
-
-func (change ModeChange) Includes(selected reconcile.SelectedProjections) bool {
-	return selected.Includes(change.File) || slices.ContainsFunc(change.Keys, selected.Includes)
-}
-
 // Control compares requests with the unchanged registry and local records.
 // Coverage explains a prior unit; it never authorizes a write to a new one.
 type Control struct {
 	owner   stateauthority.Authority
-	changes map[topology.SubjectID]ModeChange
+	changes map[topology.SubjectID]*modeDecision
 	facts   observe.SettingClaims
 }
 
@@ -39,26 +26,23 @@ func NewControl(owner stateauthority.Authority, facts observe.SettingClaims) Con
 	return Control{owner: owner, facts: facts}
 }
 
-func (c Control) WithChanges(changes []ModeChange) Control {
-	c.changes = make(map[topology.SubjectID]ModeChange)
-	for _, change := range changes {
-		c.changes[change.File] = change
-		for _, key := range change.Keys {
-			c.changes[key] = change
-		}
-	}
-	return c
-}
-
-func (c Control) Change(subject topology.SubjectID) (ModeChange, bool) {
-	change, ok := c.changes[subject]
-	return change, ok
-}
-
 type Finding struct {
 	Reason  reconcile.ActionReason
 	Detail  string
 	Covered bool
+}
+
+// Overrides preserves an actual lock failure on this unit. A sibling's
+// lock failure or an unreadable image cannot hide an established conflict.
+// Missing ownership evidence adds nothing if the check itself was prevented.
+func (f Finding) Overrides(reason reconcile.ActionReason) bool {
+	if f.Reason == "" || reason.IsLockReadinessError() && reason != reconcile.ReasonAggregateLockBlocked {
+		return false
+	}
+	if f.Reason == reconcile.ReasonOwnershipObservationMissing {
+		return reason != reconcile.ReasonAggregateLockBlocked && reason != reconcile.ReasonDestinationConflict && reason != reconcile.ReasonMissingLiveObservation
+	}
+	return true
 }
 
 func declarationFor(subject topology.SubjectID, document aggregate.DocumentAddress) topology.SubjectID {
@@ -70,40 +54,6 @@ func declarationFor(subject topology.SubjectID, document aggregate.DocumentAddre
 		return subject
 	}
 	return topology.SubjectID{}
-}
-
-// Widen requires the recorded keys to account for the entire document.
-// Matching contents cannot release another participant or an alias binding.
-func (c Control) Widen(file topology.SubjectID, document aggregate.DocumentAddress, participants observe.NativeDocumentParticipants) Finding {
-	if finding := c.Plan(file, document, output.WholePathFootprint(), true); finding.Reason != "" {
-		return finding
-	}
-	change, ok := c.Change(file)
-	before := participants.BeforeSubjects()
-	if !ok || change.File != file || len(change.Keys) == 0 || len(before) != len(change.Keys) {
-		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "whole adoption must account for every recorded participant"}
-	}
-	remaining := make(map[topology.SubjectID]bool, len(before))
-	for _, key := range before {
-		remaining[key] = true
-	}
-	for _, key := range change.Keys {
-		_, path, native := topologyprojection.AgentConfigKeyIdentity(key)
-		if !native || !remaining[key] || declarationFor(key, document) != file {
-			return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "whole adoption cannot retire another declaration or retarget a key"}
-		}
-		delete(remaining, key)
-		unit, _ := output.NewKeyFootprint(path)
-		if c.facts.Configuration(document, unit) != file || !c.facts.History(document, unit).Registered() {
-			return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "whole adoption requires the recorded registration for each key"}
-		}
-	}
-	for _, binding := range participants.CurrentBindings() {
-		if !binding.Owner().Equal(c.owner) || binding.Destination() != document.AggregateRoot() {
-			return Finding{Reason: reconcile.ReasonOwnershipConflict, Detail: fmt.Sprintf("whole adoption overlaps a document binding by manifest %q", binding.Owner().ManifestPath())}
-		}
-	}
-	return Finding{}
 }
 
 // Inspect reports reservations on the actual record once, even if a request
@@ -184,12 +134,20 @@ func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentA
 	if inventory {
 		return Finding{Covered: !declaration.IsZero() && c.facts.OverlapsConfiguration(document, unit, declaration)}
 	}
-	change, converting := c.Change(subject)
-	if (changing || converting) && history.InvalidBaseline {
+	change := c.changes[subject]
+	if (changing || change != nil) && history.InvalidBaseline {
 		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "document membership differs from its registered claims or bindings"}
 	}
-	if change.Unavailable {
-		return Finding{Reason: reconcile.ReasonMissingLiveObservation, Detail: "changing ownership mode requires a readable document"}
+	if change != nil {
+		// Only the whole file overlaps every key. A refusal on another
+		// key prevents this transition without claiming the current key.
+		if subject != change.file {
+			switch change.block.Reason {
+			case reconcile.ReasonOwnershipConflict, reconcile.ReasonOwnershipReserved, reconcile.ReasonOwnershipClaimMissing:
+				return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "ownership change requires control of the entire document"}
+			}
+		}
+		return change.block
 	}
 	return Finding{}
 }

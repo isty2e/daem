@@ -55,7 +55,6 @@ type assessmentPlanInput struct {
 	nativeSources          []lockobserve.NativeSourceObservation
 	keyRemovals            *keyRemovalChecks
 	nativeNarrowings       []reconcile.NativeNarrowingAction
-	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
 
 func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, removals skillRemovalChecks, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
@@ -85,8 +84,6 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		ownership:              input.ownershipObservations,
 		settings:               input.settings,
 		codecs:                 input.codecs,
-		nativeNarrowings:       input.nativeNarrowings,
-		nativeWholeAdoptions:   input.nativeWholeAdoptions,
 	}
 	managedPaths, aggregates, err := buildProjectionDecisions(projections)
 	if err != nil {

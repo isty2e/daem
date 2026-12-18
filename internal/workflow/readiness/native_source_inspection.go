@@ -14,6 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -22,7 +23,7 @@ import (
 // identifies those keys but cannot stand in for a verified source.
 type nativeSourceInspection struct {
 	blocked     map[entity.ID]bool
-	keys        []lock.LockedSubjectContract
+	failed      []nativeConfiguration
 	constraints []projection.AggregateSubjectConstraint
 }
 
@@ -81,6 +82,7 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 	// A key about to be removed may exist only in State. A new key may
 	// exist only in the lock. Neither may be planned from a failed check.
 	inspection.blocked = make(map[entity.ID]bool)
+	keys := make(map[entity.ID][]lock.LockedSubjectContract)
 	subjects := make(map[topology.SubjectID]entity.ID)
 	for _, contract := range input.Lockfile.Locked.Subjects() {
 		id := contract.EntityID()
@@ -90,7 +92,7 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 		if aggregate.IsAgentConfigDocumentSubject(contract.SubjectID()) {
 			inspection.blocked[id] = true
 		} else if _, _, key := topologyprojection.AgentConfigKeyIdentity(contract.SubjectID()); key {
-			inspection.keys = append(inspection.keys, contract)
+			keys[id] = append(keys[id], contract)
 			subjects[contract.SubjectID()] = id
 		}
 	}
@@ -105,12 +107,8 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 		if stale, ok := staleKeys[id]; ok && !stale.AffectsKey(subject) {
 			continue
 		}
-		reason := failures[id]
-		detail := "cannot verify the configuration source"
-		if reason == reconcile.ReasonStaleLock {
-			detail = "configuration source differs from the lock"
-		}
-		constraint, err := projection.NewAggregateSubjectConstraint(subject, reason, detail)
+		failure := sourceFailure(failures[id])
+		constraint, err := projection.NewAggregateSubjectConstraint(subject, failure.Reason, failure.Detail)
 		if err != nil {
 			return nativeSourceInspection{}, err
 		}
@@ -126,5 +124,22 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 			inspection.blocked[id] = true
 		}
 	}
+	for id := range inspection.blocked {
+		source, _ := input.Lockfile.Locked.ExactSupplySubject(id)
+		config, err := configurationRequest(source, keys[id])
+		if err != nil {
+			return nativeSourceInspection{}, err
+		}
+		config.failure = sourceFailure(failures[id])
+		inspection.failed = append(inspection.failed, config)
+	}
 	return inspection, nil
+}
+
+func sourceFailure(reason reconcile.ActionReason) setting.Finding {
+	detail := "cannot verify the configuration source"
+	if reason == reconcile.ReasonStaleLock {
+		detail = "configuration source differs from the lock"
+	}
+	return setting.Finding{Reason: reason, Detail: detail}
 }

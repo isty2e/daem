@@ -167,6 +167,103 @@ func TestProjectKeyAtFormerGlobalHome(t *testing.T) {
 	}
 }
 
+func TestOwnershipChangeRequiresOnlySelectedSourceValues(t *testing.T) {
+	for _, tc := range []struct{ name, prior, next, locked string }{
+		{"narrow", "document", "keys", "model='local'\n"},
+		{"empty", "document", "keys", ""},
+		{"widen", "keys", "document", "model='local'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := newMCPCLIProject(t)
+			lock := func(mode, source string) {
+				t.Helper()
+				testkit.WriteFile(t, project.root, "daem.toml", codexProjectHeader+codexSettings("project", "prefs.toml", mode, "prefs.toml"))
+				testkit.WriteFile(t, project.root, "prefs.toml", source)
+				runMCPLock(t, project)
+			}
+			lock(tc.prior, "model='local'\n")
+			runMCPCLIExpect(t, 0, "register", "apply", "--manifest", project.manifestPath, "--yes")
+			lock(tc.next, tc.locked)
+			if tc.locked == "" {
+				if err := os.Remove(filepath.Join(project.root, "prefs.toml")); err != nil {
+					t.Fatal(err)
+				}
+				plan := settingPlan(t, project, 1, "status", "--check")
+				if plan.HasErrors || len(plan.Actions) != 0 || len(plan.NativeNarrowings) != 1 || plan.NativeNarrowings[0].DesiredKeyCount != 0 {
+					t.Fatalf("verified empty selection did not release just the file claim: %+v", plan)
+				}
+				return
+			}
+
+			testkit.WriteFile(t, project.root, "prefs.toml", "model='changed'\n")
+			plan := settingPlan(t, project, 1, "status", "--check")
+			requirePlanReason(t, plan, "stale_lock")
+			if len(plan.NativeNarrowings) != 0 || plan.Fingerprint != "" {
+				t.Fatalf("approved an unverified conversion: %+v", plan)
+			}
+			if len(plan.Actions) != 2 {
+				t.Fatalf("lost an ownership change participant: %+v", plan.Actions)
+			}
+			for _, action := range plan.Actions {
+				if action.Resource.Name != "prefs" || action.Kind != "error" || action.Reason != "stale_lock" {
+					t.Fatalf("failed source permitted independent work: %+v", plan.Actions)
+				}
+			}
+		})
+	}
+}
+
+func TestWideningKeepsCompetingOwnerWhenSourceCannotBeRead(t *testing.T) {
+	project, other := newMCPCLIProject(t), newMCPCLIProject(t)
+	const name = "prefs.toml"
+	t.Setenv("CODEX_HOME", filepath.Join(project.root, ".codex"))
+	testkit.WriteFile(t, other.root, "daem.toml", codexProjectHeader+codexSettings("global", name, "keys", filepath.Join(other.root, name)))
+	testkit.WriteFile(t, other.root, name, "model_provider='shared'\n")
+	runMCPLock(t, other)
+	runMCPCLIExpect(t, 0, "register foreign key", "apply", "--manifest", other.manifestPath, "--yes")
+
+	t.Setenv("CODEX_HOME", filepath.Join(project.root, "other"))
+	testkit.WriteFile(t, project.root, name, "model='local'\n")
+	testkit.WriteFile(t, project.root, "daem.toml", codexProjectHeader+codexSettings("project", name, "keys", name))
+	runMCPLock(t, project)
+	runMCPCLIExpect(t, 0, "register disjoint key", "apply", "--manifest", project.manifestPath, "--yes")
+
+	testkit.WriteFile(t, project.root, "daem.toml", codexProjectHeader+codexSettings("project", name, "document", name))
+	runMCPLock(t, project)
+	if err := os.Remove(filepath.Join(project.root, name)); err != nil {
+		t.Fatal(err)
+	}
+	plan := settingPlan(t, project, 1, "status", "--check")
+	requirePlanReason(t, plan, "ownership_conflict")
+	requirePlanReason(t, plan, "ownership_state_conflict")
+
+	testkit.WriteFile(t, project.root, name, "model='changed'\n")
+	requirePlanReason(t, settingPlan(t, project, 1, "status", "--check"), "stale_lock")
+}
+
+func TestWideningCannotMoveRecordedKeys(t *testing.T) {
+	project := newMCPCLIProject(t)
+	const name = "prefs.toml"
+	testkit.WriteFile(t, project.root, name, "model='local'\n")
+	testkit.WriteFile(t, project.root, "daem.toml", codexProjectHeader+codexSettings("project", name, "keys", name))
+	runMCPLock(t, project)
+	runMCPCLIExpect(t, 0, "register key", "apply", "--manifest", project.manifestPath, "--yes")
+
+	testkit.WriteFile(t, project.root, "daem.toml", codexProjectHeader+codexSettings("project", "move.toml", "document", name))
+	runMCPLock(t, project)
+	plan := settingPlan(t, project, 1, "status", "--check")
+	if len(plan.Actions) != 2 || plan.Fingerprint != "" || len(plan.NativeNarrowings) != 0 {
+		t.Fatalf("expected both placements without an approved conversion: %+v", plan)
+	}
+	for _, row := range plan.Actions {
+		if row.Kind != "error" || row.Reason != "ownership_state_conflict" {
+			t.Fatalf("key and file must not become separate operations: %+v", row)
+		}
+	}
+	out := runMCPCLIExpect(t, 1, "refuse transfer", "apply", "--manifest", project.manifestPath, "--dry-run", "--manage-existing", "--json")
+	clijson.DecodeFailure(t, out, "apply", "operation")
+}
+
 func TestOwnershipModeNeedsLiveDocument(t *testing.T) {
 	for _, tc := range []struct {
 		name, prior, next, content string

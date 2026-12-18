@@ -36,7 +36,6 @@ type ManagedPathInput struct {
 	Owner                  stateauthority.Authority
 	Ownership              []observe.OwnershipObservation
 	Settings               setting.Control
-	WholeAdoptions         []NativeWholeAdoptionPlan
 	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
 	// whose declarations were removed or moved to another selected agent.
 	AbsentAgentConfigRetirements map[topology.SubjectID]reconcile.ActionReason
@@ -148,22 +147,6 @@ func buildManagedPathDecisions(
 	expectations, err := managedPathExpectationIndex(canonicalExpectations)
 	if err != nil {
 		return nil, err
-	}
-	adoptions := make(map[topology.SubjectID]reconcile.ManagedPathDecision, len(input.WholeAdoptions))
-	for _, plan := range input.WholeAdoptions {
-		if err := plan.Validate(); err != nil {
-			return nil, err
-		}
-		decision := plan.Decision()
-		subject := decision.Subject()
-		expected, present := expectations[subject]
-		if !present || expected.decisionInput().Destination != decision.Destination() || expected.decisionInput().Scope != decision.Scope() {
-			return nil, fmt.Errorf("whole adoption does not match a requested file")
-		}
-		if _, duplicate := adoptions[subject]; duplicate {
-			return nil, fmt.Errorf("duplicate whole adoption")
-		}
-		adoptions[subject] = decision
 	}
 	var moves pathMoveSources
 	if purpose == managedPathExecutionPurpose && replace == nil {
@@ -299,20 +282,9 @@ func buildManagedPathDecisions(
 		}
 		facts.DesiredHash = exact.ContentHash()
 		if facts.ContentKind == realization.PathProjectionFile {
-			fileUse, hasFileUse := supply.ExactFileUse()
-			if !hasFileUse || fileUse.Scope() != facts.Scope {
-				return nil, fmt.Errorf("managed file subject %q exact file use is missing or has the wrong scope", contract.SubjectID())
+			if err := supplyFileFacts(&facts, supply); err != nil {
+				return nil, err
 			}
-			materialized, hasMaterialized := supply.MaterializedFileIdentity()
-			if !hasMaterialized {
-				return nil, fmt.Errorf("managed file subject %q materialized identity is missing", contract.SubjectID())
-			}
-			facts.DesiredHash = materialized.ContentHash()
-			facts.DesiredFileMode = managedFileDesiredMode(
-				facts.PermissionPolicy,
-				facts.DesiredFileMode,
-				fileUse.Executable(),
-			)
 		}
 		if hasState {
 			copy := state
@@ -322,7 +294,7 @@ func buildManagedPathDecisions(
 		if requireFreshSupply {
 			lockObservation, hold := input.checkPathSupply(supply, lockEvidence)
 			if hold.reason != "" {
-				decisions = append(decisions, hold.block(facts))
+				decisions = append(decisions, checks.enforceSettingFileOwnership(hold.block(facts)))
 				continue
 			}
 			if hash := lockObservation.InstalledHash(); hash != "" {
@@ -352,8 +324,9 @@ func buildManagedPathDecisions(
 			facts.LiveFileMode = current.FileMode()
 		}
 		var decision managedPathDecision
-		if adoption, converting := adoptions[facts.Subject]; converting {
-			if hasState || adoption.DesiredHash() != facts.DesiredHash || adoption.LiveHash() != current.ContentHash() {
+		if adoption, converting := input.Settings.Adoption(facts.Subject); converting {
+			if hasState || adoption.Destination() != facts.Destination || adoption.Scope() != facts.Scope ||
+				adoption.DesiredHash() != facts.DesiredHash || adoption.LiveHash() != current.ContentHash() {
 				return nil, fmt.Errorf("whole adoption disagrees with observed file or source")
 			}
 			decision = newManagedPathDecision(facts, adoption.Kind(), adoption.Reason(), adoption.Detail())
@@ -522,7 +495,7 @@ func buildManagedPathDecisions(
 			source, present := input.Locked.ExactSupplySubject(id)
 			if placement, native := source.AgentConfigPlacement(); present && native && input.SelectedTargets.Contains(placement.Target()) {
 				if _, hold := input.checkPathSupply(source, lockEvidence); hold.reason != "" {
-					decisions = append(decisions, enforceManagedPathOwnership(hold.block(facts), true, checks))
+					decisions = append(decisions, checks.enforceSettingFileOwnership(hold.block(facts)))
 					continue
 				}
 			}

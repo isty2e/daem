@@ -32,16 +32,10 @@ func enforceAggregateProjectionOwnership(
 	projection aggregateProjectionDecision,
 	checks setting.Control,
 ) aggregateProjectionDecision {
-	if projection.reason.IsLockReadinessError() && projection.reason != reconcile.ReasonAggregateLockBlocked {
-		return projection
-	}
 	address := projection.contract.Address()
 	for _, subject := range aggregateProjectionSubjects(projection) {
 		finding := checks.Plan(subject, address.Document(), address.Footprint(), projection.kind != reconcile.AggregateNoOp)
-		if finding.Reason == "" {
-			continue
-		}
-		if finding.Reason == reconcile.ReasonOwnershipObservationMissing && projection.kind == reconcile.AggregateBlocked && preventsProjectCheck(projection.reason) {
+		if !finding.Overrides(projection.reason) {
 			continue
 		}
 		return blockAggregateProjection(projection, finding.Reason, finding.Detail)

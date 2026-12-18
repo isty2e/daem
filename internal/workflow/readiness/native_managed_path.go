@@ -19,51 +19,57 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-// Native whole-file aliases use their containing observation, never a second
-// expansion of the legacy HOME spelling into a different physical document.
-func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationResolver, requests []liveobserve.ManagedPathRequest, inspect bool, native ...nativeAssessmentSources) ([]observe.ManagedPathEvidence, error) {
-	var ordinary []liveobserve.ManagedPathRequest
-	var projected []observe.ManagedPathEvidence
-	type requestKey struct {
-		subject     topology.SubjectID
-		destination output.Destination
-	}
-	seen := make(map[requestKey]struct{})
+type pathRequestKey struct {
+	subject     topology.SubjectID
+	destination output.Destination
+}
+
+type pathObservations struct {
+	ordinary []liveobserve.ManagedPathRequest
+	retained map[pathRequestKey]observe.ManagedPathEvidence
+}
+
+// Native files come from the retained document batch. Reuse that evidence
+// for mode changes and path planning without resolving HOME a second time.
+func preparePathObservations(ctx context.Context, requests []liveobserve.ManagedPathRequest, native ...nativeAssessmentSources) (pathObservations, error) {
+	paths := pathObservations{retained: make(map[pathRequestKey]observe.ManagedPathEvidence)}
 	for _, request := range requests {
 		if !aggregate.IsAgentConfigDocumentSubject(request.Subject) {
-			ordinary = append(ordinary, request)
+			paths.ordinary = append(paths.ordinary, request)
 			continue
 		}
 		if request.ContentKind != realization.PathProjectionFile || len(native) == 0 || native[0].input == nil || native[0].input.Documents == nil {
-			return nil, fmt.Errorf("native whole-file observation requires its selected document batch")
+			return pathObservations{}, fmt.Errorf("native whole-file observation requires its selected document batch")
 		}
-		if native[0].input.wholeFileUnavailable(request.Subject, request.Destination) {
+		key := pathRequestKey{request.Subject, request.Destination}
+		if _, duplicate := paths.retained[key]; duplicate || native[0].input.wholeFileUnavailable(request.Subject, request.Destination) {
 			continue
 		}
 		selected, err := native[0].input.wholeFileAlias(request.Subject, request.Destination)
 		if err != nil {
-			return nil, err
+			return pathObservations{}, err
 		}
-		key := requestKey{subject: request.Subject, destination: request.Destination}
-		if _, duplicate := seen[key]; duplicate {
-			continue
-		}
-		seen[key] = struct{}{}
 		evidence, err := nativeWholePathEvidence(ctx, request.Subject, selected.Address(), native[0].input.Documents.Evidence())
 		if err != nil {
-			return nil, err
+			return pathObservations{}, err
 		}
-		projected = append(projected, evidence)
+		paths.retained[key] = evidence
 	}
+	return paths, nil
+}
+
+func (paths pathObservations) observe(ctx context.Context, resolver liveobserve.DestinationResolver, inspect bool) ([]observe.ManagedPathEvidence, error) {
 	read := liveobserve.ManagedPathEvidence
 	if inspect {
 		read = liveobserve.InspectManagedPathEvidence
 	}
-	result, err := read(ctx, resolver, ordinary)
+	result, err := read(ctx, resolver, paths.ordinary)
 	if err != nil {
 		return nil, err
 	}
-	result = append(result, projected...)
+	for _, item := range paths.retained {
+		result = append(result, item)
+	}
 	slices.SortFunc(result, func(left, right observe.ManagedPathEvidence) int {
 		if order := topology.CompareSubjectID(left.Subject(), right.Subject()); order != 0 {
 			return order

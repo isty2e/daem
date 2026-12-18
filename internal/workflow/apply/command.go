@@ -43,6 +43,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/recoverygate"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
@@ -897,8 +898,8 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	}
 	planned.nativeOperation = observation
 	if err != nil {
-		if errors.Is(err, readiness.ErrSelectedOwnershipTransition) {
-			err = namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		if errors.Is(err, setting.ErrSelectedOwnershipTransition) {
+			err = namedSelectionRefusal(setting.ErrSelectedOwnershipTransition.Error())
 		}
 		return planned, err
 	}
