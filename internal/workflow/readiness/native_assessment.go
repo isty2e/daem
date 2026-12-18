@@ -203,13 +203,13 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 		}
 	}
 	var retainedKeys []aggregate.ProjectionAddress
-	var ordinaryStates []durable.ManagedAggregateState
+	var ordinaryStates []aggregate.ProjectionAddress
 	for _, state := range before.ManagedAggregates() {
 		key := state.Contribution().Address()
 		address := key.Document()
 		_, unavailable := nativeDocumentUnavailable(native, address)
 		if _, _, retained := native.Documents.Evidence().Document(address); !retained && !unavailable {
-			ordinaryStates = append(ordinaryStates, state)
+			ordinaryStates = append(ordinaryStates, key)
 		} else if selection.Includes(address.Target()) {
 			retainedKeys = append(retainedKeys, key)
 		}
@@ -238,7 +238,7 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	ordinary, err := ownershipobserve.Build(ownershipobserve.Input{
 		Paths: paths, Resolver: ownershipobserve.DestinationResolver(resolver),
 		ManagedPaths: ordinaryPaths, Aggregates: ordinaryProjections,
-		StatePaths: ordinaryPathStates, StateAggregates: ordinaryStates,
+		StatePaths: ordinaryPathStates, RecordedAggregates: ordinaryStates,
 		Selection: selection, Registry: native.Registry,
 	})
 	if err != nil {

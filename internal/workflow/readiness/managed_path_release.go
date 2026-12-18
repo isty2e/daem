@@ -90,13 +90,13 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	ordinary := slices.DeleteFunc(before.ManagedAggregates(), func(row durable.ManagedAggregateState) bool {
-		_, _, native := topologyprojection.AgentConfigKeyIdentity(row.Subject())
-		return native || local && !input.SelectedProjections.Includes(row.Subject())
-	})
+	settings, err := selectSettingReleases(ctx, input, before, targets, local)
+	if err != nil {
+		return nil, err
+	}
 	own, err := ownershipobserve.Build(ownershipobserve.Input{
 		Paths: input.Paths, Resolver: ownershipobserve.DestinationResolver(input.Resolver),
-		StatePaths: paths, StateAggregates: ordinary,
+		StatePaths: paths, RecordedAggregates: settings.ordinary,
 		Selection: input.Selection, Registry: registry,
 	})
 	if err != nil {
@@ -137,7 +137,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 			}
 		}
 	}
-	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil {
+	if err := settings.include(ctx, own.Owner, own.SettingClaims, registry, &plan); err != nil {
 		return nil, err
 	}
 	if err := includeHookAssetReleases(input, selected, &plan); err != nil {

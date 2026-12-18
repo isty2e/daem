@@ -194,6 +194,13 @@ func dedicatedAliasFor(input AliasInput) (dedicatedAliasFact, bool) {
 	return dedicatedAliasFact{}, false
 }
 
+// RetainsMCPBinding identifies an account carrier whose recorded location
+// must survive a partial release, even without a native configuration key.
+func RetainsMCPBinding(doc aggregate.DocumentAddress) bool {
+	alias, ok := dedicatedAliasFor(AliasInput{Target: doc.Target(), Scope: doc.Scope(), Destination: doc.AggregateRoot()})
+	return ok && alias.root == claudeAccount
+}
+
 type documentRule struct {
 	target        target.Target
 	scope         target.Scope

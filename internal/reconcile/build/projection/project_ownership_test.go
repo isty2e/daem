@@ -122,7 +122,7 @@ func TestProjectInterference(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.registered {
-				facts.Record(document, a, observe.SettingHistory{Registration: observe.ActiveRegistration})
+				facts.Record(document, a, observe.SettingHistory{RegistrationRequired: true, Registration: own.Address()})
 			}
 			if err := facts.Check(document, tc.unit, tc.location, registry); err != nil {
 				t.Fatal(err)

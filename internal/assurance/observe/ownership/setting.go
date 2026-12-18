@@ -1,6 +1,8 @@
 package ownership
 
 import (
+	"fmt"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/target"
@@ -21,11 +23,13 @@ func ObserveSetting(facts *observe.SettingClaims, lookup observe.SettingLookup) 
 	}
 	claims, _ := facts.Competing(doc, unit)
 	if lookup.RegistrationRequired {
-		history.Registration = observe.MissingRegistration
+		history.RegistrationRequired = true
 		for _, claim := range claims {
 			if claim.OwnedBy(owner) && claim.State() == ownership.ClaimActive && claim.Address().Footprint() == unit && location.MatchesRetainedExact(claim.Address().PathAuthority()) {
-				history.Registration = observe.ActiveRegistration
-				break
+				if history.Registered() {
+					return observe.OwnershipObservation{}, fmt.Errorf("multiple active claims match the recorded setting at %q", doc.AggregateRoot())
+				}
+				history.Registration = claim.Address()
 			}
 		}
 	}

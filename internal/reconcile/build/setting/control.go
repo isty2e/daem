@@ -94,7 +94,7 @@ func (c Control) Widen(file topology.SubjectID, document aggregate.DocumentAddre
 		}
 		delete(remaining, key)
 		unit, _ := output.NewKeyFootprint(path)
-		if c.facts.Configuration(document, unit) != file || c.facts.History(document, unit).Registration != observe.ActiveRegistration {
+		if c.facts.Configuration(document, unit) != file || !c.facts.History(document, unit).Registered() {
 			return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "whole adoption requires the recorded registration for each key"}
 		}
 	}
@@ -115,7 +115,7 @@ func (c Control) Inspect(subject topology.SubjectID, document aggregate.Document
 // CanCompare requires the record's own registration on shared global paths.
 // Another key's registration cannot authorize disclosure.
 func (c Control) CanCompare(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint) bool {
-	if document.Scope() == target.ScopeGlobal && c.facts.History(document, unit).Registration != observe.ActiveRegistration {
+	if document.Scope() == target.ScopeGlobal && !c.facts.History(document, unit).Registered() {
 		return false
 	}
 	return c.Plan(subject, document, unit, false).Reason == ""
@@ -154,7 +154,7 @@ func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentA
 			if inventory && c.facts.StateMissing && other == unit && document.Scope() == target.ScopeGlobal && claim.State() == ownership.ClaimActive {
 				return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "active registration has no local State file"}
 			}
-			if claim.State() == ownership.ClaimActive && record.Registration == observe.ActiveRegistration {
+			if claim.State() == ownership.ClaimActive && record.Registration == claim.Address() {
 				if other == unit && (same || declaration.IsZero() && prior.IsZero()) {
 					continue
 				}
@@ -168,13 +168,13 @@ func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentA
 	if reservation != nil {
 		return Finding{Reason: reconcile.ReasonOwnershipReserved, Detail: fmt.Sprintf("setting is reserved by interrupted operation %q", reservation.OperationID())}
 	}
-	if history.BindingConflict && history.Registration == observe.ActiveRegistration {
+	if history.BindingConflict && history.Registered() {
 		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "registered setting does not match its document binding"}
 	}
 	if !prior.IsZero() && prior != declaration {
 		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "configuration record belongs to another declaration"}
 	}
-	if history.Registration == observe.MissingRegistration {
+	if history.RegistrationRequired && !history.Registered() {
 		return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "managed setting has no active registration"}
 	}
 	if inventory {

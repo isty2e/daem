@@ -40,15 +40,19 @@ func buildOwnershipObservations(
 	if err != nil {
 		return ownershipobserve.Result{}, ownership.Registry{}, err
 	}
+	var recorded []aggregate.ProjectionAddress
+	for _, state := range currentState.ManagedAggregates() {
+		recorded = append(recorded, state.Contribution().Address())
+	}
 	result, err := ownershipobserve.Build(ownershipobserve.Input{
-		Paths:           paths,
-		Resolver:        ownershipobserve.DestinationResolver(resolver),
-		ManagedPaths:    managedPaths,
-		Aggregates:      aggregateProjections,
-		StatePaths:      currentState.ManagedPaths(),
-		StateAggregates: currentState.ManagedAggregates(),
-		Selection:       selection,
-		Registry:        registry,
+		Paths:              paths,
+		Resolver:           ownershipobserve.DestinationResolver(resolver),
+		ManagedPaths:       managedPaths,
+		Aggregates:         aggregateProjections,
+		StatePaths:         currentState.ManagedPaths(),
+		RecordedAggregates: recorded,
+		Selection:          selection,
+		Registry:           registry,
 	})
 	if err != nil {
 		return ownershipobserve.Result{}, ownership.Registry{}, err

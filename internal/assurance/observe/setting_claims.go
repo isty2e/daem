@@ -29,20 +29,17 @@ type SettingClaims struct {
 	StateMissing      bool
 }
 
-type SettingRegistration uint8
-
-const (
-	NoSettingRecord SettingRegistration = iota
-	MissingRegistration
-	ActiveRegistration
-)
-
 // SettingHistory separates one record's claim from the location binding and
 // the complete membership required to write or publish this document.
 type SettingHistory struct {
-	Registration    SettingRegistration
-	BindingConflict bool
-	InvalidBaseline bool
+	RegistrationRequired bool
+	Registration         ownership.ManagedAddress
+	BindingConflict      bool
+	InvalidBaseline      bool
+}
+
+func (h SettingHistory) Registered() bool {
+	return h.Registration != (ownership.ManagedAddress{})
 }
 
 func (p *SettingClaims) Record(document aggregate.DocumentAddress, unit output.Footprint, history SettingHistory) {

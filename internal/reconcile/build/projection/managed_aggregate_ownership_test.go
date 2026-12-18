@@ -71,11 +71,11 @@ func TestGlobalAggregateControl(t *testing.T) {
 			}
 			if tc.recorded {
 				row.previous = []durable.ManagedAggregateState{state}
-				registration := observe.MissingRegistration
+				history := observe.SettingHistory{RegistrationRequired: true}
 				if tc.name == "owned" {
-					registration = observe.ActiveRegistration
+					history.Registration = active.Address()
 				}
-				facts.Record(doc, unit, observe.SettingHistory{Registration: registration})
+				facts.Record(doc, unit, history)
 			}
 			if tc.name == "overlap" {
 				if err := facts.NoteGlobal(doc.AggregateRoot(), output.WholePathFootprint(), location); err != nil {

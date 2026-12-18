@@ -24,14 +24,14 @@ type DestinationResolver func(output.Destination) (string, error)
 
 // Input contains normalized output/state facts and one already-loaded registry snapshot.
 type Input struct {
-	Paths           daempaths.Paths
-	Resolver        DestinationResolver
-	ManagedPaths    []ManagedPathInput
-	Aggregates      []aggregate.ProjectionAddress
-	StatePaths      []durable.ManagedPathState
-	StateAggregates []durable.ManagedAggregateState
-	Selection       targetselection.Selection
-	Registry        outputownership.Registry
+	Paths              daempaths.Paths
+	Resolver           DestinationResolver
+	ManagedPaths       []ManagedPathInput
+	Aggregates         []aggregate.ProjectionAddress
+	StatePaths         []durable.ManagedPathState
+	RecordedAggregates []aggregate.ProjectionAddress
+	Selection          targetselection.Selection
+	Registry           outputownership.Registry
 }
 
 // ManagedPathInput is the address-only boundary view required for ownership
@@ -70,8 +70,7 @@ func Build(input Input) (Result, error) {
 	byKey := make(map[observationKey]observe.OwnershipObservation)
 	var settings observe.SettingClaims
 	required := make(map[aggregate.ProjectionAddress]bool)
-	for _, state := range input.StateAggregates {
-		address := state.Contribution().Address()
+	for _, address := range input.RecordedAggregates {
 		if address.Document().Scope() == target.ScopeGlobal {
 			required[address] = true
 		}
@@ -140,8 +139,8 @@ func Build(input Input) (Result, error) {
 			return Result{}, err
 		}
 	}
-	for _, state := range input.StateAggregates {
-		if err := addProjection(state.Contribution().Address()); err != nil {
+	for _, address := range input.RecordedAggregates {
+		if err := addProjection(address); err != nil {
 			return Result{}, err
 		}
 	}
