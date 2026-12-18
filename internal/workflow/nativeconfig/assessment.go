@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -27,7 +28,13 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 		input.SourceEpoch = &epoch
 	}
 	operation.documents = &DocumentObservation{}
-	input.Native, err = observeRetainedDocumentInputs(ctx, input, input.NativeReplacement == nil, operation.documents)
+	purpose := assessApply
+	if input.NativeReplacement != nil {
+		purpose = requiredRead
+	} else if input.Context == reconcile.ContextInspect {
+		purpose = inspectOutputs
+	}
+	input.Native, err = observeRetainedDocumentInputs(ctx, input, purpose, operation.documents)
 	if err != nil {
 		return readiness.Assessment{}, readiness.ExplainOrdinaryCodexPlacementFailure(ctx, input, err)
 	}
@@ -37,6 +44,7 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 	}
 	if input.Native != nil {
 		result.NativeApproval, err = input.Native.Documents.Evidence().ApprovalEvidence()
+		result.NativeUnavailable = input.Native.Documents.Evidence().UnavailableDocuments()
 	}
 	return result, err
 }

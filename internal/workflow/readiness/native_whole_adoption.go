@@ -29,7 +29,7 @@ func PrepareNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionIn
 	if !present {
 		return projection.NativeWholeAdoptionPlan{}, fmt.Errorf("whole adoption requires an observed whole-file source")
 	}
-	claims, err := input.Documents.Evidence().Ownership(ctx)
+	claims, err := input.Documents.Evidence().InspectOwnership(ctx)
 	if err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
@@ -52,7 +52,7 @@ func PrepareNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionIn
 	if err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
-	if _, err := input.Documents.Evidence().Ownership(ctx); err != nil {
+	if err := ctx.Err(); err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
 	return plan, nil

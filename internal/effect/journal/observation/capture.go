@@ -10,7 +10,6 @@ import (
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -38,7 +37,6 @@ type nativeCaptureMembership struct {
 	afterNative      map[output.Destination]struct{}
 	beforeFootprints []map[output.Footprint]struct{}
 	afterFootprints  []map[output.Footprint]struct{}
-	missingHistory   []pathauthority.Provisional
 }
 
 func (input nativeCaptureOwnershipInput) membership(ctx context.Context) (nativeCaptureMembership, error) {
@@ -60,7 +58,6 @@ func (input nativeCaptureOwnershipInput) membership(ctx context.Context) (native
 	}
 	beforeFootprints := make([]map[output.Footprint]struct{}, len(input.namespaces))
 	afterFootprints := make([]map[output.Footprint]struct{}, len(input.namespaces))
-	var missingHistory []pathauthority.Provisional
 	seenAliases := make(map[aggregate.DocumentAddress]struct{})
 	for index, namespace := range input.namespaces {
 		aliases := namespace.Addresses()
@@ -87,14 +84,10 @@ func (input nativeCaptureOwnershipInput) membership(ctx context.Context) (native
 		if err != nil {
 			return nativeCaptureMembership{}, err
 		}
-		if missing, provisional := namespace.Observation().Provisional(); provisional && len(beforeFootprints[index]) != 0 {
-			missingHistory = append(missingHistory, missing)
-		}
 	}
 	return nativeCaptureMembership{
 		beforeNative: beforeNative, afterNative: afterNative,
 		beforeFootprints: beforeFootprints, afterFootprints: afterFootprints,
-		missingHistory: missingHistory,
 	}, nil
 }
 
@@ -261,7 +254,7 @@ func (input nativeCaptureOwnershipInput) documentClaims(ctx context.Context, nam
 	return nil, acquires, nil
 }
 
-func (input nativeCaptureOwnershipInput) documentBindings(ctx context.Context, namespace journalnamespace.DocumentNamespace, current ownership.Registry, before, after map[output.Destination]struct{}) ([]ownership.DocumentBindingIntent, error) {
+func (input nativeCaptureOwnershipInput) documentBindings(ctx context.Context, namespace journalnamespace.Location, current ownership.Registry, before, after map[output.Destination]struct{}) ([]ownership.DocumentBindingIntent, error) {
 	intents := make([]ownership.DocumentBindingIntent, 0)
 	seen := make(map[output.Destination]struct{})
 	for _, alias := range namespace.Addresses() {

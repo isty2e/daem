@@ -63,14 +63,14 @@ func TestBlockedNativeWholeAdoptionRetainsPriorKeysAsBlockedNotRemoval(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	var project observe.ProjectClaims
+	var project observe.SettingClaims
 	address := row.Contribution().Address()
-	if err := claims.Project(t.Context(), address.Document(), address.Footprint(), &project); err != nil {
+	if err := claims.Setting(t.Context(), address.Document(), address.Footprint(), nil, &project); err != nil {
 		t.Fatal(err)
 	}
 
 	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
-		ProjectClaims: project,
+		SettingClaims: project,
 		Locked:        locked, States: fixture.observation.Before.ManagedAggregates(), Constraints: []projection.AggregateSubjectConstraint{constraint},
 		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Owner: fixture.observation.Owner, Codecs: catalog,
 	})

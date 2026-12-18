@@ -23,6 +23,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 	"github.com/isty2e/daem/internal/workflow/readiness"
+	"github.com/isty2e/daem/test/outputtest"
 	"github.com/isty2e/daem/test/ownershiptest"
 )
 
@@ -279,5 +280,54 @@ func TestNativeStateDocumentCohortUsesCompleteMembership(t *testing.T) {
 	}
 	if requiresProjectRootAuthority(commandPlan{nativePlan: &nativePlanInputs{stateDocuments: []aggregate.DocumentAddress{global}}}) {
 		t.Fatal("global-only namespace acquired project-root authority")
+	}
+}
+
+func TestPublishingWithRetainedSettingRechecksMembership(t *testing.T) {
+	for _, deferRead := range []bool{false, true} {
+		t.Run(fmt.Sprintf("deferred=%t", deferRead), func(t *testing.T) {
+			paths := projectNativeGlobalMutationFixture(t)
+			live := filepath.Join(paths.ManifestRoot, ".codex", "config.toml")
+			input := CommandInput{ManifestPath: paths.ManifestPath, ConflictPolicy: IgnoreConflicts}
+			if deferRead {
+				if err := os.Chmod(live, 0); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.ReadFile(live); err == nil {
+					t.Skip("requires mode enforcement")
+				} else if !errors.Is(err, os.ErrPermission) {
+					t.Fatal(err)
+				}
+			}
+			plan, err := PlanWrite(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			planned := plan.lifecycle.planned
+			if planned.projectRoot == nil || len(planned.nativePlan.stateDocuments) != 1 || len(planned.assessment.Reconciliation.MutatingAggregates()) != 0 {
+				t.Fatal("publication lost an unchanged setting or planned to edit it")
+			}
+			if deferRead && len(planned.assessment.NativeApproval) != 0 {
+				t.Fatal("unavailable setting produced a writer image")
+			}
+
+			registerProjectInterference(t, paths, live, outputtest.KeyFootprint(t, "extra"), true)
+			state, registry := keepSettingFile(t, paths.StatefilePath), keepSettingFile(t, paths.OwnershipRegistryPath)
+			result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{PlanWasDisclosed: true})
+			if err == nil || result.ExecutionAttempted {
+				t.Fatalf("late membership change reached execution: %v", err)
+			}
+			retry, err := PlanWrite(t.Context(), input)
+			if err == nil {
+				retry.Close()
+				t.Fatal("approved publication with inconsistent membership")
+			}
+			state()
+			registry()
+			if _, err := os.Stat(filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("global guide published: %v", err)
+			}
+		})
 	}
 }

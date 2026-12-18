@@ -638,3 +638,60 @@ func assertMCPDelegateNoSecretLeak(t *testing.T, label string, value string) {
 		}
 	}
 }
+
+func TestDeferredSettingCannotSkipDelegatePreservation(t *testing.T) {
+	project := newMCPCLIProject(t)
+	testkit.WriteFile(t, project.root, "daem.toml", `version=1
+targets=["codex","claude-code"]
+[[agent_config]]
+id="preferences"
+targets=["codex"]
+path="config.toml"
+source="prefs.toml"
+ownership="keys"
+[[mcp_server]]
+name="context7"
+targets=["claude-code"]
+transport="stdio"
+command="fixture-command"
+`)
+	testkit.WriteFile(t, project.root, "prefs.toml", "model='local'\n")
+	runMCPLock(t, project)
+	live := filepath.Join(project.root, ".codex", "config.toml")
+	testkit.WriteFile(t, project.root, ".codex/config.toml", "model='local'\n")
+	calls := 0
+	run := func() int {
+		t.Helper()
+		code, _, _ := runMCPCLIWithOptions(t, []string{"apply", "--manifest", project.manifestPath, "--yes", "--ignore", "--json"}, clipkg.RunOptions{
+			ApplyExecuteOptions: applyworkflow.ExecuteOptions{
+				DelegateExecutor: delegate.NewExecutor(delegate.Options{
+					Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+						calls++
+						return subprocess.CommandResult{Started: true, HasExitCode: true}
+					},
+				}),
+			},
+		})
+		return code
+	}
+	restore := denySettingRead(t, live)
+	if code := run(); code != 1 || calls != 0 {
+		t.Fatalf("invoked without a preservation image: exit=%d calls=%d", code, calls)
+	}
+	assertMCPStatefileMissing(t, project.root, "unreadable first installation")
+	restore()
+	if code := run(); code != 0 || calls != 1 {
+		t.Fatalf("readable control: exit=%d calls=%d", code, calls)
+	}
+
+	state := filepath.Join(project.root, ".daem", "state.json")
+	before := testkit.ReadFile(t, state)
+	restore = denySettingRead(t, live)
+	if code := run(); code != 1 || calls != 1 {
+		t.Fatalf("invoked with a deferred registration: exit=%d calls=%d", code, calls)
+	}
+	restore()
+	if !slices.Equal(before, testkit.ReadFile(t, state)) {
+		t.Fatal("published state without checking delegate preservation")
+	}
+}

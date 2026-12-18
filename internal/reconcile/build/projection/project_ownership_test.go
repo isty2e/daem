@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -91,26 +92,26 @@ func TestProjectInterference(t *testing.T) {
 		t.Fatalf("unchecked project key: %s", reason)
 	}
 	for _, tc := range []struct {
-		name     string
-		location projectLocation
-		unit     output.Footprint
-		claims   []ownership.Claim
-		local    []ownership.Claim
-		want     reconcile.ActionReason
+		name       string
+		location   projectLocation
+		unit       output.Footprint
+		claims     []ownership.Claim
+		registered bool
+		want       reconcile.ActionReason
 	}{
-		{"checked empty", exact, a, nil, nil, ""},
-		{"disjoint", exact, a, []ownership.Claim{activeB}, nil, ""},
-		{"parent key", exact, outputtest.KeyFootprint(t, "a", "sub"), []ownership.Claim{activeA}, nil, reconcile.ReasonOwnershipConflict},
-		{"foreign reservation", exact, a, []ownership.Claim{claim(file, a, foreign, true)}, nil, reconcile.ReasonOwnershipConflict},
-		{"own global", exact, a, []ownership.Claim{own}, nil, reconcile.ReasonOwnershipConflict},
-		{"own native", exact, a, []ownership.Claim{own}, []ownership.Claim{own}, ""},
-		{"native and foreign", exact, whole, []ownership.Claim{own, activeB}, []ownership.Claim{own}, reconcile.ReasonOwnershipConflict},
-		{"own reservation", exact, a, []ownership.Claim{reservedA}, nil, reconcile.ReasonOwnershipReserved},
-		{"reservation sorts first", exact, whole, []ownership.Claim{reservedA, activeB}, nil, reconcile.ReasonOwnershipConflict},
-		{"foreign sorts first", exact, whole, []ownership.Claim{activeA, reservedB}, nil, reconcile.ReasonOwnershipConflict},
-		{"provisional ancestor", provisional, a, []ownership.Claim{claim(parent, whole, foreign, false)}, nil, reconcile.ReasonOwnershipConflict},
-		{"provisional exact key", provisional, a, []ownership.Claim{activeA}, nil, reconcile.ReasonOwnershipConflict},
-		{"provisional disjoint", provisional, a, []ownership.Claim{activeB}, nil, ""},
+		{"checked empty", exact, a, nil, false, ""},
+		{"disjoint", exact, a, []ownership.Claim{activeB}, false, ""},
+		{"parent key", exact, outputtest.KeyFootprint(t, "a", "sub"), []ownership.Claim{activeA}, false, reconcile.ReasonOwnershipConflict},
+		{"foreign reservation", exact, a, []ownership.Claim{claim(file, a, foreign, true)}, false, reconcile.ReasonOwnershipConflict},
+		{"own global", exact, a, []ownership.Claim{own}, false, reconcile.ReasonOwnershipConflict},
+		{"own native", exact, a, []ownership.Claim{own}, true, ""},
+		{"native and foreign", exact, whole, []ownership.Claim{own, activeB}, true, reconcile.ReasonOwnershipConflict},
+		{"own reservation", exact, a, []ownership.Claim{reservedA}, false, reconcile.ReasonOwnershipReserved},
+		{"reservation sorts first", exact, whole, []ownership.Claim{reservedA, activeB}, false, reconcile.ReasonOwnershipConflict},
+		{"foreign sorts first", exact, whole, []ownership.Claim{activeA, reservedB}, false, reconcile.ReasonOwnershipConflict},
+		{"provisional ancestor", provisional, a, []ownership.Claim{claim(parent, whole, foreign, false)}, false, reconcile.ReasonOwnershipConflict},
+		{"provisional exact key", provisional, a, []ownership.Claim{activeA}, false, reconcile.ReasonOwnershipConflict},
+		{"provisional disjoint", provisional, a, []ownership.Claim{activeB}, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checks := ownershipChecks{owner: self}
@@ -118,10 +119,23 @@ func TestProjectInterference(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := checks.project.Check(document, tc.unit, tc.location, registry, tc.local); err != nil {
+			if tc.registered {
+				checks.settings.Record(document, a, observe.SettingHistory{Registration: observe.ActiveRegistration})
+			}
+			if err := checks.settings.Check(document, tc.unit, tc.location, registry); err != nil {
 				t.Fatal(err)
 			}
 			got, detail := checks.projectBlock(document, tc.unit)
+			if tc.unit == whole && tc.registered {
+				id, _ := entity.New(entity.KindAgentConfig, "prefs")
+				declaration, err := aggregate.AgentConfigDocumentSubject(id, document.Target(), document.Scope())
+				if err != nil {
+					t.Fatal(err)
+				}
+				checks.settings.NoteConfiguration(document, a, declaration)
+				checks.settings.CompareRequest(document, whole, declaration, declaration)
+				got, detail, _ = checks.configurationChange(declaration, document, whole)
+			}
 			if got != tc.want || tc.want == reconcile.ReasonOwnershipConflict && tc.unit == whole && !strings.Contains(detail, foreign.ManifestPath()) {
 				t.Fatalf("got %s (%s), want %s", got, detail, tc.want)
 			}

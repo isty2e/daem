@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
@@ -16,6 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
 
+	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 
@@ -36,6 +38,8 @@ type NativeSourcePreparationInput struct {
 // NativeSourcePreparation partitions declaration-mode transitions before generic
 // removal planning. It is not a complete assessment or execution authority.
 type NativeSourcePreparation struct {
+	ownership   journalobservation.OwnershipProjection
+	held        []topology.SubjectID
 	sources     []lockobserve.NativeSourceObservation
 	narrowings  []reconcile.NativeNarrowingAction
 	remaining   []durable.ManagedPathState
@@ -76,7 +80,8 @@ func (preparation NativeSourcePreparation) RemainingManagedPaths() []durable.Man
 }
 
 func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInput) (NativeSourcePreparation, error) {
-	if err := input.Documents.Evidence().ValidateBefore(ctx); err != nil {
+	ownership, err := input.Documents.Evidence().InspectOwnership(ctx)
+	if err != nil {
 		return NativeSourcePreparation{}, err
 	}
 	if err := input.Environment.Validate(); err != nil {
@@ -108,6 +113,7 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	}
 	consumed := make(map[topology.SubjectID]struct{})
 	var actions []reconcile.NativeNarrowingAction
+	var held []topology.SubjectID
 	for _, source := range sources {
 		placement, _ := source.SourceContract().AgentConfigPlacement()
 		if placement.Ownership() != agentconfig.OwnershipKeys {
@@ -125,7 +131,14 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		if err != nil {
 			return NativeSourcePreparation{}, err
 		}
-		if _, unavailable := input.Documents.Evidence().UnavailableDocument(alias); unavailable {
+		if baseline.Destination() != alias.AggregateRoot() || baseline.Scope() != alias.Scope() || !slices.Equal(baseline.ConsumerTargets(), []target.Target{placement.Target()}) {
+			return NativeSourcePreparation{}, fmt.Errorf("narrowing requires the recorded configuration placement")
+		}
+		if _, unavailable := input.Documents.Evidence().UnavailableDocument(alias); unavailable || ownership.RequireBaseline(alias) != nil {
+			held = append(held, baseline.Subject())
+			for _, contract := range source.Projections() {
+				held = append(held, contract.SubjectID())
+			}
 			continue
 		}
 		current, _, observed := input.Documents.Evidence().Document(alias)
@@ -156,14 +169,26 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	var adoptions []projection.NativeWholeAdoptionPlan
 	for _, source := range sources {
 		whole, present := source.WholeProjection()
-		if !present || input.SelectedProjections.Excludes(whole.SubjectID()) ||
+		if !present ||
 			!slices.ContainsFunc(beforeKeys, func(state durable.ManagedAggregateState) bool {
 				owner, _, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
 				return native && owner == source.SourceContract().EntityID()
 			}) {
 			continue
 		}
-		if nativeSourceDocumentUnavailable(&input.Documents, source.SourceContract()) {
+		placement, _ := source.SourceContract().AgentConfigPlacement()
+		alias, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
+		if err != nil {
+			return NativeSourcePreparation{}, err
+		}
+		if _, unavailable := input.Documents.Evidence().UnavailableDocument(alias); unavailable || ownership.RequireBaseline(alias) != nil || input.SelectedProjections.Excludes(whole.SubjectID()) {
+			held = append(held, whole.SubjectID())
+			for _, row := range beforeKeys {
+				id, _, key := topologyprojection.AgentConfigKeyIdentity(row.Subject())
+				if key && id == source.SourceContract().EntityID() {
+					held = append(held, row.Subject())
+				}
+			}
 			continue
 		}
 		adoption, err := PrepareNativeWholeAdoption(ctx, NativeWholeAdoptionInput{
@@ -186,11 +211,13 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 			remainingKeys = append(remainingKeys, state)
 		}
 	}
-	if err := input.Documents.Evidence().ValidateBefore(ctx); err != nil {
+	if err := ctx.Err(); err != nil {
 		return NativeSourcePreparation{}, err
 	}
 	return NativeSourcePreparation{
 		sources: sources, narrowings: actions, remaining: remaining,
+		ownership: ownership,
+		held:      held,
 		adoptions: adoptions, aggregates: remainingKeys, initialized: true,
 	}, nil
 }

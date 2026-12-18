@@ -73,21 +73,28 @@ func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationRe
 	return result, nil
 }
 
-// wholeFileUnavailable prevents a failed read from becoming a missing file.
-func (input *NativeAssessmentInput) wholeFileUnavailable(subject topology.SubjectID, destination output.Destination) bool {
+func (input *NativeAssessmentInput) wholeFileAddress(subject topology.SubjectID, destination output.Destination) (aggregate.DocumentAddress, error) {
 	identity, native := topologyprojection.EntityID(subject)
-	if !native || input == nil || input.Documents == nil {
-		return false
-	}
-	for _, document := range input.Documents.Evidence().UnavailableDocuments() {
-		for _, address := range document.Addresses() {
-			expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
-			if err == nil && expected == subject && address.AggregateRoot() == destination {
-				return true
+	if native && input != nil && input.Documents != nil {
+		for _, location := range input.Documents.Evidence().Locations() {
+			for _, address := range location.Addresses() {
+				expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
+				if err == nil && expected == subject && address.AggregateRoot() == destination {
+					return address, nil
+				}
 			}
 		}
 	}
-	return false
+	return aggregate.DocumentAddress{}, fmt.Errorf("native whole-file request has no selected location")
+}
+
+func (input *NativeAssessmentInput) wholeFileUnavailable(subject topology.SubjectID, destination output.Destination) bool {
+	address, err := input.wholeFileAddress(subject, destination)
+	if err != nil {
+		return false
+	}
+	_, unavailable := input.Documents.Evidence().UnavailableDocument(address)
+	return unavailable
 }
 
 // wholeFileAlias returns the selected lookup route for one native whole-file

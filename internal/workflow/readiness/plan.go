@@ -47,7 +47,7 @@ type assessmentPlanInput struct {
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
 	ownershipObservations  []observe.OwnershipObservation
-	projectClaims          observe.ProjectClaims
+	settingClaims          observe.SettingClaims
 	relationObservations   relationobserve.Batch
 	extensionOrderFacts    []extensionOrderObservation
 	mcpContracts           []lock.LockedSubjectContract
@@ -82,7 +82,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		manageUnmanagedMatches: input.manageUnmanagedMatches,
 		owner:                  input.owner,
 		ownership:              input.ownershipObservations,
-		projectClaims:          input.projectClaims,
+		settingClaims:          input.settingClaims,
 		codecs:                 input.codecs,
 		nativeNarrowings:       input.nativeNarrowings,
 		nativeWholeAdoptions:   input.nativeWholeAdoptions,
@@ -164,7 +164,7 @@ type outputInventoryPlanInput struct {
 	installedHookUses reconcile.HookAssetUses
 	owner             stateauthority.Authority
 	ownership         []observe.OwnershipObservation
-	projectClaims     observe.ProjectClaims
+	settingClaims     observe.SettingClaims
 	codecs            aggregate.CodecCatalog
 }
 
@@ -183,7 +183,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 			Evidence:          input.managedEvidence,
 			Owner:             input.owner,
 			Ownership:         input.ownership,
-			ProjectClaims:     input.projectClaims,
+			SettingClaims:     input.settingClaims,
 			InstalledHookUses: input.installedHookUses,
 		},
 	)
@@ -194,7 +194,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures,
 		Preconditions: input.aggregateInputs.preconditions, Owner: input.owner,
 		Ownership: input.ownership, Codecs: input.codecs,
-		ProjectClaims: input.projectClaims,
+		SettingClaims: input.settingClaims,
 	})
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory aggregates: %w", err)

@@ -56,6 +56,25 @@ func (batch Batch) SelectCaptureMembers(ctx context.Context, after durable.Snaps
 	selected := batch
 	selected.namespaces = nil
 	selected.originals = nil
+	selected.unavailable = nil
+	if !batch.before.Equal(after) {
+		for _, document := range batch.unavailable {
+			aliases := document.Addresses()
+			member, err := indexes.HasMembers(ctx, aliases)
+			if err != nil {
+				return Batch{}, err
+			}
+			if !member {
+				continue
+			}
+			if same, err := indexes.UnchangedMembers(ctx, aliases); err != nil {
+				return Batch{}, err
+			} else if !same {
+				return Batch{}, fmt.Errorf("cannot change document members without a live observation")
+			}
+			selected.unavailable = append(selected.unavailable, document)
+		}
+	}
 	for index, namespace := range batch.namespaces {
 		member, err := indexes.HasMembers(ctx, namespace.Addresses())
 		if err != nil {

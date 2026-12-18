@@ -121,7 +121,11 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		if err := observed.validatePersistenceEpoch(ctx, input.PersistenceEpoch, plan.currentState); err != nil {
 			return OutputInventoryAssessment{}, err
 		}
-		native = []nativeAssessmentSources{{input: observed}}
+		projection, err := observed.Documents.Evidence().InspectOwnership(ctx)
+		if err != nil {
+			return OutputInventoryAssessment{}, err
+		}
+		native = []nativeAssessmentSources{{input: observed, ownership: projection}}
 	}
 
 	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, budget, native...)
@@ -135,7 +139,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 
 	var ownershipResult ownershipobserve.Result
 	if observed != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, observed)
+		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0])
 	} else {
 		ownershipResult, _, err = buildOwnershipObservations(
 			ctx,
@@ -159,7 +163,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 	plan.managedEvidence = managedEvidence
 	plan.owner = ownershipResult.Owner
 	plan.ownership = qualifiedOwnership
-	plan.projectClaims = ownershipResult.ProjectClaims
+	plan.settingClaims = ownershipResult.SettingClaims
 	return planOutputInventory(plan)
 }
 

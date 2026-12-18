@@ -269,7 +269,7 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 		requireInventory(t, inventoryAt(t, p, hosts), nil, unmanaged, nil)
 	}
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
-	inspectOutputs(t, p, hosts, 1, "--json")
+	requireInventory(t, inventoryAt(t, p, hosts), nil, []string{".pi/other:theme"}, nil)
 	if err := os.Remove(hosts[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -299,8 +299,7 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 	}
 	for _, next := range changes {
 		testkit.WriteFile(t, p.root, "daem.toml", inventoryHeader+next+other)
-		out := inspectOutputs(t, p, hosts, 1, "--json")
-		clijson.FailureText(t, out, "", "list outputs", "operation", true)
+		requireInventory(t, inventoryAt(t, p, hosts), []string{".pi/other:theme", "agent-config/prefs"}, nil, nil)
 	}
 }
 

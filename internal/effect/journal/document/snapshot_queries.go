@@ -68,6 +68,28 @@ func (index SnapshotIndex) Footprints(ctx context.Context, aliases []aggregate.D
 	return result, nil
 }
 
+// UnchangedMembers compares each contributor, including shared footprints.
+func (indexes SnapshotIndexes) UnchangedMembers(ctx context.Context, aliases []aggregate.DocumentAddress) (bool, error) {
+	before, err := indexes.before.Subjects(ctx, aliases)
+	if err != nil {
+		return false, err
+	}
+	after, err := indexes.after.Subjects(ctx, aliases)
+	if err != nil || !slices.Equal(before, after) {
+		return false, err
+	}
+	for _, subject := range before {
+		if prior, ok := indexes.before.aggregates[subject]; ok {
+			if next, found := indexes.after.aggregates[subject]; !found || !prior.Equal(next) {
+				return false, nil
+			}
+		} else if next, found := indexes.after.paths[subject]; !found || !indexes.before.paths[subject].Equal(next) {
+			return false, nil
+		}
+	}
+	return true, ctx.Err()
+}
+
 func (indexes SnapshotIndexes) HasMembers(ctx context.Context, aliases []aggregate.DocumentAddress) (bool, error) {
 	before, err := indexes.before.Subjects(ctx, aliases)
 	if err != nil {

@@ -178,7 +178,7 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 	liveEvidence := aggregateEvidence(t, contract, live)
 	facts := InventoryEvidence{
 		Evidence:      []observe.AggregateEvidence{liveEvidence},
-		ProjectClaims: ownershiptest.Unclaimed(liveEvidence),
+		SettingClaims: ownershiptest.Unclaimed(liveEvidence),
 		Codecs:        aggregatecodec.Catalog(),
 	}
 

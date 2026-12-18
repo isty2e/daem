@@ -259,7 +259,7 @@ source = %q
 	testkit.AssertFileContent(t, filepath.Join(pi, "AGENTS.md"), baseline)
 }
 
-func TestCodexHomeMismatchExplainsStrictNativeClaimRefusal(t *testing.T) {
+func TestCodexHomeMismatchKeepsIndependentResults(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -314,9 +314,20 @@ source = %q
 	before := testkit.ReadFile(t, config)
 
 	testkit.WriteFile(t, workspace, "daem.toml", fmt.Sprintf(body, selected, source))
-	failure := clijson.DecodeFailure(t, run(1, "status", "--check", "--json"), "status", "operation")
-	if !strings.Contains(failure.Error.Message, recorded) || !strings.Contains(failure.Error.Message, selected) {
-		t.Fatalf("strict claim refusal did not identify both homes: %s", failure.Error.Message)
+	plan := clijson.DecodePlan(t, []byte(run(1, "status", "--check", "--json")))
+	var explained, independent, missing bool
+	for _, action := range plan.Actions {
+		switch action.Reason {
+		case "ownership_conflict":
+			explained = strings.Contains(action.Detail, recorded) && strings.Contains(action.Detail, selected)
+		case "already_current":
+			independent = action.Resource.Kind == "instruction"
+		case "ownership_claim_missing":
+			missing = action.Resource.Kind == "agent-config"
+		}
+	}
+	if !explained || !independent || !missing {
+		t.Fatalf("incomplete home mismatch: %+v", plan.Actions)
 	}
 	run(0, "status", "--check", "--target", "claude-code")
 	testkit.AssertFileContent(t, config, string(before))

@@ -70,7 +70,7 @@ func ClaudeProjectMCP(t testing.TB, before aggregate.Document, specs []MCPEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{ProjectClaims: ownershiptest.Unclaimed(evidence), Locked: locked, Expected: contracts, Desired: desired, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: codecs})
+	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{SettingClaims: ownershiptest.Unclaimed(evidence), Locked: locked, Expected: contracts, Desired: desired, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: codecs})
 	if err != nil {
 		t.Fatal(err)
 	}

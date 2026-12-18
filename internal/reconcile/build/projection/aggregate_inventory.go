@@ -37,7 +37,7 @@ type InventoryEvidence struct {
 	Preconditions []observe.AggregatePreconditionEvidence
 	Owner         stateauthority.Authority
 	Ownership     []observe.OwnershipObservation
-	ProjectClaims observe.ProjectClaims
+	SettingClaims observe.SettingClaims
 	Codecs        aggregate.CodecCatalog
 }
 
@@ -180,7 +180,7 @@ func (inventory AggregateInventory) Classify(input InventoryEvidence) ([]Aggrega
 	if err != nil {
 		return nil, err
 	}
-	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.ProjectClaims)
+	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.SettingClaims)
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +202,16 @@ func (inventory AggregateInventory) Classify(input InventoryEvidence) ([]Aggrega
 		blocked(record)
 	}
 	for _, request := range inventory.requests {
+		address := request.Address()
+		if items := request.Contributions(); len(items) == 1 {
+			subject := items[0].SubjectID()
+			if reason, detail, handled := checks.configurationChange(subject, address.Document(), address.Footprint()); handled {
+				if reason != "" {
+					findings = append(findings, AggregateFinding{subject, request.Contract(), reason, detail})
+				}
+				continue
+			}
+		}
 		if blocked(request) {
 			continue
 		}

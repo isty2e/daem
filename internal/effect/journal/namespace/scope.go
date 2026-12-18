@@ -4,11 +4,19 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 )
 
+// Location is the part of a qualified document that survives a failed read.
+type Location interface {
+	Addresses() []aggregate.DocumentAddress
+	Observation() mutation.DirectoryEntryAuthorityObservation
+}
+
 // RegistryScope projects observed namespaces into read-selection facts only.
-func RegistryScope(namespaces []DocumentNamespace) (ownership.DocumentScope, error) {
+func RegistryScope[T Location](namespaces []T) (ownership.DocumentScope, error) {
 	var exact []pathauthority.Exact
 	var missing []pathauthority.Provisional
 	for _, namespace := range namespaces {

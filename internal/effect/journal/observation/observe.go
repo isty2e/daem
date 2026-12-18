@@ -22,7 +22,6 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/target"
 )
 
 // Input supplies independently selected observation
@@ -40,8 +39,8 @@ type Input struct {
 	Registry        ownershipmutation.RegistryReader
 	Limits          configdocument.Limits
 	Budget          *physicalwork.Budget
-	// ReportCodexReadFailures is for multi-resource assessment only, not explicit document reads.
-	ReportCodexReadFailures bool
+	// A shared read can fail locally only if every alias permits it.
+	ReportReadFailures map[aggregate.DocumentAddress]bool
 }
 
 type nativeDocumentOriginal struct {
@@ -53,18 +52,34 @@ type nativeDocumentOriginal struct {
 // Batch retains evidence, not a publication or execution
 // grant. Root lifetime and the shared allocation remain with the containing owner.
 type Batch struct {
-	owner       stateauthority.Authority
-	before      durable.Snapshot
-	namespaces  []journalnamespace.DocumentNamespace
-	unavailable []*journalnamespace.UnavailableDocument
-	registry    ownership.Registry
-	originals   []nativeDocumentOriginal
-	limits      configdocument.Limits
-	budget      *physicalwork.Budget
-	initialized bool
+	owner          stateauthority.Authority
+	before         durable.Snapshot
+	namespaces     []journalnamespace.DocumentNamespace
+	unavailable    []*journalnamespace.UnavailableDocument
+	missingHistory []pathauthority.Provisional
+	registry       ownership.Registry
+	originals      []nativeDocumentOriginal
+	limits         configdocument.Limits
+	budget         *physicalwork.Budget
+	initialized    bool
 }
 
-// Namespaces returns the coalesced observation groups; their roots remain borrowed.
+func locations(readable []journalnamespace.DocumentNamespace, unavailable []*journalnamespace.UnavailableDocument) []journalnamespace.Location {
+	result := make([]journalnamespace.Location, 0, len(readable)+len(unavailable))
+	for _, namespace := range readable {
+		result = append(result, namespace)
+	}
+	for _, document := range unavailable {
+		result = append(result, document)
+	}
+	return result
+}
+
+func (batch Batch) Locations() []journalnamespace.Location {
+	return locations(batch.namespaces, batch.unavailable)
+}
+
+// Namespaces returns readable groups with borrowed roots.
 func (batch Batch) Namespaces() []journalnamespace.DocumentNamespace {
 	return slices.Clone(batch.namespaces)
 }
@@ -116,7 +131,7 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 		return Batch{}, err
 	}
 	var missing []pathauthority.Provisional
-	for _, namespace := range namespaces {
+	for _, namespace := range locations(namespaces, unavailable) {
 		provisional, absent := namespace.Observation().Provisional()
 		if !absent {
 			continue
@@ -159,7 +174,7 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 		return Batch{}, err
 	}
 	return Batch{
-		owner: input.Owner, before: input.Before, namespaces: readable, registry: current, unavailable: unavailable,
+		owner: input.Owner, before: input.Before, namespaces: readable, registry: current, missingHistory: missing, unavailable: unavailable,
 		originals: originals, limits: input.Limits, budget: input.Budget, initialized: true,
 	}, nil
 }
@@ -242,14 +257,14 @@ func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnam
 }
 
 func scopedReadFailure(ctx context.Context, input Input, err error) *journalnamespace.UnavailableDocument {
-	if !input.ReportCodexReadFailures || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return nil
 	}
 	// The namespace emits this result only after qualifying its physical
 	// aliases. Do not peel shared or joined failures into a local read error.
 	document, local := err.(*journalnamespace.UnavailableDocument)
-	if !local || !slices.ContainsFunc(document.Addresses(), func(alias aggregate.DocumentAddress) bool {
-		return alias.Target() == target.TargetCodex
+	if !local || slices.ContainsFunc(document.Addresses(), func(alias aggregate.DocumentAddress) bool {
+		return !input.ReportReadFailures[alias]
 	}) {
 		return nil
 	}
@@ -370,13 +385,8 @@ func (batch Batch) MatchesOriginal(index int, document aggregate.Document, mode 
 // ReadRegistry reuses the selected document-history allowances in one fresh
 // read. It does not infer allowances from the Registry being inspected.
 func (batch Batch) ReadRegistry(ctx context.Context, reader ownershipmutation.RegistryReader) (ownership.Registry, error) {
-	input := nativeCaptureOwnershipInput{
-		owner: batch.owner, operationID: "native-registry-read", before: batch.before, after: batch.before,
-		namespaces: batch.namespaces, limits: batch.limits, budget: batch.budget,
-	}
-	membership, err := input.membership(ctx)
-	if err != nil {
+	if err := batch.Validate(); err != nil {
 		return ownership.Registry{}, err
 	}
-	return readNativeCaptureRegistry(ctx, reader, batch.owner, membership.missingHistory, batch.budget)
+	return readNativeCaptureRegistry(ctx, reader, batch.owner, batch.missingHistory, batch.budget)
 }

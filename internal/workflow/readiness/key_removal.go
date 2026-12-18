@@ -169,7 +169,7 @@ func (checks *keyRemovalChecks) sources(ctx context.Context, input assessmentPla
 	if err != nil {
 		return nil, err
 	}
-	for _, namespace := range checks.host.Documents.Evidence().Namespaces() {
+	for _, namespace := range checks.host.Documents.Evidence().Locations() {
 		addresses := namespace.Addresses()
 		var keys []departingKey
 		for _, address := range addresses {

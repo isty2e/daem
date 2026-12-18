@@ -80,6 +80,18 @@ func TestProjectMCPRespectsRegisteredOwner(t *testing.T) {
 			unit := []string{"mcp-server", "context7", "--target", "pi", "--scope", "global", "--manifest", b.manifestPath}
 			runMCPCLIExpect(t, 0, "exclude global", append([]string{"unmanage"}, unit...)...)
 			runMCPCLIExpect(t, 0, "release global", append([]string{"release", "--yes"}, unit...)...)
+			if operation == "adopt" {
+				// Pi can read the matching entry, but sharing the agent and
+				// project roots still precludes adopting it.
+				requireInventory(t, inventoryAt(t, a, []string{live}), nil, []string{id}, nil)
+				run(1, "adopt", "mcp-server", "context7", "--yes")
+				testkit.WriteFile(t, a.root, "prefs.toml", "model='local'\n")
+				independent := strings.Replace(manifest, `["pi"]`, `["pi","codex"]`, 1) +
+					"\n[[agent_config]]\nid='prefs'\ntargets=['codex']\npath='prefs.toml'\nsource='prefs.toml'\nownership='keys'\n"
+				testkit.WriteFile(t, a.root, "daem.toml", independent)
+				runMCPLock(t, a)
+				requireInventory(t, inventoryAt(t, a, []string{live}), nil, []string{id}, nil)
+			}
 			t.Setenv("PI_CODING_AGENT_DIR", other)
 			run(0, "apply", "--yes", "--manage-existing")
 			run(0, "status", "--check")

@@ -8,6 +8,8 @@ views {
       A blocked named preview reports the conflict without issuing approval.
       An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
       Rechecking may narrow the unstarted work; the retained writes and authority still match.
+      Publishing State also requires the registrations of unchanged and deferred configuration records.
+      If only the location is needed, Apply checks the entry and referent under lease without requesting a write.
       Deferring a hook can withhold a script retirement. In a Pi MCP file, each newly present key must fit the
       surviving namespace. Deferring a removal also defers any insertion that needs it. Check the resulting map
       again after deferral or a fresh sibling merge, before publication.
@@ -18,6 +20,7 @@ views {
     link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
     link ../internal/workflow/apply/managed_path_authority.go 'Path users and linked moves in the approval'
     link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
+    link ../internal/workflow/apply/authority.go 'Bind writable and retained locations to the plan'
     link ../internal/reconcile/output_conflicts.go 'Conflicting and dependent outputs'
     link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'

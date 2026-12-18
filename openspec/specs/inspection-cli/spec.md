@@ -161,6 +161,80 @@ For MCP entries, hook handlers and individual configuration keys, `list outputs`
 - **THEN** the first hook can still show an ownership conflict, but its unexpanded command cannot establish occupancy
 - **AND** the missing path does not prevent classification of the second hook
 
+### Requirement: Check overlapping ownership without transferring scope
+
+For selected direct settings, `list outputs` and `status` SHALL account for relevant local records and overlapping claims in the selected shared registry by actual location and footprint. Inspecting project settings neither requires a global claim of their own nor transfers authority from one.
+
+#### Scenario: Another workspace owns a matching entry
+
+- **WHEN** a project request for an MCP entry matches live content and another workspace holds an overlapping global claim
+- **THEN** report `ownership_conflict` in `blocked`, not `unmanaged`. Keep any selected local record in `managed`. A different global root selected by the caller does not hide a claim at this address
+- **AND** an active global claim of this same workspace also conflicts with an overlapping project request. A reservation held by this workspace blocks it as `ownership_reserved`. A project record needs no global claim; its absence is not `ownership_claim_missing`
+
+#### Scenario: The selected global root does not overlap the project
+
+- **WHEN** another workspace holds a global claim at the requested project entry, the caller's own placement checks pass and the entry is locked or recorded
+- **THEN** `status` reports `ownership_conflict`, not an ordinary live conflict, even for an exact match or an existing project record. The corresponding apply preview cannot offer adoption or an update under the [single-owner rule](../shared-ownership/spec.md)
+
+#### Scenario: The location is known but the contents are unreadable
+
+- **WHEN** a locked project key and another workspace's active claim overlap at a qualified entry and only the document read fails
+- **THEN** `status` and `list outputs` still report `ownership_conflict` for the key, never `unmanaged`. The collision cannot be deferred to run independent work with `apply --ignore`
+- **AND** if the only claim covers a disjoint key and other checks pass, retain the ordinary live failure in status. Inventory cannot infer a match. Independent results survive in either case
+- **AND** when the same unreadable document also has a disjoint key, keep both reasons. The ownership blocker takes precedence over the live failure in the document summary regardless of key order
+
+#### Scenario: A dedicated file cannot be read
+
+- **WHEN** the qualified destination of a requested or previously managed dedicated file is unreadable or has the wrong type
+- **THEN** report an established ownership blocker even without live content. Otherwise, if all earlier checks pass, report `missing_live_observation` in status and omit any unproved occupancy in inventory. Do not infer retirement or allow deferral from this missing evidence
+
+#### Scenario: An old global home becomes a project location
+
+- **WHEN** the selected global Codex home changes and a project key shares the old document but not the recorded global MCP entry's footprint
+- **THEN** inspect both selected subjects even if the MCP recipe has gone. Preserve the global ownership failure for the changed home and the managed record. Evaluate the key independently without reporting a competing claim solely because it shares that document
+- **AND** if the old claim cannot be reconciled with the document membership required to change the key, `status` and apply preview report `ownership_state_conflict` for that transition, even for a named apply. This does not put the disjoint key in the inventory's `blocked` list
+- **AND** a current key can stay current, but an apply that needs the same document for successor publication still cannot proceed on an inconsistent baseline. Deferring a read failure cannot remove this membership requirement
+
+#### Scenario: A change of ownership mode lacks the file image
+
+- **WHEN** a locked declaration switches between a dedicated file and keys at the same placement but the file cannot be read
+- **THEN** status blocks the transition together with its prior records. Preserve the applicable ownership reason or use `missing_live_observation` if only the read failed. Do not offer removals, additions or deferral of individual keys
+- **AND** inventory still describes the recorded units and independently established blockers, not the proposed conversion
+
+#### Scenario: A registered project record loses its active claim
+
+- **WHEN** inspection can proceed and the claim for a recorded project `agent_config` unit has been replaced by this owner's reservation or another owner's active claim
+- **THEN** report `ownership_reserved` or `ownership_conflict` respectively on that unit. Keep the managed record visible, including when the installed file is absent
+- **AND** report `ownership_claim_missing` only for an established absence of a required registration, never for lack of a global claim on a project setting. A pending operation that prevents inspection still takes precedence
+- **AND** if the expected active claim remains but its required document binding is missing or disagrees with the recorded placement, report `ownership_state_conflict` on the record, not a competing owner
+
+#### Scenario: A whole document spans several claims
+
+- **WHEN** a project request covers both a key reserved by this workspace globally and a key owned by another workspace
+- **THEN** report the conflict regardless of claim order. A request for a disjoint key does not inherit it
+
+#### Scenario: A write restriction remains after the global claim is released
+
+- **WHEN** a project Pi entry still fails the two-way separation rule, but its own admitted inspection confirms the locked match, no local management and no overlapping claim
+- **THEN** show it in `unmanaged` even though adoption remains forbidden. This is an observation, not an offer of adoption
+- **AND** if its own read is not qualified or cannot confirm the match, omit the unmanaged row even if a sibling read the same bytes. Missing required ownership evidence yields `ownership_observation_missing` in `blocked`. Preserve independent results. Selecting an independent `agent_config` alongside the Pi entry leaves these findings unchanged.
+
+### Requirement: Count existing coverage before reporting unowned configuration
+
+`list outputs` SHALL compare a configuration request to existing management of that same ID, target, scope and qualified destination. Self-overlap alone establishes neither fresh unowned occupancy nor a competing owner. Inventory neither authorizes a transition nor reads new source values to predict one.
+
+#### Scenario: A whole file still covers the requested keys
+
+- **WHEN** the workspace manages a whole file, relocks the same configuration as two keys there and has not yet applied the change
+- **THEN** in both scopes show the managed file once, without unmanaged keys or self-conflicts. After successful narrowing show the retained key records instead
+- **AND** if inspection can proceed but the recorded global file's own claim is missing or reserved, report `ownership_claim_missing` or `ownership_reserved` once on the file, not once per covered key. Preserve independently established blockers on the units they affect
+
+#### Scenario: Coverage is partial
+
+- **WHEN** the request instead selects the whole file over its recorded keys, or an atomic key replaces its ancestor or descendants
+- **THEN** show the existing records without declaring the replacement unit unowned or already managed. A disjoint requested key can still qualify independently
+- **AND** a different participant, changed binding or foreign claim is not self-coverage. Widening still needs the exact file, consent and absence of other participants required by the transition rules
+
 ### Requirement: Distinguish unowned handlers from changes to recorded hooks
 
 `list outputs` SHALL account for exact matches to recorded handlers first within each physical `/hooks` location. Match the event, matcher and full handler including options, with multiplicity. A requested handler may qualify as `unmanaged` only if its occurrence is unique, no other active request matches it and it is outside management under every remaining interpretation. Declaration names and execution order do not identify installed occurrences.

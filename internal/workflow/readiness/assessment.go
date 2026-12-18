@@ -19,6 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -56,11 +57,26 @@ type Assessment struct {
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
 	NativeApproval         []journalobservation.ApprovalEvidence
+	NativeUnavailable      []*journalnamespace.UnavailableDocument
+	nativeFailures         map[aggregate.DocumentAddress]error
 	removalSources         keyMemberships
 	observedRegistry       ownership.Registry
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
+}
+
+func (assessment Assessment) HasInvalidNativeMembership() bool {
+	return len(assessment.nativeFailures) != 0
+}
+
+func (assessment Assessment) RequireNativeBaseline(documents []aggregate.DocumentAddress) error {
+	for _, alias := range documents {
+		if err := assessment.nativeFailures[alias]; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (assessment Assessment) ScriptChanges(allowDeferral bool) []reconcile.HookAssetChange {
@@ -327,8 +343,11 @@ func buildAssessment(
 	var ownershipResult ownershipobserve.Result
 	var observedRegistry ownership.Registry
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
+		if err := requireNativeAggregatePermissions(aggregateInputs.desired, native[0].input.Documents); err != nil {
+			return Assessment{}, err
+		}
 		observedRegistry = native[0].input.Registry
-		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0].input)
+		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0])
 	} else {
 		ownershipResult, observedRegistry, err = buildOwnershipObservations(
 			ctx,
@@ -365,7 +384,7 @@ func buildAssessment(
 		installedHookUses: installedUses, desiredHookUses: desiredUses,
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
-		projectClaims:         ownershipResult.ProjectClaims,
+		settingClaims:         ownershipResult.SettingClaims,
 		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,
 	}
 	if len(native) != 0 {
@@ -379,13 +398,19 @@ func buildAssessment(
 	if err := validatePiMCPDestinations(paths.ManifestRoot, resolver, planInput); err != nil {
 		return Assessment{}, err
 	}
+	attachObservations := func(assessment *Assessment) {
+		assessment.OrdinaryCodexHome = ordinaryCodexHome
+		assessment.observedRegistry = observedRegistry
+		if len(native) != 0 {
+			assessment.nativeFailures = native[0].ownership.BaselineFailures()
+		}
+	}
 	if projections.Restricted() {
 		assessment, err := assembleAssessment(ctx, planInput)
 		if err != nil {
 			return Assessment{}, err
 		}
-		assessment.OrdinaryCodexHome = ordinaryCodexHome
-		assessment.observedRegistry = observedRegistry
+		attachObservations(&assessment)
 		return assessment, nil
 	}
 
@@ -433,8 +458,7 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	assessment.OrdinaryCodexHome = ordinaryCodexHome
-	assessment.observedRegistry = observedRegistry
+	attachObservations(&assessment)
 	var retiring []durablecarrier.ManagedCarrierClaim
 	handoff, hasHandoff := assessment.Reconciliation.CarrierHandoff()
 	var handoffs reconcile.CarrierHandoffs

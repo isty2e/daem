@@ -20,6 +20,7 @@ const (
 	nativeSupportCarrierState
 	nativeSupportNamespace
 	nativeSupportWholeRewrite
+	nativeSupportPreservation
 	nativeSupportWholeDocumentOverlap
 	nativeSupportDuplicateWholeDocument
 	nativeSupportWholeMoveToSameDocument
@@ -58,6 +59,8 @@ func (reason nativeSupportReason) detail() string {
 		return "selected settings overlap the plugin host's private namespace without a supported rewrite contract"
 	case nativeSupportWholeRewrite:
 		return "whole-file ownership overlaps settings rewritten by an extension command"
+	case nativeSupportPreservation:
+		return "the host command requires a readable copy of each selected configuration file"
 	case nativeSupportWholeDocumentOverlap, nativeSupportAbsentWholeAndKeys, nativeSupportWholeRemovalAndKeys:
 		return "whole-file management and selected settings changes overlap in the same configuration file"
 	case nativeSupportDuplicateWholeDocument:
@@ -135,6 +138,8 @@ func (reason nativeSupportReason) repairInstruction() string {
 		return "inspect resolved configuration-root aliases; this overlap requires an explicit rewrite profile before apply"
 	case nativeSupportWholeRewrite:
 		return "use key ownership for the shared settings file, or choose a separate dedicated file"
+	case nativeSupportPreservation:
+		return "restore read access to the configuration files and preview the apply plan again"
 	case nativeSupportWholeDocumentOverlap:
 		return "use separate paths, or use key ownership for the shared configuration file"
 	case nativeSupportDuplicateWholeDocument:

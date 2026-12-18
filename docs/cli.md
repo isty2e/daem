@@ -1674,6 +1674,17 @@ handlers and individual configuration keys, read the three sections as follows:
   or conflict. A conflict can affect a recorded setting, so you may see it
   in both `managed` and `blocked`.
 
+`unmanaged` tells you what daem found, not whether it can adopt the setting.
+For example, if `PI_CODING_AGENT_DIR` points to the project's `.pi` directory,
+a matching MCP server can appear here. To adopt it, daem requires separate
+project and global locations.
+
+If you switch the same `agent_config` at the same path from `document` to
+`keys` and run `daem lock`, the file stays in `managed` until you apply the
+change. Its keys are already covered. After a successful switch, the listing
+shows the managed keys instead. In the other direction, managing some keys
+does not mean daem manages the whole file.
+
 For example, in a project where daem manages the `context7` server from
 [the Pi example](../examples/pi-project-mcp-stdio.toml), these commands
 stop managing the entry but leave it in `.pi/mcp.json`. The `--yes` flag
@@ -1927,6 +1938,14 @@ its locked source, `status` can still show independent work. The affected
 path is blocked (`missing_live_observation`), not a missing output to create.
 `--check` exits 1. For example, if a locked Git commit is unavailable,
 daem cannot use the current branch tip in its place.
+
+If daem can identify a configuration file but cannot read it, `status` and
+`list outputs` can now return reports instead of failing the command.
+`list outputs` omits matches it cannot verify. Both commands still report
+a conflicting claim on the file or key. For example, a claim on `model`
+blocks another workspace's request for `model`, even with `apply --ignore`.
+A request for `timeout` in the same file can have a separate read error.
+Use `status --check` in scripts to catch either problem.
 
 If the selected Codex home or plugin configuration cannot be inspected, status
 can still report other targets. A retained plugin claim means daem kept its

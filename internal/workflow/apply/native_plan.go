@@ -96,6 +96,9 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 			whole = append(whole, evidence.Authority)
 		}
 	}
+	for _, document := range assessment.NativeUnavailable {
+		native = append(native, document.Observation())
+	}
 	checkPaths := func(paths []relationobserve.AuthorityPath, selected []mutation.DirectoryEntryAuthorityObservation, reason nativeSupportReason) error {
 		if len(selected) == 0 || len(paths) == 0 {
 			return nil
@@ -247,8 +250,15 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	if err != nil {
 		return err
 	}
+	if err := assessment.RequireNativeBaseline(documents); err != nil {
+		return err
+	}
 	planned.nativePlan = &nativePlanInputs{state: state, codecs: codecs, stateCodec: codec, statefileCodec: physicalCodec, stateDocuments: documents, orders: nativeOrders}
 	if opaque {
+		// The containing invocation checks all selected documents after each command.
+		if len(assessment.NativeUnavailable) != 0 {
+			return nativeSupportError{nativeSupportPreservation}
+		}
 		if err := prepareNativeInvocationRemainder(ctx, planned); err != nil {
 			return err
 		}
@@ -338,6 +348,21 @@ func nativeStateDocuments(ctx context.Context, assessment readiness.Assessment, 
 		}
 		if member {
 			documents = append(documents, evidence.Aliases...)
+		}
+	}
+	for _, unavailable := range assessment.NativeUnavailable {
+		aliases := unavailable.Addresses()
+		member, err := indexes.HasMembers(ctx, aliases)
+		if err != nil {
+			return nil, err
+		}
+		if member {
+			if same, err := indexes.UnchangedMembers(ctx, aliases); err != nil {
+				return nil, err
+			} else if !same {
+				return nil, fmt.Errorf("cannot change unavailable document members")
+			}
+			documents = append(documents, aliases...)
 		}
 	}
 	return documents, nil

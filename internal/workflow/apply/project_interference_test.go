@@ -17,6 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
+	workflowlist "github.com/isty2e/daem/internal/workflow/list"
 	"github.com/isty2e/daem/test/outputtest"
 )
 
@@ -246,8 +247,21 @@ ownership='document'
 			registryUnchanged()
 			if change == "reappeared" {
 				assertApplyFileContent(t, live, "keep=true\n")
-			} else if _, err := os.Lstat(live); !errors.Is(err, os.ErrNotExist) {
+				return
+			}
+			if _, err := os.Lstat(live); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("missing file changed: %v", err)
+			}
+			if err := os.Mkdir(live, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			fresh, err := PlanDryRun(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fresh.Close()
+			if actions := fresh.Reconciliation.ManagedPaths(); len(actions) != 1 || actions[0].Reason() != reconcile.ReasonOwnershipReserved {
+				t.Fatalf("wrong file type masked the reservation on the retiring file: %+v", actions)
 			}
 		})
 	}
@@ -300,6 +314,209 @@ ownership='document'
 				plan.Close()
 				t.Fatal("competing named setting was executable")
 			}
+		})
+	}
+}
+
+func disturbSettingRegistration(t *testing.T, paths daempaths.Paths, live, change string) {
+	t.Helper()
+	if change == "foreign" || change == "reservation" {
+		registerProjectInterference(t, paths, live, outputtest.KeyFootprint(t, "model"), change == "reservation")
+		return
+	}
+	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change == "missing claim" {
+		claim := current.Claims()[0]
+		present, err := ownership.PresentClaim(claim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Apply(t.Context(), claim.Address(), present, ownership.NoClaim()); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	binding := current.DocumentBindings()[0]
+	before, err := ownership.PresentDocumentBinding(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := mutation.ObservePersistedDirectoryEntryAuthority(filepath.Join(paths.ManifestRoot, "other.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := ownership.NewExactDocumentBindingIntent(binding.Owner(), binding.Destination(), before, ownership.NoDocumentBinding())
+	if change == "moved binding" {
+		intent, err = ownership.NewExactDocumentBindingTransferIntent(binding, other.Exact())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := ownership.NewDocumentBindingConvergence([]ownership.DocumentBindingIntent{intent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ownership.NewClaimConvergence(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConvergeRegistry(t.Context(), claims, bindings, other.Reference()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectSettingRegistrationAfterInterference(t *testing.T) {
+	for _, tc := range []struct {
+		change string
+		want   reconcile.ActionReason
+	}{
+		{"missing claim", reconcile.ReasonOwnershipClaimMissing},
+		{"missing binding", reconcile.ReasonOwnershipStateConflict},
+		{"moved binding", reconcile.ReasonOwnershipStateConflict},
+		{"foreign", reconcile.ReasonOwnershipConflict},
+		{"reservation", reconcile.ReasonOwnershipReserved},
+	} {
+		t.Run(tc.change, func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, true)
+			input := CommandInput{ManifestPath: paths.ManifestPath}
+			applyPaths(t, input)
+			live := filepath.Join(paths.ManifestRoot, ".codex", "config.toml")
+			writeApplyFile(t, filepath.Join(paths.ManifestRoot, "preferences.toml"), "model='next'\n")
+			relockPaths(t, paths)
+			plan, err := PlanWrite(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+
+			disturbSettingRegistration(t, paths, live, tc.change)
+			state, registry, file := keepSettingFile(t, paths.StatefilePath), keepSettingFile(t, paths.OwnershipRegistryPath), keepSettingFile(t, live)
+			result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{PlanWasDisclosed: true})
+			if err == nil || result.ExecutionAttempted {
+				t.Fatalf("stale registration passed approval: %v", err)
+			}
+
+			fresh, err := PlanDryRun(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fresh.Close()
+			actions := fresh.Reconciliation.Aggregates()
+			if len(actions) != 1 {
+				t.Fatalf("got %d aggregate actions", len(actions))
+			}
+			if actions[0].Reason() != tc.want || fresh.PreviewFingerprint != "" {
+				t.Fatalf("fresh preview: %v, want %s without approval", actions[0].Reason(), tc.want)
+			}
+			state()
+			registry()
+			file()
+		})
+	}
+}
+
+func TestSettingConversionRetainsSpecificBlocker(t *testing.T) {
+	for _, tc := range []struct {
+		scope  string
+		change string
+		want   reconcile.ActionReason
+	}{
+		{"global", "missing claim", reconcile.ReasonOwnershipClaimMissing},
+		{"global", "reservation", reconcile.ReasonOwnershipReserved},
+		{"project", "reservation", reconcile.ReasonOwnershipReserved},
+		{"project", "foreign", reconcile.ReasonOwnershipConflict},
+		{"project", "moved binding", reconcile.ReasonOwnershipStateConflict},
+	} {
+		t.Run(tc.scope+"/"+tc.change, func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, false)
+			input := CommandInput{ManifestPath: paths.ManifestPath}
+			source, dir := "preferences.toml", filepath.Join(paths.ManifestRoot, ".codex")
+			if tc.scope == "global" {
+				source = filepath.Join(paths.ManifestRoot, source)
+				dir = os.Getenv("CODEX_HOME")
+			}
+			live := filepath.Join(dir, "prefs.toml")
+			declare := func(mode string) {
+				t.Helper()
+				writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n[[agent_config]]\nid='prefs'\nscope='"+tc.scope+"'\npath='prefs.toml'\nsource='"+source+"'\nownership='"+mode+"'\n")
+				relockPaths(t, paths)
+			}
+			writeApplyFile(t, filepath.Join(paths.ManifestRoot, "preferences.toml"), "model='one'\nother='two'\n")
+			declare("document")
+			applyPaths(t, input)
+			declare("keys")
+			if tc.change == "reservation" || tc.change == "foreign" {
+				registerProjectInterference(t, paths, live, output.WholePathFootprint(), tc.change == "reservation")
+			} else {
+				disturbSettingRegistration(t, paths, live, tc.change)
+			}
+			file, state, registry := keepSettingFile(t, live), keepSettingFile(t, paths.StatefilePath), keepSettingFile(t, paths.OwnershipRegistryPath)
+			result, err := workflowlist.RunOutputs(t.Context(), workflowlist.Input{ManifestPath: paths.ManifestPath})
+			if err != nil {
+				t.Fatal(err)
+			}
+			managed, blocked := result.Inventory.Managed(), result.Inventory.Blocked()
+			wantBlocked := 1
+			if tc.change == "foreign" || tc.change == "moved binding" {
+				wantBlocked = 3
+			}
+			if len(managed) != 1 || len(blocked) != wantBlocked || len(result.Inventory.Unmanaged()) != 0 {
+				t.Fatalf("managed=%d blocked=%d unmanaged=%d", len(managed), len(blocked), len(result.Inventory.Unmanaged()))
+			}
+			var recorded bool
+			for _, entry := range blocked {
+				if entry.Subject() == managed[0].Subject() {
+					recorded = true
+					if entry.Reason() != tc.want {
+						t.Fatalf("record: %s, want %s", entry.Reason(), tc.want)
+					}
+				} else if entry.Reason() != reconcile.ReasonOwnershipConflict {
+					t.Fatalf("competitor: %s", entry.Reason())
+				}
+			}
+			if !recorded {
+				t.Fatal("missing whole file blocker")
+			}
+			var original os.FileMode
+			if tc.scope == "project" && tc.change == "reservation" {
+				info, err := os.Stat(live)
+				if err != nil {
+					t.Fatal(err)
+				}
+				original = info.Mode().Perm()
+				if err := os.Chmod(live, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan, err := PlanDryRun(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			actions := plan.Reconciliation.ManagedPaths()
+			if len(actions) != 1 || actions[0].Reason() != tc.want || plan.PreviewFingerprint != "" || len(plan.Reconciliation.NativeNarrowings()) != 0 {
+				t.Fatalf("lost registered blocker or approved a partial transition: %+v", actions)
+			}
+			input.ConflictPolicy = IgnoreConflicts
+			if retry, err := PlanWrite(t.Context(), input); err == nil {
+				retry.Close()
+				t.Fatal("admitted blocked conversion")
+			}
+			if original != 0 {
+				if err := os.Chmod(live, original); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file()
+			state()
+			registry()
 		})
 	}
 }

@@ -11,8 +11,8 @@ import (
 )
 
 // Unclaimed supplies empty-registry observations for pure projection fixtures.
-func Unclaimed(evidence ...observe.AggregateEvidence) observe.ProjectClaims {
-	var checks observe.ProjectClaims
+func Unclaimed(evidence ...observe.AggregateEvidence) observe.SettingClaims {
+	var checks observe.SettingClaims
 	for _, item := range evidence {
 		if item.Address().Scope() != target.ScopeProject {
 			continue
@@ -25,7 +25,7 @@ func Unclaimed(evidence ...observe.AggregateEvidence) observe.ProjectClaims {
 }
 
 // CheckUnclaimed supplies the same physical observation for a failed codec read.
-func CheckUnclaimed(checks *observe.ProjectClaims, selected aggregate.Selection) {
+func CheckUnclaimed(checks *observe.SettingClaims, selected aggregate.Selection) {
 	if selected.DocumentAddress().Scope() != target.ScopeProject {
 		return
 	}
@@ -34,12 +34,12 @@ func CheckUnclaimed(checks *observe.ProjectClaims, selected aggregate.Selection)
 	}
 }
 
-func UnclaimedFile(selected target.Target, destination output.Destination) observe.ProjectClaims {
+func UnclaimedFile(selected target.Target, destination output.Destination) observe.SettingClaims {
 	document, err := aggregate.NewDocumentAddress(selected, target.ScopeProject, destination)
 	if err != nil {
 		panic(err)
 	}
-	var checks observe.ProjectClaims
+	var checks observe.SettingClaims
 	checkEmpty(&checks, document, output.WholePathFootprint())
 	return checks
 }
@@ -54,8 +54,8 @@ func (fixtureLocation) Provisional() (pathauthority.Provisional, bool) {
 	return pathauthority.Provisional{}, false
 }
 
-func checkEmpty(checks *observe.ProjectClaims, document aggregate.DocumentAddress, footprint output.Footprint) {
-	if err := checks.Check(document, footprint, fixtureLocation{}, ownership.EmptyRegistry(), nil); err != nil {
+func checkEmpty(checks *observe.SettingClaims, document aggregate.DocumentAddress, footprint output.Footprint) {
+	if err := checks.Check(document, footprint, fixtureLocation{}, ownership.EmptyRegistry()); err != nil {
 		panic(err)
 	}
 }

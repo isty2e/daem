@@ -244,7 +244,10 @@ func enforceManagedPathOwnership(
 ) managedPathDecision {
 	preblocked := decision.IsBlocked()
 	input := decision.input
-	if reason, detail := checks.projectFileBlock(input); reason != "" {
+	if decision.Reason().IsLockReadinessError() {
+		return decision
+	}
+	if reason, detail := checks.settingFileBlock(input, decision.Kind() != reconcile.ManagedPathNoOp); reason != "" {
 		if reason == reconcile.ReasonOwnershipObservationMissing && preblocked && preventsProjectCheck(decision.Reason()) {
 			return decision
 		}

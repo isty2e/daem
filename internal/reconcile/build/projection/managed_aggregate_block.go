@@ -35,9 +35,6 @@ func blockedAggregateDocument(
 		projections = append(projections, projection)
 	}
 	decisionReason, decisionDetail := firstAggregateProjectionFailure(projections)
-	if lockReason, lockDetail, found := firstAggregateProjectionLockFailure(projections); found {
-		decisionReason, decisionDetail = lockReason, lockDetail
-	}
 	return aggregateDecision{
 		kind: reconcile.AggregateBlocked, reason: decisionReason, detail: decisionDetail,
 		documentAddress: address, codecContractID: codecContractID, projections: projections,
@@ -76,6 +73,14 @@ func finalizeBlockedAggregateDocument(
 func firstAggregateProjectionFailure(
 	projections []aggregateProjectionDecision,
 ) (reconcile.ActionReason, string) {
+	if reason, detail, found := firstAggregateProjectionLockFailure(projections); found {
+		return reason, detail
+	}
+	for _, projection := range projections {
+		if projection.kind == reconcile.AggregateBlocked && (projection.reason.IsOwnershipBlock() || projection.reason == reconcile.ReasonDestinationConflict) {
+			return projection.reason, projection.detail
+		}
+	}
 	for _, projection := range projections {
 		if projection.kind == reconcile.AggregateBlocked && projection.reason != reconcile.ReasonAggregateSiblingBlocked {
 			return projection.reason, projection.detail

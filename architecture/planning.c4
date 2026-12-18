@@ -5,6 +5,8 @@ views {
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
       List outputs follows the separate output inventory flow.
+      A failed content read can leave the address and its claims known. Reconciliation checks ownership
+      per file or key before classifying the read failure. Changing a document also requires its full baseline.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
       result to distinguish the failed check from other entries blocked by the shared document.
@@ -20,6 +22,7 @@ views {
     link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
     link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
+    link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/workflow/apply/command.go 'Apply preview'
@@ -44,6 +47,7 @@ views {
       List reports the original records, not the remainder that Status or Apply would assess after release.
       An exclusion removes a request, not a record. A locked setting alone cannot select a document.
       Reconciliation checks ownership by address and presence per contribution, without planning aggregate writes.
+      It checks existing coverage before counting a requested key as unowned, even when the lock has changed.
       For hooks, exact matches account for recorded handlers first. An unmatched record could explain any
       remaining handler at that location, so none can be identified as unowned.
     '''

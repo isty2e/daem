@@ -3,6 +3,8 @@ package projection
 import (
 	"fmt"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
+
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -36,7 +38,22 @@ func enforceAggregateProjectionOwnership(
 	projection aggregateProjectionDecision,
 	checks ownershipChecks,
 ) aggregateProjectionDecision {
+	if projection.reason.IsLockReadinessError() {
+		return projection
+	}
+	address := projection.contract.Address()
+	for _, subject := range aggregateProjectionSubjects(projection) {
+		if reason, detail, handled := checks.configurationChange(subject, address.Document(), address.Footprint()); handled {
+			if reason == "" {
+				return projection
+			}
+			return blockAggregateProjection(projection, reason, detail)
+		}
+	}
 	reason, detail := aggregateOwnershipBlock(projection.contract, len(projection.previous) != 0, checks)
+	if reason == "" && projection.kind != reconcile.AggregateNoOp && checks.settings.History(address.Document(), address.Footprint()).InvalidBaseline {
+		reason, detail = invalidMembership()
+	}
 	if reason == "" {
 		return projection
 	}
@@ -91,6 +108,9 @@ func aggregateOwnershipBlock(
 	}
 	if claim.State() == ownership.ClaimReserved {
 		return reconcile.ReasonOwnershipReserved, fmt.Sprintf("global aggregate projection is reserved by interrupted operation %q", claim.OperationID())
+	}
+	if history := checks.settings.History(document, address.Footprint()); history.Registration == observe.ActiveRegistration && history.BindingConflict {
+		return registrationBlock(history)
 	}
 	if !hasState {
 		return reconcile.ReasonOwnershipStateConflict, "active durable claim has no matching local managed aggregate state"

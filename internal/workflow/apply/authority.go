@@ -51,10 +51,22 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	builder := operationplan.NewBuilder(operationplan.RevisionsFirstEffect, declarations, 0)
 	physicalOccupancies := make(physicalOccupancyIndex)
 	nativeActors := make(map[aggregate.DocumentAddress]aggregate.DocumentAddress)
+	retainedRoutes := make(map[aggregate.DocumentAddress]mutation.PhysicalAuthorityRequest)
 	if planned.nativePlan != nil {
 		for _, group := range planned.assessment.NativeApproval {
 			for _, alias := range group.Aliases {
 				nativeActors[alias] = group.Aliases[0]
+			}
+		}
+		for _, document := range planned.assessment.NativeUnavailable {
+			aliases := document.Addresses()
+			for _, alias := range aliases {
+				nativeActors[alias] = aliases[0]
+				request, ok := document.AuthorityRequest(alias)
+				if !ok {
+					return applyAuthorityEvidence{}, fmt.Errorf("missing physical route for a retained document")
+				}
+				retainedRoutes[alias] = request
 			}
 		}
 	}
@@ -274,6 +286,18 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	}
 
 	addNativeDocument := func(document aggregate.DocumentAddress, write bool) error {
+		if request, ok := retainedRoutes[document]; ok {
+			if write {
+				return fmt.Errorf("unavailable document cannot supply a writer")
+			}
+			actor := nativeActors[document]
+			if err := physicalOccupancies.register(request.Path, physicalOccupancy{
+				scope: actor.Scope(), destination: actor.AggregateRoot(), kind: physicalOccupancyAggregate, target: actor.Target(),
+			}); err != nil {
+				return err
+			}
+			return builder.AddLocationPair(request.Path, request.Target, request.Scope)
+		}
 		request, err := nativeAuthorityRequestFor(planned, document)
 		if err != nil {
 			return err

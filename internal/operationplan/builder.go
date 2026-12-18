@@ -207,7 +207,15 @@ const (
 	installedPathDomain
 	pathOnlyDomain
 	installedPathOnlyDomain
+	locationDomain
 )
+
+// AddLocationPair retains the same two exclusive physical domains as a
+// non-writer without requesting a content revision. A separate content use
+// of the same path still records its own revision.
+func (builder *Builder) AddLocationPair(path, targetName, scope string) error {
+	return builder.addExclusivePair(path, targetName, scope, false, locationDomain)
+}
 
 func (builder *Builder) AddInstalledPathPair(path, targetName, scope string, write bool) error {
 	return builder.addExclusivePair(path, targetName, scope, write, installedPathDomain)
@@ -278,7 +286,7 @@ func (builder *Builder) addPathFact(
 	default:
 		return fmt.Errorf("operationplan: fact %d has no path domain", kind)
 	}
-	if kind == FactOwnershipRegistry {
+	if kind == FactOwnershipRegistry || role == locationDomain {
 		return nil
 	}
 	return builder.maybeAddRevision(path, effect, role)

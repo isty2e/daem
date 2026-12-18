@@ -47,7 +47,7 @@ type Result struct {
 	Owner          stateauthority.Authority
 	OwnerReference pathauthority.Reference
 	Observations   []observe.OwnershipObservation
-	ProjectClaims  observe.ProjectClaims
+	SettingClaims  observe.SettingClaims
 }
 
 // Build resolves selected placements without mutating the registry.
@@ -68,7 +68,7 @@ func Build(input Input) (Result, error) {
 	}
 
 	byKey := make(map[observationKey]observe.OwnershipObservation)
-	var project observe.ProjectClaims
+	var project observe.SettingClaims
 	addProjection := func(address aggregate.ProjectionAddress) error {
 		document := address.Document()
 		if !input.Selection.Includes(document.Target()) {
@@ -89,7 +89,7 @@ func Build(input Input) (Result, error) {
 		if err != nil {
 			return nil
 		}
-		return project.Check(document, address.Footprint(), location, input.Registry, nil)
+		return project.Check(document, address.Footprint(), location, input.Registry)
 	}
 
 	for _, desired := range input.ManagedPaths {
@@ -143,7 +143,7 @@ func Build(input Input) (Result, error) {
 	for _, key := range keys {
 		observations = append(observations, byKey[key])
 	}
-	return Result{Owner: owner, OwnerReference: statefileAuthority.Reference(), Observations: observations, ProjectClaims: project}, nil
+	return Result{Owner: owner, OwnerReference: statefileAuthority.Reference(), Observations: observations, SettingClaims: project}, nil
 }
 
 func validateRegistryStateAuthority(

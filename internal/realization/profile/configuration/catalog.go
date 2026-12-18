@@ -41,15 +41,16 @@ func RootReferenceForScope(selected target.Target, scope target.Scope) (output.R
 }
 
 type nativeLayout struct {
-	root           rootFact
-	aliasRoot      output.RootRole
-	aliasDirectory string
-	legacyHomeDir  string
-	relativePrefix string
-	policy         string
-	rootFiles      []string
-	subtree        string
-	observations   observationSet
+	root                  rootFact
+	aliasRoot             output.RootRole
+	aliasDirectory        string
+	legacyHomeDir         string
+	relativePrefix        string
+	policy                string
+	rootFiles             []string
+	subtree               string
+	observations          observationSet
+	localApplyReadFailure bool
 }
 
 var (
@@ -84,9 +85,11 @@ var nativeLayouts = map[scopeKey]nativeLayout{
 	},
 	{target.TargetCodex, target.ScopeGlobal}: {
 		root: codexRoot, aliasRoot: output.RootCodexHome, legacyHomeDir: ".codex/", policy: "codex-native-v1", observations: codexRuntime,
+		localApplyReadFailure: true,
 	},
 	{target.TargetCodex, target.ScopeProject}: {
 		root: projectRoot, aliasRoot: output.RootProject, aliasDirectory: ".codex/", relativePrefix: ".codex/", policy: "codex-native-v1", observations: codexRuntime,
+		localApplyReadFailure: true,
 	},
 	{target.TargetClaudeCode, target.ScopeGlobal}: {
 		root: claudePreferences, aliasRoot: output.RootHome, aliasDirectory: ".claude/", policy: "claude-native-v1",
@@ -108,6 +111,12 @@ var nativeLayouts = map[scopeKey]nativeLayout{
 
 var absentNativeScopes = map[scopeKey]string{
 	{target.TargetAntigravityCLI, target.ScopeProject}: "the CLI publishes user preferences, not a project preferences layer",
+}
+
+// LocalApplyReadFailure reports whether an unavailable document can be
+// assessed per output instead of aborting the apply invocation.
+func LocalApplyReadFailure(address aggregate.DocumentAddress) bool {
+	return nativeLayouts[scopeKey{address.Target(), address.Scope()}].localApplyReadFailure
 }
 
 func selectLayout(selected target.Target, scope target.Scope) (nativeLayout, error) {

@@ -188,7 +188,7 @@ func TestPositiveNativePrefixAndFreshSuffixPreserveDistinctRetirements(t *testin
 	input := projectionbuild.AggregateInput{
 		Locked: desired.file.Locked, Expected: desired.observed.Projections(), Desired: items,
 		States: states, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
-		ProjectClaims: ownershiptest.Unclaimed(evidence),
+		SettingClaims: ownershiptest.Unclaimed(evidence),
 	}
 	complete, err := projectionbuild.BuildAggregateDecisions(input)
 	if err != nil {

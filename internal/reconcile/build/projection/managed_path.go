@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -33,7 +34,7 @@ type ManagedPathInput struct {
 	ManageUnmanagedMatches bool
 	Owner                  stateauthority.Authority
 	Ownership              []observe.OwnershipObservation
-	ProjectClaims          observe.ProjectClaims
+	SettingClaims          observe.SettingClaims
 	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
 	// whose declarations were removed or moved to another selected agent.
 	AbsentAgentConfigRetirements map[topology.SubjectID]reconcile.ActionReason
@@ -54,7 +55,7 @@ type ManagedPathInventoryInput struct {
 	Evidence          []observe.ManagedPathEvidence
 	Owner             stateauthority.Authority
 	Ownership         []observe.OwnershipObservation
-	ProjectClaims     observe.ProjectClaims
+	SettingClaims     observe.SettingClaims
 	InstalledHookUses reconcile.HookAssetUses
 }
 
@@ -104,7 +105,7 @@ func BuildManagedPathInventoryDecisions(
 		Evidence:          input.Evidence,
 		Owner:             input.Owner,
 		Ownership:         input.Ownership,
-		ProjectClaims:     input.ProjectClaims,
+		SettingClaims:     input.SettingClaims,
 		InstalledHookUses: input.InstalledHookUses,
 	}, managedPathInventoryPurpose, nil)
 }
@@ -133,7 +134,7 @@ func buildManagedPathDecisions(
 			return nil, err
 		}
 	}
-	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.ProjectClaims)
+	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.SettingClaims)
 	if err != nil {
 		return nil, err
 	}
@@ -207,6 +208,18 @@ func buildManagedPathDecisions(
 			continue
 		}
 		desiredSubjects[facts.Subject] = struct{}{}
+		if purpose == managedPathInventoryPurpose && aggregate.IsAgentConfigDocumentSubject(facts.Subject) && len(selectedConsumers) == 1 && !hasState {
+			document, err := aggregate.NewDocumentAddress(selectedConsumers[0], facts.Scope, facts.Destination)
+			if err != nil {
+				return nil, err
+			}
+			if reason, detail, handled := checks.configurationChange(facts.Subject, document, output.WholePathFootprint()); handled {
+				if reason != "" {
+					decisions = append(decisions, newManagedPathBlocked(facts, reason, detail))
+				}
+				continue
+			}
+		}
 		if !inventoryHookAsset {
 			facts.ConsumerTargets = selectedConsumers
 		}
@@ -300,7 +313,7 @@ func buildManagedPathDecisions(
 		}
 		current, observed := evidence[managedPathEvidenceKey{subject: facts.Subject, destination: facts.Destination}]
 		if !observed {
-			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required"))
+			decisions = append(decisions, enforceManagedPathOwnership(newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required"), hasState, checks))
 			continue
 		}
 		if !requireFreshSupply && hasState && state.ContentHash().IsInstalled() {
@@ -505,7 +518,7 @@ func buildManagedPathDecisions(
 			continue
 		}
 		if !observed {
-			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required for managed removal"))
+			decisions = append(decisions, enforceManagedPathOwnership(newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required for managed removal"), true, checks))
 			continue
 		}
 		facts.LiveHash = current.ContentHash()

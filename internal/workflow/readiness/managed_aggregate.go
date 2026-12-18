@@ -412,11 +412,17 @@ func observeAggregateSelections(
 	readHookConfig := result.codexHookConfigReader(codexPathBudget, native)
 	// Both codec views must describe the same guarded image.
 	piReads := make(map[aggregate.DocumentAddress]configRead)
+observeSelection:
 	for _, selected := range selections {
 		address := selected.DocumentCodecKey()
 		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		if len(native) != 0 {
 			if unavailable, present := nativeDocumentUnavailable(native[0].input, address.DocumentAddress()); present {
+				if _, nativeCodec := aggregate.AgentConfigSyntaxForCodec(selected.CodecContractID()); !nativeCodec {
+					if err := requireOrdinaryNativeSourceAgreement(ctx, liveDestinationResolver(resolver), native, address.DocumentAddress()); err != nil {
+						return aggregateDocumentObservations{}, err
+					}
+				}
 				failed, err := observe.NewUnavailableAggregateObservation(selected, unavailable.Reason())
 				if err != nil {
 					return aggregateDocumentObservations{}, err
@@ -457,6 +463,21 @@ func observeAggregateSelections(
 		}
 		for _, precondition := range preconditions {
 			var satisfied bool
+			if len(native) != 0 {
+				if unavailable, present := nativeDocumentUnavailable(native[0].input, precondition.DocumentAddress()); present {
+					if err := requireOrdinaryNativeSourceAgreement(ctx, liveDestinationResolver(resolver), native, precondition.DocumentAddress()); err != nil {
+						return aggregateDocumentObservations{}, err
+					}
+					failed, err := observe.NewUnavailableAggregatePrerequisite(selected, observe.UnavailableDocumentPrerequisite{
+						Destination: precondition.DocumentAddress().AggregateRoot(), Reason: unavailable.Reason(),
+					})
+					if err != nil {
+						return aggregateDocumentObservations{}, err
+					}
+					result.failures = append(result.failures, failed)
+					continue observeSelection
+				}
+			}
 			preconditionDocument, _, retainedPrecondition := retainedNativeDocument(native, precondition.DocumentAddress())
 			if retainedPrecondition {
 				if err := requireOrdinaryNativeSourceAgreement(ctx, liveDestinationResolver(resolver), native, precondition.DocumentAddress()); err != nil {

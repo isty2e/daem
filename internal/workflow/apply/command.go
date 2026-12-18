@@ -967,7 +967,8 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 			return planned, fmt.Errorf("management release requires an executable plan")
 		}
 	}
-	if result.Reconciliation.HasErrors() && ((operationContext == reconcile.ContextDryRun && result.NamedWorkOnly) || input.ConflictPolicy != StrictConflicts) {
+	if result.Reconciliation.HasErrors() && (input.ConflictPolicy != StrictConflicts ||
+		operationContext == reconcile.ContextDryRun && (result.NamedWorkOnly || planning.HasInvalidNativeMembership())) {
 		return planned, nil
 	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
