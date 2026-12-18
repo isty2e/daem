@@ -208,18 +208,6 @@ func buildManagedPathDecisions(
 			continue
 		}
 		desiredSubjects[facts.Subject] = struct{}{}
-		if purpose == managedPathInventoryPurpose && aggregate.IsAgentConfigDocumentSubject(facts.Subject) && len(selectedConsumers) == 1 && !hasState {
-			document, err := aggregate.NewDocumentAddress(selectedConsumers[0], facts.Scope, facts.Destination)
-			if err != nil {
-				return nil, err
-			}
-			if reason, detail, handled := checks.configurationChange(facts.Subject, document, output.WholePathFootprint()); handled {
-				if reason != "" {
-					decisions = append(decisions, newManagedPathBlocked(facts, reason, detail))
-				}
-				continue
-			}
-		}
 		if !inventoryHookAsset {
 			facts.ConsumerTargets = selectedConsumers
 		}
@@ -269,6 +257,19 @@ func buildManagedPathDecisions(
 		if !expectation.matches(contract) {
 			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonStaleLock, "locked managed path projection does not match manifest placement"))
 			continue
+		}
+		if purpose == managedPathInventoryPurpose && aggregate.IsAgentConfigDocumentSubject(facts.Subject) && len(selectedConsumers) == 1 && !hasState {
+			document, err := aggregate.NewDocumentAddress(selectedConsumers[0], facts.Scope, facts.Destination)
+			if err != nil {
+				return nil, err
+			}
+			finding := checks.control.Inspect(facts.Subject, document, output.WholePathFootprint())
+			if finding.Covered || finding.Reason != "" {
+				if finding.Reason != "" {
+					decisions = append(decisions, newManagedPathBlocked(facts, finding.Reason, finding.Detail))
+				}
+				continue
+			}
 		}
 		supply, ok := input.Locked.ExactSupplySubject(contract.EntityID())
 		if !ok {

@@ -106,7 +106,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	observations, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, own.Observations, budget)
+	observations, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, own.Observations, &own.SettingClaims, budget)
 	if err != nil {
 		return nil, err
 	}

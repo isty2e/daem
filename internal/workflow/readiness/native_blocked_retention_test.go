@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 
@@ -63,14 +64,14 @@ func TestBlockedNativeWholeAdoptionRetainsPriorKeysAsBlockedNotRemoval(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	var project observe.SettingClaims
+	var project ownershipobserve.Result
 	address := row.Contribution().Address()
-	if err := claims.Setting(t.Context(), address.Document(), address.Footprint(), nil, &project); err != nil {
+	if err := collectNativeOwnership(t.Context(), claims, address.Document(), address.Footprint(), &project); err != nil {
 		t.Fatal(err)
 	}
 
 	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
-		SettingClaims: project,
+		SettingClaims: project.SettingClaims,
 		Locked:        locked, States: fixture.observation.Before.ManagedAggregates(), Constraints: []projection.AggregateSubjectConstraint{constraint},
 		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Owner: fixture.observation.Owner, Codecs: catalog,
 	})

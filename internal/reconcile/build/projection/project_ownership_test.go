@@ -16,7 +16,9 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/test/outputtest"
 )
 
@@ -88,7 +90,7 @@ func TestProjectInterference(t *testing.T) {
 	activeA, activeB := claim(file, a, foreign, false), claim(file, b, foreign, false)
 	reservedA, reservedB := claim(file, a, self, true), claim(file, b, self, true)
 	own := claim(file, a, self, false)
-	if reason, _ := (ownershipChecks{owner: self}).projectBlock(document, a); reason != reconcile.ReasonOwnershipObservationMissing {
+	if reason := setting.NewControl(self, observe.SettingClaims{}).Inspect(topology.SubjectID{}, document, a).Reason; reason != reconcile.ReasonOwnershipObservationMissing {
 		t.Fatalf("unchecked project key: %s", reason)
 	}
 	for _, tc := range []struct {
@@ -114,28 +116,29 @@ func TestProjectInterference(t *testing.T) {
 		{"provisional disjoint", provisional, a, []ownership.Claim{activeB}, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checks := ownershipChecks{owner: self}
+			var facts observe.SettingClaims
 			registry, err := ownership.NewRegistry(tc.claims)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.registered {
-				checks.settings.Record(document, a, observe.SettingHistory{Registration: observe.ActiveRegistration})
+				facts.Record(document, a, observe.SettingHistory{Registration: observe.ActiveRegistration})
 			}
-			if err := checks.settings.Check(document, tc.unit, tc.location, registry); err != nil {
+			if err := facts.Check(document, tc.unit, tc.location, registry); err != nil {
 				t.Fatal(err)
 			}
-			got, detail := checks.projectBlock(document, tc.unit)
+			var subject topology.SubjectID
 			if tc.unit == whole && tc.registered {
 				id, _ := entity.New(entity.KindAgentConfig, "prefs")
 				declaration, err := aggregate.AgentConfigDocumentSubject(id, document.Target(), document.Scope())
 				if err != nil {
 					t.Fatal(err)
 				}
-				checks.settings.NoteConfiguration(document, a, declaration)
-				checks.settings.CompareRequest(document, whole, declaration, declaration)
-				got, detail, _ = checks.configurationChange(declaration, document, whole)
+				facts.NoteConfiguration(document, a, declaration)
+				subject = declaration
 			}
+			finding := setting.NewControl(self, facts).Inspect(subject, document, tc.unit)
+			got, detail := finding.Reason, finding.Detail
 			if got != tc.want || tc.want == reconcile.ReasonOwnershipConflict && tc.unit == whole && !strings.Contains(detail, foreign.ManifestPath()) {
 				t.Fatalf("got %s (%s), want %s", got, detail, tc.want)
 			}

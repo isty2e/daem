@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate/hook"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -20,7 +21,7 @@ func reconcileAggregateDocument(
 	preconditionsByDocument map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,
 	manageUnmanagedMatches bool,
 	replacement *topologyprojection.AgentConfigKeySelection,
-	checks ownershipChecks,
+	checks setting.Control,
 	codecs aggregate.CodecCatalog,
 ) (aggregateDecision, error) {
 	decision, err := reconcileAggregateDocumentSemantics(

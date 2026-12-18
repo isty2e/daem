@@ -908,8 +908,9 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		}
 	}
 
+	proposalErr := checkDocumentProposal(planning)
 	deferred := input.deferredOutputs
-	for input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
+	for proposalErr == nil && input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
 		discovered := input.outputConflicts(planning, loaded.SelectedProjections)
 		if len(discovered) == 0 {
 			break
@@ -933,6 +934,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		if err != nil {
 			return planned, err
 		}
+		proposalErr = checkDocumentProposal(planning)
 		loaded.SelectedProjections = selected
 		planned.context = loaded
 	}
@@ -956,6 +958,9 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 
 	planned.result = result
 	planned.assessment = planning
+	if proposalErr != nil {
+		return planned, proposalErr
+	}
 	if planned.pathRelease != nil {
 		// The journal already holds the original State and claims. Compare
 		// the remaining writes against the same epoch as reconciliation.

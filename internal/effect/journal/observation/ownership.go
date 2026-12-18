@@ -16,7 +16,6 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/target"
 )
 
 type nativePlanningOwnershipBaseline struct {
@@ -150,110 +149,20 @@ func (projection OwnershipProjection) RequireBaseline(alias aggregate.DocumentAd
 	return baseline.failure
 }
 
-type ProjectDepartures map[aggregate.DocumentAddress]map[output.Footprint]bool
-
-func (members ProjectDepartures) Add(document aggregate.DocumentAddress, unit output.Footprint) {
-	if members[document] == nil {
-		members[document] = make(map[output.Footprint]bool)
-	}
-	members[document][unit] = true
-}
-
-// Only active claims in a verified, readable project baseline can be
-// attributed to a participant of the same forward operation.
-func (projection OwnershipProjection) accountDepartures(alias aggregate.DocumentAddress, unit output.Footprint, competing []ownership.Claim, departures ProjectDepartures, checks *observe.SettingClaims) {
-	baseline := projection.baselines[alias]
-	if len(competing) == 0 || len(departures) == 0 || baseline.failure != nil || alias.Scope() != target.ScopeProject {
-		return
-	}
-	if _, available := baseline.namespace.(journalnamespace.DocumentNamespace); !available {
-		return
-	}
-	for _, member := range baseline.namespace.Addresses() {
-		if member.Scope() != target.ScopeProject {
-			continue
-		}
-		for _, claim := range competing {
-			other := claim.Address().Footprint()
-			if _, recorded := projection.baselines[member].required[other]; recorded && departures[member][other] &&
-				claim.OwnedBy(projection.owner) && claim.State() == ownership.ClaimActive && baseline.comparison.Equal(claim.Address().PathAuthority()) {
-				checks.AccountForDeparture(alias, unit, claim)
-			}
-		}
-	}
-}
-
-// Setting separates the registration of one record from other occupants of
-// the same file. An inconsistent document can still expose a competing claim.
-func (projection OwnershipProjection) Setting(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint, departures ProjectDepartures, checks *observe.SettingClaims) error {
+func (projection OwnershipProjection) Setting(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint) (observe.SettingLookup, error) {
 	if err := projection.validate(ctx); err != nil {
-		return err
+		return observe.SettingLookup{}, err
 	}
 	baseline, present := projection.baselines[alias]
 	if !present {
-		return fmt.Errorf("setting ownership requires an observed alias")
-	}
-	location := baseline.namespace.Observation()
-	if err := checks.Check(alias, footprint, location, projection.registry); err != nil {
-		return err
+		return observe.SettingLookup{}, fmt.Errorf("setting ownership requires an observed alias")
 	}
 	_, required := baseline.required[footprint]
-	history := observe.SettingHistory{InvalidBaseline: baseline.failure != nil, BindingConflict: baseline.bindingConflict}
-	if required {
-		history.Registration = observe.MissingRegistration
-	}
-	claims, _ := checks.Competing(alias, footprint)
-	for _, claim := range claims {
-		if required && claim.OwnedBy(projection.owner) && claim.State() == ownership.ClaimActive &&
-			claim.Address().Footprint() == footprint && location.MatchesRetainedExact(claim.Address().PathAuthority()) {
-			history.Registration = observe.ActiveRegistration
-			break
-		}
-	}
-	checks.Record(alias, footprint, history)
-	projection.accountDepartures(alias, footprint, claims, departures, checks)
-	return nil
-}
-
-func (projection OwnershipProjection) Global(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint) (observe.OwnershipObservation, error) {
-	if err := projection.validate(ctx); err != nil {
-		return observe.OwnershipObservation{}, err
-	}
-	baseline, present := projection.baselines[alias]
-	if !present || alias.Scope() != target.ScopeGlobal {
-		return observe.OwnershipObservation{}, fmt.Errorf("global ownership requires an observed global alias")
-	}
-	if err := footprint.Validate(); err != nil {
-		return observe.OwnershipObservation{}, err
-	}
-	claims, err := observe.SettingOverlaps(footprint, baseline.namespace.Observation(), projection.registry)
-	if err != nil {
-		return observe.OwnershipObservation{}, err
-	}
-	claimValue := ownership.NoClaim()
-	for i, claim := range claims {
-		// The global observation names one blocker. A local claim cannot
-		// obscure a different owner's overlapping unit.
-		if !claim.OwnedBy(projection.owner) {
-			claimValue, _ = ownership.PresentClaim(claim)
-			break
-		}
-		if i == 0 {
-			claimValue, _ = ownership.PresentClaim(claim)
-		}
-	}
-	if err := projection.validate(ctx); err != nil {
-		return observe.OwnershipObservation{}, err
-	}
-	if exact, current := baseline.namespace.Observation().Exact(); current {
-		address, err := ownership.NewManagedAddress(exact, footprint)
-		if err != nil {
-			return observe.OwnershipObservation{}, err
-		}
-		return observe.NewExactOwnershipObservation(alias.AggregateRoot(), footprint, address, claimValue)
-	}
-	missing, _ := baseline.namespace.Observation().Provisional()
-	return observe.NewProvisionalOwnershipObservation(alias.AggregateRoot(), footprint, missing, claimValue)
+	return observe.SettingLookup{
+		Registry: projection.registry, Owner: projection.owner, Document: alias, Unit: footprint, Location: baseline.namespace.Observation(),
+		Declaration: projection.before.Configuration(alias, footprint), RegistrationRequired: required,
+		BindingConflict: baseline.bindingConflict, InvalidBaseline: baseline.failure != nil,
+	}, nil
 }
 
 func (projection OwnershipProjection) Participants(ctx context.Context, alias aggregate.DocumentAddress) (observe.NativeDocumentParticipants, error) {

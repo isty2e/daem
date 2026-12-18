@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 
@@ -25,8 +26,9 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := fixture.observation.Before.ManagedAggregates()[0]
-	owned, err := claims.Global(t.Context(), fixture.observation.Aliases[0], row.Contribution().Footprint())
-	if err != nil || !owned.CorrelatesClaimAddress() {
+	var facts ownershipobserve.Result
+	err = collectNativeOwnership(t.Context(), claims, fixture.observation.Aliases[0], row.Contribution().Footprint(), &facts)
+	if err != nil || len(facts.Observations) != 1 || !facts.Observations[0].CorrelatesClaimAddress() {
 		t.Fatal("missing baseline has no matching actual retained claim", err)
 	}
 	catalog, err := aggregatecodec.ForOperation(t.Context(), []aggregate.CodecContractID{row.Contribution().CodecContractID()}, narrowingLimits, narrowingLimits)
@@ -52,7 +54,7 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 	}
 	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
 		States: fixture.observation.Before.ManagedAggregates(), Evidence: []observe.AggregateEvidence{evidence},
-		SelectedTargets: selected, Owner: fixture.observation.Owner, Ownership: []observe.OwnershipObservation{owned}, Codecs: catalog,
+		SelectedTargets: selected, Owner: fixture.observation.Owner, SettingClaims: facts.SettingClaims, Codecs: catalog,
 	})
 	if err != nil || len(decisions) != 1 || decisions[0].Kind() != reconcile.AggregateRecord {
 		t.Fatal("actual retained missing ownership was rejected by native planning", err)

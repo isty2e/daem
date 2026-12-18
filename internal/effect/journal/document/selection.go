@@ -19,7 +19,7 @@ import (
 type SnapshotIndex struct {
 	paths           map[topology.SubjectID]durable.ManagedPathState
 	aggregates      map[topology.SubjectID]durable.ManagedAggregateState
-	claimFootprints map[aggregate.DocumentAddress]map[output.Footprint]struct{}
+	claimFootprints map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
 }
 
 type ClaimSelection uint8
@@ -102,7 +102,7 @@ func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, clai
 	index := SnapshotIndex{
 		paths:           make(map[topology.SubjectID]durable.ManagedPathState, len(paths)),
 		aggregates:      make(map[topology.SubjectID]durable.ManagedAggregateState, len(rows)),
-		claimFootprints: make(map[aggregate.DocumentAddress]map[output.Footprint]struct{}),
+		claimFootprints: make(map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID),
 	}
 	for _, row := range paths {
 		if err := ctx.Err(); err != nil {
@@ -123,7 +123,11 @@ func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, clai
 			if err != nil {
 				return SnapshotIndex{}, err
 			}
-			index.addClaimFootprint(address, output.WholePathFootprint())
+			var declaration topology.SubjectID
+			if native {
+				declaration = row.Subject()
+			}
+			index.addClaimFootprint(address, output.WholePathFootprint(), declaration)
 		}
 	}
 	for _, row := range rows {
@@ -134,7 +138,20 @@ func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, clai
 		contract := row.Contribution().Contract()
 		_, native := aggregate.AgentConfigSyntaxForCodec(contract.CodecContractID())
 		if contract.Address().Document().Scope() == target.ScopeGlobal || claims == NativeClaims && native {
-			index.addClaimFootprint(contract.Address().Document(), contract.Address().Footprint())
+			document := contract.Address().Document()
+			var declaration topology.SubjectID
+			if native {
+				id, _, ok := topologyprojection.AgentConfigKeyIdentity(row.Subject())
+				if !ok {
+					return SnapshotIndex{}, fmt.Errorf("invalid native key record")
+				}
+				var err error
+				declaration, err = aggregate.AgentConfigDocumentSubject(id, document.Target(), document.Scope())
+				if err != nil {
+					return SnapshotIndex{}, err
+				}
+			}
+			index.addClaimFootprint(document, contract.Address().Footprint(), declaration)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -143,11 +160,16 @@ func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, clai
 	return index, nil
 }
 
-func (index SnapshotIndex) addClaimFootprint(address aggregate.DocumentAddress, footprint output.Footprint) {
+func (index SnapshotIndex) addClaimFootprint(address aggregate.DocumentAddress, footprint output.Footprint, declaration topology.SubjectID) {
 	if index.claimFootprints[address] == nil {
-		index.claimFootprints[address] = make(map[output.Footprint]struct{})
+		index.claimFootprints[address] = make(map[output.Footprint]topology.SubjectID)
 	}
-	index.claimFootprints[address][footprint] = struct{}{}
+	index.claimFootprints[address][footprint] = declaration
+}
+
+// Configuration identifies a native member, not every claimant at its alias.
+func (index SnapshotIndex) Configuration(address aggregate.DocumentAddress, unit output.Footprint) topology.SubjectID {
+	return index.claimFootprints[address][unit]
 }
 
 type documentSelectionKey struct {

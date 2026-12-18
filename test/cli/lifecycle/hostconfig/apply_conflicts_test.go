@@ -324,7 +324,7 @@ func TestApplyIgnoreIsolatesObstructedNativeKey(t *testing.T) {
 	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=2\n", true)
 }
 
-func TestApplyIgnoreKeepsOverlappingNativeChangesTogether(t *testing.T) {
+func TestApplyIgnoreRejectsExchangeBeforeSiblingEdit(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=1\nb=1\n", "")
 	manifest := fixture.Manifest
 	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
@@ -332,10 +332,9 @@ func TestApplyIgnoreKeepsOverlappingNativeChangesTogether(t *testing.T) {
 	testkit.WriteFile(t, filepath.Dir(manifest), "preferences.toml", "b=2\n[a]\nx=1\n")
 	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
 
-	out := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--json", "--manifest", manifest)
-	applied := clijson.DecodeApplyResult(t, []byte(out))
-	if applied.ActionCount != 1 || len(applied.DeferredOutputs) != 2 {
-		t.Fatalf("apply did not defer both sides of the blocked tree transition: %s", out)
+	code, out, errOut := testkit.RunCapturedCLI("apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	if code != 1 {
+		t.Fatalf("exchange with sibling: %d %s%s", code, out, errOut)
 	}
-	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=2\n", true)
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=1\n", true)
 }

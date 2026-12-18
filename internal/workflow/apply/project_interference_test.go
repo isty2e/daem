@@ -18,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	workflowlist "github.com/isty2e/daem/internal/workflow/list"
+	workflowstatus "github.com/isty2e/daem/internal/workflow/status"
 	"github.com/isty2e/daem/test/outputtest"
 )
 
@@ -420,6 +421,91 @@ func TestProjectSettingRegistrationAfterInterference(t *testing.T) {
 			file()
 		})
 	}
+}
+
+func TestNewGlobalFileChecksEveryClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		reserved, foreign string
+		want              reconcile.ActionReason
+	}{
+		{"reservation", "model", "", reconcile.ReasonOwnershipReserved},
+		{"foreign first", "z", "a", reconcile.ReasonOwnershipConflict},
+		{"foreign last", "a", "z", reconcile.ReasonOwnershipConflict},
+		{"another file", "other", "", reconcile.ReasonManagedExisting},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, false)
+			input := CommandInput{ManifestPath: paths.ManifestPath}
+			source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+			writeApplyFile(t, source, "model='one'\n")
+			base := "version=1\ntargets=['codex']\n[instructions.project]\nsource='guide.md'\n"
+			writeApplyFile(t, filepath.Join(paths.ManifestRoot, "guide.md"), "keep\n")
+			writeApplyFile(t, paths.ManifestPath, base)
+			relockPaths(t, paths)
+			applyPaths(t, input)
+			writeApplyFile(t, paths.ManifestPath, base+"[[agent_config]]\nid='prefs'\nscope='global'\npath='prefs.toml'\nsource='"+source+"'\nownership='document'\n")
+			relockPaths(t, paths)
+			live := filepath.Join(os.Getenv("CODEX_HOME"), "prefs.toml")
+			writeApplyFile(t, live, "model='one'\n")
+			reserved := live
+			if tc.name == "another file" {
+				reserved = filepath.Join(filepath.Dir(live), "other.toml")
+				writeApplyFile(t, reserved, "other=1\n")
+			}
+			registerProjectInterference(t, paths, reserved, outputtest.KeyFootprint(t, tc.reserved), true)
+			if tc.foreign != "" {
+				registerProjectInterference(t, paths, live, outputtest.KeyFootprint(t, tc.foreign), false)
+			}
+			input.ManageUnmanagedMatches = true
+			plan, err := PlanDryRun(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			for _, row := range plan.Reconciliation.ManagedPaths() {
+				if filepath.Base(row.Destination().String()) == "prefs.toml" {
+					if row.Reason() != tc.want {
+						t.Fatalf("whole file: %s, want %s", row.Reason(), tc.want)
+					}
+					return
+				}
+			}
+			t.Fatal("missing global file")
+		})
+	}
+}
+
+func TestReservedKeyMove(t *testing.T) {
+	paths := documentProtectionCommandFixture(t, false)
+	source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+	declare := func(name string) {
+		t.Helper()
+		writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n[[agent_config]]\nid='prefs'\nscope='project'\npath='"+name+"'\nsource='preferences.toml'\nownership='keys'\n")
+		relockPaths(t, paths)
+	}
+	writeApplyFile(t, source, "model='one'\n")
+	declare("old.toml")
+	applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+	declare("new.toml")
+	writeApplyFile(t, source, "model='two'\n")
+	live := filepath.Join(paths.ManifestRoot, ".codex", "old.toml")
+	registerProjectInterference(t, paths, live, outputtest.KeyFootprint(t, "model"), true)
+	file, state, registry := keepSettingFile(t, live), keepSettingFile(t, paths.StatefilePath), keepSettingFile(t, paths.OwnershipRegistryPath)
+	result, err := workflowstatus.Run(t.Context(), workflowstatus.CommandInput{ManifestPath: paths.ManifestPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]reconcile.ActionReason{}
+	for _, row := range result.Reconciliation.Aggregates() {
+		got[filepath.Base(row.DocumentAddress().AggregateRoot().String())] = row.Reason()
+	}
+	if got["old.toml"] != reconcile.ReasonOwnershipReserved || got["new.toml"] != reconcile.ReasonStaleLock {
+		t.Fatalf("ownership and lock reasons: %v", got)
+	}
+	file()
+	state()
+	registry()
 }
 
 func TestSettingConversionRetainsSpecificBlocker(t *testing.T) {

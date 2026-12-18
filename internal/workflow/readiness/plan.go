@@ -193,7 +193,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	aggregates, err := input.inventory.Classify(reconcileprojection.InventoryEvidence{
 		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures,
 		Preconditions: input.aggregateInputs.preconditions, Owner: input.owner,
-		Ownership: input.ownership, Codecs: input.codecs,
+		Codecs:        input.codecs,
 		SettingClaims: input.settingClaims,
 	})
 	if err != nil {

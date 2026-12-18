@@ -68,35 +68,52 @@ func Build(input Input) (Result, error) {
 	}
 
 	byKey := make(map[observationKey]observe.OwnershipObservation)
-	var project observe.SettingClaims
+	var settings observe.SettingClaims
+	required := make(map[aggregate.ProjectionAddress]bool)
+	for _, state := range input.StateAggregates {
+		address := state.Contribution().Address()
+		if address.Document().Scope() == target.ScopeGlobal {
+			required[address] = true
+		}
+	}
 	addProjection := func(address aggregate.ProjectionAddress) error {
 		document := address.Document()
 		if !input.Selection.Includes(document.Target()) {
 			return nil
 		}
-		if document.Scope() == target.ScopeGlobal {
-			return addObservation(byKey, input.Resolver, input.Registry, document.AggregateRoot(), address.Footprint())
-		}
-		if _, checked := project.Competing(document, address.Footprint()); checked {
+		if _, checked := settings.Competing(document, address.Footprint()); checked {
 			return nil
 		}
 		// An unresolved placement has no observation. Keep other subjects inspectable.
 		resolved, err := input.Resolver(document.AggregateRoot())
 		if err != nil {
+			if document.Scope() == target.ScopeGlobal {
+				return fmt.Errorf("resolve ownership destination %q: %w", document.AggregateRoot(), err)
+			}
 			return nil
 		}
 		location, err := mutation.ObserveDirectoryEntryAuthority(resolved)
 		if err != nil {
+			if document.Scope() == target.ScopeGlobal {
+				return fmt.Errorf("canonicalize ownership destination %q: %w", document.AggregateRoot(), err)
+			}
 			return nil
 		}
-		return project.Check(document, address.Footprint(), location, input.Registry)
+		observed, err := ObserveSetting(&settings, observe.SettingLookup{Owner: owner, Registry: input.Registry, Document: document, Unit: address.Footprint(), Location: location, RegistrationRequired: required[address]})
+		if err != nil {
+			return err
+		}
+		if document.Scope() == target.ScopeGlobal {
+			byKey[observationKey{document.AggregateRoot(), address.Footprint()}] = observed
+		}
+		return nil
 	}
 
 	for _, desired := range input.ManagedPaths {
 		if desired.Scope != target.ScopeGlobal || !managedPathSelected(desired.ConsumerTargets, input.Selection) {
 			continue
 		}
-		if err := addObservation(byKey, input.Resolver, input.Registry, desired.Destination, output.WholePathFootprint()); err != nil {
+		if err := addObservation(byKey, &settings, input.Resolver, input.Registry, desired.Destination, output.WholePathFootprint()); err != nil {
 			return Result{}, err
 		}
 	}
@@ -114,7 +131,7 @@ func Build(input Input) (Result, error) {
 			continue
 		}
 		if err := addObservation(
-			byKey,
+			byKey, &settings,
 			input.Resolver,
 			input.Registry,
 			state.Destination(),
@@ -143,7 +160,7 @@ func Build(input Input) (Result, error) {
 	for _, key := range keys {
 		observations = append(observations, byKey[key])
 	}
-	return Result{Owner: owner, OwnerReference: statefileAuthority.Reference(), Observations: observations, SettingClaims: project}, nil
+	return Result{Owner: owner, OwnerReference: statefileAuthority.Reference(), Observations: observations, SettingClaims: settings}, nil
 }
 
 func validateRegistryStateAuthority(
@@ -179,6 +196,7 @@ type observationKey struct {
 
 func addObservation(
 	byKey map[observationKey]observe.OwnershipObservation,
+	settings *observe.SettingClaims,
 	resolver DestinationResolver,
 	registry outputownership.Registry,
 	destination output.Destination,
@@ -195,6 +213,9 @@ func addObservation(
 	authority, err := mutation.ObserveDirectoryEntryAuthority(resolved)
 	if err != nil {
 		return fmt.Errorf("canonicalize ownership destination %q: %w", destination, err)
+	}
+	if err := settings.NoteGlobal(destination, footprint, authority); err != nil {
+		return err
 	}
 	if provisional, ok := authority.Provisional(); ok {
 		claimValue := outputownership.NoClaim()

@@ -253,6 +253,9 @@ func enforceManagedPathOwnership(
 		}
 		return newManagedPathBlocked(input, reason, detail)
 	}
+	if aggregate.IsAgentConfigDocumentSubject(input.Subject) {
+		return decision
+	}
 
 	owner, observations, conflicts := checks.owner, checks.global, checks.conflicts
 	relocating := input.Previous != nil &&

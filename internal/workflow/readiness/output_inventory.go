@@ -156,7 +156,8 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		return OutputInventoryAssessment{}, err
 	}
 
-	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, budget)
+	ownershipResult.SettingClaims.StateMissing = input.PersistenceEpoch.MissingState().Path() != ""
+	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, &ownershipResult.SettingClaims, budget)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}

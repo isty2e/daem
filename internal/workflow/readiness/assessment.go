@@ -367,7 +367,7 @@ func buildAssessment(
 	if physicalBudget != nil {
 		placementBudget = physicalBudget
 	}
-	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, placementBudget)
+	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, &ownershipResult.SettingClaims, placementBudget)
 	if err != nil {
 		return Assessment{}, err
 	}

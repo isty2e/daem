@@ -32,7 +32,6 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
-	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -46,7 +45,7 @@ type CommandInput struct {
 }
 
 type CommandResult struct {
-	Comparisons             map[topology.SubjectID]Comparison
+	Comparisons             map[Endpoint]Comparison
 	ClaudeHookSettings      durable.ClaudeHookSettings
 	PermissionProtection    ownershipobserve.ProtectionObservation
 	ManifestPath            string

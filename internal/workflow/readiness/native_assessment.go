@@ -27,8 +27,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -50,7 +48,6 @@ type nativeAssessmentSources struct {
 	removals    *keyRemovalChecks
 	preparation *NativeSourcePreparation
 	inspection  nativeSourceInspection
-	jointPlan   bool
 }
 
 func (input NativeAssessmentInput) validatePersistenceEpoch(ctx context.Context, epoch *PersistenceEpoch, before durable.Snapshot) error {
@@ -118,7 +115,7 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	if len(sources) != 0 && (input.Native == nil || input.Native.Documents == nil) {
 		return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
 	}
-	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection, jointPlan: !input.SelectedProjections.Restricted()}
+	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection}
 	if epoch.ChecksKeyRemovals() && before.ContainsAgentConfig() {
 		facts.removals = &keyRemovalChecks{epoch: epoch, host: input.Native, observed: make(keyMemberships)}
 	}
@@ -269,90 +266,13 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 			ordinary.SettingClaims.HoldConversion(subject)
 		}
 	}
-	departures := make(journalobservation.ProjectDepartures)
-	requested := make(map[topology.SubjectID]output.Destination)
-	if facts.jointPlan {
-		for _, source := range facts.sources {
-			placement, _ := source.SourceContract().AgentConfigPlacement()
-			for _, contract := range source.Projections() {
-				requested[contract.SubjectID()] = placement.Destination()
-			}
-		}
-	}
-	for _, state := range before.ManagedPaths() {
-		if !aggregate.IsAgentConfigDocumentSubject(state.Subject()) {
-			continue
-		}
-		for _, consumer := range state.ConsumerTargets() {
-			address, err := aggregate.NewDocumentAddress(consumer, state.Scope(), state.Destination())
-			if err != nil {
-				return ownershipobserve.Result{}, err
-			}
-			ordinary.SettingClaims.NoteConfiguration(address, output.WholePathFootprint(), state.Subject())
-			if facts.jointPlan && state.Scope() == target.ScopeProject && selection.Includes(consumer) && requested[state.Subject()] != state.Destination() {
-				departures.Add(address, output.WholePathFootprint())
-			}
-		}
-	}
-	for _, state := range before.ManagedAggregates() {
-		if id, _, key := topologyprojection.AgentConfigKeyIdentity(state.Subject()); key {
-			address := state.Contribution().Address()
-			declaration, err := aggregate.AgentConfigDocumentSubject(id, address.Document().Target(), address.Document().Scope())
-			if err != nil {
-				return ownershipobserve.Result{}, err
-			}
-			ordinary.SettingClaims.NoteConfiguration(address.Document(), address.Footprint(), declaration)
-			if facts.jointPlan && address.Document().Scope() == target.ScopeProject && selection.Includes(address.Document().Target()) && requested[state.Subject()] != address.Document().AggregateRoot() {
-				departures.Add(address.Document(), address.Footprint())
-			}
-		}
-	}
 	for _, alias := range nativePaths {
-		if err := projection.Setting(ctx, alias, output.WholePathFootprint(), departures, &ordinary.SettingClaims); err != nil {
+		if err := collectNativeOwnership(ctx, projection, alias, output.WholePathFootprint(), &ordinary); err != nil {
 			return ownershipobserve.Result{}, err
 		}
 	}
 	for _, address := range nativeProjections {
-		if err := projection.Setting(ctx, address.Document(), address.Footprint(), departures, &ordinary.SettingClaims); err != nil {
-			return ownershipobserve.Result{}, err
-		}
-	}
-
-	// Inventory and unverified sources retain the previous and requested
-	// shapes together. Executable conversions consume the prior shape instead.
-	for _, request := range managed.requests {
-		id, config := topologyprojection.EntityID(request.Subject)
-		if !config || !aggregate.IsAgentConfigDocumentSubject(request.Subject) ||
-			facts.preparation != nil && !facts.inspection.blocked[id] && !ordinary.SettingClaims.ConversionHeld(request.Subject) {
-			continue
-		}
-		alias, err := native.wholeFileAddress(request.Subject, request.Destination)
-		if err != nil {
-			return ownershipobserve.Result{}, err
-		}
-		ordinary.SettingClaims.CompareRequest(alias, output.WholePathFootprint(), request.Subject, request.Subject)
-	}
-	for _, item := range aggregates.desired {
-		subject := item.SubjectID()
-		id, _, key := topologyprojection.AgentConfigKeyIdentity(subject)
-		if !key || facts.preparation != nil && !facts.inspection.blocked[id] && !ordinary.SettingClaims.ConversionHeld(subject) {
-			continue
-		}
-		address := item.Contribution().Address()
-		declaration, err := aggregate.AgentConfigDocumentSubject(id, address.Document().Target(), address.Document().Scope())
-		if err != nil {
-			return ownershipobserve.Result{}, err
-		}
-		ordinary.SettingClaims.CompareRequest(address.Document(), address.Footprint(), subject, declaration)
-	}
-
-	for _, alias := range nativePaths {
-		if err := collectNativeGlobal(ctx, projection, alias, output.WholePathFootprint(), &ordinary); err != nil {
-			return ownershipobserve.Result{}, err
-		}
-	}
-	for _, address := range nativeProjections {
-		if err := collectNativeGlobal(ctx, projection, address.Document(), address.Footprint(), &ordinary); err != nil {
+		if err := collectNativeOwnership(ctx, projection, address.Document(), address.Footprint(), &ordinary); err != nil {
 			return ownershipobserve.Result{}, err
 		}
 	}
@@ -360,21 +280,17 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 }
 
 func collectNativeOwnership(ctx context.Context, projection journalobservation.OwnershipProjection, alias aggregate.DocumentAddress, footprint output.Footprint, result *ownershipobserve.Result) error {
-	if err := projection.Setting(ctx, alias, footprint, nil, &result.SettingClaims); err != nil {
-		return err
-	}
-	return collectNativeGlobal(ctx, projection, alias, footprint, result)
-}
-
-func collectNativeGlobal(ctx context.Context, projection journalobservation.OwnershipProjection, alias aggregate.DocumentAddress, footprint output.Footprint, result *ownershipobserve.Result) error {
-	if alias.Scope() == target.ScopeProject || !result.SettingClaims.CoveredRequest(alias, footprint).IsZero() {
-		return nil
-	}
-	observed, err := projection.Global(ctx, alias, footprint)
+	lookup, err := projection.Setting(ctx, alias, footprint)
 	if err != nil {
 		return err
 	}
-	result.Observations = append(result.Observations, observed)
+	observed, err := ownershipobserve.ObserveSetting(&result.SettingClaims, lookup)
+	if err != nil {
+		return err
+	}
+	if alias.Scope() == target.ScopeGlobal {
+		result.Observations = append(result.Observations, observed)
+	}
 	return nil
 }
 

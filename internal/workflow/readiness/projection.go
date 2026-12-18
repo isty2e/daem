@@ -166,7 +166,6 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 		SelectedProjections:    input.selectedProjections,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
 		Owner:                  input.owner,
-		Ownership:              input.ownership,
 		SettingClaims:          input.settingClaims,
 		Codecs:                 input.codecs,
 	})

@@ -40,8 +40,13 @@ type claimFootprint struct {
 	unit output.Footprint
 }
 
-func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[topology.SubjectID]Comparison, error) {
-	rows := make(map[topology.SubjectID]Comparison)
+type Endpoint struct {
+	Subject     topology.SubjectID
+	Destination output.Destination
+}
+
+func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[Endpoint]Comparison, error) {
+	rows := make(map[Endpoint]Comparison)
 	remaining := 16 << 20
 	claims := make(map[claimFootprint]bool)
 	for _, obs := range assessment.Ownership {
@@ -93,35 +98,31 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 					route := routes[projection.Contract().Address().Document()]
 					c.SelectedFile, c.Referent = route.selected, route.referent
 				}
-				rows[row.Subject()] = c
+				rows[Endpoint{row.Subject(), row.Destination()}] = c
 			}
 		}
 	}
-	type address struct {
-		subject topology.SubjectID
-		path    output.Destination
-	}
-	evidence := make(map[address]observe.ManagedPathEvidence, len(assessment.ManagedPathEvidence))
+	evidence := make(map[Endpoint]observe.ManagedPathEvidence, len(assessment.ManagedPathEvidence))
 	for _, seen := range assessment.ManagedPathEvidence {
-		evidence[address{seen.Subject(), seen.Destination()}] = seen
+		evidence[Endpoint{seen.Subject(), seen.Destination()}] = seen
 	}
 	for _, row := range assessment.Reconciliation.ManagedPaths() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if _, recorded := row.PreviousState(); !recorded {
-			rows[row.Subject()] = Comparison{Relation: "not recorded"}
+			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "not recorded"}
 			continue
 		}
 		if row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), output.WholePathFootprint()}] {
-			rows[row.Subject()] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
+			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
 			continue
 		}
 		if row.ContentKind() == realization.PathProjectionDirectory {
-			rows[row.Subject()] = compareSkill(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, &remaining)
+			rows[Endpoint{row.Subject(), row.Destination()}] = compareSkill(ctx, row, evidence[Endpoint{row.Subject(), row.Destination()}], loaded, &remaining)
 			continue
 		}
-		rows[row.Subject()] = compareFile(ctx, row, evidence[address{row.Subject(), row.Destination()}], loaded, reads, resolver, native, &remaining)
+		rows[Endpoint{row.Subject(), row.Destination()}] = compareFile(ctx, row, evidence[Endpoint{row.Subject(), row.Destination()}], loaded, reads, resolver, native, &remaining)
 	}
 	return rows, ctx.Err()
 }

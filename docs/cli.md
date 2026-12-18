@@ -2078,6 +2078,20 @@ daem has not started.
 zero changes and deferred outputs; use `status --check` to check whether
 everything is current.
 
+Daem can no longer defer a switch between an atomic key such as `/tree`
+and a nested key such as `/tree/child`. In either direction, `apply`
+refuses the entire request before making changes, even with `--ignore`.
+To apply an independent instruction first, select it separately with
+`daem apply --only instruction/project` if its name is `project`.
+
+To switch keys by deleting the old value, omit both keys from the source,
+run `daem lock`, then review and apply the removal without `--key`.
+Check the file before adding the new key: removing the last child can
+leave an empty table that still occupies the parent. Once the destination
+is free, add the new key, lock again and apply. Use the same two steps
+to move a managed key to another file. `status --diff` shows both files
+if you request the move in one step.
+
 For Pi MCP, deferring a removal also defers any insertion that needs it to
 [avoid a name collision](host-integrations.md#what-changes-in-the-file).
 When upgrading older records, a deferred conflict on one upgrade or old

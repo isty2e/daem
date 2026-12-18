@@ -129,6 +129,7 @@ var packagePlacementRows = []packagePlacementRow{
 			"internal/reconcile",
 			"internal/reconcile/build/hostroute",
 			"internal/reconcile/build/projection",
+			"internal/reconcile/build/setting",
 			"internal/reconcile/carrierabsence",
 			"internal/reconcile/carrieradoption",
 			"internal/reconcile/delegatepolicy",

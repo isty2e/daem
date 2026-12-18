@@ -10,6 +10,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
@@ -750,65 +751,51 @@ func globalAggregateOwnershipInputAtHome(
 	if err != nil {
 		t.Fatalf("stateauthority.New returned error: %v", err)
 	}
-	claimValue := ownership.NoClaim()
+	registry := ownership.EmptyRegistry()
 	pathObservation, err := mutation.ObserveDirectoryEntryAuthority(fixture.hostConfigPath)
 	if err != nil {
 		t.Fatalf("observe aggregate destination: %v", err)
 	}
-	var ownershipObservation observe.OwnershipObservation
-	if exact, present := pathObservation.Exact(); present {
-		managedAddress, addressErr := ownership.NewManagedAddressFromLegacy(
-			exact,
-			outputtest.LegacyContentPath(t, contribution.Contribution()),
-		)
+	address := contribution.Contribution().Address()
+	if removing {
+		exact, present := pathObservation.Exact()
+		if !present {
+			t.Fatal("removal fixture cannot start from provisional path authority")
+		}
+		managedAddress, addressErr := ownership.NewManagedAddress(exact, address.Footprint())
 		if addressErr != nil {
 			t.Fatalf("NewManagedAddress returned error: %v", addressErr)
 		}
-		if removing {
-			active, claimErr := ownership.NewActiveClaim(managedAddress, owner)
-			if claimErr != nil {
-				t.Fatalf("NewActiveClaim returned error: %v", claimErr)
-			}
-			claimValue, _ = ownership.PresentClaim(active)
-			store, storeErr := ownershipstore.New(fixture.paths.OwnershipRegistryPath)
-			if storeErr != nil {
-				t.Fatalf("ownership store New returned error: %v", storeErr)
-			}
-			if _, storeErr := store.Apply(
-				context.Background(),
-				managedAddress,
-				ownership.NoClaim(),
-				claimValue,
-				mustObservedPathReference(t, fixture.paths.StatefilePath),
-				mustObservedPathReference(t, fixture.hostConfigPath),
-			); storeErr != nil {
-				t.Fatalf("seed ownership registry returned error: %v", storeErr)
-			}
+		active, claimErr := ownership.NewActiveClaim(managedAddress, owner)
+		if claimErr != nil {
+			t.Fatalf("NewActiveClaim returned error: %v", claimErr)
 		}
-		ownershipObservation, err = observe.NewExactOwnershipObservationFromLegacy(
-			fixture.destination,
-			output.ContentPath(outputtest.LegacyContentPath(t, contribution.Contribution())),
+		claimValue, _ := ownership.PresentClaim(active)
+		store, storeErr := ownershipstore.New(fixture.paths.OwnershipRegistryPath)
+		if storeErr != nil {
+			t.Fatalf("ownership store New returned error: %v", storeErr)
+		}
+		if _, storeErr := store.Apply(
+			context.Background(),
 			managedAddress,
-			claimValue,
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-	} else if provisional, present := pathObservation.Provisional(); present {
-		if removing {
-			t.Fatal("removal fixture cannot start from provisional path authority")
-		}
-		ownershipObservation, err = observe.NewProvisionalOwnershipObservationFromLegacy(
-			fixture.destination,
-			output.ContentPath(outputtest.LegacyContentPath(t, contribution.Contribution())),
-			provisional,
 			ownership.NoClaim(),
-		)
+			claimValue,
+			mustObservedPathReference(t, fixture.paths.StatefilePath),
+			mustObservedPathReference(t, fixture.hostConfigPath),
+		); storeErr != nil {
+			t.Fatalf("seed ownership registry returned error: %v", storeErr)
+		}
+		registry, err = store.Load(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-	} else {
-		t.Fatal("aggregate destination has no path authority observation")
+	}
+	var settings observe.SettingClaims
+	ownershipObservation, err := ownershipobserve.ObserveSetting(&settings, observe.SettingLookup{
+		Owner: owner, Registry: registry, Location: pathObservation, Document: address.Document(), Unit: address.Footprint(), RegistrationRequired: removing,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	ownershipEvidence := []observe.OwnershipObservation{ownershipObservation}
 	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
@@ -819,7 +806,7 @@ func globalAggregateOwnershipInputAtHome(
 		Evidence:        []observe.AggregateEvidence{evidence},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Owner:           owner,
-		Ownership:       ownershipEvidence,
+		SettingClaims:   settings,
 		Codecs:          testAggregateCodecs(),
 	})
 	if err != nil {

@@ -11,13 +11,17 @@ import (
 
 // OwnershipObservation reports the durable claim, if any, overlapping one resolved output address.
 type OwnershipObservation struct {
+	globalPlacement
+	claim ownership.ClaimValue
+
+	placementFailure string
+}
+
+type globalPlacement struct {
 	destination output.Destination
 	footprint   output.Footprint
 	address     ownership.ManagedAddress
 	provisional pathauthority.Provisional
-	claim       ownership.ClaimValue
-
-	placementFailure string
 }
 
 // NewExactOwnershipObservation constructs an exact address observation with an
@@ -29,7 +33,7 @@ func NewExactOwnershipObservation(
 	claim ownership.ClaimValue,
 ) (OwnershipObservation, error) {
 	observation := OwnershipObservation{
-		destination: destination, footprint: footprint, address: address, claim: claim,
+		globalPlacement: globalPlacement{destination: destination, footprint: footprint, address: address}, claim: claim,
 	}
 	if err := observation.Validate(); err != nil {
 		return OwnershipObservation{}, err
@@ -47,8 +51,8 @@ func NewProvisionalOwnershipObservation(
 	claim ownership.ClaimValue,
 ) (OwnershipObservation, error) {
 	observation := OwnershipObservation{
-		destination: destination, footprint: footprint, provisional: provisional,
-		claim: claim,
+		globalPlacement: globalPlacement{destination: destination, footprint: footprint, provisional: provisional},
+		claim:           claim,
 	}
 	if err := observation.Validate(); err != nil {
 		return OwnershipObservation{}, err
@@ -138,14 +142,13 @@ func (observation OwnershipObservation) PlacementFailure() string {
 // Overlaps reports a proven footprint overlap. Exact and provisional authority
 // are never treated as interchangeable evidence.
 func (observation OwnershipObservation) Overlaps(other OwnershipObservation) bool {
-	leftExact, leftIsExact := observation.ExactAddress()
-	rightExact, rightIsExact := other.ExactAddress()
-	if leftIsExact && rightIsExact {
-		return leftExact.Overlaps(rightExact)
+	return observation.globalPlacement.overlaps(other.globalPlacement)
+}
+
+func (p globalPlacement) overlaps(other globalPlacement) bool {
+	if !p.address.PathAuthority().IsZero() && !other.address.PathAuthority().IsZero() {
+		return p.address.Overlaps(other.address)
 	}
-	leftProvisional, leftIsProvisional := observation.ProvisionalPath()
-	rightProvisional, rightIsProvisional := other.ProvisionalPath()
-	return leftIsProvisional && rightIsProvisional &&
-		leftProvisional.Equal(rightProvisional) &&
-		observation.footprint.Overlaps(other.footprint)
+	return !p.provisional.IsZero() && !other.provisional.IsZero() &&
+		p.provisional.Equal(other.provisional) && p.footprint.Overlaps(other.footprint)
 }

@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
@@ -406,6 +407,24 @@ func validateDelegateAction(action DelegateAction) error {
 	return err
 }
 
+// A key keeps its subject when the requested file changes. Only inspection
+// can carry both blocked endpoints, never two effective decisions.
+func blockedKeyMove(left, right aggregateSubjectDelta) bool {
+	if left.kind != AggregateBlocked || right.kind != AggregateBlocked ||
+		left.mutatesHost || right.mutatesHost || left.hasPrevious == right.hasPrevious {
+		return false
+	}
+	if left.contract.Address().Document() == right.contract.Address().Document() {
+		return false
+	}
+	for _, endpoint := range [...]aggregateSubjectDelta{left, right} {
+		if _, native := aggregate.AgentConfigSyntaxForCodec(endpoint.contract.CodecContractID()); !native || aggregate.ValidateSubjectContract(endpoint.subject, endpoint.contract) != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func validateDelegateDependencies(
 	context OperationContext,
 	managedPaths []ManagedPathDecision,
@@ -416,16 +435,24 @@ func validateDelegateDependencies(
 	for _, decision := range managedPaths {
 		projectionBlocks[decision.Subject()] = decision.IsBlocked()
 	}
-	for _, aggregate := range aggregates {
-		for _, delta := range aggregate.subjectDeltas() {
+	endpoints := make(map[topology.SubjectID]aggregateSubjectDelta)
+	for _, document := range aggregates {
+		for _, delta := range document.subjectDeltas() {
 			subject := delta.subject
 			if _, conflict := projectionBlocks[subject]; conflict {
-				return fmt.Errorf("conflicting projection decisions for %q", subject)
+				if prior, ok := endpoints[subject]; !ok || !document.IsBlocked() || !blockedKeyMove(prior, delta) {
+					return fmt.Errorf("conflicting projection decisions for %q", subject)
+				}
+				if context != ContextInspect {
+					return fmt.Errorf("cannot move a managed key between files in one apply; settle the previous key separately")
+				}
+				delete(endpoints, subject)
+				continue
 			}
-			projectionBlocks[subject] = false
-		}
-		for _, subject := range aggregate.BlockedSubjects() {
-			projectionBlocks[subject] = true
+			if document.IsBlocked() && delta.kind == AggregateBlocked {
+				endpoints[subject] = delta
+			}
+			projectionBlocks[subject] = document.IsBlocked() || delta.kind == AggregateBlocked
 		}
 	}
 	for delegateIndex, action := range delegates {

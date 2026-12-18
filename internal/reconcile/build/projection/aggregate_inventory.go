@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -36,7 +37,6 @@ type InventoryEvidence struct {
 	Failures      []observe.AggregateObservationFailure
 	Preconditions []observe.AggregatePreconditionEvidence
 	Owner         stateauthority.Authority
-	Ownership     []observe.OwnershipObservation
 	SettingClaims observe.SettingClaims
 	Codecs        aggregate.CodecCatalog
 }
@@ -180,38 +180,26 @@ func (inventory AggregateInventory) Classify(input InventoryEvidence) ([]Aggrega
 	if err != nil {
 		return nil, err
 	}
-	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.SettingClaims)
-	if err != nil {
-		return nil, err
-	}
+	checks := setting.NewControl(input.Owner, input.SettingClaims)
 
 	var findings []AggregateFinding
 	blocked := func(set aggregate.ContributionSet) bool {
-		_, managed := inventory.recorded[set.Address()]
-		reason, detail := aggregateOwnershipBlock(set.Contract(), managed, checks)
-		if reason == "" {
-			return false
-		}
+		address := set.Address()
+		blocked := false
 		for _, item := range set.Contributions() {
-			findings = append(findings, AggregateFinding{item.SubjectID(), set.Contract(), reason, detail})
+			finding := checks.Inspect(item.SubjectID(), address.Document(), address.Footprint())
+			if finding.Reason != "" {
+				findings = append(findings, AggregateFinding{item.SubjectID(), set.Contract(), finding.Reason, finding.Detail})
+			}
+			blocked = blocked || finding.Covered || finding.Reason != ""
 		}
-		return true
+		return blocked
 	}
 
 	for _, record := range inventory.recorded {
 		blocked(record)
 	}
 	for _, request := range inventory.requests {
-		address := request.Address()
-		if items := request.Contributions(); len(items) == 1 {
-			subject := items[0].SubjectID()
-			if reason, detail, handled := checks.configurationChange(subject, address.Document(), address.Footprint()); handled {
-				if reason != "" {
-					findings = append(findings, AggregateFinding{subject, request.Contract(), reason, detail})
-				}
-				continue
-			}
-		}
 		if blocked(request) {
 			continue
 		}

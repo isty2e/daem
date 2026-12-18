@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
@@ -176,17 +177,22 @@ func TestNativeOwnershipProjectionRetainsHistoricalMissingScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	alias := fixture.observation.Aliases[0]
-	old, err := projection.Global(t.Context(), alias, nativePlanningKey(t, "a"))
-	if err != nil || !old.CorrelatesClaimAddress() {
+	var facts ownershipobserve.Result
+	err = collectNativeOwnership(t.Context(), projection, alias, nativePlanningKey(t, "a"), &facts)
+	if err != nil || len(facts.Observations) != 1 || !facts.Observations[0].CorrelatesClaimAddress() {
 		t.Fatal("missing historical ownership failed actual projection", err)
 	}
+	old := facts.Observations[0]
 	if _, provisional := old.ProvisionalPath(); !provisional {
 		t.Skip("host observes exact namespace for this missing path")
 	}
 	if _, exact := old.ExactAddress(); exact {
 		t.Fatal("native planning turned retained history into current exact authority")
 	}
-	newKey, err := projection.Global(t.Context(), alias, nativePlanningKey(t, "new"))
+	if err := collectNativeOwnership(t.Context(), projection, alias, nativePlanningKey(t, "new"), &facts); err != nil {
+		t.Fatal(err)
+	}
+	newKey := facts.Observations[1]
 	if _, claimed := newKey.Claim().Get(); err != nil || claimed || newKey.CorrelatesClaimAddress() {
 		t.Fatal("disjoint new key borrowed the old key's claim", err)
 	}
@@ -204,7 +210,7 @@ func TestNativeOwnershipProjectionRefusesUnknownOrInactiveQueries(t *testing.T) 
 	if _, err := projection.Document(t.Context(), aggregate.DocumentAddress{}); err == nil {
 		t.Fatal("unknown alias obtained whole ownership facts")
 	}
-	if _, err := projection.Global(t.Context(), aggregate.DocumentAddress{}, nativePlanningKey(t, "a")); err == nil {
+	if _, err := projection.Setting(t.Context(), aggregate.DocumentAddress{}, nativePlanningKey(t, "a")); err == nil {
 		t.Fatal("unknown alias became NoClaim")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -215,7 +221,7 @@ func TestNativeOwnershipProjectionRefusesUnknownOrInactiveQueries(t *testing.T) 
 	if err := fixture.observation.Budget.AdmitRemovalDemands(recovery.RemovalDemandSet{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := projection.Global(t.Context(), fixture.observation.Aliases[0], nativePlanningKey(t, "a")); err == nil {
+	if _, err := projection.Setting(t.Context(), fixture.observation.Aliases[0], nativePlanningKey(t, "a")); err == nil {
 		t.Fatal("admitted allocation yielded new planning observations")
 	}
 	if result, err := PrepareNativeWholeAdoption(t.Context(), fixture.adoption(t, true)); err == nil || result.Validate() == nil {

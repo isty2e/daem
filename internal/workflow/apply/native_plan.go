@@ -81,6 +81,31 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 	return nativeoperation.PrepareNativeApplyEffectPlan(input)
 }
 
+func checkDocumentProposal(assessment readiness.Assessment) error {
+	if !assessment.Reconciliation.HasErrors() {
+		return nil
+	}
+	var groups [][]aggregate.DocumentAddress
+	for _, evidence := range assessment.NativeApproval {
+		groups = append(groups, evidence.Aliases)
+	}
+	for _, unavailable := range assessment.NativeUnavailable {
+		groups = append(groups, unavailable.Addresses())
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	return documentSupportError(nativeoperation.CheckDocumentProposal(assessment.Reconciliation, groups))
+}
+
+func documentSupportError(err error) error {
+	var conflict *nativeoperation.WholeDocumentConflict
+	if errors.As(err, &conflict) {
+		return errors.Join(nativeSupportError{nativeDocumentConflictReason(conflict.Kind)}, err)
+	}
+	return err
+}
+
 func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	assessment := planned.assessment
 	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !assessment.Reconciliation.ContainsAgentConfig() {
@@ -283,11 +308,7 @@ func observeNativeAdmissionForPlan(ctx context.Context, planned *commandPlan) er
 	}
 	admission, err := nativeoperation.ObserveForwardDocumentPhases(ctx, planned.context.Paths, assessment.NativeApproval, destinationResolver(planned.context.Paths).Resolve, budget, phases...)
 	if err != nil {
-		var conflict *nativeoperation.WholeDocumentConflict
-		if errors.As(err, &conflict) {
-			return errors.Join(nativeSupportError{nativeDocumentConflictReason(conflict.Kind)}, err)
-		}
-		return err
+		return documentSupportError(err)
 	}
 	plan.admission = admission
 	return nil

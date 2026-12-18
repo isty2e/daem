@@ -7,6 +7,8 @@ views {
       List outputs follows the separate output inventory flow.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
+      Reconciliation pairs a recorded key with its request before grouping results by document.
+      A move has one blocked subject but two destinations for comparisons.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
       result to distinguish the failed check from other entries blocked by the shared document.
@@ -23,6 +25,8 @@ views {
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
     link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
+    link ../internal/reconcile/build/setting/control.go 'Compare file and key ownership with the observed registry'
+    link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/workflow/apply/command.go 'Apply preview'

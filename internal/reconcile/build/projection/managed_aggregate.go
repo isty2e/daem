@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -29,7 +30,6 @@ type AggregateInput struct {
 	SelectedProjections    reconcile.SelectedProjections
 	ManageUnmanagedMatches bool
 	Owner                  stateauthority.Authority
-	Ownership              []observe.OwnershipObservation
 	SettingClaims          observe.SettingClaims
 	Codecs                 aggregate.CodecCatalog
 }
@@ -130,10 +130,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	if err != nil {
 		return nil, err
 	}
-	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.SettingClaims)
-	if err != nil {
-		return nil, err
-	}
+	checks := setting.NewControl(input.Owner, input.SettingClaims)
 
 	retained := PiMCPRetentions(input.Desired, input.States, input.SelectedProjections)
 	physical := func(contract aggregate.ProjectionContract) aggregate.ProjectionContract {
@@ -190,6 +187,15 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 			group.relocating[subject] = struct{}{}
 		}
 	}
+	keys := setting.NewKeys()
+	for _, state := range input.States {
+		keys.Record(state.Subject(), state.Contribution().Address().Document())
+	}
+	for subject, item := range expected {
+		keys.Request(subject, item.Contribution().Address().Document())
+	}
+	conflicts := keys.Conflicts()
+
 	blockedBySubject := make(map[topology.SubjectID]aggregateBlockedSubject, len(blocked))
 	for _, fact := range blocked {
 		blockedBySubject[fact.item.SubjectID()] = fact
@@ -205,7 +211,8 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	for _, group := range groups {
 		for _, subject := range aggregateGroupSubjects(*group) {
 			fact, subjectBlocked := blockedBySubject[subject]
-			if !subjectBlocked {
+			conflict := conflicts[subject]
+			if !subjectBlocked && conflict == 0 {
 				continue
 			}
 			if group.blocked == nil {
@@ -217,6 +224,14 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 			item, itemErr := aggregateSubjectItem(*group, subject)
 			if itemErr != nil {
 				return nil, itemErr
+			}
+			if !subjectBlocked {
+				detail := "cannot exchange an atomic key and its descendant in one apply; settle the previous key separately"
+				if conflict == setting.Move {
+					detail = "cannot move a managed key between files in one apply; settle the previous key separately"
+				}
+				group.blocked[subject] = aggregateBlockedSubject{item: item, reason: reconcile.ReasonDestinationConflict, detail: detail}
+				continue
 			}
 			reason := fact.reason
 			detail := "aggregate subject is blocked in another projection: " + fact.detail

@@ -82,10 +82,10 @@ func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts reso
 		row, _ := decision.Aggregate()
 		key := resourcePlanKeyFrom(row.Subject(), row.Target(), row.Scope())
 		matched[key] = true
-		if observed, blocked := facts.blocks[row.Subject()]; blocked {
+		observed, rowBlocked := facts.blocks[row.Contract().DocumentCodecKey()]
+		if rowBlocked {
 			block, documentBlocked = observed, true
 		}
-		_, rowBlocked := facts.blocks[row.Subject()]
 		if row.IsNoOp() && !rowBlocked && len(facts.plans[key]) == 0 && !hasVisibleMCPStatuses(facts.statuses[key], options) {
 			continue
 		}
@@ -101,7 +101,7 @@ func printNativeGroupPlan(output io.Writer, group humanDecisionGroup, facts reso
 			label = observedProjectionLabel(label, row.Reason(), row.IsNoOp(), row.IsBlocked())
 		}
 		printNativeGroupKey(output, row, label)
-		input.printComparison(output, row.Subject())
+		input.printComparison(output, row.Subject(), row.Destination())
 		key := resourcePlanKeyFrom(row.Subject(), row.Target(), row.Scope())
 		printResourcePlanExtras(output, facts.statuses[key], facts.plans[key], options)
 	}
