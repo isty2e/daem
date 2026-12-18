@@ -16,6 +16,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -39,7 +40,7 @@ type NativeSourcePreparationInput struct {
 // removal planning. It is not a complete assessment or execution authority.
 type NativeSourcePreparation struct {
 	ownership   journalobservation.OwnershipProjection
-	held        []topology.SubjectID
+	changes     []setting.ModeChange
 	sources     []lockobserve.NativeSourceObservation
 	narrowings  []reconcile.NativeNarrowingAction
 	remaining   []durable.ManagedPathState
@@ -113,7 +114,7 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	}
 	consumed := make(map[topology.SubjectID]struct{})
 	var actions []reconcile.NativeNarrowingAction
-	var held []topology.SubjectID
+	var changes []setting.ModeChange
 	for _, source := range sources {
 		placement, _ := source.SourceContract().AgentConfigPlacement()
 		if placement.Ownership() != agentconfig.OwnershipKeys {
@@ -134,11 +135,13 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		if baseline.Destination() != alias.AggregateRoot() || baseline.Scope() != alias.Scope() || !slices.Equal(baseline.ConsumerTargets(), []target.Target{placement.Target()}) {
 			return NativeSourcePreparation{}, fmt.Errorf("narrowing requires the recorded configuration placement")
 		}
-		if _, unavailable := input.Documents.Evidence().UnavailableDocument(alias); unavailable || ownership.RequireBaseline(alias) != nil {
-			held = append(held, baseline.Subject())
-			for _, contract := range source.Projections() {
-				held = append(held, contract.SubjectID())
-			}
+		_, unavailable := input.Documents.Evidence().UnavailableDocument(alias)
+		change := setting.ModeChange{File: baseline.Subject(), Unavailable: unavailable}
+		for _, contract := range source.Projections() {
+			change.Keys = append(change.Keys, contract.SubjectID())
+		}
+		changes = append(changes, change)
+		if unavailable || ownership.RequireBaseline(alias) != nil {
 			continue
 		}
 		current, _, observed := input.Documents.Evidence().Document(alias)
@@ -168,12 +171,9 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	retiredKeys := make(map[topology.SubjectID]struct{})
 	var adoptions []projection.NativeWholeAdoptionPlan
 	for _, source := range sources {
-		whole, present := source.WholeProjection()
-		if !present ||
-			!slices.ContainsFunc(beforeKeys, func(state durable.ManagedAggregateState) bool {
-				owner, _, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
-				return native && owner == source.SourceContract().EntityID()
-			}) {
+		request := NativeWholeAdoptionInput{Source: source, Documents: input.Documents, ManageUnmanagedMatches: input.ManageUnmanagedMatches}
+		change := request.change()
+		if len(change.Keys) == 0 {
 			continue
 		}
 		placement, _ := source.SourceContract().AgentConfigPlacement()
@@ -181,19 +181,12 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 		if err != nil {
 			return NativeSourcePreparation{}, err
 		}
-		if _, unavailable := input.Documents.Evidence().UnavailableDocument(alias); unavailable || ownership.RequireBaseline(alias) != nil || input.SelectedProjections.Excludes(whole.SubjectID()) {
-			held = append(held, whole.SubjectID())
-			for _, row := range beforeKeys {
-				id, _, key := topologyprojection.AgentConfigKeyIdentity(row.Subject())
-				if key && id == source.SourceContract().EntityID() {
-					held = append(held, row.Subject())
-				}
-			}
+		_, change.Unavailable = input.Documents.Evidence().UnavailableDocument(alias)
+		changes = append(changes, change)
+		if change.Unavailable || ownership.RequireBaseline(alias) != nil || input.SelectedProjections.Excludes(change.File) {
 			continue
 		}
-		adoption, err := PrepareNativeWholeAdoption(ctx, NativeWholeAdoptionInput{
-			Source: source, Documents: input.Documents, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
-		})
+		adoption, err := request.prepare(ctx, ownership, change)
 		if err != nil {
 			return NativeSourcePreparation{}, err
 		}
@@ -217,7 +210,7 @@ func PrepareNativeSources(ctx context.Context, input NativeSourcePreparationInpu
 	return NativeSourcePreparation{
 		sources: sources, narrowings: actions, remaining: remaining,
 		ownership: ownership,
-		held:      held,
+		changes:   changes,
 		adoptions: adoptions, aggregates: remainingKeys, initialized: true,
 	}, nil
 }

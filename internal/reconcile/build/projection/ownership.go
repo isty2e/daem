@@ -25,12 +25,12 @@ type ownershipChecks struct {
 	control   setting.Control
 }
 
-func newOwnershipChecks(owner stateauthority.Authority, global []observe.OwnershipObservation, settings observe.SettingClaims) (ownershipChecks, error) {
+func newOwnershipChecks(owner stateauthority.Authority, global []observe.OwnershipObservation, settings setting.Control) (ownershipChecks, error) {
 	indexed, conflicts, err := ownershipObservations(global)
 	if err != nil {
 		return ownershipChecks{}, err
 	}
-	return ownershipChecks{owner: owner, global: indexed, conflicts: conflicts, control: setting.NewControl(owner, settings)}, nil
+	return ownershipChecks{owner: owner, global: indexed, conflicts: conflicts, control: settings}, nil
 }
 
 // A lock or placement failure can prevent observation in the first place.

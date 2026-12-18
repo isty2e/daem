@@ -508,6 +508,161 @@ func TestReservedKeyMove(t *testing.T) {
 	registry()
 }
 
+func TestGlobalSettingDiffRequiresItsOwnRegistration(t *testing.T) {
+	for _, mode := range []string{"document", "keys"} {
+		t.Run(mode, func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, false)
+			source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+			writeApplyFile(t, source, "model='one'\n")
+			writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n[[agent_config]]\nid='prefs'\nscope='global'\npath='prefs.toml'\nsource='"+source+"'\nownership='"+mode+"'\n")
+			relockPaths(t, paths)
+			applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+			live := filepath.Join(os.Getenv("CODEX_HOME"), "prefs.toml")
+			writeApplyFile(t, live, "model='two'\n")
+			check := func(allowed bool) {
+				t.Helper()
+				status, err := workflowstatus.Run(t.Context(), workflowstatus.CommandInput{ManifestPath: paths.ManifestPath, ShowDiff: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(status.Comparisons) != 1 {
+					t.Fatalf("comparisons: %d", len(status.Comparisons))
+				}
+				for _, c := range status.Comparisons {
+					disclosed := c.File != nil || c.Actual != "" && c.Desired != ""
+					if allowed && !disclosed || !allowed && (c.Relation != "unavailable" || c.File != nil || c.Actual != "" || c.Desired != "" || c.Referent != "") {
+						t.Fatalf("disclosure allowed=%t: %+v", allowed, c)
+					}
+				}
+			}
+			check(true)
+			unit := output.WholePathFootprint()
+			if mode == "keys" {
+				unit = outputtest.KeyFootprint(t, "model")
+			}
+			registerProjectInterference(t, paths, live, unit, true)
+			check(false)
+		})
+	}
+}
+
+func TestSettingModeChangeReservation(t *testing.T) {
+	for _, scope := range []string{"project", "global"} {
+		for _, change := range []string{"file to empty", "keys to file", "keys to unreadable file", "unreadable file alone"} {
+			t.Run(scope+"/"+change, func(t *testing.T) {
+				paths := documentProtectionCommandFixture(t, false)
+				source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+				name, dir := filepath.Base(source), filepath.Join(paths.ManifestRoot, ".codex")
+				if scope == "global" {
+					name, dir = source, os.Getenv("CODEX_HOME")
+				}
+				live := filepath.Join(dir, "prefs.toml")
+				declare := func(mode, body string) {
+					t.Helper()
+					writeApplyFile(t, source, body)
+					writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n[[agent_config]]\nid='prefs'\nscope='"+scope+"'\npath='prefs.toml'\nsource='"+name+"'\nownership='"+mode+"'\n")
+					relockPaths(t, paths)
+				}
+				input := CommandInput{ManifestPath: paths.ManifestPath}
+				unit, count := outputtest.KeyFootprint(t, "model"), 2
+				const body = "model='one'\nother='two'\n"
+				if change == "file to empty" {
+					declare("document", body)
+					applyPaths(t, input)
+					declare("keys", "# no managed settings\n")
+					unit, count = output.WholePathFootprint(), 0
+				} else {
+					declare("keys", body)
+					applyPaths(t, input)
+					image, err := os.ReadFile(live)
+					if err != nil {
+						t.Fatal(err)
+					}
+					declare("document", string(image))
+				}
+				want := reconcile.ReasonOwnershipReserved
+				if change == "unreadable file alone" {
+					want = reconcile.ReasonMissingLiveObservation
+				} else {
+					registerProjectInterference(t, paths, live, unit, true)
+					list, err := workflowlist.RunOutputs(t.Context(), workflowlist.Input{ManifestPath: paths.ManifestPath})
+					if err != nil {
+						t.Fatal(err)
+					}
+					blocked := list.Inventory.Blocked()
+					if len(blocked) != 1 || blocked[0].Reason() != want {
+						t.Fatalf("recorded blockers: %+v", blocked)
+					}
+				}
+
+				file, state, registry := keepSettingFile(t, live), keepSettingFile(t, paths.StatefilePath), keepSettingFile(t, paths.OwnershipRegistryPath)
+				if strings.Contains(change, "unreadable") {
+					stat, err := os.Stat(live)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chmod(live, 0); err != nil {
+						t.Fatal(err)
+					}
+					defer func() {
+						if err := os.Chmod(live, stat.Mode().Perm()); err != nil {
+							t.Fatal(err)
+						}
+						file()
+					}()
+					if _, err := os.ReadFile(live); err == nil {
+						t.Skip("reader can bypass mode bits")
+					}
+				} else {
+					defer file()
+				}
+
+				check := func(result reconcile.Result) {
+					t.Helper()
+					files := result.ManagedPaths()
+					if len(files) != 1 || files[0].Reason() != want || len(result.NativeNarrowings()) != 0 {
+						if len(files) == 1 {
+							t.Fatalf("file decision: %s: %s, want %s", files[0].Reason(), files[0].Detail(), want)
+						}
+						t.Fatalf("file decisions %d, want one", len(files))
+					}
+					seen := make(map[output.Footprint]reconcile.ActionReason)
+					for _, doc := range result.Aggregates() {
+						for _, key := range doc.Projections() {
+							seen[key.Contract().Address().Footprint()] = key.Reason()
+						}
+					}
+					if len(seen) != count || count != 0 && (seen[unit] != want || seen[outputtest.KeyFootprint(t, "other")] == reconcile.ReasonOwnershipReserved) {
+						t.Fatalf("key decisions: %v, want %s on %v", seen, want, unit)
+					}
+				}
+				status, err := workflowstatus.Run(t.Context(), workflowstatus.CommandInput{ManifestPath: paths.ManifestPath})
+				if err != nil {
+					t.Fatal(err)
+				}
+				check(status.Reconciliation)
+				input.ManageUnmanagedMatches = true
+				plan, err := PlanDryRun(t.Context(), input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer plan.Close()
+				check(plan.Reconciliation)
+				if plan.PreviewFingerprint != "" {
+					t.Fatal("approved a partial mode change")
+				}
+				input.ConflictPolicy = IgnoreConflicts
+				if retry, err := PlanWrite(t.Context(), input); err == nil {
+					retry.Close()
+					t.Fatal("admitted blocked conversion")
+				}
+				state()
+				registry()
+			})
+		}
+	}
+}
+
 func TestSettingConversionRetainsSpecificBlocker(t *testing.T) {
 	for _, tc := range []struct {
 		scope  string

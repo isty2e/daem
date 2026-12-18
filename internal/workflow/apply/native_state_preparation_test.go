@@ -258,8 +258,8 @@ func nativeProjectWholeDecisions(t *testing.T, fixture nativeProjectSourceFixtur
 		t.Fatal(err)
 	}
 	decisions, err := projectionbuild.BuildManagedPathDecisions(projectionbuild.ManagedPathInput{
-		SettingClaims: ownershiptest.UnclaimedFile(placement.Target(), placement.Destination()),
-		Locked:        fixture.file.Locked, Expectations: []projectionbuild.ManagedPathExpectation{expectation}, SelectedTargets: selected,
+		Settings: ownershiptest.UnclaimedFile(placement.Target(), placement.Destination()),
+		Locked:   fixture.file.Locked, Expectations: []projectionbuild.ManagedPathExpectation{expectation}, SelectedTargets: selected,
 		SupplyObservations: observations.ExactSupplies(), States: before.ManagedPaths(), Evidence: evidence, ManageUnmanagedMatches: manageExisting,
 	})
 	if err != nil {

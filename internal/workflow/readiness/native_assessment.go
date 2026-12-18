@@ -179,24 +179,8 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 var ErrSelectedOwnershipTransition = errors.New("--only cannot change document ownership mode; preview a full apply")
 
 func rejectSelectedOwnershipTransitions(projections reconcile.SelectedProjections, prepared NativeSourcePreparation) error {
-	if slices.ContainsFunc(prepared.held, projections.Includes) {
-		return ErrSelectedOwnershipTransition
-	}
-	for _, transition := range prepared.Narrowings() {
-		if projections.Includes(transition.Baseline().Subject()) {
-			return ErrSelectedOwnershipTransition
-		}
-		for _, item := range transition.DesiredContributions() {
-			if projections.Includes(item.SubjectID()) {
-				return ErrSelectedOwnershipTransition
-			}
-		}
-	}
-	for _, transition := range prepared.WholeAdoptions() {
-		if projections.Includes(transition.Decision().Subject()) {
-			return ErrSelectedOwnershipTransition
-		}
-		if slices.ContainsFunc(transition.RetiredSubjects(), projections.Includes) {
+	for _, change := range prepared.changes {
+		if change.Includes(projections) {
 			return ErrSelectedOwnershipTransition
 		}
 	}
@@ -218,14 +202,16 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 			ordinaryProjections = append(ordinaryProjections, address)
 		}
 	}
+	var retainedKeys []aggregate.ProjectionAddress
 	var ordinaryStates []durable.ManagedAggregateState
 	for _, state := range before.ManagedAggregates() {
-		address := state.Contribution().Contract().Address().Document()
-		if _, unavailable := nativeDocumentUnavailable(native, address); unavailable {
-			continue
-		}
-		if _, _, retained := native.Documents.Evidence().Document(address); !retained {
+		key := state.Contribution().Address()
+		address := key.Document()
+		_, unavailable := nativeDocumentUnavailable(native, address)
+		if _, _, retained := native.Documents.Evidence().Document(address); !retained && !unavailable {
 			ordinaryStates = append(ordinaryStates, state)
+		} else if selection.Includes(address.Target()) {
+			retainedKeys = append(retainedKeys, key)
 		}
 	}
 	var ordinaryPaths []ownershipobserve.ManagedPathInput
@@ -261,11 +247,6 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	if !ordinary.Owner.Equal(native.Owner) {
 		return ownershipobserve.Result{}, fmt.Errorf("state authority changed during native assessment")
 	}
-	if facts.preparation != nil {
-		for _, subject := range facts.preparation.held {
-			ordinary.SettingClaims.HoldConversion(subject)
-		}
-	}
 	for _, alias := range nativePaths {
 		if err := collectNativeOwnership(ctx, projection, alias, output.WholePathFootprint(), &ordinary); err != nil {
 			return ownershipobserve.Result{}, err
@@ -273,6 +254,19 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	}
 	for _, address := range nativeProjections {
 		if err := collectNativeOwnership(ctx, projection, address.Document(), address.Footprint(), &ordinary); err != nil {
+			return ownershipobserve.Result{}, err
+		}
+	}
+	// A conversion can replace the old key effects, never their evidence.
+	for _, key := range retainedKeys {
+		if _, checked := ordinary.SettingClaims.Competing(key.Document(), key.Footprint()); checked {
+			continue
+		}
+		lookup, err := projection.Setting(ctx, key.Document(), key.Footprint())
+		if err != nil {
+			return ownershipobserve.Result{}, err
+		}
+		if _, err := ownershipobserve.ObserveSetting(&ordinary.SettingClaims, lookup); err != nil {
 			return ownershipobserve.Result{}, err
 		}
 	}

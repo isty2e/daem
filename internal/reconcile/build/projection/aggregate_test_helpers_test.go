@@ -10,10 +10,7 @@ import (
 
 func buildAggregateDecisionsForTest(input AggregateInput) ([]reconcile.AggregateDecision, error) {
 	input.Codecs = aggregatecodec.Catalog()
-	input.SettingClaims = ownershiptest.Unclaimed(input.Evidence...)
-	for _, failure := range input.ObservationFailures {
-		ownershiptest.CheckUnclaimed(&input.SettingClaims, failure.Selection())
-	}
+	input.Settings = ownershiptest.ProjectSettings(input.Evidence, input.ObservationFailures)
 	return BuildAggregateDecisions(input)
 }
 

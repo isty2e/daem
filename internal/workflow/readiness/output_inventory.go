@@ -15,6 +15,7 @@ import (
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -164,7 +165,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 	plan.managedEvidence = managedEvidence
 	plan.owner = ownershipResult.Owner
 	plan.ownership = qualifiedOwnership
-	plan.settingClaims = ownershipResult.SettingClaims
+	plan.settings = setting.NewControl(ownershipResult.Owner, ownershipResult.SettingClaims)
 	return planOutputInventory(plan)
 }
 

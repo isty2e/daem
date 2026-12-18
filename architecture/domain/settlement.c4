@@ -148,7 +148,8 @@ model {
         prior key subjects of the same declaration and document. It cannot consume another participant, omit old
         keys, or retarget the file. A blocked decision does not retire its earlier key subjects.
       '''
-      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Exact source, claims, and retirements'
+      link ../../internal/reconcile/build/setting/control.go 'Registration and participant checks'
+      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Exact source and retirements'
       link ../../internal/workflow/readiness/native_planning_ownership_test.go 'Actual before evidence without host mutation'
     }
   }

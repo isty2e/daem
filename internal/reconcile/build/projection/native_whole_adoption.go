@@ -5,22 +5,19 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type NativeWholeAdoptionInput struct {
 	Source                 lock.LockedSubjectContract
-	Before                 durable.Snapshot
+	Settings               setting.Control
 	Current                observe.ManagedPathEvidence
-	Ownership              observe.NativeDocumentClaimObservation
+	Participants           observe.NativeDocumentParticipants
 	ManageUnmanagedMatches bool
 }
 
@@ -52,7 +49,7 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 	if err := ctx.Err(); err != nil {
 		return NativeWholeAdoptionPlan{}, err
 	}
-	if err := input.Ownership.Validate(); err != nil {
+	if err := input.Participants.Validate(); err != nil {
 		return NativeWholeAdoptionPlan{}, err
 	}
 	placement, native := input.Source.AgentConfigPlacement()
@@ -80,7 +77,7 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 	if err != nil {
 		return NativeWholeAdoptionPlan{}, err
 	}
-	if !slices.Contains(input.Ownership.Aliases(), document) {
+	if !slices.Contains(input.Participants.Aliases(), document) {
 		return NativeWholeAdoptionPlan{}, fmt.Errorf("native whole source has no observed document alias")
 	}
 	block := func(reason reconcile.ActionReason, detail string) (NativeWholeAdoptionPlan, error) {
@@ -93,51 +90,10 @@ func BuildNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInpu
 		}
 		return NativeWholeAdoptionPlan{decision: decision, initialized: true}, nil
 	}
-	rows := make(map[topology.SubjectID]durable.ManagedAggregateState)
-	for _, row := range input.Before.ManagedAggregates() {
-		if err := ctx.Err(); err != nil {
-			return NativeWholeAdoptionPlan{}, err
-		}
-		rows[row.Subject()] = row
+	if denial := input.Settings.Widen(facts.Subject, document, input.Participants); denial.Reason != "" {
+		return block(denial.Reason, denial.Detail)
 	}
-	retired := input.Ownership.BeforeSubjects()
-	for subject, row := range rows {
-		owner, _, native := topologyprojection.AgentConfigKeyIdentity(subject)
-		if native && owner == input.Source.EntityID() && (row.Contribution().Contract().Address().Document() != document || !slices.Contains(retired, subject)) {
-			return block(reconcile.ReasonOwnershipStateConflict, "native whole adoption cannot retarget or omit its prior key ownership")
-		}
-	}
-	footprints := make(map[output.Footprint]struct{})
-	for _, subject := range retired {
-		if err := ctx.Err(); err != nil {
-			return NativeWholeAdoptionPlan{}, err
-		}
-		row, present := rows[subject]
-		owner, _, key := topologyprojection.AgentConfigKeyIdentity(subject)
-		if !present || !key || owner != input.Source.EntityID() || row.Contribution().Contract().Address().Document() != document {
-			return block(reconcile.ReasonOwnershipStateConflict, "native whole adoption would consume another declaration or document participant")
-		}
-		footprints[row.Contribution().Footprint()] = struct{}{}
-	}
-	for _, binding := range input.Ownership.CurrentBindings() {
-		if !binding.Owner().Equal(input.Ownership.Owner()) || binding.Destination() != document.AggregateRoot() {
-			return block(reconcile.ReasonOwnershipConflict, fmt.Sprintf("native whole adoption overlaps a document binding by manifest %q", binding.Owner().ManifestPath()))
-		}
-	}
-	before := input.Ownership.BeforeClaims()
-	if len(before) != len(footprints) {
-		return block(reconcile.ReasonOwnershipClaimMissing, "native whole adoption lacks the exact retiring claim fragment")
-	}
-	for _, claim := range before {
-		if _, present := footprints[claim.Address().Footprint()]; !present {
-			return block(reconcile.ReasonOwnershipStateConflict, "native whole adoption claims differ from its retiring keys")
-		}
-	}
-	for _, claim := range input.Ownership.CurrentClaims() {
-		if !claim.OwnedBy(input.Ownership.Owner()) || claim.State() != ownership.ClaimActive || !slices.ContainsFunc(before, claim.Equal) {
-			return block(reconcile.ReasonOwnershipConflict, fmt.Sprintf("native whole adoption overlaps a claim by manifest %q", claim.Owner().ManifestPath()))
-		}
-	}
+	retired := input.Participants.BeforeSubjects()
 	if !input.Current.Exists() {
 		return block(reconcile.ReasonDriftedOutput, "native whole adoption requires an existing document; it cannot create a replacement")
 	}

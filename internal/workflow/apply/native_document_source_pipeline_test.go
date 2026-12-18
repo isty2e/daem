@@ -130,7 +130,7 @@ func TestNativeDocumentRealSourceObservationPreparesWholeFileEffect(t *testing.T
 				t.Fatal(err)
 			}
 			decisionInput := projectionbuild.ManagedPathInput{Locked: locked.Locked, Expectations: []projectionbuild.ManagedPathExpectation{expectation}, SelectedTargets: selectedTargets, States: current.ManagedPaths(), Evidence: live}
-			decisionInput.SettingClaims = ownershiptest.UnclaimedFile(selected, placement.Destination())
+			decisionInput.Settings = ownershiptest.UnclaimedFile(selected, placement.Destination())
 			observeDecisions := func() []reconcile.ManagedPathDecision {
 				t.Helper()
 				epoch, err := lockobserve.ResolveNativeDocumentSourceEpoch(t.Context(), paths, environment, locked, selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})

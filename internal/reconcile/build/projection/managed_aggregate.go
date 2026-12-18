@@ -6,7 +6,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -29,8 +28,7 @@ type AggregateInput struct {
 	SelectedTargets        reconcile.SelectedTargets
 	SelectedProjections    reconcile.SelectedProjections
 	ManageUnmanagedMatches bool
-	Owner                  stateauthority.Authority
-	SettingClaims          observe.SettingClaims
+	Settings               setting.Control
 	Codecs                 aggregate.CodecCatalog
 }
 
@@ -130,7 +128,7 @@ func buildAggregateDecisions(input AggregateInput, replacement *topologyprojecti
 	if err != nil {
 		return nil, err
 	}
-	checks := setting.NewControl(input.Owner, input.SettingClaims)
+	checks := input.Settings
 
 	retained := PiMCPRetentions(input.Desired, input.States, input.SelectedProjections)
 	physical := func(contract aggregate.ProjectionContract) aggregate.ProjectionContract {

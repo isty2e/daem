@@ -973,7 +973,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		}
 	}
 	if result.Reconciliation.HasErrors() && (input.ConflictPolicy != StrictConflicts ||
-		operationContext == reconcile.ContextDryRun && (result.NamedWorkOnly || planning.HasInvalidNativeMembership())) {
+		operationContext == reconcile.ContextDryRun && (result.NamedWorkOnly || planning.HasInvalidNativeMembership() || len(planning.NativeUnavailable) != 0)) {
 		return planned, nil
 	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {

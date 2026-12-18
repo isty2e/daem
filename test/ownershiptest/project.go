@@ -4,14 +4,20 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 )
 
 // Unclaimed supplies empty-registry observations for pure projection fixtures.
-func Unclaimed(evidence ...observe.AggregateEvidence) observe.SettingClaims {
+func Unclaimed(evidence ...observe.AggregateEvidence) setting.Control {
+	return ProjectSettings(evidence, nil)
+}
+
+func ProjectSettings(evidence []observe.AggregateEvidence, failures []observe.AggregateObservationFailure) setting.Control {
 	var checks observe.SettingClaims
 	for _, item := range evidence {
 		if item.Address().Scope() != target.ScopeProject {
@@ -21,27 +27,26 @@ func Unclaimed(evidence ...observe.AggregateEvidence) observe.SettingClaims {
 			checkEmpty(&checks, item.Address(), state.Contract().Address().Footprint())
 		}
 	}
-	return checks
+	for _, failure := range failures {
+		selected := failure.Selection()
+		if selected.DocumentAddress().Scope() != target.ScopeProject {
+			continue
+		}
+		for _, contract := range selected.Contracts() {
+			checkEmpty(&checks, selected.DocumentAddress(), contract.Address().Footprint())
+		}
+	}
+	return setting.NewControl(stateauthority.Authority{}, checks)
 }
 
-// CheckUnclaimed supplies the same physical observation for a failed codec read.
-func CheckUnclaimed(checks *observe.SettingClaims, selected aggregate.Selection) {
-	if selected.DocumentAddress().Scope() != target.ScopeProject {
-		return
-	}
-	for _, contract := range selected.Contracts() {
-		checkEmpty(checks, selected.DocumentAddress(), contract.Address().Footprint())
-	}
-}
-
-func UnclaimedFile(selected target.Target, destination output.Destination) observe.SettingClaims {
+func UnclaimedFile(selected target.Target, destination output.Destination) setting.Control {
 	document, err := aggregate.NewDocumentAddress(selected, target.ScopeProject, destination)
 	if err != nil {
 		panic(err)
 	}
 	var checks observe.SettingClaims
 	checkEmpty(&checks, document, output.WholePathFootprint())
-	return checks
+	return setting.NewControl(stateauthority.Authority{}, checks)
 }
 
 type fixtureLocation struct{}

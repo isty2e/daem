@@ -12,6 +12,7 @@ import (
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -54,7 +55,7 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 	}
 	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
 		States: fixture.observation.Before.ManagedAggregates(), Evidence: []observe.AggregateEvidence{evidence},
-		SelectedTargets: selected, Owner: fixture.observation.Owner, SettingClaims: facts.SettingClaims, Codecs: catalog,
+		SelectedTargets: selected, Settings: setting.NewControl(fixture.observation.Owner, facts.SettingClaims), Codecs: catalog,
 	})
 	if err != nil || len(decisions) != 1 || decisions[0].Kind() != reconcile.AggregateRecord {
 		t.Fatal("actual retained missing ownership was rejected by native planning", err)

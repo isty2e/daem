@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -80,7 +81,7 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 	}
 	paths, err := reconcileprojection.BuildSelectedFileReplacementDecisions(reconcileprojection.ManagedPathInput{
 		Locked: input.Lockfile.Locked, Expectations: []reconcileprojection.ManagedPathExpectation{expected}, SelectedTargets: targets,
-		States: before.ManagedPaths(), SupplyObservations: supplies.ExactSupplies(), Evidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, Ownership: observations.Observations, SettingClaims: observations.SettingClaims,
+		States: before.ManagedPaths(), SupplyObservations: supplies.ExactSupplies(), Evidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, Ownership: observations.Observations, Settings: setting.NewControl(input.Native.Owner, observations.SettingClaims),
 	}, selection)
 	if err != nil {
 		return Assessment{}, err

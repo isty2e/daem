@@ -14,6 +14,7 @@ import (
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -43,7 +44,7 @@ type projectionPlanningInput struct {
 	manageUnmanagedMatches bool
 	owner                  stateauthority.Authority
 	ownership              []observe.OwnershipObservation
-	settingClaims          observe.SettingClaims
+	settings               setting.Control
 	codecs                 aggregate.CodecCatalog
 	nativeNarrowings       []reconcile.NativeNarrowingAction
 	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
@@ -81,26 +82,12 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		Scripts:                reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
 		ExcludedScripts:        excludedScripts(input.environment),
 		Owner:                  input.owner, Ownership: input.ownership,
-		SettingClaims:                input.settingClaims,
+		Settings:                     input.settings,
+		WholeAdoptions:               input.nativeWholeAdoptions,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build managed path decisions: %w", err)
-	}
-	for _, adoption := range input.nativeWholeAdoptions {
-		if err := adoption.Validate(); err != nil {
-			return nil, nil, err
-		}
-		found := false
-		for index, decision := range managedPaths {
-			if decision.Subject() == adoption.Decision().Subject() {
-				managedPaths[index], found = adoption.Decision(), true
-				break
-			}
-		}
-		if !found {
-			return nil, nil, fmt.Errorf("native whole adoption has no corresponding managed path decision")
-		}
 	}
 	return managedPaths, aggregates, nil
 }
@@ -143,13 +130,12 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 		if !decision.IsBlocked() {
 			continue
 		}
-		wholeOwner, entityBacked := topologyprojection.EntityID(decision.Subject())
-		for _, state := range input.aggregateStates {
-			keyOwner, _, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
-			if !entityBacked || !native || keyOwner != wholeOwner {
-				continue
-			}
-			constraint, err := reconcileprojection.NewAggregateSubjectConstraint(state.Subject(), decision.Reason(), decision.Detail())
+		change, ok := input.settings.Change(decision.Subject())
+		if !ok {
+			return nil, fmt.Errorf("whole adoption lacks its recorded participants")
+		}
+		for _, key := range change.Keys {
+			constraint, err := reconcileprojection.NewAggregateSubjectConstraint(key, decision.Reason(), decision.Detail())
 			if err != nil {
 				return nil, err
 			}
@@ -165,8 +151,7 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 		SelectedTargets:        input.selectedTargets,
 		SelectedProjections:    input.selectedProjections,
 		ManageUnmanagedMatches: input.manageUnmanagedMatches,
-		Owner:                  input.owner,
-		SettingClaims:          input.settingClaims,
+		Settings:               input.settings,
 		Codecs:                 input.codecs,
 	})
 	if err != nil {

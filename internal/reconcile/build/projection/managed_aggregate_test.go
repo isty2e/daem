@@ -177,9 +177,9 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 	live := aggregateDocumentFor(t, contract, requests[:1])
 	liveEvidence := aggregateEvidence(t, contract, live)
 	facts := InventoryEvidence{
-		Evidence:      []observe.AggregateEvidence{liveEvidence},
-		SettingClaims: ownershiptest.Unclaimed(liveEvidence),
-		Codecs:        aggregatecodec.Catalog(),
+		Evidence: []observe.AggregateEvidence{liveEvidence},
+		Settings: ownershiptest.Unclaimed(liveEvidence),
+		Codecs:   aggregatecodec.Catalog(),
 	}
 
 	// The same command bytes may represent a rendered handler or an unresolved template.

@@ -21,6 +21,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
@@ -47,7 +48,7 @@ type assessmentPlanInput struct {
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
 	ownershipObservations  []observe.OwnershipObservation
-	settingClaims          observe.SettingClaims
+	settings               setting.Control
 	relationObservations   relationobserve.Batch
 	extensionOrderFacts    []extensionOrderObservation
 	mcpContracts           []lock.LockedSubjectContract
@@ -82,7 +83,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		manageUnmanagedMatches: input.manageUnmanagedMatches,
 		owner:                  input.owner,
 		ownership:              input.ownershipObservations,
-		settingClaims:          input.settingClaims,
+		settings:               input.settings,
 		codecs:                 input.codecs,
 		nativeNarrowings:       input.nativeNarrowings,
 		nativeWholeAdoptions:   input.nativeWholeAdoptions,
@@ -164,7 +165,7 @@ type outputInventoryPlanInput struct {
 	installedHookUses reconcile.HookAssetUses
 	owner             stateauthority.Authority
 	ownership         []observe.OwnershipObservation
-	settingClaims     observe.SettingClaims
+	settings          setting.Control
 	codecs            aggregate.CodecCatalog
 }
 
@@ -183,7 +184,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 			Evidence:          input.managedEvidence,
 			Owner:             input.owner,
 			Ownership:         input.ownership,
-			SettingClaims:     input.settingClaims,
+			Settings:          input.settings,
 			InstalledHookUses: input.installedHookUses,
 		},
 	)
@@ -192,9 +193,9 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	}
 	aggregates, err := input.inventory.Classify(reconcileprojection.InventoryEvidence{
 		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures,
-		Preconditions: input.aggregateInputs.preconditions, Owner: input.owner,
+		Preconditions: input.aggregateInputs.preconditions,
 		Codecs:        input.codecs,
-		SettingClaims: input.settingClaims,
+		Settings:      input.settings,
 	})
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory aggregates: %w", err)

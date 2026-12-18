@@ -13,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -34,7 +35,8 @@ type ManagedPathInput struct {
 	ManageUnmanagedMatches bool
 	Owner                  stateauthority.Authority
 	Ownership              []observe.OwnershipObservation
-	SettingClaims          observe.SettingClaims
+	Settings               setting.Control
+	WholeAdoptions         []NativeWholeAdoptionPlan
 	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
 	// whose declarations were removed or moved to another selected agent.
 	AbsentAgentConfigRetirements map[topology.SubjectID]reconcile.ActionReason
@@ -55,7 +57,7 @@ type ManagedPathInventoryInput struct {
 	Evidence          []observe.ManagedPathEvidence
 	Owner             stateauthority.Authority
 	Ownership         []observe.OwnershipObservation
-	SettingClaims     observe.SettingClaims
+	Settings          setting.Control
 	InstalledHookUses reconcile.HookAssetUses
 }
 
@@ -105,7 +107,7 @@ func BuildManagedPathInventoryDecisions(
 		Evidence:          input.Evidence,
 		Owner:             input.Owner,
 		Ownership:         input.Ownership,
-		SettingClaims:     input.SettingClaims,
+		Settings:          input.Settings,
 		InstalledHookUses: input.InstalledHookUses,
 	}, managedPathInventoryPurpose, nil)
 }
@@ -134,7 +136,7 @@ func buildManagedPathDecisions(
 			return nil, err
 		}
 	}
-	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.SettingClaims)
+	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +148,22 @@ func buildManagedPathDecisions(
 	expectations, err := managedPathExpectationIndex(canonicalExpectations)
 	if err != nil {
 		return nil, err
+	}
+	adoptions := make(map[topology.SubjectID]reconcile.ManagedPathDecision, len(input.WholeAdoptions))
+	for _, plan := range input.WholeAdoptions {
+		if err := plan.Validate(); err != nil {
+			return nil, err
+		}
+		decision := plan.Decision()
+		subject := decision.Subject()
+		expected, present := expectations[subject]
+		if !present || expected.decisionInput().Destination != decision.Destination() || expected.decisionInput().Scope != decision.Scope() {
+			return nil, fmt.Errorf("whole adoption does not match a requested file")
+		}
+		if _, duplicate := adoptions[subject]; duplicate {
+			return nil, fmt.Errorf("duplicate whole adoption")
+		}
+		adoptions[subject] = decision
 	}
 	var moves pathMoveSources
 	if purpose == managedPathExecutionPurpose && replace == nil {
@@ -334,7 +352,12 @@ func buildManagedPathDecisions(
 			facts.LiveFileMode = current.FileMode()
 		}
 		var decision managedPathDecision
-		if hasState {
+		if adoption, converting := adoptions[facts.Subject]; converting {
+			if hasState || adoption.DesiredHash() != facts.DesiredHash || adoption.LiveHash() != current.ContentHash() {
+				return nil, fmt.Errorf("whole adoption disagrees with observed file or source")
+			}
+			decision = newManagedPathDecision(facts, adoption.Kind(), adoption.Reason(), adoption.Detail())
+		} else if hasState {
 			decision = reconcileManagedPathDesired(facts, current, state, evidence)
 		} else {
 			peers := input.Constraints.excludedPeers(facts)
@@ -499,7 +522,7 @@ func buildManagedPathDecisions(
 			source, present := input.Locked.ExactSupplySubject(id)
 			if placement, native := source.AgentConfigPlacement(); present && native && input.SelectedTargets.Contains(placement.Target()) {
 				if _, hold := input.checkPathSupply(source, lockEvidence); hold.reason != "" {
-					decisions = append(decisions, hold.block(facts))
+					decisions = append(decisions, enforceManagedPathOwnership(hold.block(facts), true, checks))
 					continue
 				}
 			}

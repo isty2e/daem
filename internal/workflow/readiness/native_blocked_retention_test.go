@@ -14,6 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -71,9 +72,9 @@ func TestBlockedNativeWholeAdoptionRetainsPriorKeysAsBlockedNotRemoval(t *testin
 	}
 
 	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
-		SettingClaims: project.SettingClaims,
-		Locked:        locked, States: fixture.observation.Before.ManagedAggregates(), Constraints: []projection.AggregateSubjectConstraint{constraint},
-		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Owner: fixture.observation.Owner, Codecs: catalog,
+		Settings: setting.NewControl(fixture.observation.Owner, project.SettingClaims),
+		Locked:   locked, States: fixture.observation.Before.ManagedAggregates(), Constraints: []projection.AggregateSubjectConstraint{constraint},
+		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
 	})
 	if err != nil || len(decisions) != 1 || !decisions[0].IsBlocked() || decisions[0].MutatesHost() || decisions[0].MutatesState() {
 		t.Fatal("blocked whole adoption could not preserve its prior-only key as a denial", err)

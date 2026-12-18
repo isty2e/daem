@@ -26,6 +26,7 @@ import (
 
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -49,6 +50,14 @@ func (reader *nativePlanningRegistryReader) LoadForClaimRemovals(ctx context.Con
 func (reader *nativePlanningRegistryReader) LoadForDocuments(ctx context.Context, owner stateauthority.Authority, missing []pathauthority.Provisional, removals []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
 	reader.reads++
 	return reader.RegistryReader.(ownershipmutation.DocumentRegistryReader).LoadForDocuments(ctx, owner, missing, removals, depth, budget)
+}
+
+func PrepareNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInput) (projection.NativeWholeAdoptionPlan, error) {
+	claims, err := input.Documents.Evidence().InspectOwnership(ctx)
+	if err != nil {
+		return projection.NativeWholeAdoptionPlan{}, err
+	}
+	return input.prepare(ctx, claims, input.change())
 }
 
 type nativePlanningFixture struct {

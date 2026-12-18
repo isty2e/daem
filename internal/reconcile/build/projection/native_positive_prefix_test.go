@@ -331,7 +331,7 @@ func nativePrefixInput(t *testing.T, current string, previous, desired []nativeP
 		t.Fatal(err)
 	}
 	input.Evidence = []observe.AggregateEvidence{evidence}
-	input.SettingClaims = ownershiptest.Unclaimed(input.Evidence...)
+	input.Settings = ownershiptest.Unclaimed(input.Evidence...)
 	return input
 }
 

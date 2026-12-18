@@ -17,7 +17,9 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 )
 
 func nativePlanningKey(t *testing.T, names ...string) output.Footprint {
@@ -163,6 +165,75 @@ func TestMissingProjectDocumentDoesNotHideCompetingKeyOnWidening(t *testing.T) {
 	}
 	if !strings.Contains(plan.Decision().Detail(), foreign.Owner().ManifestPath()) {
 		t.Fatalf("widening did not identify the competing owner: %s", plan.Decision().Detail())
+	}
+}
+
+func TestSettingReadersAgreeOnNewRequests(t *testing.T) {
+	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
+		t.Run(string(scope), func(t *testing.T) {
+			fixture := newNativePlanningFixture(t, scope, "extension-settings/test.json")
+			foreign := fixture.foreignClaim(t, false)
+			unit := nativePlanningKey(t, "reserved")
+			address, err := ownership.NewManagedAddress(foreign.Address().PathAuthority(), unit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reserved, err := ownership.NewReservedClaim(address, fixture.observation.Owner, "interrupted")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture.persistBefore(t, fixture.observation.Before, []ownership.Claim{foreign, reserved})
+			native, err := fixture.input.Documents.Evidence().InspectOwnership(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, err := fixture.observation.Registry.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := fixture.observation.Aliases[0]
+			codec := fixture.observation.Before.ManagedAggregates()[0].Contribution().CodecContractID()
+			for _, tc := range []struct {
+				unit output.Footprint
+				want reconcile.ActionReason
+			}{
+				{unit, reconcile.ReasonOwnershipReserved},
+				{foreign.Address().Footprint(), reconcile.ReasonOwnershipConflict},
+				{nativePlanningKey(t, "free"), ""},
+			} {
+				contract, err := aggregate.NewAgentConfigProjectionContract(doc.Target(), scope, doc.AggregateRoot(), tc.unit, codec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ordinary, err := ownershipobserve.Build(ownershipobserve.Input{
+					Paths: fixture.paths, Registry: registry, Selection: fixture.input.Selection,
+					Resolver:   func(output.Destination) (string, error) { return fixture.hostPath, nil },
+					Aggregates: []aggregate.ProjectionAddress{contract.Address()},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				retained := ownershipobserve.Result{Owner: fixture.observation.Owner}
+				if err := collectNativeOwnership(t.Context(), native, doc, tc.unit, &retained); err != nil {
+					t.Fatal(err)
+				}
+				for index, reader := range []ownershipobserve.Result{ordinary, retained} {
+					control := setting.NewControl(reader.Owner, reader.SettingClaims)
+					if got := control.Inspect(topology.SubjectID{}, doc, tc.unit); got.Reason != tc.want {
+						t.Fatalf("control of %v: got %+v, want %s", tc.unit, got, tc.want)
+					}
+					want := tc.want
+					if index == 1 && want == "" {
+						// Only the retained document has a publication baseline. The extra
+						// reservation prevents a write, but does not claim the free key.
+						want = reconcile.ReasonOwnershipStateConflict
+					}
+					if got := control.Plan(topology.SubjectID{}, doc, tc.unit, true); got.Reason != want {
+						t.Fatalf("mutation of %v: got %+v, want %s", tc.unit, got, want)
+					}
+				}
+			}
+		})
 	}
 }
 

@@ -505,7 +505,7 @@ func TestApplyRollsBackMixedAggregateProjectionRowsAfterStatefileFailure(t *test
 	previousItems := managedAggregateItems(t, alphaBefore, beta, gamma)
 	evidence := managedAggregateEvidence(t, beforeItems, before)
 	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		SettingClaims:          ownershiptest.Unclaimed(evidence),
+		Settings:               ownershiptest.Unclaimed(evidence),
 		Locked:                 managedLockedSection(t, alphaAfter, gamma, adopt),
 		Expected:               []lock.LockedSubjectContract{alphaAfter, gamma, adopt},
 		Desired:                desiredItems,

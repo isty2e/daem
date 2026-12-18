@@ -32,6 +32,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
@@ -53,6 +54,7 @@ type Assessment struct {
 	Owner                  stateauthority.Authority
 	OwnerReference         pathauthority.Reference
 	Ownership              []observe.OwnershipObservation
+	Settings               setting.Control
 	OrdinaryCodexHome      pathauthority.Reference
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
@@ -372,6 +374,10 @@ func buildAssessment(
 		return Assessment{}, err
 	}
 	ownershipResult.Observations = qualifiedOwnership
+	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.SettingClaims)
+	if len(native) != 0 && native[0].preparation != nil {
+		settings = settings.WithChanges(native[0].preparation.changes)
+	}
 
 	planInput := assessmentPlanInput{
 		paths: paths, environment: environment, locked: locked, selection: selection,
@@ -384,7 +390,7 @@ func buildAssessment(
 		installedHookUses: installedUses, desiredHookUses: desiredUses,
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
-		settingClaims:         ownershipResult.SettingClaims,
+		settings:              settings,
 		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,
 	}
 	if len(native) != 0 {
@@ -400,6 +406,7 @@ func buildAssessment(
 	}
 	attachObservations := func(assessment *Assessment) {
 		assessment.OrdinaryCodexHome = ordinaryCodexHome
+		assessment.Settings = settings
 		assessment.observedRegistry = observedRegistry
 		if len(native) != 0 {
 			assessment.nativeFailures = native[0].ownership.BaselineFailures()

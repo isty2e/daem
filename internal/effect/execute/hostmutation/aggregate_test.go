@@ -204,7 +204,7 @@ func hookAggregateInsertionEffect(t *testing.T, before aggregate.Document) effec
 	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
 		Locked: locked, Expected: []lock.LockedSubjectContract{lockedContract},
 		Desired: []aggregate.SubjectContribution{item}, Evidence: []observe.AggregateEvidence{evidence},
-		SettingClaims:   ownershiptest.Unclaimed(evidence),
+		Settings:        ownershiptest.Unclaimed(evidence),
 		SelectedTargets: testSelectedTargets(t, target.TargetCodex),
 		Codecs:          testAggregateCodecs(),
 	})

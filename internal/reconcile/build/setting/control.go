@@ -2,6 +2,7 @@ package setting
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -14,15 +15,44 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
+// A ModeChange links the file and every participating key, including a
+// widening that lacks consent and a narrowing to no keys.
+type ModeChange struct {
+	File        topology.SubjectID
+	Keys        []topology.SubjectID
+	Unavailable bool
+}
+
+func (change ModeChange) Includes(selected reconcile.SelectedProjections) bool {
+	return selected.Includes(change.File) || slices.ContainsFunc(change.Keys, selected.Includes)
+}
+
 // Control compares requests with the unchanged registry and local records.
 // Coverage explains a prior unit; it never authorizes a write to a new one.
 type Control struct {
-	owner stateauthority.Authority
-	facts observe.SettingClaims
+	owner   stateauthority.Authority
+	changes map[topology.SubjectID]ModeChange
+	facts   observe.SettingClaims
 }
 
 func NewControl(owner stateauthority.Authority, facts observe.SettingClaims) Control {
 	return Control{owner: owner, facts: facts}
+}
+
+func (c Control) WithChanges(changes []ModeChange) Control {
+	c.changes = make(map[topology.SubjectID]ModeChange)
+	for _, change := range changes {
+		c.changes[change.File] = change
+		for _, key := range change.Keys {
+			c.changes[key] = change
+		}
+	}
+	return c
+}
+
+func (c Control) Change(subject topology.SubjectID) (ModeChange, bool) {
+	change, ok := c.changes[subject]
+	return change, ok
 }
 
 type Finding struct {
@@ -42,10 +72,53 @@ func declarationFor(subject topology.SubjectID, document aggregate.DocumentAddre
 	return topology.SubjectID{}
 }
 
+// Widen requires the recorded keys to account for the entire document.
+// Matching contents cannot release another participant or an alias binding.
+func (c Control) Widen(file topology.SubjectID, document aggregate.DocumentAddress, participants observe.NativeDocumentParticipants) Finding {
+	if finding := c.Plan(file, document, output.WholePathFootprint(), true); finding.Reason != "" {
+		return finding
+	}
+	change, ok := c.Change(file)
+	before := participants.BeforeSubjects()
+	if !ok || change.File != file || len(change.Keys) == 0 || len(before) != len(change.Keys) {
+		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "whole adoption must account for every recorded participant"}
+	}
+	remaining := make(map[topology.SubjectID]bool, len(before))
+	for _, key := range before {
+		remaining[key] = true
+	}
+	for _, key := range change.Keys {
+		_, path, native := topologyprojection.AgentConfigKeyIdentity(key)
+		if !native || !remaining[key] || declarationFor(key, document) != file {
+			return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "whole adoption cannot retire another declaration or retarget a key"}
+		}
+		delete(remaining, key)
+		unit, _ := output.NewKeyFootprint(path)
+		if c.facts.Configuration(document, unit) != file || c.facts.History(document, unit).Registration != observe.ActiveRegistration {
+			return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "whole adoption requires the recorded registration for each key"}
+		}
+	}
+	for _, binding := range participants.CurrentBindings() {
+		if !binding.Owner().Equal(c.owner) || binding.Destination() != document.AggregateRoot() {
+			return Finding{Reason: reconcile.ReasonOwnershipConflict, Detail: fmt.Sprintf("whole adoption overlaps a document binding by manifest %q", binding.Owner().ManifestPath())}
+		}
+	}
+	return Finding{}
+}
+
 // Inspect reports reservations on the actual record once, even if a request
 // describes the same configuration at a different granularity.
 func (c Control) Inspect(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint) Finding {
 	return c.assess(subject, document, unit, true, false)
+}
+
+// CanCompare requires the record's own registration on shared global paths.
+// Another key's registration cannot authorize disclosure.
+func (c Control) CanCompare(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint) bool {
+	if document.Scope() == target.ScopeGlobal && c.facts.History(document, unit).Registration != observe.ActiveRegistration {
+		return false
+	}
+	return c.Plan(subject, document, unit, false).Reason == ""
 }
 
 func (c Control) Plan(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint, changing bool) Finding {
@@ -107,11 +180,11 @@ func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentA
 	if inventory {
 		return Finding{Covered: !declaration.IsZero() && c.facts.OverlapsConfiguration(document, unit, declaration)}
 	}
-	held := c.facts.ConversionHeld(subject)
-	if (changing || held) && history.InvalidBaseline {
+	change, converting := c.Change(subject)
+	if (changing || converting) && history.InvalidBaseline {
 		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "document membership differs from its registered claims or bindings"}
 	}
-	if held {
+	if change.Unavailable {
 		return Finding{Reason: reconcile.ReasonMissingLiveObservation, Detail: "changing ownership mode requires a readable document"}
 	}
 	return Finding{}

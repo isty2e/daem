@@ -21,6 +21,7 @@ import (
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -805,8 +806,7 @@ func globalAggregateOwnershipInputAtHome(
 		States:          states,
 		Evidence:        []observe.AggregateEvidence{evidence},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
-		Owner:           owner,
-		SettingClaims:   settings,
+		Settings:        setting.NewControl(owner, settings),
 		Codecs:          testAggregateCodecs(),
 	})
 	if err != nil {

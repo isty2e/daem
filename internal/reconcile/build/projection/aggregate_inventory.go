@@ -7,7 +7,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
@@ -36,8 +35,7 @@ type InventoryEvidence struct {
 	Evidence      []observe.AggregateEvidence
 	Failures      []observe.AggregateObservationFailure
 	Preconditions []observe.AggregatePreconditionEvidence
-	Owner         stateauthority.Authority
-	SettingClaims observe.SettingClaims
+	Settings      setting.Control
 	Codecs        aggregate.CodecCatalog
 }
 
@@ -180,7 +178,7 @@ func (inventory AggregateInventory) Classify(input InventoryEvidence) ([]Aggrega
 	if err != nil {
 		return nil, err
 	}
-	checks := setting.NewControl(input.Owner, input.SettingClaims)
+	checks := input.Settings
 
 	var findings []AggregateFinding
 	blocked := func(set aggregate.ContributionSet) bool {

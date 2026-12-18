@@ -195,6 +195,6 @@ func mixedDocumentCodecsInput(t *testing.T) AggregateInput {
 		input.States = append(input.States, row)
 		input.Evidence = append(input.Evidence, evidence)
 	}
-	input.SettingClaims = ownershiptest.Unclaimed(input.Evidence...)
+	input.Settings = ownershiptest.Unclaimed(input.Evidence...)
 	return input
 }

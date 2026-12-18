@@ -65,7 +65,7 @@ func mcpProjectionPlan(t *testing.T) reconcile.Result {
 		Expected:        []lock.LockedSubjectContract{contract},
 		Desired:         []aggregate.SubjectContribution{contribution},
 		Evidence:        []observe.AggregateEvidence{evidence},
-		SettingClaims:   ownershiptest.Unclaimed(evidence),
+		Settings:        ownershiptest.Unclaimed(evidence),
 		SelectedTargets: selectedTargets,
 		Codecs:          aggregatecodec.Catalog(),
 	})

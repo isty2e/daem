@@ -2,7 +2,12 @@ package readiness
 
 import (
 	"context"
-	"fmt"
+
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
+	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 
@@ -17,43 +22,53 @@ type NativeWholeAdoptionInput struct {
 	ManageUnmanagedMatches bool
 }
 
-// PrepareNativeWholeAdoption binds the actual source and retained observations
-// before ordinary ownership classification or generic key retirement.
-func PrepareNativeWholeAdoption(ctx context.Context, input NativeWholeAdoptionInput) (projection.NativeWholeAdoptionPlan, error) {
+func (input NativeWholeAdoptionInput) change() setting.ModeChange {
+	whole, present := input.Source.WholeProjection()
+	if !present {
+		return setting.ModeChange{}
+	}
+	change := setting.ModeChange{File: whole.SubjectID()}
+	for _, row := range input.Documents.Evidence().BeforeState().ManagedAggregates() {
+		id, _, key := topologyprojection.AgentConfigKeyIdentity(row.Subject())
+		if key && id == input.Source.SourceContract().EntityID() {
+			change.Keys = append(change.Keys, row.Subject())
+		}
+	}
+	return change
+}
+
+func (input NativeWholeAdoptionInput) prepare(ctx context.Context, claims journalobservation.OwnershipProjection, change setting.ModeChange) (projection.NativeWholeAdoptionPlan, error) {
 	if err := input.Source.Validate(); err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
 	source := input.Source.SourceContract()
 	placement, _ := source.AgentConfigPlacement()
-	whole, present := input.Source.WholeProjection()
-	if !present {
-		return projection.NativeWholeAdoptionPlan{}, fmt.Errorf("whole adoption requires an observed whole-file source")
-	}
-	claims, err := input.Documents.Evidence().InspectOwnership(ctx)
-	if err != nil {
-		return projection.NativeWholeAdoptionPlan{}, err
-	}
 	alias, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
 	if err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
-	fragment, err := claims.Document(ctx, alias)
+	participants, err := claims.Participants(ctx, alias)
 	if err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
-	current, err := nativeWholePathEvidence(ctx, whole.SubjectID(), alias, input.Documents.Evidence())
+	var facts ownershipobserve.Result
+	if err := collectNativeOwnership(ctx, claims, alias, output.WholePathFootprint(), &facts); err != nil {
+		return projection.NativeWholeAdoptionPlan{}, err
+	}
+	for _, key := range change.Keys {
+		_, path, _ := topologyprojection.AgentConfigKeyIdentity(key)
+		unit, _ := output.NewKeyFootprint(path)
+		if err := collectNativeOwnership(ctx, claims, alias, unit, &facts); err != nil {
+			return projection.NativeWholeAdoptionPlan{}, err
+		}
+	}
+	current, err := nativeWholePathEvidence(ctx, change.File, alias, input.Documents.Evidence())
 	if err != nil {
 		return projection.NativeWholeAdoptionPlan{}, err
 	}
-	plan, err := projection.BuildNativeWholeAdoption(ctx, projection.NativeWholeAdoptionInput{
-		Source: source, Before: input.Documents.Evidence().BeforeState(), Current: current,
-		Ownership: fragment, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
+	return projection.BuildNativeWholeAdoption(ctx, projection.NativeWholeAdoptionInput{
+		Source: source, Current: current, Participants: participants,
+		Settings:               setting.NewControl(participants.Owner(), facts.SettingClaims).WithChanges([]setting.ModeChange{change}),
+		ManageUnmanagedMatches: input.ManageUnmanagedMatches,
 	})
-	if err != nil {
-		return projection.NativeWholeAdoptionPlan{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return projection.NativeWholeAdoptionPlan{}, err
-	}
-	return plan, nil
 }

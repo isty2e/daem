@@ -24,7 +24,6 @@ type SettingClaims struct {
 	checked           map[settingFootprint][]ownership.Claim
 	history           map[settingFootprint]SettingHistory
 	records           map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
-	held              map[topology.SubjectID]bool
 	global            []globalPlacement
 	placementFailures map[output.Destination]string
 	StateMissing      bool
@@ -80,17 +79,6 @@ func (p SettingClaims) OverlapsConfiguration(document aggregate.DocumentAddress,
 		}
 	}
 	return false
-}
-
-func (p *SettingClaims) HoldConversion(subject topology.SubjectID) {
-	if p.held == nil {
-		p.held = make(map[topology.SubjectID]bool)
-	}
-	p.held[subject] = true
-}
-
-func (p SettingClaims) ConversionHeld(subject topology.SubjectID) bool {
-	return p.held[subject]
 }
 
 // SettingLookup is a reader's qualified input to registry comparison.

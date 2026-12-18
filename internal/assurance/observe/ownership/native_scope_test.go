@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/output"
+	outputownership "github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -44,6 +45,7 @@ func TestBuildKeepsNativeScopesDistinctForVisibleAndFutureDocuments(t *testing.T
 	for _, path := range []string{physical, filepath.Join(root, "future-Caf\u00e9", "settings.json")} {
 		result, err := Build(Input{
 			Paths: testPaths(root), Selection: selection, Aggregates: addresses,
+			Registry:     outputownership.EmptyRegistry(),
 			Resolver:     func(output.Destination) (string, error) { return path, nil },
 			ManagedPaths: []ManagedPathInput{{Scope: target.ScopeGlobal, Destination: destination, ConsumerTargets: []target.Target{target.TargetPi}}},
 		})

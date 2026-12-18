@@ -35,11 +35,6 @@ func installedRelation(actual, desired bool) string {
 	return observe.CompareInstalled(actual, desired).Description()
 }
 
-type claimFootprint struct {
-	path output.Destination
-	unit output.Footprint
-}
-
 type Endpoint struct {
 	Subject     topology.SubjectID
 	Destination output.Destination
@@ -48,16 +43,19 @@ type Endpoint struct {
 func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[Endpoint]Comparison, error) {
 	rows := make(map[Endpoint]Comparison)
 	remaining := 16 << 20
-	claims := make(map[claimFootprint]bool)
+	files := make(map[output.Destination]bool)
 	for _, obs := range assessment.Ownership {
-		key := claimFootprint{obs.Destination(), obs.Footprint()}
+		if obs.Footprint() != output.WholePathFootprint() {
+			continue
+		}
+		key := obs.Destination()
 		claim, hasClaim := obs.Claim().Get()
 		ok := hasClaim && claim.OwnedBy(assessment.Owner) && claim.State() == ownership.ClaimActive &&
 			obs.PlacementFailure() == "" && obs.CorrelatesClaimAddress()
-		if prior, seen := claims[key]; seen {
+		if prior, seen := files[key]; seen {
 			ok = ok && prior
 		}
-		claims[key] = ok
+		files[key] = ok
 	}
 	type documentRoute struct{ selected, referent string }
 	routes := make(map[aggregate.DocumentAddress]documentRoute)
@@ -86,7 +84,7 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 				switch {
 				case !managed:
 					c.Relation = "not recorded"
-				case row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), row.Footprint()}]:
+				case !assessment.Settings.CanCompare(row.Subject(), doc.DocumentAddress(), row.Footprint()):
 					c.Detail = "ownership not qualified; contents omitted"
 				case hook:
 					c = compareHook(row, projection, baseline, &remaining)
@@ -110,11 +108,20 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if _, recorded := row.PreviousState(); !recorded {
+		previous, recorded := row.PreviousState()
+		if !recorded {
 			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "not recorded"}
 			continue
 		}
-		if row.Scope() == target.ScopeGlobal && !claims[claimFootprint{row.Destination(), output.WholePathFootprint()}] {
+		qualified := row.Scope() != target.ScopeGlobal || files[row.Destination()]
+		if aggregate.IsAgentConfigDocumentSubject(row.Subject()) {
+			qualified = false
+			if consumers := previous.ConsumerTargets(); len(consumers) == 1 {
+				doc, err := aggregate.NewDocumentAddress(consumers[0], row.Scope(), row.Destination())
+				qualified = err == nil && assessment.Settings.CanCompare(row.Subject(), doc, output.WholePathFootprint())
+			}
+		}
+		if !qualified {
 			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
 			continue
 		}
