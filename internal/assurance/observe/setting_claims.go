@@ -13,6 +13,13 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
+// SettingRelease contains the logical bindings and complete own claim sets
+// observed for a handoff. An absent map entry means the lookup was not made.
+type SettingRelease struct {
+	Bindings map[output.Destination]ownership.DocumentBindingValue
+	Claims   map[pathauthority.Exact][]ownership.Claim
+}
+
 type settingFootprint struct {
 	document  aggregate.DocumentAddress
 	footprint output.Footprint

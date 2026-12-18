@@ -7,6 +7,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
@@ -17,6 +18,7 @@ import (
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -137,7 +139,16 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 			}
 		}
 	}
-	if err := settings.include(ctx, own.Owner, own.SettingClaims, registry, &plan); err != nil {
+	var evidence observe.SettingRelease
+	for _, member := range settings.members {
+		if !member.Selected || member.Authority == setting.RecordOnly {
+			continue
+		}
+		if err := own.ObserveRelease(&evidence, registry, member.Document, member.Unit); err != nil {
+			return nil, err
+		}
+	}
+	if err := settings.include(ctx, own.Owner, own.SettingClaims, evidence, &plan); err != nil {
 		return nil, err
 	}
 	if err := includeHookAssetReleases(input, selected, &plan); err != nil {

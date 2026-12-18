@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -36,10 +37,9 @@ type releaseGroup struct {
 	removed     []ownership.ManagedAddress
 }
 
-func (c Control) releaseAddress(registry ownership.Registry, member ReleaseMember) (ownership.ManagedAddress, error) {
-	destination := member.Document.AggregateRoot()
+func (c Control) releaseAddress(member ReleaseMember, observed ownership.DocumentBindingValue) (ownership.ManagedAddress, error) {
 	if member.Authority == RecordedBinding {
-		binding, found := registry.DocumentBinding(c.owner.Key(), destination)
+		binding, found := observed.Get()
 		if !found {
 			return ownership.ManagedAddress{}, fmt.Errorf("cannot release %q without its document binding", member.Subject)
 		}
@@ -60,7 +60,7 @@ func (c Control) releaseAddress(registry ownership.Registry, member ReleaseMembe
 
 // Release settles each physical document once, but keeps the lifetime of
 // a binding tied to its logical destination. No host edits are authorized.
-func (c Control) Release(ctx context.Context, registry ownership.Registry, members []ReleaseMember) ([]ownership.OwnDocumentRelease, error) {
+func (c Control) Release(ctx context.Context, evidence observe.SettingRelease, members []ReleaseMember) ([]ownership.OwnDocumentRelease, error) {
 	type contribution struct {
 		document aggregate.DocumentAddress
 		unit     output.Footprint
@@ -87,7 +87,12 @@ func (c Control) Release(ctx context.Context, registry ownership.Registry, membe
 		if !member.Selected || member.Authority == RecordOnly {
 			continue
 		}
-		address, err := c.releaseAddress(registry, member)
+		destination := member.Document.AggregateRoot()
+		binding, checked := evidence.Bindings[destination]
+		if !checked {
+			return nil, fmt.Errorf("missing release binding observation for %q", destination)
+		}
+		address, err := c.releaseAddress(member, binding)
 		if err != nil {
 			return nil, err
 		}
@@ -100,18 +105,14 @@ func (c Control) Release(ctx context.Context, registry ownership.Registry, membe
 		}
 
 		group := groups[address.PathAuthority()]
-		destination := member.Document.AggregateRoot()
 		if len(group.removed) != 0 && (member.Unit == output.WholePathFootprint() || group.removed[0].Footprint() == output.WholePathFootprint()) {
 			return nil, fmt.Errorf("setting %q overlaps a dedicated configuration", member.Subject)
 		}
-		if binding, bound := registry.DocumentBinding(c.owner.Key(), destination); bound {
+		if _, bound := binding.Get(); bound {
 			if _, present := group.binding.Get(); present && group.destination != destination {
 				return nil, fmt.Errorf("release would combine distinct bindings at one document")
 			}
-			group.binding, err = ownership.PresentDocumentBinding(binding)
-			if err != nil {
-				return nil, err
-			}
+			group.binding = binding
 			group.destination = destination
 		} else if len(group.removed) == 0 {
 			group.destination = destination
@@ -129,9 +130,9 @@ func (c Control) Release(ctx context.Context, registry ownership.Registry, membe
 		if err != nil {
 			return nil, err
 		}
-		before, err := scope.OwnClaims(registry, c.owner)
-		if err != nil {
-			return nil, err
+		before, checked := evidence.Claims[exact]
+		if !checked {
+			return nil, fmt.Errorf("missing release claims for %q", group.destination)
 		}
 		_, bound := group.binding.Get()
 		document, err := ownership.NewOwnDocumentRelease(ownership.OwnDocumentReleaseInput{

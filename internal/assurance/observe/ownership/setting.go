@@ -4,9 +4,58 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 )
+
+// ObserveRelease records both address bases without deciding which one can
+// authorize a handoff. A binding can name a different entry from a live claim.
+func (result Result) ObserveRelease(evidence *observe.SettingRelease, registry ownership.Registry, doc aggregate.DocumentAddress, unit output.Footprint) error {
+	if evidence.Bindings == nil {
+		evidence.Bindings = make(map[output.Destination]ownership.DocumentBindingValue)
+		evidence.Claims = make(map[pathauthority.Exact][]ownership.Claim)
+	}
+	destination := doc.AggregateRoot()
+	value, checked := evidence.Bindings[destination]
+	if !checked {
+		if binding, ok := registry.DocumentBinding(result.Owner.Key(), destination); ok {
+			var err error
+			value, err = ownership.PresentDocumentBinding(binding)
+			if err != nil {
+				return err
+			}
+		}
+		evidence.Bindings[destination] = value
+	}
+
+	collect := func(exact pathauthority.Exact) error {
+		if _, checked := evidence.Claims[exact]; checked {
+			return nil
+		}
+		scope, err := ownership.NewDocumentScope([]pathauthority.Exact{exact}, nil)
+		if err != nil {
+			return err
+		}
+		claims, err := scope.OwnClaims(registry, result.Owner)
+		if err != nil {
+			return err
+		}
+		evidence.Claims[exact] = claims
+		return nil
+	}
+	if binding, ok := value.Get(); ok {
+		if err := collect(binding.PathAuthority()); err != nil {
+			return err
+		}
+	}
+	if history := result.SettingClaims.History(doc, unit); history.Registered() {
+		return collect(history.Registration.PathAuthority())
+	}
+	return nil
+}
 
 // ObserveSetting preserves the full comparison. Global fingerprints also
 // encode one representative claim; it is never the source of the comparison.

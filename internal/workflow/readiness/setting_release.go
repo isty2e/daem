@@ -106,12 +106,12 @@ func selectSettingReleases(ctx context.Context, input Input, before durable.Snap
 	return selection, ctx.Err()
 }
 
-func (selection settingReleaseSelection) include(ctx context.Context, owner stateauthority.Authority, facts observe.SettingClaims, registry ownership.Registry, plan *reconcileprojection.ManagedPathRelease) error {
+func (selection settingReleaseSelection) include(ctx context.Context, owner stateauthority.Authority, facts observe.SettingClaims, evidence observe.SettingRelease, plan *reconcileprojection.ManagedPathRelease) error {
 	if len(selection.retiring) == 0 {
 		return nil
 	}
 	control := setting.NewControl(owner, facts)
-	documents, err := control.Release(ctx, registry, selection.members)
+	documents, err := control.Release(ctx, evidence, selection.members)
 	if err != nil {
 		return err
 	}

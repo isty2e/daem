@@ -5,6 +5,9 @@ views {
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
       List outputs follows the separate output inventory flow.
+      For a setting release, Readiness supplies the observed bindings and claims. Reconciliation groups
+      departures by physical file and retains each binding while its logical destination still needs it.
+      Releasing a native key uses the recorded location, even if the selected home has changed.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
       Reconciliation pairs a recorded key with its request before grouping results by document.
@@ -25,7 +28,9 @@ views {
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
     link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
-    link ../internal/reconcile/build/setting/control.go 'Compare file and key ownership with the observed registry'
+    link ../internal/assurance/observe/ownership/setting.go 'Observe competing claims and retained locations'
+    link ../internal/reconcile/build/setting/control.go 'Check ownership for each file and key'
+    link ../internal/reconcile/build/setting/release.go 'Settle shared claims and bindings without editing the host file'
     link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
