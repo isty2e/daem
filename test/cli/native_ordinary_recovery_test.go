@@ -1,7 +1,9 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/test/testkit"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
@@ -101,6 +104,62 @@ func TestNativeOrdinaryRecoveryAfterProcessLoss(t *testing.T) {
 			}
 			nativefixture.RunRecoveryCommand(t, fixture, "none", "status", "--check", "--json")
 		})
+	}
+}
+
+func TestRecoveryAfterDeferringUnreadableSetting(t *testing.T) {
+	fixture, instruction := nativeOrdinaryRecoveryFixture(t)
+	native := fixture.Destination
+	before := testkit.ReadFile(t, native)
+	store, err := ownershipstore.New(fixture.Paths.OwnershipRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := store.Load(t.Context())
+	if err != nil || len(registry.Claims()) != 1 || len(registry.DocumentBindings()) != 1 {
+		t.Fatalf("expected one registered setting: %v", err)
+	}
+	info, err := os.Stat(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(native, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(native); !errors.Is(err, os.ErrPermission) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Skip("test user can read mode 000 files")
+	}
+
+	fixture.Destination = instruction
+	code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "state", "apply", "--yes", "--ignore")
+	if code != nativefixture.RecoveryExit {
+		t.Fatalf("did not reach State publication with the deferred setting: %d %s %s", code, stdout, stderr)
+	}
+	published, err := os.Stat(instruction)
+	if err != nil || string(testkit.ReadFile(t, instruction)) != "after instructions\n" {
+		t.Fatalf("independent instruction was not published: %v", err)
+	}
+	nativefixture.RequireRecoveryDryRun(t, fixture, "clean_after")
+	nativefixture.RunRecoveryCommand(t, fixture, "none", "recover", "--yes")
+	testkit.AssertNoRecoveryArtifacts(t, filepath.Dir(fixture.Manifest))
+
+	after, err := os.Stat(instruction)
+	if err != nil || !os.SameFile(published, after) || string(testkit.ReadFile(t, instruction)) != "after instructions\n" {
+		t.Fatalf("recovery replaced or lost the completed instruction: %v", err)
+	}
+	retained, err := os.Stat(native)
+	if err != nil || !os.SameFile(info, retained) || retained.Mode().Perm() != 0 {
+		t.Fatalf("recovery replaced the deferred document or changed its permissions: %v", err)
+	}
+	if err := os.Chmod(native, info.Mode().Perm()); err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Load(t.Context())
+	if err != nil || !registry.Equal(current) || !bytes.Equal(before, testkit.ReadFile(t, native)) {
+		t.Fatalf("deferred document or its registration changed: %v", err)
 	}
 }
 

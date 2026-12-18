@@ -206,6 +206,53 @@ func TestProjectClaimAfterSettingReleaseStopsRemainder(t *testing.T) {
 	}
 }
 
+func TestSettingCreateRechecksProvisionalAncestor(t *testing.T) {
+	paths := documentProtectionCommandFixture(t, false)
+	parent := filepath.Join(paths.ManifestRoot, ".codex", "extension-settings")
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(parent, "Café.toml")
+	location, err := mutation.ObserveDirectoryEntryAuthority(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, provisional := location.Provisional(); !provisional {
+		t.Skip("filesystem provides exact missing-path semantics")
+	}
+	writeApplyFile(t, paths.ManifestPath, `version=1
+targets=['codex']
+[[agent_config]]
+id='prefs'
+path='extension-settings/Café.toml'
+source='./preferences.toml'
+ownership='keys'
+`)
+	relockPaths(t, paths)
+	input := CommandInput{ManifestPath: paths.ManifestPath}
+	plan, err := PlanWrite(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	if len(plan.Reconciliation.MutatingAggregates()) != 1 {
+		t.Fatal("expected a planned setting creation")
+	}
+
+	registerProjectInterference(t, paths, parent, output.WholePathFootprint(), false)
+	keepRegistry := keepSettingFile(t, paths.OwnershipRegistryPath)
+	result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{PlanWasDisclosed: true})
+	if err == nil || result.ExecutionAttempted {
+		t.Fatalf("late ancestor claim reached execution: %v", err)
+	}
+	keepRegistry()
+	for _, path := range []string{live, paths.StatefilePath} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected publication at %s: %v", path, err)
+		}
+	}
+}
+
 func TestProjectRetireAbsentRechecksOldAddress(t *testing.T) {
 	for _, change := range []string{"reservation", "reappeared"} {
 		t.Run(change, func(t *testing.T) {

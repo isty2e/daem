@@ -284,12 +284,20 @@ func TestNativeStateDocumentCohortUsesCompleteMembership(t *testing.T) {
 }
 
 func TestPublishingWithRetainedSettingRechecksMembership(t *testing.T) {
-	for _, deferRead := range []bool{false, true} {
-		t.Run(fmt.Sprintf("deferred=%t", deferRead), func(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		deferred    bool
+		moveBinding bool
+	}{
+		{"reservation", false, false},
+		{"reservation after deferral", true, false},
+		{"binding moved outside the writer after deferral", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			paths := projectNativeGlobalMutationFixture(t)
 			live := filepath.Join(paths.ManifestRoot, ".codex", "config.toml")
 			input := CommandInput{ManifestPath: paths.ManifestPath, ConflictPolicy: IgnoreConflicts}
-			if deferRead {
+			if tc.deferred {
 				if err := os.Chmod(live, 0); err != nil {
 					t.Fatal(err)
 				}
@@ -308,11 +316,15 @@ func TestPublishingWithRetainedSettingRechecksMembership(t *testing.T) {
 			if planned.projectRoot == nil || len(planned.nativePlan.stateDocuments) != 1 || len(planned.assessment.Reconciliation.MutatingAggregates()) != 0 {
 				t.Fatal("publication lost an unchanged setting or planned to edit it")
 			}
-			if deferRead && len(planned.assessment.NativeApproval) != 0 {
+			if tc.deferred && len(planned.assessment.NativeApproval) != 0 {
 				t.Fatal("unavailable setting produced a writer image")
 			}
 
-			registerProjectInterference(t, paths, live, outputtest.KeyFootprint(t, "extra"), true)
+			if tc.moveBinding {
+				disturbSettingRegistration(t, paths, live, "moved binding")
+			} else {
+				registerProjectInterference(t, paths, live, outputtest.KeyFootprint(t, "extra"), true)
+			}
 			state, registry := keepSettingFile(t, paths.StatefilePath), keepSettingFile(t, paths.OwnershipRegistryPath)
 			result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{PlanWasDisclosed: true})
 			if err == nil || result.ExecutionAttempted {
