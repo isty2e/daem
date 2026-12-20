@@ -24,7 +24,7 @@ func ConfigurationMode(source lock.LockedSubjectContract) (setting.ModeRequest, 
 	if err != nil {
 		return setting.ModeRequest{}, err
 	}
-	return setting.ModeRequest{File: file, Document: doc, Whole: !placement.UsesKeyOwnership()}, nil
+	return setting.ModeRequest{File: file, Document: doc, Grammar: placement.Grammar(), Whole: !placement.UsesKeyOwnership()}, nil
 }
 
 // WholeFileExpectation translates the verified source and its actual file

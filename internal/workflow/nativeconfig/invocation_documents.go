@@ -8,10 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
@@ -19,9 +17,7 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/supply/artifact"
-	"github.com/isty2e/daem/internal/topology"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -31,7 +27,6 @@ var (
 )
 
 type invocationKey struct {
-	state    durable.ManagedAggregateState
 	document aggregate.DocumentAddress
 	path     output.KeyPath
 	value    configdocument.Value
@@ -60,40 +55,43 @@ type InvocationBaseline struct {
 	whole     map[aggregate.DocumentAddress]aggregate.Document
 }
 
-func PrepareInvocationDocuments(ctx context.Context, input readiness.NativeAssessmentInput, sources []lockobserve.NativeSourceObservation) (InvocationDocuments, error) {
+// PrepareRefreshDocuments checks prior settlement and the live baseline before
+// offering protection for a host command that runs without an Apply prefix.
+func PrepareRefreshDocuments(ctx context.Context, input readiness.NativeAssessmentInput, sources []lockobserve.NativeSourceObservation) (InvocationDocuments, setting.Preservation, error) {
+	protection, err := readiness.RefreshPreservation(ctx, input, sources)
+	if err != nil {
+		return InvocationDocuments{}, setting.Preservation{}, err
+	}
+	documents, err := PrepareInvocationDocuments(ctx, input, protection)
+	if err != nil {
+		return InvocationDocuments{}, setting.Preservation{}, err
+	}
+	baseline, err := documents.Read(ctx, input.Budget)
+	if err != nil {
+		return InvocationDocuments{}, setting.Preservation{}, err
+	}
+	if err := documents.Qualify(ctx, baseline, baseline, relationhost.NativeSettingsRewrites{}); err != nil {
+		return InvocationDocuments{}, setting.Preservation{}, err
+	}
+	return documents, protection, nil
+}
+
+func PrepareInvocationDocuments(ctx context.Context, input readiness.NativeAssessmentInput, protection setting.Preservation) (InvocationDocuments, error) {
 	if ctx == nil || input.Documents == nil || input.Budget == nil {
 		return InvocationDocuments{}, fmt.Errorf("native invocation documents require retained input and allocation")
 	}
 	var result InvocationDocuments
-	for _, source := range sources {
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		if placement.Ownership() == agentconfig.OwnershipDocument {
-			continue
+	for _, key := range protection.Keys() {
+		address := key.Value.Address()
+		syntax, err := configdocument.ParseSyntax(string(key.Grammar))
+		if err != nil {
+			return InvocationDocuments{}, err
 		}
-		for _, projection := range source.Projections() {
-			item, present, err := projection.ManagedAggregateContribution()
-			if err != nil || !present {
-				return InvocationDocuments{}, errors.Join(fmt.Errorf("native invocation requires selected key contributions"), err)
-			}
-			contribution := item.Contribution()
-			name, native := aggregate.AgentConfigSyntaxForCodec(contribution.CodecContractID())
-			if !native {
-				return InvocationDocuments{}, fmt.Errorf("invocation key is not a native contribution")
-			}
-			syntax, err := configdocument.ParseSyntax(name)
-			if err != nil {
-				return InvocationDocuments{}, err
-			}
-			value, err := configdocument.DecodeValue(ctx, syntax, contribution.CanonicalContribution(), DocumentLimits())
-			if err != nil {
-				return InvocationDocuments{}, err
-			}
-			state, err := durable.NewManagedAggregateState(projection.SubjectID(), contribution)
-			if err != nil {
-				return InvocationDocuments{}, err
-			}
-			result.keys = append(result.keys, invocationKey{state: state, document: contribution.Contract().Address().Document(), path: contribution.Address().KeyPath(), value: value})
+		value, err := configdocument.DecodeValue(ctx, syntax, key.Value.CanonicalContribution(), DocumentLimits())
+		if err != nil {
+			return InvocationDocuments{}, err
 		}
+		result.keys = append(result.keys, invocationKey{document: address.Document(), path: address.KeyPath(), value: value})
 	}
 	for _, namespace := range input.Documents.Evidence().Namespaces() {
 		aliases := namespace.Addresses()
@@ -106,123 +104,21 @@ func PrepareInvocationDocuments(ctx context.Context, input readiness.NativeAsses
 			return InvocationDocuments{}, err
 		}
 		selected := invocationLayout{layout: layout, aliases: aliases}
-		if IsWholeInvocationDocument(aliases, sources, input.Documents.Evidence().BeforeState()) {
+		if protection.Whole(aliases) {
 			result.whole = append(result.whole, selected)
 			continue
 		}
-		syntax, err := invocationSyntax(aliases, sources, input.Documents.Evidence().BeforeState())
+		grammar, err := protection.Grammar(aliases)
+		if err != nil {
+			return InvocationDocuments{}, err
+		}
+		syntax, err := configdocument.ParseSyntax(string(grammar))
 		if err != nil {
 			return InvocationDocuments{}, err
 		}
 		result.documents = append(result.documents, invocationRead{invocationLayout: selected, syntax: syntax})
 	}
 	return result, ctx.Err()
-}
-
-// IsWholeInvocationDocument selects preservation after positive keys settle.
-// Nonempty narrowing reads keys; empty narrowing retains whole preservation
-// until its final ownership retirement. This does not prove prefix settlement.
-func IsWholeInvocationDocument(aliases []aggregate.DocumentAddress, sources []lockobserve.NativeSourceObservation, before durable.Snapshot) bool {
-	positiveKeys := false
-	for _, source := range sources {
-		placement, present := source.SourceContract().AgentConfigPlacement()
-		if !present || !slices.ContainsFunc(aliases, func(alias aggregate.DocumentAddress) bool {
-			return alias.Target() == placement.Target() && alias.Scope() == placement.Scope() && alias.AggregateRoot() == placement.Destination()
-		}) {
-			continue
-		}
-		if placement.Ownership() == agentconfig.OwnershipDocument {
-			return true
-		}
-		positiveKeys = positiveKeys || len(source.Projections()) != 0
-	}
-	if positiveKeys {
-		return false
-	}
-	for _, state := range before.ManagedPaths() {
-		if aggregate.IsAgentConfigDocumentSubject(state.Subject()) && slices.ContainsFunc(aliases, func(alias aggregate.DocumentAddress) bool {
-			return slices.Contains(state.ConsumerTargets(), alias.Target()) && alias.Scope() == state.Scope() && alias.AggregateRoot() == state.Destination()
-		}) {
-			return true
-		}
-	}
-	return false
-}
-
-func invocationSyntax(aliases []aggregate.DocumentAddress, sources []lockobserve.NativeSourceObservation, before durable.Snapshot) (configdocument.Syntax, error) {
-	for _, source := range sources {
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		for _, alias := range aliases {
-			if alias.Target() == placement.Target() && alias.Scope() == placement.Scope() && alias.AggregateRoot() == placement.Destination() {
-				return configdocument.ParseSyntax(string(placement.Grammar()))
-			}
-		}
-	}
-	for _, state := range before.ManagedAggregates() {
-		name, native := aggregate.AgentConfigSyntaxForCodec(state.Contribution().CodecContractID())
-		if native && slices.Contains(aliases, state.Contribution().Contract().Address().Document()) {
-			return configdocument.ParseSyntax(name)
-		}
-	}
-	return 0, fmt.Errorf("native invocation document has no selected syntax")
-}
-
-// RequireManagedState checks prior settlement without granting ownership or
-// interpreting an externally matching value as an Apply completion.
-func (documents InvocationDocuments) RequireManagedState(input readiness.NativeAssessmentInput, sources []lockobserve.NativeSourceObservation) error {
-	if input.Documents == nil {
-		return fmt.Errorf("refresh requires its retained settings observation")
-	}
-	before := input.Documents.Evidence().BeforeState()
-
-	states := make(map[topology.SubjectID]durable.ManagedAggregateState)
-	for _, state := range before.ManagedAggregates() {
-		states[state.Subject()] = state
-	}
-	for _, key := range documents.keys {
-		state, present := states[key.state.Subject()]
-		if !present || !key.state.Equal(state) {
-			return fmt.Errorf("selected settings require apply before refresh")
-		}
-	}
-
-	whole := make(map[topology.SubjectID]durable.ManagedPathState)
-	for _, state := range before.ManagedPaths() {
-		if !aggregate.IsAgentConfigDocumentSubject(state.Subject()) {
-			continue
-		}
-		whole[state.Subject()] = state
-		for _, consumer := range state.ConsumerTargets() {
-			alias, err := aggregate.NewDocumentAddress(consumer, state.Scope(), state.Destination())
-			if err != nil {
-				return err
-			}
-			document, _, observed := input.Documents.Evidence().Document(alias)
-			if !observed || !document.Exists() || artifact.HashFileContent(document.Content()) != state.ContentHash() {
-				return fmt.Errorf("whole-file settings require apply before refresh")
-			}
-		}
-	}
-
-	for _, source := range sources {
-		desired, entire, err := source.DesiredWholeState()
-		if err != nil {
-			return err
-		}
-		if entire {
-			if current, present := whole[desired.Subject()]; !present || !current.Equal(desired) {
-				return fmt.Errorf("whole-file settings require apply before refresh")
-			}
-			continue
-		}
-		for _, state := range whole {
-			owner, _ := topologyprojection.EntityID(state.Subject())
-			if owner == source.SourceContract().EntityID() {
-				return fmt.Errorf("settings ownership changes require apply before refresh")
-			}
-		}
-	}
-	return nil
 }
 
 func (documents InvocationDocuments) ReserveReads(budget *physicalwork.Budget, extra physicalwork.InvocationWork) (physicalwork.InvocationWorkReservation, error) {

@@ -130,13 +130,8 @@ func lowerManagedAggregates(
 	if len(native) != 0 {
 		nativeSourceConstraints = native[0].inspection.constraints
 		for _, config := range native[0].configurations {
-			contracts := config.keys
-			contributions, err := aggregateContributionsFromContracts(contracts)
-			if err != nil {
-				return managedAggregatePlanningInputs{}, err
-			}
-			expected = append(expected, contracts...)
-			desiredContributions = append(desiredContributions, contributions...)
+			expected = append(expected, config.keys...)
+			desiredContributions = append(desiredContributions, config.values...)
 		}
 	}
 	return managedAggregatePlanningInputs{

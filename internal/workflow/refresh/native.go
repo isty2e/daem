@@ -22,6 +22,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/recoverygate"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -37,10 +38,10 @@ type nativeRefreshInputs struct {
 }
 
 type nativeRefreshObservation struct {
-	operation *nativeconfig.DocumentObservation
-	documents nativeconfig.InvocationDocuments
-	sources   []lockobserve.NativeSourceObservation
-	inputs    nativeRefreshInputs
+	operation    *nativeconfig.DocumentObservation
+	documents    nativeconfig.InvocationDocuments
+	preservation setting.Preservation
+	inputs       nativeRefreshInputs
 }
 
 func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, before durable.Snapshot) (result *nativeRefreshObservation, returnErr error) {
@@ -89,18 +90,8 @@ func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environmen
 	if !present {
 		return nil, operation.Close()
 	}
-	documents, err := nativeconfig.PrepareInvocationDocuments(ctx, input, sources)
+	documents, preservation, err := nativeconfig.PrepareRefreshDocuments(ctx, input, sources)
 	if err != nil {
-		return nil, err
-	}
-	if err := documents.RequireManagedState(input, sources); err != nil {
-		return nil, err
-	}
-	baseline, err := documents.Read(ctx, input.Budget)
-	if err != nil {
-		return nil, err
-	}
-	if err := documents.Qualify(ctx, baseline, baseline, relationhost.NativeSettingsRewrites{}); err != nil {
 		return nil, err
 	}
 	inputs := nativeRefreshInputs{environment: nativeOnly}
@@ -154,7 +145,7 @@ func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environmen
 	}
 	digest := sha256.Sum256(encoded)
 	inputs.approvalFingerprint = hex.EncodeToString(digest[:])
-	return &nativeRefreshObservation{operation: operation, documents: documents, sources: sources, inputs: inputs}, nil
+	return &nativeRefreshObservation{operation: operation, documents: documents, preservation: preservation, inputs: inputs}, nil
 }
 
 func planNativeRefresh(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, before durable.Snapshot, profile relationhost.NativeSettingsProfile) (*nativeRefreshInputs, error) {
@@ -263,7 +254,7 @@ func (observed *nativeRefreshObservation) rewrites(ctx context.Context, paths da
 		aliases := namespace.Addresses()
 		groups = append(groups, aliases)
 		native = append(native, namespace.Observation())
-		if nativeconfig.IsWholeInvocationDocument(aliases, observed.sources, input.Documents.Evidence().BeforeState()) {
+		if observed.preservation.Whole(aliases) {
 			whole = append(whole, namespace.Observation())
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	"github.com/isty2e/daem/internal/assurance/statefile"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
@@ -55,7 +54,7 @@ func rejectUnsupportedCommandPlan(planned commandPlan) error {
 	if planned.nativePlan != nil {
 		return nil
 	}
-	if len(planned.assessment.NativeSources) != 0 || planned.assessment.CurrentState.ContainsAgentConfig() {
+	if planned.assessment.UsesNativeDocuments() {
 		return effectpreparation.ErrNativeOperationRequired
 	}
 	return execute.RejectUnsupportedActions(planned.assessment.Reconciliation)
@@ -135,7 +134,7 @@ func documentSupportError(err error) error {
 
 func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	assessment := planned.assessment
-	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !assessment.Reconciliation.ContainsAgentConfig() {
+	if !assessment.UsesNativeDocuments() {
 		return nil
 	}
 	if err := checkNativeCommandSupport(assessment); err != nil {
@@ -144,7 +143,7 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	var native, whole []mutation.DirectoryEntryAuthorityObservation
 	for _, evidence := range assessment.NativeApproval {
 		native = append(native, evidence.Authority)
-		if nativeconfig.IsWholeInvocationDocument(evidence.Aliases, assessment.NativeSources, assessment.CurrentState) {
+		if assessment.Preservation.Whole(evidence.Aliases) {
 			whole = append(whole, evidence.Authority)
 		}
 	}
@@ -212,12 +211,7 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 		Aggregates: assessment.Reconciliation.Aggregates(), StateCodec: codec,
 		ConfirmedRelationActions: assessment.Reconciliation.Relations(),
 		Narrowings:               assessment.Reconciliation.NativeNarrowings(),
-	}
-	for _, source := range assessment.NativeSources {
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		if placement.Ownership() == agentconfig.OwnershipDocument {
-			stateInput.WholeSources = append(stateInput.WholeSources, source.SourceContract())
-		}
+		WholeSources:             assessment.WholeSources,
 	}
 	state, err := effectpreparation.PrepareNativeApplyState(ctx, stateInput)
 	if err != nil {
@@ -483,8 +477,13 @@ func applyOperationFingerprint(planned commandPlan, operationContext reconcile.O
 		}
 		return mutation.NewOperationFingerprint(payload), nil
 	}
-	if planned.nativePlan == nil && (planned.assessment.Reconciliation.ContainsAgentConfig() || planned.assessment.CurrentState.ContainsAgentConfig()) {
-		return mutation.OperationFingerprint{}, effectpreparation.ErrNativeOperationRequired
+	if planned.nativePlan == nil {
+		if planned.assessment.UsesNativeDocuments() {
+			return mutation.OperationFingerprint{}, effectpreparation.ErrNativeOperationRequired
+		}
+		if err := execute.RequireOrdinarySnapshot(planned.assessment.CurrentState); err != nil {
+			return mutation.OperationFingerprint{}, err
+		}
 	}
 	identity, err := applyOperationIdentity(planned, operationContext)
 	if err != nil {

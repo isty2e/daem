@@ -184,20 +184,23 @@ views {
       A split native plan with an already installed Pi package sequence sharing a settings layer with managed keys,
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
       A source handoff, when selected, runs after the native prefix and before this continuation.
-      The delegate\'s ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
-      coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
+      The delegate\'s ordinary and MCP prerequisites settle before invocation. A conversion from a file to a nonempty
+      key set settles in the prefix. Apply checks that settlement before relying on key protection. An empty conversion
+      keeps the whole image protected until retirement. Whole-file publication and coupled Pi order also wait until
+      after the delegate. A failed delegate leaves deferred work pending. A declined new precedence
       risk leaves the coupled change unwritten and does not undo the already invoked delegate.
       An independent conflict in the unstarted suffix may be deferred. The remaining actors and program must fit the
       reserved suffix; already settled host work and the held protection stay in place.
     '''
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
+    link ../internal/reconcile/build/setting/preservation.go 'Whole images, document grammars and protected values'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'
     link ../internal/effect/execute/nativeoperation/apply_shape.go 'Split native effect shape'
     link ../internal/workflow/apply/continuation_conflicts.go 'Invocation-wide conflict decisions at phase checkpoints'
     link ../test/cli/lifecycle/nativeextension/settlement/native_order_delegate_test.go 'Delegate sees the pre-order settings'
 
     daem.commands.apply -> daem.owners.effect 'Settle selected native settings prefix'
-    daem.commands.apply -> daem.services.native 'Replan and match the reserved remaining work under the held leases'
+    daem.commands.apply -> daem.services.native 'Verify prefix settlement and replan under the held leases'
     daem.commands.apply -> files.registries 'Retire selected global claims'
     daem.commands.apply -> daem.owners.effect 'Settle selected carrier removals'
     daem.commands.apply -> daem.io.subprocess 'Attempt admitted final host routes before the native suffix'

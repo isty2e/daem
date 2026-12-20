@@ -143,8 +143,8 @@ func runWithOptions(
 	if err := execute.RejectUnsupportedActions(assessment.Reconciliation); err != nil {
 		return runResult{}, err
 	}
-	if assessment.CurrentState.ContainsAgentConfig() {
-		return runResult{}, effectpreparation.ErrNativeOperationRequired
+	if err := execute.RequireOrdinarySnapshot(assessment.CurrentState); err != nil {
+		return runResult{}, err
 	}
 
 	managedPathEffects, err := effectpreparation.ManagedPathEffects(assessment.Reconciliation.ManagedPaths())

@@ -5,6 +5,7 @@ import (
 
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 )
@@ -12,8 +13,20 @@ import (
 // ErrNativeOperationRequired marks work the ordinary Apply pipeline cannot execute.
 var ErrNativeOperationRequired = effectpreparation.ErrNativeOperationRequired
 
+// RequireOrdinarySnapshot rejects a persistence payload the ordinary pipeline
+// cannot cover, even if the caller supplied an empty plan.
+func RequireOrdinarySnapshot(before durable.Snapshot) error {
+	if before.ContainsAgentConfig() {
+		return ErrNativeOperationRequired
+	}
+	return nil
+}
+
 func rejectUnsupportedNativeInput(input ApplyInput) error {
-	if len(input.NativeNarrowings) != 0 || input.CurrentState.ContainsAgentConfig() {
+	if err := RequireOrdinarySnapshot(input.CurrentState); err != nil {
+		return err
+	}
+	if len(input.NativeNarrowings) != 0 {
 		return ErrNativeOperationRequired
 	}
 	for _, effect := range input.ManagedPathEffects {

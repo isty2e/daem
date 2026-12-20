@@ -123,5 +123,9 @@ func AssessCarrierAdoption(ctx context.Context, input Input, request desired.Man
 	if result.HasErrors() {
 		return Assessment{}, fmt.Errorf("cannot adopt the selected extension relations")
 	}
-	return Assessment{StatePath: input.Paths.StatefilePath, CurrentState: state, GlobalCarrierClaims: global, Owner: own.Owner, OwnerReference: own.OwnerReference, SelectedTargets: targets, RelationObservations: observations, Reconciliation: result}, nil
+	assessment := Assessment{StatePath: input.Paths.StatefilePath, CurrentState: state, GlobalCarrierClaims: global, Owner: own.Owner, OwnerReference: own.OwnerReference, SelectedTargets: targets, RelationObservations: observations, Reconciliation: result}
+	if err := assessment.bindInvocationMembers(ctx, nil); err != nil {
+		return Assessment{}, err
+	}
+	return assessment, nil
 }

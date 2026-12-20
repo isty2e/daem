@@ -2,11 +2,15 @@ views {
   dynamic view protectedRefresh {
     title 'Explicit refresh with protected native settings'
     description '''
-      A single admitted Refresh route that requires native settings protection. Preparation checks already-applied values;
-      it cannot apply pending settings or ownership changes. An invocation without that native protection requirement
-      uses a direct subprocess path. A started failure may have host effects; Refresh does not retry or roll them back.
+      Refresh compares the requested keys and files with recorded membership and checks the current values.
+      A request to manage zero keys still requires Apply if the file is under whole-file management.
+      The same protection plan determines which host rewrites are allowed and what to compare after invocation.
+      Routes without a native protection requirement use a direct subprocess. Refresh does not retry a started
+      command or roll back its host effects.
     '''
     link ../internal/workflow/refresh/plan.go 'Locked route and disclosure'
+    link ../internal/workflow/readiness/preservation.go 'Verified requests, recorded members and observed file hashes'
+    link ../internal/reconcile/build/setting/preservation.go 'Settlement and preservation rules shared with Apply'
     link ../internal/workflow/refresh/execute.go 'Reservation, invocation and outcome'
     link ../internal/workflow/protection/invocation/execute.go 'Arm, bind, run and contain'
 
@@ -20,7 +24,7 @@ views {
     daem.commands.refresh -> daem.io.conversion 'Attempt eligible metadata conversion and replan if needed before acquiring refresh leases'
     daem.commands.refresh -> daem.io.leases 'Acquire the selected domains'
     daem.commands.refresh -> daem.io.observe 'Reobserve inputs and compare the current plan'
-    daem.commands.refresh -> daem.services.invocation 'Prepare protection for already-applied settings'
+    daem.commands.refresh -> daem.services.invocation 'Bind protection to verified settings and allowed rewrites'
     daem.commands.refresh -> daem.barrier 'Reserve the refresh frontier and validate before launch'
     daem.commands.refresh -> daem.services.invocation 'Consume the prepared native invocation'
     daem.services.invocation -> daem.services.protection 'Execute the prepared protected invocation'

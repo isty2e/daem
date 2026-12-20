@@ -606,10 +606,7 @@ func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 }
 
 func rejectUnsupportedPreviewActions(assessment readiness.Assessment) error {
-	if err := checkNativeCommandSupport(assessment); err != nil {
-		return err
-	}
-	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !assessment.Reconciliation.ContainsAgentConfig() {
+	if !assessment.UsesNativeDocuments() {
 		return execute.RejectUnsupportedExecutableActions(assessment.Reconciliation)
 	}
 	var paths []reconcile.ManagedPathDecision

@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -26,15 +27,23 @@ type ModeUnit struct {
 type ModeHistory map[topology.SubjectID][]ModeUnit
 
 func (h ModeHistory) Record(subject topology.SubjectID, document aggregate.DocumentAddress) {
-	if id, ok := topologyprojection.EntityID(declarationFor(subject, document)); ok {
-		declaration, _ := resource.Subject(id)
+	if declaration, err := fileDeclaration(declarationFor(subject, document)); err == nil {
 		h[declaration] = append(h[declaration], ModeUnit{subject, document})
 	}
+}
+
+func fileDeclaration(file topology.SubjectID) (topology.SubjectID, error) {
+	id, valid := topologyprojection.EntityID(file)
+	if !valid {
+		return topology.SubjectID{}, fmt.Errorf("missing configuration identity")
+	}
+	return resource.Subject(id)
 }
 
 type ModeRequest struct {
 	File     topology.SubjectID
 	Document aggregate.DocumentAddress
+	Grammar  configuration.Grammar
 	Whole    bool
 	Keys     []topology.SubjectID
 }
@@ -53,11 +62,7 @@ type ModeChange struct {
 // Change identifies both sides before testing readiness. A verified request
 // for zero keys is still a request to relinquish the whole file.
 func (h ModeHistory) Change(request ModeRequest, selected reconcile.SelectedProjections) (ModeChange, bool, error) {
-	id, valid := topologyprojection.EntityID(request.File)
-	if !valid {
-		return ModeChange{}, false, fmt.Errorf("missing configuration identity")
-	}
-	declaration, err := resource.Subject(id)
+	declaration, err := fileDeclaration(request.File)
 	if err != nil {
 		return ModeChange{}, false, err
 	}

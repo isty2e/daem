@@ -57,6 +57,8 @@ type Assessment struct {
 	OrdinaryCodexHome      pathauthority.Reference
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
+	WholeSources           []lock.LockedSubjectContract
+	Preservation           setting.Preservation
 	NativeApproval         []journalobservation.ApprovalEvidence
 	NativeUnavailable      []*journalnamespace.UnavailableDocument
 	nativeFailures         map[aggregate.DocumentAddress]error
@@ -131,7 +133,18 @@ func reconciliationTargets(selection targetselection.Selection) (reconcile.Selec
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if input.NativeReplacement != nil {
-		return assessNativeReplacement(ctx, input)
+		assessment, err := assessNativeReplacement(ctx, input)
+		if err != nil {
+			return Assessment{}, err
+		}
+		configs, err := nativeConfigurations(assessment.NativeSources, nativeSourceInspection{})
+		if err != nil {
+			return Assessment{}, err
+		}
+		if err := assessment.bindInvocationMembers(ctx, configs); err != nil {
+			return Assessment{}, err
+		}
+		return assessment, nil
 	}
 	if input.Lockfile.ContainsAgentConfig() && input.Native == nil {
 		return Assessment{}, fmt.Errorf("native configuration assessment requires its containing observation operation")
@@ -222,6 +235,11 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 			if err := assessment.RecheckKeyRemovals(ctx); err != nil {
 				return Assessment{}, NativeAssessmentError(err)
 			}
+		}
+	}
+	if input.Native != nil && input.Context != reconcile.ContextInspect {
+		if err := assessment.bindInvocationMembers(ctx, native.configurations); err != nil {
+			return Assessment{}, NativeAssessmentError(err)
 		}
 	}
 	return assessment, nil

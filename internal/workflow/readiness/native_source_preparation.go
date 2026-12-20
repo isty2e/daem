@@ -23,6 +23,7 @@ type nativeConfiguration struct {
 	failure setting.Finding
 	source  lockobserve.NativeSourceObservation
 	keys    []lock.LockedSubjectContract
+	values  []aggregate.SubjectContribution
 }
 
 func configurationRequest(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract) (nativeConfiguration, error) {
@@ -33,6 +34,10 @@ func configurationRequest(source lock.LockedSubjectContract, projections []lock.
 	config := nativeConfiguration{request: request}
 	if !config.request.Whole {
 		config.keys = projections
+		config.values, err = aggregateContributionsFromContracts(projections)
+		if err != nil {
+			return nativeConfiguration{}, err
+		}
 		for _, contract := range projections {
 			config.request.Keys = append(config.request.Keys, contract.SubjectID())
 		}
