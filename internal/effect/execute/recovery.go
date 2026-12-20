@@ -853,7 +853,7 @@ func executeRecoveryRollbackEffects(
 		ctx,
 		authority.generalExecutionWorkBudget,
 		guardedBeforeAction,
-		recoveryIntentClaimGuard(writeOwner, plan.ProvisionalAcquireIntents(), authority),
+		recoveryIntentClaimGuard(writeOwner, plan, authority),
 		gate,
 	)
 	hostErr = execution.settleHostBatch(hostErr)

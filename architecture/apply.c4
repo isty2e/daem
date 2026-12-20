@@ -20,6 +20,7 @@ views {
       surviving namespace. Deferring a removal also defers any insertion that needs it. Check the resulting map
       again after deferral or a fresh sibling merge, before publication.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
+      Recovery checks reservations against that operation, not just the workspace that owns them.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
     '''
     link ../internal/cli/apply.go 'Write planning, disclosure and authorization'
@@ -35,6 +36,7 @@ views {
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'
+    link ../internal/effect/journal/record/claim_coverage.go 'Bind global outputs to recorded claims or pending acquisitions'
 
     daem.cli.run -> daem.commands.apply 'Prepare the selected write plan and retain root authority'
     daem.commands.apply -> daem.barrier 'Capture journal and file-set authority'

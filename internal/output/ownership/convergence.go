@@ -110,6 +110,10 @@ func (convergence ClaimConvergence) Apply(registry Registry) (Registry, bool, er
 		return convergence.applyDocumentChanges(registry)
 	}
 
+	if len(convergence.changes) == 0 {
+		return registry, false, nil
+	}
+
 	currentByAddress := make(map[ManagedAddress]Claim, len(registry.claims))
 	for _, claim := range registry.claims {
 		currentByAddress[claim.Address()] = claim

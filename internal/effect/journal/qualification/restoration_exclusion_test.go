@@ -16,6 +16,7 @@ import (
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
@@ -81,12 +82,160 @@ func TestRestorationExclusionKeepsModeAndValueAuthoritySeparate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = journalqualification.RequireRestorationWriteExclusion(fixture.claims.owner, registry, observed, scenario.restoration)
+			err = journalqualification.RequireRestorationWriteExclusion(fixture.claims.owner, registry, observed, scenario.restoration, ownershipmutation.DocumentClaimTransition{})
 			var conflict *ownership.ForeignClaimError
 			if scenario.allowed && err != nil || !scenario.allowed && !errors.As(err, &conflict) {
 				t.Fatal("restoration confused value, mode or no-host effects", err)
 			}
 		})
+	}
+}
+
+func TestRestorationExclusionUsesRecordedDocumentCoverage(t *testing.T) {
+	fixture := nativeJournalFixture(t)
+	namespaces, err := journalqualification.LoadNamespaces(fixture.journal, t.Context(), fixture.read, fixture.roots)
+	if err != nil || len(namespaces) != 1 {
+		t.Fatal(err)
+	}
+	mode := recovery.PermissionMode(0o600)
+	edit, err := fixture.comparison.RestoreBefore(t.Context(), fixture.comparison.ExpectedDocument(), &mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := documentActiveClaim(t, fixture.claims, documentKeyFootprint(t, "model"))
+	sibling := documentActiveClaim(t, fixture.claims, documentKeyFootprint(t, "outside"))
+	whole := documentActiveClaim(t, fixture.claims, output.WholePathFootprint())
+	// A conversion from two keys to a file reserves the whole file. The
+	// selected restoration changes only model, but both old claims matter.
+	transition, err := ownershipmutation.NewDocumentClaimTransition([]ownership.Claim{model, sibling}, []ownership.Claim{whole}, "convert")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ownership.NewReservedClaim(whole.Address(), fixture.claims.owner, "another-conversion")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		current []ownership.Claim
+		allowed bool
+	}{
+		{"before", transition.Before(), true},
+		{"prepared", transition.Prepared(), true},
+		{"another operation", []ownership.Claim{other}, false},
+		{"incomplete before", []ownership.Claim{model}, false},
+		{"already finalized", []ownership.Claim{whole}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry, err := ownership.NewRegistry(test.current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = journalqualification.RequireRestorationWriteExclusion(fixture.claims.owner, registry, namespaces[0].Observation(), edit, transition)
+			if (err == nil) != test.allowed {
+				t.Fatalf("joint claim qualification: %v", err)
+			}
+		})
+	}
+}
+
+func TestRestorationExclusionMatchesPartialOrdinaryRollback(t *testing.T) {
+	fixture := nativeJournalFixture(t)
+	namespaces, err := journalqualification.LoadNamespaces(fixture.journal, t.Context(), fixture.read, fixture.roots)
+	if err != nil || len(namespaces) != 1 {
+		t.Fatal(err)
+	}
+	observed := namespaces[0].Observation()
+	owner := fixture.claims.owner
+	kept := documentActiveClaim(t, fixture.claims, documentKeyFootprint(t, "kept"))
+	retain, err := ownershipmutation.NewRetainTransition(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acquire := func(key string) ownershipmutation.ClaimTransition {
+		t.Helper()
+		address := documentActiveClaim(t, fixture.claims, documentKeyFootprint(t, key)).Address()
+		change, err := ownershipmutation.NewAcquireTransition(address, owner, "pending")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return change
+	}
+	first, second := acquire("first"), acquire("second")
+	changes := []ownershipmutation.ClaimTransition{retain, first, second}
+	reservation, _ := second.Prepared().Get()
+	other, err := ownership.NewReservedClaim(second.Address(), owner, "another")
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects, err := recovery.NewWholePathRestorationEffects(true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		current []ownership.Claim
+		allowed bool
+	}{
+		{"partial rollback", []ownership.Claim{kept, reservation}, true},
+		{"rolled back", []ownership.Claim{kept}, true},
+		{"missing retained", []ownership.Claim{reservation}, false},
+		{"another operation", []ownership.Claim{kept, other}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry, err := ownership.NewRegistry(test.current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = journalqualification.RequireRestorationEffectsWriteExclusion(owner.Key(), registry, observed, effects, target.ScopeGlobal, changes)
+			if (err == nil) != test.allowed {
+				t.Fatalf("ordinary claim qualification: %v", err)
+			}
+		})
+	}
+}
+
+func TestRestorationExclusionRefusesSameOwnerDescendant(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(root, "Café")
+	budget := nativeFixtureBudget(t)
+	observe := func(path string) mutation.DirectoryEntryAuthorityObservation {
+		t.Helper()
+		entry, err := mutation.ObserveDirectoryEntryAuthorityBounded(path, physicalwork.MaximumPhysicalPathDepth, budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	missing := observe(tree)
+	if err := os.Mkdir(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(tree, "child")
+	if err := os.WriteFile(child, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	facts := documentClaimsForTest(t)
+	facts.exact, _ = observe(child).Exact()
+	claim := documentActiveClaim(t, facts, output.WholePathFootprint())
+	registry, err := ownership.NewRegistry([]ownership.Claim{claim})
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects, err := recovery.NewWholePathRestorationEffects(false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []mutation.DirectoryEntryAuthorityObservation{missing, observe(tree)} {
+		if got, conflict, err := registry.AcquisitionConflict(entry, output.WholePathFootprint()); err != nil || !conflict || !got.Equal(claim) {
+			t.Fatalf("acquisition missed descendant: %v, %v", conflict, err)
+		}
+		if err := journalqualification.RequireRestorationEffectsWriteExclusion(facts.owner.Key(), registry, entry, effects, target.ScopeGlobal, nil); err == nil {
+			t.Fatal("restoring a tree over another claim by this owner was permitted")
+		}
 	}
 }
 
@@ -103,7 +252,7 @@ func TestRestorationExclusionRequiresQualifiedChangeButNotNoOp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = journalqualification.RequireRestorationWriteExclusion(owner, ownership.Registry{}, mutation.DirectoryEntryAuthorityObservation{}, restored)
+		err = journalqualification.RequireRestorationWriteExclusion(owner, ownership.Registry{}, mutation.DirectoryEntryAuthorityObservation{}, restored, ownershipmutation.DocumentClaimTransition{})
 		if scenario.allowed != (err == nil) {
 			t.Fatal("no-op gained a new observation dependency or a write lost its basis", err)
 		}
@@ -137,10 +286,10 @@ func TestRestorationExclusionUsesMissingPathAncestorAuthority(t *testing.T) {
 	}
 	owner := documentClaimsForTest(t).owner
 	var conflict *ownership.ForeignClaimError
-	if err := journalqualification.RequireRestorationWriteExclusion(owner, registry, observed, restored); !errors.As(err, &conflict) {
+	if err := journalqualification.RequireRestorationWriteExclusion(owner, registry, observed, restored, ownershipmutation.DocumentClaimTransition{}); !errors.As(err, &conflict) {
 		t.Fatal("missing path lost its foreign physical-ancestor exclusion", err)
 	}
-	if err := journalqualification.RequireRestorationWriteExclusion(owner, ownership.EmptyRegistry(), observed, restored); err != nil {
+	if err := journalqualification.RequireRestorationWriteExclusion(owner, ownership.EmptyRegistry(), observed, restored, ownershipmutation.DocumentClaimTransition{}); err != nil {
 		t.Fatal("unclaimed independently observed missing path was refused", err)
 	}
 }

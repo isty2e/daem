@@ -99,10 +99,15 @@ func (p Placement) Provisional() (pathauthority.Provisional, bool) {
 }
 
 func (p Placement) Matches(address ManagedAddress) bool {
+	return p.Unit() == address.Footprint() && p.MatchesLocation(address)
+}
+
+// MatchesLocation groups units of one entry without equating their footprints.
+func (p Placement) MatchesLocation(address ManagedAddress) bool {
 	if !p.missing.IsZero() {
-		return p.Unit() == address.Footprint() && p.missing.MatchesMissingExact(address.PathAuthority())
+		return p.missing.MatchesMissingExact(address.PathAuthority())
 	}
-	return !p.exact.IsZero() && p.exact == address.path && p.unit == address.footprint
+	return !p.exact.IsZero() && p.exact == address.path
 }
 
 func (p Placement) Intersection(other Placement) Intersection {

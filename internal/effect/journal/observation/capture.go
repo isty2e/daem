@@ -223,7 +223,9 @@ func (input nativeCaptureOwnershipInput) documentClaims(ctx context.Context, nam
 	if !pending || len(before) != 0 {
 		return nil, nil, fmt.Errorf("provisional native acquisition cannot reuse before membership")
 	}
-	if _, conflict := current.ProvisionalAncestorConflict(provisional); conflict {
+	if _, conflict, err := current.AcquisitionConflict(namespace.Observation(), output.WholePathFootprint()); err != nil {
+		return nil, nil, err
+	} else if conflict {
 		return nil, nil, fmt.Errorf("provisional native acquisition conflicts with current ownership")
 	}
 	aliases := namespace.Addresses()

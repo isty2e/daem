@@ -623,7 +623,8 @@ func loadActivePlanFromInventory(
 			return recovery.Plan{}, err
 		}
 		assessmentErr := journalqualification.RequireOrdinaryRestorationWriteExclusion(ctx, plan.Actions(), owner, registry, journalqualification.OrdinaryRestorationReadOptions{
-			Manifest: manifestAuthority, Capabilities: options.RootedCapability, Resolver: resolver,
+			Transitions: claimTransitions,
+			Manifest:    manifestAuthority, Capabilities: options.RootedCapability, Resolver: resolver,
 			Artifacts: artifacts, Active: inventory.Active().PhysicalAuthority(), Filesystem: options.Filesystem,
 			Codecs: options.Codecs, Budget: planningBudget,
 		})

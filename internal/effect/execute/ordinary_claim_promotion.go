@@ -100,7 +100,11 @@ func promoteVisibleAcquire(
 		if err != nil {
 			return err
 		}
-		if claim, conflict := registry.Conflict(address); conflict {
+		claim, conflict, err := registry.AcquisitionConflict(observed, intent.Footprint())
+		if err != nil {
+			return err
+		}
+		if conflict {
 			actual, err := ownership.PresentClaim(claim)
 			if err != nil {
 				return err

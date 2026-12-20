@@ -286,14 +286,8 @@ func AssessNativeDocuments(journal journalrecord.Native, ctx context.Context, op
 		return Assessment{}, errors.Join(fmt.Errorf("native document state, host and registry phases do not admit recovery"), rollbackErr, finalizeErr)
 	}
 	if result.facts.disposition == nativeDocumentsRollback {
-		for index, stage := range stages {
-			namespace, present := qualified.NamespaceAt(index)
-			if !present {
-				return Assessment{}, fmt.Errorf("native recovery document namespace is incomplete")
-			}
-			if err := RequireRestorationWriteExclusion(journal.Owner(), registry, namespace.Observation(), stage.Restoration()); err != nil {
-				return Assessment{}, fmt.Errorf("native document[%d] restoration ownership: %w", index, err)
-			}
+		if err := result.checkDocumentRestoration(journal.Owner(), registry); err != nil {
+			return Assessment{}, err
 		}
 		if actions := ordinary.entries.Actions(); len(actions) != 0 {
 			selected, present := options.Roots.Manifest()
@@ -305,7 +299,8 @@ func AssessNativeDocuments(journal journalrecord.Native, ctx context.Context, op
 				return Assessment{}, err
 			}
 			assessmentErr := RequireOrdinaryRestorationWriteExclusion(ctx, actions, journal.Owner().Key(), registry, OrdinaryRestorationReadOptions{
-				Manifest: manifest, Capabilities: options.Documents.OrdinaryCapabilities, Resolver: options.Resolver,
+				Transitions: independent,
+				Manifest:    manifest, Capabilities: options.Documents.OrdinaryCapabilities, Resolver: options.Resolver,
 				Artifacts: options.Documents.Artifacts, Active: options.Active, Filesystem: options.Documents.Filesystem,
 				Codecs: options.Documents.Codecs, Budget: options.Documents.Budget,
 			})
@@ -475,8 +470,6 @@ func validateNativeProvisionalRegistry(ctx context.Context, qualified Documents,
 				return err
 			}
 			observation := namespace.Observation()
-			var conflict ownership.Claim
-			var found bool
 			if exact, known := observation.Exact(); known {
 				address, err := ownership.NewManagedAddress(exact, acquire.Intent().Footprint())
 				if err != nil {
@@ -485,13 +478,15 @@ func validateNativeProvisionalRegistry(ctx context.Context, qualified Documents,
 				if err := acquire.Intent().AdmitAddress(address); err != nil {
 					return err
 				}
-				conflict, found = registry.Conflict(address)
 			} else {
 				candidate, known := observation.Provisional()
 				if !known || !candidate.Equal(acquire.Intent().Path()) {
 					return fmt.Errorf("native provisional acquisition namespace changed")
 				}
-				conflict, found = registry.ProvisionalAncestorConflict(candidate)
+			}
+			conflict, found, err := registry.AcquisitionConflict(observation, acquire.Intent().Footprint())
+			if err != nil {
+				return err
 			}
 			if found {
 				return fmt.Errorf("native provisional acquisition conflicts with a durable claim owned by %q", conflict.Owner().ManifestPath())

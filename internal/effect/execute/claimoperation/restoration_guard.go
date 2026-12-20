@@ -10,6 +10,7 @@ import (
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
@@ -21,7 +22,7 @@ type provisionalRestorationOutputKey struct {
 	footprint   output.Footprint
 }
 
-func RestorationGuard(owner stateauthority.Key, intents []ownership.ProvisionalAcquireIntent, read func(context.Context) (ownership.Registry, error), budget rootedpath.PhysicalTraversalBudget) hostmutation.RestorationOwnershipGuard {
+func RestorationGuard(owner stateauthority.Key, transitions []ownershipmutation.ClaimTransition, intents []ownership.ProvisionalAcquireIntent, read func(context.Context) (ownership.Registry, error), budget rootedpath.PhysicalTraversalBudget) hostmutation.RestorationOwnershipGuard {
 	byOutput := make(map[provisionalRestorationOutputKey]ownership.ProvisionalAcquireIntent, len(intents))
 	for _, intent := range intents {
 		byOutput[provisionalRestorationOutputKey{destination: intent.Destination().String(), footprint: intent.Footprint()}] = intent
@@ -52,11 +53,8 @@ func RestorationGuard(owner stateauthority.Key, intents []ownership.ProvisionalA
 		if err != nil {
 			return err
 		}
-		if err := registry.RequireWriteExclusion(owner, nil, nil, nil, nil); err != nil {
-			return err
-		}
 		if !present {
-			return journalqualification.RequireRestorationEffectsWriteExclusion(owner, registry, observation, effects)
+			return journalqualification.RequireRestorationEffectsWriteExclusion(owner, registry, observation, effects, action.Scope, transitions)
 		}
 		if exact, ok := observation.Exact(); ok {
 			address, err := ownership.NewManagedAddressFromLegacy(exact, action.ContentPath)
@@ -66,18 +64,19 @@ func RestorationGuard(owner stateauthority.Key, intents []ownership.ProvisionalA
 			if err := intent.AdmitAddress(address); err != nil {
 				return fmt.Errorf("provisional recovery path authority changed: %w", err)
 			}
-			if claim, conflict := registry.Conflict(address); conflict {
+			claim, conflict, err := registry.AcquisitionConflict(observation, footprint)
+			if err != nil {
+				return err
+			}
+			if conflict {
 				actual, _ := ownership.PresentClaim(claim)
 				return &ownership.StaleClaimError{Address: address, Expected: ownership.NoClaim(), Actual: actual}
 			}
-			return journalqualification.RequireRestorationEffectsWriteExclusion(owner, registry, observation, effects)
+			return journalqualification.RequireRestorationEffectsWriteExclusion(owner, registry, observation, effects, action.Scope, transitions)
 		}
 		provisional, ok := observation.Provisional()
 		if !ok || !provisional.Equal(intent.Path()) {
 			return fmt.Errorf("provisional recovery path authority changed before rollback")
-		}
-		if claim, conflict := registry.ProvisionalAncestorConflict(provisional); conflict {
-			return fmt.Errorf("provisional recovery output overlaps a durable claim owned by manifest %q", claim.Owner().ManifestPath())
 		}
 		return fmt.Errorf("provisional recovery output is no longer exactly visible before rollback")
 	}

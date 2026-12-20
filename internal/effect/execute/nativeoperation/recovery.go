@@ -121,11 +121,7 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 			return errors.Join(fmt.Errorf("joint recovery Registry scope changed before restoration"), err)
 		}
 		if initial.RequiresRollback() {
-			for _, document := range operation.Documents() {
-				if err := journalqualification.RequireRestorationWriteExclusion(operation.Owner(), registry, document.Namespace().Observation(), document.Restoration()); err != nil {
-					return err
-				}
-			}
+			return initial.RecheckDocumentRestoration(registry)
 		}
 		return nil
 	}

@@ -81,22 +81,18 @@ func QualifyCaptureOwnership(ctx context.Context, input readiness.NativeAssessme
 		if err := profile.ValidateAgentConfigFootprint(placement, footprint); err != nil {
 			return false, err
 		}
-		if comparison.IsZero() {
-			missing, _ := namespace.Provisional()
-			if _, conflict := input.Registry.ProvisionalAncestorConflict(missing); conflict {
-				return false, fmt.Errorf("capture missing native document overlaps ownership")
-			}
-			continue
-		}
-		address, err := ownership.NewManagedAddress(comparison, footprint)
+		site, err := ownership.NewPlacement(namespace, footprint)
 		if err != nil {
 			return false, err
 		}
-		overlaps, err := input.Registry.Overlapping(address)
+		hits, err := input.Registry.CompareClaims(site)
 		if err != nil {
 			return false, err
 		}
-		for _, claim := range overlaps {
+		if len(hits.Possible) != 0 {
+			return false, fmt.Errorf("selected capture cannot rule out overlapping ownership")
+		}
+		for _, claim := range hits.Confirmed {
 			if claim.State() != ownership.ClaimActive || !claim.OwnedBy(input.Owner) || !claim.Address().PathAuthority().Equal(comparison) || !slices.Contains(expected, claim.Address().Footprint()) {
 				return false, fmt.Errorf("selected capture overlaps reserved, foreign or unrelated ownership")
 			}
