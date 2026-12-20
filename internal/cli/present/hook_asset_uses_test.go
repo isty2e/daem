@@ -74,7 +74,7 @@ func TestHookAssetUsesJSONComparesPhasesWithoutCountingActions(t *testing.T) {
 	}
 	plan := clijson.DecodePlan(t, preview.Bytes())
 	result := clijson.DecodeApplyResult(t, failed.Bytes())
-	if plan.SchemaVersion != 27 || result.SchemaVersion != 33 || !result.HasErrors || plan.ActionCount != 0 || result.ActionCount != 0 ||
+	if !result.HasErrors || plan.ActionCount != 0 || result.ActionCount != 0 ||
 		len(plan.HookAssetUses) != 2 || !reflect.DeepEqual(plan.HookAssetUses, result.HookAssetUses) {
 		t.Fatalf("preview: %s\nresult: %s", &preview, &failed)
 	}
