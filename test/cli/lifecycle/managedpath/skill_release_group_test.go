@@ -138,6 +138,20 @@ func TestSkillReleaseGroupCannotProveExcludedUse(t *testing.T) {
 	assertDebugInstallation(t, root, "debug", "codex")
 }
 
+func TestSkillReleaseSkipsUnavailableUnselectedListing(t *testing.T) {
+	root, manifest, _ := prepareSkillReleaseGroup(t, "debug", "codex")
+	writeGroupSkill(t, root, "lint")
+	assertManagedSkillCLI(t, 0, "lock", "--manifest", manifest)
+	if err := os.RemoveAll(filepath.Join(root, "skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The missing root supplies lint for another target. Releasing debug
+	// leaves its directory intact even if the other target could use it.
+	assertManagedSkillCLI(t, 0, "apply", "--target", "codex", "--manifest", manifest, "--yes")
+	assertDebugInstallation(t, root, "debug", "")
+}
+
 func TestSkillReleaseGroupOrdinaryApplyUsesLockedMembership(t *testing.T) {
 	for _, tc := range []struct{ members, remainingUser string }{
 		{"lint", ""},

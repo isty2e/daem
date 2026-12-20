@@ -139,9 +139,6 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		return nativeAssessmentSources{}, err
 	}
 	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection}
-	if epoch.ChecksKeyRemovals() && before.ContainsAgentConfig() {
-		facts.removals = &keyRemovalChecks{epoch: epoch, host: input.Native, observed: make(keyMemberships)}
-	}
 
 	requireDocument := func(address aggregate.DocumentAddress) error {
 		if _, unavailable := nativeDocumentUnavailable(facts.input, address); unavailable || facts.input != nil && facts.input.Documents != nil && facts.input.Documents.Evidence().Unlocated(address) {
@@ -168,6 +165,12 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		facts.requests, err = modeRequests(input.Environment.ManagedAgentConfigs(), facts.configurations)
 		if err != nil {
 			return nativeAssessmentSources{}, err
+		}
+		if epoch.ChecksKeyRemovals() {
+			facts.removals, err = bindKeyRemovals(input, epoch, facts.requests, before.ManagedAggregates())
+			if err != nil {
+				return nativeAssessmentSources{}, err
+			}
 		}
 	}
 	for _, config := range facts.configurations {

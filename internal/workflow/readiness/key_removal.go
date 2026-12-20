@@ -7,194 +7,139 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/isty2e/daem/internal/reconcile/build/setting"
-
+	"github.com/isty2e/daem/internal/assurance/durable"
 	physicalhostpath "github.com/isty2e/daem/internal/assurance/observe/hostpath"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
-	"github.com/isty2e/daem/internal/output"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/profile"
-	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type keyMemberships map[entity.ID]lockobserve.KeyMembership
 
-// The current and prospective plans borrow the same source and host
-// observations. A fresh assessment starts with neither plan's answers.
 type keyRemovalChecks struct {
 	epoch    lockobserve.SourceEpoch
 	host     *NativeAssessmentInput
+	outside  []aggregate.DocumentAddress
+	sources  setting.KeySources
 	observed keyMemberships
 }
 
-type departingKey struct {
-	subject   topology.SubjectID
-	id        entity.ID
-	document  aggregate.DocumentAddress
-	key       output.KeyPath
-	exactOnly bool
+// Reuse the placements already resolved for mode selection, including recipes
+// without locked keys. Only the read adapter keeps a source epoch.
+func bindKeyRemovals(input Input, epoch lockobserve.SourceEpoch, requests []setting.ModeRequest, records []durable.ManagedAggregateState) (*keyRemovalChecks, error) {
+	c := &keyRemovalChecks{epoch: epoch, host: input.Native}
+	c.sources = setting.KeySources{
+		Recipes:  make(map[aggregate.DocumentAddress][]topology.SubjectID),
+		Locked:   make(map[topology.SubjectID]bool),
+		Excluded: make(map[topology.SubjectID]bool),
+	}
+	for _, request := range requests {
+		if request.Whole {
+			continue
+		}
+		if !aggregate.IsAgentConfigDocumentSubject(request.File) {
+			return nil, fmt.Errorf("configuration recipe lacks a declaration")
+		}
+		address := request.Document
+		if !input.Selection.Includes(address.Target()) && len(c.sources.Recipes[address]) == 0 {
+			c.outside = append(c.outside, address)
+		}
+		c.sources.Recipes[address] = append(c.sources.Recipes[address], request.File)
+	}
+	exclusions := input.Environment.Unmanaged()
+	for _, row := range records {
+		id, key, native := topologyprojection.AgentConfigKeyIdentity(row.Subject())
+		if !native {
+			continue
+		}
+		doc := row.Contribution().Address().Document()
+		_, c.sources.Locked[row.Subject()] = input.Lockfile.Locked.Subject(row.Subject())
+		c.sources.Excluded[row.Subject()] = exclusions.ExcludesKey(id, doc.Scope(), doc.Target(), key)
+	}
+	return c, nil
 }
 
-func (checks *keyRemovalChecks) constraints(ctx context.Context, input assessmentPlanInput, aggregates []reconcile.AggregateDecision) ([]setting.Constraint, error) {
+func (checks *keyRemovalChecks) constraints(ctx context.Context, paths daempaths.Paths, aggregates []reconcile.AggregateDecision) ([]setting.Constraint, error) {
 	if checks == nil {
 		return nil, nil
 	}
-	var pending []departingKey
-	for _, decision := range aggregates {
-		for _, p := range decision.Projections() {
-			if p.Kind() != reconcile.AggregateRemove || !p.MutatesHost() {
-				continue
-			}
-			for _, state := range p.PreviousStates() {
-				id, key, native := topologyprojection.AgentConfigKeyIdentity(state.Subject())
-				if native {
-					pending = append(pending, departingKey{
-						subject: state.Subject(), id: id, key: key,
-						document: state.Contribution().Address().Document(),
-					})
-				}
-			}
-		}
-	}
+	pending := setting.KeyDeletions(aggregates)
 	if len(pending) == 0 {
 		return nil, ctx.Err()
 	}
-
-	needed, err := checks.sources(ctx, input, pending)
-	if err != nil {
-		return nil, err
-	}
-	var missing []entity.ID
-	for id := range needed {
-		if _, known := checks.observed[id]; !known {
-			missing = append(missing, id)
-		}
-	}
-	if len(missing) != 0 {
-		slices.SortFunc(missing, entity.Compare)
-		observed, err := checks.epoch.ObserveKeyMembership(ctx, missing)
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(checks.observed, observed)
-	}
-
-	failures := make(map[topology.SubjectID]reconcile.ActionReason)
-	for id, keys := range needed {
-		for _, item := range keys {
-			check := checks.observed[id].CheckAbsence
-			if item.exactOnly {
-				check = checks.observed[id].CheckExactAbsence
-			}
-			err := check(item.key)
-			if errors.Is(err, lockobserve.ErrNativeSourceStale) {
-				failures[item.subject] = reconcile.ReasonStaleLock
-			} else if err != nil && failures[item.subject] == "" {
-				failures[item.subject] = reconcile.ReasonMissingLiveObservation
-			}
-		}
-	}
-	var constraints []setting.Constraint
-	for _, item := range pending {
-		reason := failures[item.subject]
-		if reason == "" {
-			continue
-		}
-		detail := "cannot check the configuration source before removing this key"
-		if reason == reconcile.ReasonStaleLock {
-			detail = "configuration source no longer confirms removal of this key; run daem lock"
-		}
-		constraint, err := setting.NewConstraint(item.subject, reason, detail)
-		if err != nil {
-			return nil, err
-		}
-		constraints = append(constraints, constraint)
-	}
-	return constraints, ctx.Err()
-}
-
-// A renamed declaration can supply the same physical key. Inspect routes
-// outside the selected targets for overlap without adding any effect.
-func (checks *keyRemovalChecks) sources(ctx context.Context, input assessmentPlanInput, pending []departingKey) (map[entity.ID][]departingKey, error) {
 	if checks.host == nil || checks.host.Documents == nil {
 		return nil, fmt.Errorf("key removal requires its observed document namespace")
 	}
-	byDocument := make(map[aggregate.DocumentAddress][]departingKey)
-	byID := make(map[entity.ID][]departingKey)
-	for _, item := range pending {
-		byDocument[item.document] = append(byDocument[item.document], item)
-		if _, successor := input.locked.Locked.Subject(item.subject); !successor {
-			byID[item.id] = append(byID[item.id], item)
-		}
-	}
-
-	recipes := make(map[aggregate.DocumentAddress][]entity.ID)
-	needed := make(map[entity.ID][]departingKey)
-	var outside []aggregate.DocumentAddress
-	for _, config := range input.environment.ManagedAgentConfigs() {
-		if config.Ownership() != agentconfig.OwnershipKeys {
-			continue
-		}
-		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
-			Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
-		if err != nil {
-			return nil, err
-		}
-		if !input.selection.Includes(address.Target()) && len(recipes[address]) == 0 {
-			outside = append(outside, address)
-		}
-		recipes[address] = append(recipes[address], config.ID())
-		for _, item := range byID[config.ID()] {
-			// Only the same atomic use can return at a different document.
-			// A physical alias below still requires the full overlap check.
-			if item.document.Target() == address.Target() && item.document.Scope() == address.Scope() && item.document != address &&
-				!input.environment.Unmanaged().ExcludesKey(config.ID(), config.Scope(), config.Target(), item.key) {
-				item.exactOnly = true
-				needed[config.ID()] = append(needed[config.ID()], item)
-			}
-		}
-	}
-
-	other, err := journalnamespace.ObserveOrdinaryDocumentAliases(ctx, outside, physicalhostpath.NewResolver(input.paths).Resolve, checks.host.Budget)
+	other, err := journalnamespace.ObserveOrdinaryDocumentAliases(ctx, checks.outside, physicalhostpath.NewResolver(paths).Resolve, checks.host.Budget)
 	if err != nil {
 		return nil, err
 	}
+	affected := make(map[aggregate.DocumentAddress]bool)
+	for _, item := range pending {
+		affected[item.Document] = true
+	}
+	var groups []setting.KeyLocationGroup
 	for _, namespace := range checks.host.Documents.Evidence().Locations() {
-		addresses := namespace.Addresses()
-		var keys []departingKey
-		for _, address := range addresses {
-			keys = append(keys, byDocument[address]...)
-			delete(byDocument, address)
-		}
-		if len(keys) == 0 {
+		group := setting.KeyLocationGroup{Observed: namespace.Addresses()}
+		if !slices.ContainsFunc(group.Observed, func(address aggregate.DocumentAddress) bool { return affected[address] }) {
 			continue
 		}
 		for address, route := range other {
 			if namespace.Observation().MayOverlap(route) {
-				addresses = append(addresses, address)
+				group.Aliases = append(group.Aliases, address)
 			}
 		}
-		for _, address := range addresses {
-			for _, id := range recipes[address] {
-				needed[id] = append(needed[id], keys...)
+		groups = append(groups, group)
+	}
+	needed, err := checks.sources.Probes(pending, groups)
+	if err != nil {
+		return nil, err
+	}
+	if len(needed) == 0 {
+		return nil, ctx.Err()
+	}
+	bySource := make(map[entity.ID][]setting.KeyProbe)
+	for file, probes := range needed {
+		id, _ := topologyprojection.EntityID(file)
+		bySource[id] = append(bySource[id], probes...)
+	}
+	ids := slices.SortedFunc(maps.Keys(bySource), entity.Compare)
+	checks.observed, err = checks.epoch.ObserveKeyMembership(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	failures := make(control.ReturnChecks)
+	for id, probes := range bySource {
+		membership := checks.observed[id]
+		for _, probe := range probes {
+			var err error
+			if probe.ExactOnly {
+				err = membership.CheckExactAbsence(probe.Key)
+			} else {
+				err = membership.CheckAbsence(probe.Key)
+			}
+			switch {
+			case errors.Is(err, lockobserve.ErrNativeSourceStale):
+				failures.Observe(probe.Subject, control.Stale)
+			case err != nil:
+				failures.Observe(probe.Subject, control.Unavailable)
+			default:
+				failures.Observe(probe.Subject, control.Absent)
 			}
 		}
 	}
-	if len(byDocument) != 0 {
-		return nil, fmt.Errorf("key removal has no observed document namespace")
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return needed, ctx.Err()
+	return pending.Constraints(failures)
 }
 
 // RecheckKeyRemovals validates retained inputs at the same boundary as

@@ -84,9 +84,9 @@ include=["glob:*"]
 	check("stale_lock")
 	remove("second/beta")
 	write("first", "beta")
-	check("stale_lock")
-	remove("first/beta")
 	remove("second")
+	check("stale_lock") // A known return survives an unavailable listing.
+	remove("first/beta")
 	check("missing_live_observation")
 	write("second", "gamma")
 	write("second", "beta")

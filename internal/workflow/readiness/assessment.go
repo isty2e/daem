@@ -457,7 +457,7 @@ func buildAssessment(
 	}
 
 	planInput := assessmentPlanInput{
-		paths: paths, environment: environment, locked: locked, selection: selection,
+		paths: paths, environment: environment, locked: locked,
 		selectedTargets: selectedTargets, selectedProjections: projections,
 		supplyObservations: supplyObservations, currentState: currentState,
 		globalCarrierClaims: globalCarrierClaims, allCarrierClaims: allCarrierClaims,

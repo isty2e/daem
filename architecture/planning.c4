@@ -46,6 +46,9 @@ views {
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
       result to distinguish the failed check from other entries blocked by the shared document.
+      For a skill, it checks which consumers moved and which could still share the directory.
+      Readiness lists only roots that can supply a departing use. An unavailable source cannot prove
+      absence. The current plan and its projected carrier handoff share these output decisions.
       Readiness pairs each eligible output with verified input from this assessment. Status can compare a
       managed entry even when a sibling blocks Apply. It uses only shipped members for skills. A preview
       compares only executable file copies after deferrals. Both readers verify the bytes they disclose.
@@ -61,7 +64,11 @@ views {
     link ../internal/workflow/status/comparison.go 'Compare managed entries independently'
     link ../internal/workflow/apply/diff.go 'Recheck and compare planned copies'
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
-    link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
+    link ../internal/reconcile/build/setting/removal.go 'Request key checks across moves and physical aliases'
+    link ../internal/reconcile/build/installation/removal.go 'Identify the remaining uses of a departing skill'
+    link ../internal/workflow/readiness/key_removal.go 'Observe the requested key memberships'
+    link ../internal/workflow/readiness/skill_removal.go 'List candidate local roots once per assessment'
+    link ../internal/workflow/readiness/plan_handoff.go 'Reuse output decisions across carrier plans'
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
     link ../internal/assurance/observe/ownership/setting.go 'Observe competing claims and retained locations'
     link ../internal/reconcile/build/control/checks.go 'Compare physical control for installations and settings'

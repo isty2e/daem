@@ -352,9 +352,8 @@ func newManagedPathBlocked(facts managedPathDecisionFacts, reason ActionReason, 
 // BlockSkillRemoval preserves the recorded placement and participants when a
 // live membership check contradicts removal or cannot establish absence.
 func (decision ManagedPathDecision) BlockSkillRemoval(reason ActionReason) (ManagedPathDecision, error) {
-	id, ok := topologyprojection.EntityID(decision.Subject())
-	if decision.Kind() != ManagedPathRemove || decision.ContentKind() != realization.PathProjectionDirectory ||
-		!ok || !realization.HasDirectPathUses(id) {
+	_, skill := realization.SkillName(decision.Subject())
+	if decision.Kind() != ManagedPathRemove || decision.ContentKind() != realization.PathProjectionDirectory || !skill {
 		return ManagedPathDecision{}, fmt.Errorf("membership check requires a skill removal")
 	}
 	switch reason {

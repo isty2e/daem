@@ -129,6 +129,37 @@ func TestWorkingKeysRemovalChecksOtherRecipe(t *testing.T) {
 	nativefixture.RequireSharedValues(t, configdocument.TOML, content, "independent=true\nmodel='returned'", false)
 }
 
+func TestWorkingKeysUnselectedAndReleasedUseNeedsNoReturnCheck(t *testing.T) {
+	root, manifest := namedSourcePair(t, "preferences.toml")
+	run := func(command string, args ...string) string {
+		t.Helper()
+		return nativefixture.RunLifecycleCommand(t, append([]string{command, "--manifest", manifest}, args...)...)
+	}
+	run("apply", "--yes")
+	live := filepath.Join(root, ".codex", "config.toml")
+	before := string(testkit.ReadFile(t, live))
+	testkit.WriteFile(t, root, "preferences.toml", "# no longer supplied\n")
+	run("lock")
+	if err := os.Remove(filepath.Join(root, "preferences.toml")); err != nil {
+		t.Fatal(err)
+	}
+
+	run("apply", "--yes", "--only", "instruction/project")
+	testkit.AssertFileContent(t, live, before)
+	if code, stdout, stderr := testkit.RunCapturedCLI("apply", "--manifest", manifest, "--yes"); code != 1 {
+		t.Fatalf("deletion without source: %d %s%s", code, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, live, before)
+
+	testkit.WriteFile(t, root, "daem.toml", string(testkit.ReadFile(t, manifest))+
+		"[[unmanaged]]\nresources=['agent-config/preferences']\nscope='project'\ntargets=['codex']\nkeys=['/model']\n")
+	out := run("release", "agent-config", "preferences", "--key", "/model", "--yes", "--json")
+	if result := clijson.DecodeApplyResult(t, []byte(out)); result.ActionCount != 1 {
+		t.Fatalf("expected release of the retained key: %+v", result)
+	}
+	testkit.AssertFileContent(t, live, before)
+}
+
 func TestWorkingKeysAlreadyAbsent(t *testing.T) {
 	root, manifest := namedSourcePair(t, "preferences.toml")
 	nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")

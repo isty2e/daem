@@ -8,7 +8,6 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -29,7 +28,6 @@ type assessmentPlanInput struct {
 	environment            desired.Environment
 	locked                 lock.File
 	carrierIntents         reconcilehostroute.CarrierIntents
-	selection              targetselection.Selection
 	selectedTargets        reconcile.SelectedTargets
 	selectedProjections    reconcile.SelectedProjections
 	supplyObservations     []observe.ExactSupplyObservation
@@ -56,7 +54,9 @@ type assessmentPlanInput struct {
 	nativeNarrowings       []reconcile.NativeNarrowingAction
 }
 
-func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, removals skillRemovalChecks, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
+// A carrier handoff changes relations, not file inputs. Both plans must
+// use the same decisions, including any return checks for a deletion.
+func planOutputs(ctx context.Context, input assessmentPlanInput) (reconcile.ResultInput, error) {
 	projections := projectionPlanningInput{
 		hookProposals: input.aggregateInputs.hookProposals, hooks: input.aggregateInputs.hooks,
 		operationContext:       input.operationContext,
@@ -78,30 +78,29 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 	}
 	managedPaths, aggregates, err := buildProjectionDecisions(projections)
 	if err != nil {
-		return assessmentDecisionPlan{}, err
+		return reconcile.ResultInput{}, err
 	}
-	blocked, err := input.keyRemovals.constraints(ctx, input, aggregates)
+	blocked, err := input.keyRemovals.constraints(ctx, input.paths, aggregates)
 	if err != nil {
-		return assessmentDecisionPlan{}, err
+		return reconcile.ResultInput{}, err
 	}
 	if len(blocked) != 0 {
 		projections.documents, err = projections.documents.WithConstraints(blocked)
 		if err != nil {
-			return assessmentDecisionPlan{}, err
+			return reconcile.ResultInput{}, err
 		}
 		managedPaths, aggregates, err = buildProjectionDecisions(projections)
 		if err != nil {
-			return assessmentDecisionPlan{}, err
+			return reconcile.ResultInput{}, err
 		}
 	}
-	if err := removals.qualify(ctx, input, managedPaths); err != nil {
-		return assessmentDecisionPlan{}, err
+	if err := qualifySkillRemovals(ctx, input.paths, input.environment.SkillSets(), input.environment.Unmanaged(), managedPaths); err != nil {
+		return reconcile.ResultInput{}, err
 	}
 	if input.selectedProjections.Restricted() {
-		result, err := reconcile.NewResult(reconcile.ResultInput{
+		return reconcile.ResultInput{
 			Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
-		})
-		return assessmentDecisionPlan{result: result}, err
+		}, nil
 	}
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
 		Contracts:           input.locked.Locked.Subjects(),
@@ -111,36 +110,13 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		BlockedDependencies: blockedProjectionDependencies(managedPaths, aggregates),
 	})
 	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("plan delegate actions: %w", err)
+		return reconcile.ResultInput{}, fmt.Errorf("plan delegate actions: %w", err)
 	}
-	result, err := reconcile.NewResult(reconcile.ResultInput{
-		Context:          input.operationContext,
-		ManagedPaths:     managedPaths,
-		NativeNarrowings: input.nativeNarrowings,
-		ConversionMoves:  input.settings.ConversionMoves(),
-		Aggregates:       aggregates,
-		Relations:        carrier.relations,
-		RelationOrders:   relationOrderDecisions,
-		CarrierAdoptions: carrier.adoptions,
-		CarrierAbsences:  carrier.absences,
-		Delegates:        delegateActions,
-	})
-	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("assemble complete reconciliation result: %w", err)
-	}
-	mcpProjections, err := mcpobserve.ClassifyLockedProjections(mcpobserve.LockedProjectionBatchInput{
-		Contracts:     input.mcpContracts,
-		CurrentState:  input.currentState,
-		Evidence:      input.aggregateInputs.evidence,
-		Failures:      input.aggregateInputs.failures,
-		Preconditions: input.aggregateInputs.preconditions,
-		RetainedPiMCP: input.aggregateInputs.retainedPiMCP,
-		Codecs:        input.codecs,
-	})
-	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("inspect MCP projection status: %w", err)
-	}
-	return assessmentDecisionPlan{result: result, projections: mcpProjections}, nil
+	return reconcile.ResultInput{
+		Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
+		NativeNarrowings: input.nativeNarrowings, ConversionMoves: input.settings.ConversionMoves(),
+		Delegates: delegateActions,
+	}, nil
 }
 
 type outputInventoryPlanInput struct {

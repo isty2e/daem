@@ -19,9 +19,16 @@ type carrierPlanningFacts struct {
 	absences  []carrierabsence.Action
 }
 
-type assessmentDecisionPlan struct {
-	result      reconcile.Result
-	projections []mcpobserve.LockedProjectionObservation
+func (carrier carrierPlanningFacts) join(outputs reconcile.ResultInput, orders []reconcile.RelationOrderDecision) (reconcile.Result, error) {
+	outputs.Relations = carrier.relations
+	outputs.RelationOrders = orders
+	outputs.CarrierAdoptions = carrier.adoptions
+	outputs.CarrierAbsences = carrier.absences
+	result, err := reconcile.NewResult(outputs)
+	if err != nil {
+		return reconcile.Result{}, fmt.Errorf("assemble complete reconciliation result: %w", err)
+	}
+	return result, nil
 }
 
 func buildCarrierEntryFacts(input assessmentPlanInput, claims []durablecarrier.ManagedCarrierClaim, pending []durablecarrier.PendingCarrierRemoval, observations relationobserve.Batch) (carrierPlanningFacts, error) {
@@ -64,13 +71,16 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 // assembleAssessment publishes only current facts. The after-plan has no
 // Snapshot/Registry authority and is sealed as prospective before publication.
 func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessment, error) {
-	removals := make(skillRemovalChecks)
 	if input.selectedProjections.Restricted() {
-		current, err := planAssessmentDecisions(ctx, input, removals, carrierPlanningFacts{}, nil)
+		outputs, err := planOutputs(ctx, input)
 		if err != nil {
 			return Assessment{}, err
 		}
-		return assessmentFromPlan(input, current), nil
+		current, err := reconcile.NewResult(outputs)
+		if err != nil {
+			return Assessment{}, err
+		}
+		return assessmentFromPlan(input, current)
 	}
 
 	actual, err := buildCarrierPlanningFacts(input, input.allCarrierClaims, input.currentState.PendingCarrierRemovals(), input.relationObservations)
@@ -91,7 +101,11 @@ func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessm
 	if err != nil {
 		return Assessment{}, err
 	}
-	current, err := planAssessmentDecisions(ctx, input, removals, actual, orders)
+	outputs, err := planOutputs(ctx, input)
+	if err != nil {
+		return Assessment{}, err
+	}
+	current, err := actual.join(outputs, orders)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -104,36 +118,55 @@ func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessm
 		if err != nil {
 			return Assessment{}, err
 		}
-		after, err := planAssessmentDecisions(ctx, input, removals, projected, afterOrders)
+		if err := ctx.Err(); err != nil {
+			return Assessment{}, err
+		}
+		after, err := projected.join(outputs, afterOrders)
 		if err != nil {
 			return Assessment{}, err
 		}
-		expectation, err := reconcile.NewCarrierHandoffExpectation(handoffs, after.result)
+		expectation, err := reconcile.NewCarrierHandoffExpectation(handoffs, after)
 		if err != nil {
 			return Assessment{}, err
 		}
-		current.result, err = current.result.WithCarrierHandoff(expectation)
+		current, err = current.WithCarrierHandoff(expectation)
 		if err != nil {
 			return Assessment{}, err
 		}
 	}
-	if current.result.IsProspective() {
+	if current.IsProspective() {
 		return Assessment{}, fmt.Errorf("current assessment cannot contain prospective reconciliation")
 	}
-	return assessmentFromPlan(input, current), nil
+	return assessmentFromPlan(input, current)
 }
 
-func assessmentFromPlan(input assessmentPlanInput, current assessmentDecisionPlan) Assessment {
+func assessmentFromPlan(input assessmentPlanInput, current reconcile.Result) (Assessment, error) {
+	var mcpProjections []mcpobserve.LockedProjectionObservation
+	if !input.selectedProjections.Restricted() {
+		var err error
+		mcpProjections, err = mcpobserve.ClassifyLockedProjections(mcpobserve.LockedProjectionBatchInput{
+			Contracts:     input.mcpContracts,
+			CurrentState:  input.currentState,
+			Evidence:      input.aggregateInputs.evidence,
+			Failures:      input.aggregateInputs.failures,
+			Preconditions: input.aggregateInputs.preconditions,
+			RetainedPiMCP: input.aggregateInputs.retainedPiMCP,
+			Codecs:        input.codecs,
+		})
+		if err != nil {
+			return Assessment{}, fmt.Errorf("inspect MCP projection status: %w", err)
+		}
+	}
 	return Assessment{
 		StatePath: input.paths.StatefilePath, CurrentState: input.currentState, GlobalCarrierClaims: input.globalCarrierClaims,
 		ManagedPathEvidence: input.managedEvidence, AggregateEvidence: input.aggregateInputs.evidence,
 		AggregatePreconditions: input.aggregateInputs.preconditions,
-		MCPProjections:         current.projections,
-		Reconciliation:         current.result, RelationObservations: input.relationObservations,
+		MCPProjections:         mcpProjections,
+		Reconciliation:         current, RelationObservations: input.relationObservations,
 		Owner: input.owner, OwnerReference: input.ownerReference, Ownership: input.ownershipObservations,
 		SelectedTargets: input.selectedTargets, NativeSources: input.nativeSources,
 		hooks: input.aggregateInputs.hooks, installedHookUses: input.installedHookUses, desiredHookUses: input.desiredHookUses,
-	}
+	}, nil
 }
 
 func planCarrierOrderDecisions(input assessmentPlanInput, planned, actual carrierPlanningFacts, handoffs reconcile.CarrierHandoffs, prospective bool) ([]reconcile.RelationOrderDecision, error) {
