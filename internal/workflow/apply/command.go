@@ -951,6 +951,7 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 
 	result.DeferredOutputs = deferred
 	result.Reconciliation = planning.Reconciliation
+	result.Diagnostics = append(result.Diagnostics, diagnose.ConversionDiagnostics(result.Reconciliation)...)
 	result.ScriptChanges = slices.Concat(result.ScriptChanges, planning.ScriptChanges(input.ConflictPolicy != StrictConflicts))
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true

@@ -1844,6 +1844,12 @@ show `output: pending (missing output)`. `apply` uses the same resource and
 location notation to show what it would do or what completed. `--check` changes
 the exit status, not the report. Use `--verbose` for per-subject evidence.
 
+If you change both the [ownership mode](manifest.md#whole-files-and-ownership-changes)
+and the location of a configuration, `status` reports the conflict even when
+you select only one target. An empty key set can leave no action to display.
+In that case, look in `diagnostics` for the selected configuration. The blocked
+change still makes `check_clean` false and `status --check` exits with code 1.
+
 If daem cannot read the source for a managed setting, `status` marks the
 setting as blocked and still reports independent work, such as the project
 instruction. This also applies to a setting you removed from the source and

@@ -31,6 +31,10 @@ func AgentConfigReconciliationGuidance(result reconcile.Result, manifestPath str
 	}
 
 	var guidance []Guidance
+	for _, move := range result.ConversionMoves() {
+		id, _ := topologyprojection.EntityID(move.Placement)
+		guidance = append(guidance, InstructionGuidance(id.String()+": "+move.NextStep()))
+	}
 	for _, group := range agentConfigKeyConflictGroups(result) {
 		_, present := declared[group.identity.declaration]
 		if present && len(group.replace) != 0 {

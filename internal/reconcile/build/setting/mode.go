@@ -41,11 +41,12 @@ func fileDeclaration(file topology.SubjectID) (topology.SubjectID, error) {
 }
 
 type ModeRequest struct {
-	File     topology.SubjectID
-	Document aggregate.DocumentAddress
-	Grammar  configuration.Grammar
-	Whole    bool
-	Keys     []topology.SubjectID
+	File          topology.SubjectID
+	Document      aggregate.DocumentAddress
+	Grammar       configuration.Grammar
+	Whole         bool
+	Keys          []topology.SubjectID
+	SourceFailure Finding
 }
 
 func (request ModeRequest) Changes(subject topology.SubjectID) bool {
@@ -57,17 +58,73 @@ type ModeChange struct {
 	Document aggregate.DocumentAddress
 	Keys     []ModeUnit
 	Widening bool
+	Move     *reconcile.ConversionMove
 }
 
-// Change identifies both sides before testing readiness. A verified request
-// for zero keys is still a request to relinquish the whole file.
-func (h ModeHistory) Change(request ModeRequest, selected reconcile.SelectedProjections) (ModeChange, bool, error) {
-	declaration, err := fileDeclaration(request.File)
-	if err != nil {
-		return ModeChange{}, false, err
+// ModePlan joins every prior file to its active declaration before selecting
+// work. A lock with no active request cannot consume a record or require a
+// source read. The caller fills evidence only for the selected conversions.
+type ModePlan struct {
+	Conversions []ModeEvidence
+	departures  map[topology.SubjectID]fileDeparture
+}
+
+type fileDeparture struct {
+	retirement reconcile.ActionReason
+	block      Finding
+}
+
+func (h ModeHistory) Plan(requests []ModeRequest, targets reconcile.SelectedTargets, selected reconcile.SelectedProjections) (ModePlan, error) {
+	active := make(map[topology.SubjectID]ModeRequest, len(requests))
+	for _, request := range requests {
+		id, err := fileDeclaration(request.File)
+		if err != nil {
+			return ModePlan{}, err
+		}
+		if _, exists := active[id]; exists {
+			return ModePlan{}, fmt.Errorf("duplicate configuration request %q", id)
+		}
+		active[id] = request
 	}
+	plan := ModePlan{departures: make(map[topology.SubjectID]fileDeparture)}
+	for id, records := range h {
+		request, present := active[id]
+		for _, record := range records {
+			if !aggregate.IsAgentConfigDocumentSubject(record.Subject) {
+				continue
+			}
+			switch {
+			case !present:
+				plan.departures[record.Subject] = fileDeparture{retirement: reconcile.ReasonRemovedFromManifest}
+			case request.Whole && request.Document.Target() != record.Document.Target() && targets.Contains(request.Document.Target()):
+				plan.departures[record.Subject] = fileDeparture{retirement: reconcile.ReasonStateStale, block: request.SourceFailure}
+			}
+		}
+		if !present {
+			continue
+		}
+		change, changing, err := modeChange(records, request, targets, selected)
+		if err != nil {
+			return ModePlan{}, err
+		}
+		if changing {
+			plan.Conversions = append(plan.Conversions, ModeEvidence{ModeChange: change, SourceFailure: request.SourceFailure})
+		}
+	}
+	slices.SortFunc(plan.Conversions, func(a, b ModeEvidence) int { return topology.CompareSubjectID(a.File, b.File) })
+	return plan, nil
+}
+
+// FileDeparture returns the reason that permits retiring a missing file and
+// any source failure that prevents the departure, even if the file exists.
+func (c Control) FileDeparture(file topology.SubjectID) (reconcile.ActionReason, Finding) {
+	departure := c.departures[file]
+	return departure.retirement, departure.block
+}
+
+func modeChange(records []ModeUnit, request ModeRequest, targets reconcile.SelectedTargets, selected reconcile.SelectedProjections) (ModeChange, bool, error) {
 	var previous []ModeUnit
-	for _, record := range h[declaration] {
+	for _, record := range records {
 		if request.Changes(record.Subject) {
 			previous = append(previous, record)
 		}
@@ -76,16 +133,41 @@ func (h ModeHistory) Change(request ModeRequest, selected reconcile.SelectedProj
 		return ModeChange{}, false, nil
 	}
 
-	doc, file := request.Document, request.File
-	change := ModeChange{File: file, Document: doc, Widening: request.Whole}
+	requested := targets.Contains(request.Document.Target())
+	var recorded *ModeUnit
+	moved := false
+	for _, unit := range previous {
+		if targets.Contains(unit.Document.Target()) {
+			recorded = &unit
+		}
+		moved = moved || unit.Document != request.Document
+	}
+	if !requested && recorded == nil {
+		return ModeChange{}, false, nil
+	}
+
+	change := ModeChange{File: request.File, Document: request.Document, Widening: request.Whole}
 	if request.Whole {
 		change.Keys = previous
 	} else {
+		if len(previous) != 1 {
+			return ModeChange{}, false, fmt.Errorf("native declaration has more than one prior whole-document baseline")
+		}
+		change.File, change.Document = previous[0].Subject, previous[0].Document
 		for _, subject := range request.Keys {
-			change.Keys = append(change.Keys, ModeUnit{subject, doc})
+			change.Keys = append(change.Keys, ModeUnit{subject, request.Document})
 		}
 	}
-	included, excluded := selected.Includes(file), selected.Excludes(file)
+	if moved {
+		move := reconcile.ConversionMove{Placement: request.File, Document: request.Document}
+		if !requested {
+			move.Document = recorded.Document
+			move.Placement = declarationFor(recorded.Subject, move.Document)
+		}
+		move.NoUnits = recorded == nil && !request.Whole && len(request.Keys) == 0
+		change.Move = &move
+	}
+	included, excluded := selected.Includes(change.File), selected.Excludes(change.File)
 	for _, key := range change.Keys {
 		included = included || selected.Includes(key.Subject)
 		excluded = excluded || selected.Excludes(key.Subject)
@@ -101,14 +183,6 @@ func (h ModeHistory) Change(request ModeRequest, selected reconcile.SelectedProj
 			return ModeChange{}, false, fmt.Errorf("cannot defer part of a configuration ownership change")
 		}
 		return ModeChange{}, false, nil
-	}
-	if !request.Whole {
-		if len(previous) != 1 {
-			return ModeChange{}, false, fmt.Errorf("native declaration has more than one prior whole-document baseline")
-		}
-		if previous[0] != (ModeUnit{file, doc}) {
-			return ModeChange{}, false, fmt.Errorf("narrowing requires the recorded configuration placement")
-		}
 	}
 	return change, true, nil
 }
@@ -130,12 +204,11 @@ type modeDecision struct {
 
 // ResolveModes uses the same claim set as ordinary planning. Only a complete
 // transition replaces ordinary work; blocked members keep their own findings.
-func (c Control) ResolveModes(inputs []ModeEvidence, consent bool) (Control, error) {
-	if len(inputs) == 0 {
-		return c, nil
-	}
+func (c Control) ResolveModes(plan ModePlan, consent bool) (Control, error) {
+	c.departures = plan.departures
+	c.moves = nil
 	changes := make(map[topology.SubjectID]*modeDecision)
-	for _, input := range inputs {
+	for _, input := range plan.Conversions {
 		decision := &modeDecision{file: input.File}
 		for _, member := range append(slices.Clone(input.Keys), ModeUnit{input.File, input.Document}) {
 			subject := member.Subject
@@ -143,6 +216,13 @@ func (c Control) ResolveModes(inputs []ModeEvidence, consent bool) (Control, err
 				return Control{}, fmt.Errorf("repeated ownership transition for %q", subject)
 			}
 			changes[subject] = decision
+		}
+		if input.Move != nil {
+			move := *input.Move
+			move.Verification = input.SourceFailure.Reason
+			c.moves = append(c.moves, move)
+			decision.block = Finding{Reason: reconcile.ReasonDestinationConflict, Detail: move.Detail()}
+			continue
 		}
 		decision.block = c.checkMode(input)
 		if !input.Widening || input.Unavailable || input.SourceFailure.Reason != "" {
@@ -175,6 +255,8 @@ func (c Control) ResolveModes(inputs []ModeEvidence, consent bool) (Control, err
 	c.changes = changes
 	return c, nil
 }
+
+func (c Control) ConversionMoves() []reconcile.ConversionMove { return slices.Clone(c.moves) }
 
 func (c Control) checkMode(input ModeEvidence) Finding {
 	doc := input.Document

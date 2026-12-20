@@ -31,6 +31,9 @@ func (reason ActionReason) IsLockReadinessError() bool {
 // HasErrors reports whether the plan is blocked. A handoff retains its actual
 // before decisions but admits acquisitions only through its conditional remainder.
 func (result Result) HasErrors() bool {
+	if len(result.conversionMoves) != 0 {
+		return true
+	}
 	if result.handoff != nil {
 		return result.HasBlockedCarrierAbsences() || result.handoff.after.HasErrors()
 	}

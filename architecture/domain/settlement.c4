@@ -150,7 +150,9 @@ model {
         keys, or retarget the file. A blocked decision does not retire its earlier key subjects.
       '''
       link ../../internal/reconcile/build/setting/mode.go 'Check registrations, participants, content and consent'
-      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Normalize the placement and the expected file'
+      link ../../internal/workflow/readiness/native_source_preparation.go 'Identify both endpoints before filtering the work'
+      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Bind the expected file to its verified source'
+      link ../../internal/reconcile/agent_config.go 'Retain a blocked conversion even without a visible action'
       link ../../internal/workflow/readiness/native_planning_ownership_test.go 'Actual before evidence without host mutation'
     }
   }
@@ -412,6 +414,8 @@ views 'Domain model' {
       The same declaration can change ownership mode without moving its document. Whole-to-keys can rewrite
       retained keys while preserving released content. Keys-to-whole needs `--manage-existing` and an existing
       exact match; it records the new ownership and retires the earlier keys without rewriting the document.
+      Selecting one endpoint of a simultaneous move cannot split the change. Even an empty request at a
+      different location blocks the conversion until the previous management is settled.
     '''
     include
       daem.owners.reconcile.nativeNarrowing,

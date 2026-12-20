@@ -28,6 +28,7 @@ type ResultInput struct {
 	ManagedPaths     []ManagedPathDecision
 	Aggregates       []AggregateDecision
 	NativeNarrowings []NativeNarrowingAction
+	ConversionMoves  []ConversionMove
 	Relations        []RelationAction
 	RelationOrders   []RelationOrderDecision
 	CarrierAdoptions []carrieradoption.Action
@@ -41,6 +42,7 @@ type Result struct {
 	managedPaths     []ManagedPathDecision
 	aggregates       []AggregateDecision
 	nativeNarrowings []NativeNarrowingAction
+	conversionMoves  []ConversionMove
 	relations        []RelationAction
 	relationOrders   []RelationOrderDecision
 	adoptions        []carrieradoption.Action
@@ -55,6 +57,10 @@ type Result struct {
 // reconciliation result.
 func NewResult(input ResultInput) (Result, error) {
 	if err := validateOperationContext(input.Context); err != nil {
+		return Result{}, err
+	}
+	moves, err := canonicalConversionMoves(input.ConversionMoves)
+	if err != nil {
 		return Result{}, err
 	}
 	canonicalManagedPaths := append([]ManagedPathDecision(nil), input.ManagedPaths...)
@@ -219,6 +225,7 @@ func NewResult(input ResultInput) (Result, error) {
 		managedPaths:     canonicalManagedPaths,
 		aggregates:       canonicalAggregates,
 		nativeNarrowings: canonicalNarrowings,
+		conversionMoves:  moves,
 		relations:        canonicalRelations,
 		relationOrders:   canonicalRelationOrders,
 		adoptions:        canonicalAdoptions,
@@ -282,6 +289,7 @@ func (result Result) WithRelationOrders(
 		ManagedPaths:     result.ManagedPaths(),
 		Aggregates:       result.Aggregates(),
 		NativeNarrowings: result.NativeNarrowings(),
+		ConversionMoves:  result.ConversionMoves(),
 		Relations:        result.Relations(),
 		RelationOrders:   decisions,
 		CarrierAdoptions: result.CarrierAdoptions(),
@@ -330,6 +338,7 @@ func (result Result) Clone() Result {
 		managedPaths:     result.ManagedPaths(),
 		aggregates:       result.Aggregates(),
 		nativeNarrowings: result.NativeNarrowings(),
+		conversionMoves:  result.ConversionMoves(),
 		relations:        result.Relations(),
 		relationOrders:   result.RelationOrders(),
 		adoptions:        result.CarrierAdoptions(),

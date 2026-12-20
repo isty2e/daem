@@ -28,6 +28,9 @@ func (result Result) OutputConflicts(
 	approved HookAssetSettlements,
 	paths []observe.ManagedPathEvidence,
 ) []OutputConflict {
+	if len(result.conversionMoves) != 0 {
+		return nil
+	}
 	decisions := result.Decisions()
 	if !approved.Empty() {
 		decisions = withPendingHookAssetDecisions(decisions, approved, paths)

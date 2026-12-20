@@ -117,10 +117,10 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 	}
 
 	// Only set aside a failed check if a selected output carries it.
-	// A previous whole-file baseline can be the last such output.
+	// A conversion can carry it even when only the new placement is selected.
 	for _, state := range before.ManagedPaths() {
 		id, ok := topologyprojection.EntityID(state.Subject())
-		if ok && failures[id] != "" && input.Selection.IncludesAny(state.ConsumerTargets()) && input.SelectedProjections.Includes(state.Subject()) {
+		if ok && failures[id] != "" && input.SelectedProjections.Includes(state.Subject()) {
 			inspection.blocked[id] = true
 		}
 	}

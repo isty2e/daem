@@ -8,15 +8,41 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
+	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
+
+// ConfigurationMode normalizes the locked placement for both named selection
+// and reconciliation, including a key declaration with no projections.
+func ConfigurationMode(source lock.LockedSubjectContract) (setting.ModeRequest, error) {
+	placement, ok := source.AgentConfigPlacement()
+	if !ok {
+		return setting.ModeRequest{}, fmt.Errorf("configuration source lacks a placement")
+	}
+	return configurationPlacementRequest(source.EntityID(), placement)
+}
+
+func configurationPlacementRequest(id entity.ID, placement configuration.Placement) (setting.ModeRequest, error) {
+	doc, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
+	if err != nil {
+		return setting.ModeRequest{}, err
+	}
+	file, err := aggregate.AgentConfigDocumentSubject(id, doc.Target(), doc.Scope())
+	if err != nil {
+		return setting.ModeRequest{}, err
+	}
+	return setting.ModeRequest{File: file, Document: doc, Grammar: placement.Grammar(), Whole: !placement.UsesKeyOwnership()}, nil
+}
 
 type nativeConfiguration struct {
 	request setting.ModeRequest
@@ -27,7 +53,7 @@ type nativeConfiguration struct {
 }
 
 func configurationRequest(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract) (nativeConfiguration, error) {
-	request, err := projection.ConfigurationMode(source)
+	request, err := ConfigurationMode(source)
 	if err != nil {
 		return nativeConfiguration{}, err
 	}
@@ -62,14 +88,44 @@ func nativeConfigurations(sources []lockobserve.NativeSourceObservation, inspect
 	return configs, nil
 }
 
+// Only the declaration establishes a request. Selected source observations
+// contribute the locked units and their verification outcome, not membership.
+func modeRequests(declarations []agentconfig.Config, configs []nativeConfiguration) ([]setting.ModeRequest, error) {
+	observed := make(map[topology.SubjectID]nativeConfiguration, len(configs))
+	for _, config := range configs {
+		observed[config.request.File] = config
+	}
+	requests := make([]setting.ModeRequest, 0, len(declarations))
+	for _, config := range declarations {
+		placement, err := profile.ResolveAgentConfigPlacement(configuration.PlacementInput{
+			Target: config.Target(), Scope: config.Scope(), Path: config.Path(), Ownership: config.Ownership(), Syntax: config.Syntax(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		request, err := configurationPlacementRequest(config.ID(), placement)
+		if err != nil {
+			return nil, err
+		}
+		if facts, ok := observed[request.File]; ok {
+			if facts.request.Whole == request.Whole && facts.request.Document == request.Document && facts.request.Grammar == request.Grammar {
+				request.Keys = facts.request.Keys
+				request.SourceFailure = facts.failure
+			} else {
+				request.SourceFailure = sourceFailure(reconcile.ReasonStaleLock)
+			}
+		}
+		requests = append(requests, request)
+	}
+	return requests, nil
+}
+
 type nativeModes struct {
-	evidence   []setting.ModeEvidence
+	plan       setting.ModePlan
 	narrowings map[topology.SubjectID]NativeNarrowingActionInput
 }
 
-func (facts nativeAssessmentSources) observeModes(ctx context.Context, selected reconcile.SelectedProjections, live map[pathRequestKey]observe.ManagedPathEvidence, codecs aggregate.CodecCatalog) (nativeModes, error) {
-	batch := facts.input.Documents.Evidence()
-	before := batch.BeforeState()
+func (facts nativeAssessmentSources) observeModes(ctx context.Context, before durable.Snapshot, targets reconcile.SelectedTargets, selected reconcile.SelectedProjections, live map[pathRequestKey]observe.ManagedPathEvidence, codecs aggregate.CodecCatalog) (nativeModes, error) {
 	history := make(setting.ModeHistory)
 	files := make(map[topology.SubjectID]durable.ManagedPathState)
 	for _, state := range before.ManagedPaths() {
@@ -90,50 +146,57 @@ func (facts nativeAssessmentSources) observeModes(ctx context.Context, selected 
 		history.Record(state.Subject(), state.Contribution().Address().Document())
 	}
 
-	modes := nativeModes{narrowings: make(map[topology.SubjectID]NativeNarrowingActionInput)}
+	plan, err := history.Plan(facts.requests, targets, selected)
+	if err != nil {
+		return nativeModes{}, err
+	}
+	modes := nativeModes{plan: plan, narrowings: make(map[topology.SubjectID]NativeNarrowingActionInput)}
+	sources := make(map[topology.SubjectID]lockobserve.NativeSourceObservation, len(facts.configurations))
 	for _, config := range facts.configurations {
-		change, changing, err := history.Change(config.request, selected)
-		if err != nil {
-			return nativeModes{}, err
-		}
-		if !changing {
+		sources[config.request.File] = config.source
+	}
+	for i := range plan.Conversions {
+		item := &plan.Conversions[i]
+		if item.Move != nil || item.SourceFailure.Reason != "" {
 			continue
 		}
-		doc := change.Document
-		_, unavailable := batch.UnavailableDocument(doc)
-		item := setting.ModeEvidence{ModeChange: change, Unavailable: unavailable, SourceFailure: config.failure}
-		if unavailable || config.failure.Reason != "" {
-			modes.evidence = append(modes.evidence, item)
+		source, present := sources[item.File]
+		if !present {
+			return nativeModes{}, fmt.Errorf("missing source check for configuration ownership change %q", item.File)
+		}
+		doc := item.Document
+		batch := facts.input.Documents.Evidence()
+		if _, unavailable := batch.UnavailableDocument(doc); unavailable {
+			item.Unavailable = true
 			continue
 		}
-		if change.Widening {
+		if item.Widening {
 			item.Participants, err = facts.ownership.Participants(ctx, doc)
 			if err != nil {
 				return nativeModes{}, err
 			}
-			whole, _ := config.source.WholeProjection()
-			item.Desired, err = projection.WholeFileExpectation(config.source.SourceContract(), whole)
+			whole, _ := source.WholeProjection()
+			item.Desired, err = projection.WholeFileExpectation(source.SourceContract(), whole)
 			if err != nil {
 				return nativeModes{}, err
 			}
-			item.Current = live[pathRequestKey{change.File, doc.AggregateRoot()}]
+			item.Current = live[pathRequestKey{item.File, doc.AggregateRoot()}]
 		} else {
 			current, _, observed := batch.Document(doc)
 			if !observed {
 				return nativeModes{}, fmt.Errorf("native narrowing has no retained document observation")
 			}
-			modes.narrowings[change.File] = NativeNarrowingActionInput{
-				Source: config.source, Baseline: files[change.File], Current: current, DocumentLimits: batch.DocumentLimits(), Codecs: codecs,
+			modes.narrowings[item.File] = NativeNarrowingActionInput{
+				Source: source, Baseline: files[item.File], Current: current, DocumentLimits: batch.DocumentLimits(), Codecs: codecs,
 			}
 		}
-		modes.evidence = append(modes.evidence, item)
 	}
 	return modes, ctx.Err()
 }
 
 func (m nativeModes) renderNarrowings(ctx context.Context, control setting.Control) ([]reconcile.NativeNarrowingAction, error) {
 	var actions []reconcile.NativeNarrowingAction
-	for _, item := range m.evidence {
+	for _, item := range m.plan.Conversions {
 		if !control.Incorporated(item.File) {
 			continue
 		}
@@ -154,7 +217,7 @@ func (m nativeModes) ordinaryObservations(control setting.Control, observations 
 		footprint   output.Footprint
 	}
 	converted := make(map[unit]bool)
-	for _, change := range m.evidence {
+	for _, change := range m.plan.Conversions {
 		dest := change.Document.AggregateRoot()
 		if control.Incorporated(change.File) {
 			converted[unit{dest, output.WholePathFootprint()}] = true

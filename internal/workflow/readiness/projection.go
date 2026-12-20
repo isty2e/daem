@@ -6,7 +6,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -16,7 +15,6 @@ import (
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type projectionPlanningInput struct {
@@ -72,12 +70,11 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		SelectedProjections: input.selectedProjections,
 		SupplyObservations:  input.supplyObservations,
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
-		ManageUnmanagedMatches:       input.manageUnmanagedMatches,
-		InstalledHookUses:            input.installedHookUses,
-		Scripts:                      reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
-		ExcludedScripts:              excludedScripts(input.environment),
-		Settings:                     input.settings,
-		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
+		ManageUnmanagedMatches: input.manageUnmanagedMatches,
+		InstalledHookUses:      input.installedHookUses,
+		Scripts:                reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
+		ExcludedScripts:        excludedScripts(input.environment),
+		Settings:               input.settings,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build managed path decisions: %w", err)
@@ -116,34 +113,6 @@ func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconci
 		aggregates[i] = aggregates[i].SettleHookInputs(input.hookProposals, input.currentState, input.selectedProjections)
 	}
 	return aggregates, nil
-}
-
-func absentAgentConfigRetirements(environment desired.Environment, paths []durable.ManagedPathState, selected reconcile.SelectedTargets) map[topology.SubjectID]reconcile.ActionReason {
-	configs := environment.AgentConfigs()
-	declared := make(map[entity.ID]agentconfig.Config, len(configs))
-	for _, config := range configs {
-		declared[config.ID()] = config
-	}
-
-	retirements := make(map[topology.SubjectID]reconcile.ActionReason)
-	for _, path := range paths {
-		subject := path.Subject()
-		id, entityBacked := topologyprojection.EntityID(subject)
-		if !entityBacked || id.Kind() != entity.KindAgentConfig {
-			continue
-		}
-		config, present := declared[id]
-		if !present {
-			retirements[subject] = reconcile.ReasonRemovedFromManifest
-			continue
-		}
-		consumers := path.ConsumerTargets()
-		if config.Ownership() == agentconfig.OwnershipDocument && selected.Contains(config.Target()) &&
-			len(consumers) == 1 && consumers[0] != config.Target() {
-			retirements[subject] = reconcile.ReasonStateStale
-		}
-	}
-	return retirements
 }
 
 func managedPathExpectations(

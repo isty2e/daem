@@ -92,12 +92,20 @@ func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent
 			live[pathRequestKey{whole.SubjectID(), config.request.Document.AggregateRoot()}] = current
 		}
 	}
-	modes, err := facts.observeModes(ctx, reconcile.SelectedProjections{}, live, input.Codecs)
+	facts.requests, err = modeRequests(input.Environment.ManagedAgentConfigs(), configs)
+	if err != nil {
+		return modeResult{}, err
+	}
+	targets, err := reconciliationTargets(input.Selection)
+	if err != nil {
+		return modeResult{}, err
+	}
+	modes, err := facts.observeModes(ctx, batch.BeforeState(), targets, reconcile.SelectedProjections{}, live, input.Codecs)
 	if err != nil {
 		return modeResult{}, err
 	}
 	var registry ownershipobserve.Result
-	for _, change := range modes.evidence {
+	for _, change := range modes.plan.Conversions {
 		if err := collectNativeOwnership(ctx, claims, change.Document, output.WholePathFootprint(), &registry); err != nil {
 			return modeResult{}, err
 		}
@@ -109,7 +117,7 @@ func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent
 			}
 		}
 	}
-	control, err := setting.NewControl(fixture.observation.Owner, registry.ControlFacts).ResolveModes(modes.evidence, consent)
+	control, err := setting.NewControl(fixture.observation.Owner, registry.ControlFacts).ResolveModes(modes.plan, consent)
 	if err != nil {
 		return modeResult{}, err
 	}

@@ -256,12 +256,12 @@ func TestWideningCannotMoveRecordedKeys(t *testing.T) {
 		t.Fatalf("expected both placements without an approved conversion: %+v", plan)
 	}
 	for _, row := range plan.Actions {
-		if row.Kind != "error" || row.Reason != "ownership_state_conflict" {
+		if row.Kind != "error" || row.Reason != "destination_conflict" {
 			t.Fatalf("key and file must not become separate operations: %+v", row)
 		}
 	}
 	out := runMCPCLIExpect(t, 1, "refuse transfer", "apply", "--manifest", project.manifestPath, "--dry-run", "--manage-existing", "--json")
-	requirePlanReason(t, clijson.DecodePlan(t, []byte(out)), "ownership_state_conflict")
+	requirePlanReason(t, clijson.DecodePlan(t, []byte(out)), "destination_conflict")
 }
 
 func TestOwnershipModeNeedsLiveDocument(t *testing.T) {

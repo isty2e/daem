@@ -324,6 +324,38 @@ When a selected hook lacks a matching locked asset path, `list outputs` SHALL st
 - **WHEN** a selected hook references a declared asset for which no locked path is available
 - **THEN** the human inventory reports the known outputs and directs the user to run `daem lock` for the selected manifest
 
+### Requirement: Inspect a change of ownership mode as one transition
+
+`status` SHALL assess a [change between whole-file and key management](../native-document-lifecycle/spec.md#requirement-transition-key-and-whole-document-ownership-explicitly) when either side is selected. Selecting neither adds no finding. Target selection cannot authorize removal, release or installation. An explicit [exclusion](../manifest/spec.md) applies only to the units it covers.
+
+#### Scenario: The configuration also moves
+
+- **WHEN** the change of mode also changes target, scope or destination without an explicit handoff and at least one side is selected
+- **THEN** block the conversion in either direction. Report the selected units at their own destinations. Preserve specific lock, ownership and placement failures. Otherwise report `destination_conflict` for the incompatible placement. Keep independent results
+- **AND** selecting only the former target does not offer deletion or retirement, even if the old file is absent. Selecting only the new target does not offer installation
+
+#### Scenario: The selected side has no unit to display
+
+- **WHEN** the recorded file belongs to Codex and a blocked change to OpenCode keys has no selected file or key row because only OpenCode is selected and there are no locked keys
+- **THEN** report the selected configuration and cause in human output and JSON `diagnostics`. Distinguish a verified empty set at an incompatible placement from a failed placement check, a stale lock or unavailable verification. Do not infer emptiness from failure
+- **AND** the error sets `has_errors: true`. The selected blocker makes `check_clean: false` without adding to `action_count` or inventing a narrowing. Ordinary `status` exits 0 and `status --check` exits 1 when assessment succeeds. A command-wide input failure still prevents assessment
+- **AND** a verified empty set at the original placement can qualify for in-place narrowing. A locked source alone is not a request
+
+#### Scenario: The former target is explicitly excluded
+
+- **WHEN** the workspace explicitly excludes the whole recorded Codex configuration and requests the same ID as keys at a separate OpenCode destination
+- **THEN** selecting only Codex shows a qualified management release, not deletion. Selecting only OpenCode leaves the conversion blocked. With both selected show the release and any independently qualified conditional work separately. Do not classify active OpenCode keys as residual lock entries
+
+#### Scenario: The declaration was removed after locking the new placement
+
+- **WHEN** the manifest no longer declares the configuration or an exclusion, but the lock still projects a key for OpenCode and the recorded Codex file is at a separate location
+- **THEN** selecting OpenCode reports the undeclared locked key and blocks any combined plan. Selecting only Codex assesses the recorded file for ordinary removal. The unrelated projection alone neither authorizes nor blocks deletion
+
+#### Scenario: Only the new target is excluded after locking
+
+- **WHEN** the workspace excludes the entire new OpenCode placement before relocking, with a residual locked key there and no request or exclusion at the separate recorded Codex placement
+- **THEN** there is no active conversion. The residual key blocks a plan that selects OpenCode. Selecting only Codex still assesses ordinary removal, not release. The exclusion does not transfer to Codex
+
 ### Requirement: Report status and check cleanliness independently
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.

@@ -378,12 +378,12 @@ func buildAssessment(
 	ownershipResult.Observations = qualifiedOwnership
 	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	var narrowings []reconcile.NativeNarrowingAction
-	if len(native) != 0 && len(native[0].configurations) != 0 {
-		modes, err := native[0].observeModes(ctx, projections, pathReads.retained, codecs)
+	if len(native) != 0 && currentState.ContainsAgentConfig() {
+		modes, err := native[0].observeModes(ctx, currentState, selectedTargets, projections, pathReads.retained, codecs)
 		if err != nil {
 			return Assessment{}, err
 		}
-		settings, err = settings.ResolveModes(modes.evidence, manageUnmanagedMatches)
+		settings, err = settings.ResolveModes(modes.plan, manageUnmanagedMatches)
 		if err != nil {
 			return Assessment{}, err
 		}

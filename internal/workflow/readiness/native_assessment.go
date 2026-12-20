@@ -24,6 +24,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -44,6 +45,7 @@ type nativeAssessmentSources struct {
 	sources        []lockobserve.NativeSourceObservation
 	removals       *keyRemovalChecks
 	configurations []nativeConfiguration
+	requests       []setting.ModeRequest
 	inspection     nativeSourceInspection
 }
 
@@ -159,6 +161,12 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	facts.configurations, err = nativeConfigurations(sources, inspection)
 	if err != nil {
 		return nativeAssessmentSources{}, err
+	}
+	if before.ContainsAgentConfig() {
+		facts.requests, err = modeRequests(input.Environment.ManagedAgentConfigs(), facts.configurations)
+		if err != nil {
+			return nativeAssessmentSources{}, err
+		}
 	}
 	for _, config := range facts.configurations {
 		if config.failure.Reason != "" || !config.request.Whole && len(config.keys) == 0 {

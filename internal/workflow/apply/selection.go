@@ -23,6 +23,7 @@ import (
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 // NamedSelection requests specific managed projections, not a change to the
@@ -116,7 +117,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 			continue
 		}
 		if placement, present := contract.AgentConfigPlacement(); present && targets.Includes(placement.Target()) {
-			mode, err := reconcileprojection.ConfigurationMode(contract)
+			mode, err := readiness.ConfigurationMode(contract)
 			if err != nil {
 				return reconcile.SelectedProjections{}, err
 			}

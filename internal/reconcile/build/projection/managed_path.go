@@ -33,12 +33,9 @@ type ManagedPathInput struct {
 	Evidence               []observe.ManagedPathEvidence
 	ManageUnmanagedMatches bool
 	Settings               setting.Control
-	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
-	// whose declarations were removed or moved to another selected agent.
-	AbsentAgentConfigRetirements map[topology.SubjectID]reconcile.ActionReason
-	InstalledHookUses            reconcile.HookAssetUses
-	Scripts                      reconcile.ScriptPhase
-	ExcludedScripts              map[topology.SubjectID]bool
+	InstalledHookUses      reconcile.HookAssetUses
+	Scripts                reconcile.ScriptPhase
+	ExcludedScripts        map[topology.SubjectID]bool
 }
 
 // ManagedPathInventoryInput contains only the static lock, durable state, live
@@ -471,16 +468,14 @@ func buildManagedPathDecisions(
 			Previous:         &state,
 		}
 
-		// A failed ownership change cannot authorize retirement of the old file.
-		if input.Context == reconcile.ContextInspect && aggregate.IsAgentConfigDocumentSubject(subject) {
-			id, _ := topologyprojection.EntityID(subject)
-			source, present := input.Locked.ExactSupplySubject(id)
-			if placement, native := source.AgentConfigPlacement(); present && native && input.SelectedTargets.Contains(placement.Target()) {
-				if _, hold := input.checkPathSupply(source, lockEvidence); hold.reason != "" {
-					decisions = append(decisions, hold.block(facts))
-					continue
-				}
+		retirementReason := reconcile.ReasonRemovedFromManifest
+		if aggregate.IsAgentConfigDocumentSubject(subject) {
+			reason, failure := input.Settings.FileDeparture(subject)
+			if failure.Reason != "" {
+				decisions = append(decisions, newManagedPathBlocked(facts, failure.Reason, failure.Detail))
+				continue
 			}
+			retirementReason = reason
 		}
 
 		address := managedPathAddressKey{scope: facts.Scope, destination: facts.Destination}
@@ -515,10 +510,6 @@ func buildManagedPathDecisions(
 		if facts.ContentKind == realization.PathProjectionFile {
 			facts.LiveFileMode = current.FileMode()
 		}
-		retirementReason, retiring := input.AbsentAgentConfigRetirements[subject]
-		if !aggregate.IsAgentConfigDocumentSubject(subject) {
-			retirementReason, retiring = reconcile.ReasonRemovedFromManifest, true
-		}
 		var decision managedPathDecision
 		if purpose == managedPathInventoryPurpose && len(input.Constraints.excluded[subject]) != 0 {
 			peers := exclusionsAt(state, input.Constraints.excluded[subject])
@@ -543,7 +534,7 @@ func buildManagedPathDecisions(
 			decision = newManagedPathRecord(facts, reconcile.ReasonStateStale, detail)
 		case current.WrongKind() != "":
 			decision = newManagedPathBlocked(facts, reconcile.ReasonWrongOutputKind, "unexpected "+current.WrongKind()+" at destination; contents not inspected")
-		case !current.Exists() && len(remaining) == 0 && retiring && (script == nil || exit.Retire):
+		case !current.Exists() && len(remaining) == 0 && retirementReason != "" && (script == nil || exit.Retire):
 			facts.ConsumerTargets = nil
 			facts.DesiredHash, facts.DesiredFileMode = "", 0
 			facts.DesiredMembers = artifact.TreeMembers{}

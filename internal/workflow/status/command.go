@@ -74,6 +74,7 @@ func (result CommandResult) CheckClean() bool {
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
+		len(result.Reconciliation.ConversionMoves()) == 0 &&
 		result.Reconciliation.RelationsCheckClean() &&
 		!result.Reconciliation.HasNonExactRelationOrders() &&
 		!result.Reconciliation.HasBlockedCarrierAdoptions() &&
@@ -165,6 +166,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	result.Diagnostics = append(result.Diagnostics, diagnose.ConversionDiagnostics(result.Reconciliation)...)
 	result.LockOnly = readiness.SelectedUnsupportedProjections(
 		loaded.RuntimeEnvironment,
 		loaded.Selection,

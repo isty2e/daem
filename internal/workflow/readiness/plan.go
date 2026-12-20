@@ -121,6 +121,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		Context:          input.operationContext,
 		ManagedPaths:     managedPaths,
 		NativeNarrowings: input.nativeNarrowings,
+		ConversionMoves:  input.settings.ConversionMoves(),
 		Aggregates:       aggregates,
 		Relations:        carrier.relations,
 		RelationOrders:   relationOrderDecisions,

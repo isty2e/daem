@@ -1536,6 +1536,18 @@ writing to the old path. If you use `--target` for a move between agents,
 select both agents to finish the move in one apply. Use a distinct destination;
 another spelling for the same physical file does not transfer ownership.
 
+Keep the target, scope and path fixed when switching between file and key
+ownership. For example, changing a managed Codex file to OpenCode keys in one
+edit blocks both operations. Selecting just Codex does not allow removal, and
+selecting just OpenCode does not allow installation.
+
+To keep the old file, [exclude the whole configuration](#management-exclusions)
+at the old target and scope. Review the release and the proposed installation
+at the new path. To delete the old file instead, remove its declaration without
+an exclusion. Run `daem lock`, preview the removal with `daem apply --dry-run`
+and apply it before adding the new declaration. An exclusion on the new target
+does not release the old file.
+
 To retain only selected keys from a managed whole file, keep the declaration's
 `id`, target, scope and path. Set `ownership = "keys"` and keep only the keys
 you want in the source. Released keys stay in the host file; an empty selection

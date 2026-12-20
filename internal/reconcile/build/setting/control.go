@@ -15,8 +15,10 @@ import (
 // Control compares requests with the unchanged registry and local records.
 // Coverage explains a prior unit; it never authorizes a write to a new one.
 type Control struct {
-	Physical control.Checks
-	changes  map[topology.SubjectID]*modeDecision
+	Physical   control.Checks
+	changes    map[topology.SubjectID]*modeDecision
+	departures map[topology.SubjectID]fileDeparture
+	moves      []reconcile.ConversionMove
 }
 
 func NewControl(owner stateauthority.Authority, facts observe.ControlFacts) Control {

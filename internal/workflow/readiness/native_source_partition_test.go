@@ -55,11 +55,12 @@ func TestNativeSourcePartitionPreservesActualAbsenceAndOtherIntent(t *testing.T)
 			}
 			fixture.refreshEpoch(t)
 			prepared, err := fixture.assessModes(t.Context(), false)
+			wantMoves := 0
 			if variant == "retargeted" {
-				if err == nil {
-					t.Fatal("a different placement reused the old whole baseline", err)
-				}
-				return
+				wantMoves = 1
+			}
+			if got := len(prepared.control.ConversionMoves()); got != wantMoves {
+				t.Fatalf("incompatible conversions: %d, err: %v", got, err)
 			}
 			if err != nil || len(prepared.narrowings) != 0 || prepared.control.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
 				t.Fatal("absence, whole intent or a different declaration consumed prior ownership", err)

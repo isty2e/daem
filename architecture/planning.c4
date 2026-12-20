@@ -17,9 +17,11 @@ views {
       withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
-      For a change between file and key ownership, Readiness supplies the source check, live image and
-      complete prior membership. Reconciliation checks both sides against the same claims. Only an approved
-      conversion takes its members out of ordinary file and key planning.
+      For changes between file and key ownership, Readiness keeps the active placement even when a
+      target filter omits its source and live image. Reconciliation joins it to the prior records by
+      configuration ID. A move blocks the entire conversion. Status and Apply report only selected
+      endpoints, using a diagnostic when there is no file or key row. A qualified release changes the
+      records for the conditional plan. Only an approved conversion replaces ordinary file and key work.
       Reconciliation pairs a recorded key with its request before grouping results by document.
       A move has one blocked subject but two destinations for comparisons.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
