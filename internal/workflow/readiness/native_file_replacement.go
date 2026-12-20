@@ -7,7 +7,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -59,8 +58,9 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 			return Assessment{}, fmt.Errorf("selected document has another stored participant")
 		}
 	}
-	var observations ownershipobserve.Result
-	if err := collectNativeOwnership(ctx, claims, alias.Address(), output.WholePathFootprint(), &observations); err != nil {
+	unit := observe.DocumentUnit(alias.Address(), output.WholePathFootprint())
+	observations, err := input.Native.SelectedOwnership(ctx, input.Paths, claims, []observe.ControlUnit{unit})
+	if err != nil {
 		return Assessment{}, err
 	}
 	live, err := nativeWholePathEvidence(ctx, desired.Subject(), alias.Address(), batch)
@@ -97,6 +97,6 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 	}
 	return Assessment{
 		StatePath: input.Paths.StatefilePath, CurrentState: before, GlobalCarrierClaims: carriers,
-		Reconciliation: result, ManagedPathEvidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Ownership: observations.Observations, SelectedTargets: targets, NativeSources: []lockobserve.NativeSourceObservation{source}, ApprovalRegistry: ownershipobserve.ForApproval(input.Native.Registry),
+		Reconciliation: result, ManagedPathEvidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Ownership: observations.Observations, SelectedTargets: targets, NativeSources: []lockobserve.NativeSourceObservation{source}, ApprovalRegistry: observations.ApprovalRegistry,
 	}.finishReplacement(ctx, input.Native, normalizedPathSources(input.Lockfile.Locked, input.SourceEpoch, observed))
 }

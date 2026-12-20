@@ -410,6 +410,9 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
+	if err := ownershipResult.ObserveRegistrations(ctx, paths, currentState, physicalBudget); err != nil {
+		return Assessment{}, err
+	}
 	home.apply(&ownershipResult.ControlFacts)
 	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	settings.Placements = placements

@@ -96,6 +96,39 @@ func TestProjectInterference(t *testing.T) {
 	activeA, activeB := claim(file, a, foreign, false), claim(file, b, foreign, false)
 	reservedA, reservedB := claim(file, a, self, true), claim(file, b, self, true)
 	own := claim(file, a, self, false)
+	t.Run("attribute a global claim at an absent file", func(t *testing.T) {
+		request, err := aggregate.NewDocumentAddress(target.TargetOpenCode, target.ScopeGlobal, outputtest.Parse(t, "~/.config/opencode/prefs.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		unknown := observe.RegistrationRecord{RequiresBinding: true}
+		bound := observe.RegistrationRecord{RequiresBinding: true, Binding: file}
+		unrelated := observe.RegistrationHistory{a: nil, b: {unknown}}
+		for _, tc := range []struct {
+			name    string
+			claim   ownership.Claim
+			records observe.RegistrationHistory
+			want    reconcile.ActionReason
+		}{
+			{"different key", own, unrelated, reconcile.ReasonOwnershipStateConflict},
+			{"missing binding", own, observe.RegistrationHistory{a: {unknown}}, reconcile.ReasonOwnershipObservationMissing},
+			{"independent match", own, observe.RegistrationHistory{a: {unknown, bound}}, reconcile.ReasonOwnershipConflict},
+			{"ancestor only", claim(parent, whole, self, false), unrelated, reconcile.ReasonOwnershipConflict},
+		} {
+			facts := observe.ControlFacts{Registrations: tc.records}
+			registry, err := ownership.NewRegistry([]ownership.Claim{tc.claim})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ownershipobserve.Compare(&facts, observe.DocumentUnit(request, a), provisional, registry); err != nil {
+				t.Fatal(err)
+			}
+			got := setting.NewControl(self, facts).Inspect(topology.SubjectID{}, request, a)
+			if got.Reason != tc.want {
+				t.Errorf("%s: got %s (%s), want %s", tc.name, got.Reason, got.Detail, tc.want)
+			}
+		}
+	})
 	t.Run("a missing registered document is not a proposed second installation", func(t *testing.T) {
 		sibling := pathtest.DarwinCaseSensitive(filepath.Join(parent.Key(), "other", "prefs"))
 		registry, err := ownership.NewRegistry([]ownership.Claim{own, claim(sibling, whole, self, false)})

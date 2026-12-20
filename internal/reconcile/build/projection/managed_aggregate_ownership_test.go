@@ -54,12 +54,16 @@ func TestGlobalAggregateControl(t *testing.T) {
 		{"unregistered", true, nil, reconcile.ReasonOwnershipClaimMissing},
 		{"foreign", false, []ownership.Claim{foreign}, reconcile.ReasonOwnershipConflict},
 		{"reserved", true, []ownership.Claim{reserved}, reconcile.ReasonOwnershipReserved},
+		{"local records unchecked", false, []ownership.Claim{active}, reconcile.ReasonOwnershipObservationMissing},
 		{"local record missing", false, []ownership.Claim{active}, reconcile.ReasonOwnershipStateConflict},
 		{"overlap", false, nil, reconcile.ReasonOwnershipConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := projection
 			var facts observe.ControlFacts
+			if tc.name == "local record missing" {
+				facts.Registrations = observe.RegistrationHistory{unit: nil}
+			}
 			registry, err := ownership.NewRegistry(tc.claims)
 			if err != nil {
 				t.Fatal(err)

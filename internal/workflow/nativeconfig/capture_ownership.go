@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -18,7 +21,7 @@ import (
 // QualifyCaptureOwnership checks selected read facts, not a host mutation or
 // complete same-document ownership transition. The caller retains the evidence.
 // The result identifies an admitted key/recorded-whole narrowing handoff.
-func QualifyCaptureOwnership(ctx context.Context, input readiness.NativeAssessmentInput, config agentconfig.Config, placement configuration.Placement, selected []output.Footprint) (narrowingHandoff bool, err error) {
+func QualifyCaptureOwnership(ctx context.Context, paths daempaths.Paths, input readiness.NativeAssessmentInput, config agentconfig.Config, placement configuration.Placement, selected []output.Footprint) (narrowingHandoff bool, err error) {
 	if ctx == nil || input.Documents == nil || len(input.Documents.Evidence().Namespaces()) != 1 {
 		return false, fmt.Errorf("capture requires one retained native document")
 	}
@@ -73,7 +76,18 @@ func QualifyCaptureOwnership(ctx context.Context, input readiness.NativeAssessme
 		return false, fmt.Errorf("capture history requires its current physical binding")
 	}
 
-	var claims []ownership.Claim
+	doc, err := aggregate.NewDocumentAddress(config.Target(), config.Scope(), placement.Destination())
+	if err != nil {
+		return false, err
+	}
+	declaration, err := aggregate.AgentConfigDocumentSubject(config.ID(), config.Target(), config.Scope())
+	if err != nil {
+		return false, err
+	}
+
+	// Capture may select keys inside a recorded whole file. Check the
+	// requested footprints and the actual registrations that cover them.
+	var units []observe.ControlUnit
 	for _, footprint := range selected {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -81,28 +95,44 @@ func QualifyCaptureOwnership(ctx context.Context, input readiness.NativeAssessme
 		if err := profile.ValidateAgentConfigFootprint(placement, footprint); err != nil {
 			return false, err
 		}
-		site, err := ownership.NewPlacement(namespace, footprint)
-		if err != nil {
-			return false, err
-		}
-		hits, err := input.Registry.CompareClaims(site)
-		if err != nil {
-			return false, err
-		}
-		if len(hits.Possible) != 0 {
+		units = append(units, observe.DocumentUnit(doc, footprint))
+	}
+	expected = slices.DeleteFunc(expected, func(footprint output.Footprint) bool {
+		return !slices.ContainsFunc(selected, footprint.Overlaps)
+	})
+	for _, footprint := range expected {
+		units = append(units, observe.DocumentUnit(doc, footprint))
+	}
+	projection, err := input.Documents.Evidence().InspectOwnership(ctx)
+	if err != nil {
+		return false, err
+	}
+	observed, err := input.SelectedOwnership(ctx, paths, projection, units)
+	if err != nil {
+		return false, err
+	}
+	for _, footprint := range selected {
+		check, ok := observed.ControlFacts.CheckFor(observe.DocumentUnit(doc, footprint))
+		if !ok || len(check.Claims.Possible) != 0 {
 			return false, fmt.Errorf("selected capture cannot rule out overlapping ownership")
 		}
-		for _, claim := range hits.Confirmed {
+		for _, claim := range check.Claims.Confirmed {
 			if claim.State() != ownership.ClaimActive || !claim.OwnedBy(input.Owner) || !claim.Address().PathAuthority().Equal(comparison) || !slices.Contains(expected, claim.Address().Footprint()) {
 				return false, fmt.Errorf("selected capture overlaps reserved, foreign or unrelated ownership")
 			}
-			claims = append(claims, claim)
 		}
 	}
 
+	control := setting.NewControl(input.Owner, observed.ControlFacts)
 	for _, footprint := range expected {
-		if slices.ContainsFunc(selected, footprint.Overlaps) && !slices.ContainsFunc(claims, func(claim ownership.Claim) bool { return claim.Address().Footprint().Equal(footprint) }) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if !observed.ControlFacts.History(doc, footprint).Registered() {
 			return false, fmt.Errorf("%w: capture history differs from its selected active claims", ownership.ErrClaimMissing)
+		}
+		if finding := control.Inspect(declaration, doc, footprint); finding.Reason != "" {
+			return false, fmt.Errorf("cannot capture managed setting: %s", finding.Detail)
 		}
 	}
 	return wholeBefore && config.Ownership() == agentconfig.OwnershipKeys, nil

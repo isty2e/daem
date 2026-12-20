@@ -219,6 +219,33 @@ For selected direct settings, `list outputs` and `status` SHALL account for rele
 - **THEN** show it in `unmanaged` even though adoption remains forbidden. This is an observation, not an offer of adoption
 - **AND** if its own read is not qualified or cannot confirm the match, omit the unmanaged row even if a sibling read the same bytes. Missing required ownership evidence yields `ownership_observation_missing` in `blocked`. Preserve independent results. Selecting an independent `agent_config` alongside the Pi entry leaves these findings unchanged.
 
+### Requirement: Attribute an exact global claim before diagnosing a missing record
+
+For an exact active claim by this workspace at a requested global unit, `list outputs` and `status` SHALL distinguish an incompatible recorded participant, a proved lack of backing records and insufficient evidence. Target selection limits the report, not the records considered.
+
+#### Scenario: An unselected participant accounts for the claim
+
+- **WHEN** a global Pi MCP record accounts for the active claim on `/mcpServers/demo` in `mcp.json` and a global OpenCode configuration requests that key through an alias
+- **THEN** report `ownership_conflict` on the request whether selecting OpenCode alone or both targets. Do not report the Pi record as missing or the key as unowned
+
+#### Scenario: The previous location cannot be established
+
+- **WHEN** a Pi record for the same key has no retained file address and its current location differs from the claim, with no other evidence to confirm or exclude the match
+- **THEN** report insufficient ownership evidence on the request unless a stronger blocker applies. This holds even if the operator never moved the Pi root. Do not assert that the root changed or that the record was lost
+- **AND** a recorded Codex home alone cannot rule out a file reached through an earlier symbolic link. An unrelated key does not explain the claim
+
+#### Scenario: The current path no longer names the recorded file
+
+- **WHEN** a recorded configuration now resolves to X, its required binding identifies a distinct historical entry Y, and this workspace has an active claim at X for the same unit
+- **THEN** retain the binding conflict on the record. Account for present overlap at X without treating that record as the historical backing for X. Check the other records before diagnosing an unexplained claim. Do not infer which file moved or which record was damaged
+- **AND** an absent file with exact comparison evidence follows the same rule. Neither history nor the current path authorizes a write on its own
+
+#### Scenario: No local record can explain the claim
+
+- **WHEN** an exact active claim by this workspace covers the requested global unit and complete local history rules out every candidate
+- **THEN** report `ownership_state_conflict` for the missing record unless independent competition takes precedence. If the State file itself is confirmed missing, inventory identifies the missing file where inspection can proceed. Keep command refusals where State is required
+- **AND** at an absent entry require an exact historical match for either diagnosis. An overlap with a provisional ancestor alone is insufficient
+
 ### Requirement: Count existing coverage before reporting unowned configuration
 
 `list outputs` SHALL compare a configuration request to existing management of that same ID, target, scope and qualified destination. Self-overlap alone establishes neither fresh unowned occupancy nor a competing owner. Inventory neither authorizes a transition nor reads new source values to predict one.

@@ -24,8 +24,11 @@ views {
       Readiness checks the selected home for the ordinary outputs that depend on it. A failed check
       blocks those outputs even when their individual files cannot be located.
       For ordinary installations and settings, Readiness observes the physical placement and all overlapping
-      claims. Reconciliation matches declared and locked sites and checks collisions across the full set
-      before separating ordinary paths from configuration files. Both use the same installation rules.
+      claims. For an exact active claim by this workspace, Readiness also checks records for that unit
+      across all targets. It can resolve another target’s path without reading the file’s contents.
+      Reconciliation checks current interference separately from the binding that explains an earlier
+      registration. When neither a match nor a missing record can be established, it reports insufficient
+      evidence. Ordinary paths and configuration files use the same physical comparison.
       The settings assessment checks control at both ends of a move. An ownership conflict
       withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
       Readiness requests each document once for the selected operation. Codecs can share the image,
@@ -79,6 +82,7 @@ views {
     link ../internal/workflow/readiness/plan_handoff.go 'Reuse output decisions across carrier plans'
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
     link ../internal/assurance/observe/ownership/setting.go 'Observe competing claims and retained locations'
+    link ../internal/assurance/observe/ownership/registrations.go 'Find records for an active claim across targets'
     link ../internal/reconcile/build/control/checks.go 'Compare physical control for installations and settings'
     link ../internal/reconcile/build/projection/path_binding.go 'Join file declarations, locked placements and evidence'
     link ../internal/reconcile/build/projection/ownership.go 'Check ordinary installations and prior locations'
@@ -133,6 +137,7 @@ views {
       A recorded project path can appear in both managed and blocked. A competing registration prevents
       adoption even when the content matches. Reconciliation checks each contribution without planning writes.
       It checks existing coverage before counting a requested key as unowned, even when the lock has changed.
+      Target filters narrow the report, not the records that can account for a registration.
       For hooks, exact matches account for recorded handlers first. An unmatched record could explain any
       remaining handler at that location, so none can be identified as unowned.
     '''
@@ -149,7 +154,7 @@ views {
     daem.commands.list -> daem.services.readiness 'Select recorded uses and active requests'
     daem.commands.list -> daem.services.native 'Observe required native documents and check aliases'
     daem.commands.list -> daem.services.readiness 'Assess the same selection'
-    daem.services.readiness -> daem.io.observe 'Read paths, settings and ownership claims'
+    daem.services.readiness -> daem.io.observe 'Read selected outputs and check claims across targets'
     daem.services.readiness -> daem.owners.reconcile 'Classify unowned matches and ownership conflicts'
     daem.commands.list -> daem.cli.run 'Combine findings with the original management records'
     daem.cli.run -> daem.cli.present 'Render managed, unmanaged and blocked rows'
@@ -208,16 +213,19 @@ views {
   dynamic view nativeCapture {
     title 'Plan-bound capture of native values'
     description '''
-      Native config capture records selected values in a declaration source, not in the host document. Its confirmation
-      identity belongs to the capture plan. An interrupted capture can instead disclose a new, separately approved
-      recovery plan for its recorded file-set; that approval does not capture new values.
+      Capture writes selected values to a declaration source. Readiness checks both the requested keys
+      and any recorded file that covers them. A competing record prevents approval even if the values match.
+      After an interruption, a separate recovery plan covers the recorded file set without capturing new values.
     '''
+    link ../internal/workflow/nativeconfig/capture_ownership.go 'Compare selected reads with the recorded ownership units'
     link ../internal/workflow/configcapture/disclosure.go 'Capture approval identity'
     link ../internal/workflow/configcapture/execute.go 'Capture publication'
     link ../internal/workflow/configcapture/recovery.go 'File-set recovery approval and execution'
 
     daem.cli.run -> daem.commands.capture 'Select native capture and qualify its source destination'
     daem.commands.capture -> daem.services.native 'Read selected native values and ownership context'
+    daem.services.native -> daem.services.readiness 'Check selected units against records across targets'
+    daem.services.native -> daem.owners.reconcile 'Check control of each retained file or key'
     daem.commands.capture -> daem.cli.run 'Return plan and capture-specific approval identity'
     operator -> daem.cli.run 'Authorize that disclosed plan'
     daem.cli.run -> daem.commands.capture 'Execute the exact approved capture'
@@ -233,13 +241,15 @@ views {
       The presenter uses per-key blockers from Reconciliation to offer a preview with explicit selectors. A key-mode
       `replace agent-config` without `--key` still selects the declared set. With `--whole-document`, Readiness
       requires a dedicated file still owned exclusively by the named declaration. Neither mode changes ownership mode.
-      Both use Apply to plan, acquire leases, replan and journal the approved change. Human confirmation binds the
+      Both modes check for competing records across targets before offering a plan, even for unchanged values.
+      Apply plans the change, acquires leases, replans and journals the approved change. Human confirmation binds the
       disclosed plan; non-interactive writes require `--yes --expect-plan`. The fingerprint binds more than the masked preview.
     '''
     link ../internal/cli/replace.go 'Preview and exact approval token'
     link ../internal/cli/present/agent_config_guidance.go 'Selects keys for the suggested preview'
     link ../internal/workflow/apply/native_replacement.go 'Replacement planning and execution'
     link ../internal/workflow/readiness/native_file_replacement.go 'Exclusive ownership and whole-file assessment'
+    link ../internal/workflow/readiness/native_assessment.go 'Shared registration checks for capture and replacement'
     link ../test/cli/lifecycle/hostconfig/native_key_replace_recovery_test.go 'Recovery after a key or whole-document replacement'
 
     daem.cli.run -> daem.commands.apply 'Plan replacement for the named declaration and selection'

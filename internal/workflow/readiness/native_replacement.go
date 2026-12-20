@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -133,11 +133,13 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	if err != nil {
 		return Assessment{}, err
 	}
-	var ownership ownershipobserve.Result
+	var units []observe.ControlUnit
 	for _, address := range inputs.ownershipProjections() {
-		if err := collectNativeOwnership(ctx, projection, address.Document(), address.Footprint(), &ownership); err != nil {
-			return Assessment{}, err
-		}
+		units = append(units, observe.DocumentUnit(address.Document(), address.Footprint()))
+	}
+	ownership, err := input.Native.SelectedOwnership(ctx, input.Paths, projection, units)
+	if err != nil {
+		return Assessment{}, err
 	}
 	decisions, err := replacement.Assess(reconcileprojection.DocumentEvidence{
 		Evidence: observations.evidence, Failures: observations.failures, Preconditions: observations.preconditions,
@@ -160,7 +162,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 		Owner: input.Native.Owner, Ownership: ownership.Observations, SelectedTargets: targets,
 		OwnerReference:   input.Native.OwnerReference,
 		NativeSources:    []lockobserve.NativeSourceObservation{source},
-		ApprovalRegistry: ownershipobserve.ForApproval(input.Native.Registry),
+		ApprovalRegistry: ownership.ApprovalRegistry,
 	}.finishReplacement(ctx, input.Native, nil)
 }
 

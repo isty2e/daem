@@ -166,6 +166,9 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
 	}
 	ownershipResult.ControlFacts.StateMissing = input.PersistenceEpoch.MissingState().Path() != ""
+	if err := ownershipResult.ObserveRegistrations(ctx, input.Paths, plan.currentState, budget); err != nil {
+		return OutputInventoryAssessment{}, err
+	}
 	home.apply(&ownershipResult.ControlFacts)
 	plan.managedEvidence = managedEvidence
 	plan.settings = setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)

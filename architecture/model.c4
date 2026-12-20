@@ -202,7 +202,7 @@ model {
         link ../internal/workflow/nativeconfig 'Selected native inputs'
       }
       readiness = component 'Readiness and inventory' {
-        description 'Selects records and requests before observation. Inventory classifies settings from those observations. Full assessment checks release prerequisites and plans changes.'
+        description 'Selects the requests and live reads for each operation. Checks registration history across targets before classifying inventory or planning changes.'
         link ../internal/workflow/readiness/assessment.go 'Shared assessment'
         link ../internal/workflow/readiness/output_inventory.go 'Output inventory'
       }
@@ -404,6 +404,7 @@ model {
       observe = component 'Live observation adapters' {
         description 'Qualify selected host and source evidence. Post-effect checks are sequenced by the owning workflow or invocation route, not a reverse import from Effect transitions.'
         link ../internal/assurance/observe/live 'Live output observation'
+        link ../internal/assurance/observe/ownership/registrations.go 'Compare reported claims with records across targets'
         link ../internal/assurance/observe/relation/host 'Relation and order observers'
         link ../internal/assurance/observe/mcp 'MCP projection and ownership evidence'
       }

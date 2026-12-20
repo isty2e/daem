@@ -113,6 +113,9 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
+	if err := own.ObserveRegistrations(ctx, input.Paths, before, budget); err != nil {
+		return nil, err
+	}
 	for _, item := range own.Observations {
 		if item.Destination().OrdinaryHome() != output.RootCodexHome {
 			continue

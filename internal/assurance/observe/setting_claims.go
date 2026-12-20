@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -25,6 +26,39 @@ type RoleEntry struct {
 type SettingRelease struct {
 	Bindings map[output.Destination]ownership.DocumentBindingValue
 	Claims   map[pathauthority.Exact][]ownership.Claim
+}
+
+// RegistrationHistory groups local participants by the exact unit they register.
+// A missing key means the lookup was not made. A checked unit can have no records.
+type RegistrationHistory map[output.Footprint][]RegistrationRecord
+
+// RegistrationRecord keeps the current placement distinct from the binding
+// required by this participant. A zero placement means the route was unavailable.
+// Ordinary installations are always global here and can have several consumers.
+type RegistrationRecord struct {
+	Unit            ControlUnit
+	Subject         topology.SubjectID
+	Consumers       []target.Target
+	Current         ownership.Placement
+	RequiresBinding bool
+	Binding         pathauthority.Exact
+}
+
+// ExactActiveUnits limits additional location observations to claims that
+// could be attributed. A reservation or an ancestor does not qualify.
+func (p ClaimChecks) ExactActiveUnits(owner stateauthority.Authority) iter.Seq[ControlUnit] {
+	return func(yield func(ControlUnit) bool) {
+		for unit, check := range p.checked {
+			for _, claim := range check.Claims.Confirmed {
+				if claim.State() == ownership.ClaimActive && claim.OwnedBy(owner) && check.Placement.Matches(claim.Address()) {
+					if !yield(unit) {
+						return
+					}
+					break
+				}
+			}
+		}
+	}
 }
 
 type settingFootprint struct {
@@ -46,6 +80,7 @@ type ControlFacts struct {
 	history           map[settingFootprint]SettingHistory
 	records           map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
 	placementFailures map[output.Destination]string
+	Registrations     RegistrationHistory
 	StateMissing      bool
 }
 
@@ -157,6 +192,11 @@ func (p *ControlFacts) AddCheck(unit ControlUnit, check ClaimCheck) error {
 	}
 	p.checked[unit] = check
 	return nil
+}
+
+// CheckedPlacement returns zero if the unit has no selected observation.
+func (p ClaimChecks) CheckedPlacement(unit ControlUnit) ownership.Placement {
+	return p.checked[unit].Placement
 }
 
 func (p ClaimChecks) CheckFor(unit ControlUnit) (ClaimCheck, bool) {

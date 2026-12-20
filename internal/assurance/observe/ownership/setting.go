@@ -66,14 +66,13 @@ func ObserveSetting(facts *observe.ControlFacts, lookup observe.SettingLookup) (
 	if err != nil {
 		return observe.OwnershipObservation{}, err
 	}
-	history := observe.SettingHistory{InvalidBaseline: lookup.InvalidBaseline}
+	history := observe.SettingHistory{InvalidBaseline: lookup.InvalidBaseline, RegistrationRequired: lookup.RegistrationRequired}
 	if !lookup.Declaration.IsZero() {
 		facts.NoteConfiguration(doc, unit, lookup.Declaration)
 		history.BindingConflict = lookup.BindingConflict
 	}
 	claims := check.Claims.Confirmed
-	if lookup.RegistrationRequired {
-		history.RegistrationRequired = true
+	if lookup.RegistrationRequired && !history.BindingConflict {
 		for _, claim := range claims {
 			if claim.OwnedBy(owner) && claim.State() == ownership.ClaimActive && check.Placement.Matches(claim.Address()) {
 				if history.Registered() {

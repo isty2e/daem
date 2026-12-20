@@ -39,7 +39,7 @@ func TestCaptureHistoryRequiresSelectedActiveClaims(t *testing.T) {
 					}
 					t.Run(name, func(t *testing.T) {
 						input := fixture.observe(t, claims)
-						handoff, err := QualifyCaptureOwnership(t.Context(), input, fixture.config, fixture.placement, []output.Footprint{fixture.footprint})
+						handoff, err := QualifyCaptureOwnership(t.Context(), fixture.paths, input, fixture.config, fixture.placement, []output.Footprint{fixture.footprint})
 						if !present {
 							if !errors.Is(err, ownership.ErrClaimMissing) || handoff {
 								t.Fatal("capture admitted retained native history without its selected active claim", handoff, err)

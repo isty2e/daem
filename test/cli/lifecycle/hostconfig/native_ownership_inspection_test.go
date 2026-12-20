@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -698,4 +699,242 @@ func TestGlobalClaimMissingOnlyLocalRecord(t *testing.T) {
 	}
 	requirePlanReason(t, settingPlan(t, p, 0, "status"), reason)
 	requirePlanReason(t, settingPlan(t, p, 1, "apply", "--dry-run", "--manage-existing"), reason)
+}
+
+func TestGlobalClaimAttributionAcrossTargets(t *testing.T) {
+	p := newMCPCLIProject(t)
+	config := t.TempDir()
+	root := filepath.Join(config, "opencode")
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	manifest := piMCPManifest("global")
+	testkit.WriteFile(t, p.root, "daem.toml", manifest)
+	runMCPLock(t, p)
+	runMCPCLIExpect(t, 0, "install Pi MCP", "apply", "--manifest", p.manifestPath, "--yes")
+	testkit.WriteFile(t, p.root, "prefs.json", `{"mcpServers":{"context7":null}}`)
+	testkit.WriteFile(t, p.root, "daem.toml", strings.Replace(manifest, `["pi"]`, `["pi","opencode"]`, 1)+
+		codexSettings("global", "mcp.json", "keys", filepath.Join(p.root, "prefs.json"))+"targets=['opencode']\n")
+	runMCPLock(t, p)
+
+	for _, tc := range []struct{ name, piHome, reason string }{
+		{"shared", root, "ownership_conflict"},
+		{"unresolved", t.TempDir(), "ownership_observation_missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PI_CODING_AGENT_DIR", tc.piHome)
+			checkOpenCodeClaim(t, p, filepath.Join(root, "mcp.json"), []string{"mcpServers", "context7"}, tc.reason)
+		})
+	}
+}
+
+func checkOpenCodeClaim(t *testing.T, p mcpCLIProject, live string, key []string, reason string) {
+	t.Helper()
+	for _, options := range [][]string{{"--target", "opencode"}, nil} {
+		report := inventoryAt(t, p, []string{live}, options...)
+		if !slices.ContainsFunc(report.Blocked, func(row inventoryRow) bool {
+			return row.Path == "~/.config/opencode/"+filepath.Base(live) && row.Reason == reason && slices.Equal(row.Key, key)
+		}) {
+			t.Errorf("inventory %v: want %s for %v, got %+v", options, reason, key, report)
+		}
+		plan := settingPlan(t, p, 0, append([]string{"status"}, options...)...)
+		matched := false
+		for _, action := range plan.Actions {
+			if action.Target == "opencode" && action.Reason == reason && slices.Equal(action.KeyPath, key) {
+				matched = true
+			}
+		}
+		if !matched {
+			t.Errorf("status %v: want %s for %v, got %+v", options, reason, key, plan.Actions)
+		}
+	}
+}
+
+func TestGlobalClaimThroughDocumentLink(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		linkedAtInstall bool
+	}{
+		{"mixed document", true},
+		{"retargeted after separate installs", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newMCPCLIProject(t)
+			config := t.TempDir()
+			root := filepath.Join(config, "opencode")
+			t.Setenv("XDG_CONFIG_HOME", config)
+			t.Setenv("PI_CODING_AGENT_DIR", root)
+			link := filepath.Join(root, "mcp.json")
+			linkPi := func() {
+				t.Helper()
+				if err := os.Symlink("shared.json", link); err != nil {
+					t.Skip(err)
+				}
+			}
+			manifest := strings.Replace(piMCPManifest("global"), `["pi"]`, `["pi","opencode"]`, 1)
+			if tc.linkedAtInstall {
+				testkit.WriteFile(t, root, "shared.json", "{}")
+				linkPi()
+				testkit.WriteFile(t, p.root, "pi.json", `{"theme":"green"}`)
+				manifest += codexSettings("global", "shared.json", "keys", filepath.Join(p.root, "pi.json")) + "targets=['pi']\n"
+			}
+			testkit.WriteFile(t, p.root, "daem.toml", manifest)
+			runMCPLock(t, p)
+			runMCPCLIExpect(t, 0, "install Pi MCP", "apply", "--manifest", p.manifestPath, "--yes")
+			testkit.WriteFile(t, p.root, "other.json", `{"mcpServers":{"context7":null}}`)
+			settings := codexSettings("global", "shared.json", "keys", filepath.Join(p.root, "other.json"))
+			testkit.WriteFile(t, p.root, "daem.toml", manifest+strings.Replace(settings, "'prefs'", "'other'", 1)+"targets=['opencode']\n")
+			runMCPLock(t, p)
+			if !tc.linkedAtInstall {
+				runMCPCLIExpect(t, 0, "install OpenCode separately", "apply", "--manifest", p.manifestPath, "--yes")
+				checkOtherPreviews(t, p, "/mcpServers/context7", true)
+				if err := os.Rename(link, filepath.Join(root, "previous.json")); err != nil {
+					t.Fatal(err)
+				}
+				linkPi()
+				checkOtherPreviews(t, p, "/mcpServers/context7", false)
+			}
+			checkOpenCodeClaim(t, p, filepath.Join(root, "shared.json"), []string{"mcpServers", "context7"}, "ownership_conflict")
+		})
+	}
+}
+
+func TestGlobalClaimInSavedHookProfile(t *testing.T) {
+	p := newMCPCLIProject(t)
+	config := t.TempDir()
+	root := filepath.Join(config, "opencode")
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+	const manifest = `version=1
+targets=['claude-code','opencode']
+[[hook]]
+name='demo'
+scope='global'
+targets=['claude-code']
+event='Stop'
+command='echo hello'
+`
+	testkit.WriteFile(t, p.root, "daem.toml", manifest)
+	runMCPLock(t, p)
+	runMCPCLIExpect(t, 0, "install Claude hook", "apply", "--manifest", p.manifestPath, "--yes")
+	testkit.WriteFile(t, p.root, "prefs.json", `{"hooks":null}`)
+	testkit.WriteFile(t, p.root, "daem.toml", manifest+codexSettings("global", "settings.json", "keys", filepath.Join(p.root, "prefs.json"))+"targets=['opencode']\n")
+	runMCPLock(t, p)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	checkOpenCodeClaim(t, p, filepath.Join(root, "settings.json"), []string{"hooks"}, "ownership_conflict")
+}
+
+func checkOtherPreviews(t *testing.T, p mcpCLIProject, key string, allowed bool) {
+	t.Helper()
+	for _, command := range [][]string{{"replace", "agent-config", "other"}, {"import", "agent-config", "other", "--update-source"}} {
+		code, out, stderr := runMCPCLI(t, append(command, "--manifest", p.manifestPath, "--key", key, "--dry-run", "--json")...)
+		var result struct{ Fingerprint string }
+		if err := json.Unmarshal([]byte(out), &result); err != nil || (code == 0) != allowed || (result.Fingerprint != "") != allowed {
+			t.Errorf("%v: allowed=%t, exit %d: %s %s", command, allowed, code, out, stderr)
+		}
+	}
+}
+
+func TestGlobalClaimBindingAndCurrentLocation(t *testing.T) {
+	p := newMCPCLIProject(t)
+	old, next := t.TempDir(), t.TempDir()
+	x, y := filepath.Join(next, "opencode"), filepath.Join(old, "opencode")
+	t.Setenv("XDG_CONFIG_HOME", next)
+	t.Setenv("CODEX_HOME", y)
+	testkit.WriteFile(t, p.root, "prefs.json", `{"theme":"dark"}`)
+	settings := codexSettings("global", "prefs.json", "keys", filepath.Join(p.root, "prefs.json"))
+	first := "version=1\ntargets=['codex','opencode']\n" + settings + "targets=['codex']\nsyntax='json'\n"
+	testkit.WriteFile(t, p.root, "daem.toml", first)
+	runMCPLock(t, p)
+	runMCPCLIExpect(t, 0, "install Codex at Y", "apply", "--manifest", p.manifestPath, "--yes")
+	state := testkit.ReadFile(t, filepath.Join(p.root, ".daem", "state.json"))
+	testkit.WriteFile(t, p.root, "daem.toml", first+strings.Replace(settings, "'prefs'", "'other'", 1)+"targets=['opencode']\n")
+	runMCPLock(t, p)
+
+	check := func(reason, recordBlock string) {
+		t.Helper()
+		for _, options := range [][]string{{"--target", "opencode"}, nil} {
+			plan := settingPlan(t, p, 0, append([]string{"status"}, options...)...)
+			var request, record string
+			for _, action := range plan.Actions {
+				switch action.Target {
+				case "opencode":
+					request = action.Reason
+				case "codex":
+					record = action.Reason
+				}
+			}
+			if request != reason || options == nil && recordBlock != "" && record != recordBlock {
+				t.Errorf("status %v: want %s on request, got %+v", options, reason, plan.Actions)
+			}
+			report := inventoryAt(t, p, []string{filepath.Join(x, "prefs.json"), filepath.Join(y, "prefs.json")}, options...)
+			blocked := make(map[string]string)
+			for _, row := range report.Blocked {
+				blocked[row.Path] = row.Reason
+			}
+			if blocked["~/.config/opencode/prefs.json"] != reason || options == nil && blocked["@codex-home/prefs.json"] != recordBlock {
+				t.Errorf("inventory %v: want %s on request, got %+v", options, reason, report)
+			}
+		}
+	}
+	// Codex now reads at X, but its binding still accounts for the claim at Y.
+	t.Setenv("XDG_CONFIG_HOME", old)
+	t.Setenv("CODEX_HOME", x)
+	check("ownership_conflict", "ownership_state_conflict")
+
+	t.Setenv("XDG_CONFIG_HOME", next)
+	t.Setenv("CODEX_HOME", y)
+	runMCPCLIExpect(t, 0, "install OpenCode at X", "apply", "--manifest", p.manifestPath, "--yes")
+	checkOtherPreviews(t, p, "/theme", true)
+	// Even a valid OpenCode record at X cannot repair the Codex binding.
+	t.Setenv("CODEX_HOME", x)
+	check("ownership_conflict", "ownership_state_conflict")
+	checkOtherPreviews(t, p, "/theme", false)
+	testkit.WriteFile(t, x, "prefs.json", `{"theme":"local"}`)
+	requirePlanReason(t, settingPlan(t, p, 1, "apply", "--dry-run", "--only", "agent-config/other", "--key", "/theme"), "ownership_conflict")
+	checkOtherPreviews(t, p, "/theme", false)
+	t.Setenv("CODEX_HOME", y)
+	// Lose the OpenCode row but leave both claims and bindings. The
+	// Codex record at Y cannot account for X. Moving it introduces a
+	// current conflict without changing which claim its binding backs.
+	testkit.WriteFile(t, p.root, ".daem/state.json", string(state))
+	check("ownership_state_conflict", "")
+	t.Setenv("CODEX_HOME", x)
+	check("ownership_conflict", "ownership_state_conflict")
+	if err := os.Remove(filepath.Join(x, "prefs.json")); err != nil {
+		t.Fatal(err)
+	}
+	check("ownership_conflict", "ownership_state_conflict")
+}
+
+func TestGlobalClaimAfterCodexFileLinkChanges(t *testing.T) {
+	p := newMCPCLIProject(t)
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	link := filepath.Join(home, "config.toml")
+	if err := os.Symlink("shared.toml", link); err != nil {
+		t.Skip(err)
+	}
+	testkit.WriteFile(t, home, "shared.toml", "")
+	const server = "[[mcp_server]]\nname='demo'\nscope='global'\ntransport='stdio'\ncommand='echo'\n"
+	manifest := codexProjectHeader + server + codexSettings("global", "shared.toml", "keys", filepath.Join(p.root, "prefs.toml"))
+	testkit.WriteFile(t, p.root, "daem.toml", manifest)
+	testkit.WriteFile(t, p.root, "prefs.toml", "model='local'\n")
+	runMCPLock(t, p)
+	runMCPCLIExpect(t, 0, "install through shared Codex file", "apply", "--manifest", p.manifestPath, "--yes")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, home, "other.toml", "")
+	if err := os.Symlink("other.toml", link); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, p.root, "prefs.toml", "model='local'\n[mcp_servers]\ndemo='local'\n")
+	runMCPLock(t, p)
+	report := inventoryAt(t, p, []string{filepath.Join(home, "shared.toml"), filepath.Join(home, "other.toml")})
+	if !slices.ContainsFunc(report.Blocked, func(row inventoryRow) bool {
+		return row.Reason == "ownership_observation_missing" && slices.Equal(row.Key, []string{"mcp_servers", "demo"})
+	}) {
+		t.Errorf("unbound history with unchanged Codex home: %+v", report)
+	}
+	requirePlanReason(t, settingPlan(t, p, 0, "status"), "ownership_observation_missing")
 }

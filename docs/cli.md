@@ -1680,6 +1680,14 @@ handlers and individual configuration keys, read the three sections as follows:
   or conflict. A conflict can affect a recorded setting, so you may see it
   in both `managed` and `blocked`.
 
+`--target` limits the report. It does not hide a conflict with another
+target. For example, if Pi manages an MCP entry in a file that OpenCode
+also uses, `daem list outputs --target opencode` still reports a conflict
+on a request for the same key. If the claim remains but daem cannot tell
+whether the Pi record accounts for it, you may see
+`ownership_observation_missing`. Check the configured directories and
+symbolic links before assuming a record was lost.
+
 `unmanaged` tells you what daem found, not whether it can adopt the setting.
 For example, if `PI_CODING_AGENT_DIR` points to the project's `.pi` directory,
 a matching MCP server can appear here. To adopt it, daem requires separate

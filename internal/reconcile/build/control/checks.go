@@ -102,6 +102,47 @@ func comparisonBasis(current ownership.Placement, history observe.SettingHistory
 	return current
 }
 
+// A registered participant can still have a competitor outside the report.
+// Only a new request needs to distinguish a missing record from unknown history.
+func (c Checks) attributeClaim(p participant, address ownership.ManagedAddress) Finding {
+	if c.Facts.StateMissing {
+		return Finding{reconcile.ReasonOwnershipStateConflict, "active registration has no local State file"}
+	}
+	records, checked := c.Facts.Registrations[address.Footprint()]
+	if !checked && !p.requiresClaim {
+		return Finding{reconcile.ReasonOwnershipObservationMissing, "local records for the active registration were not checked"}
+	}
+	unresolved := false
+	for _, record := range records {
+		if p.requiresClaim && record.Unit == p.unit || slices.Contains(p.linked, record.Unit) {
+			continue
+		}
+		// A route at X competes here even when its binding says Y. A
+		// binding at X can explain the claim even when the route moved.
+		if record.Current.Matches(address) {
+			return Finding{reconcile.ReasonOwnershipConflict, "another managed output uses the requested location"}
+		}
+		if !record.RequiresBinding || record.Binding.IsZero() {
+			unresolved = true
+			continue
+		}
+		path := address.PathAuthority()
+		if record.Binding.Equal(path) {
+			return Finding{reconcile.ReasonOwnershipConflict, "another configuration is registered at the requested location"}
+		}
+		if !p.requiresClaim && record.Binding.MayContain(path) && path.MayContain(record.Binding) {
+			unresolved = true
+		}
+	}
+	if p.requiresClaim {
+		return Finding{}
+	}
+	if unresolved {
+		return Finding{reconcile.ReasonOwnershipObservationMissing, "cannot determine which local State record accounts for the active registration"}
+	}
+	return Finding{reconcile.ReasonOwnershipStateConflict, "active registration has no matching local State record"}
+}
+
 func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 	var finding Finding
 	var registration ownership.Claim
@@ -153,7 +194,15 @@ func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 				continue
 			}
 			if check.Placement.Matches(address) {
+				if history.BindingConflict {
+					// An exact claim at the new route cannot repair this record.
+					continue
+				}
 				if p.requiresClaim && (p.ordinary || history.Registration == address) {
+					if competitor := c.attributeClaim(p, address); competitor.Reason != "" {
+						finding = finding.Stronger(competitor)
+						continue
+					}
 					if _, exact := check.Placement.ExactAddress(); p.ordinary && !exact {
 						finding = finding.Stronger(Finding{reconcile.ReasonOwnershipObservationMissing, "an ordinary registration requires exact placement"})
 					}
@@ -161,11 +210,7 @@ func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 					continue
 				}
 				if p.global && !p.requiresClaim {
-					detail := "active registration has no matching local State record"
-					if c.Facts.StateMissing {
-						detail = "active registration has no local State file"
-					}
-					finding = finding.Stronger(Finding{reconcile.ReasonOwnershipStateConflict, detail})
+					finding = finding.Stronger(c.attributeClaim(p, address))
 					continue
 				}
 			}
@@ -193,10 +238,15 @@ func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 		if !p.ordinary && peer.Document().Scope() == target.ScopeProject && !record.RegistrationRequired {
 			continue
 		}
+		other, _ := c.Facts.CheckFor(peer)
+		// Keep the failed binding on its own record. Another use of the
+		// same unit still sees this record's current placement as interference.
+		if history.BindingConflict && check.Placement == other.Placement {
+			continue
+		}
 		if relation == ownership.Confirmed {
 			return Finding{reconcile.ReasonOwnershipConflict, "multiple outputs resolve to overlapping managed addresses"}, ownership.Claim{}
 		}
-		other, _ := c.Facts.CheckFor(peer)
 		if basis.Intersection(comparisonBasis(other.Placement, record)) != ownership.Disjoint {
 			uncertain = true
 		}

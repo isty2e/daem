@@ -47,16 +47,20 @@ model {
         `ownership.Claim` is reserved or active. A reserved claim excludes competitors and carries exactly one
         operation ID. An active claim has no operation ID and supplies settled ownership for update or removal,
         subject to the effect\'s other checks. Equal live data, a document binding, a source lock, or a conditional
-        acquire intent cannot stand in for this durable fact.
+        acquire intent cannot stand in for this durable fact. A claim names no declaration or target. Several
+        compatible hook handlers can share one claim. Readiness matches the owner, entry and footprint
+        against records from every target, including those outside the report.
       '''
       link ../../internal/output/ownership/claim.go 'Claim identity and state-dependent fields'
+      link ../../internal/assurance/observe/ownership/registrations.go 'Current placements and retained bindings by footprint'
       link ../../internal/output/ownership/registry_test.go 'Disjoint keys versus overlapping claims'
     }
     documentBinding = domainObject 'Native document binding' 'One exact physical namespace per owner and destination.' {
       description '''
         `ownership.DocumentBinding` records the selected physical namespace for an owner and portable destination.
-        A physical document can have several bindings. A binding grants neither exclusive ownership nor permission
-        to write. Before/after membership determines whether a binding is retained, created, or retired. Changing
+        A physical document can have several bindings. If a path now leads to a different file, its binding
+        still identifies the recorded location. It cannot authorize a write at either location on its own.
+        Membership before and after the operation determines which bindings to keep, add or retire. Changing
         the exact target of an existing binding requires explicit transfer rather than accepting an alias retarget.
       '''
       link ../../internal/output/ownership/document_binding.go 'Binding identity and target'
@@ -90,7 +94,7 @@ model {
   daem.owners.outputIdentity.claim .domainRelation daem.owners.outputIdentity.managedAddress 'Claims exactly one address'
   daem.owners.outputIdentity.claim .domainRelation daem.owners.assurance.stateAuthority 'Belongs to one State owner'
   daem.owners.outputIdentity.documentBinding .domainRelation daem.owners.assurance.stateAuthority 'Keyed by this owner and a destination'
-  daem.owners.outputIdentity.documentBinding .domainRelation daem.owners.assurance.physicalPath 'Binds to a verified physical document'
+  daem.owners.outputIdentity.documentBinding .domainRelation daem.owners.assurance.physicalPath 'Records the physical entry at registration'
   daem.owners.outputIdentity.permissionProtection .domainRelation daem.owners.assurance.stateAuthority 'Records the invocation owner'
   daem.owners.outputIdentity.permissionProtection .domainRelation daem.owners.outputIdentity.documentBinding 'Captures each protected document’s binding cohort'
   daem.owners.assurance.carrierClaim .domainRelation daem.owners.assurance.stateAuthority 'Uses the same State owner key, not an output claim'
@@ -103,7 +107,8 @@ views 'Domain model' {
     description '''
       Two State owners can hold disjoint key footprints in one physical document. A whole-file claim overlaps
       all of them. Separately, a pending invocation protects the entire document even if the Registry has no
-      claims. A binding tells daem where the logical document is; it cannot authorize a write to it.
+      claims. A binding records where a document was managed. Its current route can compete at a different
+      file without moving the binding or the claim.
     '''
     link ../../internal/output/ownership/registry_test.go 'Overlapping and disjoint claims'
     link ../../internal/output/ownership/protection_test.go 'Protection fences with zero claims'

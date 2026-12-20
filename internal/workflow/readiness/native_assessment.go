@@ -310,6 +310,24 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	return ordinary, nil
 }
 
+// SelectedOwnership compares the units of a capture or replacement against
+// the full registration history without adding other targets to the operation.
+func (input NativeAssessmentInput) SelectedOwnership(ctx context.Context, paths daempaths.Paths, projection journalobservation.OwnershipProjection, units []observe.ControlUnit) (ownershipobserve.Result, error) {
+	result := ownershipobserve.Result{Owner: input.Owner, OwnerReference: input.OwnerReference, ApprovalRegistry: ownershipobserve.ForApproval(input.Registry)}
+	for _, unit := range units {
+		if result.ControlFacts.CheckedPlacement(unit) != (ownership.Placement{}) {
+			continue
+		}
+		if err := collectNativeOwnership(ctx, projection, unit.Document(), unit.Footprint(), &result); err != nil {
+			return ownershipobserve.Result{}, err
+		}
+	}
+	if err := result.ObserveRegistrations(ctx, paths, input.Documents.Evidence().BeforeState(), input.Budget); err != nil {
+		return ownershipobserve.Result{}, err
+	}
+	return result, nil
+}
+
 func collectNativeOwnership(ctx context.Context, projection journalobservation.OwnershipProjection, alias aggregate.DocumentAddress, footprint output.Footprint, result *ownershipobserve.Result) error {
 	lookup, err := projection.Setting(ctx, alias, footprint)
 	if err != nil {
