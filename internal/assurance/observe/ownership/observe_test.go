@@ -197,6 +197,49 @@ func testManagedPathState(
 	return state
 }
 
+func TestBuildSkipsOnlyDocumentsUnderAnUnavailableHome(t *testing.T) {
+	root := canonicalRoot(t)
+	selection, err := targetselection.ForDiagnostics([]string{"codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := func(id aggregate.MCPPlacementID) aggregate.ProjectionAddress {
+		t.Helper()
+		placement, ok := aggregate.MCPPlacementForID(id)
+		if !ok {
+			t.Fatalf("unknown placement %q", id)
+		}
+		contract, err := placement.ProjectionContract("search")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return contract.Address()
+	}
+	project := address(aggregate.MCPPlacementCodexProject)
+	global := address(aggregate.MCPPlacementCodexGlobal)
+	result, err := Build(Input{
+		Paths: testPaths(root), Selection: selection, Registry: outputownership.EmptyRegistry(),
+		ReportLocationFailures: true, UnavailableHome: output.RootCodexHome,
+		Aggregates:         []aggregate.ProjectionAddress{project},
+		RecordedAggregates: []aggregate.ProjectionAddress{global},
+		Resolver: func(destination output.Destination) (string, error) {
+			if destination != project.Document().AggregateRoot() {
+				t.Fatalf("unexpected lookup under unavailable home: %q", destination)
+			}
+			return filepath.Join(root, ".codex", "config.toml"), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.ControlFacts.Unlocated(global.Document()) {
+		t.Fatal("recorded global document must be marked unavailable to readers")
+	}
+	if _, checked := result.ControlFacts.CheckFor(observe.DocumentUnit(project.Document(), project.Footprint())); !checked {
+		t.Fatal("project document was not checked")
+	}
+}
+
 func TestBuildObservesSelectedGlobalAggregateProjectionAtExactContentPath(t *testing.T) {
 	root := canonicalRoot(t)
 	paths := testPaths(root)

@@ -104,6 +104,9 @@ func Build(input Input) (Result, error) {
 			required[address] = true
 		}
 	}
+	usesUnavailableHome := func(destination output.Destination) bool {
+		return input.ReportLocationFailures && input.UnavailableHome != "" && destination.OrdinaryHome() == input.UnavailableHome
+	}
 	locations := make(map[aggregate.DocumentAddress]mutation.DirectoryEntryAuthorityObservation)
 	settings.Entries = make(map[aggregate.DocumentAddress]observe.RoleEntry)
 	addProjection := func(address aggregate.ProjectionAddress) error {
@@ -114,8 +117,12 @@ func Build(input Input) (Result, error) {
 		if _, checked := settings.CheckFor(observe.DocumentUnit(document, address.Footprint())); checked {
 			return nil
 		}
-		entry, located := settings.Entries[document]
-		if !located {
+		entry, attempted := settings.Entries[document]
+		if !attempted {
+			if usesUnavailableHome(document.AggregateRoot()) {
+				settings.Entries[document] = observe.RoleEntry{}
+				return nil
+			}
 			resolved, err := input.Resolver(document.AggregateRoot())
 			if err != nil {
 				if input.ReportLocationFailures && errors.Is(err, hostpath.ErrSelectedRoot) {
@@ -157,7 +164,7 @@ func Build(input Input) (Result, error) {
 
 	resolvedPaths := make(map[output.Destination]string)
 	addPath := func(scope target.Scope, destination output.Destination) error {
-		if input.ReportLocationFailures && input.UnavailableHome != "" && destination.OrdinaryHome() == input.UnavailableHome {
+		if usesUnavailableHome(destination) {
 			return nil
 		}
 		unit := observe.PathUnit(destination)
