@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -20,8 +18,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/workmeasure"
 	"github.com/isty2e/daem/internal/executionidentity"
 	"github.com/isty2e/daem/internal/output/ownership"
-	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/supply/artifact"
@@ -163,18 +159,6 @@ func prepareNativeInvocations(ctx context.Context, current commandPlan, leases *
 		program.commands[command.key] = configurationinvocation.New(program.documents, reads, command.rewrite, protected, configurationinvocation.CallerContext())
 	}
 	return program, nil
-}
-
-func nativeInvocationRewrite(current commandPlan, key desiredextension.CarrierKey, operation lock.OperationKind) (relationhost.NativeSettingsRewrites, error) {
-	profile, err := relationhost.NativeSettingsProfileFor(key, operation)
-	if err != nil {
-		return relationhost.NativeSettingsRewrites{}, err
-	}
-	var groups [][]aggregate.DocumentAddress
-	for _, group := range current.assessment.NativeApproval {
-		groups = append(groups, group.Aliases)
-	}
-	return profile.BindInvocationRewrites(current.context.Paths, groups)
 }
 
 func (program *nativeInvocationProgram) commitCorrelation(ctx context.Context, budget *physicalwork.Budget, commit func(*rootedpath.EntryAuthority) (durable.Snapshot, error)) (state durable.Snapshot, returnErr error) {

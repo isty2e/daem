@@ -4,11 +4,15 @@ views {
     description '''
       Refresh compares the requested keys and files with recorded membership and checks the current values.
       A request to manage zero keys still requires Apply if the file is under whole-file management.
-      The same protection plan determines which host rewrites are allowed and what to compare after invocation.
+      Refresh resolves the host’s private paths and possible rewrites once per plan. The registry fence includes
+      both, even without a native declaration. The current aliases determine which entries can change: a Pi refresh
+      interprets each settings layer separately, while a Codex refresh can update a marketplace, not its plugins.
       Routes without a native protection requirement use a direct subprocess. Refresh does not retry a started
       command or roll back its host effects.
     '''
     link ../internal/workflow/refresh/plan.go 'Locked route and disclosure'
+    link ../internal/assurance/observe/relation/host/settings_profile.go 'Resolved settings files and per-operation rewrite rules'
+    link ../internal/workflow/refresh/protection_fence.go 'Fence the same files even without native declarations'
     link ../internal/workflow/readiness/preservation.go 'Verified requests, recorded members and observed file hashes'
     link ../internal/reconcile/build/setting/preservation.go 'Settlement and preservation rules shared with Apply'
     link ../internal/workflow/refresh/execute.go 'Reservation, invocation and outcome'
@@ -24,7 +28,7 @@ views {
     daem.commands.refresh -> daem.io.conversion 'Attempt eligible metadata conversion and replan if needed before acquiring refresh leases'
     daem.commands.refresh -> daem.io.leases 'Acquire the selected domains'
     daem.commands.refresh -> daem.io.observe 'Reobserve inputs and compare the current plan'
-    daem.commands.refresh -> daem.services.invocation 'Bind protection to verified settings and allowed rewrites'
+    daem.commands.refresh -> daem.services.invocation 'Bind the permitted rewrites to the current aliases'
     daem.commands.refresh -> daem.barrier 'Reserve the refresh frontier and validate before launch'
     daem.commands.refresh -> daem.services.invocation 'Consume the prepared native invocation'
     daem.services.invocation -> daem.services.protection 'Execute the prepared protected invocation'

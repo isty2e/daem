@@ -60,17 +60,44 @@ var delegatedRelationVerifiedFields = []string{
 	"target",
 }
 
-var delegatedNativeMembershipFields = map[desiredextension.Carrier][]string{
-	desiredextension.CarrierClaudeCodePlugin:     {"enabledPlugins"},
-	desiredextension.CarrierCodexPlugin:          {"plugins", "marketplaces"},
-	desiredextension.CarrierOpenCodePlugin:       {"plugin"},
-	desiredextension.CarrierPiPackage:            {"packages", "extensions", "skills"},
-	desiredextension.CarrierAntigravityCLIPlugin: nil,
+// SettingsWrite identifies the namespace to exclude or the entry a host
+// operation can rewrite. Direct projection still requires its own authority.
+type SettingsWrite uint8
+
+const (
+	InstalledPluginRoots SettingsWrite = iota + 1
+	PluginCandidateFiles
+	ImportedPluginStore
+	PluginRegistration
+	MarketplaceRegistration
+	PackageInSelectedScope
+	PackagesInBothScopes
+)
+
+type nativeSettings struct {
+	membership      []string
+	change, refresh SettingsWrite
+}
+
+// SettingsWrite returns the settings contract of an admitted operation.
+func (p DelegatedRouteProfile) SettingsWrite(operation Operation) (SettingsWrite, bool) {
+	if _, admitted := p.OperationRoute(operation); !admitted {
+		return 0, false
+	}
+	switch operation {
+	case OperationInstall, OperationRemove:
+		return p.settings.change, true
+	case OperationRefresh:
+		return p.settings.refresh, true
+	default:
+		return 0, false
+	}
 }
 
 // DelegatedRouteProfile selects a carrier, target, admitted scopes, and a
 // closed operation-indexed route set. It owns no host attempt outcome.
 type DelegatedRouteProfile struct {
+	settings               nativeSettings
 	carrier                desiredextension.Carrier
 	target                 target.Target
 	allowedScopes          []target.Scope
@@ -97,10 +124,7 @@ func (profile DelegatedRouteProfile) NativeMembershipKeys() ([]output.KeyPath, e
 	if err := profile.validate(); err != nil {
 		return nil, err
 	}
-	fields, known := delegatedNativeMembershipFields[profile.carrier]
-	if !known {
-		return nil, fmt.Errorf("native membership coverage is missing for carrier %q", profile.carrier)
-	}
+	fields := profile.settings.membership
 	keys := make([]output.KeyPath, 0, len(fields))
 	for _, field := range fields {
 		key, err := output.NewKeyPath(field)
@@ -214,6 +238,9 @@ func (profile DelegatedRouteProfile) validate() error {
 			admittedScopes,
 		)
 	}
+	if profile.settings.change == 0 || profile.settings.refresh == 0 {
+		return fmt.Errorf("missing settings write contract for %q", profile.carrier)
+	}
 	if len(profile.operationRoutes) == 0 {
 		return fmt.Errorf("delegated carrier %q requires operation routes", profile.carrier)
 	}
@@ -276,6 +303,7 @@ func profileDelegatedRoutes(selectedTarget target.Target) []DelegatedRouteProfil
 }
 
 func cloneDelegatedRouteProfile(profile DelegatedRouteProfile) DelegatedRouteProfile {
+	profile.settings.membership = slices.Clone(profile.settings.membership)
 	profile.allowedScopes = append([]target.Scope(nil), profile.allowedScopes...)
 	profile.operationRoutes = append([]OperationRoute(nil), profile.operationRoutes...)
 	profile.removalDossiers = append([]delegatedRemovalDossierRow(nil), profile.removalDossiers...)
@@ -303,30 +331,35 @@ func mustDelegatedRouteProfile(profile DelegatedRouteProfile) DelegatedRouteProf
 var delegatedRouteProfiles = []DelegatedRouteProfile{
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierClaudeCodePlugin, target.TargetClaudeCode,
 		claudeCodePluginPlacementID,
+		nativeSettings{membership: []string{"enabledPlugins"}, change: InstalledPluginRoots, refresh: InstalledPluginRoots},
 		claudePluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, claudeCodePluginInstallRouteID, claudeCodePluginAdapterV1),
 		delegatedOperationRoute(OperationRemove, claudeCodePluginRemoveRouteID, claudeCodePluginRemoveV1),
 		delegatedOperationRoute(OperationRefresh, claudeCodePluginRefreshRouteID, claudeCodePluginRefreshV1)),
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierCodexPlugin, target.TargetCodex,
 		codexPluginPlacementID,
+		nativeSettings{membership: []string{"plugins", "marketplaces"}, change: PluginRegistration, refresh: MarketplaceRegistration},
 		codexPluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, codexPluginInstallRouteID, codexPluginAdapterV1),
 		delegatedOperationRoute(OperationRemove, codexPluginRemoveRouteID, codexPluginRemoveV1),
 		delegatedOperationRoute(OperationRefresh, codexPluginRefreshRouteID, codexPluginRefreshV1)),
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierOpenCodePlugin, target.TargetOpenCode,
 		openCodePluginPlacementID,
+		nativeSettings{membership: []string{"plugin"}, change: PluginCandidateFiles, refresh: PluginCandidateFiles},
 		openCodePluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, openCodePluginInstallRouteID, openCodePluginAdapterV1),
 		delegatedOperationRoute(OperationRemove, openCodePluginRemoveRouteID, openCodePluginRemoveV1),
 		delegatedOperationRoute(OperationRefresh, openCodePluginRefreshRouteID, openCodePluginRefreshV1)),
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierPiPackage, target.TargetPi,
 		piPackagePlacementID,
+		nativeSettings{membership: []string{"packages", "extensions", "skills"}, change: PackageInSelectedScope, refresh: PackagesInBothScopes},
 		piPackageRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, piPackageInstallRouteID, piPackageAdapterV1),
 		delegatedOperationRoute(OperationRemove, piPackageRemoveRouteID, piPackageRemoveV1),
 		delegatedOperationRoute(OperationRefresh, piPackageRefreshRouteID, piPackageRefreshV1)),
 	newDelegatedRouteProfileWithRemovalSubset(desiredextension.CarrierAntigravityCLIPlugin, target.TargetAntigravityCLI,
 		antigravityCLIPluginPlacementID,
+		nativeSettings{change: ImportedPluginStore, refresh: ImportedPluginStore},
 		antigravityCLIPluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, antigravityCLIPluginInstallID, antigravityCLIPluginAdapterV1),
 		delegatedOperationRoute(OperationRemove, antigravityCLIPluginRemoveID, antigravityCLIPluginRemoveV1),
@@ -355,10 +388,12 @@ func newDelegatedRouteProfileWithRemoval(
 	carrier desiredextension.Carrier,
 	selectedTarget target.Target,
 	correlationID string,
+	settings nativeSettings,
 	removalDossiers []delegatedRemovalDossierRow,
 	routeSpecs ...delegatedOperationRouteSpec,
 ) DelegatedRouteProfile {
 	profile := newDelegatedRouteProfileValue(carrier, selectedTarget, correlationID, routeSpecs...)
+	profile.settings = settings
 	profile.removalDossiers = append([]delegatedRemovalDossierRow(nil), removalDossiers...)
 	return mustDelegatedRouteProfile(profile)
 }
@@ -367,6 +402,7 @@ func newDelegatedRouteProfileWithRemovalSubset(
 	carrier desiredextension.Carrier,
 	selectedTarget target.Target,
 	correlationID string,
+	settings nativeSettings,
 	removalDossiers []delegatedRemovalDossierRow,
 	routeSpecs ...delegatedOperationRouteSpec,
 ) DelegatedRouteProfile {
@@ -376,6 +412,7 @@ func newDelegatedRouteProfileWithRemovalSubset(
 		correlationID,
 		routeSpecs...,
 	)
+	profile.settings = settings
 	profile.removalDossiers = append(
 		[]delegatedRemovalDossierRow(nil),
 		removalDossiers...,

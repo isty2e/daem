@@ -480,6 +480,33 @@ func delegatedRelationOperationContracts(
 	return contracts, nil
 }
 
+// DelegatedSettings resolves both permissions from the same profile and
+// source-class dossier as the lock, without requiring a current declaration.
+func DelegatedSettings(key desiredextension.CarrierKey, operation OperationKind) (profile.SettingsWrite, ActuationKind, error) {
+	if err := key.Validate(); err != nil {
+		return 0, "", err
+	}
+	spec, known := delegatedRelationCarrierSpecFor(key.Carrier())
+	selected, mapped := delegatedProfileOperation(operation)
+	if !known || !mapped {
+		return 0, "", fmt.Errorf("unsupported carrier operation %q", operation)
+	}
+	write, admitted := spec.Profile.SettingsWrite(selected)
+	if !admitted {
+		return 0, "", fmt.Errorf("carrier has no settings contract for %q", operation)
+	}
+	inputs, err := delegatedRelationOperationInputs(spec, key)
+	if err != nil {
+		return 0, "", err
+	}
+	for _, input := range inputs {
+		if input.Operation == operation {
+			return write, input.Actuation, nil
+		}
+	}
+	return 0, "", fmt.Errorf("carrier source has no admitted %q operation", operation)
+}
+
 func delegatedProfileOperation(operation OperationKind) (profile.Operation, bool) {
 	switch operation {
 	case OperationInstall:

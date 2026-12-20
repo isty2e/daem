@@ -19,7 +19,7 @@ type refreshProtectionFence struct {
 
 // observeRefreshProtectionFence also covers callers without native declarations:
 // removing a declaration cannot authorize bypassing existing safety work.
-func observeRefreshProtectionFence(ctx context.Context, paths daempaths.Paths, profile relationhost.NativeSettingsProfile) (refreshProtectionFence, error) {
+func observeRefreshProtectionFence(ctx context.Context, paths daempaths.Paths, settings relationhost.SettingsBinding) (refreshProtectionFence, error) {
 	budget := physicalwork.NewCaptureBudget(nil)
 	registry, err := ownershipstore.ReadProtectionRegistryBounded(ctx, paths.OwnershipRegistryPath, physicalwork.MaximumPhysicalPathDepth, budget)
 	if err != nil {
@@ -37,11 +37,7 @@ func observeRefreshProtectionFence(ctx context.Context, paths daempaths.Paths, p
 		return refreshProtectionFence{}, err
 	}
 	var result refreshProtectionFence
-	opaque, err := profile.FencePaths(paths, budget)
-	if err != nil {
-		return refreshProtectionFence{}, err
-	}
-	for _, namespace := range opaque {
+	for _, namespace := range settings.FencePaths() {
 		result.requests = append(result.requests, mutation.PhysicalAuthorityRequest{Path: namespace.Path(), Target: string(namespace.Target()), Scope: string(namespace.Scope())})
 	}
 	physical, err := mutation.NewPhysicalAuthoritySet(result.requests...)

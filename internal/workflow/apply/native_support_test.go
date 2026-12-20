@@ -6,8 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
+	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
 	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/target"
@@ -40,13 +43,17 @@ func TestNativeSupportUsesActualExtensionExecution(t *testing.T) {
 			t.Fatal(err)
 		}
 		assessment := readiness.Assessment{CurrentState: before, Reconciliation: result}
-		err = checkNativeCommandSupport(assessment)
+		planned := commandPlan{assessment: assessment, context: commandContext{
+			Paths:            daempaths.Paths{ManifestRoot: t.TempDir()},
+			PersistenceEpoch: readiness.NewPersistenceEpochWithBudget(before, durablecarrier.EmptyGlobalCarrierClaims(), physicalwork.NewCaptureBudget(nil)),
+		}}
+		host, err := bindHostSettings(t.Context(), planned)
 		if installed {
-			if action.Execution() != reconcile.ExecutionNoMutation || err != nil {
+			if action.Execution() != reconcile.ExecutionNoMutation || err != nil || len(host.private) != 0 || len(host.invocations) != 0 {
 				t.Fatal("a qualified no-op extension blocked native work", err)
 			}
 		} else {
-			if !action.InvokesHostRoute() || err != nil {
+			if !action.InvokesHostRoute() || err != nil || len(host.private) == 0 || len(host.invocations) != 1 {
 				t.Fatal("supported Claude execution did not reach protected native admission", err)
 			}
 		}

@@ -546,6 +546,7 @@ type commandPlan struct {
 	cleanup            *workspacecleanup.Plan
 	pathRelease        *managedPathRelease
 	preserved          []preservedReleasePath
+	hostSettings       hostSettingsPlan
 	nativePlan         *nativePlanInputs
 	nativeOperation    *nativeconfig.AssessmentOperation
 	handoffReservation []carrierabsence.Action

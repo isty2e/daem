@@ -2,14 +2,16 @@ package apply
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/supply/artifact"
 )
@@ -23,10 +25,11 @@ type nativeInvocationCommand struct {
 
 func nativeInvocationCommands(current commandPlan, removalAdapter executehostroute.RemovalAdapter, executor delegate.Executor) ([]nativeInvocationCommand, error) {
 	var commands []nativeInvocationCommand
-	appendCarrier := func(command executehostroute.Command, carrier desiredextension.CarrierKey, operation lock.OperationKind) error {
-		rewrite, err := nativeInvocationRewrite(current, carrier, operation)
-		if err != nil {
-			return err
+	appendCarrier := func(command executehostroute.Command, carrier durablecarrier.ManagedCarrierIdentity, operation lock.OperationKind) error {
+		write := setting.CarrierWrite{Identity: carrier, Operation: operation, Actuation: lock.ActuationDelegatedHostRoute}
+		rewrite, admitted := current.hostSettings.invocations[write]
+		if !admitted {
+			return fmt.Errorf("host invocation has no assessed settings contract")
 		}
 		key, err := nativeInvocationCommandKey(command.AttemptRequest())
 		if err != nil {
@@ -43,7 +46,7 @@ func nativeInvocationCommands(current commandPlan, removalAdapter executehostrou
 		if err != nil {
 			return nil, err
 		}
-		if err := appendCarrier(command, action.CarrierIdentity().Carrier().Key(), lock.OperationInstall); err != nil {
+		if err := appendCarrier(command, action.CarrierIdentity(), lock.OperationInstall); err != nil {
 			return nil, err
 		}
 	}
@@ -56,7 +59,7 @@ func nativeInvocationCommands(current commandPlan, removalAdapter executehostrou
 		if err != nil {
 			return nil, err
 		}
-		if err := appendCarrier(command, action.Claim().Identity().Carrier().Key(), lock.OperationRemove); err != nil {
+		if err := appendCarrier(command, action.Claim().Identity(), lock.OperationRemove); err != nil {
 			return nil, err
 		}
 	}

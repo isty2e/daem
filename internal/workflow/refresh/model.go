@@ -330,7 +330,7 @@ type plan struct {
 	barrier            recoverygate.EffectAuthority
 	native             *nativeRefreshInputs
 	protectionFence    refreshProtectionFence
-	settingsProfile    relationhost.NativeSettingsProfile
+	settingsBinding    relationhost.SettingsBinding
 }
 
 func (planned plan) stateAdmission() ownershipobserve.StateAdmission {

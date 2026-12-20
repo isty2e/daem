@@ -193,6 +193,8 @@ views {
       A split native plan with an already installed Pi package sequence sharing a settings layer with managed keys,
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
       A source handoff, when selected, runs after the native prefix and before this continuation.
+      Only scheduled writes require a host namespace check. A carrier command uses the assessed exceptions for its
+      exact relation and operation. Direct removal does not grant an exception to a host command.
       The delegate\'s ordinary and MCP prerequisites settle before invocation. A conversion from a file to a nonempty
       key set settles in the prefix. Apply checks that settlement before relying on key protection. An empty conversion
       keeps the whole image protected until retirement. Whole-file publication and coupled Pi order also wait until
@@ -203,6 +205,8 @@ views {
     '''
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
     link ../internal/reconcile/build/setting/preservation.go 'Whole images, document grammars and protected values'
+    link ../internal/reconcile/build/setting/carrier.go 'Distinguish scheduled writes from settled relations'
+    link ../internal/workflow/nativeconfig/opaque_namespaces.go 'Check private paths and whole-file protection'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'
     link ../internal/effect/execute/nativeoperation/apply_shape.go 'Split native effect shape'
     link ../internal/workflow/apply/continuation_conflicts.go 'Invocation-wide conflict decisions at phase checkpoints'
@@ -212,7 +216,7 @@ views {
     daem.commands.apply -> daem.services.native 'Verify prefix settlement and replan under the held leases'
     daem.commands.apply -> files.registries 'Retire selected global claims'
     daem.commands.apply -> daem.owners.effect 'Settle selected carrier removals'
-    daem.commands.apply -> daem.io.subprocess 'Attempt admitted final host routes before the native suffix'
+    daem.commands.apply -> daem.io.subprocess 'Attempt the bound host routes before the native suffix'
     daem.commands.apply -> daem.owners.effect 'Publish ordinary and MCP prerequisites for the delegate'
     daem.commands.apply -> daem.services.invocation 'Invoke the delegate through its prepared native route'
     daem.services.invocation -> daem.services.protection 'Use the containing plan’s authority for the selected documents'

@@ -2,11 +2,8 @@ package apply
 
 import (
 	"github.com/isty2e/daem/internal/assurance/durable"
-	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -81,21 +78,7 @@ func checkNativeCommandSupport(assessment readiness.Assessment) error {
 		return err
 	}
 	for _, relation := range assessment.ReservationReconciliation().Relations() {
-		if relation.Execution() != reconcile.ExecutionNoMutation {
-			if !relation.InvokesHostRoute() || !nativeInvocationCarrierSupported(relation.CarrierIdentity().Carrier().Key(), lock.OperationInstall) {
-				return nativeSupportError{nativeSupportRoutes}
-			}
-		}
-	}
-	for _, absence := range result.CarrierAbsences() {
-		if absence.BlocksOrdinaryApply() || absence.InvokesHostRoute() || absence.MutatesDirectProjection() || absence.RetiresClaim() {
-			profile, err := relationhost.NativeSettingsProfileFor(absence.Claim().Identity().Carrier().Key(), lock.OperationRemove)
-			if err == nil && (!absence.MutatesDirectProjection() || profile.RequireActuation(lock.ActuationDirectProjection) == nil) {
-				continue
-			}
-			if !absence.InvokesHostRoute() && !absence.MutatesDirectProjection() {
-				return nativeSupportError{nativeSupportCarrierState}
-			}
+		if relation.Execution() != reconcile.ExecutionNoMutation && !relation.InvokesHostRoute() {
 			return nativeSupportError{nativeSupportRoutes}
 		}
 	}
@@ -116,11 +99,6 @@ func nativeDelegatesScheduled(actions []reconcile.DelegateAction) bool {
 		}
 	}
 	return false
-}
-
-func nativeInvocationCarrierSupported(key desiredextension.CarrierKey, operation lock.OperationKind) bool {
-	profile, err := relationhost.NativeSettingsProfileFor(key, operation)
-	return err == nil && profile.RequireActuation(lock.ActuationDelegatedHostRoute) == nil
 }
 
 func (reason nativeSupportReason) repairInstruction() string {

@@ -436,13 +436,17 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonNativeSettings, err, "check the home directory for the installed Claude hooks")
 	}
 	paths.ClaudeHookSettings = hooks.Path()
+	settingsBinding, err := settingsProfile.Resolve(paths, physicalwork.NewCaptureBudget(nil))
+	if err != nil {
+		return refusedPlan(result, ReasonNativeSettings, err, "check the plugin host's configuration roots before refresh")
+	}
 	planned := plan{
 		result:             result,
 		paths:              paths,
 		lockfile:           locked,
 		subject:            subject,
 		contract:           contract,
-		settingsProfile:    settingsProfile,
+		settingsBinding:    settingsBinding,
 		routeRequest:       routeRequest,
 		operationContract:  operationContract,
 		command:            command,
@@ -454,7 +458,7 @@ func planAtPathsWithBarrier(
 		missingState:       missing,
 		timeout:            timeout,
 	}
-	planned.native, err = planNativeRefresh(ctx, paths, environment, locked, currentState, settingsProfile)
+	planned.native, err = planNativeRefresh(ctx, paths, environment, locked, currentState, settingsBinding)
 	if err != nil {
 		var mismatch *nativeconfig.ClaudeHookProfileMismatch
 		if errors.As(err, &mismatch) {
@@ -465,7 +469,7 @@ func planAtPathsWithBarrier(
 		}
 		return refusedPlan(result, ReasonNativeSettings, err, "run daem status and daem recover --dry-run; apply selected settings before refresh; resolve drifted settings with daem replace agent-config")
 	}
-	planned.protectionFence, err = observeRefreshProtectionFence(ctx, paths, settingsProfile)
+	planned.protectionFence, err = observeRefreshProtectionFence(ctx, paths, settingsBinding)
 	if err != nil {
 		return refusedPlan(result, ReasonNativeSettings, err, "run daem recover --dry-run before another refresh; changing declarations does not clear pending permission protection")
 	}

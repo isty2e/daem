@@ -6,15 +6,12 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/target"
@@ -146,34 +143,9 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			return applyAuthorityEvidence{}, err
 		}
 	}
-	addOpaqueNamespaces := func(key desiredextension.CarrierKey, operation lock.OperationKind) error {
-		profile, err := relationhost.NativeSettingsProfileFor(key, operation)
-		if err != nil {
-			return err
-		}
-		paths, err := profile.ExclusionPaths(planned.context.Paths)
-		if err != nil {
-			return err
-		}
-		for _, path := range paths {
-			if err := builder.AddDocumentWritePair(path.Path(), string(path.Target()), string(path.Scope())); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for _, action := range planned.assessment.ReservationReconciliation().Relations() {
-		if action.InvokesHostRoute() {
-			if err := addOpaqueNamespaces(action.CarrierIdentity().Carrier().Key(), lock.OperationInstall); err != nil {
-				return applyAuthorityEvidence{}, err
-			}
-		}
-	}
-	for _, action := range planned.assessment.Reconciliation.CarrierAbsences() {
-		if action.InvokesHostRoute() {
-			if err := addOpaqueNamespaces(action.Claim().Identity().Carrier().Key(), lock.OperationRemove); err != nil {
-				return applyAuthorityEvidence{}, err
-			}
+	for _, path := range planned.hostSettings.private {
+		if err := builder.AddDocumentWritePair(path.Path(), string(path.Target()), string(path.Scope())); err != nil {
+			return applyAuthorityEvidence{}, err
 		}
 	}
 	for _, authority := range relationAuthorityPathFacts(

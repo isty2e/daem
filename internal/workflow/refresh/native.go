@@ -20,9 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/executionidentity"
 	"github.com/isty2e/daem/internal/output/ownership"
 	daempaths "github.com/isty2e/daem/internal/paths"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
-	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/recoverygate"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -38,10 +36,10 @@ type nativeRefreshInputs struct {
 }
 
 type nativeRefreshObservation struct {
-	operation    *nativeconfig.DocumentObservation
-	documents    nativeconfig.InvocationDocuments
-	preservation setting.Preservation
-	inputs       nativeRefreshInputs
+	operation *nativeconfig.DocumentObservation
+	documents nativeconfig.InvocationDocuments
+	protected nativeconfig.HostDocuments
+	inputs    nativeRefreshInputs
 }
 
 func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, before durable.Snapshot) (result *nativeRefreshObservation, returnErr error) {
@@ -145,15 +143,15 @@ func observeNativeRefresh(ctx context.Context, paths daempaths.Paths, environmen
 	}
 	digest := sha256.Sum256(encoded)
 	inputs.approvalFingerprint = hex.EncodeToString(digest[:])
-	return &nativeRefreshObservation{operation: operation, documents: documents, preservation: preservation, inputs: inputs}, nil
+	return &nativeRefreshObservation{operation: operation, documents: documents, protected: nativeconfig.ProtectedDocuments(preservation, approval, nil), inputs: inputs}, nil
 }
 
-func planNativeRefresh(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, before durable.Snapshot, profile relationhost.NativeSettingsProfile) (*nativeRefreshInputs, error) {
+func planNativeRefresh(ctx context.Context, paths daempaths.Paths, environment desired.Environment, locked lock.File, before durable.Snapshot, binding relationhost.SettingsBinding) (*nativeRefreshInputs, error) {
 	observed, err := observeNativeRefresh(ctx, paths, environment, locked, before)
 	if err != nil || observed == nil {
 		return nil, err
 	}
-	_, err = observed.rewrites(ctx, paths, profile)
+	_, err = observed.rewrites(ctx, binding)
 	err = errors.Join(err, observed.operation.Close())
 	if err != nil {
 		return nil, err
@@ -185,6 +183,10 @@ func prepareNativeRefreshInvocation(ctx context.Context, current plan, leases *m
 	}()
 	if observed.inputs.registryIdentity != current.native.registryIdentity || observed.inputs.approvalFingerprint != current.native.approvalFingerprint {
 		return nil, mutation.StaleSnapshotError{}
+	}
+	rewrites, err := observed.rewrites(ctx, current.settingsBinding)
+	if err != nil {
+		return nil, err
 	}
 	result = &nativeRefreshInvocation{observation: observed}
 	input, present := observed.operation.NativeInput()
@@ -231,10 +233,6 @@ func prepareNativeRefreshInvocation(ctx context.Context, current plan, leases *m
 		}
 		protected = &layout
 	}
-	rewrites, err := observed.rewrites(ctx, current.paths, current.settingsProfile)
-	if err != nil {
-		return nil, err
-	}
 	completion, err := configurationinvocation.CompletionWindow(attemptPersistenceTimeout)
 	if err != nil {
 		return nil, err
@@ -243,38 +241,13 @@ func prepareNativeRefreshInvocation(ctx context.Context, current plan, leases *m
 	return result, nil
 }
 
-func (observed *nativeRefreshObservation) rewrites(ctx context.Context, paths daempaths.Paths, profile relationhost.NativeSettingsProfile) (relationhost.NativeSettingsRewrites, error) {
+func (observed *nativeRefreshObservation) rewrites(ctx context.Context, binding relationhost.SettingsBinding) (relationhost.NativeSettingsRewrites, error) {
 	input, present := observed.operation.NativeInput()
 	if !present {
 		return relationhost.NativeSettingsRewrites{}, fmt.Errorf("native refresh observation was closed")
 	}
-	var native, whole []mutation.DirectoryEntryAuthorityObservation
-	var groups [][]aggregate.DocumentAddress
-	for _, namespace := range input.Documents.Evidence().Namespaces() {
-		aliases := namespace.Addresses()
-		groups = append(groups, aliases)
-		native = append(native, namespace.Observation())
-		if observed.preservation.Whole(aliases) {
-			whole = append(whole, namespace.Observation())
-		}
-	}
-	namespaces, err := profile.ExclusionPaths(paths)
-	if err != nil {
+	if err := observed.protected.CheckHost(ctx, binding, input.Budget); err != nil {
 		return relationhost.NativeSettingsRewrites{}, err
 	}
-	if len(namespaces) != 0 {
-		if err := nativeconfig.RequireDisjointOpaqueNamespaces(ctx, native, namespaces, input.Budget); err != nil {
-			return relationhost.NativeSettingsRewrites{}, err
-		}
-	}
-	if len(whole) != 0 {
-		rewrite, err := profile.RewritePaths(paths, input.Budget)
-		if err != nil {
-			return relationhost.NativeSettingsRewrites{}, err
-		}
-		if err := nativeconfig.RequireDisjointOpaqueNamespaces(ctx, whole, rewrite, input.Budget); err != nil {
-			return relationhost.NativeSettingsRewrites{}, fmt.Errorf("whole-file settings overlap configuration rewritten by refresh: %w", err)
-		}
-	}
-	return profile.BindInvocationRewrites(paths, groups)
+	return observed.protected.BindRewrites(binding)
 }
