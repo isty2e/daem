@@ -70,7 +70,12 @@ func (stage nativeOrdinaryRecoveryStage) execute(ctx context.Context, authority 
 		return err
 	}
 	reader := func(ctx context.Context) (ownership.Registry, error) {
-		return registrysettlement.Read(ctx, operation, operation.InitialAssessment(), store)
+		initial := operation.InitialAssessment()
+		registry, err := registrysettlement.Read(ctx, operation, initial, store)
+		if err != nil {
+			return ownership.Registry{}, err
+		}
+		return initial.RestorationRegistry(registry), nil
 	}
 	visit := 0
 	beforeAction := func(index int) error {

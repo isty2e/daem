@@ -70,18 +70,11 @@ func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, recorde
 		}
 	}
 
-	check := func(p Placement, modeOnly bool) error {
-		hits, err := registry.CompareClaims(p)
-		if err != nil {
-			return err
-		}
-		return hits.checkWrite(owner, allowed, p, modeOnly)
-	}
 	for _, address := range values {
 		if err := address.Validate(); err != nil {
 			return err
 		}
-		if err := check(address.Placement(), false); err != nil {
+		if err := registry.checkWrite(owner, allowed, address.Placement(), false); err != nil {
 			return err
 		}
 	}
@@ -90,7 +83,7 @@ func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, recorde
 		if err != nil {
 			return err
 		}
-		if err := check(whole.Placement(), false); err != nil {
+		if err := registry.checkWrite(owner, allowed, whole.Placement(), false); err != nil {
 			return err
 		}
 	}
@@ -99,7 +92,7 @@ func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, recorde
 		if err != nil {
 			return err
 		}
-		if err := check(whole.Placement(), true); err != nil {
+		if err := registry.checkWrite(owner, allowed, whole.Placement(), true); err != nil {
 			return err
 		}
 	}
@@ -107,15 +100,19 @@ func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, recorde
 		if err := candidate.Validate(); err != nil {
 			return err
 		}
-		if err := check(Placement{missing: candidate, unit: output.WholePathFootprint()}, false); err != nil {
+		if err := registry.checkWrite(owner, allowed, Placement{missing: candidate, unit: output.WholePathFootprint()}, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (hits Intersections) checkWrite(owner stateauthority.Key, allowed map[ManagedAddress]struct{}, p Placement, modeOnly bool) error {
-	var retained pathauthority.Exact
+func (registry Registry) checkWrite(owner stateauthority.Key, allowed map[ManagedAddress]struct{}, p Placement, modeOnly bool) error {
+	hits, err := registry.CompareClaims(p)
+	if err != nil {
+		return err
+	}
+	var retained Claim
 	for _, class := range []struct {
 		claims  []Claim
 		certain bool
@@ -125,17 +122,24 @@ func (hits Intersections) checkWrite(owner stateauthority.Key, allowed map[Manag
 			if modeOnly && (!address.WholePath() || !address.PathAuthority().MayContain(p.exact)) {
 				continue
 			}
-			if !class.certain && !retained.IsZero() && p.missing.DistinguishesSibling(retained, address.PathAuthority()) {
-				continue
+			if !class.certain && retained.State() == ClaimActive {
+				other := address.PathAuthority()
+				evidence := pathauthority.SiblingEvidence{
+					OtherExistingDepth: registry.existingDepths[other],
+					ObservedTogether:   claim.Owner().Key() == owner && registry.captured.active[retained] && registry.captured.active[claim],
+				}
+				if p.missing.DistinguishesSibling(retained.Address().PathAuthority(), other, evidence) {
+					continue
+				}
 			}
 			if claim.Owner().Key() != owner {
 				return &ForeignClaimError{Existing: claim}
 			}
 			if _, ok := allowed[address]; ok && class.certain && p.MatchesLocation(address) {
-				// Only an active claim in the checked journal phase witnesses
-				// an existing name before removal. A reservation cannot.
+				// Only the recorded active claim can anchor this comparison.
+				// A reservation need never have had a directory entry.
 				if !p.missing.IsZero() && claim.State() == ClaimActive {
-					retained = address.PathAuthority()
+					retained = claim
 				}
 				continue
 			}

@@ -14,6 +14,12 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
+// RestorationRegistry joins the journal's before image to a fresh read for
+// the final ordinary and document write checks of the same rollback.
+func (observed NativeRecoveryAssessment) RestorationRegistry(registry ownership.Registry) ownership.Registry {
+	return registry.WithCapturedEntries(observed.assessment.captured)
+}
+
 // RecheckDocumentRestoration compares the same proposed writes with the
 // registry seen at the final guard, using the journal that admitted them.
 func (observed NativeRecoveryAssessment) RecheckDocumentRestoration(registry ownership.Registry) error {
@@ -21,7 +27,7 @@ func (observed NativeRecoveryAssessment) RecheckDocumentRestoration(registry own
 	if !observed.RequiresRollback() || !native {
 		return fmt.Errorf("document restoration requires an admitted native rollback")
 	}
-	return observed.assessment.checkDocumentRestoration(journal.Owner(), registry)
+	return observed.assessment.checkDocumentRestoration(journal.Owner(), observed.RestorationRegistry(registry))
 }
 
 func (assessment Assessment) checkDocumentRestoration(owner stateauthority.Authority, registry ownership.Registry) error {

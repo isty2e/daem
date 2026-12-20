@@ -88,6 +88,7 @@ type canonicalPath struct {
 	keyPath        string
 	accessPath     string
 	witness        pathSemanticsWitness
+	existingDepth  int
 	provisional    pathauthority.Provisional
 	namespaceLease namespaceLeaseIntent
 }

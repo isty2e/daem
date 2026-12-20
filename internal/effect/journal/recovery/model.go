@@ -65,6 +65,7 @@ func (provenance RootProvenance) MountFingerprint() string {
 // may narrow observations and actions but never this value.
 type Authority struct {
 	treeBaseline       TreeBaseline
+	captured           outputownership.CapturedEntries
 	operationID        string
 	operationDir       string
 	entries            []Entry
@@ -377,6 +378,16 @@ func (plan Plan) RequiresHostWriteExclusion() bool {
 		}
 	}
 	return false
+}
+
+// WithCapturedEntries retains the joint before-image evidence from this journal.
+func (authority Authority) WithCapturedEntries(entries outputownership.CapturedEntries) Authority {
+	authority.captured = entries
+	return authority
+}
+
+func (plan Plan) CapturedEntries() outputownership.CapturedEntries {
+	return plan.authority.captured
 }
 
 // ClaimTransitions returns validated operation-scoped ownership transitions.

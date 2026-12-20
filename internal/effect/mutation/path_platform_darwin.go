@@ -181,6 +181,7 @@ func canonicalDarwinPath(
 	if err != nil {
 		return canonicalPath{}, err
 	}
+	identity.existingDepth = len(existingNames)
 
 	normalizationSensitiveMissing := containsNonASCIIPathComponent(missing)
 	normalizationSensitiveExistingEntry := effect == PathEffectDirectoryEntry &&

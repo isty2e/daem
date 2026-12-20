@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Provisional records a normalization-sensitive future path and the exact
@@ -273,16 +274,46 @@ func (provisional Provisional) MatchesMissingExact(exact Exact) bool {
 		darwinLegacyComparisonKey(provisional.candidateKey, provisional.candidateWitness) == exact.Key()
 }
 
-// DistinguishesSibling uses a removed entry's recorded name to rule out a
-// different branch below its still-observed parent. It does not promote the
-// missing entry or authorize a write.
-func (provisional Provisional) DistinguishesSibling(previous, other Exact) bool {
-	if !provisional.MatchesMissingExact(previous) || previous.MayOverlap(other) {
+// SiblingEvidence distinguishes the other path's currently visible prefix
+// from two entries observed together before this operation changed either.
+type SiblingEvidence struct {
+	OtherExistingDepth int
+	ObservedTogether   bool
+}
+
+// DistinguishesSibling requires a separate branch below the removed entry's
+// observed parent. Different recorded spellings alone do not rule out an alias.
+func (provisional Provisional) DistinguishesSibling(previous, other Exact, evidence SiblingEvidence) bool {
+	if !provisional.MatchesMissingExact(previous) || other.Validate() != nil || previous.MayOverlap(other) {
 		return false
 	}
 	_, direct := provisional.namespace.ImmediateChildName(previous)
-	return direct && provisional.namespace.ConfirmsContainment(other) &&
-		compatiblePrefix(previous.Witness(), other.Witness())
+	if !direct || !provisional.namespace.ConfirmsContainment(other) || !compatiblePrefix(previous.Witness(), other.Witness()) {
+		return false
+	}
+
+	modes := darwinFilesystemModes(previous.Witness())
+	depth := len(modes)
+	if evidence.ObservedTogether {
+		return true
+	}
+	if evidence.OtherExistingDepth >= depth && evidence.OtherExistingDepth <= len(darwinWitnessModes(other.Witness())) {
+		// This entry is missing, but the other branch is visible.
+		return true
+	}
+
+	// Compare only leading ASCII bytes, before either spelling can depend
+	// on Unicode normalization or case folding by the filesystem.
+	left := filepath.Base(provisional.candidateKey)
+	right := rootedComponents(other.Key())[depth-1]
+	end := 0
+	for end < min(len(left), len(right)) && left[end] < utf8.RuneSelf && right[end] < utf8.RuneSelf {
+		end++
+	}
+	if modes[depth-1] == 'i' {
+		return !strings.EqualFold(left[:end], right[:end])
+	}
+	return left[:end] != right[:end]
 }
 
 // LegacyComparisonKey indexes recorded comparison history, not an access path.

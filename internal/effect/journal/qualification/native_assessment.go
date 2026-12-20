@@ -76,6 +76,7 @@ type AssessmentFacts struct {
 }
 
 type Assessment struct {
+	captured  ownership.CapturedEntries
 	facts     AssessmentFacts
 	qualified Documents
 }
@@ -286,6 +287,18 @@ func AssessNativeDocuments(journal journalrecord.Native, ctx context.Context, op
 		return Assessment{}, errors.Join(fmt.Errorf("native document state, host and registry phases do not admit recovery"), rollbackErr, finalizeErr)
 	}
 	if result.facts.disposition == nativeDocumentsRollback {
+		captured, err := journal.CapturedOrdinaryClaims(independent)
+		if err != nil {
+			return Assessment{}, err
+		}
+		for index := range qualified.Len() {
+			loaded, _ := qualified.DocumentAt(index)
+			if loaded.Images().Original().Document().Exists() {
+				captured = append(captured, loaded.Claims().Before()...)
+			}
+		}
+		result.captured = ownership.NewCapturedEntries(captured)
+		registry = registry.WithCapturedEntries(result.captured)
 		if err := result.checkDocumentRestoration(journal.Owner(), registry); err != nil {
 			return Assessment{}, err
 		}

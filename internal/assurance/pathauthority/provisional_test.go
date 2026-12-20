@@ -38,6 +38,41 @@ func TestProvisionalPairExclusionRetainsUnknownNormalization(t *testing.T) {
 	}
 }
 
+func TestRemovedEntryNeedsSeparateBranchEvidence(t *testing.T) {
+	const root = "/skills"
+	const candidate = root + "/Config-ß"
+	missing, err := pathauthority.NewProvisional(candidate, "darwin-case-v2:iu", root, "darwin-case-v1:i")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := pathauthority.NewExact(root+"/config-ß", "darwin-case-v1:ii")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path          string
+		existingDepth int
+		separate      bool
+	}{
+		{"config-ss", 1, false},
+		{"config-ss/child", 1, false},
+		{"config-ss-other/child", 2, true},
+		{"config-ss-other/child", 1, false},
+		{"config-ß/child", 3, false},
+		{"other/child", 1, true},
+	} {
+		key := filepath.Join(root, test.path)
+		witness := "darwin-case-v1:" + strings.Repeat("i", strings.Count(key, "/"))
+		other, err := pathauthority.NewExact(key, witness)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := missing.DistinguishesSibling(previous, other, pathauthority.SiblingEvidence{OtherExistingDepth: test.existingDepth}); got != test.separate {
+			t.Errorf("%s with %d existing components: separate = %t, want %t", key, test.existingDepth, got, test.separate)
+		}
+	}
+}
+
 func TestProvisionalPairExclusionUsesTheShallowerObservedNamespace(t *testing.T) {
 	root := t.TempDir()
 	makeIntent := func(namespace, candidate string) pathauthority.Provisional {

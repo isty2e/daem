@@ -455,6 +455,40 @@ func TestBuildRecoveryPlanClassifiesReleaseFinalization(t *testing.T) {
 	requireOnlyAction(t, plan, recovery.ActionKindFinalizeClaims, string(recovery.ClassificationNeedsFinalize))
 }
 
+func TestCapturedOrdinaryClaimsRequirePhysicalPresenceBeforeRelease(t *testing.T) {
+	entry := globalReleaseRecoveryEntry(t)
+	_, _, active := testAcquireTransition(t, entry)
+	entry.OwnershipPathAuthority = persistedPathAuthority(active.Address().PathAuthority())
+	release, err := ownershipmutation.NewReleaseTransition(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		before  recoveryBeforePathDTO
+		present bool
+	}{
+		{"removed by operation", entry.Before, true},
+		{"already missing", recoveryBeforePathDTO{}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := entry
+			record.Before = test.before
+			claims, err := capturedOrdinaryClaims([]recoveryEntry{record}, []ownershipmutation.ClaimTransition{release})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.present {
+				if len(claims) != 1 || !claims[0].Equal(active) {
+					t.Fatal("missing captured claim", claims)
+				}
+			} else if len(claims) != 0 {
+				t.Fatal("a release alone was taken as evidence of an existing path", claims)
+			}
+		})
+	}
+}
+
 func globalReleaseRecoveryEntry(t *testing.T) recoveryEntry {
 	t.Helper()
 	entry := globalAcquireRecoveryEntry(t)

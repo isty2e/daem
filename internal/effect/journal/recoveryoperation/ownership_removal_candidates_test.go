@@ -33,7 +33,7 @@ func TestRecoveryClaimRemovalCandidatesIncludeRollbackDeletionsOnly(t *testing.T
 		t.Fatal(err)
 	}
 
-	candidates := recoveryClaimRemovalCandidates(
+	candidates := ClaimRemovalCandidates(
 		[]ownershipmutation.ClaimTransition{retain, release, acquire},
 	)
 	if len(candidates) != 2 || !candidates[0].Equal(active) || !candidates[1].Equal(reserved) {
