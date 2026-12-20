@@ -8,7 +8,7 @@ import (
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 )
 
-func TestApplyForwardEffectScheduleFitsLegacyReservationDemand(t *testing.T) {
+func TestApplyForwardEffectScheduleBindsSelectedStatefile(t *testing.T) {
 	_, manifestPath := writePiPackageMCPFixture(t)
 	prepared, err := PlanWrite(t.Context(), CommandInput{ManifestPath: manifestPath})
 	if err != nil {
@@ -22,9 +22,6 @@ func TestApplyForwardEffectScheduleFitsLegacyReservationDemand(t *testing.T) {
 	planned := prepared.lifecycle.planned
 	plan, err := stateDirEffectPlanFor(planned)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := requireLegacyApplyDemandDominance(plan.schedule.full, plan.demand); err != nil {
 		t.Fatal(err)
 	}
 	if plan.demand.DescendantPath() != planned.assessment.StatePath {

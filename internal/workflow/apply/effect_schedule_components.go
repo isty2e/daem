@@ -13,7 +13,7 @@ import (
 )
 
 type applyScheduleInput struct {
-	positivePrefix          *applyDirectPrefix
+	positivePrefix          *operationplan.EffectNode
 	handoffRemovals         []applyCarrierScheduleFact
 	handoffGlobalRetirement bool
 	globalRetirementPrefix  string
@@ -30,11 +30,6 @@ type applyScheduleInput struct {
 	hasGlobalAdoption       bool
 }
 
-type applyDirectPrefix struct {
-	segment operationplan.EffectNode
-	gates   int
-}
-
 type applyRouteScheduleFact struct {
 	ref       string
 	action    reconcile.RelationAction
@@ -46,7 +41,6 @@ type applyCarrierScheduleFact struct {
 	ref         string
 	action      carrierabsence.Action
 	fingerprint mutation.OperationFingerprint
-	work        operationplan.CarrierWork
 	mode        applyCarrierScheduleMode
 	claimStore  durablecarrier.ClaimStore
 }
@@ -76,7 +70,6 @@ type applyDelegateScheduleFact struct {
 
 func compileApplySchedule(
 	input applyScheduleInput,
-	legacy operationplan.Demand,
 ) (applyForwardEffectSchedule, error) {
 	if err := validateApplyScheduleReferences(input); err != nil {
 		return applyForwardEffectSchedule{}, err
@@ -86,10 +79,7 @@ func compileApplySchedule(
 	var prefixPhase operationplan.EffectNode
 	var prefixStructure operationplan.EffectStructure
 	if input.positivePrefix != nil {
-		if input.positivePrefix.gates <= 0 {
-			return applyForwardEffectSchedule{}, fmt.Errorf("positive prefix requires nonzero direct work")
-		}
-		prefixPhase = builder.ForwardPhase("apply/native-prefix", builder.Namespace("apply/native-prefix", input.positivePrefix.segment))
+		prefixPhase = builder.ForwardPhase("apply/native-prefix", builder.Namespace("apply/native-prefix", *input.positivePrefix))
 		var err error
 		prefixStructure, err = builder.Compile(prefixPhase)
 		if err != nil {
@@ -137,9 +127,6 @@ func compileApplySchedule(
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
-	if err := requireLegacyApplyDemandDominance(fullStructure, legacy); err != nil {
-		return applyForwardEffectSchedule{}, err
-	}
 	return applyForwardEffectSchedule{
 		full:         fullStructure,
 		prefix:       prefixStructure,
@@ -177,6 +164,9 @@ func validateApplyScheduleReferences(input applyScheduleInput) error {
 		}
 	}
 	for index, route := range input.finalRoutes {
+		if route.work.PinChange && (!route.work.InvokesHost || route.work.Promotion) {
+			return fmt.Errorf("pin change requires an invocation without install promotion")
+		}
 		if err := validate(fmt.Sprintf("final route %d", index), route.ref); err != nil {
 			return err
 		}
@@ -1524,7 +1514,6 @@ func applyCarrierScheduleFactsForOwner(
 	if owner != projectCarrierRetirementCore && owner != projectCarrierRetirementContinuation {
 		return nil, fmt.Errorf("project carrier retirement owner is required")
 	}
-	works := carrierWorks(actions)
 	result := make([]applyCarrierScheduleFact, 0, len(actions))
 	for index := range actions {
 		store := actions[index].Claim().Identity().ClaimStore()
@@ -1534,7 +1523,6 @@ func applyCarrierScheduleFactsForOwner(
 			mode = applyCarrierScheduleNoOp
 			if owner == projectCarrierRetirementContinuation && store == durablecarrier.ClaimStoreProjectStatefile {
 				mode = applyCarrierScheduleRetireProject
-				works[index].RetiresProject = true
 			}
 		case actions[index].VerifiesPendingRemoval():
 			mode = applyCarrierScheduleVerifyPending
@@ -1551,76 +1539,9 @@ func applyCarrierScheduleFactsForOwner(
 			ref:         applyOrdinalScheduleReference("apply/carrier-removal", index),
 			action:      actions[index],
 			fingerprint: fingerprint,
-			work:        works[index],
 			mode:        mode,
 			claimStore:  store,
 		})
 	}
 	return result, nil
-}
-
-func carrierScheduleWorks(facts []applyCarrierScheduleFact) []operationplan.CarrierWork {
-	works := make([]operationplan.CarrierWork, len(facts))
-	for index, fact := range facts {
-		works[index] = fact.work
-	}
-	return works
-}
-
-func requireLegacyApplyDemandDominance(
-	structure operationplan.EffectStructure,
-	legacy operationplan.Demand,
-) error {
-	alternatives, err := structure.DemandAlternatives()
-	if err != nil {
-		return err
-	}
-	maximumBindings := 0
-	maximumValidations := 0
-	maximumCommits := 0
-	for _, structural := range alternatives {
-		maximumBindings = max(maximumBindings, structural.DescendantBindings())
-		maximumValidations = max(maximumValidations, structural.DescendantValidations())
-		maximumCommits = max(maximumCommits, structural.DescendantFileCommits())
-		if legacy.EnsureCalls() < structural.EnsureCalls() ||
-			legacy.BarrierValidationCalls() < structural.BarrierValidationCalls() ||
-			legacy.StateDirValidationCalls() < structural.StateDirValidationCalls() ||
-			legacy.DescendantBindings() < structural.DescendantBindings() ||
-			legacy.DescendantValidations() < structural.DescendantValidations() ||
-			legacy.DescendantFileCommits() < structural.DescendantFileCommits() {
-			return fmt.Errorf(
-				"legacy apply reservation does not dominate structural demand: structural=%d/%d/%d/%d/%d/%d legacy=%d/%d/%d/%d/%d/%d",
-				structural.EnsureCalls(),
-				structural.BarrierValidationCalls(),
-				structural.StateDirValidationCalls(),
-				structural.DescendantBindings(),
-				structural.DescendantValidations(),
-				structural.DescendantFileCommits(),
-				legacy.EnsureCalls(),
-				legacy.BarrierValidationCalls(),
-				legacy.StateDirValidationCalls(),
-				legacy.DescendantBindings(),
-				legacy.DescendantValidations(),
-				legacy.DescendantFileCommits(),
-			)
-		}
-	}
-	structuralDescendant := maximumBindings != 0 || maximumValidations != 0 || maximumCommits != 0
-	legacyDescendant := legacy.DescendantBindings() != 0 ||
-		legacy.DescendantValidations() != 0 ||
-		legacy.DescendantFileCommits() != 0
-	if structuralDescendant != legacyDescendant ||
-		structuralDescendant && (maximumBindings != 1 || legacy.DescendantBindings() != 1 || legacy.DescendantPath() == "") {
-		return fmt.Errorf(
-			"apply descendant reservation is incompatible with structural demand: structural binding=%d validation=%d commit=%d legacy path=%q binding=%d validation=%d commit=%d",
-			maximumBindings,
-			maximumValidations,
-			maximumCommits,
-			legacy.DescendantPath(),
-			legacy.DescendantBindings(),
-			legacy.DescendantValidations(),
-			legacy.DescendantFileCommits(),
-		)
-	}
-	return nil
 }

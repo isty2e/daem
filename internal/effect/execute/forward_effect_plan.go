@@ -1,14 +1,7 @@
 package execute
 
 import (
-	"fmt"
-
 	"github.com/isty2e/daem/internal/assurance/durable"
-	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-
-	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
-	"github.com/isty2e/daem/internal/effect/execute/claimoperation"
-	"github.com/isty2e/daem/internal/effect/execute/hostmutation"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 )
 
@@ -83,60 +76,4 @@ func deriveApplyStateTransition(input ApplyInput) (applyStateTransition, error) 
 		adoptedProjectClaimCount: adoptedProjectClaimCount,
 		changed:                  changed,
 	}, nil
-}
-
-// MaximumForwardEffectValidationCount returns the exact maximum number of
-// forward visibility-gate validations reachable from one ApplyInput. Failure
-// and compensation paths use separate authority.
-func MaximumForwardEffectValidationCount(input ApplyInput) (int, error) {
-	transition, err := deriveApplyStateTransition(input)
-	if err != nil {
-		return 0, err
-	}
-	if !transition.changed {
-		return 0, nil
-	}
-	managedSchedule, err := hostmutation.PlanManagedPaths(input.ManagedPathEffects)
-	if err != nil {
-		return 0, err
-	}
-	managedMutations := managedSchedule.WriteCount()
-	aggregateMutations := 0
-	for _, effect := range input.AggregateEffects {
-		if effect.Kind() != effectpreparation.AggregateEffectRecord {
-			aggregateMutations++
-		}
-	}
-	operationID := journalpublication.PlanningOperationID()
-	ownershipState, err := claimoperation.ForEffects(input.ManagedPathEffects, input.AggregateEffects, input.Owner, input.ClaimChecks, operationID)
-	if err != nil {
-		return 0, fmt.Errorf("bind ordinary ownership claims: %w", err)
-	}
-	count := 3 // journal publication, statefile publication, and journal retirement
-	count, err = applyprogram.AddValidationCount(count, managedMutations)
-	if err != nil {
-		return 0, err
-	}
-	count, err = applyprogram.AddValidationCount(count, aggregateMutations)
-	if err != nil {
-		return 0, err
-	}
-	if ownershipState.HasTransitions() {
-		count, err = applyprogram.AddValidationCount(count, 2) // preparation and finalization
-		if err != nil {
-			return 0, err
-		}
-	} else if ownershipState.IntentCount() != 0 {
-		// A successful provisional promotion appends an exact transition after
-		// the initial preparation phase. The resulting set still finalizes once.
-		count, err = applyprogram.AddValidationCount(count, 1)
-		if err != nil {
-			return 0, err
-		}
-	}
-	provisionalValidations, err := applyprogram.MultiplyValidationCount(ownershipState.IntentCount(), 2)
-	if err != nil {
-		return 0, err
-	}
-	return applyprogram.AddValidationCount(count, provisionalValidations)
 }

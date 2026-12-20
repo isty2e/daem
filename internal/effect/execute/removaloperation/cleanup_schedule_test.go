@@ -20,7 +20,7 @@ func TestRemovalCleanupStructureIsCompactDeterministicAndDemandFree(t *testing.T
 	if !first.Equal(second) {
 		t.Fatal("removal cleanup structure changed across identical compilation")
 	}
-	demand, err := first.LegacyDemand()
+	demand, err := first.ReservationDemand()
 	if err != nil {
 		t.Fatalf("derive removal cleanup demand: %v", err)
 	}

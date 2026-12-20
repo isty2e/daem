@@ -30,9 +30,9 @@ func TestApplyRejectsProjectRootReplacementBeforeJournalPublication(t *testing.T
 	}
 	input.Filesystem = filesystem
 
-	_, err := ApplyWithOptions(t.Context(), input, ApplyOptions{})
+	_, err := applyForTest(t.Context(), input, ApplyOptions{})
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
-		t.Fatalf("ApplyWithOptions error = %v, want %s", err, rootedpath.FailureRootReplaced)
+		t.Fatalf("applyForTest error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
 	if filesystem.swapCount() != 1 {
 		t.Fatalf("project-root swaps = %d, want 1", filesystem.swapCount())
@@ -70,9 +70,9 @@ func TestApplyRejectsExternalStateRootReplacementBeforeJournalPublication(t *tes
 	}
 	input.Filesystem = filesystem
 
-	_, err := ApplyWithOptions(t.Context(), input, ApplyOptions{})
+	_, err := applyForTest(t.Context(), input, ApplyOptions{})
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
-		t.Fatalf("ApplyWithOptions error = %v, want %s", err, rootedpath.FailureRootReplaced)
+		t.Fatalf("applyForTest error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
 	if filesystem.swapCount() != 1 {
 		t.Fatalf("state-root swaps = %d, want 1", filesystem.swapCount())
@@ -94,7 +94,7 @@ func TestApplyCommitsStateThroughCapturedRootAndRejectsSelectedRootReplacement(t
 	movedRoot := fixture.root + "-moved"
 	var events []executionevent.Event
 
-	_, err := ApplyWithOptions(
+	_, err := applyForTest(
 		context.Background(),
 		fixture.input([]applyEventAction{action}),
 		ApplyOptions{Events: func(event executionevent.Event) {
@@ -105,10 +105,10 @@ func TestApplyCommitsStateThroughCapturedRootAndRejectsSelectedRootReplacement(t
 		}},
 	)
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
-		t.Fatalf("ApplyWithOptions error = %v, want %s", err, rootedpath.FailureRootReplaced)
+		t.Fatalf("applyForTest error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
 	if !strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want retained-journal guidance", err)
+		t.Fatalf("applyForTest error = %v, want retained-journal guidance", err)
 	}
 	assertHostFileContent(t, movedFixturePath(fixture, movedRoot, fixture.hostPath("CREATE.md")), "created\n")
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
@@ -132,7 +132,7 @@ func TestApplyRetainsJournalWhenProjectRootIsReplacedBeforeCleanup(t *testing.T)
 	movedRoot := fixture.root + "-moved"
 	var events []executionevent.Event
 
-	result, err := ApplyWithOptions(
+	result, err := applyForTest(
 		context.Background(),
 		fixture.input([]applyEventAction{action}),
 		ApplyOptions{Events: func(event executionevent.Event) {
@@ -143,13 +143,13 @@ func TestApplyRetainsJournalWhenProjectRootIsReplacedBeforeCleanup(t *testing.T)
 		}},
 	)
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
-		t.Fatalf("ApplyWithOptions error = %v, want %s", err, rootedpath.FailureRootReplaced)
+		t.Fatalf("applyForTest error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
 	if !strings.Contains(err.Error(), "retire recovery journal") {
-		t.Fatalf("ApplyWithOptions error = %v, want cleanup refusal", err)
+		t.Fatalf("applyForTest error = %v, want cleanup refusal", err)
 	}
 	if !strings.Contains(err.Error(), "run: daem recover --dry-run") {
-		t.Fatalf("ApplyWithOptions error = %v, want pre-commit recovery guidance", err)
+		t.Fatalf("applyForTest error = %v, want pre-commit recovery guidance", err)
 	}
 	assertHostFileContent(t, movedFixturePath(fixture, movedRoot, fixture.hostPath("CREATE.md")), "created\n")
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
@@ -184,7 +184,7 @@ func TestApplyReportsCommittedResultWhenProjectRootIsReplacedAfterStateCommit(t 
 	movedRoot := fixture.root + "-moved"
 	var events []executionevent.Event
 
-	result, err := ApplyWithOptions(
+	result, err := applyForTest(
 		context.Background(),
 		fixture.input([]applyEventAction{action}),
 		ApplyOptions{Events: func(event executionevent.Event) {
@@ -195,11 +195,11 @@ func TestApplyReportsCommittedResultWhenProjectRootIsReplacedAfterStateCommit(t 
 		}},
 	)
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
-		t.Fatalf("ApplyWithOptions error = %v, want %s", err, rootedpath.FailureRootReplaced)
+		t.Fatalf("applyForTest error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
 	if !strings.Contains(err.Error(), "statefile committed") ||
 		!strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want exact post-commit outcome", err)
+		t.Fatalf("applyForTest error = %v, want exact post-commit outcome", err)
 	}
 	assertCommittedApplyResult(
 		t,
@@ -230,7 +230,7 @@ func TestApplyRejectsProjectRootReplacementAfterJournalCleanup(t *testing.T) {
 	input.Filesystem = filesystem
 	var events []executionevent.Event
 
-	result, err := ApplyWithOptions(
+	result, err := applyForTest(
 		context.Background(),
 		input,
 		ApplyOptions{Events: func(event executionevent.Event) {
@@ -238,10 +238,10 @@ func TestApplyRejectsProjectRootReplacementAfterJournalCleanup(t *testing.T) {
 		}},
 	)
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
-		t.Fatalf("ApplyWithOptions error = %v, want %s", err, rootedpath.FailureRootReplaced)
+		t.Fatalf("applyForTest error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
 	if !strings.Contains(err.Error(), "recovery journal retired") {
-		t.Fatalf("ApplyWithOptions error = %v, want exact cleanup outcome", err)
+		t.Fatalf("applyForTest error = %v, want exact cleanup outcome", err)
 	}
 	if filesystem.swapCount() != 1 {
 		t.Fatalf("project-root swaps = %d, want 1", filesystem.swapCount())
@@ -281,7 +281,7 @@ func TestApplyReportsFinalizedGCFailureWithoutImpossibleRecoveryAdvice(t *testin
 	input.Filesystem = filesystem
 	var events []executionevent.Event
 
-	result, err := ApplyWithOptions(
+	result, err := applyForTest(
 		t.Context(),
 		input,
 		ApplyOptions{Events: func(event executionevent.Event) {
@@ -290,12 +290,12 @@ func TestApplyReportsFinalizedGCFailureWithoutImpossibleRecoveryAdvice(t *testin
 	)
 	const want = "journal retirement committed; hidden GC cleanup did not complete successfully; no recovery action remains"
 	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("ApplyWithOptions error = %v, want finalized GC failure", err)
+		t.Fatalf("applyForTest error = %v, want finalized GC failure", err)
 	}
 	if strings.Contains(err.Error(), "daem recover") ||
 		strings.Contains(err.Error(), fixture.paths.RecoveryDir) ||
 		strings.Contains(err.Error(), "permission denied") {
-		t.Fatalf("ApplyWithOptions exposed impossible or private remediation: %v", err)
+		t.Fatalf("applyForTest exposed impossible or private remediation: %v", err)
 	}
 	if filesystem.attempts != 1 {
 		t.Fatalf("GC cleanup attempts = %d, want 1", filesystem.attempts)
@@ -340,7 +340,7 @@ func TestApplyReportsPostRetirementAcceptanceFailureWithoutRecoveryAdvice(t *tes
 	cleanupStarted := false
 	var events []executionevent.Event
 
-	result, err := ApplyWithOptions(
+	result, err := applyForTest(
 		t.Context(),
 		input,
 		ApplyOptions{
@@ -360,10 +360,10 @@ func TestApplyReportsPostRetirementAcceptanceFailureWithoutRecoveryAdvice(t *tes
 	)
 	if !errors.Is(err, acceptanceFailure) ||
 		!strings.Contains(err.Error(), "recovery journal retired; no recovery action remains") {
-		t.Fatalf("ApplyWithOptions error = %v, want exact post-retirement outcome", err)
+		t.Fatalf("applyForTest error = %v, want exact post-retirement outcome", err)
 	}
 	if strings.Contains(err.Error(), "daem recover") {
-		t.Fatalf("ApplyWithOptions exposed impossible recovery advice: %v", err)
+		t.Fatalf("applyForTest exposed impossible recovery advice: %v", err)
 	}
 	assertCommittedApplyResult(
 		t,

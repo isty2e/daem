@@ -14,7 +14,7 @@ func TestFailureSettlementProfilesHaveZeroStateBarrierDemand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		demand, err := structure.LegacyDemand()
+		demand, err := structure.ReservationDemand()
 		if err != nil || !demand.Empty() {
 			t.Fatalf("failure settlement demand = %v, error = %v; want zero", demand, err)
 		}
@@ -58,7 +58,7 @@ func TestPlanRetainsAnImmutablePromotionBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	metadata[key] = 9
-	execution, err := Begin(&plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}

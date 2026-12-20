@@ -8,13 +8,6 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func TestApplyScheduleReferencesAreOrdinalAndByteNeutral(t *testing.T) {
-	t.Parallel()
-	if got := applyOrdinalScheduleReference("apply/final/route", 12); got != "apply/final/route/000012" {
-		t.Fatalf("schedule reference = %q", got)
-	}
-}
-
 func TestApplyScheduleRejectsMissingOrDuplicateFactReferences(t *testing.T) {
 	t.Parallel()
 
@@ -46,7 +39,7 @@ func TestApplyScheduleRejectsMissingOrDuplicateFactReferences(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := compileApplySchedule(test.input, operationplan.Demand{})
+			_, err := compileApplySchedule(test.input)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("compileApplySchedule error = %v, want %q", err, test.want)
 			}
@@ -71,7 +64,6 @@ func TestApplyContinuationExecutionRejectsCarrierSemanticDriftDespiteStructuralP
 		ref:         "carrier-removal",
 		action:      preparedAction,
 		fingerprint: preparedFingerprint,
-		work:        operationplan.CarrierWork{InvokesHost: true},
 		mode:        applyCarrierScheduleHostRoute,
 		claimStore:  preparedAction.Claim().Identity().ClaimStore(),
 	}}
@@ -80,7 +72,6 @@ func TestApplyContinuationExecutionRejectsCarrierSemanticDriftDespiteStructuralP
 		ref:         "carrier-removal",
 		action:      currentAction,
 		fingerprint: currentFingerprint,
-		work:        operationplan.CarrierWork{InvokesHost: true},
 		mode:        applyCarrierScheduleHostRoute,
 		claimStore:  currentAction.Claim().Identity().ClaimStore(),
 	}}
@@ -169,7 +160,6 @@ func TestApplyScheduleSuccessfulSettlementOrder(t *testing.T) {
 	input.hasGlobalRetirement = true
 	input.carrierRemovals = []applyCarrierScheduleFact{{
 		ref:  "carrier-removal",
-		work: operationplan.CarrierWork{InvokesHost: true},
 		mode: applyCarrierScheduleHostRoute,
 	}}
 	input.finalRoutes = []applyRouteScheduleFact{{
@@ -291,7 +281,7 @@ func TestApplySchedulePositivePrefixPrecedesCoreAndRetainsContinuation(t *testin
 	input := syntheticApplyScheduleInput(t, 1)
 	input.hasGlobalAdoption = true
 	withoutPrefix := mustCompileSyntheticApplySchedule(t, input)
-	input.positivePrefix = &applyDirectPrefix{segment: input.core, gates: 1}
+	input.positivePrefix = &input.core
 	schedule := mustCompileSyntheticApplySchedule(t, input)
 	if !schedule.final.Equal(withoutPrefix.final) || !schedule.continuation.equal(withoutPrefix.continuation) {
 		t.Fatal("prefix changed the separately bound remaining continuation")
@@ -310,7 +300,7 @@ func TestApplySchedulePositivePrefixPrecedesCoreAndRetainsContinuation(t *testin
 	cursor.checkedSuccess("apply/global-claim-adoptions/persistence", operationplan.EffectStepPersistence)
 	cursor.checkedSuccess("apply/global-claim-adoptions/post-registry", operationplan.EffectStepForwardEffect)
 	cursor.finish()
-	demand, err := schedule.full.LegacyDemand()
+	demand, err := schedule.full.ReservationDemand()
 	if err != nil || demand.EnsureCalls() != 2 || demand.DescendantBindings() != 0 {
 		t.Fatal("prefix omitted work or duplicated statefile authority", err)
 	}
@@ -320,11 +310,12 @@ func TestApplyScheduleFailedPrefixStopsBeforeRoute(t *testing.T) {
 	t.Parallel()
 	input := syntheticApplyScheduleInput(t, 0)
 	var builder operationplan.EffectStructureBuilder
-	input.positivePrefix = &applyDirectPrefix{gates: 1, segment: builder.Choice(
+	prefix := builder.Choice(
 		"result",
 		builder.Step("failed", operationplan.EffectStepTerminal),
 		builder.Step("forward", operationplan.EffectStepForwardEffect),
-	)}
+	)
+	input.positivePrefix = &prefix
 	input.finalRoutes = []applyRouteScheduleFact{{ref: "first-route", work: operationplan.RouteWork{InvokesHost: true}}}
 	schedule := mustCompileSyntheticApplySchedule(t, input)
 	cursor := applyScheduleTestCursor{t: t, cursor: schedule.full.Begin()}
@@ -336,24 +327,11 @@ func TestApplyScheduleFailedPrefixStopsBeforeRoute(t *testing.T) {
 	}
 }
 
-func TestApplyScheduleRefusesEmptyPositivePrefix(t *testing.T) {
-	t.Parallel()
-	input := syntheticApplyScheduleInput(t, 0)
-	input.positivePrefix = &applyDirectPrefix{}
-	envelope, err := operationplan.CompileApply(operationplan.ApplyWork{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := compileApplySchedule(input, envelope.Demand()); err == nil {
-		t.Fatal("empty prefix manufactured a scheduled phase")
-	}
-}
-
 func TestApplyScheduleNoChangeContinuesWithoutForwardDemand(t *testing.T) {
 	t.Parallel()
 	input := syntheticApplyScheduleInput(t, 0)
 	schedule := mustCompileSyntheticApplySchedule(t, input)
-	demand, err := schedule.full.LegacyDemand()
+	demand, err := schedule.full.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +349,6 @@ func TestApplyScheduleCarrierFailureStopsLaterSettlement(t *testing.T) {
 	input := syntheticApplyScheduleInput(t, 0)
 	input.carrierRemovals = []applyCarrierScheduleFact{{
 		ref:  "carrier-removal",
-		work: operationplan.CarrierWork{MutatesDirect: true},
 		mode: applyCarrierScheduleDirectProjection,
 	}}
 	input.hasGlobalAdoption = true
@@ -577,14 +554,14 @@ func TestApplyScheduleUsesOneDescendantBindingAcrossFinalRoutes(t *testing.T) {
 		work: operationplan.RouteWork{InvokesHost: true},
 	}}
 	schedule := mustCompileSyntheticApplySchedule(t, input)
-	fullDemand, err := schedule.full.LegacyDemand()
+	fullDemand, err := schedule.full.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fullDemand.DescendantBindings() != 1 {
 		t.Fatalf("full descendant bindings = %d, want 1", fullDemand.DescendantBindings())
 	}
-	finalDemand, err := schedule.final.LegacyDemand()
+	finalDemand, err := schedule.final.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,37 +601,7 @@ func mustCompileSyntheticApplySchedule(
 	input applyScheduleInput,
 ) applyForwardEffectSchedule {
 	t.Helper()
-	work := operationplan.ApplyWork{
-		ExecuteGates:            0,
-		GlobalCarrierRetirement: input.hasGlobalRetirement,
-		GlobalCarrierAdoption:   input.hasGlobalAdoption,
-		StatefilePath:           "state.json",
-	}
-	if input.coreChanged {
-		work.ExecuteGates = 1
-	}
-	if input.positivePrefix != nil {
-		work.PrefixExecuteGates = input.positivePrefix.gates
-	}
-	for _, route := range input.finalRoutes {
-		work.FinalRoutes = append(work.FinalRoutes, route.work)
-	}
-	for _, removal := range input.carrierRemovals {
-		work.CarrierRemovals = append(work.CarrierRemovals, removal.work)
-	}
-	for _, class := range input.orderClasses {
-		work.OrderClasses = append(work.OrderClasses, operationplan.OrderClassWork{
-			RequiresMutation: class.requiresMutation,
-		})
-	}
-	for _, action := range input.delegates {
-		work.Delegates = append(work.Delegates, action.work)
-	}
-	envelope, err := operationplan.CompileApply(work)
-	if err != nil {
-		t.Fatal(err)
-	}
-	schedule, err := compileApplySchedule(input, envelope.Demand())
+	schedule, err := compileApplySchedule(input)
 	if err != nil {
 		t.Fatal(err)
 	}

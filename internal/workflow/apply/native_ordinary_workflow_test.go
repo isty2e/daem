@@ -22,14 +22,12 @@ func TestNativePiOrdinarySuffixUsesOnePreEffectReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	reservations := 0
-	result, err := executeWithDependencies(t.Context(), prepared, ExecuteOptions{HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{})}, executeDependencies{
-		reserveForwardEffects: func(authority recoverygate.EffectAuthority, structure operationplan.EffectStructure, demand operationplan.Demand) (*recoverygate.ForwardEffectAuthority, error) {
-			reservations++
-			if _, err := os.Stat(filepath.Join(root, ".pi", "settings.json")); !os.IsNotExist(err) {
-				t.Fatal("containing reservation followed a native effect", err)
-			}
-			return authority.ReserveForwardEffectStructure(structure, demand)
-		},
+	result, err := executeWithReservation(t.Context(), prepared, ExecuteOptions{HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{})}, func(authority recoverygate.EffectAuthority, structure operationplan.EffectStructure, path string) (*recoverygate.ForwardEffectAuthority, error) {
+		reservations++
+		if _, err := os.Stat(filepath.Join(root, ".pi", "settings.json")); !os.IsNotExist(err) {
+			t.Fatal("containing reservation followed a native effect", err)
+		}
+		return authority.ReserveForwardEffectStructure(structure, path)
 	})
 	if err != nil || reservations != 1 || result.ActionCount != 2 {
 		t.Fatalf("mixed suffix reservation=%d actions=%d: %v", reservations, result.ActionCount, err)
@@ -150,7 +148,7 @@ func TestNativePiSuffixRequalifiesNewConflicts(t *testing.T) {
 			}
 
 			prompts, reservations := 0, 0
-			result, err := executeWithDependencies(t.Context(), prepared, ExecuteOptions{
+			result, err := executeWithReservation(t.Context(), prepared, ExecuteOptions{
 				HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{}),
 				PlanWasDisclosed:  tc.policy == OfferConflicts,
 				ResolveNewConflicts: func(_ context.Context, newly []DeferredOutput) (ConflictChoice, error) {
@@ -163,11 +161,9 @@ func TestNativePiSuffixRequalifiesNewConflicts(t *testing.T) {
 					}
 					return tc.choice, nil
 				},
-			}, executeDependencies{
-				reserveForwardEffects: func(authority recoverygate.EffectAuthority, structure operationplan.EffectStructure, demand operationplan.Demand) (*recoverygate.ForwardEffectAuthority, error) {
-					reservations++
-					return authority.ReserveForwardEffectStructure(structure, demand)
-				},
+			}, func(authority recoverygate.EffectAuthority, structure operationplan.EffectStructure, path string) (*recoverygate.ForwardEffectAuthority, error) {
+				reservations++
+				return authority.ReserveForwardEffectStructure(structure, path)
 			})
 
 			if reservations != 1 || len(result.HostRouteAttempts) != 1 ||

@@ -209,47 +209,6 @@ func PreflightNativeApply(ctx context.Context, input NativeApplyInput) error {
 	return execute.PreflightProjectionWork(ctx, ordinary, input.Preparation.AfterState())
 }
 
-func MaximumNativeForwardEffectValidationCount(input NativeApplyInput) (int, error) {
-	work, err := nativeApplyWorkFor(input)
-	if err != nil {
-		return 0, err
-	}
-	return maximumNativeWorkValidationCount(input, work)
-}
-
-func maximumNativeWorkValidationCount(input NativeApplyInput, work nativeApplyWork) (int, error) {
-	if !work.changed {
-		return 0, nil
-	}
-	ordinary, err := nativeOrdinaryApplyFor(input, work, journalpublication.PlanningOperationID())
-	if err != nil {
-		return 0, err
-	}
-	count := 5
-	for index, mutating := range work.mutating {
-		if mutating {
-			count++
-		}
-		if work.promoting[index] {
-			count += 2
-		}
-	}
-	for _, effect := range work.ordinaryAggregates {
-		if effect.Kind() != effectpreparation.AggregateEffectRecord {
-			count++
-		}
-	}
-	count, err = applyprogram.AddValidationCount(count, ordinary.managedSchedule.WriteCount())
-	if err != nil {
-		return 0, err
-	}
-	promoting, err := applyprogram.MultiplyValidationCount(ordinary.ownership.IntentCount(), 2)
-	if err != nil {
-		return 0, err
-	}
-	return applyprogram.AddValidationCount(count, promoting)
-}
-
 func PrepareNativeApplyEffectPlan(input NativeApplyInput) (applyprogram.Plan, error) {
 	work, err := nativeApplyWorkFor(input)
 	if err != nil {
@@ -354,7 +313,7 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 		return ApplyResult{}, err
 	}
 	if !work.changed {
-		execution, err := applyprogram.Begin(&plan, expectedPlan)
+		execution, err := applyprogram.Begin(plan, expectedPlan)
 		if err != nil {
 			return ApplyResult{}, err
 		}
@@ -423,7 +382,7 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 	if err := bindNativeOrdinaryApply(ctx, input, work, authority); err != nil {
 		return ApplyResult{}, err
 	}
-	execution, err := applyprogram.Begin(&plan, expectedPlan)
+	execution, err := applyprogram.Begin(plan, expectedPlan)
 	if err != nil {
 		return ApplyResult{}, err
 	}

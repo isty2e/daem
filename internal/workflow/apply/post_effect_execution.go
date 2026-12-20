@@ -61,14 +61,8 @@ func bindApplyContinuationPlans(reconciliation reconcile.Result, prepared, curre
 	if err := bindApplyFinalRoutePlans(prepared, current); err != nil {
 		return err
 	}
-	_, removal, _, err := bindCarrierRemovalPlans(reconciliation.CarrierAbsences(), prepared, current)
-	if err != nil {
-		return err
-	}
-	if !removal.valid() {
-		return fmt.Errorf("scheduled carrier removal plan is unavailable")
-	}
-	return nil
+	_, _, _, err := bindCarrierRemovalPlans(reconciliation.CarrierAbsences(), prepared, current)
+	return err
 }
 
 func (plan applyContinuationPlan) equal(other applyContinuationPlan) bool {
@@ -96,7 +90,6 @@ func carrierRemovalScheduleFactsEqual(
 		if leftFact.ref != rightFact.ref ||
 			leftFact.action.Compare(rightFact.action) != 0 ||
 			!leftFact.fingerprint.Equal(rightFact.fingerprint) ||
-			leftFact.work != rightFact.work ||
 			leftFact.mode != rightFact.mode ||
 			leftFact.claimStore != rightFact.claimStore {
 			return false

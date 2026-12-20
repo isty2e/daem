@@ -16,9 +16,6 @@ func consumeApplyRoutePreflight(
 	execution *applyContinuationExecution,
 	route applyRouteScheduleFact,
 ) error {
-	if execution == nil || !route.work.InvokesHost {
-		return nil
-	}
 	if err := execution.consume(
 		route.ref+"/preflight",
 		operationplan.EffectStepObservation,

@@ -190,14 +190,6 @@ func (plan applyFinalRoutePlan) equal(other applyFinalRoutePlan) bool {
 	return true
 }
 
-func (plan applyFinalRoutePlan) routeWorks() []operationplan.RouteWork {
-	works := make([]operationplan.RouteWork, 0, len(plan.routes))
-	for _, route := range plan.routes {
-		works = append(works, route.work)
-	}
-	return works
-}
-
 func bindApplyFinalRoutePlans(
 	prepared applyContinuationPlan,
 	current applyContinuationPlan,

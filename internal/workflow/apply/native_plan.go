@@ -60,17 +60,6 @@ func rejectUnsupportedCommandPlan(planned commandPlan) error {
 	return execute.RejectUnsupportedActions(planned.assessment.Reconciliation)
 }
 
-func maximumCommandForwardValidationCount(current commandPlan, ordinary execute.ApplyInput) (int, error) {
-	if current.nativePlan == nil {
-		return execute.MaximumForwardEffectValidationCount(ordinary)
-	}
-	input, err := nativeApplyInputFor(current)
-	if err != nil {
-		return 0, err
-	}
-	return nativeoperation.MaximumNativeForwardEffectValidationCount(input)
-}
-
 func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyInput) (applyprogram.Plan, error) {
 	if current.nativePlan == nil {
 		return execute.PrepareApplyEffectPlan(ordinary)

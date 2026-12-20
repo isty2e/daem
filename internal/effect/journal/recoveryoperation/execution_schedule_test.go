@@ -144,7 +144,7 @@ func TestActiveJournalRetirementStructureIsDeterministicAndHasNoBarrierDemand(t 
 	if !first.Equal(second) {
 		t.Fatal("active retirement structure changed across identical compilation")
 	}
-	demand, err := first.LegacyDemand()
+	demand, err := first.ReservationDemand()
 	if err != nil {
 		t.Fatalf("derive active retirement demand: %v", err)
 	}

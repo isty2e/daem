@@ -15,7 +15,7 @@ import (
 func TestAbsentRetirementRefusesReplacementAfterAction(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	create := fixture.createAction("retire", "retire.md", "managed\n")
-	installed, err := ApplyWithOptions(t.Context(), fixture.input([]applyEventAction{create}), ApplyOptions{})
+	installed, err := applyForTest(t.Context(), fixture.input([]applyEventAction{create}), ApplyOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestAbsentRetirementRefusesReplacementAfterAction(t *testing.T) {
 	input.ManagedPathEvidence = []observe.ManagedPathEvidence{absent}
 
 	replaced := false
-	_, err = ApplyWithOptions(t.Context(), input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err = applyForTest(t.Context(), input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.ActionDone {
 			if err := os.WriteFile(path, []byte("new local output\n"), 0o600); err != nil {
 				t.Fatal(err)

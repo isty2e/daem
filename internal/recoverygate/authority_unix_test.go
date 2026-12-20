@@ -39,17 +39,27 @@ func TestAbsentStateDirBarrierUsesTransferredCensusAuthority(t *testing.T) {
 func TestAbsentStateDirForwardWorkMatchesBarrierAndEnsurePasses(t *testing.T) {
 	tests := []struct {
 		name        string
-		plan        forwardEffectPlan
+		kind        operationplan.EffectStepKind
+		count       int
 		validations int
 		create      bool
 	}{
-		{name: "barrier", plan: forwardEffectPlan{BarrierValidationCalls: 1}, validations: 3},
-		{name: "first ensure", plan: forwardEffectPlan{EnsureCalls: 1}, validations: 6, create: true},
-		{name: "later ensure", plan: forwardEffectPlan{EnsureCalls: 2}, validations: 13, create: true},
+		{name: "barrier", kind: operationplan.EffectStepValidateBarrier, count: 1, validations: 3},
+		{name: "first ensure", kind: operationplan.EffectStepEstablishStateDir, count: 1, validations: 6, create: true},
+		{name: "later ensure", kind: operationplan.EffectStepEstablishStateDir, count: 2, validations: 13, create: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			validations, create, err := forwardStateDirValidationPlan(false, test.plan)
+			var builder operationplan.EffectStructureBuilder
+			structure, err := builder.Compile(builder.Repeat(test.count, builder.Step("work", test.kind)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := structure.ReservationDemand()
+			if err != nil {
+				t.Fatal(err)
+			}
+			validations, create, err := forwardStateDirValidationPlan(false, plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,16 +100,14 @@ func TestForwardEffectReservationRejectsCensusWorkBeforeProviderEffect(t *testin
 		t.Fatal(err)
 	}
 	authority.stateDir = stateAuthority
-	providerEffects := 0
-	_, reserveErr := authority.ReserveForwardEffects(operationplan.NewDemand(0, 1, 0, "", 0, 0))
-	if reserveErr == nil {
-		providerEffects++
+	var builder operationplan.EffectStructureBuilder
+	structure, err := builder.Compile(builder.Step("barrier", operationplan.EffectStepValidateBarrier))
+	if err != nil {
+		t.Fatal(err)
 	}
+	_, reserveErr := authority.ReserveForwardEffectStructure(structure, "")
 	if !errors.Is(reserveErr, fileset.ErrFileSetAccessUnprovable) {
-		t.Fatalf("ReserveForwardEffects error = %v, want census budget refusal", reserveErr)
-	}
-	if providerEffects != 0 {
-		t.Fatalf("provider effects = %d, want none before census reservation", providerEffects)
+		t.Fatalf("ReserveForwardEffectStructure error = %v, want census budget refusal", reserveErr)
 	}
 }
 
@@ -133,28 +141,21 @@ func TestForwardEffectReservationRejectsHighCardinalityBeforeProviderEffect(t *t
 		t.Fatal(err)
 	}
 	authority.stateDir = stateAuthority
-	providerEffects := 0
-	run := func() error {
-		_, reserveErr := authority.ReserveForwardEffects(operationplan.NewDemand(
-			2,
-			3,
-			20_000,
-			filepath.Join(stateDir, "state.json"),
-			20_000,
-			5_000,
-		))
-		if reserveErr != nil {
-			return reserveErr
-		}
-		providerEffects++
-		return nil
+	var builder operationplan.EffectStructureBuilder
+	structure, err := builder.Compile(operationplan.EffectSequence(
+		builder.Repeat(2, builder.Step("ensure", operationplan.EffectStepEstablishStateDir)),
+		builder.Repeat(3, builder.Step("barrier", operationplan.EffectStepValidateBarrier)),
+		builder.Repeat(20_000, builder.Step("state", operationplan.EffectStepValidateStateDir)),
+		builder.Step("bind", operationplan.EffectStepBindDescendant),
+		builder.Repeat(20_000, builder.Step("validate", operationplan.EffectStepValidateDescendant)),
+		builder.Repeat(5_000, builder.Step("publish", operationplan.EffectStepPublishDescendant)),
+	))
+	if err != nil {
+		t.Fatal(err)
 	}
-	err = run()
+	_, err = authority.ReserveForwardEffectStructure(structure, filepath.Join(stateDir, "state.json"))
 	if !errors.Is(err, fileset.ErrFileSetAccessUnprovable) {
-		t.Fatalf("ReserveForwardEffects error = %v, want operation budget refusal", err)
-	}
-	if providerEffects != 0 {
-		t.Fatalf("provider effects = %d, want none before complete reservation", providerEffects)
+		t.Fatalf("ReserveForwardEffectStructure error = %v, want operation budget refusal", err)
 	}
 	if _, statErr := os.Lstat(filepath.Join(stateDir, "state.json")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("statefile exists after failed pre-effect reservation: %v", statErr)

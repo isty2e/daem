@@ -40,7 +40,7 @@ func TestEffectStructureDerivesSequenceChoiceAndRepeatDemand(t *testing.T) {
 		descendantValidations:   1,
 		descendantFileCommits:   1,
 	}
-	upperBound, err := structure.legacyUpperBound()
+	upperBound, err := structure.upperBound()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestEffectStructureChoiceUsesComponentwiseMaximum(t *testing.T) {
 		descendantValidations:   1,
 		descendantFileCommits:   1,
 	}
-	upperBound, err := structure.legacyUpperBound()
+	upperBound, err := structure.upperBound()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestEffectForwardPhaseDerivesEstablishmentAndIdentityChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestEffectForwardPhasePreservesChoiceBeforeLegacyProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestEffectTriggerActivatesOneSharedFollowUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,7 +494,7 @@ func TestEffectStructureLowersEachChoiceBeforeTakingMaximum(t *testing.T) {
 	if cost != 30 {
 		t.Fatalf("lowered choice cost = %d, want reachable maximum 30", cost)
 	}
-	upperBound, err := structure.legacyUpperBound()
+	upperBound, err := structure.upperBound()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestEffectStructureRejectsOverflowAndDuplicateReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("canonical structure rejected legacy projection overflow: %v", err)
 	}
-	if _, err := overflowStructure.legacyUpperBound(); err == nil ||
+	if _, err := overflowStructure.upperBound(); err == nil ||
 		!strings.Contains(err.Error(), "overflows") {
 		t.Fatalf("legacy overflow error = %v", err)
 	}
@@ -569,7 +569,7 @@ func TestEffectStructureOwnsInputCopies(t *testing.T) {
 		barrierValidationCalls:  1,
 		stateDirValidationCalls: 1,
 	}
-	upperBound, err := structure.legacyUpperBound()
+	upperBound, err := structure.upperBound()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +578,7 @@ func TestEffectStructureOwnsInputCopies(t *testing.T) {
 	}
 
 	sequence.children[0] = mustEffectStep(t, "mutated", EffectStepPublishDescendant)
-	upperBound, err = structure.legacyUpperBound()
+	upperBound, err = structure.upperBound()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1101,7 +1101,7 @@ func TestEffectStructureDemandAlternativesStopAfterTerminalRepetition(t *testing
 		alternatives[1].DescendantFileCommits() != 0 {
 		t.Fatalf("terminal alternative = %+v", alternatives[1])
 	}
-	legacy, err := structure.LegacyDemand()
+	legacy, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}

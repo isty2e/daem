@@ -8,7 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/operationplan"
 )
 
-func TestMaximumForwardEffectValidationCountMatchesSuccessfulExecution(t *testing.T) {
+func TestScheduledDemandMatchesSuccessfulExecution(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	actions := []applyEventAction{
 		fixture.createAction("create", "CREATE.md", "created\n"),
@@ -17,10 +17,6 @@ func TestMaximumForwardEffectValidationCountMatchesSuccessfulExecution(t *testin
 		fixture.recordAction("record", "RECORD.md", "record me\n"),
 	}
 	input := fixture.input(actions)
-	maximum, err := MaximumForwardEffectValidationCount(input)
-	if err != nil {
-		t.Fatal(err)
-	}
 	plan, err := PrepareApplyEffectPlan(input)
 	if err != nil {
 		t.Fatal(err)
@@ -30,15 +26,13 @@ func TestMaximumForwardEffectValidationCountMatchesSuccessfulExecution(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := demand.EnsureCalls() + demand.StateDirValidationCalls(); got != maximum {
-		t.Fatalf("typed forward demand = %d, legacy maximum = %d", got, maximum)
-	}
+	maximum := demand.EnsureCalls() + demand.StateDirValidationCalls()
 	validationCalls := 0
-	_, err = ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err = ApplyWithEffectPlan(context.Background(), input, plan, ApplyOptions{
 		ValidateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			validationCalls++
 			return nil

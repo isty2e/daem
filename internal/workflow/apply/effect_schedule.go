@@ -87,13 +87,13 @@ func bindNativeReservedContinuation(
 	fresh commandPlan,
 	reserved applyStateDirEffectPlan,
 ) (applyForwardEffectSchedule, error) {
-	input, err := applyScheduleInputFor(fresh, fresh.assessment.CurrentState, operationplan.EffectSequence(), 0)
+	input, err := applyScheduleInputFor(fresh, fresh.assessment.CurrentState, operationplan.EffectSequence(), false)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
 	input.managedSuffix = reserved.schedule.managedSuffix
 	input.delegateSuffix = reserved.schedule.delegateSuffix
-	schedule, err := compileApplySchedule(input, reserved.demand)
+	schedule, err := compileApplySchedule(input)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
@@ -110,24 +110,6 @@ func compileApplyForwardEffectSchedule(
 	current commandPlan,
 	applyInput execute.ApplyInput,
 ) (applyForwardEffectSchedule, error) {
-	envelope, executeGates, err := applyEnvelopeFor(current, applyInput)
-	if err != nil {
-		return applyForwardEffectSchedule{}, err
-	}
-	return compileApplyForwardEffectScheduleWithEnvelope(
-		current,
-		applyInput,
-		envelope,
-		executeGates,
-	)
-}
-
-func compileApplyForwardEffectScheduleWithEnvelope(
-	current commandPlan,
-	applyInput execute.ApplyInput,
-	envelope operationplan.Envelope,
-	executeGates int,
-) (applyForwardEffectSchedule, error) {
 	effectPlan, err := prepareCommandApplyEffectPlan(current, applyInput)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
@@ -136,22 +118,15 @@ func compileApplyForwardEffectScheduleWithEnvelope(
 		current,
 		applyInput.CurrentState,
 		effectPlan.Segment(),
-		executeGates,
+		effectPlan.Changed(),
 	)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
 	if current.nativePlan != nil && current.nativePlan.opaque {
-		prefix, err := nativePrefixApplyInputFor(current)
-		if err != nil {
-			return applyForwardEffectSchedule{}, err
-		}
-		prefixGates, err := nativeoperation.MaximumNativeForwardEffectValidationCount(prefix)
-		if err != nil {
-			return applyForwardEffectSchedule{}, err
-		}
-		if prefixGates != 0 {
-			input.positivePrefix = &applyDirectPrefix{segment: effectPlan.Segment(), gates: prefixGates}
+		if effectPlan.Changed() {
+			prefix := effectPlan.Segment()
+			input.positivePrefix = &prefix
 		}
 		input.core, input.coreChanged = operationplan.EffectSequence(), false
 		full, err := nativeApplyInputFor(current)
@@ -162,14 +137,14 @@ func compileApplyForwardEffectScheduleWithEnvelope(
 		if err != nil {
 			return applyForwardEffectSchedule{}, err
 		}
-		if shape.ForwardValidationCount() != 0 {
+		if shape.HasWork() {
 			input.managedSuffix = &shape
 		}
-		if late.ForwardValidationCount() != 0 {
+		if late.HasWork() {
 			input.delegateSuffix = &late
 		}
 	}
-	schedule, err := compileApplySchedule(input, envelope.Demand())
+	schedule, err := compileApplySchedule(input)
 	if err != nil {
 		return applyForwardEffectSchedule{}, err
 	}
@@ -213,7 +188,7 @@ func applyScheduleInputFor(
 	current commandPlan,
 	baseline durable.Snapshot,
 	effectSegment operationplan.EffectNode,
-	executeGates int,
+	coreChanged bool,
 ) (applyScheduleInput, error) {
 	_, globalRetirements, err := stateOnlyCarrierClaimRetirements(
 		current.assessment.ReservationReconciliation().CarrierAbsences(),
@@ -276,7 +251,7 @@ func applyScheduleInputFor(
 	return applyScheduleInput{
 		handoffRemovals:         handoffFacts,
 		handoffGlobalRetirement: len(handoffGlobal) != 0,
-		coreChanged:             executeGates != 0,
+		coreChanged:             coreChanged,
 		core:                    effectSegment,
 		hasGlobalRetirement:     len(globalRetirements) != 0,
 		carrierRemovals:         carrierRemovals,

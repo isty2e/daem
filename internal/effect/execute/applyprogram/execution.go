@@ -36,17 +36,8 @@ const (
 	FailureStatefilePublication
 )
 
+// Begin checks the current plan against the one admitted for execution.
 func Begin(
-	prepared *Plan,
-	expected Plan,
-) (*Execution, error) {
-	if prepared == nil {
-		prepared = &expected
-	}
-	return newExecution(*prepared, expected)
-}
-
-func newExecution(
 	prepared Plan,
 	expected Plan,
 ) (*Execution, error) {

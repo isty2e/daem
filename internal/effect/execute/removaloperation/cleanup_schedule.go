@@ -120,7 +120,7 @@ func compileRemovalCleanupStructure(intentCount int) (operationplan.EffectStruct
 	if err != nil {
 		return operationplan.EffectStructure{}, err
 	}
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		return operationplan.EffectStructure{}, err
 	}

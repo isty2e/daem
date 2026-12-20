@@ -89,7 +89,6 @@ func runDelegatesAndPersistAttemptRecords(
 ) (runResult, error) {
 	delegateActions := reconciliation.Delegates()
 	stateAuthority := options.statefileAuthority
-	ownedStateAuthority := false
 	if len(delegateActions) != 0 && options.validateStateDir == nil {
 		return runResult{
 			ActionCount: actionCount,
@@ -111,19 +110,7 @@ func runDelegatesAndPersistAttemptRecords(
 				)
 		}
 		if stateAuthority == nil {
-			plan, err := delegateStatefileEffectPlan(delegateActions)
-			if err != nil {
-				return runResult{ActionCount: actionCount, StatePath: statePath, State: current}, err
-			}
-			stateAuthority, err = newStatefileEffectAuthority(
-				statePath,
-				plan,
-				options.reserveStatefileAuthority,
-			)
-			if err != nil {
-				return runResult{ActionCount: actionCount, StatePath: statePath, State: current}, err
-			}
-			ownedStateAuthority = true
+			return runResult{ActionCount: actionCount, StatePath: statePath, State: current}, fmt.Errorf("delegate persistence requires reserved statefile authority")
 		}
 	}
 	var delegateAttempts []delegate.AttemptRecord
@@ -145,9 +132,6 @@ func runDelegatesAndPersistAttemptRecords(
 		declarationErr = options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
 		if declarationErr == nil {
 			declarationErr = stateAuthority.Ensure(ctx)
-		}
-		if ownedStateAuthority {
-			defer func() { _ = stateAuthority.Close() }()
 		}
 	}
 	bindForAction := delegateWorkingDirectoryBinderForAction(

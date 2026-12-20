@@ -26,12 +26,16 @@ func TestGlobalMetadataFenceBlocksForeignAndReservedExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserved, err := authority.reservePlan(forwardEffectPlan{BarrierValidationCalls: 1, EnsureCalls: 1})
+	var builder operationplan.EffectStructureBuilder
+	structure, err := builder.Compile(builder.Step("barrier", operationplan.EffectStepValidateBarrier))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var builder operationplan.EffectStructureBuilder
-	structure, err := builder.Compile(builder.Step("barrier", operationplan.EffectStepValidateBarrier))
+	withEnsure, err := structure.WithLeadingStep("ensure", operationplan.EffectStepEstablishStateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reserved, err := authority.ReserveForwardEffectStructure(withEnsure, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,24 +184,27 @@ func TestGlobalMetadataReservationAndValidationRetainTheSelectedRoot(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := forwardEffectPlan{BarrierValidationCalls: 1}
-	aliasWork, err := authority.lowerForwardPlan(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	physicalWork, err := physicalAuthority.lowerForwardPlan(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if aliasWork.planned.stateWork != physicalWork.planned.stateWork || aliasWork.planned.totalWork != physicalWork.planned.totalWork {
-		t.Fatalf("one physical namespace received spelling-dependent reservations: alias=%+v physical=%+v", aliasWork.work, physicalWork.work)
-	}
-	forward, err := authority.ReserveForwardEffects(operationplan.NewDemand(1, 1, 0, "", 0, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var builder operationplan.EffectStructureBuilder
 	structure, err := builder.Compile(builder.Step("barrier", operationplan.EffectStepValidateBarrier))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliasWork, err := authority.reachableForwardWork(structure, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physicalWork, err := physicalAuthority.reachableForwardWork(structure, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aliasWork.stateWork != physicalWork.stateWork || aliasWork.totalWork != physicalWork.totalWork {
+		t.Fatalf("one physical namespace received spelling-dependent reservations: alias=%+v physical=%+v", aliasWork, physicalWork)
+	}
+	withEnsure, err := structure.WithLeadingStep("ensure", operationplan.EffectStepEstablishStateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forward, err := authority.ReserveForwardEffectStructure(withEnsure, "")
 	if err != nil {
 		t.Fatal(err)
 	}

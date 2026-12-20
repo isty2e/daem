@@ -57,29 +57,27 @@ type carrierRemovalGlobalClaimRemover func(
 // Input supplies already-authorized operation facts and effect capabilities.
 // It does not perform planning or host-specific route selection.
 type carrierRemovalInput struct {
-	Paths                     daempaths.Paths
-	StatePath                 string
-	SelectedRoot              string
-	Current                   durable.Snapshot
-	StatefileCodec            statefile.PhysicalCodec
-	GlobalClaims              durablecarrier.GlobalCarrierClaims
-	Actions                   []carrierabsence.Action
-	RelationAuthorityPaths    []observerelation.AuthorityPath
-	ProjectRoot               *rootedpath.CapturedRoot
-	Filesystem                mutationfs.RootedStore
-	Adapter                   executehostroute.RemovalAdapter
-	Executor                  subprocess.CommandExecutor
-	Observer                  CarrierRemovalObserver
-	BaselineObserver          CarrierRemovalBaselineObserver
-	RemoveGlobalClaim         carrierRemovalGlobalClaimRemover
-	ValidateBeforeEffects     func(context.Context, mutation.PhysicalAuthoritySet) error
-	ReserveStatefileAuthority reserveStatefileEffectAuthority
-	StatefileAuthority        *statefileEffectAuthority
-	CloseBoundRemoval         func(*configrelation.BoundRemoval) error
-	CloseStatefileAuthority   func(*statefileEffectAuthority) error
-	MarkExecutionAttempted    func()
-	Clock                     func() time.Time
-	NativeInvocations         *nativeInvocationProgram
+	Paths                  daempaths.Paths
+	StatePath              string
+	SelectedRoot           string
+	Current                durable.Snapshot
+	StatefileCodec         statefile.PhysicalCodec
+	GlobalClaims           durablecarrier.GlobalCarrierClaims
+	Actions                []carrierabsence.Action
+	RelationAuthorityPaths []observerelation.AuthorityPath
+	ProjectRoot            *rootedpath.CapturedRoot
+	Filesystem             mutationfs.RootedStore
+	Adapter                executehostroute.RemovalAdapter
+	Executor               subprocess.CommandExecutor
+	Observer               CarrierRemovalObserver
+	BaselineObserver       CarrierRemovalBaselineObserver
+	RemoveGlobalClaim      carrierRemovalGlobalClaimRemover
+	ValidateBeforeEffects  func(context.Context, mutation.PhysicalAuthoritySet) error
+	StatefileAuthority     *statefileEffectAuthority
+	CloseBoundRemoval      func(*configrelation.BoundRemoval) error
+	MarkExecutionAttempted func()
+	Clock                  func() time.Time
+	NativeInvocations      *nativeInvocationProgram
 }
 
 func (input carrierRemovalInput) markAttempted() {
@@ -97,15 +95,6 @@ func (input carrierRemovalInput) closeBoundRemoval(
 	return removal.Close()
 }
 
-func (input carrierRemovalInput) closeStatefileAuthority(
-	authority *statefileEffectAuthority,
-) error {
-	if input.CloseStatefileAuthority != nil {
-		return input.CloseStatefileAuthority(authority)
-	}
-	return authority.Close()
-}
-
 // Result reports the last state/registry successors and bounded attempt history.
 type carrierRemovalResult struct {
 	State        durable.Snapshot
@@ -114,36 +103,7 @@ type carrierRemovalResult struct {
 	ActionCount  int
 }
 
-// Run executes admitted carrier removals in canonical action order and stops
-// after the first non-converged or indeterminate action.
-func runCarrierRemovals(
-	ctx context.Context,
-	input carrierRemovalInput,
-) (carrierRemovalResult, error) {
-	return runCarrierRemovalsWithPlans(
-		ctx,
-		input,
-		applyContinuationPlan{},
-		applyContinuationPlan{},
-	)
-}
-
 func runScheduledCarrierRemovals(
-	ctx context.Context,
-	input carrierRemovalInput,
-	prepared applyContinuationPlan,
-	current applyContinuationPlan,
-) (carrierRemovalResult, error) {
-	if !prepared.valid() || !current.valid() {
-		return carrierRemovalResult{
-			State:        input.Current,
-			GlobalClaims: input.GlobalClaims,
-		}, fmt.Errorf("scheduled carrier removal plan is unavailable")
-	}
-	return runCarrierRemovalsWithPlans(ctx, input, prepared, current)
-}
-
-func runCarrierRemovalsWithPlans(
 	ctx context.Context,
 	input carrierRemovalInput,
 	prepared applyContinuationPlan,
@@ -169,51 +129,11 @@ func runCarrierRemovalsWithPlans(
 	if err != nil {
 		return result, err
 	}
-	stateAuthority := input.StatefileAuthority
-	ownedStateAuthority := false
-	if stateAuthority == nil {
-		plan, err := carrierRemovalStatefileEffectPlanForWorks(carrierScheduleWorks(removalFacts))
-		if err != nil {
-			return result, err
-		}
-		stateAuthority, err = newStatefileEffectAuthority(
-			input.StatePath,
-			plan,
-			input.ReserveStatefileAuthority,
-		)
-		if err != nil {
-			return result, err
-		}
-		ownedStateAuthority = stateAuthority != nil
+	continuation, err := newApplyContinuationExecution(preparedRemoval, currentRemoval)
+	if err != nil {
+		return result, err
 	}
-	input.StatefileAuthority = stateAuthority
-	var continuation *applyContinuationExecution
-	if currentRemoval.valid() {
-		continuation, err = newApplyContinuationExecution(preparedRemoval, currentRemoval)
-		if err != nil {
-			if ownedStateAuthority {
-				return result, errors.Join(err, input.closeStatefileAuthority(stateAuthority))
-			}
-			return result, err
-		}
-	}
-	var authorityCloseErr error
-	if continuation != nil {
-		defer func() {
-			resultErr = errors.Join(continuation.finish(resultErr), authorityCloseErr)
-		}()
-	}
-	if ownedStateAuthority {
-		if continuation != nil {
-			defer func() {
-				authorityCloseErr = input.closeStatefileAuthority(stateAuthority)
-			}()
-		} else {
-			defer func() {
-				resultErr = errors.Join(resultErr, input.closeStatefileAuthority(stateAuthority))
-			}()
-		}
-	}
+	defer func() { resultErr = continuation.finish(resultErr) }()
 	for index, action := range input.Actions {
 		fact := removalFacts[index]
 		if fact.mode == applyCarrierScheduleNone {
@@ -221,18 +141,16 @@ func runCarrierRemovalsWithPlans(
 		}
 		ref := fact.ref
 		if fact.mode == applyCarrierScheduleNoOp {
-			if continuation != nil {
-				if err := continuation.consume(
-					ref+"/no-op",
-					operationplan.EffectStepNoOp,
-				); err != nil {
-					return result, fmt.Errorf(
-						"carrier removal action[%d] %s: %w",
-						index,
-						action.Subject().String(),
-						err,
-					)
-				}
+			if err := continuation.consume(
+				ref+"/no-op",
+				operationplan.EffectStepNoOp,
+			); err != nil {
+				return result, fmt.Errorf(
+					"carrier removal action[%d] %s: %w",
+					index,
+					action.Subject().String(),
+					err,
+				)
 			}
 			continue
 		}
@@ -295,10 +213,6 @@ func bindCarrierRemovalPlans(
 	prepared applyContinuationPlan,
 	current applyContinuationPlan,
 ) (applyContinuationPlan, applyContinuationPlan, []applyCarrierScheduleFact, error) {
-	if !prepared.valid() && !current.valid() {
-		facts, err := applyCarrierScheduleFacts(actions)
-		return applyContinuationPlan{}, applyContinuationPlan{}, facts, err
-	}
 	if !prepared.valid() || !current.valid() {
 		return applyContinuationPlan{}, applyContinuationPlan{}, nil,
 			fmt.Errorf("carrier removal continuation plan pair is incomplete")

@@ -53,7 +53,7 @@ func TestApplyEffectExecutionUsesCurrentPromotionMetadataAfterStructuralParity(t
 		changed:          true,
 		valid:            true,
 	}
-	execution, err := newExecution(prepared, current)
+	execution, err := Begin(prepared, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestApplyEffectExecutionRejectsDifferentFailureSettlementStructure(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newExecution(prepared, plan); err == nil ||
+	if _, err := Begin(prepared, plan); err == nil ||
 		!strings.Contains(err.Error(), "prepared and current apply effect plans differ") {
 		t.Fatalf("newExecution error = %v, want failure-settlement mismatch", err)
 	}
@@ -90,7 +90,7 @@ func TestApplyEffectExecutionVisibilityGateRunsInExactOrder(t *testing.T) {
 	t.Parallel()
 
 	plan := singleApplyVisibilityPlan(t, "apply/test-effect", operationplan.EffectStepPersistence)
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestApplyEffectExecutionVisibilityFailuresStopAtExactBoundary(t *testing.T)
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-			execution, err := newExecution(plan, plan)
+			execution, err := Begin(plan, plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +232,7 @@ func TestApplyEffectExecutionPromotionBranchesAndFinalization(t *testing.T) {
 				changed:          true,
 				valid:            true,
 			}
-			execution, err := newExecution(plan, plan)
+			execution, err := Begin(plan, plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -282,7 +282,7 @@ func TestApplyEffectExecutionPromotionBranchesAndFinalization(t *testing.T) {
 
 func TestApplyEffectExecutionFailureTerminatesExactPath(t *testing.T) {
 	plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestApplyEffectExecutionClaimPlanningFailureTerminatesBeforePersistence(t *
 		changed:          true,
 		valid:            true,
 	}
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestApplyEffectExecutionRejectsPreEffectAbortAfterEffectStarted(t *testing.
 		t.Fatal(err)
 	}
 	plan := Plan{structure: structure, segment: segment, changed: true, valid: true}
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestApplyEffectExecutionRejectsPreEffectAbortAfterEffectStarted(t *testing.
 
 func TestApplyEffectExecutionRejectsUnderConsumedSuccess(t *testing.T) {
 	plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}

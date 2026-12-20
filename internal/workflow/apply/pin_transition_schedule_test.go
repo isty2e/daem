@@ -49,11 +49,11 @@ func TestApplyPinScheduleSharesOneRouteBinding(t *testing.T) {
 					{ref: "second-pin", work: operationplan.RouteWork{InvokesHost: true, PinChange: true, Global: !global}},
 				}
 				schedule := mustCompileSyntheticApplySchedule(t, input)
-				full, err := schedule.full.LegacyDemand()
+				full, err := schedule.full.ReservationDemand()
 				if err != nil {
 					t.Fatal(err)
 				}
-				final, err := schedule.final.LegacyDemand()
+				final, err := schedule.final.ReservationDemand()
 				if err != nil {
 					t.Fatal(err)
 				}

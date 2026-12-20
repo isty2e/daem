@@ -109,7 +109,7 @@ func mutateOnlyPublishedJournal(recoveryDir string) error {
 	return mutatePublishedJournalTimestamp(journalPath)
 }
 
-func TestApplyWithOptionsSuccessfulApplyEmitsEventsInOrder(t *testing.T) {
+func TestApplySuccessfulApplyEmitsEventsInOrder(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	createAction := fixture.createAction("create", "CREATE.md", "created\n")
 	updateAction := fixture.updateAction("update", "UPDATE.md", "old update\n", "new update\n")
@@ -145,16 +145,16 @@ func TestApplyWithOptionsSuccessfulApplyEmitsEventsInOrder(t *testing.T) {
 	assertHostFileContent(t, fixture.hostPath("RECORD.md"), "record me\n")
 }
 
-func TestApplyWithOptionsNoOpDoesNotRequireStatePersistence(t *testing.T) {
+func TestApplyNoOpDoesNotRequireStatePersistence(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 
-	result, err := ApplyWithOptions(context.Background(), ApplyInput{
+	result, err := applyForTest(context.Background(), ApplyInput{
 		Paths:        fixture.paths,
 		Resolver:     destinationResolver(fixture.paths),
 		CurrentState: fixture.current,
 	}, ApplyOptions{})
 	if err != nil {
-		t.Fatalf("no-op ApplyWithOptions returned error: %v", err)
+		t.Fatalf("no-op applyForTest returned error: %v", err)
 	}
 	if result.ActionCount != 0 ||
 		result.StatePath != fixture.paths.StatefilePath ||
@@ -166,13 +166,13 @@ func TestApplyWithOptionsNoOpDoesNotRequireStatePersistence(t *testing.T) {
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsNilSinkPreservesSuccessfulApplyBehavior(t *testing.T) {
+func TestApplyNilSinkPreservesSuccessfulApplyBehavior(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 
-	result, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{})
+	result, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{})
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error: %v", err)
+		t.Fatalf("applyForTest returned error: %v", err)
 	}
 	if result.ActionCount != 1 ||
 		result.StatePath != fixture.paths.StatefilePath ||
@@ -199,10 +199,10 @@ func TestApplyRejectsJournalChangedBetweenPublicationAndAuthorityBinding(t *test
 	}
 	input.Filesystem = store
 
-	_, err = ApplyWithOptions(context.Background(), input, ApplyOptions{})
+	_, err = applyForTest(context.Background(), input, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "captured recovery journal changed after publication") {
 		t.Fatalf(
-			"ApplyWithOptions error = %v, mutated=%t, want captured-journal drift rejection",
+			"applyForTest error = %v, mutated=%t, want captured-journal drift rejection",
 			err,
 			store.mutated,
 		)
@@ -219,7 +219,7 @@ func TestApplyRejectsJournalChangedAfterAuthorityBindingBeforeHostEffects(t *tes
 	mutated := false
 	var events []executionevent.Event
 
-	_, err := ApplyWithOptions(
+	_, err := applyForTest(
 		context.Background(),
 		fixture.input([]applyEventAction{action}),
 		ApplyOptions{
@@ -240,7 +240,7 @@ func TestApplyRejectsJournalChangedAfterAuthorityBindingBeforeHostEffects(t *tes
 	)
 	if err == nil || !strings.Contains(err.Error(), "captured recovery journal changed before prepared effects") {
 		t.Fatalf(
-			"ApplyWithOptions error = %v, mutated=%t, want pre-effect captured-journal drift rejection",
+			"applyForTest error = %v, mutated=%t, want pre-effect captured-journal drift rejection",
 			err,
 			mutated,
 		)
@@ -255,7 +255,7 @@ func TestApplyRejectsJournalChangedAfterAuthorityBindingBeforeHostEffects(t *tes
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
 }
 
-func TestApplyWithOptionsRecordOnlyEmitsActionEventsWithoutHostWrite(t *testing.T) {
+func TestApplyRecordOnlyEmitsActionEventsWithoutHostWrite(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX directory permissions are required to prove record does not write the destination")
 	}
@@ -287,16 +287,16 @@ func TestApplyWithOptionsRecordOnlyEmitsActionEventsWithoutHostWrite(t *testing.
 	assertHostFileContent(t, fixture.hostPath("readonly/RECORD.md"), "record me\n")
 }
 
-func TestApplyWithOptionsZeroActionsEmitsNoEvents(t *testing.T) {
+func TestApplyZeroActionsEmitsNoEvents(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(context.Background(), fixture.input(nil), ApplyOptions{
+	result, err := applyForTest(context.Background(), fixture.input(nil), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 		},
 	})
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error: %v", err)
+		t.Fatalf("applyForTest returned error: %v", err)
 	}
 	if result.ActionCount != 0 || result.StatePath != fixture.paths.StatefilePath {
 		t.Fatalf("result = %#v, want zero action state path", result)

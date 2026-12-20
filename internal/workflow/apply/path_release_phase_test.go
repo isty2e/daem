@@ -61,13 +61,15 @@ func TestManagedPathReleaseRequiresReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	denied := errors.New("no forward capacity")
-	result, err := executeWithDependencies(t.Context(), plan, ExecuteOptions{}, executeDependencies{
-		reserveForwardEffects: func(_ recoverygate.EffectAuthority, _ operationplan.EffectStructure, demand operationplan.Demand) (*recoverygate.ForwardEffectAuthority, error) {
-			if demand.BarrierValidationCalls() == 0 || demand.EnsureCalls() == 0 {
-				t.Fatal("reservation omitted the release recheck or the removal")
-			}
-			return nil, denied
-		},
+	result, err := executeWithReservation(t.Context(), plan, ExecuteOptions{}, func(_ recoverygate.EffectAuthority, structure operationplan.EffectStructure, path string) (*recoverygate.ForwardEffectAuthority, error) {
+		demand, err := structure.StatefileDemand(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if demand.BarrierValidationCalls() == 0 || demand.EnsureCalls() == 0 {
+			t.Fatal("reservation omitted the release recheck or the removal")
+		}
+		return nil, denied
 	})
 	if !errors.Is(err, denied) || result.ExecutionAttempted || len(result.PathReleases) != 0 {
 		t.Fatalf("release ran despite refused reservation: %+v, %v", result.PathReleaseProgress, err)

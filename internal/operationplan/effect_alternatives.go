@@ -64,14 +64,7 @@ func (structure EffectStructure) DemandAlternatives() ([]Demand, error) {
 	})
 	result := make([]Demand, len(reachable))
 	for index, alternative := range reachable {
-		result[index] = Demand{
-			ensureCalls:             alternative.demand.ensureCalls,
-			barrierValidationCalls:  alternative.demand.barrierValidationCalls,
-			stateDirValidationCalls: alternative.demand.stateDirValidationCalls,
-			descendantBindings:      alternative.demand.descendantBindings,
-			descendantValidations:   alternative.demand.descendantValidations,
-			descendantFileCommits:   alternative.demand.descendantFileCommits,
-		}
+		result[index] = Demand{effectDemand: alternative.demand}
 	}
 	return result, nil
 }
@@ -155,7 +148,7 @@ func advanceActiveEffectDemandAlternatives(
 					triggerBits,
 				)
 			}
-			delta, err := legacyUpperBoundDemand(node.children[0])
+			delta, err := upperBoundDemand(node.children[0])
 			if err != nil {
 				return nil, err
 			}

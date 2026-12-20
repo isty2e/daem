@@ -2,7 +2,6 @@ package apply_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -273,9 +272,6 @@ func TestNativeResultTransportLegacyFrontiersRefuseBeforeEffects(t *testing.T) {
 				return "", errors.New("unexpected resolution")
 			},
 		}
-		if _, err := execute.MaximumForwardEffectValidationCount(input); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-			t.Fatal("native work became a zero-count ordinary plan", err)
-		}
 		if _, err := execute.PrepareApplyEffectPlan(input); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
 			t.Fatal("native work became a usable ordinary structural plan", err)
 		}
@@ -283,16 +279,9 @@ func TestNativeResultTransportLegacyFrontiersRefuseBeforeEffects(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, apply := range []func(context.Context, execute.ApplyInput, execute.ApplyOptions) (execute.ApplyResult, error){
-			execute.ApplyWithOptions,
-			func(ctx context.Context, input execute.ApplyInput, options execute.ApplyOptions) (execute.ApplyResult, error) {
-				return execute.ApplyWithEffectPlan(ctx, input, ordinary, options)
-			},
-		} {
-			actual, err := apply(t.Context(), input, execute.ApplyOptions{})
-			if !errors.Is(err, effectpreparation.ErrNativeOperationRequired) || actual.ExecutionAttempted {
-				t.Fatal("native work reached the ordinary no-change execution branch", err)
-			}
+		actual, err := execute.ApplyWithEffectPlan(t.Context(), input, ordinary, execute.ApplyOptions{})
+		if !errors.Is(err, effectpreparation.ErrNativeOperationRequired) || actual.ExecutionAttempted {
+			t.Fatal("native work reached the ordinary no-change execution branch", err)
 		}
 		entries, err := os.ReadDir(root)
 		if err != nil || len(entries) != 0 || calls != 0 {

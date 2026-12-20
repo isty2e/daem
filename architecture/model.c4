@@ -355,8 +355,10 @@ model {
         and persistence; and barrier classification with cancellation precedence. The barrier does not select effect semantics or
         reconstruct successors; journal, filesystem, storage and subprocess mechanisms remain separate.
 
-        Apply retains both structural and scalar physical checks; Refresh couples its frontier to the retained StateDir. File-set-only
-        and RecoveryDir-only paths have narrower admissions. A replan or callback cannot add unreserved work. Read-only checks
+        Apply derives the initial counters from its scheduled steps, including any pre-effect rechecks. The barrier checks
+        reachable alternatives against that reservation and tracks remaining capacity separately. Refresh couples its frontier
+        to the retained StateDir. File-set-only and RecoveryDir-only paths have narrower admissions.
+        A replan or callback cannot add unreserved work. Read-only checks
         keep command-local refusal semantics without granting write authority. Planning and no-effect execution do not create StateDir.
 
         Universal removal of scalar reservations and exact-frontier admission are deferred. Revisit with a reproduced reservation

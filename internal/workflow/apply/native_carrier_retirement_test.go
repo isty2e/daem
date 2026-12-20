@@ -8,7 +8,6 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/target"
@@ -112,21 +111,14 @@ func TestProjectCarrierRetirementModeFollowsItsCommitOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			deferred := scope == target.ScopeProject && owner == projectCarrierRetirementContinuation
-			if (facts[0].mode == applyCarrierScheduleRetireProject) != deferred || facts[0].work.RetiresProject != deferred {
-				t.Fatal("compiled retirement route and reservation disagree with the actual commit owner")
+			schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts})
+			demand, err := schedule.full.ReservationDemand()
+			if err != nil || (demand.DescendantFileCommits() != 0) != deferred {
+				t.Fatalf("retirement reservation for owner %d: %+v, %v", owner, demand, err)
 			}
-			plan, err := carrierRemovalStatefileEffectPlanForWorks(carrierScheduleWorks(facts))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if plan.empty() == deferred {
-				t.Fatal("statefile reservation does not cover the selected retirement route")
-			}
-			work := operationplan.ApplyWork{CarrierRemovals: carrierScheduleWorks(facts)}
-			if work.MayReclassifyRelationOrder() {
+			if relationOrderMayReclassifyBeforeExecution(nil, []carrierabsence.Action{action}) {
 				t.Fatal("metadata-only retirement was treated as a host membership change")
 			}
-			mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts})
 		}
 	}
 	if _, err := applyCarrierScheduleFactsForOwner(nil, 0); err == nil {
@@ -139,26 +131,21 @@ func TestProjectCarrierRetirementRetainsTruthfulStateAcrossValidationFailure(t *
 		t.Run(phase, func(t *testing.T) {
 			fixture := newWorkflowFixture(t, target.ScopeProject)
 			fixture.action = alreadyAbsentWorkflowAction(t, fixture)
-			input := fixture.input(t)
-			facts, err := applyCarrierScheduleFactsForOwner(input.Actions, projectCarrierRetirementContinuation)
+			actions := []carrierabsence.Action{fixture.action}
+			facts, err := applyCarrierScheduleFactsForOwner(actions, projectCarrierRetirementContinuation)
 			if err != nil {
 				t.Fatal(err)
 			}
 			plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts}).continuation
-			reserve := input.ReserveStatefileAuthority
+			input := fixture.inputFor(t, actions, plan)
 			failure := errors.New("injected retirement validation failure")
 			failOn := 1
 			if phase == "after commit" {
 				failOn = 2
 			}
-			input.ReserveStatefileAuthority = func(path string, plan statefileEffectPlan) (statefileEffectReservation, error) {
-				reserved, err := reserve(path, plan)
-				if err != nil {
-					return nil, err
-				}
-				return retirementValidationReservation{statefileEffectReservation: reserved, failOn: failOn, failure: failure}, nil
+			input.StatefileAuthority.reservation = retirementValidationReservation{
+				statefileEffectReservation: input.StatefileAuthority.reservation, failOn: failOn, failure: failure,
 			}
-
 			result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
 			if !errors.Is(err, failure) {
 				t.Fatalf("retirement error = %v", err)
@@ -171,7 +158,7 @@ func TestProjectCarrierRetirementRetainsTruthfulStateAcrossValidationFailure(t *
 				t.Fatal("retirement lost its durable state or manufactured a host attempt")
 			}
 			if !committed {
-				input.ReserveStatefileAuthority = reserve
+				input = fixture.inputFor(t, actions, plan)
 				retry, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
 				if err != nil || retry.ActionCount != 1 || len(retry.State.ManagedCarrierClaims()) != 0 {
 					t.Fatalf("metadata retry failed: actions=%d: %v", retry.ActionCount, err)

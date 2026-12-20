@@ -38,6 +38,8 @@ func newPlan(segment operationplan.EffectNode, structure, failure operationplan.
 	}, nil
 }
 
+func (plan Plan) Changed() bool { return plan.changed }
+
 func (plan Plan) Segment() operationplan.EffectNode { return plan.segment }
 
 func (plan Plan) SameStructure(other Plan) bool {

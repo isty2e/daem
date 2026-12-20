@@ -23,6 +23,7 @@ import (
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	"github.com/isty2e/daem/internal/effect/payload"
 	payloadbuild "github.com/isty2e/daem/internal/effect/payload/build"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
@@ -72,7 +73,6 @@ type runOptions struct {
 	validatePhysicalAuthorityRequests func(context.Context, []mutation.PhysicalAuthorityRequest) error
 	validateRecoveryBarrier           func(context.Context) error
 	validateStateDir                  func(context.Context) error
-	reserveStatefileAuthority         reserveStatefileEffectAuthority
 	statefileAuthority                *statefileEffectAuthority
 	applyEffectPlan                   *applyprogram.Plan
 	nativeInput                       *nativeoperation.NativeApplyInput
@@ -85,7 +85,6 @@ type runOptions struct {
 	ownerReferences                   []pathauthority.Reference
 	preparedContinuation              applyContinuationPlan
 	currentContinuation               applyContinuationPlan
-	requireContinuation               bool
 	acceptVisibilityChanges           func(context.Context) error
 	validateCompensationAuthority     func(context.Context) error
 	acceptCompensationChanges         func(context.Context) error
@@ -171,119 +170,31 @@ func runWithOptions(
 	if err != nil {
 		return runResult{}, err
 	}
-	if options.requireContinuation {
-		if err := bindApplyContinuationPlans(
-			assessment.Reconciliation,
-			options.preparedContinuation,
-			options.currentContinuation,
-		); err != nil {
+	if err := bindApplyContinuationPlans(assessment.Reconciliation, options.preparedContinuation, options.currentContinuation); err != nil {
+		return runResult{}, err
+	}
+	if options.applyEffectPlan == nil {
+		return runResult{}, errors.New("apply: missing prepared effect plan")
+	}
+	var payloads payload.PayloadSet
+	if len(managedPathEffects) != 0 || len(aggregateEffects) != 0 {
+		payloads, err = payloadbuild.PayloadSet(ctx, payloadbuild.Input{
+			Paths:                      paths,
+			Environment:                environment,
+			Lockfile:                   locked,
+			Selection:                  selection,
+			ManagedPathPayloadSubjects: managedPathPayloadSubjects(managedPathEffects),
+		})
+		if err != nil {
 			return runResult{}, err
 		}
-	}
-	statefileAuthority := options.statefileAuthority
-	ownedStatefileAuthority := false
-	// Scheduled execution has already reserved its statefile demand, including
-	// an empty plan. Only legacy execution derives authority here.
-	if statefileAuthority == nil && !options.requireContinuation {
-		statefilePlan, planErr := statefileEffectPlanFor(
-			assessment.CurrentState,
-			assessment.Reconciliation,
-		)
-		if planErr != nil {
-			return runResult{}, planErr
-		}
-		statefileAuthority, planErr = newStatefileEffectAuthority(
-			assessment.StatePath,
-			statefilePlan,
-			options.reserveStatefileAuthority,
-		)
-		if planErr != nil {
-			return runResult{}, planErr
-		}
-		ownedStatefileAuthority = statefileAuthority != nil
-	}
-	options.statefileAuthority = statefileAuthority
-	if ownedStatefileAuthority {
 		defer func() {
-			if closeErr := statefileAuthority.Close(); closeErr != nil {
-				resultErr = errors.Join(resultErr, closeErr)
+			if cleanupErr := payloads.Cleanup(); cleanupErr != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("release host payloads: %w", cleanupErr))
 			}
 		}()
 	}
-	if len(managedPathEffects) == 0 && len(aggregateEffects) == 0 {
-		stateResult, err := applyWithPreparedEffectPlan(ctx, options.applyEffectPlan, execute.ApplyInput{
-			Paths:                       executePaths(paths, assessment.StatePath),
-			OrdinaryCodexHome:           assessment.OrdinaryCodexHome,
-			Resolver:                    destinationResolver(paths).Resolve,
-			CurrentState:                assessment.CurrentState,
-			GlobalCarrierClaims:         assessment.GlobalCarrierClaims,
-			RetiredProjectCarrierClaims: projectCarrierRetirements,
-			AdoptedProjectCarrierClaims: projectCarrierAdoptions,
-			ManagedPathEffects:          managedPathEffects,
-			AggregateEffects:            aggregateEffects,
-			NativeNarrowings:            assessment.Reconciliation.NativeNarrowings(),
-			ManagedPathEvidence:         assessment.ManagedPathEvidence,
-			ConfirmedRelationActions:    assessment.Reconciliation.Relations(),
-			Owner:                       assessment.Owner,
-			OwnerReference:              assessment.OwnerReference,
-			ClaimChecks:                 assessment.OrdinaryClaimChecks(),
-			ProjectRoot:                 options.projectRoot,
-			Codecs:                      aggregatecodec.Catalog(),
-			OwnershipRegistryBinder:     ownershipstore.BindRooted,
-			StateCodec:                  options.journalCodec(),
-			StatefileCodec:              options.physicalStateCodec,
-			Filesystem:                  filesystem,
-		}, execute.ApplyOptions{
-			Events:                              options.ExecuteEvents,
-			ValidateBeforeEffects:               validateBeforeEffects,
-			ValidatePhysicalAuthorityRequests:   options.validatePhysicalAuthorityRequests,
-			AcceptVisibilityChanges:             options.acceptVisibilityChanges,
-			ValidateCompensationAuthority:       options.validateCompensationAuthority,
-			AcceptCompensationVisibilityChanges: options.acceptCompensationChanges,
-		})
-		if stateResult.ExecutionAttempted {
-			options.markAttempted()
-		}
-		if err != nil {
-			return runResult{
-				ActionCount:         stateResult.ActionCount,
-				StatePath:           stateResult.StatePath,
-				State:               stateResult.State,
-				GlobalCarrierClaims: assessment.GlobalCarrierClaims,
-			}, err
-		}
-		return runAfterCarrierClaimRetirements(
-			ctx,
-			paths,
-			locked,
-			selection,
-			stateResult,
-			carrierOwner,
-			assessment.GlobalCarrierClaims,
-			globalCarrierRetirements,
-			globalCarrierAdoptions,
-			assessment.Reconciliation,
-			assessment.RelationObservations,
-			options,
-		)
-	}
-
-	payloads, err := payloadbuild.PayloadSet(ctx, payloadbuild.Input{
-		Paths:                      paths,
-		Environment:                environment,
-		Lockfile:                   locked,
-		Selection:                  selection,
-		ManagedPathPayloadSubjects: managedPathPayloadSubjects(managedPathEffects),
-	})
-	if err != nil {
-		return runResult{}, err
-	}
-	defer func() {
-		if cleanupErr := payloads.Cleanup(); cleanupErr != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("release host payloads: %w", cleanupErr))
-		}
-	}()
-	applyResult, err := applyWithPreparedEffectPlan(ctx, options.applyEffectPlan, execute.ApplyInput{
+	applyResult, err := execute.ApplyWithEffectPlan(ctx, execute.ApplyInput{
 		Paths:                       executePaths(paths, assessment.StatePath),
 		OrdinaryCodexHome:           assessment.OrdinaryCodexHome,
 		Resolver:                    destinationResolver(paths).Resolve,
@@ -306,7 +217,7 @@ func runWithOptions(
 		StateCodec:                  options.journalCodec(),
 		StatefileCodec:              options.physicalStateCodec,
 		Filesystem:                  filesystem,
-	}, execute.ApplyOptions{
+	}, *options.applyEffectPlan, execute.ApplyOptions{
 		Events:                              options.ExecuteEvents,
 		ValidateBeforeEffects:               validateBeforeEffects,
 		ValidatePhysicalAuthorityRequests:   options.validatePhysicalAuthorityRequests,
@@ -341,18 +252,6 @@ func runWithOptions(
 	)
 }
 
-func applyWithPreparedEffectPlan(
-	ctx context.Context,
-	plan *applyprogram.Plan,
-	input execute.ApplyInput,
-	options execute.ApplyOptions,
-) (execute.ApplyResult, error) {
-	if plan == nil {
-		return execute.ApplyWithOptions(ctx, input, options)
-	}
-	return execute.ApplyWithEffectPlan(ctx, input, *plan, options)
-}
-
 func managedPathPayloadSubjects(effects []effectpreparation.ManagedPathEffect) []topology.SubjectID {
 	subjects := make([]topology.SubjectID, 0, len(effects))
 	for _, effect := range effects {
@@ -376,36 +275,9 @@ func runHostRoutesOrderDelegatesAndPersistAttemptRecords(
 	reconciliation reconcile.Result,
 	options runOptions,
 ) (runResult, error) {
-	var nextState durable.Snapshot
-	var nextGlobalClaims durablecarrier.GlobalCarrierClaims
-	var hostRouteAttempts []durableattempt.HostRouteAttempt
-	var hostRouteErr error
-	if options.requireContinuation {
-		nextState, nextGlobalClaims, hostRouteAttempts, hostRouteErr = runScheduledHostRoutesAndPersistAttemptRecords(
-			ctx,
-			paths,
-			locked,
-			statePath,
-			current,
-			carrierOwner,
-			globalCarrierClaims,
-			options,
-			options.preparedContinuation,
-			options.currentContinuation,
-		)
-	} else {
-		nextState, nextGlobalClaims, hostRouteAttempts, hostRouteErr = runHostRoutesAndPersistAttemptRecords(
-			ctx,
-			paths,
-			locked,
-			statePath,
-			current,
-			carrierOwner,
-			globalCarrierClaims,
-			reconciliation.Relations(),
-			options,
-		)
-	}
+	nextState, nextGlobalClaims, hostRouteAttempts, hostRouteErr := runHostRoutesAndPersistAttemptRecords(
+		ctx, paths, statePath, current, carrierOwner, globalCarrierClaims, options,
+	)
 	result := runResult{
 		ActionCount:         actionCount,
 		StatePath:           statePath,

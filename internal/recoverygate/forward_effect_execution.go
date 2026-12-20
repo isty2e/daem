@@ -32,7 +32,7 @@ func (authority EffectAuthority) ReserveForwardEffectExecution(
 	structure operationplan.EffectStructure,
 	descendantPath string,
 ) (*ForwardEffectExecution, error) {
-	planned, err := authority.prepareForwardEffectExecution(structure, descendantPath)
+	planned, err := authority.reachableForwardWork(structure, descendantPath, nil)
 	if err != nil {
 		return nil, err
 	}

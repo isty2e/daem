@@ -30,12 +30,10 @@ import (
 func runHostRoutesAndPersistAttemptRecords(
 	ctx context.Context,
 	paths daempaths.Paths,
-	locked lock.File,
 	statePath string,
 	current durable.Snapshot,
 	owner stateauthority.Authority,
 	globalCarrierClaims durablecarrier.GlobalCarrierClaims,
-	relationActions []reconciliation.RelationAction,
 	options runOptions,
 ) (
 	resultState durable.Snapshot,
@@ -43,72 +41,10 @@ func runHostRoutesAndPersistAttemptRecords(
 	resultRecords []durableattempt.HostRouteAttempt,
 	returnErr error,
 ) {
-	return runHostRoutesAndPersistAttemptRecordsWithPrefix(
-		ctx,
-		paths,
-		locked,
-		statePath,
-		current,
-		owner,
-		globalCarrierClaims,
-		relationActions,
-		options,
-		nil,
-	)
-}
-
-func runScheduledHostRoutesAndPersistAttemptRecords(
-	ctx context.Context,
-	paths daempaths.Paths,
-	locked lock.File,
-	statePath string,
-	current durable.Snapshot,
-	owner stateauthority.Authority,
-	globalCarrierClaims durablecarrier.GlobalCarrierClaims,
-	options runOptions,
-	prepared applyContinuationPlan,
-	currentPlan applyContinuationPlan,
-) (
-	resultState durable.Snapshot,
-	resultClaims durablecarrier.GlobalCarrierClaims,
-	resultRecords []durableattempt.HostRouteAttempt,
-	returnErr error,
-) {
-	execution, err := newApplyFinalRoutePrefixExecution(prepared, currentPlan)
+	prefixExecution, err := newApplyFinalRoutePrefixExecution(options.preparedContinuation, options.currentContinuation)
 	if err != nil {
 		return current, globalCarrierClaims, nil, err
 	}
-	return runHostRoutesAndPersistAttemptRecordsWithPrefix(
-		ctx,
-		paths,
-		locked,
-		statePath,
-		current,
-		owner,
-		globalCarrierClaims,
-		nil,
-		options,
-		execution,
-	)
-}
-
-func runHostRoutesAndPersistAttemptRecordsWithPrefix(
-	ctx context.Context,
-	paths daempaths.Paths,
-	locked lock.File,
-	statePath string,
-	current durable.Snapshot,
-	owner stateauthority.Authority,
-	globalCarrierClaims durablecarrier.GlobalCarrierClaims,
-	relationActions []reconciliation.RelationAction,
-	options runOptions,
-	prefixExecution *applyContinuationExecution,
-) (
-	resultState durable.Snapshot,
-	resultClaims durablecarrier.GlobalCarrierClaims,
-	resultRecords []durableattempt.HostRouteAttempt,
-	returnErr error,
-) {
 	attemptedPhase := ""
 	defer func() {
 		if attemptedPhase == "" {
@@ -132,75 +68,45 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 	failures := make([]durableattempt.HostRouteAttempt, 0)
 	prepared := make([]preparedHostRoute, 0)
 	globalPromotions := make([]preparedGlobalCarrierPromotion, 0)
-	if prefixExecution != nil {
-		for _, route := range prefixExecution.plan.finalRoutePlan.routes {
-			if route.work.InvokesHost {
-				if err := consumeApplyRoutePreflight(prefixExecution, route); err != nil {
-					return current, globalCarrierClaims, records, err
-				}
+	for _, route := range prefixExecution.plan.finalRoutePlan.routes {
+		if route.work.InvokesHost {
+			if err := consumeApplyRoutePreflight(prefixExecution, route); err != nil {
+				return current, globalCarrierClaims, records, err
 			}
-			if route.work.Promotion {
-				globalPromotions = append(globalPromotions, preparedGlobalCarrierPromotion{
-					ref:    route.ref,
-					action: route.action,
-				})
-			}
-			if !route.work.InvokesHost {
-				continue
-			}
-			if route.preflight.rejected() {
-				record, recordErr := durableAttemptFromHostRoutePreflight(
-					route.action,
-					route.preflight.attemptError(),
-					time.Now().UTC(),
+		}
+		if route.work.Promotion {
+			globalPromotions = append(globalPromotions, preparedGlobalCarrierPromotion{
+				ref:    route.ref,
+				action: route.action,
+			})
+		}
+		if !route.work.InvokesHost {
+			continue
+		}
+		if route.preflight.rejected() {
+			record, recordErr := durableAttemptFromHostRoutePreflight(
+				route.action,
+				route.preflight.attemptError(),
+				time.Now().UTC(),
+			)
+			if recordErr != nil {
+				return current, globalCarrierClaims, records, fmt.Errorf(
+					"compose host route preflight attempt: %w",
+					recordErr,
 				)
-				if recordErr != nil {
-					return current, globalCarrierClaims, records, fmt.Errorf(
-						"compose host route preflight attempt: %w",
-						recordErr,
-					)
-				}
-				records = append(records, record)
-				failures = append(failures, record)
-				continue
 			}
-			prepared = append(prepared, preparedHostRoute{
-				action:  route.action,
-				command: route.preflight.command,
-			})
+			records = append(records, record)
+			failures = append(failures, record)
+			continue
 		}
-	} else {
-		for _, action := range relationActions {
-			if isGlobalCarrierPromotionCandidate(current, action) {
-				globalPromotions = append(globalPromotions, preparedGlobalCarrierPromotion{action: action})
-			}
-			if !action.InvokesHostRoute() {
-				continue
-			}
-			command, err := executehostroute.BuildCommand(executehostroute.BuildInput{
-				Action:   action,
-				Lockfile: locked,
-				WorkDir:  paths.ManifestRoot,
-			})
-			if err != nil {
-				record, recordErr := durableAttemptFromHostRoutePreflight(action, err, time.Now().UTC())
-				if recordErr != nil {
-					return current, globalCarrierClaims, records, fmt.Errorf(
-						"compose host route preflight attempt: %w",
-						recordErr,
-					)
-				}
-				records = append(records, record)
-				failures = append(failures, record)
-				continue
-			}
-			prepared = append(prepared, preparedHostRoute{action: action, command: command})
-		}
+		prepared = append(prepared, preparedHostRoute{
+			action:  route.action,
+			command: route.preflight.command,
+		})
 	}
 
 	nextState := current
 	stateAuthority := options.statefileAuthority
-	ownedStateAuthority := false
 	if len(records) != 0 || len(prepared) != 0 || len(globalPromotions) != 0 {
 		if options.validateBeforeEffects == nil || options.validateStateDir == nil {
 			return current, globalCarrierClaims, records, fmt.Errorf(
@@ -208,32 +114,7 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 			)
 		}
 		if stateAuthority == nil {
-			var plan statefileEffectPlan
-			var planErr error
-			if prefixExecution != nil {
-				plan, planErr = hostRouteStatefileEffectPlanForWorks(
-					prefixExecution.plan.finalRoutePlan.routeWorks(),
-				)
-			} else {
-				plan, planErr = hostRouteStatefileEffectPlan(current, relationActions)
-			}
-			if planErr != nil {
-				return current, globalCarrierClaims, records, planErr
-			}
-			stateAuthority, planErr = newStatefileEffectAuthority(
-				statePath,
-				plan,
-				options.reserveStatefileAuthority,
-			)
-			if planErr != nil {
-				return current, globalCarrierClaims, records, planErr
-			}
-			ownedStateAuthority = true
-		}
-		if ownedStateAuthority {
-			defer func() {
-				returnErr = errors.Join(returnErr, stateAuthority.Close())
-			}()
+			return current, globalCarrierClaims, records, fmt.Errorf("host routes require reserved statefile authority")
 		}
 		if err := scheduledContinuationCall(
 			prefixExecution,
@@ -251,39 +132,31 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 		return stateAuthority.Ensure(ctx)
 	}
 	if len(records) != 0 || len(globalPromotions) != 0 {
-		if prefixExecution != nil {
-			if err := scheduledContinuationForwardCall(
-				prefixExecution,
-				"apply/final-routes/preflight-state/forward",
-				func() error {
-					return options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
-				},
-			); err != nil {
-				return current, globalCarrierClaims, records, fmt.Errorf(
-					"validate host-route preflight state effect: %w",
-					err,
-				)
-			}
-			if err := scheduledCarrierRemovalEnsure(
-				ctx,
-				prefixExecution,
-				"apply/final-routes/preflight-state/statefile",
-				stateAuthority,
-				nil,
-			); err != nil {
-				return current, globalCarrierClaims, records, fmt.Errorf(
-					"validate host-route preflight state effect: %w",
-					err,
-				)
-			}
-		} else if err := ensureStateAuthority(ctx); err != nil {
+		if err := scheduledContinuationForwardCall(
+			prefixExecution,
+			"apply/final-routes/preflight-state/forward",
+			func() error {
+				return options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
+			},
+		); err != nil {
+			return current, globalCarrierClaims, records, fmt.Errorf(
+				"validate host-route preflight state effect: %w",
+				err,
+			)
+		}
+		if err := scheduledCarrierRemovalEnsure(
+			ctx,
+			prefixExecution,
+			"apply/final-routes/preflight-state/statefile",
+			stateAuthority,
+			nil,
+		); err != nil {
 			return current, globalCarrierClaims, records, fmt.Errorf(
 				"validate host-route preflight state effect: %w",
 				err,
 			)
 		}
 	}
-	var err error
 	if len(records) != 0 {
 		persistRecords := func() error {
 			entry, entryErr := stateAuthority.EntryForCommit()
@@ -301,50 +174,40 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 			)
 			return err
 		}
-		if prefixExecution != nil {
-			err = scheduledCarrierRemovalStatefilePublication(
-				prefixExecution,
-				"apply/final-routes/preflight-records",
-				persistRecords,
-				nil,
-			)
-		} else {
-			err = persistRecords()
-		}
+		err = scheduledCarrierRemovalStatefilePublication(
+			prefixExecution,
+			"apply/final-routes/preflight-records",
+			persistRecords,
+			nil,
+		)
 		if err != nil {
 			return nextState, globalCarrierClaims, records, fmt.Errorf("persist host route preflight record: %w", err)
 		}
-		if prefixExecution != nil {
-			err = scheduledCarrierRemovalStatefileValidation(
-				ctx,
-				prefixExecution,
-				"apply/final-routes/preflight-records",
-				stateAuthority,
-				nil,
-			)
-		} else {
-			err = stateAuthority.Validate(ctx)
-		}
+		err = scheduledCarrierRemovalStatefileValidation(
+			ctx,
+			prefixExecution,
+			"apply/final-routes/preflight-records",
+			stateAuthority,
+			nil,
+		)
 		if err != nil {
 			return nextState, globalCarrierClaims, records, fmt.Errorf(
 				"validate StateDir after host route preflight persistence: %w",
 				err,
 			)
 		}
-		if prefixExecution != nil {
-			if err := scheduledContinuationCall(
-				prefixExecution,
-				"apply/final-routes/preflight-declarations",
-				operationplan.EffectStepObservation,
-				func() error {
-					return options.executionGuard.requireDeclarationsCurrent(
-						ctx,
-						"after host route preflight persistence",
-					)
-				},
-			); err != nil {
-				return nextState, globalCarrierClaims, records, errors.Join(hostRouteFailuresError(failures), err)
-			}
+		if err := scheduledContinuationCall(
+			prefixExecution,
+			"apply/final-routes/preflight-declarations",
+			operationplan.EffectStepObservation,
+			func() error {
+				return options.executionGuard.requireDeclarationsCurrent(
+					ctx,
+					"after host route preflight persistence",
+				)
+			},
+		); err != nil {
+			return nextState, globalCarrierClaims, records, errors.Join(hostRouteFailuresError(failures), err)
 		}
 		if err := scheduledContinuationCall(
 			prefixExecution,
@@ -371,12 +234,10 @@ func runHostRoutesAndPersistAttemptRecordsWithPrefix(
 			err,
 		)
 	}
-	if prefixExecution != nil {
-		if err := prefixExecution.finish(nil); err != nil {
-			return nextState, globalCarrierClaims, records, err
-		}
-		prefixExecution = nil
+	if err := prefixExecution.finish(nil); err != nil {
+		return nextState, globalCarrierClaims, records, err
 	}
+	prefixExecution = nil
 
 	for index, item := range prepared {
 		if _, pinChange := item.action.PinTransition(); pinChange {

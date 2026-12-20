@@ -19,31 +19,26 @@ func TestStructuralForwardLoweringPreservesReachablePhysicalAlternatives(t *test
 	authority, stateDir := newStructuralForwardTestAuthority(t, true)
 	statefilePath := filepath.Join(stateDir, "state.json")
 	structure := incomparableForwardStructure(t)
-	alternatives, err := structure.DemandAlternatives()
+	structural, err := authority.reachableForwardWork(structure, statefilePath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	structural, err := authority.lowerStructuralForwardWork(alternatives, statefilePath)
+	counts, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := authority.lowerForwardPlan(forwardEffectPlan{
-		BarrierValidationCalls: 3,
-		DescendantPath:         statefilePath,
-		DescendantFileCommits:  1,
-	})
+	reserved, err := authority.lowerForwardPlan(counts, statefilePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !legacy.work.total.dominates(structural.total) {
-		t.Fatalf("legacy total = %+v, structural total = %+v", legacy.work.total, structural.total)
+	if !reserved.totalWork.dominates(structural.totalWork) {
+		t.Fatalf("reserved total = %+v, structural total = %+v", reserved.totalWork, structural.totalWork)
 	}
-	if legacy.work.total.pathComponents <= structural.total.pathComponents {
+	if reserved.totalWork.pathComponents <= structural.totalWork.pathComponents {
 		t.Fatalf(
-			"legacy path work = %d, structural path work = %d; want unreachable semantic combination removed",
-			legacy.work.total.pathComponents,
-			structural.total.pathComponents,
+			"reserved path work = %d, structural path work = %d; want unreachable semantic combination removed",
+			reserved.totalWork.pathComponents,
+			structural.totalWork.pathComponents,
 		)
 	}
 }
@@ -60,82 +55,50 @@ func TestStructuralForwardLoweringUsesAbsentStateDirBranchCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	alternatives, err := structure.DemandAlternatives()
+	structural, err := authority.reachableForwardWork(structure, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	structural, err := authority.lowerStructuralForwardWork(alternatives, "")
+	counts, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := authority.lowerForwardPlan(forwardEffectPlan{
-		EnsureCalls:            1,
-		BarrierValidationCalls: 1,
-	})
+	reserved, err := authority.lowerForwardPlan(counts, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !legacy.work.total.dominates(structural.total) ||
-		legacy.work.total.pathComponents <= structural.total.pathComponents {
+	if !reserved.totalWork.dominates(structural.totalWork) ||
+		reserved.totalWork.pathComponents <= structural.totalWork.pathComponents {
 		t.Fatalf(
-			"absent StateDir legacy total = %+v, structural total = %+v",
-			legacy.work.total,
-			structural.total,
+			"absent StateDir reserved total = %+v, structural total = %+v",
+			reserved.totalWork,
+			structural.totalWork,
 		)
 	}
 }
 
-func TestReserveForwardEffectStructureRejectsLegacyDemandUnderrun(t *testing.T) {
+func TestReserveForwardEffectStructureEnforcesReservedCounts(t *testing.T) {
 	t.Parallel()
 	authority, stateDir := newStructuralForwardTestAuthority(t, true)
-	_, err := authority.ReserveForwardEffectStructure(
-		incomparableForwardStructure(t),
-		operationplan.NewDemand(
-			0,
-			2,
-			0,
-			filepath.Join(stateDir, "state.json"),
-			0,
-			1,
-		),
-	)
-	if err == nil || !strings.Contains(err.Error(), "does not dominate structural demand") {
-		t.Fatalf("ReserveForwardEffectStructure error = %v", err)
-	}
-}
-
-func TestReserveForwardEffectStructureRetainsLegacyRuntimeReservation(t *testing.T) {
-	t.Parallel()
-	authority, stateDir := newStructuralForwardTestAuthority(t, true)
-	forward, err := authority.ReserveForwardEffectStructure(
-		incomparableForwardStructure(t),
-		operationplan.NewDemand(
-			0,
-			3,
-			0,
-			filepath.Join(stateDir, "state.json"),
-			0,
-			1,
-		),
-	)
+	forward, err := authority.ReserveForwardEffectStructure(incomparableForwardStructure(t), filepath.Join(stateDir, "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := forward.Validate(t.Context()); err != nil {
-		t.Fatalf("first legacy barrier validation: %v", err)
+		t.Fatalf("first barrier validation: %v", err)
 	}
 	if err := forward.Validate(t.Context()); err != nil {
-		t.Fatalf("second legacy barrier validation: %v", err)
+		t.Fatalf("second barrier validation: %v", err)
 	}
 	if err := forward.Validate(t.Context()); err != nil {
-		t.Fatalf("third legacy barrier validation: %v", err)
+		t.Fatalf("third barrier validation: %v", err)
 	}
 	if err := forward.Validate(t.Context()); err == nil ||
 		!strings.Contains(err.Error(), "exceeded the reserved forward plan") {
-		t.Fatalf("fourth legacy barrier validation error = %v", err)
+		t.Fatalf("fourth barrier validation error = %v", err)
 	}
 	if _, err := forward.TakeDescendant(); err != nil {
-		t.Fatalf("take legacy descendant reservation: %v", err)
+		t.Fatalf("take descendant reservation: %v", err)
 	}
 }
 
@@ -261,32 +224,33 @@ func TestReserveForwardEffectExecutionAdmitsReachablePhysicalFrontier(t *testing
 	authority, stateDir := newStructuralForwardTestAuthority(t, true)
 	structure := incomparableForwardStructure(t)
 	descendantPath := filepath.Join(stateDir, "state.json")
-	structuralPlan, structuralWork, err := authority.inspectForwardEffectStructure(
-		structure,
-		descendantPath,
-	)
+	structuralWork, err := authority.reachableForwardWork(structure, descendantPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	synthetic, err := authority.lowerForwardPlan(structuralPlan)
+	counts, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if synthetic.planned.totalWork == structuralWork.total {
+	synthetic, err := authority.lowerForwardPlan(counts, descendantPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if synthetic.totalWork == structuralWork.totalWork {
 		t.Fatal("fixture does not distinguish reachable frontier from synthetic count maximum")
 	}
-	recorder := &boundedRecordingStateDirWorkBudget{limit: structuralWork.total}
+	recorder := &boundedRecordingStateDirWorkBudget{limit: structuralWork.totalWork}
 	authority.stateDir.state.physicalWorkBudget = recorder
 	execution, err := authority.ReserveForwardEffectExecution(structure, descendantPath)
 	if err != nil {
 		t.Fatalf("reserve reachable physical frontier: %v", err)
 	}
-	if recorder.calls != 1 || recorder.admitted != structuralWork.total {
+	if recorder.calls != 1 || recorder.admitted != structuralWork.totalWork {
 		t.Fatalf(
 			"admitted work = calls=%d work=%+v, want calls=1 work=%+v",
 			recorder.calls,
 			recorder.admitted,
-			structuralWork.total,
+			structuralWork.totalWork,
 		)
 	}
 	if err := execution.Close(); err != nil {

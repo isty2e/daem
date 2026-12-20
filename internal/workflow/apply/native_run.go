@@ -28,7 +28,7 @@ func runNativeWithOptions(ctx context.Context, paths daempaths.Paths, environmen
 	if options.nativeInput == nil || options.applyEffectPlan == nil || !options.nativeInput.Preparation.BeforeState().Equal(assessment.CurrentState) {
 		return runResult{}, fmt.Errorf("native command execution requires its exact reserved plan and live observation")
 	}
-	if options.requireContinuation && !requiresCarrierHandoffPhase(assessment.Reconciliation) {
+	if !requiresCarrierHandoffPhase(assessment.Reconciliation) {
 		if err := bindApplyContinuationPlans(assessment.Reconciliation, options.preparedContinuation, options.currentContinuation); err != nil {
 			return runResult{}, err
 		}

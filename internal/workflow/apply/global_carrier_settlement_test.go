@@ -19,7 +19,6 @@ import (
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	"github.com/isty2e/daem/internal/operationplan"
 	daempaths "github.com/isty2e/daem/internal/paths"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -552,22 +551,6 @@ func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testin
 		t.Fatal(err)
 	}
 	writeApplyStatefile(t, paths.StatefilePath, current)
-	options := applyDelegateRunOptions(t, paths, runOptions{
-		acceptVisibilityChanges: func(context.Context) error { return nil },
-	})
-	authority, err := newStatefileEffectAuthority(
-		paths.StatefilePath,
-		statefileEffectPlan{validations: 6, fileCommits: 2},
-		options.reserveStatefileAuthority,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := authority.Close(); err != nil {
-			t.Errorf("close statefile authority: %v", err)
-		}
-	})
 	routes := make([]applyRouteScheduleFact, 0, len(actions))
 	for index, action := range actions {
 		routes = append(routes, applyRouteScheduleFact{
@@ -584,19 +567,16 @@ func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testin
 		applyScheduleInput{finalRoutes: routes},
 		false,
 	)
-	options.statefileAuthority = authority
+	options := testRunOptions(t, paths, plan, runOptions{acceptVisibilityChanges: func(context.Context) error { return nil }})
 	options.ownerReferences = append(options.ownerReferences, mustObservedPathReference(t, paths.StatefilePath))
-	nextState, nextRegistry, records, err := runScheduledHostRoutesAndPersistAttemptRecords(
+	nextState, nextRegistry, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		lock.File{},
 		paths.StatefilePath,
 		current,
 		owner,
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		options,
-		plan,
-		plan,
 	)
 	if err != nil {
 		t.Fatal(err)

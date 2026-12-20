@@ -28,30 +28,8 @@ type EffectAuthority struct {
 	revisions          []mutation.RevisionRequest
 }
 
-// forwardEffectPlan is the State Barrier lowering of compiled semantic demand
-// into countable reservation work. Workflows must not construct this type.
-type forwardEffectPlan struct {
-	EnsureCalls             int
-	BarrierValidationCalls  int
-	StateDirValidationCalls int
-	DescendantPath          string
-	DescendantValidations   int
-	DescendantFileCommits   int
-}
-
-func planFromDemand(demand operationplan.Demand) forwardEffectPlan {
-	return forwardEffectPlan{
-		EnsureCalls:             demand.EnsureCalls(),
-		BarrierValidationCalls:  demand.BarrierValidationCalls(),
-		StateDirValidationCalls: demand.StateDirValidationCalls(),
-		DescendantPath:          demand.DescendantPath(),
-		DescendantValidations:   demand.DescendantValidations(),
-		DescendantFileCommits:   demand.DescendantFileCommits(),
-	}
-}
-
 // ForwardEffectAuthority consumes one atomically reserved forward-operation
-// StateDir envelope and transfers its one descendant persistence reservation.
+// StateDir budget and transfers its one descendant persistence reservation.
 type ForwardEffectAuthority struct {
 	mu                     sync.Mutex
 	authority              EffectAuthority
@@ -401,29 +379,8 @@ func ensureReservedStateDirForEffect(
 	return created, nil
 }
 
-// ReserveForwardEffects atomically reserves all predictable barrier,
-// first-incarnation, and descendant persistence work before forward effects.
-func (authority EffectAuthority) ReserveForwardEffects(
-	demand operationplan.Demand,
-) (*ForwardEffectAuthority, error) {
-	return authority.reservePlan(planFromDemand(demand))
-}
-
-func (authority EffectAuthority) reservePlan(
-	plan forwardEffectPlan,
-) (*ForwardEffectAuthority, error) {
-	if err := authority.requireInitialized(); err != nil {
-		return nil, err
-	}
-	lowered, err := authority.lowerForwardPlan(plan)
-	if err != nil {
-		return nil, err
-	}
-	return authority.reserveLoweredPlan(plan, lowered.planned)
-}
-
 func (authority EffectAuthority) reserveLoweredPlan(
-	plan forwardEffectPlan,
+	plan operationplan.Demand,
 	planned plannedStateDirOperation,
 ) (*ForwardEffectAuthority, error) {
 	operation, err := authority.stateDir.reservePlannedOperation(planned)
@@ -431,7 +388,7 @@ func (authority EffectAuthority) reserveLoweredPlan(
 		return nil, err
 	}
 	var descendant *StateDirDescendantReservation
-	if plan.DescendantPath != "" {
+	if planned.hasDescendant {
 		descendant, err = operation.TakeDescendant()
 		if err != nil {
 			return nil, err
@@ -441,9 +398,9 @@ func (authority EffectAuthority) reserveLoweredPlan(
 		authority:              authority,
 		stateDir:               operation.Execution(),
 		descendant:             descendant,
-		remainingEnsures:       plan.EnsureCalls,
-		remainingBarriers:      plan.BarrierValidationCalls,
-		remainingStateDirCalls: plan.StateDirValidationCalls,
+		remainingEnsures:       plan.EnsureCalls(),
+		remainingBarriers:      plan.BarrierValidationCalls(),
+		remainingStateDirCalls: plan.StateDirValidationCalls(),
 	}, nil
 }
 
@@ -521,50 +478,36 @@ func (authority *ForwardEffectAuthority) consume(remaining *int, label string) e
 
 func forwardStateDirValidationPlan(
 	presentAtCapture bool,
-	plan forwardEffectPlan,
+	plan operationplan.Demand,
 ) (int, bool, error) {
-	for _, value := range []struct {
-		label string
-		count int
-	}{
-		{label: "ensure call", count: plan.EnsureCalls},
-		{label: "barrier validation", count: plan.BarrierValidationCalls},
-		{label: "StateDir validation", count: plan.StateDirValidationCalls},
-		{label: "descendant validation", count: plan.DescendantValidations},
-		{label: "descendant file commit", count: plan.DescendantFileCommits},
-	} {
-		if value.count < 0 {
-			return 0, false, fmt.Errorf("forward %s count must not be negative", value.label)
-		}
-	}
 	barrierValidationMultiplier := 3
 	if presentAtCapture {
 		barrierValidationMultiplier = 4
 	}
 	validations, err := checkedForwardCount(
-		plan.BarrierValidationCalls,
+		plan.BarrierValidationCalls(),
 		barrierValidationMultiplier,
 	)
 	if err != nil {
 		return 0, false, err
 	}
-	validations, err = checkedForwardAdd(validations, plan.StateDirValidationCalls)
+	validations, err = checkedForwardAdd(validations, plan.StateDirValidationCalls())
 	if err != nil {
 		return 0, false, err
 	}
-	createIfAbsent := !presentAtCapture && plan.EnsureCalls != 0
-	if plan.EnsureCalls != 0 {
+	createIfAbsent := !presentAtCapture && plan.EnsureCalls() != 0
+	if plan.EnsureCalls() != 0 {
 		ensureValidations := 0
 		if presentAtCapture {
-			ensureValidations, err = checkedForwardCount(plan.EnsureCalls, 9)
+			ensureValidations, err = checkedForwardCount(plan.EnsureCalls(), 9)
 		} else {
 			// Planning-time absence retains the reserved authority through both
 			// barrier censuses. The first ensure consumes three validations before
 			// and three after creation; later ensures add one current-incarnation
 			// check between the same two three-validation barrier envelopes.
 			ensureValidations = 6
-			if plan.EnsureCalls > 1 {
-				remaining, multiplyErr := checkedForwardCount(plan.EnsureCalls-1, 7)
+			if plan.EnsureCalls() > 1 {
+				remaining, multiplyErr := checkedForwardCount(plan.EnsureCalls()-1, 7)
 				if multiplyErr != nil {
 					return 0, false, multiplyErr
 				}

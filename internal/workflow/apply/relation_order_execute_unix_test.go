@@ -239,6 +239,17 @@ func TestRelationOrderConvergenceReportsPartialOpenCodeFailure(t *testing.T) {
 	writeRelationOrderTestFile(t, tuiPath, initialDocument)
 	initial := relationOrderTestReconciliation(t, paths, locked, nil)
 
+	planned := commandPlan{assessment: readiness.Assessment{Orders: relationOrderTestWork(t, paths, locked), Reconciliation: initial}}
+	classes, err := admittedOrderClassFacts(planned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{orderClasses: applyOrderScheduleFacts(classes)})
+	demand, err := schedule.full.ReservationDemand()
+	if err != nil || demand.EnsureCalls() != 1 || demand.StateDirValidationCalls() != 0 {
+		t.Fatalf("expected one reservation for both sequences in the class: %+v, %v", demand, err)
+	}
+	validations := 0
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	projectRoot := captureRelationOrderTestRoot(t, root)
@@ -251,9 +262,10 @@ func TestRelationOrderConvergenceReportsPartialOpenCodeFailure(t *testing.T) {
 		runOptions{
 			projectRoot:       projectRoot,
 			executionGuard:    testApplyExecutionGuard(t, paths),
-			orderWork:         relationOrderTestWork(t, paths, locked),
+			orderWork:         planned.assessment.Orders,
 			orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders()),
 			validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
+				validations++
 				return nil
 			},
 			ExecuteEvents: func(event executionevent.Event) {
@@ -266,6 +278,9 @@ func TestRelationOrderConvergenceReportsPartialOpenCodeFailure(t *testing.T) {
 	)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runRelationOrderConvergence error = %v, want cancellation", err)
+	}
+	if validations != 1 {
+		t.Fatalf("expected one validation for the class, got %d", validations)
 	}
 	if result.actionCount != 1 || len(result.results) != 2 {
 		t.Fatalf("partial result = %#v", result)
@@ -372,6 +387,7 @@ func TestRelationOrderObservationFailureSuppressesLaterDelegate(t *testing.T) {
 	}
 	runnerCalled := false
 	registryAttempts := 0
+	plan := testDelegatePlan(t, reconciliation.Delegates())
 	_, err = runAfterCarrierClaimRetirements(
 		t.Context(),
 		paths,
@@ -388,6 +404,7 @@ func TestRelationOrderObservationFailureSuppressesLaterDelegate(t *testing.T) {
 		reconciliation,
 		observerelation.Batch{},
 		runOptions{
+			preparedContinuation: plan, currentContinuation: plan,
 			orderWork:         relationOrderTestWork(t, paths, combined),
 			orderRiskBaseline: newRelationOrderRiskBaseline(reconciliation.RelationOrders()),
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{

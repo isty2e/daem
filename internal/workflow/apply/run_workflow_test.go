@@ -80,9 +80,11 @@ func TestRunWithOptionsRefusesMissingPhysicalCodecForManagedPathChange(t *testin
 	locked := applyInstructionLockfile(t, "project", "local:instructions/AGENTS.md?mode=vendor", hash)
 	selection := applySelection(t, []string{"codex"})
 	var events []executionevent.Event
+	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
+	schedule := testOrdinarySchedule(t, paths, locked, assessment)
 	_, err := runWithOptions(t.Context(), paths, resources, locked, selection,
-		buildManagedApplyAssessment(t, paths, resources, locked, selection, false),
-		runOptions{ExecuteEvents: func(event executionevent.Event) { events = append(events, event) }})
+		assessment,
+		runOptions{applyEffectPlan: &schedule.effectPlan, preparedContinuation: schedule.continuation, currentContinuation: schedule.continuation, ExecuteEvents: func(event executionevent.Event) { events = append(events, event) }})
 	if err == nil || len(events) != 0 {
 		t.Fatalf("missing physical selection did not refuse before execution: %v", err)
 	}
@@ -103,14 +105,16 @@ func TestRunWithOptionsPassesExecuteEvents(t *testing.T) {
 	selection := applySelection(t, []string{"codex"})
 
 	var events []executionevent.Event
+	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
+	schedule := testOrdinarySchedule(t, paths, locked, assessment)
 	result, err := runWithOptions(
 		context.Background(),
 		paths,
 		resources,
 		locked,
 		selection,
-		buildManagedApplyAssessment(t, paths, resources, locked, selection, false),
-		runOptions{physicalStateCodec: statefile.DefaultPhysicalCodec(), ExecuteEvents: func(event executionevent.Event) {
+		assessment,
+		runOptions{applyEffectPlan: &schedule.effectPlan, preparedContinuation: schedule.continuation, currentContinuation: schedule.continuation, physicalStateCodec: statefile.DefaultPhysicalCodec(), ExecuteEvents: func(event executionevent.Event) {
 			events = append(events, event)
 		}},
 	)
@@ -123,76 +127,45 @@ func TestRunWithOptionsPassesExecuteEvents(t *testing.T) {
 	assertWorkflowApplyEventKinds(t, events, executionevent.JournalCaptureStarted, executionevent.ActionStarted, executionevent.JournalCleaned)
 }
 
-func TestRunWithOptionsThreadsPreparedEffectPlanThroughBothPayloadBranches(t *testing.T) {
+func TestRunWithOptionsRejectsUnavailableEffectPlanBeforeWrites(t *testing.T) {
 	t.Parallel()
+	tempDir := t.TempDir()
+	paths := isolatedApplyTestPaths(t, tempDir)
+	writeApplyFile(t, filepath.Join(tempDir, "instructions", "AGENTS.md"), "shared instructions\n")
+	instructionHash := hashApplyPath(t, filepath.Join(tempDir, "instructions", "AGENTS.md"))
+	resources := applyInstructionConfig(t, "project", "instructions/AGENTS.md", "", targetpkg.TargetCodex)
+	locked := applyInstructionLockfile(
+		t,
+		"project",
+		"local:instructions/AGENTS.md?mode=vendor",
+		instructionHash,
+		targetpkg.TargetCodex,
+	)
+	selection := applySelection(t, []string{"codex"})
+	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
 
-	t.Run("payload-free", func(t *testing.T) {
-		t.Parallel()
-		tempDir := t.TempDir()
-		paths := isolatedApplyTestPaths(t, tempDir)
-		resources := applyEmptyEnvironment(t, targetpkg.TargetCodex)
-		locked := snapshottest.File(t)
-		selection := applySelection(t, []string{"codex"})
-		assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
-
-		_, err := runWithOptions(
-			context.Background(),
-			paths,
-			resources,
-			locked,
-			selection,
-			assessment,
-			runOptions{physicalStateCodec: statefile.DefaultPhysicalCodec(), applyEffectPlan: &applyprogram.Plan{}},
-		)
-		if err == nil {
-			t.Fatal("runWithOptions accepted an unavailable prepared plan")
+	empty := testDelegatePlan(t, nil)
+	_, err := runWithOptions(
+		context.Background(),
+		paths,
+		resources,
+		locked,
+		selection,
+		assessment,
+		runOptions{preparedContinuation: empty, currentContinuation: empty, physicalStateCodec: statefile.DefaultPhysicalCodec(), applyEffectPlan: &applyprogram.Plan{}},
+	)
+	if err == nil {
+		t.Fatal("runWithOptions accepted an unavailable prepared plan")
+	}
+	for _, path := range []string{
+		filepath.Join(tempDir, "AGENTS.md"),
+		paths.StatefilePath,
+		paths.RecoveryDir,
+	} {
+		if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
+			t.Fatalf("pre-effect plan failure created %q: %v", path, statErr)
 		}
-		for _, path := range []string{paths.StatefilePath, paths.RecoveryDir} {
-			if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
-				t.Fatalf("pre-effect plan failure created %q: %v", path, statErr)
-			}
-		}
-	})
-
-	t.Run("payload-bearing", func(t *testing.T) {
-		t.Parallel()
-		tempDir := t.TempDir()
-		paths := isolatedApplyTestPaths(t, tempDir)
-		writeApplyFile(t, filepath.Join(tempDir, "instructions", "AGENTS.md"), "shared instructions\n")
-		instructionHash := hashApplyPath(t, filepath.Join(tempDir, "instructions", "AGENTS.md"))
-		resources := applyInstructionConfig(t, "project", "instructions/AGENTS.md", "", targetpkg.TargetCodex)
-		locked := applyInstructionLockfile(
-			t,
-			"project",
-			"local:instructions/AGENTS.md?mode=vendor",
-			instructionHash,
-			targetpkg.TargetCodex,
-		)
-		selection := applySelection(t, []string{"codex"})
-		assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
-
-		_, err := runWithOptions(
-			context.Background(),
-			paths,
-			resources,
-			locked,
-			selection,
-			assessment,
-			runOptions{physicalStateCodec: statefile.DefaultPhysicalCodec(), applyEffectPlan: &applyprogram.Plan{}},
-		)
-		if err == nil {
-			t.Fatal("runWithOptions accepted an unavailable prepared plan")
-		}
-		for _, path := range []string{
-			filepath.Join(tempDir, "AGENTS.md"),
-			paths.StatefilePath,
-			paths.RecoveryDir,
-		} {
-			if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
-				t.Fatalf("pre-effect plan failure created %q: %v", path, statErr)
-			}
-		}
-	})
+	}
 }
 
 func TestRunWithOptionsRejectsFinalRoutePlanMismatchBeforeStatefileAuthority(
@@ -214,7 +187,6 @@ func TestRunWithOptionsRejectsFinalRoutePlanMismatchBeforeStatefileAuthority(
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserveCalls := 0
 
 	_, err = runWithOptions(
 		t.Context(),
@@ -227,21 +199,10 @@ func TestRunWithOptionsRejectsFinalRoutePlanMismatchBeforeStatefileAuthority(
 			physicalStateCodec:   statefile.DefaultPhysicalCodec(),
 			preparedContinuation: applyContinuationPlan{finalRoutePlan: preparedRoutes},
 			currentContinuation:  applyContinuationPlan{finalRoutePlan: currentRoutes},
-			requireContinuation:  true,
-			reserveStatefileAuthority: func(
-				string,
-				statefileEffectPlan,
-			) (statefileEffectReservation, error) {
-				reserveCalls++
-				return nil, nil
-			},
 		},
 	)
 	if err == nil {
 		t.Fatal("runWithOptions accepted a mismatched final route plan")
-	}
-	if reserveCalls != 0 {
-		t.Fatalf("statefile authority reservations = %d, want 0", reserveCalls)
 	}
 	for _, path := range []string{paths.StatefilePath, paths.RecoveryDir} {
 		if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
@@ -263,7 +224,6 @@ func TestRunWithOptionsRejectsCarrierContinuationMismatchBeforeStatefileAuthorit
 	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
 	fixture := newWorkflowFixture(t, targetpkg.ScopeProject)
 	plan := scheduledCarrierRemovalTestPlan(t, []carrierabsence.Action{fixture.action})
-	reserveCalls := 0
 
 	_, err := runWithOptions(
 		t.Context(),
@@ -276,21 +236,10 @@ func TestRunWithOptionsRejectsCarrierContinuationMismatchBeforeStatefileAuthorit
 			physicalStateCodec:   statefile.DefaultPhysicalCodec(),
 			preparedContinuation: plan,
 			currentContinuation:  plan,
-			requireContinuation:  true,
-			reserveStatefileAuthority: func(
-				string,
-				statefileEffectPlan,
-			) (statefileEffectReservation, error) {
-				reserveCalls++
-				return nil, nil
-			},
 		},
 	)
 	if err == nil {
 		t.Fatal("runWithOptions accepted a mismatched carrier continuation")
-	}
-	if reserveCalls != 0 {
-		t.Fatalf("statefile authority reservations = %d, want 0", reserveCalls)
 	}
 	for _, path := range []string{paths.StatefilePath, paths.RecoveryDir} {
 		if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
@@ -311,14 +260,16 @@ func TestRunFinalValidationPrecedesJournalAndHostEffects(t *testing.T) {
 	selection := applySelection(t, []string{"codex"})
 	wantErr := errors.New("final validation failed")
 	validationCalls := 0
+	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
+	schedule := testOrdinarySchedule(t, paths, locked, assessment)
 	_, err := runWithOptions(
 		context.Background(),
 		paths,
 		resources,
 		locked,
 		selection,
-		buildManagedApplyAssessment(t, paths, resources, locked, selection, false),
-		runOptions{physicalStateCodec: statefile.DefaultPhysicalCodec(), validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
+		assessment,
+		runOptions{applyEffectPlan: &schedule.effectPlan, preparedContinuation: schedule.continuation, currentContinuation: schedule.continuation, physicalStateCodec: statefile.DefaultPhysicalCodec(), validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			validationCalls++
 			return wantErr
 		}},

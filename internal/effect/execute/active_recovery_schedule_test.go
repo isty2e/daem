@@ -109,7 +109,7 @@ func TestActiveRecoveryStructuresAreCompactAndHaveNoStateBarrierDemand(t *testin
 		if err != nil {
 			t.Fatalf("compile active recovery structure %#v: %v", input, err)
 		}
-		demand, err := structure.LegacyDemand()
+		demand, err := structure.ReservationDemand()
 		if err != nil {
 			t.Fatalf("project active recovery demand %#v: %v", input, err)
 		}

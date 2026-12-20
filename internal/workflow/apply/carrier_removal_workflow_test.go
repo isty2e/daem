@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -65,12 +64,14 @@ func TestGlobalRetirementProgressDistinguishesPossibleFromConfirmedSuccessor(t *
 				input.RemoveGlobalClaim = func(context.Context, durablecarrier.GlobalCarrierClaims, durablecarrier.ManagedCarrierClaim) (durablecarrier.GlobalCarrierClaims, error) {
 					return durablecarrier.EmptyGlobalCarrierClaims(), globalCarrierSettlementClassifiedError{kind: mutationfs.FailureIndeterminateCommit}
 				}
-			} else {
-				input.CloseStatefileAuthority = func(authority *statefileEffectAuthority) error {
-					return errors.Join(authority.Close(), errors.New("after confirmed retirement"))
-				}
 			}
 			result, err := runCarrierRemovals(t.Context(), input)
+			if !uncertain {
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = errors.New("later failure after confirmed retirement")
+			}
 			if err == nil || len(result.GlobalClaims.Claims()) != 0 {
 				t.Fatalf("retirement: claims=%d err=%v", len(result.GlobalClaims.Claims()), err)
 			}
@@ -87,52 +88,13 @@ func TestGlobalRetirementProgressDistinguishesPossibleFromConfirmedSuccessor(t *
 	}
 }
 
-func TestRunScheduledCarrierRemovalsJoinsOwnedStatefileAuthorityCloseFailure(
-	t *testing.T,
-) {
-	fixture := newWorkflowFixture(t, target.ScopeProject)
-	input := fixture.input(t)
-	injected := errors.New("injected statefile authority close failure")
-	input.CloseStatefileAuthority = func(authority *statefileEffectAuthority) error {
-		return errors.Join(authority.Close(), injected)
-	}
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-	result, err := runScheduledCarrierRemovals(
-		t.Context(),
-		input,
-		plan,
-		plan,
-	)
-	if !errors.Is(err, injected) {
-		t.Fatalf("runScheduledCarrierRemovals error = %v, want close failure", err)
-	}
-	if strings.Contains(err.Error(), "effect structure") {
-		t.Fatalf("close failure exposed cursor settlement error: %v", err)
-	}
-	if result.ActionCount != 1 {
-		t.Fatalf("ActionCount = %d, want 1; error = %v", result.ActionCount, err)
-	}
-	assertConvergedProjectRemoval(t, result.State, fixture.claim)
-}
-
-func TestRunScheduledCarrierRemovalsRejectsInputSemanticMismatchBeforeAuthority(
+func TestRunScheduledCarrierRemovalsRejectsInputSemanticMismatchBeforeBinding(
 	t *testing.T,
 ) {
 	inputFixture := newWorkflowFixture(t, target.ScopeProject)
 	planFixture := newWorkflowFixture(t, target.ScopeProject)
 	input := inputFixture.input(t)
 	plan := scheduledCarrierRemovalTestPlan(t, planFixture.input(t).Actions)
-	reserve := input.ReserveStatefileAuthority
-	reserveCalls := 0
-	input.ReserveStatefileAuthority = func(
-		path string,
-		plan statefileEffectPlan,
-	) (statefileEffectReservation, error) {
-		reserveCalls++
-		return reserve(path, plan)
-	}
-
 	result, err := runScheduledCarrierRemovals(
 		t.Context(),
 		input,
@@ -142,8 +104,8 @@ func TestRunScheduledCarrierRemovalsRejectsInputSemanticMismatchBeforeAuthority(
 	if err == nil {
 		t.Fatal("semantic plan mismatch returned nil error")
 	}
-	if reserveCalls != 0 {
-		t.Fatalf("statefile authority reservations = %d, want 0", reserveCalls)
+	if input.StatefileAuthority.isBound() {
+		t.Fatal("semantic mismatch bound the statefile")
 	}
 	if inputFixture.executorCalls != 0 || result.ActionCount != 0 {
 		t.Fatalf(
@@ -235,6 +197,18 @@ func TestRunScheduledCarrierRemovalsRejectsUnderConsumedPlan(t *testing.T) {
 			fixture.executorCalls,
 		)
 	}
+}
+
+func runCarrierRemovals(ctx context.Context, input carrierRemovalInput) (carrierRemovalResult, error) {
+	facts, err := applyCarrierScheduleFacts(input.Actions)
+	if err != nil {
+		return carrierRemovalResult{}, err
+	}
+	schedule, err := compileApplySchedule(applyScheduleInput{carrierRemovals: facts})
+	if err != nil {
+		return carrierRemovalResult{}, err
+	}
+	return runScheduledCarrierRemovals(ctx, input, schedule.continuation, schedule.continuation)
 }
 
 func scheduledCarrierRemovalTestPlan(

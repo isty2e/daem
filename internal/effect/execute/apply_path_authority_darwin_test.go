@@ -50,13 +50,13 @@ func TestApplyNormalizationAliasesMutatesAtMostFirstAndRollsBack(t *testing.T) {
 
 	started := 0
 	visibilityCollapse := errors.New("visibility identity collapse")
-	_, err := ApplyWithOptions(t.Context(), scenario.input, scenario.options(func(event executionevent.Event) {
+	_, err := applyForTest(t.Context(), scenario.input, scenario.options(func(event executionevent.Event) {
 		if event.Kind == executionevent.ActionStarted {
 			started++
 		}
 	}, visibilityCollapse))
 	if !errors.Is(err, visibilityCollapse) {
-		t.Fatalf("ApplyWithOptions error = %v, want alias collapse rejection", err)
+		t.Fatalf("applyForTest error = %v, want alias collapse rejection", err)
 	}
 	if started != 1 {
 		t.Fatalf("started actions = %d, want only the first alias", started)
@@ -77,13 +77,13 @@ func TestApplyDistinctNormalizationSensitiveSiblingsCompleteSequentially(t *test
 	scenario := newPathAuthorityApplyScenario(t, []string{"Caf\u00e9", "Tea\u0301"})
 
 	started := 0
-	result, err := ApplyWithOptions(t.Context(), scenario.input, scenario.options(func(event executionevent.Event) {
+	result, err := applyForTest(t.Context(), scenario.input, scenario.options(func(event executionevent.Event) {
 		if event.Kind == executionevent.ActionStarted {
 			started++
 		}
 	}, errors.New("visibility identity collapse")))
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error: %v", err)
+		t.Fatalf("applyForTest returned error: %v", err)
 	}
 	if result.ActionCount != len(scenario.destinations) || started != len(scenario.destinations) {
 		t.Fatalf(

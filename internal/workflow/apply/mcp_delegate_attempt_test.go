@@ -65,7 +65,7 @@ func TestDelegatePersistsAttemptWithControlBearingStateDir(t *testing.T) {
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				LookupEnv: func(string) (string, bool) { return "secret", true },
 				Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
@@ -123,7 +123,7 @@ func TestRunKeepsProjectionWhenDelegateAttemptFails(t *testing.T) {
 	runnerCalled := false
 	machinePath := filepath.Join(tempDir, "host-cache", "context7")
 
-	result, err := runWithOptions(context.Background(), paths, resources, locked, selection, assessment, applyDelegateRunOptions(t, paths, runOptions{
+	result, err := runWithOptions(context.Background(), paths, resources, locked, selection, assessment, testApplyOptions(t, paths, locked, assessment, runOptions{
 		DelegateExecutor: delegate.NewExecutor(delegate.Options{
 			LookupEnv: func(name string) (string, bool) {
 				if name == "DAEM_TEST_TOKEN" {
@@ -285,7 +285,7 @@ func TestRunPersistsDelegateFailureAttemptsForMissingEnvAndTimeout(t *testing.T)
 				locked,
 				selection,
 				assessment,
-				applyDelegateRunOptions(t, paths, runOptions{DelegateExecutor: test.executor(t, &runnerCalled)}),
+				testApplyOptions(t, paths, locked, assessment, runOptions{DelegateExecutor: test.executor(t, &runnerCalled)}),
 			)
 			if err == nil {
 				t.Fatal("runWithOptions returned nil error, want delegate failure")
@@ -355,7 +355,7 @@ func TestRunPersistsDelegateAttemptsWhenProjectionAlreadyConverged(t *testing.T)
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				LookupEnv: func(name string) (string, bool) {
 					return "safe", true
@@ -425,7 +425,7 @@ func TestRunPersistsBlockedDelegateAttemptsWithoutRunnerLaunch(t *testing.T) {
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				Runner: func(ctx context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
 					runnerCalled = true

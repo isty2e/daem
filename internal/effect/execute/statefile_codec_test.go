@@ -18,7 +18,7 @@ func TestOrdinaryApplySeparatesPhysicalStateAndJournalEncoding(t *testing.T) {
 		t.Fatal(err)
 	}
 	observed := false
-	result, err := ApplyWithOptions(t.Context(), input, ApplyOptions{Events: func(event executionevent.Event) {
+	result, err := applyForTest(t.Context(), input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.JournalCaptured {
 			observed = stateimage.CheckPublishedJournal(t, input.Paths.RecoveryDir, input.StateCodec, input.CurrentState, next.nextState)
 		}
@@ -65,7 +65,7 @@ func TestOrdinaryApplyRequiresPhysicalCodecOnlyForChangedState(t *testing.T) {
 			}
 			input := fixture.input(actions)
 			input.StatefileCodec = statefile.PhysicalCodec{}
-			result, err := ApplyWithOptions(t.Context(), input, ApplyOptions{})
+			result, err := applyForTest(t.Context(), input, ApplyOptions{})
 			if (err != nil) != changed || result.ExecutionAttempted {
 				t.Fatalf("changed=%t: unexpected execution or codec admission: %v", changed, err)
 			}

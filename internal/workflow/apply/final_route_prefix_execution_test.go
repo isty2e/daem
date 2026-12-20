@@ -38,19 +38,16 @@ func TestScheduledFinalRoutePrefixPersistsRejectionBeforeAcceptedSiblingHost(t *
 			return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 1}
 		},
 	})
-	options := applyDelegateRunOptions(t, paths, runOptions{HostRouteExecutor: executor})
+	options := testRunOptions(t, paths, plan, runOptions{HostRouteExecutor: executor})
 
-	_, _, records, err := runScheduledHostRoutesAndPersistAttemptRecords(
+	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.context.Lockfile,
 		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
 		options,
-		plan,
-		plan,
 	)
 	if err == nil {
 		t.Fatal("scheduled mixed prefix returned no host-route failure")
@@ -80,7 +77,7 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostWhenRejectionPublicationFails(t
 	}
 	t.Cleanup(func() { _ = authority.Close() })
 	invocations := 0
-	options := applyDelegateRunOptions(t, paths, runOptions{
+	options := testRunOptions(t, paths, plan, runOptions{
 		statefileAuthority: authority,
 		HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
 			Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
@@ -90,17 +87,14 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostWhenRejectionPublicationFails(t
 		}),
 	})
 
-	_, _, records, err := runScheduledHostRoutesAndPersistAttemptRecords(
+	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.context.Lockfile,
 		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
 		options,
-		plan,
-		plan,
 	)
 	if err == nil || !strings.Contains(err.Error(), "statefile effect entry authority is unavailable") {
 		t.Fatalf("scheduled prefix error = %v, want rejection-publication failure", err)
@@ -121,7 +115,7 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnDeclarationDrift(t *testing.T
 		t.Fatal(err)
 	}
 	invocations := 0
-	options := applyDelegateRunOptions(t, paths, runOptions{
+	options := testRunOptions(t, paths, plan, runOptions{
 		HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
 			Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
 				invocations++
@@ -135,17 +129,14 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnDeclarationDrift(t *testing.T
 		}
 	}
 
-	_, _, records, err := runScheduledHostRoutesAndPersistAttemptRecords(
+	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.context.Lockfile,
 		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
 		options,
-		plan,
-		plan,
 	)
 	reason, classified := mutation.ReasonCodeOf(err)
 	if !classified || reason != mutation.ReasonStaleSnapshot {
@@ -162,7 +153,7 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnDeclarationDrift(t *testing.T
 func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 	planned, plan := finalRoutePrefixMixedPlan(t)
 	invocations := 0
-	options := applyDelegateRunOptions(t, planned.context.Paths, runOptions{
+	options := testRunOptions(t, planned.context.Paths, plan, runOptions{
 		HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
 			Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
 				invocations++
@@ -173,17 +164,14 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, _, _, err := runScheduledHostRoutesAndPersistAttemptRecords(
+	_, _, _, err := runHostRoutesAndPersistAttemptRecords(
 		ctx,
 		planned.context.Paths,
-		planned.context.Lockfile,
 		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
 		options,
-		plan,
-		plan,
 	)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("scheduled canceled prefix error = %v, want context.Canceled", err)
@@ -276,7 +264,7 @@ func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyContinuationPlan
 		planned,
 		planned.assessment.CurrentState,
 		operationplan.EffectSequence(),
-		0,
+		false,
 	)
 	if err != nil {
 		t.Fatal(err)

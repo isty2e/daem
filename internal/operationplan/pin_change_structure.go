@@ -78,26 +78,3 @@ func pinOutcomeChoice(builder *EffectStructureBuilder, ref string) EffectNode {
 		builder.Step(ref+"/failure", EffectStepTerminal),
 	)
 }
-
-func pinChangeStatefileDemand(global bool) (statefileDemand, error) {
-	// Binding demand belongs to the enclosing plan. A retained-binding validation
-	// also covers the initial bind-or-validate choice's validation maximum.
-	var builder EffectStructureBuilder
-	structure, err := builder.Compile(builder.ForwardPhase(
-		"pin-phase",
-		PinChangeEffectNode(&builder, "pin", global, true),
-	))
-	if err != nil {
-		return statefileDemand{}, err
-	}
-
-	bound, err := structure.legacyUpperBound()
-	if err != nil {
-		return statefileDemand{}, err
-	}
-
-	return statefileDemand{
-		validations: bound.descendantValidations,
-		commits:     bound.descendantFileCommits,
-	}, nil
-}

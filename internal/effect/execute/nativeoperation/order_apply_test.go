@@ -55,11 +55,8 @@ func TestNativeApplyRetainsPiOrderOnlyWorkWithoutManagedRows(t *testing.T) {
 			if len(before.ManagedPaths())+len(before.ManagedAggregates())+len(after.ManagedPaths())+len(after.ManagedAggregates()) != 0 {
 				t.Fatal("order-only preparation invented managed state")
 			}
-			if _, err := PrepareNativeApplyEffectPlan(input); err != nil {
-				t.Fatal("selected order-only work did not compile an execution plan", err)
-			}
-			if count, err := MaximumNativeForwardEffectValidationCount(input); err != nil || count == 0 {
-				t.Fatal("order-only work lost its visibility-validation schedule", err)
+			if plan, err := PrepareNativeApplyEffectPlan(input); err != nil || !plan.Changed() {
+				t.Fatal("order-only work lost its execution plan", err)
 			}
 			actual, err := os.ReadFile(host)
 			if err != nil || !bytes.Equal(actual, original) {

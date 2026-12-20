@@ -284,6 +284,12 @@ func newWorkflowFixtureAtPaths(
 
 func (fixture *workflowFixture) input(t *testing.T) carrierRemovalInput {
 	t.Helper()
+	actions := []carrierabsence.Action{fixture.action}
+	return fixture.inputFor(t, actions, scheduledCarrierRemovalTestPlan(t, actions))
+}
+
+func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.Action, plan applyContinuationPlan) carrierRemovalInput {
+	t.Helper()
 	registry := fixture.globalClaims
 	stateDir := filepath.Dir(fixture.statePath)
 	barrier, err := recoverygate.NewEffectAuthority(t.Context(), daempaths.Paths{
@@ -294,15 +300,15 @@ func (fixture *workflowFixture) input(t *testing.T) carrierRemovalInput {
 	if err != nil {
 		t.Fatalf("capture carrier-removal recovery barrier: %v", err)
 	}
-	effects := &standaloneStatefileEffects{barrier: barrier}
-	fixture.validateStateDir = effects.ValidateStateDir
+	effects := testScheduledEffects(t, barrier, fixture.statePath, plan.structure)
+	fixture.validateStateDir = effects.forward.ValidateStateDir
 	return carrierRemovalInput{
 		StatefileCodec: statefile.DefaultPhysicalCodec(),
 		StatePath:      fixture.statePath,
 		SelectedRoot:   fixture.root,
 		Current:        fixture.current,
 		GlobalClaims:   fixture.globalClaims,
-		Actions:        []carrierabsence.Action{fixture.action},
+		Actions:        actions,
 		ProjectRoot:    fixture.projectRoot,
 		Adapter: func(request executehostroute.RemovalRequest) (
 			subprocess.CommandAttemptRequest,
@@ -371,9 +377,9 @@ func (fixture *workflowFixture) input(t *testing.T) carrierRemovalInput {
 			registry = next
 			return registry, nil
 		},
-		ValidateBeforeEffects:     effects.ValidateBefore,
-		ReserveStatefileAuthority: effects.Reserve,
-		Clock:                     func() time.Time { return time.Unix(123, 0).UTC() },
+		ValidateBeforeEffects: effects.ValidateBefore,
+		StatefileAuthority:    effects.authority,
+		Clock:                 func() time.Time { return time.Unix(123, 0).UTC() },
 	}
 }
 

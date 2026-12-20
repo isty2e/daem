@@ -146,35 +146,12 @@ func TestPendingRemovalVerificationMayReclassifyRelationOrder(t *testing.T) {
 	if !mayReclassify {
 		t.Fatal("pending-removal verification did not reserve relation-order reclassification")
 	}
-	classID, err := hostrelation.NewOrderClassID("extension:opencode:project:plugins")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sequenceID, err := hostrelation.NewPhysicalSequenceID("opencode:project:server.json.plugins")
-	if err != nil {
-		t.Fatal(err)
-	}
-	alpha := applyOrderMember(t, "alpha", "@acme/alpha")
-	beta := applyOrderMember(t, "beta", "@acme/beta")
-	normalize := relationOrderCapacityDecision(
-		t,
-		target.TargetOpenCode,
-		classID,
-		sequenceID,
-		"opencode-plugin-package-v1",
-		hostrelation.ConfigOrderOnly,
-		[]hostrelation.RelationOrderMember{alpha, beta},
-		[]hostrelation.RelationOrderMember{beta, alpha},
-	)
-	count, err := relationOrderValidationCount(
-		[]reconcile.RelationOrderDecision{normalize},
-		mayReclassify,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("pending-removal OpenCode normalization capacity = %d, want 1", count)
+	schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{
+		orderClasses: []applyOrderScheduleFact{{ref: "order"}}, mayReclassifyOrder: mayReclassify,
+	})
+	demand, err := schedule.full.ReservationDemand()
+	if err != nil || demand.EnsureCalls() != 1 {
+		t.Fatalf("pending verification did not reserve an order change: %+v, %v", demand, err)
 	}
 }
 

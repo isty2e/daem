@@ -44,7 +44,7 @@ func CompileFailureSettlement(
 }
 
 func validateFailurePolicy(structure operationplan.EffectStructure) error {
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		return err
 	}

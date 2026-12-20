@@ -125,26 +125,6 @@ type ApplyResult struct {
 	ExecutionAttempted bool
 }
 
-// ApplyWithOptions commits typed executable effects and emits observational execution events.
-func ApplyWithOptions(
-	ctx context.Context,
-	input ApplyInput,
-	options ApplyOptions,
-) (ApplyResult, error) {
-	return applyWithOptions(ctx, input, nil, options)
-}
-
-// ApplyWithEffectPlan commits typed executable effects through the exact
-// operation-prepared structural plan.
-func ApplyWithEffectPlan(
-	ctx context.Context,
-	input ApplyInput,
-	plan applyprogram.Plan,
-	options ApplyOptions,
-) (ApplyResult, error) {
-	return applyWithOptions(ctx, input, &plan, options)
-}
-
 // PreflightApply checks the ordinary successor and its reachable removals
 // before an earlier phase commits. Execution binds fresh destinations.
 func PreflightApply(ctx context.Context, input ApplyInput) error {
@@ -203,10 +183,11 @@ func (input ApplyInput) prepareRemovals(ctx context.Context, authority *mutation
 	return nil
 }
 
-func applyWithOptions(
+// ApplyWithEffectPlan executes ordinary effects only after matching the prepared plan.
+func ApplyWithEffectPlan(
 	ctx context.Context,
 	input ApplyInput,
-	preparedPlan *applyprogram.Plan,
+	preparedPlan applyprogram.Plan,
 	options ApplyOptions,
 ) (result ApplyResult, resultErr error) {
 	executionAttempted := false

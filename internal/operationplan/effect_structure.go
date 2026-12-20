@@ -76,36 +76,10 @@ type EffectStructure struct {
 	root EffectNode
 }
 
-// WithLeadingBarrier reserves a recheck before an already compiled schedule.
-// The remainder keeps its own identity and capacity for later comparison.
-func (structure EffectStructure) WithLeadingBarrier(id string, demand Demand) (EffectStructure, Demand, error) {
-	calls, err := checkedAdd(demand.barrierValidationCalls, 1)
-	if err != nil {
-		return EffectStructure{}, Demand{}, err
-	}
-	demand.barrierValidationCalls = calls
-	return structure.withLeadingStep(id, EffectStepValidateBarrier, demand)
-}
-
-// WithLeadingStateDirEstablishment reserves a separate creation boundary
-// without spending the following schedule's first-effect checks.
-func (structure EffectStructure) WithLeadingStateDirEstablishment(id string, demand Demand) (EffectStructure, Demand, error) {
-	calls, err := checkedAdd(demand.ensureCalls, 1)
-	if err != nil {
-		return EffectStructure{}, Demand{}, err
-	}
-	demand.ensureCalls = calls
-	return structure.withLeadingStep(id, EffectStepEstablishStateDir, demand)
-}
-
-func (structure EffectStructure) withLeadingStep(id string, kind EffectStepKind, demand Demand) (EffectStructure, Demand, error) {
+// WithLeadingStep prepends work before the first scheduled phase.
+func (structure EffectStructure) WithLeadingStep(id string, kind EffectStepKind) (EffectStructure, error) {
 	var builder EffectStructureBuilder
-	before := builder.Step(id, kind)
-	combined, err := builder.Compile(EffectSequence(before, structure.root))
-	if err != nil {
-		return EffectStructure{}, Demand{}, err
-	}
-	return combined, demand, nil
+	return builder.Compile(EffectSequence(builder.Step(id, kind), structure.root))
 }
 
 // EffectStructureBuilder accumulates the first construction error while owner

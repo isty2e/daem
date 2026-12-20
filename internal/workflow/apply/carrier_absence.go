@@ -555,23 +555,12 @@ func runCarrierClaimRetirements(
 				[]durablecarrier.ManagedCarrierClaim{claim},
 			)
 		},
-		ValidateBeforeEffects:     options.validateBeforeEffects,
-		ReserveStatefileAuthority: options.reserveStatefileAuthority,
-		StatefileAuthority:        options.statefileAuthority,
-		MarkExecutionAttempted:    options.markExecutionAttempted,
-		NativeInvocations:         options.nativeInvocations,
+		ValidateBeforeEffects:  options.validateBeforeEffects,
+		StatefileAuthority:     options.statefileAuthority,
+		MarkExecutionAttempted: options.markExecutionAttempted,
+		NativeInvocations:      options.nativeInvocations,
 	}
-	var removalResult carrierRemovalResult
-	if options.requireContinuation {
-		removalResult, err = runScheduledCarrierRemovals(
-			ctx,
-			removalInput,
-			options.preparedContinuation,
-			options.currentContinuation,
-		)
-	} else {
-		removalResult, err = runCarrierRemovals(ctx, removalInput)
-	}
+	removalResult, err := runScheduledCarrierRemovals(ctx, removalInput, options.preparedContinuation, options.currentContinuation)
 	result.State = removalResult.State
 	result.GlobalCarrierClaims = removalResult.GlobalClaims
 	result.HostRouteAttempts = removalResult.Attempts

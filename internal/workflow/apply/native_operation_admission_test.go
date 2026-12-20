@@ -197,18 +197,11 @@ func TestNativeOperationAdmitsStaticPlanningAndStateButNotOrdinaryExecution(t *t
 			if _, err := execute.PrepareApplyEffectPlan(ordinary); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
 				t.Fatal("native candidate became a usable ordinary structural plan", err)
 			}
-			if _, err := execute.MaximumForwardEffectValidationCount(ordinary); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-				t.Fatal("native candidate became an ordinary validation schedule", err)
-			}
-			applied, err := execute.ApplyWithOptions(t.Context(), ordinary, execute.ApplyOptions{})
-			if !errors.Is(err, effectpreparation.ErrNativeOperationRequired) || applied.ExecutionAttempted {
-				t.Fatal("raw native Effect escaped into ordinary execution", err)
-			}
 			noWork, err := execute.PrepareApplyEffectPlan(execute.ApplyInput{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			applied, err = execute.ApplyWithEffectPlan(t.Context(), ordinary, noWork, execute.ApplyOptions{})
+			applied, err := execute.ApplyWithEffectPlan(t.Context(), ordinary, noWork, execute.ApplyOptions{})
 			if !errors.Is(err, effectpreparation.ErrNativeOperationRequired) || applied.ExecutionAttempted {
 				t.Fatal("native Effect bypassed refusal through a prepared ordinary plan", err)
 			}
@@ -232,9 +225,6 @@ func TestNativeOperationBeforeStateAloneCannotBecomeOrdinaryNoWork(t *testing.T)
 	input := execute.ApplyInput{CurrentState: before}
 	if _, err := execute.PrepareApplyEffectPlan(input); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
 		t.Fatal("native before-state became a usable ordinary no-work plan", err)
-	}
-	if _, err := execute.MaximumForwardEffectValidationCount(input); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-		t.Fatal("native before-state disappeared from ordinary validation planning", err)
 	}
 	result, err := reconcile.NewResult(reconcile.ResultInput{Context: reconcile.ContextApply})
 	if err != nil {

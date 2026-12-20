@@ -60,7 +60,8 @@ func TestPiPinTransitionPreservesManagementAtMetadataFailureFrontiers(t *testing
 			}
 
 			calls := 0
-			options := applyDelegateRunOptions(t, paths, runOptions{
+			plan := testRoutePlan(t, paths, fixture.locked, current, planned.Reconciliation.Relations())
+			options := testRunOptions(t, paths, plan, runOptions{
 				acceptVisibilityChanges: func(context.Context) error { return nil },
 				HostRouteObserver:       passiveHostRouteObserver(paths, fixture.locked, selection),
 				HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
@@ -72,12 +73,8 @@ func TestPiPinTransitionPreservesManagementAtMetadataFailureFrontiers(t *testing
 					},
 				}),
 			})
-			reserve := options.reserveStatefileAuthority
-			options.reserveStatefileAuthority = func(path string, plan statefileEffectPlan) (statefileEffectReservation, error) {
-				reservation, err := reserve(path, plan)
-				return pinCommitFailureReservation{statefileEffectReservation: reservation, failAt: test.failCommit, t: t}, err
-			}
-			next, nextGlobal, _, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths, fixture.locked, paths.StatefilePath, current, fixture.claim.Owner(), global, planned.Reconciliation.Relations(), options)
+			options.statefileAuthority.reservation = pinCommitFailureReservation{statefileEffectReservation: options.statefileAuthority.reservation, failAt: test.failCommit, t: t}
+			next, nextGlobal, _, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths, paths.StatefilePath, current, fixture.claim.Owner(), global, options)
 			if err == nil || calls != test.wantCalls {
 				t.Fatalf("metadata refusal: calls=%d err=%v", calls, err)
 			}

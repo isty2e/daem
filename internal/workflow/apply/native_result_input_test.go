@@ -34,7 +34,7 @@ func TestNativeResultInputSurvivesPlanningAndRefusesLegacyExecution(t *testing.T
 		if err != nil || len(prepared.NativeNarrowings) != 1 || !prepared.NativeNarrowings[0].SourceContract().Equal(action.SourceContract()) || !prepared.NativeNarrowings[0].Baseline().Equal(action.Baseline()) {
 			t.Fatal("planning conversion dropped native transition intent", err)
 		}
-		if _, err := execute.MaximumForwardEffectValidationCount(prepared); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
+		if _, err := execute.PrepareApplyEffectPlan(prepared); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
 			t.Fatal("transported native work became an ordinary zero-count schedule", err)
 		}
 		if _, err := applyOperationFingerprint(current, reconcile.ContextApply); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {

@@ -723,17 +723,16 @@ func TestRunHostRoutesPersistsAndRetiresActionAttemptPendingInstall(t *testing.T
 			return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 0}
 		},
 	})
-	options := applyDelegateRunOptions(t, paths, runOptions{HostRouteExecutor: executor})
 	current := planning.planned.assessment.CurrentState
+	plan := testRoutePlan(t, paths, planning.planned.context.Lockfile, current, []reconciliation.RelationAction{action})
+	options := testRunOptions(t, paths, plan, runOptions{HostRouteExecutor: executor})
 	next, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planning.planned.context.Lockfile,
 		planning.planned.assessment.StatePath,
 		current,
 		planning.planned.assessment.Owner,
 		planning.planned.assessment.GlobalCarrierClaims,
-		[]reconciliation.RelationAction{action},
 		options,
 	)
 	if err != nil {
