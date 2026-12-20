@@ -210,7 +210,7 @@ func TestSettingReadersAgreeOnNewRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				for index, reader := range []ownershipobserve.Result{ordinary, retained} {
-					control := setting.NewControl(reader.Owner, reader.SettingClaims)
+					control := setting.NewControl(reader.Owner, reader.ControlFacts)
 					if got := control.Inspect(topology.SubjectID{}, doc, tc.unit); got.Reason != tc.want {
 						t.Fatalf("control of %v: got %+v, want %s", tc.unit, got, tc.want)
 					}

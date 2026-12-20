@@ -8,6 +8,9 @@ views {
       For a setting release, Readiness supplies the observed bindings and claims. Reconciliation groups
       departures by physical file and retains each binding while its logical destination still needs it.
       Releasing a native key uses the recorded location, even if the selected home has changed.
+      For ordinary installations and settings, Readiness observes the physical placement and all overlapping
+      claims. Reconciliation checks control at both ends of a move. A blocked installation has no diff,
+      even if the live bytes match. Other outputs can still be compared.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
       For a change between file and key ownership, Readiness supplies the source check, live image and
@@ -32,7 +35,9 @@ views {
     link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
     link ../internal/assurance/observe/ownership/setting.go 'Observe competing claims and retained locations'
-    link ../internal/reconcile/build/setting/control.go 'Check ownership for each file and key'
+    link ../internal/reconcile/build/control/checks.go 'Compare physical control for installations and settings'
+    link ../internal/reconcile/build/projection/ownership.go 'Check the new installation and prior locations'
+    link ../internal/reconcile/build/setting/control.go 'Assess file and key coverage'
     link ../internal/reconcile/build/setting/mode.go 'Assess both sides of one ownership change'
     link ../internal/reconcile/build/setting/release.go 'Settle shared claims and bindings without editing the host file'
     link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
@@ -48,7 +53,7 @@ views {
     daem.commands.status -> daem.services.native 'Assess the remaining selection'
     daem.services.native -> daem.services.readiness 'Pass current state, locked facts and qualified native inputs'
     daem.services.readiness -> daem.io.observe 'Observe selected supply, outputs and relations'
-    daem.services.readiness -> daem.owners.reconcile 'Build decisions from locked and qualified current facts'
+    daem.services.readiness -> daem.owners.reconcile 'Check control and assess changes at old and requested locations'
     daem.services.readiness -> daem.io.observe 'Check any key or skill whose removal depends on its absence'
     daem.commands.status -> daem.cli.run 'Return status facts and, for --diff, per-output comparisons'
     daem.cli.run -> daem.cli.present 'Render the status report, masking or omitting sensitive content'
@@ -59,13 +64,15 @@ views {
     description '''
       List reports the original records, not the remainder that Status or Apply would assess after release.
       An exclusion removes a request, not a record. A locked setting alone cannot select a document.
-      Reconciliation checks ownership by address and presence per contribution, without planning aggregate writes.
+      A recorded project path can appear in both managed and blocked. A competing registration prevents
+      adoption even when the content matches. Reconciliation checks each contribution without planning writes.
       It checks existing coverage before counting a requested key as unowned, even when the lock has changed.
       For hooks, exact matches account for recorded handlers first. An unmatched record could explain any
       remaining handler at that location, so none can be identified as unowned.
     '''
     link ../internal/workflow/list/output.go 'List outputs'
     link ../internal/workflow/readiness/inventory_selection.go 'Select requests and records before reading documents'
+    link ../internal/reconcile/build/control/checks.go 'Distinguish a checked absence from missing evidence'
     link ../internal/reconcile/build/projection/aggregate_inventory.go 'Classify settings independently of write decisions'
     link ../internal/realization/aggregate/codec/hook/codec.go 'Attribute installed handlers'
 

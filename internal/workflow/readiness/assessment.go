@@ -61,7 +61,7 @@ type Assessment struct {
 	NativeUnavailable      []*journalnamespace.UnavailableDocument
 	nativeFailures         map[aggregate.DocumentAddress]error
 	removalSources         keyMemberships
-	observedRegistry       ownership.Registry
+	ApprovalRegistry       ownershipobserve.RegistryEvidence
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
@@ -100,12 +100,6 @@ func (assessment Assessment) OutputConflicts(
 	return assessment.Reconciliation.OutputConflicts(
 		assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
 	)
-}
-
-// ObservedDocuments projects the registry used for reconciliation onto the
-// physical namespaces selected for approval.
-func (assessment Assessment) ObservedDocuments(scope ownership.DocumentScope) (ownership.DocumentRegistryView, error) {
-	return assessment.observedRegistry.Documents(scope)
 }
 
 // Input contains canonical inputs for shared non-mutating apply/status
@@ -303,15 +297,13 @@ func buildAssessment(
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
 	var ownershipResult ownershipobserve.Result
-	var observedRegistry ownership.Registry
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
 		if err := requireNativeAggregatePermissions(aggregateInputs.desired, native[0].input.Documents); err != nil {
 			return Assessment{}, err
 		}
-		observedRegistry = native[0].input.Registry
 		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0])
 	} else {
-		ownershipResult, observedRegistry, err = buildOwnershipObservations(
+		ownershipResult, err = buildOwnershipObservations(
 			ctx,
 			paths,
 			liveDestinationResolver(resolver),
@@ -329,12 +321,12 @@ func buildAssessment(
 	if physicalBudget != nil {
 		placementBudget = physicalBudget
 	}
-	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, &ownershipResult.SettingClaims, placementBudget)
+	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, &ownershipResult.ControlFacts, placementBudget)
 	if err != nil {
 		return Assessment{}, err
 	}
 	ownershipResult.Observations = qualifiedOwnership
-	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.SettingClaims)
+	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	var narrowings []reconcile.NativeNarrowingAction
 	if len(native) != 0 && len(native[0].configurations) != 0 {
 		modes, err := native[0].observeModes(ctx, projections, pathReads.retained, codecs)
@@ -364,7 +356,7 @@ func buildAssessment(
 	if err := aggregateInputs.observeForPlanning(ctx, resolver, selection, codecs, physicalBudget, projections, native...); err != nil {
 		return Assessment{}, err
 	}
-	managedEvidence, err := pathReads.observe(ctx, resolver, operationContext == reconcile.ContextInspect)
+	managedEvidence, err := pathReads.observe(ctx, ownershipResult.ResolvedPath, operationContext == reconcile.ContextInspect)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
@@ -418,7 +410,7 @@ func buildAssessment(
 	attachObservations := func(assessment *Assessment) {
 		assessment.OrdinaryCodexHome = ordinaryCodexHome
 		assessment.Settings = settings
-		assessment.observedRegistry = observedRegistry
+		assessment.ApprovalRegistry = ownershipResult.ApprovalRegistry
 		if len(native) != 0 {
 			assessment.nativeFailures = native[0].ownership.BaselineFailures()
 		}

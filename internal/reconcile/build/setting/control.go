@@ -1,14 +1,12 @@
 package setting
 
 import (
-	"fmt"
-
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -17,13 +15,12 @@ import (
 // Control compares requests with the unchanged registry and local records.
 // Coverage explains a prior unit; it never authorizes a write to a new one.
 type Control struct {
-	owner   stateauthority.Authority
-	changes map[topology.SubjectID]*modeDecision
-	facts   observe.SettingClaims
+	Physical control.Checks
+	changes  map[topology.SubjectID]*modeDecision
 }
 
-func NewControl(owner stateauthority.Authority, facts observe.SettingClaims) Control {
-	return Control{owner: owner, facts: facts}
+func NewControl(owner stateauthority.Authority, facts observe.ControlFacts) Control {
+	return Control{Physical: control.Checks{Owner: owner, Facts: facts}}
 }
 
 type Finding struct {
@@ -65,7 +62,7 @@ func (c Control) Inspect(subject topology.SubjectID, document aggregate.Document
 // CanCompare requires the record's own registration on shared global paths.
 // Another key's registration cannot authorize disclosure.
 func (c Control) CanCompare(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint) bool {
-	if document.Scope() == target.ScopeGlobal && !c.facts.History(document, unit).Registered() {
+	if document.Scope() == target.ScopeGlobal && !c.Physical.Facts.History(document, unit).Registered() {
 		return false
 	}
 	return c.Plan(subject, document, unit, false).Reason == ""
@@ -76,63 +73,14 @@ func (c Control) Plan(subject topology.SubjectID, document aggregate.DocumentAdd
 }
 
 func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint, inventory, changing bool) Finding {
-	claims, checked := c.facts.Competing(document, unit)
-	if !checked || (document.Scope() == target.ScopeGlobal || len(claims) != 0) && c.owner.IsZero() {
-		return Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: "setting requires an ownership check at its physical destination"}
-	}
 	declaration := declarationFor(subject, document)
-	if detail := c.facts.PlacementFailure(document, unit, !declaration.IsZero()); detail != "" {
-		return Finding{Reason: reconcile.ReasonOwnershipConflict, Detail: detail}
+	finding := c.Physical.Setting(document, unit, declaration, inventory)
+	if finding.Reason != "" {
+		return Finding{Reason: finding.Reason, Detail: finding.Detail}
 	}
-	history := c.facts.History(document, unit)
-	prior := c.facts.Configuration(document, unit)
-	var reservation *ownership.Claim
-	for _, claim := range claims {
-		other := claim.Address().Footprint()
-		if claim.OwnedBy(c.owner) {
-			record := c.facts.History(document, other)
-			same := !declaration.IsZero() && c.facts.Configuration(document, other) == declaration
-			if claim.State() == ownership.ClaimReserved {
-				if inventory && same && other != unit {
-					continue
-				}
-				if reservation == nil {
-					reservation = &claim
-				}
-				continue
-			}
-			if inventory && c.facts.StateMissing && other == unit && document.Scope() == target.ScopeGlobal && claim.State() == ownership.ClaimActive {
-				return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "active registration has no local State file"}
-			}
-			if claim.State() == ownership.ClaimActive && other == unit && !history.RegistrationRequired &&
-				document.Scope() == target.ScopeGlobal && c.facts.MatchesGlobal(document.AggregateRoot(), claim.Address()) {
-				return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "active registration has no matching local State record"}
-			}
-			if claim.State() == ownership.ClaimActive && record.Registration == claim.Address() {
-				if other == unit && (same || declaration.IsZero() && prior.IsZero()) {
-					continue
-				}
-				if same && !record.BindingConflict {
-					continue
-				}
-			}
-		}
-		return Finding{Reason: reconcile.ReasonOwnershipConflict, Detail: fmt.Sprintf("setting overlaps a claim by manifest %q", claim.Owner().ManifestPath())}
-	}
-	if reservation != nil {
-		return Finding{Reason: reconcile.ReasonOwnershipReserved, Detail: fmt.Sprintf("setting is reserved by interrupted operation %q", reservation.OperationID())}
-	}
-	if history.BindingConflict && history.Registered() {
-		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "registered setting does not match its document binding"}
-	}
-	if !prior.IsZero() && prior != declaration {
-		return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "configuration record belongs to another declaration"}
-	}
-	if history.RegistrationRequired && !history.Registered() {
-		return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "managed setting has no active registration"}
-	}
+	history := c.Physical.Facts.History(document, unit)
 	if inventory {
-		return Finding{Covered: !declaration.IsZero() && c.facts.OverlapsConfiguration(document, unit, declaration)}
+		return Finding{Covered: !declaration.IsZero() && c.Physical.Facts.OverlapsConfiguration(document, unit, declaration)}
 	}
 	change := c.changes[subject]
 	if (changing || change != nil) && history.InvalidBaseline {

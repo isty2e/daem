@@ -22,6 +22,9 @@ type managedPathPlanningInputs struct {
 	requests  []liveobserve.ManagedPathRequest
 	ownership []ownershipobserve.ManagedPathInput
 	states    []durable.ManagedPathState
+	// Inventory has no source observations; even an unlocked declaration
+	// distinguishes a requested document from a historical one.
+	inventoryWhole []aggregate.DocumentAddress
 }
 
 func (inputs *managedPathPlanningInputs) attachVerifiedTreeEvidence(locked lock.File, observations []observe.ExactSupplyObservation) {

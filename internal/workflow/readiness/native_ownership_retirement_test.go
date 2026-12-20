@@ -55,7 +55,7 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 	}
 	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
 		States: fixture.observation.Before.ManagedAggregates(), Evidence: []observe.AggregateEvidence{evidence},
-		SelectedTargets: selected, Settings: setting.NewControl(fixture.observation.Owner, facts.SettingClaims), Codecs: catalog,
+		SelectedTargets: selected, Settings: setting.NewControl(fixture.observation.Owner, facts.ControlFacts), Codecs: catalog,
 	})
 	if err != nil || len(decisions) != 1 || decisions[0].Kind() != reconcile.AggregateRecord {
 		t.Fatal("actual retained missing ownership was rejected by native planning", err)

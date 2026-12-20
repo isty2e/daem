@@ -4,6 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -19,7 +22,6 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *testing.T) {
@@ -112,12 +114,11 @@ func TestNativeManagedPathClaimCorrelationDoesNotWidenOrdinaryEnforcement(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, _ := ownership.PresentClaim(claim)
 	destination, err := output.Parse("@pi-agent/extension-settings/test.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	observation, err := observe.NewProvisionalOwnershipObservation(destination, output.WholePathFootprint(), missing, value)
+	document, err := aggregate.NewDocumentAddress(target.TargetPi, target.ScopeGlobal, destination)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,30 +130,39 @@ func TestNativeManagedPathClaimCorrelationDoesNotWidenOrdinaryEnforcement(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, blocked := managedPathActiveClaimBlock(observation, owner, native); blocked {
-		t.Fatal("matching native missing history failed claim correlation")
-	}
-	skillID, err := entity.New(entity.KindSkill, "settings")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ordinary, err := topologyprojection.Subject(skillID, "pi.global.skills")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reason, _, blocked := managedPathActiveClaimBlock(observation, owner, ordinary); !blocked || reason != reconcile.ReasonOwnershipConflict {
-		t.Fatal("ordinary enforcement accepted provisional history as exact")
-	}
 	reserved, err := ownership.NewReservedClaim(address, owner, "pending")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reservedValue, _ := ownership.PresentClaim(reserved)
-	reservedObservation, err := observe.NewProvisionalOwnershipObservation(destination, output.WholePathFootprint(), missing, reservedValue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reason, _, blocked := managedPathActiveClaimBlock(reservedObservation, owner, native); !blocked || reason != reconcile.ReasonOwnershipReserved {
-		t.Fatal("missing-history correlation bypassed a reserved native claim")
+	for _, tc := range []struct {
+		claim            ownership.Claim
+		native, ordinary reconcile.ActionReason
+	}{
+		{claim, "", reconcile.ReasonOwnershipObservationMissing},
+		{reserved, reconcile.ReasonOwnershipReserved, reconcile.ReasonOwnershipReserved},
+	} {
+		registry, err := ownership.NewRegistry([]ownership.Claim{tc.claim})
+		if err != nil {
+			t.Fatal(err)
+		}
+		location := projectLocation{missing: missing}
+		settings := control.Checks{Owner: owner}
+		_, err = ownershipobserve.ObserveSetting(&settings.Facts, observe.SettingLookup{
+			Owner: owner, Registry: registry, Document: document, Unit: address.Footprint(),
+			Location: location, RegistrationRequired: true, Declaration: native,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := settings.Setting(document, address.Footprint(), native, false); got.Reason != tc.native {
+			t.Fatalf("native comparison: %+v, want %s", got, tc.native)
+		}
+		paths := control.Checks{Owner: owner}
+		if _, err := ownershipobserve.Compare(&paths.Facts, observe.PathUnit(destination), location, registry); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := paths.Path(target.ScopeGlobal, destination, true); got.Reason != tc.ordinary {
+			t.Fatalf("ordinary comparison: %+v, want %s", got, tc.ordinary)
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 type managedPathPlanFixture struct {
@@ -66,8 +67,7 @@ func (fixture managedPathPlanFixture) buildPlan(
 		States:                 input.states,
 		Evidence:               input.evidence,
 		ManageUnmanagedMatches: input.manageUnmanagedMatch,
-		Owner:                  input.owner,
-		Ownership:              input.ownership,
+		Settings:               ownershiptest.Paths(input.owner, input.ownership, input.evidence...),
 	})
 	if err != nil {
 		t.Fatalf("BuildManagedPathDecisions returned error: %v", err)

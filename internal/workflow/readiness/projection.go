@@ -5,7 +5,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -42,8 +41,6 @@ type projectionPlanningInput struct {
 	aggregateFailures      []observe.AggregateObservationFailure
 	aggregatePreconditions []observe.AggregatePreconditionEvidence
 	manageUnmanagedMatches bool
-	owner                  stateauthority.Authority
-	ownership              []observe.OwnershipObservation
 	settings               setting.Control
 	codecs                 aggregate.CodecCatalog
 }
@@ -61,7 +58,7 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 	expectations, constraints, err := ordinaryPathExpectations(input.environment, input.locked, reconcileprojection.ManagedPathReleaseInput{
 		Context: input.operationContext,
 		Before:  input.currentState, SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
-		Owner: input.owner, Ownership: input.ownership,
+		Control: input.settings.Physical,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("derive managed path lock expectations: %w", err)
@@ -75,11 +72,10 @@ func buildProjectionDecisions(input projectionPlanningInput) (
 		SelectedProjections: input.selectedProjections,
 		SupplyObservations:  input.supplyObservations,
 		States:              input.managedPathStates, Evidence: input.managedPathEvidence,
-		ManageUnmanagedMatches: input.manageUnmanagedMatches,
-		InstalledHookUses:      input.installedHookUses,
-		Scripts:                reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
-		ExcludedScripts:        excludedScripts(input.environment),
-		Owner:                  input.owner, Ownership: input.ownership,
+		ManageUnmanagedMatches:       input.manageUnmanagedMatches,
+		InstalledHookUses:            input.installedHookUses,
+		Scripts:                      reconcile.NewScriptPhase(input.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
+		ExcludedScripts:              excludedScripts(input.environment),
 		Settings:                     input.settings,
 		AbsentAgentConfigRetirements: absentAgentConfigRetirements(input.environment, input.managedPathStates, input.selectedTargets),
 	})

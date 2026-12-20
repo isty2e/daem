@@ -51,7 +51,7 @@ func (c Control) releaseAddress(member ReleaseMember, observed ownership.Documen
 	if finding := c.Plan(member.Subject, member.Document, member.Unit, false); finding.Reason != "" {
 		return ownership.ManagedAddress{}, fmt.Errorf("cannot release %q: %s", member.Subject, finding.Detail)
 	}
-	history := c.facts.History(member.Document, member.Unit)
+	history := c.Physical.Facts.History(member.Document, member.Unit)
 	if !history.Registered() {
 		return ownership.ManagedAddress{}, fmt.Errorf("cannot release %q without its own active claim", member.Subject)
 	}
@@ -136,7 +136,7 @@ func (c Control) Release(ctx context.Context, evidence observe.SettingRelease, m
 		}
 		_, bound := group.binding.Get()
 		document, err := ownership.NewOwnDocumentRelease(ownership.OwnDocumentReleaseInput{
-			Owner: c.owner, Scope: scope, BeforeClaims: before, RemovalAddresses: group.removed,
+			Owner: c.Physical.Owner, Scope: scope, BeforeClaims: before, RemovalAddresses: group.removed,
 			BindingDestination: group.destination, BindingBefore: group.binding,
 			RetainBinding: bound && retained[group.destination],
 		})

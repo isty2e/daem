@@ -15,6 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func TestRejectUnsupportedActionsRejectsBlockedManagedPath(t *testing.T) {
@@ -148,6 +149,7 @@ func managedPathCapabilityPlan(
 		SelectedTargets:    testSelectedTargets(t, target.TargetCodex),
 		SupplyObservations: supplyObservations,
 		Evidence:           []observe.ManagedPathEvidence{evidence},
+		Settings:           ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatalf("BuildManagedPathDecisions returned error: %v", err)

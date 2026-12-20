@@ -19,6 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func TestBuildManagedPathDecisionsTreatsHookModeAsCreationOnly(t *testing.T) {
@@ -68,6 +69,7 @@ func TestBuildManagedPathDecisionsTreatsHookModeAsCreationOnly(t *testing.T) {
 				SupplyObservations:     []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 				States:                 test.states,
 				Evidence:               []observe.ManagedPathEvidence{evidence},
+				Settings:               ownershiptest.UnclaimedPaths(evidence),
 				ManageUnmanagedMatches: test.manageExisting,
 			})
 			if err != nil {
@@ -182,6 +184,7 @@ func TestBuildManagedPathDecisionsCanRetireHookAssetAfterChmod(t *testing.T) {
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 		States:          []durable.ManagedPathState{state},
 		Evidence:        []observe.ManagedPathEvidence{evidence},
+		Settings:        ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -306,6 +309,7 @@ func TestBuildManagedPathDecisionsPartialRemovalPreservesExactModeAuthority(t *t
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 		States:          []durable.ManagedPathState{state},
 		Evidence:        []observe.ManagedPathEvidence{evidence},
+		Settings:        ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -791,7 +791,7 @@ func globalAggregateOwnershipInputAtHome(
 			t.Fatal(err)
 		}
 	}
-	var settings observe.SettingClaims
+	var settings observe.ControlFacts
 	ownershipObservation, err := ownershipobserve.ObserveSetting(&settings, observe.SettingLookup{
 		Owner: owner, Registry: registry, Location: pathObservation, Document: address.Document(), Unit: address.Footprint(), RegistrationRequired: removing,
 	})

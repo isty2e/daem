@@ -7,7 +7,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -33,8 +32,6 @@ type ManagedPathInput struct {
 	States                 []durable.ManagedPathState
 	Evidence               []observe.ManagedPathEvidence
 	ManageUnmanagedMatches bool
-	Owner                  stateauthority.Authority
-	Ownership              []observe.OwnershipObservation
 	Settings               setting.Control
 	// AbsentAgentConfigRetirements identifies prior dedicated-file subjects
 	// whose declarations were removed or moved to another selected agent.
@@ -54,8 +51,6 @@ type ManagedPathInventoryInput struct {
 	SelectedTargets   reconcile.SelectedTargets
 	States            []durable.ManagedPathState
 	Evidence          []observe.ManagedPathEvidence
-	Owner             stateauthority.Authority
-	Ownership         []observe.OwnershipObservation
 	Settings          setting.Control
 	InstalledHookUses reconcile.HookAssetUses
 }
@@ -104,8 +99,6 @@ func BuildManagedPathInventoryDecisions(
 		SelectedTargets:   input.SelectedTargets,
 		States:            input.States,
 		Evidence:          input.Evidence,
-		Owner:             input.Owner,
-		Ownership:         input.Ownership,
 		Settings:          input.Settings,
 		InstalledHookUses: input.InstalledHookUses,
 	}, managedPathInventoryPurpose, nil)
@@ -134,10 +127,6 @@ func buildManagedPathDecisions(
 		if err != nil {
 			return nil, err
 		}
-	}
-	checks, err := newOwnershipChecks(input.Owner, input.Ownership, input.Settings)
-	if err != nil {
-		return nil, err
 	}
 
 	canonicalExpectations := append([]ManagedPathExpectation(nil), input.Expectations...)
@@ -264,7 +253,7 @@ func buildManagedPathDecisions(
 			if err != nil {
 				return nil, err
 			}
-			finding := checks.control.Inspect(facts.Subject, document, output.WholePathFootprint())
+			finding := input.Settings.Inspect(facts.Subject, document, output.WholePathFootprint())
 			if finding.Covered || finding.Reason != "" {
 				if finding.Reason != "" {
 					decisions = append(decisions, newManagedPathBlocked(facts, finding.Reason, finding.Detail))
@@ -294,7 +283,7 @@ func buildManagedPathDecisions(
 		if requireFreshSupply {
 			lockObservation, hold := input.checkPathSupply(supply, lockEvidence)
 			if hold.reason != "" {
-				decisions = append(decisions, checks.enforceSettingFileOwnership(hold.block(facts)))
+				decisions = append(decisions, hold.block(facts))
 				continue
 			}
 			if hash := lockObservation.InstalledHash(); hash != "" {
@@ -304,7 +293,7 @@ func buildManagedPathDecisions(
 		}
 		current, observed := evidence[managedPathEvidenceKey{subject: facts.Subject, destination: facts.Destination}]
 		if !observed {
-			decisions = append(decisions, enforceManagedPathOwnership(newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required"), hasState, checks))
+			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required"))
 			continue
 		}
 		if !requireFreshSupply && hasState && state.ContentHash().IsInstalled() {
@@ -359,11 +348,6 @@ func buildManagedPathDecisions(
 				decision = newManagedPathReplace(facts, reconcile.ReasonContentChanged, "replace the observed contents of this managed file")
 			}
 		}
-		decision = enforceManagedPathOwnership(
-			decision,
-			hasState,
-			checks,
-		)
 		decisions = append(decisions, decision)
 	}
 
@@ -432,9 +416,7 @@ func buildManagedPathDecisions(
 		}
 		current, observed := evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
 		if inventoryHookAsset {
-			address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
-			reason, detail := managedPathPlacementOwnershipBlock(address, subject, true, checks.owner, checks.global, checks.conflicts)
-			if reason != "" {
+			if finding, _ := input.Settings.Physical.Path(state.Scope(), state.Destination(), true); finding.Reason != "" {
 				facts := reconcile.ManagedPathDecisionInput{
 					Subject: subject, Scope: state.Scope(), Destination: state.Destination(),
 					ConsumerTargets: recordedConsumers, ContentKind: state.ContentKind(),
@@ -444,7 +426,7 @@ func buildManagedPathDecisions(
 				if current.MatchesBaseline(state.ContentHash()) {
 					facts.LiveHash = state.ContentHash()
 				}
-				decisions = append(decisions, newManagedPathBlocked(facts, reason, detail))
+				decisions = append(decisions, newManagedPathBlocked(facts, finding.Reason, finding.Detail))
 			}
 			continue
 		}
@@ -495,7 +477,7 @@ func buildManagedPathDecisions(
 			source, present := input.Locked.ExactSupplySubject(id)
 			if placement, native := source.AgentConfigPlacement(); present && native && input.SelectedTargets.Contains(placement.Target()) {
 				if _, hold := input.checkPathSupply(source, lockEvidence); hold.reason != "" {
-					decisions = append(decisions, checks.enforceSettingFileOwnership(hold.block(facts)))
+					decisions = append(decisions, hold.block(facts))
 					continue
 				}
 			}
@@ -515,7 +497,7 @@ func buildManagedPathDecisions(
 			continue
 		}
 		if !observed {
-			decisions = append(decisions, enforceManagedPathOwnership(newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required for managed removal"), true, checks))
+			decisions = append(decisions, newManagedPathBlocked(facts, reconcile.ReasonMissingLiveObservation, "fresh path evidence is required for managed removal"))
 			continue
 		}
 		facts.LiveHash = current.ContentHash()
@@ -585,11 +567,6 @@ func buildManagedPathDecisions(
 		default:
 			decision = newManagedPathRemove(facts, reconcile.ReasonRemovedFromManifest)
 		}
-		decision = enforceManagedPathOwnership(
-			decision,
-			true,
-			checks,
-		)
 		decisions = append(decisions, decision)
 	}
 
@@ -625,6 +602,9 @@ func buildManagedPathDecisions(
 		}
 	}
 
+	for i, decision := range decisions {
+		decisions[i] = enforceManagedPathOwnership(decision, input.Settings, states)
+	}
 	sort.Slice(decisions, func(left int, right int) bool {
 		return compareManagedPathDecisions(decisions[left], decisions[right]) < 0
 	})

@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -115,4 +116,110 @@ func TestProjectAndGlobalMCPShareDisjointKeys(t *testing.T) {
 
 	t.Setenv("PI_CODING_AGENT_DIR", shared)
 	runMCPCLIExpect(t, 0, "check preserved global key", "status", "--manifest", global.manifestPath, "--check")
+}
+
+func TestProjectInstructionRespectsRegisteredOwner(t *testing.T) {
+	for _, operation := range []string{"update", "drift", "remove", "adopt"} {
+		t.Run(operation, func(t *testing.T) {
+			a, b := newMCPCLIProject(t), newMCPCLIProject(t)
+			live := filepath.Join(a.root, "AGENTS.md")
+			other := filepath.Join(a.root, "other")
+			t.Setenv("CODEX_HOME", other)
+			const original = "common guide\n"
+			testkit.WriteFile(t, a.root, "guide.md", original)
+			testkit.WriteFile(t, a.root, "daem.toml", codexProjectHeader+codexProjectGuide)
+			runMCPLock(t, a)
+			recorded := operation != "adopt"
+			if recorded {
+				runMCPCLIExpect(t, 0, "install project", "apply", "--yes", "--manifest", a.manifestPath)
+				if err := os.Remove(live); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("CODEX_HOME", a.root)
+			content := original
+			if operation == "drift" {
+				content = "other workspace private text\n"
+			}
+			testkit.WriteFile(t, b.root, "guide.md", content)
+			testkit.WriteFile(t, b.root, "daem.toml", codexProjectHeader+"[instructions.global]\nscope='global'\nsource='"+filepath.Join(b.root, "guide.md")+"'\n")
+			runMCPLock(t, b)
+			runMCPCLIExpect(t, 0, "register global", "apply", "--yes", "--manifest", b.manifestPath)
+			t.Setenv("CODEX_HOME", other)
+			switch operation {
+			case "update":
+				testkit.WriteFile(t, a.root, "guide.md", "edited project guide\n")
+			case "remove":
+				testkit.WriteFile(t, a.root, "daem.toml", codexProjectHeader)
+			}
+			runMCPLock(t, a)
+			paths, err := daempaths.Resolve(a.manifestPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			watched := []string{live, paths.StatefilePath, paths.OwnershipRegistryPath}
+			before := nativefixture.SnapshotRecoveryPaths(t, watched...)
+			diff := runMCPCLIExpect(t, 0, "compare", "status", "--diff", "--manifest", a.manifestPath)
+			if strings.Contains(diff, "other workspace private text") {
+				t.Errorf("disclosed competing installation: %s", diff)
+			}
+			report := inventoryAt(t, a, []string{live})
+			if (len(report.Managed) == 1) != recorded || len(report.Unmanaged) != 0 || len(report.Blocked) != 1 || report.Blocked[0].Reason != "ownership_conflict" {
+				t.Errorf("wrong inventory: %+v", report)
+			}
+			requirePlanReason(t, settingPlan(t, a, 1, "status", "--check"), "ownership_conflict")
+			attempts := [][]string{{"--ignore"}, {"--manage-existing"}}
+			if operation != "remove" {
+				attempts = append(attempts, []string{"--only", "instruction/project", "--manage-existing"})
+			}
+			for _, options := range attempts {
+				args := append([]string{"apply", "--yes", "--json", "--manifest", a.manifestPath}, options...)
+				result := clijson.DecodeApplyResult(t, []byte(runMCPCLIExpect(t, 1, operation, args...)))
+				if len(result.Actions) != 1 || result.Actions[0].Reason != "ownership_conflict" {
+					t.Fatalf("expected hard ownership conflict, got %+v", result.Actions)
+				}
+			}
+			if operation == "adopt" {
+				runMCPCLIExpect(t, 1, "refuse named adoption", "adopt", "--json", "instruction", "project", "--yes", "--manifest", a.manifestPath)
+			}
+			if !maps.Equal(before, nativefixture.SnapshotRecoveryPaths(t, watched...)) {
+				t.Fatal("refusal changed host, State or registry")
+			}
+			switch operation {
+			case "update", "drift":
+				var remaining []string
+				if operation == "drift" {
+					remaining = []string{"projection/codex.project.mcp-server/search"}
+					testkit.WriteFile(t, a.root, "daem.toml", codexProjectHeader+codexProjectGuide+"\n[[mcp_server]]\nname='search'\ntransport='stdio'\ncommand='echo'\n")
+					runMCPLock(t, a)
+				}
+				runMCPCLIExpect(t, 0, "exclude project", "unmanage", "instruction", "project", "--manifest", a.manifestPath)
+				preserved := []string{live, paths.OwnershipRegistryPath}
+				owner := nativefixture.SnapshotRecoveryPaths(t, preserved...)
+				if operation == "update" {
+					runMCPCLIExpect(t, 0, "release project record", "release", "instruction", "project", "--yes", "--manifest", a.manifestPath)
+				} else {
+					runMCPCLIExpect(t, 0, "release and install server", "apply", "--yes", "--manifest", a.manifestPath)
+					if !strings.Contains(string(testkit.ReadFile(t, filepath.Join(a.root, ".codex", "config.toml"))), "search") {
+						t.Fatal("independent project change was not applied")
+					}
+				}
+				if !maps.Equal(owner, nativefixture.SnapshotRecoveryPaths(t, preserved...)) {
+					t.Fatal("local release changed the other workspace's installation or registration")
+				}
+				requireInventory(t, inventoryAt(t, a, []string{live}), remaining, nil, nil)
+			case "adopt", "remove":
+				t.Setenv("CODEX_HOME", a.root)
+				runMCPCLIExpect(t, 0, "exclude global", "unmanage", "instruction", "global", "--manifest", b.manifestPath)
+				runMCPCLIExpect(t, 0, "release global", "release", "instruction", "global", "--yes", "--manifest", b.manifestPath)
+				t.Setenv("CODEX_HOME", other)
+				if operation == "adopt" {
+					runMCPCLIExpect(t, 0, "adopt after release", "adopt", "instruction", "project", "--yes", "--manifest", a.manifestPath)
+				} else {
+					runMCPCLIExpect(t, 0, "remove after release", "apply", "--yes", "--manifest", a.manifestPath)
+				}
+				runMCPCLIExpect(t, 0, "clean after release", "status", "--check", "--manifest", a.manifestPath)
+			}
+		})
+	}
 }

@@ -137,16 +137,12 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	managedEvidence, err := paths.observe(ctx, input.Resolver, false)
-	if err != nil {
-		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
-	}
 
 	var ownershipResult ownershipobserve.Result
 	if observed != nil {
 		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0])
 	} else {
-		ownershipResult, _, err = buildOwnershipObservations(
+		ownershipResult, err = buildOwnershipObservations(
 			ctx,
 			input.Paths,
 			liveDestinationResolver(input.Resolver),
@@ -161,15 +157,17 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		return OutputInventoryAssessment{}, err
 	}
 
-	ownershipResult.SettingClaims.StateMissing = input.PersistenceEpoch.MissingState().Path() != ""
-	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, &ownershipResult.SettingClaims, budget)
+	managedEvidence, err := paths.observe(ctx, ownershipResult.ResolvedPath, false)
+	if err != nil {
+		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
+	}
+	ownershipResult.ControlFacts.StateMissing = input.PersistenceEpoch.MissingState().Path() != ""
+	_, _, err = qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, &ownershipResult.ControlFacts, budget)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
 	plan.managedEvidence = managedEvidence
-	plan.owner = ownershipResult.Owner
-	plan.ownership = qualifiedOwnership
-	plan.settings = setting.NewControl(ownershipResult.Owner, ownershipResult.SettingClaims)
+	plan.settings = setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	return planOutputInventory(plan)
 }
 

@@ -315,18 +315,18 @@ source = %q
 
 	testkit.WriteFile(t, workspace, "daem.toml", fmt.Sprintf(body, selected, source))
 	plan := clijson.DecodePlan(t, []byte(run(1, "status", "--check", "--json")))
-	var explained, independent, missing bool
+	var explained, independent, bindingConflict bool
 	for _, action := range plan.Actions {
 		switch action.Reason {
 		case "ownership_conflict":
 			explained = strings.Contains(action.Detail, recorded) && strings.Contains(action.Detail, selected)
 		case "already_current":
 			independent = action.Resource.Kind == "instruction"
-		case "ownership_claim_missing":
-			missing = action.Resource.Kind == "agent-config"
+		case "ownership_state_conflict":
+			bindingConflict = action.Resource.Kind == "agent-config"
 		}
 	}
-	if !explained || !independent || !missing {
+	if !explained || !independent || !bindingConflict {
 		t.Fatalf("incomplete home mismatch: %+v", plan.Actions)
 	}
 	run(0, "status", "--check", "--target", "claude-code")

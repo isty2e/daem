@@ -7,11 +7,9 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
@@ -43,20 +41,6 @@ type Endpoint struct {
 func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[Endpoint]Comparison, error) {
 	rows := make(map[Endpoint]Comparison)
 	remaining := 16 << 20
-	files := make(map[output.Destination]bool)
-	for _, obs := range assessment.Ownership {
-		if obs.Footprint() != output.WholePathFootprint() {
-			continue
-		}
-		key := obs.Destination()
-		claim, hasClaim := obs.Claim().Get()
-		ok := hasClaim && claim.OwnedBy(assessment.Owner) && claim.State() == ownership.ClaimActive &&
-			obs.PlacementFailure() == "" && obs.CorrelatesClaimAddress()
-		if prior, seen := files[key]; seen {
-			ok = ok && prior
-		}
-		files[key] = ok
-	}
 	type documentRoute struct{ selected, referent string }
 	routes := make(map[aggregate.DocumentAddress]documentRoute)
 	for _, e := range assessment.NativeApproval {
@@ -108,20 +92,12 @@ func comparisons(ctx context.Context, assessment readiness.Assessment, loaded co
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		previous, recorded := row.PreviousState()
+		_, recorded := row.PreviousState()
 		if !recorded {
 			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "not recorded"}
 			continue
 		}
-		qualified := row.Scope() != target.ScopeGlobal || files[row.Destination()]
-		if aggregate.IsAgentConfigDocumentSubject(row.Subject()) {
-			qualified = false
-			if consumers := previous.ConsumerTargets(); len(consumers) == 1 {
-				doc, err := aggregate.NewDocumentAddress(consumers[0], row.Scope(), row.Destination())
-				qualified = err == nil && assessment.Settings.CanCompare(row.Subject(), doc, output.WholePathFootprint())
-			}
-		}
-		if !qualified {
+		if row.Reason().IsOwnershipBlock() {
 			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
 			continue
 		}

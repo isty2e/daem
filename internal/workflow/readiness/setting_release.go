@@ -106,7 +106,7 @@ func selectSettingReleases(ctx context.Context, input Input, before durable.Snap
 	return selection, ctx.Err()
 }
 
-func (selection settingReleaseSelection) include(ctx context.Context, owner stateauthority.Authority, facts observe.SettingClaims, evidence observe.SettingRelease, plan *reconcileprojection.ManagedPathRelease) error {
+func (selection settingReleaseSelection) include(ctx context.Context, owner stateauthority.Authority, facts observe.ControlFacts, evidence observe.SettingRelease, plan *reconcileprojection.ManagedPathRelease) error {
 	if len(selection.retiring) == 0 {
 		return nil
 	}

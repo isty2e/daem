@@ -81,7 +81,7 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 	}
 	paths, err := reconcileprojection.BuildSelectedFileReplacementDecisions(reconcileprojection.ManagedPathInput{
 		Locked: input.Lockfile.Locked, Expectations: []reconcileprojection.ManagedPathExpectation{expected}, SelectedTargets: targets,
-		States: before.ManagedPaths(), SupplyObservations: supplies.ExactSupplies(), Evidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, Ownership: observations.Observations, Settings: setting.NewControl(input.Native.Owner, observations.SettingClaims),
+		States: before.ManagedPaths(), SupplyObservations: supplies.ExactSupplies(), Evidence: []observe.ManagedPathEvidence{live}, Settings: setting.NewControl(input.Native.Owner, observations.ControlFacts),
 	}, selection)
 	if err != nil {
 		return Assessment{}, err
@@ -96,6 +96,6 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 	}
 	return Assessment{
 		StatePath: input.Paths.StatefilePath, CurrentState: before, GlobalCarrierClaims: carriers,
-		Reconciliation: result, ManagedPathEvidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Ownership: observations.Observations, SelectedTargets: targets, NativeSources: []lockobserve.NativeSourceObservation{source}, observedRegistry: input.Native.Registry,
+		Reconciliation: result, ManagedPathEvidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Ownership: observations.Observations, SelectedTargets: targets, NativeSources: []lockobserve.NativeSourceObservation{source}, ApprovalRegistry: ownershipobserve.ForApproval(input.Native.Registry),
 	}, nil
 }

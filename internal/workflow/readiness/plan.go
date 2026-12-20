@@ -80,8 +80,6 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		aggregateFailures:      input.aggregateInputs.failures,
 		aggregatePreconditions: input.aggregateInputs.preconditions,
 		manageUnmanagedMatches: input.manageUnmanagedMatches,
-		owner:                  input.owner,
-		ownership:              input.ownershipObservations,
 		settings:               input.settings,
 		codecs:                 input.codecs,
 	}
@@ -160,8 +158,6 @@ type outputInventoryPlanInput struct {
 	inventory         reconcileprojection.AggregateInventory
 	managedEvidence   []observe.ManagedPathEvidence
 	installedHookUses reconcile.HookAssetUses
-	owner             stateauthority.Authority
-	ownership         []observe.OwnershipObservation
 	settings          setting.Control
 	codecs            aggregate.CodecCatalog
 }
@@ -179,8 +175,6 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 			SelectedTargets:   input.selectedTargets,
 			States:            input.managedInputs.states,
 			Evidence:          input.managedEvidence,
-			Owner:             input.owner,
-			Ownership:         input.ownership,
 			Settings:          input.settings,
 			InstalledHookUses: input.installedHookUses,
 		},

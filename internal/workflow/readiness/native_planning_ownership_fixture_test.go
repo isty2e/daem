@@ -109,7 +109,7 @@ func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent
 			}
 		}
 	}
-	control, err := setting.NewControl(fixture.observation.Owner, registry.SettingClaims).ResolveModes(modes.evidence, consent)
+	control, err := setting.NewControl(fixture.observation.Owner, registry.ControlFacts).ResolveModes(modes.evidence, consent)
 	if err != nil {
 		return modeResult{}, err
 	}

@@ -4,6 +4,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
+	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/target"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/output"
@@ -14,40 +18,51 @@ import (
 func TestOwnershipIndexUsesNativeIdentityAndAncestry(t *testing.T) {
 	physical := pathtest.Exact(filepath.Join(t.TempDir(), "settings.json"))
 	destination := outputtest.Parse(t, "@pi-agent/settings.json")
-	row := func(scope output.Footprint) observe.OwnershipObservation {
-		t.Helper()
-		address, err := ownership.NewManagedAddress(physical, scope)
-		if err != nil {
-			t.Fatal(err)
-		}
-		observation, err := observe.NewExactOwnershipObservation(destination, scope, address, ownership.NoClaim())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return observation
+	document, err := aggregate.NewDocumentAddress(target.TargetPi, target.ScopeGlobal, destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(facts *observe.ControlFacts, scope output.Footprint) error {
+		_, err := ownershipobserve.Compare(facts, observe.DocumentUnit(document, scope), projectLocation{exact: physical}, ownership.EmptyRegistry())
+		return err
 	}
 	scopes := []output.Footprint{
 		outputtest.KeyFootprint(t, ""), outputtest.KeyFootprint(t, "a/b"),
 		outputtest.KeyFootprint(t, "a", "b"), outputtest.KeyFootprint(t, "a~1b"),
 		outputtest.KeyFootprint(t, "."), outputtest.KeyFootprint(t, "line\n\x00key"),
 	}
-	rows := make([]observe.OwnershipObservation, 0, len(scopes))
+	var facts observe.ControlFacts
 	for _, scope := range scopes {
-		rows = append(rows, row(scope))
+		if err := row(&facts, scope); err != nil {
+			t.Fatal(err)
+		}
 	}
-	indexed, conflicts, err := ownershipObservations(rows)
-	if err != nil || len(indexed) != len(scopes) || len(conflicts) != 0 {
-		t.Fatalf("native siblings collided or lost identity: %d, %d, %v", len(indexed), len(conflicts), err)
+	assertPeers := func(scope output.Footprint, count int) {
+		t.Helper()
+		n := 0
+		for _, overlap := range facts.Peers(observe.DocumentUnit(document, scope)) {
+			if overlap != ownership.Confirmed {
+				t.Fatal("exact peer was uncertain")
+			}
+			n++
+		}
+		if n != count {
+			t.Fatalf("found %d overlaps, want %d", n, count)
+		}
 	}
-	if _, _, err := ownershipObservations(append(rows, rows[1])); err == nil {
+	for _, scope := range scopes {
+		assertPeers(scope, 0)
+	}
+	if err := row(&facts, scopes[1]); err == nil {
 		t.Fatal("duplicate native scope was accepted")
 	}
-	_, conflicts, err = ownershipObservations([]observe.OwnershipObservation{rows[1], row(outputtest.KeyFootprint(t, "a/b", "child")), rows[2]})
-	if err != nil || len(conflicts) != 2 {
-		t.Fatalf("native ancestry was flattened or missed: %d, %v", len(conflicts), err)
+	if err := row(&facts, outputtest.KeyFootprint(t, "a/b", "child")); err != nil {
+		t.Fatal(err)
 	}
-	_, conflicts, err = ownershipObservations([]observe.OwnershipObservation{row(output.WholePathFootprint()), rows[0]})
-	if err != nil || len(conflicts) != 2 {
-		t.Fatalf("empty property did not overlap whole-path authority: %d, %v", len(conflicts), err)
+	assertPeers(scopes[1], 1)
+	assertPeers(scopes[2], 0)
+	if err := row(&facts, output.WholePathFootprint()); err != nil {
+		t.Fatal(err)
 	}
+	assertPeers(scopes[0], 1)
 }

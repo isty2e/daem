@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/fileset"
@@ -305,8 +306,18 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return addResolvedPath(request.Path, document.Scope(), document.AggregateRoot(), []target.Target{document.Target()}, physicalOccupancyAggregate, document.Target(), write)
 	}
 
+	var projectEffect bool
+	var nonWriters []ownership.Placement
 	addWholePath := func(scope target.Scope, destination output.Destination, consumers []target.Target, native, write bool) error {
 		if !native {
+			projectEffect = projectEffect || scope == target.ScopeProject
+			if !write {
+				check, ok := planned.assessment.Settings.Physical.Facts.CheckFor(observe.PathUnit(destination))
+				if !ok {
+					return fmt.Errorf("no approved ownership check for %q", destination)
+				}
+				nonWriters = append(nonWriters, check.Placement)
+			}
 			return addManagedPath(scope, destination, consumers, physicalOccupancyWholePath, "", write)
 		}
 		if len(consumers) != 1 {
@@ -339,7 +350,6 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			}
 		}
 	}
-	var projectSettingEffect bool
 	for _, decision := range planned.assessment.Reconciliation.Aggregates() {
 		document := decision.DocumentAddress()
 		_, native := nativeActors[document]
@@ -356,7 +366,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if !decision.MutatesHost() && !decision.MutatesState() {
 			continue
 		}
-		projectSettingEffect = projectSettingEffect || document.Scope() == target.ScopeProject
+		projectEffect = projectEffect || document.Scope() == target.ScopeProject
 		if native || nativeCodec {
 			if err := addNativeDocument(document, true); err != nil {
 				return applyAuthorityEvidence{}, err
@@ -484,22 +494,29 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
+	if len(nonWriters) != 0 {
+		scope, err = scope.Including(nonWriters...)
+		if err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+		requiresRegistry = true
+	}
 	view, err := ownership.EmptyRegistry().Documents(scope)
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
 	if requiresRegistry || len(requests) != 0 {
 		if planned.nativePlan != nil {
-			view, err = planned.assessment.ObservedDocuments(scope)
+			view, err = planned.assessment.ApprovalRegistry.Documents(scope)
 		} else {
 			view, err = planned.context.PersistenceEpoch.ObserveDocuments(ctx, planned.context.Paths, scope)
-			if err == nil && projectSettingEffect {
-				observed, err := planned.assessment.ObservedDocuments(scope)
+			if err == nil && projectEffect {
+				observed, err := planned.assessment.ApprovalRegistry.Documents(scope)
 				if err != nil {
 					return applyAuthorityEvidence{}, err
 				}
 				if !observed.Equal(view) {
-					return applyAuthorityEvidence{}, fmt.Errorf("project setting ownership changed during planning")
+					return applyAuthorityEvidence{}, fmt.Errorf("project output ownership changed during planning")
 				}
 			}
 		}

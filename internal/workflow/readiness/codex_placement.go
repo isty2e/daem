@@ -26,7 +26,7 @@ func qualifyOrdinaryCodexPlacement(
 	paths daempaths.Paths,
 	state durable.Snapshot,
 	observations []observe.OwnershipObservation,
-	settings *observe.SettingClaims,
+	settings *observe.ControlFacts,
 	budget rootedpath.PhysicalTraversalBudget,
 ) ([]observe.OwnershipObservation, pathauthority.Reference, error) {
 	isOrdinary := func(observation observe.OwnershipObservation) bool {

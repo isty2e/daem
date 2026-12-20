@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -87,10 +88,47 @@ func TestProjectInterference(t *testing.T) {
 		}
 		return c
 	}
+	child := pathtest.DarwinCaseSensitive(filepath.Join(file.Key(), "member"))
+	incompatible, err := pathauthority.NewExact(parent.Key(), strings.TrimSuffix(parent.Witness(), "s")+"i")
+	if err != nil {
+		t.Fatal(err)
+	}
 	activeA, activeB := claim(file, a, foreign, false), claim(file, b, foreign, false)
 	reservedA, reservedB := claim(file, a, self, true), claim(file, b, self, true)
 	own := claim(file, a, self, false)
-	if reason := setting.NewControl(self, observe.SettingClaims{}).Inspect(topology.SubjectID{}, document, a).Reason; reason != reconcile.ReasonOwnershipObservationMissing {
+	t.Run("a missing registered document is not a proposed second installation", func(t *testing.T) {
+		sibling := pathtest.DarwinCaseSensitive(filepath.Join(parent.Key(), "other", "prefs"))
+		registry, err := ownership.NewRegistry([]ownership.Claim{own, claim(sibling, whole, self, false)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var facts observe.ControlFacts
+		if _, err := ownershipobserve.Compare(&facts, observe.DocumentUnit(document, a), provisional, registry); err != nil {
+			t.Fatal(err)
+		}
+		dest := outputtest.Parse(t, "~/.codex/skills/other")
+		if _, err := ownershipobserve.Compare(&facts, observe.PathUnit(dest), projectLocation{exact: sibling}, registry); err != nil {
+			t.Fatal(err)
+		}
+		history := observe.SettingHistory{RegistrationRequired: true, Registration: own.Address()}
+		for _, tc := range []struct {
+			recordOnly bool
+			want       reconcile.ActionReason
+		}{
+			{false, reconcile.ReasonOwnershipObservationMissing},
+			{true, ""},
+		} {
+			history.AbsentRecordOnly = tc.recordOnly
+			facts.Record(document, a, history)
+			checks := setting.NewControl(self, facts).Physical
+			key := checks.Setting(document, a, topology.SubjectID{}, false)
+			tree, _ := checks.Path(target.ScopeGlobal, dest, true)
+			if key.Reason != tc.want || tree.Reason != tc.want {
+				t.Fatalf("record-only %t: key %s, tree %s, want %s", tc.recordOnly, key.Reason, tree.Reason, tc.want)
+			}
+		}
+	})
+	if reason := setting.NewControl(self, observe.ControlFacts{}).Inspect(topology.SubjectID{}, document, a).Reason; reason != reconcile.ReasonOwnershipObservationMissing {
 		t.Fatalf("unchecked project key: %s", reason)
 	}
 	for _, tc := range []struct {
@@ -102,6 +140,11 @@ func TestProjectInterference(t *testing.T) {
 		want       reconcile.ActionReason
 	}{
 		{"checked empty", exact, a, nil, false, ""},
+		{"shared ancestor", exact, a, []ownership.Claim{claim(parent, whole, foreign, false)}, false, reconcile.ReasonOwnershipConflict},
+		{"shared descendant", exact, whole, []ownership.Claim{claim(child, whole, foreign, false)}, false, reconcile.ReasonOwnershipConflict},
+		{"changed ancestor semantics", exact, a, []ownership.Claim{claim(incompatible, whole, foreign, false)}, false, reconcile.ReasonOwnershipObservationMissing},
+		{"changed provisional ancestor semantics", provisional, a, []ownership.Claim{claim(incompatible, whole, foreign, false)}, false, reconcile.ReasonOwnershipObservationMissing},
+		{"child below missing tree", provisional, whole, []ownership.Claim{claim(child, whole, foreign, false)}, false, reconcile.ReasonOwnershipObservationMissing},
 		{"disjoint", exact, a, []ownership.Claim{activeB}, false, ""},
 		{"parent key", exact, outputtest.KeyFootprint(t, "a", "sub"), []ownership.Claim{activeA}, false, reconcile.ReasonOwnershipConflict},
 		{"foreign reservation", exact, a, []ownership.Claim{claim(file, a, foreign, true)}, false, reconcile.ReasonOwnershipConflict},
@@ -116,7 +159,7 @@ func TestProjectInterference(t *testing.T) {
 		{"provisional disjoint", provisional, a, []ownership.Claim{activeB}, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var facts observe.SettingClaims
+			var facts observe.ControlFacts
 			registry, err := ownership.NewRegistry(tc.claims)
 			if err != nil {
 				t.Fatal(err)
@@ -124,7 +167,7 @@ func TestProjectInterference(t *testing.T) {
 			if tc.registered {
 				facts.Record(document, a, observe.SettingHistory{RegistrationRequired: true, Registration: own.Address()})
 			}
-			if err := facts.Check(document, tc.unit, tc.location, registry); err != nil {
+			if _, err := ownershipobserve.Compare(&facts, observe.DocumentUnit(document, tc.unit), tc.location, registry); err != nil {
 				t.Fatal(err)
 			}
 			var subject topology.SubjectID

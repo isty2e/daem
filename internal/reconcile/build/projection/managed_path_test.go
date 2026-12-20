@@ -18,6 +18,7 @@ import (
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func TestBuildManagedPathDecisionsCoversDesiredLifecycle(t *testing.T) {
@@ -46,6 +47,7 @@ func TestBuildManagedPathDecisionsCoversDesiredLifecycle(t *testing.T) {
 				SelectedTargets:    planSelectedTargets(t, target.TargetCodex),
 				SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 				States:             test.state, Evidence: []observe.ManagedPathEvidence{test.evidence},
+				Settings:               ownershiptest.UnclaimedPaths(test.evidence),
 				ManageUnmanagedMatches: test.manageExisting,
 			})
 			if err != nil {
@@ -79,6 +81,7 @@ func TestBuildManagedPathInventoryDecisionsClassifiesOccupancyWithoutSourceFresh
 		Expectations:    []ManagedPathExpectation{managedPathExpectation(t, projection)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 		Evidence:        []observe.ManagedPathEvidence{evidence},
+		Settings:        ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatalf("BuildManagedPathInventoryDecisions returned error: %v", err)
@@ -93,6 +96,7 @@ func TestBuildManagedPathInventoryDecisionsClassifiesOccupancyWithoutSourceFresh
 		Expectations:    []ManagedPathExpectation{managedPathExpectation(t, projection)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 		Evidence:        []observe.ManagedPathEvidence{evidence},
+		Settings:        ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatalf("BuildManagedPathDecisions returned error: %v", err)
@@ -124,6 +128,7 @@ func TestBuildManagedPathInventoryDecisionsPreservesCompleteConsumerIdentity(t *
 		Expectations:    []ManagedPathExpectation{managedPathExpectation(t, projection)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 		Evidence:        []observe.ManagedPathEvidence{evidence},
+		Settings:        ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatalf("BuildManagedPathInventoryDecisions returned error: %v", err)
@@ -187,6 +192,7 @@ func TestBuildManagedPathDecisionsSeparatesPartialAndFinalConsumerRemoval(t *tes
 	partial, err := BuildManagedPathDecisions(ManagedPathInput{
 		Locked: snapshottest.Section(t), SelectedTargets: planSelectedTargets(t, target.TargetAntigravityCLI),
 		States: []durable.ManagedPathState{state}, Evidence: []observe.ManagedPathEvidence{evidence},
+		Settings: ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +206,7 @@ func TestBuildManagedPathDecisionsSeparatesPartialAndFinalConsumerRemoval(t *tes
 		Locked:          snapshottest.Section(t),
 		SelectedTargets: planSelectedTargets(t, target.TargetAntigravityCLI, target.TargetCodex),
 		States:          []durable.ManagedPathState{state}, Evidence: []observe.ManagedPathEvidence{evidence},
+		Settings: ownershiptest.UnclaimedPaths(evidence),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +228,7 @@ func TestBuildManagedPathDecisionsRequiresFreshTruthForDriftAndRelocation(t *tes
 		SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 		States:             []durable.ManagedPathState{state},
 		Evidence:           []observe.ManagedPathEvidence{newMissing, oldCurrent},
+		Settings:           ownershiptest.UnclaimedPaths(newMissing, oldCurrent),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +244,7 @@ func TestBuildManagedPathDecisionsRequiresFreshTruthForDriftAndRelocation(t *tes
 		SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 		States:             []durable.ManagedPathState{state},
 		Evidence:           []observe.ManagedPathEvidence{newMissing, driftedOld},
+		Settings:           ownershiptest.UnclaimedPaths(newMissing, driftedOld),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -274,6 +283,7 @@ func TestEntryKindBlockerFollowsRecordedAddress(t *testing.T) {
 				SelectedTargets:    planSelectedTargets(t, target.TargetCodex),
 				SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 				Evidence:           tc.entries, ManageUnmanagedMatches: true,
+				Settings: ownershiptest.UnclaimedPaths(tc.entries...),
 			}
 			if tc.moving {
 				input.States = []durable.ManagedPathState{state}
@@ -310,15 +320,16 @@ func TestBuildManagedPathDecisionsCorrelatesExactCrossPlacementRelocation(t *tes
 		".opencode/skills/oracle",
 		"same",
 	)
+	entries := []observe.ManagedPathEvidence{
+		managedPathEvidence(t, previousProjection, ".opencode/skills/oracle", true, "same"),
+		managedPathEvidence(t, desiredProjection, ".agents/skills/oracle", false, ""),
+	}
 	decisions, err := BuildManagedPathDecisions(ManagedPathInput{
 		Locked: locked, Expectations: []ManagedPathExpectation{managedPathExpectation(t, desiredProjection)},
 		SelectedTargets:    planSelectedTargets(t, target.TargetOpenCode),
 		SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 		States:             []durable.ManagedPathState{state},
-		Evidence: []observe.ManagedPathEvidence{
-			managedPathEvidence(t, previousProjection, ".opencode/skills/oracle", true, "same"),
-			managedPathEvidence(t, desiredProjection, ".agents/skills/oracle", false, ""),
-		},
+		Evidence:           entries, Settings: ownershiptest.UnclaimedPaths(entries...),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -363,6 +374,7 @@ func TestMergeCannotDeferAnUnqualifiedSuccessor(t *testing.T) {
 		{"current", []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			input.Settings = ownershiptest.UnclaimedPaths(input.Evidence...)
 			input.SupplyObservations = tc.observations
 			paths, err := BuildManagedPathDecisions(input)
 			if err != nil {
@@ -423,6 +435,7 @@ func TestBuildManagedPathDecisionsBlocksMissingOrStaleSupplyObservation(t *testi
 			Locked: locked, Expectations: []ManagedPathExpectation{managedPathExpectation(t, projection)},
 			SelectedTargets:    planSelectedTargets(t, target.TargetCodex),
 			SupplyObservations: observations, Evidence: []observe.ManagedPathEvidence{evidence},
+			Settings: ownershiptest.UnclaimedPaths(evidence),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -500,6 +513,7 @@ func TestBuildManagedPathDecisionsBlocksCrossSubjectAddressTransfer(t *testing.T
 		SupplyObservations:     []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, false)},
 		States:                 []durable.ManagedPathState{previous},
 		Evidence:               evidence,
+		Settings:               ownershiptest.UnclaimedPaths(evidence...),
 		ManageUnmanagedMatches: true,
 	})
 	if err != nil {

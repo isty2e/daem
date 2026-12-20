@@ -135,6 +135,12 @@ func (provisional Provisional) CouldEqual(exact Exact) bool {
 	return true
 }
 
+// ConfirmedWithin requires compatible filesystem evidence as well as a
+// stable prefix. ConfinedWithin alone is a namespace check.
+func (provisional Provisional) ConfirmedWithin(root Exact) bool {
+	return compatiblePrefix(root.Witness(), provisional.candidateWitness) && provisional.ConfinedWithin(root)
+}
+
 // ConfinedWithin proves region membership from an existing namespace or a
 // stable ASCII prefix. It does not establish the future entry's exact identity.
 func (provisional Provisional) ConfinedWithin(root Exact) bool {

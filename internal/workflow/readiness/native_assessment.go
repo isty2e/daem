@@ -7,27 +7,24 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
-	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
-	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-
+	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
+	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
-
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
-
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
@@ -252,16 +249,42 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	}
 	// A conversion can replace the old key effects, never their evidence.
 	for _, key := range retainedKeys {
-		if _, checked := ordinary.SettingClaims.Competing(key.Document(), key.Footprint()); checked {
+		if _, checked := ordinary.ControlFacts.CheckFor(observe.DocumentUnit(key.Document(), key.Footprint())); checked {
 			continue
 		}
 		lookup, err := projection.Setting(ctx, key.Document(), key.Footprint())
 		if err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		if _, err := ownershipobserve.ObserveSetting(&ordinary.SettingClaims, lookup); err != nil {
+		if _, err := ownershipobserve.ObserveSetting(&ordinary.ControlFacts, lookup); err != nil {
 			return ownershipobserve.Result{}, err
 		}
+	}
+	requested := make(map[aggregate.DocumentAddress]bool)
+	for _, alias := range managed.inventoryWhole {
+		requested[alias] = true
+	}
+	for _, config := range facts.configurations {
+		requested[config.request.Document] = true
+	}
+	for _, proposal := range aggregates.desired {
+		requested[proposal.Contribution().Address().Document()] = true
+	}
+	markHistorical := func(alias aggregate.DocumentAddress, unit output.Footprint) {
+		history := ordinary.ControlFacts.History(alias, unit)
+		if requested[alias] || !history.RegistrationRequired {
+			return
+		}
+		if document, _, known := native.Documents.Evidence().Document(alias); known && !document.Exists() {
+			history.AbsentRecordOnly = true
+			ordinary.ControlFacts.Record(alias, unit, history)
+		}
+	}
+	for _, alias := range nativePaths {
+		markHistorical(alias, output.WholePathFootprint())
+	}
+	for _, key := range retainedKeys {
+		markHistorical(key.Document(), key.Footprint())
 	}
 	return ordinary, nil
 }
@@ -271,7 +294,7 @@ func collectNativeOwnership(ctx context.Context, projection journalobservation.O
 	if err != nil {
 		return err
 	}
-	observed, err := ownershipobserve.ObserveSetting(&result.SettingClaims, lookup)
+	observed, err := ownershipobserve.ObserveSetting(&result.ControlFacts, lookup)
 	if err != nil {
 		return err
 	}

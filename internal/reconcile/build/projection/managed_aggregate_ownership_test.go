@@ -6,9 +6,9 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
@@ -59,13 +59,13 @@ func TestGlobalAggregateControl(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := projection
-			var facts observe.SettingClaims
+			var facts observe.ControlFacts
 			registry, err := ownership.NewRegistry(tc.claims)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.name != "unchecked" {
-				if err := facts.Check(doc, unit, location, registry); err != nil {
+				if _, err := ownershipobserve.Compare(&facts, observe.DocumentUnit(doc, unit), location, registry); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -78,7 +78,7 @@ func TestGlobalAggregateControl(t *testing.T) {
 				facts.Record(doc, unit, history)
 			}
 			if tc.name == "overlap" {
-				if err := facts.NoteGlobal(doc.AggregateRoot(), output.WholePathFootprint(), location); err != nil {
+				if _, err := ownershipobserve.Compare(&facts, observe.PathUnit(doc.AggregateRoot()), location, registry); err != nil {
 					t.Fatal(err)
 				}
 			}

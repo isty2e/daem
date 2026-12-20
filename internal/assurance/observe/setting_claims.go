@@ -2,6 +2,7 @@ package observe
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -9,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -25,13 +25,12 @@ type settingFootprint struct {
 	footprint output.Footprint
 }
 
-// SettingClaims retains competing claims, not grants. An observed empty set
+// ControlFacts retains competing claims, not grants. An observed empty set
 // differs from a placement whose physical address could not be determined.
-type SettingClaims struct {
-	checked           map[settingFootprint][]ownership.Claim
+type ControlFacts struct {
+	checked           map[ControlUnit]ClaimCheck
 	history           map[settingFootprint]SettingHistory
 	records           map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
-	global            []globalPlacement
 	placementFailures map[output.Destination]string
 	StateMissing      bool
 }
@@ -43,26 +42,29 @@ type SettingHistory struct {
 	Registration         ownership.ManagedAddress
 	BindingConflict      bool
 	InvalidBaseline      bool
+	// AbsentRecordOnly means this alias has a proved missing document
+	// and no requested installation. Its registration still participates.
+	AbsentRecordOnly bool
 }
 
 func (h SettingHistory) Registered() bool {
 	return h.Registration != (ownership.ManagedAddress{})
 }
 
-func (p *SettingClaims) Record(document aggregate.DocumentAddress, unit output.Footprint, history SettingHistory) {
+func (p *ControlFacts) Record(document aggregate.DocumentAddress, unit output.Footprint, history SettingHistory) {
 	if p.history == nil {
 		p.history = make(map[settingFootprint]SettingHistory)
 	}
 	p.history[settingFootprint{document, unit}] = history
 }
 
-func (p SettingClaims) History(document aggregate.DocumentAddress, unit output.Footprint) SettingHistory {
+func (p ControlFacts) History(document aggregate.DocumentAddress, unit output.Footprint) SettingHistory {
 	return p.history[settingFootprint{document, unit}]
 }
 
 // The whole-document subject identifies a declaration across changes of unit.
 // A recorded key does not, by itself, establish control over its parent.
-func (p *SettingClaims) NoteConfiguration(document aggregate.DocumentAddress, unit output.Footprint, declaration topology.SubjectID) {
+func (p *ControlFacts) NoteConfiguration(document aggregate.DocumentAddress, unit output.Footprint, declaration topology.SubjectID) {
 	if p.records == nil {
 		p.records = make(map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID)
 	}
@@ -72,11 +74,11 @@ func (p *SettingClaims) NoteConfiguration(document aggregate.DocumentAddress, un
 	p.records[document][unit] = declaration
 }
 
-func (p SettingClaims) Configuration(document aggregate.DocumentAddress, unit output.Footprint) topology.SubjectID {
+func (p ControlFacts) Configuration(document aggregate.DocumentAddress, unit output.Footprint) topology.SubjectID {
 	return p.records[document][unit]
 }
 
-func (p SettingClaims) OverlapsConfiguration(document aggregate.DocumentAddress, unit output.Footprint, declaration topology.SubjectID) bool {
+func (p ControlFacts) OverlapsConfiguration(document aggregate.DocumentAddress, unit output.Footprint, declaration topology.SubjectID) bool {
 	for other, prior := range p.records[document] {
 		if prior == declaration && other != unit && other.Overlaps(unit) {
 			return true
@@ -88,122 +90,87 @@ func (p SettingClaims) OverlapsConfiguration(document aggregate.DocumentAddress,
 // SettingLookup is a reader's qualified input to registry comparison.
 // Its location remains provisional when the entry could not be resolved.
 type SettingLookup struct {
-	Owner    stateauthority.Authority
-	Registry ownership.Registry
-	Document aggregate.DocumentAddress
-	Unit     output.Footprint
-	Location interface {
-		settingLocation
-		MatchesRetainedExact(pathauthority.Exact) bool
-	}
+	Owner                stateauthority.Authority
+	Registry             ownership.Registry
+	Document             aggregate.DocumentAddress
+	Unit                 output.Footprint
+	Location             ownership.PhysicalLocation
 	RegistrationRequired bool
 	Declaration          topology.SubjectID
 	BindingConflict      bool
 	InvalidBaseline      bool
 }
 
-type settingLocation interface {
-	Exact() (pathauthority.Exact, bool)
-	Provisional() (pathauthority.Provisional, bool)
+// ControlUnit distinguishes an ordinary installation from a document unit
+// even when both resolve to the same entry.
+type ControlUnit struct {
+	destination output.Destination
+	document    aggregate.DocumentAddress
+	unit        output.Footprint
 }
 
-// SettingOverlaps compares all claims against one observed location. Only a
-// confirmed historical match allows us to exclude a disjoint provisional key.
-func SettingOverlaps(footprint output.Footprint, location settingLocation, registry ownership.Registry) ([]ownership.Claim, error) {
-	if exact, ok := location.Exact(); ok {
-		address, err := ownership.NewManagedAddress(exact, footprint)
-		if err != nil {
-			return nil, err
-		}
-		return registry.Overlapping(address)
-	}
-	missing, ok := location.Provisional()
-	if !ok {
-		return nil, fmt.Errorf("setting interference requires a physical observation")
-	}
-	claims, err := registry.ProvisionalAncestorClaims(missing)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(claims, func(claim ownership.Claim) bool {
-		return missing.MatchesMissingExact(claim.Address().PathAuthority()) && !claim.Address().Footprint().Overlaps(footprint)
-	}), nil
+func PathUnit(destination output.Destination) ControlUnit {
+	return ControlUnit{destination: destination, unit: output.WholePathFootprint()}
 }
 
-// NoteGlobal compares physical placements independently of registry claims.
-// A single document may be changing its own units; Control relates those
-// records to the requesting declaration before treating them as competitors.
-func (p *SettingClaims) NoteGlobal(destination output.Destination, unit output.Footprint, location settingLocation) error {
-	entry := globalPlacement{destination: destination, footprint: unit}
-	if exact, ok := location.Exact(); ok {
-		address, err := ownership.NewManagedAddress(exact, unit)
-		if err != nil {
-			return err
-		}
-		entry.address = address
-	} else if missing, ok := location.Provisional(); ok {
-		entry.provisional = missing
-	} else {
-		return fmt.Errorf("global placement has no physical location")
+func DocumentUnit(document aggregate.DocumentAddress, unit output.Footprint) ControlUnit {
+	return ControlUnit{destination: document.AggregateRoot(), document: document, unit: unit}
+}
+
+func (u ControlUnit) Destination() output.Destination     { return u.destination }
+func (u ControlUnit) Footprint() output.Footprint         { return u.unit }
+func (u ControlUnit) Document() aggregate.DocumentAddress { return u.document }
+
+type ClaimCheck struct {
+	Placement ownership.Placement
+	Claims    ownership.Intersections
+}
+
+func (p *ControlFacts) AddCheck(unit ControlUnit, check ClaimCheck) error {
+	if unit.unit != check.Placement.Unit() || unit.destination.Validate() != nil {
+		return fmt.Errorf("invalid coverage for ownership comparison")
 	}
-	p.global = append(p.global, entry)
+	if p.checked == nil {
+		p.checked = make(map[ControlUnit]ClaimCheck)
+	}
+	if _, exists := p.checked[unit]; exists {
+		return fmt.Errorf("duplicate ownership comparison for %q", unit.destination)
+	}
+	p.checked[unit] = check
 	return nil
 }
 
-func (p *SettingClaims) BlockPlacement(destination output.Destination, detail string) {
+func (p ControlFacts) CheckFor(unit ControlUnit) (ClaimCheck, bool) {
+	check, ok := p.checked[unit]
+	check.Claims.Confirmed = slices.Clone(check.Claims.Confirmed)
+	check.Claims.Possible = slices.Clone(check.Claims.Possible)
+	return check, ok
+}
+
+func (p ControlFacts) Peers(unit ControlUnit) iter.Seq2[ControlUnit, ownership.Intersection] {
+	return func(yield func(ControlUnit, ownership.Intersection) bool) {
+		entry, ok := p.checked[unit]
+		if !ok {
+			return
+		}
+		for peer, other := range p.checked {
+			if peer != unit {
+				relation := entry.Placement.Intersection(other.Placement)
+				if relation != ownership.Disjoint && !yield(peer, relation) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (p *ControlFacts) BlockPlacement(destination output.Destination, detail string) {
 	if p.placementFailures == nil {
 		p.placementFailures = make(map[output.Destination]string)
 	}
 	p.placementFailures[destination] = detail
 }
 
-func (p SettingClaims) MatchesGlobal(destination output.Destination, address ownership.ManagedAddress) bool {
-	return slices.ContainsFunc(p.global, func(entry globalPlacement) bool {
-		return entry.destination == destination && entry.address.Equal(address)
-	})
-}
-
-func (p SettingClaims) PlacementFailure(document aggregate.DocumentAddress, unit output.Footprint, configuration bool) string {
-	if document.Scope() != target.ScopeGlobal {
-		return ""
-	}
-	destination := document.AggregateRoot()
-	if detail := p.placementFailures[destination]; detail != "" {
-		return detail
-	}
-	for _, entry := range p.global {
-		if entry.destination != destination || entry.footprint != unit {
-			continue
-		}
-		for _, peer := range p.global {
-			if peer.destination == destination && (configuration || peer.footprint == unit) {
-				continue
-			}
-			if entry.overlaps(peer) {
-				return "global setting overlaps another managed address"
-			}
-		}
-		break
-	}
-	return ""
-}
-
-func (p *SettingClaims) Check(document aggregate.DocumentAddress, footprint output.Footprint, location settingLocation, registry ownership.Registry) error {
-	claims, err := SettingOverlaps(footprint, location, registry)
-	if err != nil {
-		return err
-	}
-	if p.checked == nil {
-		p.checked = make(map[settingFootprint][]ownership.Claim)
-	}
-	p.checked[settingFootprint{document, footprint}] = claims
-	if document.Scope() == target.ScopeGlobal {
-		return p.NoteGlobal(document.AggregateRoot(), footprint, location)
-	}
-	return nil
-}
-
-func (p SettingClaims) Competing(document aggregate.DocumentAddress, footprint output.Footprint) ([]ownership.Claim, bool) {
-	claims, checked := p.checked[settingFootprint{document, footprint}]
-	return slices.Clone(claims), checked
+func (p ControlFacts) PlacementFailure(destination output.Destination) string {
+	return p.placementFailures[destination]
 }

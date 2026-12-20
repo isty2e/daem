@@ -73,6 +73,7 @@ func (input OutputInventoryInput) selectInventoryPaths(plan *outputInventoryPlan
 	if err != nil {
 		return inventoryPaths{}, err
 	}
+	plan.managedInputs.inventoryWhole = slices.Collect(maps.Keys(paths.native))
 	for index, request := range plan.managedInputs.requests {
 		if !aggregate.IsAgentConfigDocumentSubject(request.Subject) {
 			continue

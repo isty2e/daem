@@ -17,8 +17,10 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -81,7 +83,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 		return nil, err
 	}
 	paths := slices.DeleteFunc(before.ManagedPaths(), func(row durable.ManagedPathState) bool {
-		return aggregate.IsAgentConfigDocumentSubject(row.Subject())
+		return aggregate.IsAgentConfigDocumentSubject(row.Subject()) || row.Scope() == target.ScopeProject && !row.IsHookAsset()
 	})
 	if local && kind != entity.KindHook {
 		paths = slices.DeleteFunc(paths, func(row durable.ManagedPathState) bool { return !input.SelectedProjections.Includes(row.Subject()) })
@@ -108,13 +110,13 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	observations, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, own.Observations, &own.SettingClaims, budget)
+	_, _, err = qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, own.Observations, &own.ControlFacts, budget)
 	if err != nil {
 		return nil, err
 	}
 	selected := reconcileprojection.ManagedPathReleaseInput{
 		Context: input.Context,
-		Before:  before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Owner: own.Owner, Ownership: observations,
+		Before:  before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Control: control.Checks{Owner: own.Owner, Facts: own.ControlFacts},
 	}
 	plan := reconcileprojection.ManagedPathRelease{After: before}
 	if !local || kind == entity.KindInstructions || kind == entity.KindSkill {
@@ -148,7 +150,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 			return nil, err
 		}
 	}
-	if err := settings.include(ctx, own.Owner, own.SettingClaims, evidence, &plan); err != nil {
+	if err := settings.include(ctx, own.Owner, own.ControlFacts, evidence, &plan); err != nil {
 		return nil, err
 	}
 	if err := includeHookAssetReleases(input, selected, &plan); err != nil {

@@ -31,20 +31,20 @@ func buildOwnershipObservations(
 	currentState durable.Snapshot,
 	selection targetselection.Selection,
 	releasing *ownership.OwnOutputRelease,
-) (ownershipobserve.Result, ownership.Registry, error) {
+) (ownershipobserve.Result, error) {
 	registry, err := loadOutputRegistry(ctx, paths)
 	if err != nil {
-		return ownershipobserve.Result{}, ownership.Registry{}, err
+		return ownershipobserve.Result{}, err
 	}
 	registry, err = remainingOwnership(registry, releasing)
 	if err != nil {
-		return ownershipobserve.Result{}, ownership.Registry{}, err
+		return ownershipobserve.Result{}, err
 	}
 	var recorded []aggregate.ProjectionAddress
 	for _, state := range currentState.ManagedAggregates() {
 		recorded = append(recorded, state.Contribution().Address())
 	}
-	result, err := ownershipobserve.Build(ownershipobserve.Input{
+	return ownershipobserve.Build(ownershipobserve.Input{
 		Paths:              paths,
 		Resolver:           ownershipobserve.DestinationResolver(resolver),
 		ManagedPaths:       managedPaths,
@@ -54,10 +54,6 @@ func buildOwnershipObservations(
 		Selection:          selection,
 		Registry:           registry,
 	})
-	if err != nil {
-		return ownershipobserve.Result{}, ownership.Registry{}, err
-	}
-	return result, registry, nil
 }
 
 func remainingOwnership(registry ownership.Registry, releasing *ownership.OwnOutputRelease) (ownership.Registry, error) {

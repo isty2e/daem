@@ -5,13 +5,11 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -24,8 +22,7 @@ type ManagedPathReleaseInput struct {
 	Before              durable.Snapshot
 	SelectedTargets     reconcile.SelectedTargets
 	SelectedProjections reconcile.SelectedProjections
-	Owner               stateauthority.Authority
-	Ownership           []observe.OwnershipObservation
+	Control             control.Checks
 }
 
 // ManagedPathRelease separates State-only handoffs from protected paths
@@ -44,11 +41,6 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 	if len(installed) == 0 {
 		return nil
 	}
-	observations, conflicts, err := ownershipObservations(input.Ownership)
-	if err != nil {
-		return err
-	}
-
 	released := make(map[topology.SubjectID]bool)
 	for _, row := range plan.Retiring {
 		released[row.Subject()] = true
@@ -81,15 +73,13 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 			kept = append(kept, state)
 			continue
 		}
-		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
-		if reason, detail := managedPathPlacementOwnershipBlock(address, subject, true, input.Owner, observations, conflicts); reason != "" {
+		finding, claim := input.Control.Path(state.Scope(), state.Destination(), true)
+		if reason, detail := finding.Reason, finding.Detail; reason != "" {
 			return fmt.Errorf("cannot change management of %q: %s: %s", state.Destination(), reason, detail)
 		}
 
 		if drop {
 			if state.Scope() == target.ScopeGlobal {
-				key := ownershipObservationKey{destination: state.Destination(), footprint: output.WholePathFootprint()}
-				claim, _ := observations[key].Claim().Get()
 				claims = append(claims, claim)
 			}
 			participation := pathExclusions{}.participation(nil, state.ConsumerTargets(), input.SelectedTargets)
@@ -109,7 +99,7 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 			claims = append(plan.Outputs.UnboundClaims(), claims...)
 			documents = plan.Outputs.Documents()
 		}
-		combined, err := ownership.NewOwnOutputRelease(input.Owner, claims, documents)
+		combined, err := ownership.NewOwnOutputRelease(input.Control.Owner, claims, documents)
 		if err != nil {
 			return err
 		}
@@ -232,11 +222,6 @@ func qualifyPathReleases(input ManagedPathReleaseInput, candidates []reconcile.P
 		return candidates, nil, nil
 	}
 
-	observations, conflicts, err := ownershipObservations(input.Ownership)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	var claims []ownership.Claim
 	var retiring []reconcile.PathRelease
 	for _, state := range candidates {
@@ -244,16 +229,14 @@ func qualifyPathReleases(input ManagedPathReleaseInput, candidates []reconcile.P
 			retiring = append(retiring, state)
 			continue
 		}
-		address := managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}
-		if reason, detail := managedPathPlacementOwnershipBlock(address, state.Subject(), true, input.Owner, observations, conflicts); reason != "" {
+		finding, claim := input.Control.Path(state.Scope(), state.Destination(), true)
+		if reason, detail := finding.Reason, finding.Detail; reason != "" {
 			if input.Context != reconcile.ContextInspect {
 				return nil, nil, fmt.Errorf("cannot release %q: %s: %s", state.Destination(), reason, detail)
 			}
 			holds[state.Subject()] = pathHold{reason: reason, detail: detail}
 			continue
 		}
-		key := ownershipObservationKey{destination: state.Destination(), footprint: output.WholePathFootprint()}
-		claim, _ := observations[key].Claim().Get()
 		claims = append(claims, claim)
 		retiring = append(retiring, state)
 	}
@@ -261,7 +244,7 @@ func qualifyPathReleases(input ManagedPathReleaseInput, candidates []reconcile.P
 	if len(claims) == 0 {
 		return retiring, nil, nil
 	}
-	release, err := ownership.NewOwnOutputRelease(input.Owner, claims, nil)
+	release, err := ownership.NewOwnOutputRelease(input.Control.Owner, claims, nil)
 	if err != nil {
 		return nil, nil, err
 	}

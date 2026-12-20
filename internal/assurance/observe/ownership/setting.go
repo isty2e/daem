@@ -51,7 +51,7 @@ func (result Result) ObserveRelease(evidence *observe.SettingRelease, registry o
 			return err
 		}
 	}
-	if history := result.SettingClaims.History(doc, unit); history.Registered() {
+	if history := result.ControlFacts.History(doc, unit); history.Registered() {
 		return collect(history.Registration.PathAuthority())
 	}
 	return nil
@@ -59,10 +59,11 @@ func (result Result) ObserveRelease(evidence *observe.SettingRelease, registry o
 
 // ObserveSetting preserves the full comparison. Global fingerprints also
 // encode one representative claim; it is never the source of the comparison.
-func ObserveSetting(facts *observe.SettingClaims, lookup observe.SettingLookup) (observe.OwnershipObservation, error) {
+func ObserveSetting(facts *observe.ControlFacts, lookup observe.SettingLookup) (observe.OwnershipObservation, error) {
 	owner := lookup.Owner
 	doc, unit, location := lookup.Document, lookup.Unit, lookup.Location
-	if err := facts.Check(doc, unit, location, lookup.Registry); err != nil {
+	check, err := Compare(facts, observe.DocumentUnit(doc, unit), location, lookup.Registry)
+	if err != nil {
 		return observe.OwnershipObservation{}, err
 	}
 	history := observe.SettingHistory{InvalidBaseline: lookup.InvalidBaseline}
@@ -70,11 +71,11 @@ func ObserveSetting(facts *observe.SettingClaims, lookup observe.SettingLookup) 
 		facts.NoteConfiguration(doc, unit, lookup.Declaration)
 		history.BindingConflict = lookup.BindingConflict
 	}
-	claims, _ := facts.Competing(doc, unit)
+	claims := check.Claims.Confirmed
 	if lookup.RegistrationRequired {
 		history.RegistrationRequired = true
 		for _, claim := range claims {
-			if claim.OwnedBy(owner) && claim.State() == ownership.ClaimActive && claim.Address().Footprint() == unit && location.MatchesRetainedExact(claim.Address().PathAuthority()) {
+			if claim.OwnedBy(owner) && claim.State() == ownership.ClaimActive && check.Placement.Matches(claim.Address()) {
 				if history.Registered() {
 					return observe.OwnershipObservation{}, fmt.Errorf("multiple active claims match the recorded setting at %q", doc.AggregateRoot())
 				}
@@ -87,22 +88,34 @@ func ObserveSetting(facts *observe.SettingClaims, lookup observe.SettingLookup) 
 		return observe.OwnershipObservation{}, nil
 	}
 
+	return registrationObservation(doc.AggregateRoot(), check)
+}
+
+// Compare is the registry adapter for both ordinary paths and settings.
+func Compare(facts *observe.ControlFacts, unit observe.ControlUnit, location ownership.PhysicalLocation, registry ownership.Registry) (observe.ClaimCheck, error) {
+	placement, err := ownership.NewPlacement(location, unit.Footprint())
+	if err != nil {
+		return observe.ClaimCheck{}, err
+	}
+	claims, err := registry.CompareClaims(placement)
+	if err != nil {
+		return observe.ClaimCheck{}, err
+	}
+	check := observe.ClaimCheck{Placement: placement, Claims: claims}
+	return check, facts.AddCheck(unit, check)
+}
+
+// The legacy approval and claim protocol has one slot per global output.
+// Blocked intersections never become registration operations.
+func registrationObservation(destination output.Destination, check observe.ClaimCheck) (observe.OwnershipObservation, error) {
+	unit := check.Placement.Unit()
 	value := ownership.NoClaim()
-	for i, claim := range claims {
-		if i == 0 || !claim.OwnedBy(owner) {
-			value, _ = ownership.PresentClaim(claim)
-			if !claim.OwnedBy(owner) {
-				break
-			}
-		}
+	if len(check.Claims.Confirmed) != 0 {
+		value, _ = ownership.PresentClaim(check.Claims.Confirmed[0])
 	}
-	if exact, ok := location.Exact(); ok {
-		address, err := ownership.NewManagedAddress(exact, unit)
-		if err != nil {
-			return observe.OwnershipObservation{}, err
-		}
-		return observe.NewExactOwnershipObservation(doc.AggregateRoot(), unit, address, value)
+	if address, ok := check.Placement.ExactAddress(); ok {
+		return observe.NewExactOwnershipObservation(destination, unit, address, value)
 	}
-	missing, _ := location.Provisional()
-	return observe.NewProvisionalOwnershipObservation(doc.AggregateRoot(), unit, missing, value)
+	missing, _ := check.Placement.Provisional()
+	return observe.NewProvisionalOwnershipObservation(destination, unit, missing, value)
 }

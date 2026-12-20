@@ -18,11 +18,13 @@ model {
       description '''
         `ownership.ManagedAddress` combines `pathauthority.Exact` with a whole-path or key footprint. Exact equality
         compares path identity and footprint. An overlap can also follow from path ancestry or intersecting key scopes.
-        `MayOverlap` conservatively excludes possible conflicts with legacy namespace evidence; it proves neither
-        equality nor containment. A provisional path is likewise not an exact address. `ownership.LogicalKey`
+        `ownership.Placement` also represents missing entries whose exact address is not yet known. The comparison
+        separates confirmed intersections from possible ones, including a claim below a missing tree. Even when
+        two paths share a prefix, incompatible filesystem semantics leave the overlap uncertain. `ownership.LogicalKey`
         (portable destination and footprint) identifies an operation row, not a physical write capability.
       '''
-      link ../../internal/output/ownership/address.go 'Exact and possible overlap'
+      link ../../internal/output/ownership/address.go 'Address and footprint'
+      link ../../internal/output/ownership/intersection.go 'Compare exact and provisional placements'
       link ../../internal/output/ownership/legacy_native_overlap_test.go 'Uncertain overlap is not equality'
       link ../../internal/output/ownership/logical_key.go 'Logical operation key'
     }
@@ -31,11 +33,12 @@ model {
         `ownership.Registry` tracks output facts. It admits disjoint key claims on one physical document but
         rejects overlapping addresses, including whole path versus any key. Ordinary output claims are planned
         for global placements; native document selection also covers project-scope claimed documents and keys.
-        Project work has its own project-root evidence and can still be fenced by Registry facts. Host carrier
-        claims are kept in a distinct registry, not this one.
+        An ordinary project installation claims nothing. It still needs a clear check against active claims and
+        reservations, even those held by its own workspace. Host carrier claims use a separate registry.
       '''
       link ../../internal/output/ownership/registry.go 'Registry fact families and validation'
-      link ../../internal/effect/execute/claimoperation/plan.go 'Ordinary claim planning'
+      link ../../internal/reconcile/build/control/checks.go 'Check interference in both scopes'
+      link ../../internal/effect/execute/claimoperation/plan.go 'Plan ordinary global claim changes'
       link ../../internal/effect/journal/document/selection.go 'Native claim selection'
       link ../../internal/workflow/apply/authority.go 'Project-root authority and Registry exclusions'
     }
@@ -43,7 +46,7 @@ model {
       description '''
         `ownership.Claim` is reserved or active. A reserved claim excludes competitors and carries exactly one
         operation ID. An active claim has no operation ID and supplies settled ownership for update or removal,
-        subject to the effect's other checks. Equal live data, a document binding, a source lock, or a conditional
+        subject to the effect\'s other checks. Equal live data, a document binding, a source lock, or a conditional
         acquire intent cannot stand in for this durable fact.
       '''
       link ../../internal/output/ownership/claim.go 'Claim identity and state-dependent fields'
@@ -104,9 +107,15 @@ views 'Domain model' {
     '''
     link ../../internal/output/ownership/registry_test.go 'Overlapping and disjoint claims'
     link ../../internal/output/ownership/protection_test.go 'Protection fences with zero claims'
-    include daem.owners.assurance.stateAuthority, daem.owners.assurance.physicalPath, daem.owners.outputIdentity.footprint,
-      daem.owners.outputIdentity.managedAddress, daem.owners.outputIdentity.registry, daem.owners.outputIdentity.claim,
-      daem.owners.outputIdentity.documentBinding, daem.owners.outputIdentity.permissionProtection
+    include
+      daem.owners.assurance.stateAuthority,
+      daem.owners.assurance.physicalPath,
+      daem.owners.outputIdentity.footprint,
+      daem.owners.outputIdentity.managedAddress,
+      daem.owners.outputIdentity.registry,
+      daem.owners.outputIdentity.claim,
+      daem.owners.outputIdentity.documentBinding,
+      daem.owners.outputIdentity.permissionProtection
     exclude * -> * where kind is not domainRelation
   }
 }

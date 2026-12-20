@@ -1,39 +1,64 @@
 package projection
 
 import (
-	"fmt"
-
-	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
-type ownershipObservationKey struct {
-	destination output.Destination
-	footprint   output.Footprint
-}
-
-type ownershipChecks struct {
-	owner     stateauthority.Authority
-	global    map[ownershipObservationKey]observe.OwnershipObservation
-	conflicts map[ownershipObservationKey]struct{}
-	control   setting.Control
-}
-
-func newOwnershipChecks(owner stateauthority.Authority, global []observe.OwnershipObservation, settings setting.Control) (ownershipChecks, error) {
-	indexed, conflicts, err := ownershipObservations(global)
-	if err != nil {
-		return ownershipChecks{}, err
+func enforceManagedPathOwnership(decision managedPathDecision, settings setting.Control, states map[topology.SubjectID]durable.ManagedPathState) managedPathDecision {
+	input := decision.input
+	if aggregate.IsAgentConfigDocumentSubject(input.Subject) {
+		finding := settingFileBlock(settings, input, decision.Kind() != reconcile.ManagedPathNoOp)
+		if finding.Overrides(decision.Reason()) {
+			return newManagedPathBlocked(input, finding.Reason, finding.Detail)
+		}
+		return decision
 	}
-	return ownershipChecks{owner: owner, global: indexed, conflicts: conflicts, control: settings}, nil
+	if decision.Reason().IsLockReadinessError() {
+		return decision
+	}
+
+	// A move can consume more than one old installation (for example
+	// when two consumers join at a shared destination).
+	previous := input.Previous
+	recordedHere := previous != nil && previous.Scope() == input.Scope && previous.Destination() == input.Destination
+	// Selection can block a request before reconciliation attaches a
+	// predecessor. The record still accounts for its own registration.
+	if previous == nil {
+		state, found := states[input.Subject]
+		recordedHere = found && state.Scope() == input.Scope && state.Destination() == input.Destination
+	}
+	finding, _ := settings.Physical.Path(input.Scope, input.Destination, recordedHere)
+	include := func(state durable.ManagedPathState) {
+		old, _ := settings.Physical.Path(state.Scope(), state.Destination(), true)
+		finding = finding.Stronger(old)
+	}
+	if previous != nil && !recordedHere {
+		include(*previous)
+	}
+	for _, subject := range input.MoveSources {
+		if previous != nil && previous.Subject() == subject {
+			continue
+		}
+		if state, ok := states[subject]; ok {
+			include(state)
+		} else {
+			finding = finding.Stronger(control.Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: "moving an installation requires its recorded placement"})
+		}
+	}
+	if finding.Reason == "" || finding.Reason == reconcile.ReasonOwnershipObservationMissing && (decision.Reason() == reconcile.ReasonMissingLiveObservation || decision.Reason() == reconcile.ReasonDestinationConflict) {
+		return decision
+	}
+	return newManagedPathBlocked(input, finding.Reason, finding.Detail)
 }
 
-func (checks ownershipChecks) settingFileBlock(input reconcile.ManagedPathDecisionInput, transition bool) setting.Finding {
+func settingFileBlock(settings setting.Control, input reconcile.ManagedPathDecisionInput, transition bool) setting.Finding {
 	if !aggregate.IsAgentConfigDocumentSubject(input.Subject) {
 		return setting.Finding{}
 	}
@@ -45,7 +70,7 @@ func (checks ownershipChecks) settingFileBlock(input reconcile.ManagedPathDecisi
 		if err != nil {
 			return setting.Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: err.Error()}
 		}
-		return checks.control.Plan(subject, document, output.WholePathFootprint(), transition)
+		return settings.Plan(subject, document, output.WholePathFootprint(), transition)
 	}
 
 	if previous := input.Previous; previous != nil {
@@ -56,39 +81,4 @@ func (checks ownershipChecks) settingFileBlock(input reconcile.ManagedPathDecisi
 		}
 	}
 	return check(input.Subject, input.Scope, input.Destination, input.ConsumerTargets)
-}
-
-func ownershipObservations(
-	observations []observe.OwnershipObservation,
-) (map[ownershipObservationKey]observe.OwnershipObservation, map[ownershipObservationKey]struct{}, error) {
-	indexed := make(map[ownershipObservationKey]observe.OwnershipObservation, len(observations))
-	keys := make([]ownershipObservationKey, 0, len(observations))
-	conflicts := make(map[ownershipObservationKey]struct{})
-	for index, observation := range observations {
-		if err := observation.Validate(); err != nil {
-			return nil, nil, fmt.Errorf("ownership observation[%d]: %w", index, err)
-		}
-		key := ownershipObservationKey{
-			destination: observation.Destination(), footprint: observation.Footprint(),
-		}
-		if _, exists := indexed[key]; exists {
-			path, _ := observation.Footprint().Key()
-			return nil, nil, fmt.Errorf(
-				"duplicate ownership observation for %q %s footprint %q",
-				observation.Destination(),
-				observation.Footprint().Kind(),
-				path.String(),
-			)
-		}
-		for _, previousKey := range keys {
-			previous := indexed[previousKey]
-			if previous.Overlaps(observation) {
-				conflicts[previousKey] = struct{}{}
-				conflicts[key] = struct{}{}
-			}
-		}
-		indexed[key] = observation
-		keys = append(keys, key)
-	}
-	return indexed, conflicts, nil
 }

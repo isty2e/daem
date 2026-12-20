@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func TestSelectedReplacementOnlyDisplacesItsObservedOwnedFile(t *testing.T) {
@@ -56,6 +57,7 @@ func TestSelectedReplacementOnlyDisplacesItsObservedOwnedFile(t *testing.T) {
 				Locked: locked, Expectations: []ManagedPathExpectation{managedPathExpectation(t, file)},
 				SelectedTargets: planSelectedTargets(t, target.TargetCodex), SupplyObservations: []observe.ExactSupplyObservation{exactSupplyObservation(t, supply, tc.stale)},
 				States: []durable.ManagedPathState{otherState}, Evidence: []observe.ManagedPathEvidence{seen},
+				Settings: ownershiptest.UnclaimedPaths(seen),
 			}
 			if tc.recorded {
 				in.States = append(in.States, installed)

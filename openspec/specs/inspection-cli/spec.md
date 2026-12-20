@@ -539,3 +539,25 @@ Body disclosure SHALL be opt-in and limited to the qualified subject and bounded
 - **WHEN** the project instruction recipe is gone, only Pi is excluded and both Codex and Pi are still recorded at `AGENTS.md`
 - **THEN** `status --check` reports a [hold](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output), names the conflicting uses and explains how to request release
 - **AND** it does not report a pending deletion or a completed handoff
+
+### Requirement: Check ordinary managed paths against visible claims in both scopes
+
+For instructions, copied skills and other ordinary managed paths, `list outputs` and `status` SHALL check overlapping claims in the selected registry at the actual installation, including project destinations. Distinguish a local record from exclusive control. An ordinary project installation requires no registration. Check both active and reserved claims, including those for `agent_config` in either scope.
+
+#### Scenario: A second workspace manages the project instruction file globally
+
+- **WHEN** a project has a record for `AGENTS.md` and a second workspace has an active global claim on the same file through its Codex home
+- **THEN** keep the project record visible in `managed` and report the conflict in `blocked`, not `unmanaged`. Status reports the conflict whether the bytes match the installed baseline, differ or match the new desired file. Neither adoption nor update is available
+- **AND** `status --diff` withholds the file comparison. An independently qualified comparison remains available
+- **AND** if the project later excludes the entire installation, `status` can show a qualified release of the local record alone. This does not authorize removal or affect the other workspace’s claim
+
+#### Scenario: A copied skill lacks evidence of control
+
+- **WHEN** inspection can proceed and either another owner claims the skill tree or a required overlap check for that tree is unavailable
+- **THEN** distinguish the conflict from missing evidence. Withhold member details and do not offer replacement or removal. An unrelated claim does not by itself prevent comparison
+- **AND** if a missing tree could contain a registered path but the intersection cannot be proved, report insufficient evidence rather than naming a competitor on that basis alone
+
+#### Scenario: The registration no longer overlaps
+
+- **WHEN** the other workspace has released its claim and a fresh check establishes no interference
+- **THEN** assess the project record against its own baseline. Neither require a global claim nor infer that the live output still matches

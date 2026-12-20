@@ -135,7 +135,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	decisions, err := reconcileprojection.BuildNativeReplacementDecisions(reconcileprojection.AggregateInput{
 		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired,
 		States: inputs.states, Evidence: observations.evidence, ObservationFailures: observations.failures,
-		SelectedTargets: targets, Settings: setting.NewControl(input.Native.Owner, ownership.SettingClaims), Codecs: input.Codecs,
+		SelectedTargets: targets, Settings: setting.NewControl(input.Native.Owner, ownership.ControlFacts), Codecs: input.Codecs,
 	}, keySelection)
 	if err != nil {
 		return Assessment{}, err
@@ -154,6 +154,6 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 		Owner: input.Native.Owner, Ownership: ownership.Observations, SelectedTargets: targets,
 		OwnerReference:   input.Native.OwnerReference,
 		NativeSources:    []lockobserve.NativeSourceObservation{source},
-		observedRegistry: input.Native.Registry,
+		ApprovalRegistry: ownershipobserve.ForApproval(input.Native.Registry),
 	}, nil
 }

@@ -106,6 +106,66 @@ func changeProjectServer(t *testing.T, paths daempaths.Paths) {
 	relockPaths(t, paths)
 }
 
+func TestProjectInstructionRechecksOwnership(t *testing.T) {
+	for _, change := range []string{"foreign", "reserved", "unrelated", "retire absent"} {
+		t.Run(change, func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, false)
+			input := CommandInput{ManifestPath: paths.ManifestPath}
+			live := filepath.Join(paths.ManifestRoot, "AGENTS.md")
+			applyPaths(t, input)
+			if _, err := os.Lstat(paths.OwnershipRegistryPath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("ordinary project installation should not create a registry: %v", err)
+			}
+			if change == "retire absent" {
+				if err := os.Remove(live); err != nil {
+					t.Fatal(err)
+				}
+				writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n")
+			} else {
+				writeApplyFile(t, filepath.Join(paths.ManifestRoot, "instructions.md"), "updated\n")
+			}
+			relockPaths(t, paths)
+			plan, err := PlanWrite(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			rows := plan.Reconciliation.ManagedPaths()
+			if plan.lifecycle.planned.nativePlan != nil || len(rows) != 1 || !rows[0].MutatesState() || rows[0].MutatesHost() == (change == "retire absent") {
+				t.Fatalf("expected an ordinary project change: %+v", rows)
+			}
+			claimPath := live
+			if change == "unrelated" {
+				claimPath = filepath.Join(paths.ManifestRoot, "other.md")
+			}
+			registerProjectInterference(t, paths, claimPath, output.WholePathFootprint(), change == "reserved")
+			unchanged := keepSettingFile(t, paths.OwnershipRegistryPath)
+			defer unchanged()
+			state := keepSettingFile(t, paths.StatefilePath)
+			_, approvalErr := buildApplyAuthorityEvidence(t.Context(), plan.lifecycle.planned)
+			result, err := ExecuteWithOptions(t.Context(), plan, ExecuteOptions{PlanWasDisclosed: true})
+			if change == "unrelated" {
+				if approvalErr != nil || err != nil {
+					t.Fatalf("unrelated claim blocked the update: %v, %v", approvalErr, err)
+				}
+				assertApplyFileContent(t, live, "updated\n")
+				return
+			}
+			if approvalErr == nil || err == nil || result.ExecutionAttempted {
+				t.Fatalf("accepted stale ownership: authority %v, execution %v, attempted %t", approvalErr, err, result.ExecutionAttempted)
+			}
+			state()
+			if change == "retire absent" {
+				if _, err := os.Lstat(live); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("retired path changed: %v", err)
+				}
+			} else {
+				assertApplyFileContent(t, live, "ordinary instructions\n")
+			}
+		})
+	}
+}
+
 func TestProjectSettingRechecksApproval(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

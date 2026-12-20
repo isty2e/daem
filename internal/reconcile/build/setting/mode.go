@@ -195,7 +195,7 @@ func (c Control) checkMode(input ModeEvidence) Finding {
 	if input.Widening {
 		return c.checkParticipants(input)
 	}
-	if c.facts.Configuration(doc, output.WholePathFootprint()) != input.File || !c.facts.History(doc, output.WholePathFootprint()).Registered() {
+	if c.Physical.Facts.Configuration(doc, output.WholePathFootprint()) != input.File || !c.Physical.Facts.History(doc, output.WholePathFootprint()).Registered() {
 		return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "narrowing requires the recorded whole-file registration"}
 	}
 	return Finding{}
@@ -203,7 +203,7 @@ func (c Control) checkMode(input ModeEvidence) Finding {
 
 func (c Control) checkParticipants(input ModeEvidence) Finding {
 	participants, document := input.Participants, input.Document
-	if participants.Validate() != nil || !c.owner.Equal(participants.Owner()) || !slices.Contains(participants.Aliases(), document) {
+	if participants.Validate() != nil || !c.Physical.Owner.Equal(participants.Owner()) || !slices.Contains(participants.Aliases(), document) {
 		return Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: "whole adoption requires observed document membership"}
 	}
 	before := participants.BeforeSubjects()
@@ -220,13 +220,13 @@ func (c Control) checkParticipants(input ModeEvidence) Finding {
 		if !remaining[key.Subject] {
 			return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "whole adoption cannot retire another declaration's key"}
 		}
-		if c.facts.Configuration(document, unit) != input.File || !c.facts.History(document, unit).Registered() {
+		if c.Physical.Facts.Configuration(document, unit) != input.File || !c.Physical.Facts.History(document, unit).Registered() {
 			return Finding{Reason: reconcile.ReasonOwnershipClaimMissing, Detail: "whole adoption requires the recorded registration for each key"}
 		}
 		delete(remaining, key.Subject)
 	}
 	for _, binding := range participants.CurrentBindings() {
-		if !binding.Owner().Equal(c.owner) || binding.Destination() != document.AggregateRoot() {
+		if !binding.Owner().Equal(c.Physical.Owner) || binding.Destination() != document.AggregateRoot() {
 			return Finding{Reason: reconcile.ReasonOwnershipConflict, Detail: fmt.Sprintf("whole adoption overlaps a document binding by manifest %q", binding.Owner().ManifestPath())}
 		}
 	}

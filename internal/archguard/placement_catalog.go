@@ -127,6 +127,7 @@ var packagePlacementRows = []packagePlacementRow{
 		placement: plainPlacement(affinityReconciliation, roleSemanticKernel),
 		packages: []string{
 			"internal/reconcile",
+			"internal/reconcile/build/control",
 			"internal/reconcile/build/hostroute",
 			"internal/reconcile/build/projection",
 			"internal/reconcile/build/setting",

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -57,17 +58,23 @@ func TestBuildCanonicalizesAliasesAndFindsOverlappingClaim(t *testing.T) {
 		t.Fatalf("ProjectionContract returned error: %v", err)
 	}
 
+	project := outputtest.Parse(t, ".codex/config.toml")
 	result, err := Build(Input{
 		Paths: paths,
 		Resolver: func(output.Destination) (string, error) {
 			return filepath.Join(aliasHome, ".codex", "config.toml"), nil
 		},
-		Aggregates: []aggregate.ProjectionAddress{contract.Address()},
-		Selection:  selection,
-		Registry:   registry,
+		ManagedPaths: []ManagedPathInput{{Scope: target.ScopeProject, Destination: project, ConsumerTargets: []target.Target{target.TargetCodex}}},
+		Aggregates:   []aggregate.ProjectionAddress{contract.Address()},
+		Selection:    selection,
+		Registry:     registry,
 	})
 	if err != nil {
 		t.Fatalf("Build returned error: %v", err)
+	}
+	check, ok := result.ControlFacts.CheckFor(observe.PathUnit(project))
+	if !ok || len(check.Claims.Confirmed) != 1 || !check.Claims.Confirmed[0].Equal(claim) {
+		t.Fatalf("project path missed the key claim through a directory alias: %+v", check)
 	}
 	if len(result.Observations) != 1 {
 		t.Fatalf("observation count = %d, want 1", len(result.Observations))
@@ -150,8 +157,11 @@ func TestBuildDeduplicatesManagedPathAndStateAndFiltersSelection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build returned error: %v", err)
 	}
-	if len(result.Observations) != 1 || resolverCalls != 1 {
-		t.Fatalf("observations=%d resolverCalls=%d, want 1/1", len(result.Observations), resolverCalls)
+	if _, checked := result.ControlFacts.CheckFor(observe.PathUnit(outputtest.Parse(t, "project"))); !checked {
+		t.Fatal("selected project installation was not checked")
+	}
+	if len(result.Observations) != 1 || resolverCalls != 2 {
+		t.Fatalf("observations=%d resolverCalls=%d, want 1 global registration check and 2 locations", len(result.Observations), resolverCalls)
 	}
 }
 
