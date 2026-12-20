@@ -39,6 +39,8 @@ import (
 )
 
 type Assessment struct {
+	Inspection             InspectionComparisons
+	Preview                CopyPreviews
 	StatePath              string
 	CurrentState           durable.Snapshot
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -134,18 +136,7 @@ func reconciliationTargets(selection targetselection.Selection) (reconcile.Selec
 // pure decisions to plan without rendering payload bytes or mutating the host.
 func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if input.NativeReplacement != nil {
-		assessment, err := assessNativeReplacement(ctx, input)
-		if err != nil {
-			return Assessment{}, err
-		}
-		configs, err := nativeConfigurations(assessment.NativeSources, nativeSourceInspection{})
-		if err != nil {
-			return Assessment{}, err
-		}
-		if err := assessment.bindNativeDocuments(ctx, input.Native, configs); err != nil {
-			return Assessment{}, err
-		}
-		return assessment, nil
+		return assessNativeReplacement(ctx, input)
 	}
 	if input.Lockfile.ContainsAgentConfig() && input.Native == nil {
 		return Assessment{}, fmt.Errorf("native configuration assessment requires its containing observation operation")
@@ -243,7 +234,51 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 			return Assessment{}, NativeAssessmentError(err)
 		}
 	}
+	if err := assessment.bindNativeEvidence(input.Native); err != nil {
+		return Assessment{}, err
+	}
+	switch {
+	case input.Context == reconcile.ContextInspect && input.Readbacks != nil:
+		sources := normalizedPathSources(input.Lockfile.Locked, sourceEpoch, supplies)
+		assessment.Inspection, err = assessment.inspectionComparisons(ctx, sources, input.Native, input.Readbacks.MemberDigests)
+	case input.Context == reconcile.ContextDryRun && !assessment.Reconciliation.HasErrors():
+		sources := normalizedPathSources(input.Lockfile.Locked, sourceEpoch, supplies)
+		assessment.Preview, err = assessment.copyPreviews(ctx, sources)
+	}
+	if err != nil {
+		return Assessment{}, err
+	}
 	return assessment, nil
+}
+
+// Bind read adapters only to the observations from this source epoch. Skill
+// verification can replay a materialization that is already closed here.
+func normalizedPathSources(locked lock.LockedSection, epoch *lockobserve.SourceEpoch, supplies []observe.ExactSupplyObservation) pathSources {
+	sources := make(pathSources)
+	for _, supply := range supplies {
+		if supply.Stale() {
+			continue
+		}
+		contract, found := locked.Subject(supply.Subject())
+		if !found {
+			continue
+		}
+		id := contract.EntityID()
+		if members := supply.TreeMembers(); members.Known() {
+			files, omitted := epoch.MemberDigests.Files(supply.Subject().String())
+			sources[id] = pathSource{tree: &MemberEvidence{Members: members, Files: files, Omitted: omitted}}
+			continue
+		}
+		if placement, native := contract.AgentConfigPlacement(); native && placement.UsesKeyOwnership() {
+			continue
+		}
+		identity, exact := contract.ExactSupply()
+		resolution, err := epoch.FileResolution(id)
+		if exact && err == nil && identity.Equal(resolution.Identity()) {
+			sources[id] = pathSource{file: &verifiedFile{view: resolution.View(), identity: identity}}
+		}
+	}
+	return sources
 }
 
 func buildAssessment(

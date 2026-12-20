@@ -38,83 +38,66 @@ type Endpoint struct {
 	Destination output.Destination
 }
 
-func comparisons(ctx context.Context, assessment readiness.Assessment, loaded commandInputs, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, native *readiness.NativeAssessmentInput) (map[Endpoint]Comparison, error) {
+func comparisons(ctx context.Context, requests readiness.InspectionComparisons, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver) (map[Endpoint]Comparison, error) {
 	rows := make(map[Endpoint]Comparison)
 	remaining := 16 << 20
-	type documentRoute struct{ selected, referent string }
-	routes := make(map[aggregate.DocumentAddress]documentRoute)
-	for _, e := range assessment.NativeApproval {
-		ref, exact := e.Authority.Reference()
-		if !exact {
-			continue
-		}
-		for _, addr := range e.Aliases {
-			if request, err := e.AuthorityRequest(addr); err == nil {
-				routes[addr] = documentRoute{request.Path, ref.Locator()}
-			}
-		}
-	}
-	for _, doc := range assessment.Reconciliation.Aggregates() {
-		for _, projection := range doc.Projections() {
-			for _, row := range projection.SubjectDecisions() {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				c := Comparison{Relation: "unavailable"}
-				baseline, managed := row.PreviousContribution()
-				nativeSyntax, native := aggregate.AgentConfigSyntaxForCodec(projection.Contract().CodecContractID())
-				_, mcp := topologymcp.ServerID(row.Subject())
-				_, hook := aggregate.HookPlacementForCodec(projection.Contract().CodecContractID())
-				switch {
-				case !managed:
-					c.Relation = "not recorded"
-				case !assessment.Settings.CanCompare(row.Subject(), doc.DocumentAddress(), row.Footprint()):
-					c.Detail = "ownership not qualified; contents omitted"
-				case hook:
-					c = compareHook(row, projection, baseline, &remaining)
-				case native || mcp:
-					c = compareSingleContribution(ctx, row, projection, baseline, nativeSyntax, native, remaining)
-					remaining -= len(c.Actual) + len(c.Desired)
-				}
-				if managed && c.Relation != "unavailable" {
-					route := routes[projection.Contract().Address().Document()]
-					c.SelectedFile, c.Referent = route.selected, route.referent
-				}
-				rows[Endpoint{row.Subject(), row.Destination()}] = c
-			}
-		}
-	}
-	evidence := make(map[Endpoint]observe.ManagedPathEvidence, len(assessment.ManagedPathEvidence))
-	for _, seen := range assessment.ManagedPathEvidence {
-		evidence[Endpoint{seen.Subject(), seen.Destination()}] = seen
-	}
-	for _, row := range assessment.Reconciliation.ManagedPaths() {
+	for _, req := range requests.Contributions {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		row := req.Decision
+		c := Comparison{Relation: "unavailable"}
+		baseline, managed := row.PreviousContribution()
+		switch {
+		case !managed:
+			c.Relation = "not recorded"
+		case req.OwnershipBlocked:
+			c.Detail = "ownership not qualified; contents omitted"
+		case req.Projection != nil:
+			projection := *req.Projection
+			codec := projection.Contract().CodecContractID()
+			nativeSyntax, native := aggregate.AgentConfigSyntaxForCodec(codec)
+			_, mcp := topologymcp.ServerID(row.Subject())
+			_, hook := aggregate.HookPlacementForCodec(codec)
+			switch {
+			case hook:
+				c = compareHook(row, projection, baseline, &remaining)
+			case native || mcp:
+				c = compareSingleContribution(ctx, row, projection, baseline, nativeSyntax, native, remaining)
+				remaining -= len(c.Actual) + len(c.Desired)
+			}
+			if c.Relation != "unavailable" {
+				c.SelectedFile, c.Referent = req.SelectedFile, req.Referent
+			}
+		}
+		rows[Endpoint{row.Subject(), row.Destination()}] = c
+	}
+	for _, req := range requests.Paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		row := req.Decision
+		c := Comparison{Relation: "unavailable"}
 		_, recorded := row.PreviousState()
-		if !recorded {
-			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "not recorded"}
-			continue
+		switch {
+		case !recorded:
+			c.Relation = "not recorded"
+		case row.Reason().IsOwnershipBlock():
+			c.Detail = "ownership not qualified; contents omitted"
+		case req.Skill != nil:
+			c = compareSkill(ctx, req, &remaining)
+		case req.File != nil:
+			c = compareFile(ctx, req, reads, resolver, &remaining)
+		case row.ContentKind() == realization.PathProjectionDirectory:
+			c.Detail = "shipped member comparison unavailable"
 		}
-		if row.Reason().IsOwnershipBlock() {
-			rows[Endpoint{row.Subject(), row.Destination()}] = Comparison{Relation: "unavailable", Detail: "ownership not qualified; contents omitted"}
-			continue
-		}
-		if row.ContentKind() == realization.PathProjectionDirectory {
-			rows[Endpoint{row.Subject(), row.Destination()}] = compareSkill(ctx, row, evidence[Endpoint{row.Subject(), row.Destination()}], loaded, &remaining)
-			continue
-		}
-		rows[Endpoint{row.Subject(), row.Destination()}] = compareFile(ctx, row, evidence[Endpoint{row.Subject(), row.Destination()}], loaded, reads, resolver, native, &remaining)
+		rows[Endpoint{row.Subject(), row.Destination()}] = c
 	}
 	return rows, ctx.Err()
 }
 
 func compareSingleContribution(ctx context.Context, row reconcile.AggregateSubjectDecision, projection reconcile.AggregateProjectionDecision, baseline aggregate.ManagedContribution, nativeSyntax string, native bool, remaining int) Comparison {
 	c := Comparison{Relation: "unavailable", Key: projection.Contract().Address().KeyPath()}
-	if !allowsAggregateComparison(row) {
-		return c
-	}
 	before := projection.Before()
 	desired, ok := projection.Desired()
 	if !ok || !before.Present() && !before.Absent() {
@@ -162,16 +145,4 @@ func compareSingleContribution(ctx context.Context, row reconcile.AggregateSubje
 	}
 	c.Detail, c.Changed, c.Actual, c.Desired = "", true, currentValue, desiredValue
 	return c
-}
-
-func allowsAggregateComparison(row reconcile.AggregateSubjectDecision) bool {
-	if !row.IsBlocked() {
-		return true
-	}
-	switch row.Reason() {
-	case reconcile.ReasonDriftedOutput, reconcile.ReasonMissingOutput, reconcile.ReasonAggregateSiblingBlocked:
-		return true
-	default:
-		return false
-	}
 }

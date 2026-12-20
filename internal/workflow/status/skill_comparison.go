@@ -5,50 +5,32 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/realization"
-	"github.com/isty2e/daem/internal/reconcile"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 type MemberChange struct{ Path, Change string }
 
-func compareSkill(ctx context.Context, row reconcile.ManagedPathDecision, seen observe.ManagedPathEvidence, loaded commandInputs, remaining *int) Comparison {
-	c := Comparison{Relation: "unavailable", Detail: "shipped member comparison unavailable"}
-	previous, ok := row.PreviousState()
-	if !ok || previous.Destination() != row.Destination() || previous.Scope() != row.Scope() || row.PlacementMode() != realization.PathProjectionCopy || seen.Subject() != row.Subject() || seen.WrongKind() != "" || row.IsBlocked() && row.Reason() != reconcile.ReasonDriftedOutput {
-		return c
-	}
-	c.Relation = seen.CompareInstalledHashes(previous.ContentHash(), row.DesiredHash()).Description()
-	installed, desired := previous.TreeMembers(), row.DesiredMembers()
-	if !installed.Known() {
-		installed = seen.VerifiedMembers(previous.ContentHash())
-	}
+func compareSkill(ctx context.Context, req readiness.PathComparison, remaining *int) Comparison {
+	row, seen := req.Decision, req.Observed
+	previous, _ := row.PreviousState()
+	c := Comparison{Relation: seen.CompareInstalledHashes(previous.ContentHash(), row.DesiredHash()).Description()}
+	installed, desired := req.Skill.Installed.Members, req.Skill.Desired.Members
 	if !installed.Known() || !desired.Known() {
 		c.Detail = "installed or desired shipped membership is unavailable"
 		return c
 	}
-	id, ok := topologyprojection.EntityID(row.Subject())
-	if !ok {
-		return c
-	}
-	supply, ok := loaded.Lockfile.Locked.ExactSupplySubject(id)
-	if !ok {
-		return c
-	}
-	store := loaded.SourceEpoch.MemberDigests
-	locked, omitted := store.Files(supply.SubjectID().String())
+	locked := req.Skill.Desired.Files
 	if locked == nil {
 		c.Detail = "locked source members could not be verified"
-		if omitted {
+		if req.Skill.Desired.Omitted {
 			c.Detail = "desired member details omitted: digest budget exhausted"
 		}
 		return c
 	}
-	live, omitted := store.Files(row.Subject().String() + "\x00" + row.Destination().String())
+	live := req.Skill.Installed.Files
 	if seen.Exists() && live == nil {
 		c.Detail = "installed members could not be observed"
-		if omitted {
+		if req.Skill.Installed.Omitted {
 			c.Detail = "installed member details omitted: digest budget exhausted"
 		}
 		return c

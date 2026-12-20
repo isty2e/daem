@@ -42,9 +42,5 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 	if err != nil {
 		return readiness.Assessment{}, readiness.ExplainOrdinaryCodexPlacementFailure(ctx, input, err)
 	}
-	if input.Native != nil {
-		result.NativeApproval, err = input.Native.Documents.Evidence().ApprovalEvidence()
-		result.NativeUnavailable = input.Native.Documents.Evidence().UnavailableDocuments()
-	}
-	return result, err
+	return result, nil
 }

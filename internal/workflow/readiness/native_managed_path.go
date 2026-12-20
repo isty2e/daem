@@ -11,6 +11,7 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -152,4 +153,37 @@ func nativeWholePathEvidence(ctx context.Context, subject topology.SubjectID, al
 		hash = artifact.HashFileContent(document.Content())
 	}
 	return observe.NewManagedPathEvidence(subject, alias.AggregateRoot(), document.Exists(), hash, fileMode)
+}
+
+func (assessment Assessment) WholeFileAuthority(subject topology.SubjectID, destination output.Destination) (mutation.PhysicalAuthorityRequest, mutation.DirectoryEntryAuthorityObservation, error) {
+	identity, native := topologyprojection.EntityID(subject)
+	if !native || !aggregate.IsAgentConfigDocumentSubject(subject) {
+		return mutation.PhysicalAuthorityRequest{}, mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native whole-file authority requires its native subject")
+	}
+	for _, group := range assessment.NativeApproval {
+		for _, alias := range group.Aliases {
+			expected, err := aggregate.AgentConfigDocumentSubject(identity, alias.Target(), alias.Scope())
+			if err == nil && expected == subject && alias.AggregateRoot() == destination {
+				request, err := group.AuthorityRequest(alias)
+				return request, group.Authority, err
+			}
+		}
+	}
+	return mutation.PhysicalAuthorityRequest{}, mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native whole-file authority has no selected namespace")
+}
+
+// Bind the route and entry from the same document batch before qualifying
+// comparisons, including when a replacement bypasses ordinary planning.
+func (assessment *Assessment) bindNativeEvidence(native *NativeAssessmentInput) error {
+	if native == nil {
+		return nil
+	}
+	batch := native.Documents.Evidence()
+	approval, err := batch.ApprovalEvidence()
+	if err != nil {
+		return err
+	}
+	assessment.NativeApproval = approval
+	assessment.NativeUnavailable = batch.UnavailableDocuments()
+	return nil
 }

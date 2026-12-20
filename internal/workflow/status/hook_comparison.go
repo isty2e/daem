@@ -8,9 +8,6 @@ import (
 
 func compareHook(row reconcile.AggregateSubjectDecision, projection reconcile.AggregateProjectionDecision, recorded aggregate.ManagedContribution, remaining *int) Comparison {
 	c := Comparison{Relation: "unavailable", Detail: "selected handler cannot be independently identified; its contents are omitted"}
-	if !allowsAggregateComparison(row) {
-		return c
-	}
 	before := projection.Before()
 	// Each attribution inspects the hooks container, even though only one
 	// handler can be disclosed. Charge repeated inspections to the same budget.

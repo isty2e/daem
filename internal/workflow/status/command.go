@@ -146,8 +146,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	result.Reconciliation = assessment.Reconciliation
 	result.ScriptChanges = append(result.ScriptChanges, assessment.ScriptChanges(false)...)
 	if input.ShowDiff {
-		native, _ := operation.NativeInput()
-		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver, &native)
+		result.Comparisons, err = comparisons(ctx, assessment.Inspection, readbacks, resolver)
 	}
 	if err = errors.Join(err, operation.Close()); err != nil {
 		return result, err

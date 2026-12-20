@@ -13,8 +13,8 @@ views {
       departures by physical file and retains each binding while its logical destination still needs it.
       Releasing a native key uses the recorded location, even if the selected home has changed.
       For ordinary installations and settings, Readiness observes the physical placement and all overlapping
-      claims. Reconciliation checks control at both ends of a move. A blocked installation has no diff,
-      even if the live bytes match. Other outputs can still be compared.
+      claims. Reconciliation checks control at both ends of a move. An ownership conflict
+      withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
       For a change between file and key ownership, Readiness supplies the source check, live image and
@@ -25,8 +25,10 @@ views {
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
       result to distinguish the failed check from other entries blocked by the shared document.
-      With `status --diff`, Status compares independently qualified entries against the lock and installed baseline,
-      even when Apply is blocked.
+      Readiness pairs each eligible output with verified input from this assessment. Status can compare a
+      managed entry even when a sibling blocks Apply. It uses only shipped members for skills. A preview
+      compares only executable file copies after deferrals. Both readers verify the bytes they disclose.
+      A whole-file replacement also rechecks the selected directory entry.
       This assessment cannot authorize host writes. For Pi MCP it observes the selected file and ownership,
       not a reader or version. Readiness groups requests by physical file. Reconciliation checks retained older
       entries against both their recorded baseline and the new lock on one observation. An unsupported combination
@@ -34,7 +36,9 @@ views {
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
     link ../internal/workflow/readiness/managed_path_release.go 'Shared path release planning'
-    link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
+    link ../internal/workflow/readiness/comparison.go 'Qualify inspection and preview requests'
+    link ../internal/workflow/status/comparison.go 'Compare managed entries independently'
+    link ../internal/workflow/apply/diff.go 'Recheck and compare planned copies'
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
     link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
@@ -61,6 +65,7 @@ views {
     daem.services.readiness -> daem.io.observe 'Observe selected supply, outputs and relations'
     daem.services.readiness -> daem.owners.reconcile 'Check control and assess changes at old and requested locations'
     daem.services.readiness -> daem.io.observe 'Check any key or skill whose removal depends on its absence'
+    daem.services.readiness -> daem.commands.status 'Return assessed entries and qualified comparison inputs'
     daem.commands.status -> daem.cli.run 'Return status facts and, for --diff, per-output comparisons'
     daem.cli.run -> daem.cli.present 'Render the status report, masking or omitting sensitive content'
   }

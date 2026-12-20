@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/desired"
-	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -18,7 +17,6 @@ import (
 	"github.com/isty2e/daem/internal/supply/source"
 	localfs "github.com/isty2e/daem/internal/supply/source/backend/localfs"
 	"github.com/isty2e/daem/internal/topology"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 func (loaded commandContext) localSourcePaths() ([]string, error) {
@@ -104,27 +102,10 @@ func localArtifactSourceAuthorityPaths(paths daempaths.Paths, sources []source.S
 
 func resolveManagedMutationPath(planned commandPlan, subject topology.SubjectID, destination output.Destination) (string, error) {
 	if aggregate.IsAgentConfigDocumentSubject(subject) {
-		request, _, err := nativeWholeAuthorityRequestFor(planned.assessment.NativeApproval, subject, destination)
+		request, _, err := planned.assessment.WholeFileAuthority(subject, destination)
 		return request.Path, err
 	}
 	return destinationResolver(planned.context.Paths).Resolve(destination, planned.context.physicalBudget)
-}
-
-func nativeWholeAuthorityRequestFor(evidence []journalobservation.ApprovalEvidence, subject topology.SubjectID, destination output.Destination) (mutation.PhysicalAuthorityRequest, mutation.DirectoryEntryAuthorityObservation, error) {
-	identity, native := topologyprojection.EntityID(subject)
-	if !native || !aggregate.IsAgentConfigDocumentSubject(subject) {
-		return mutation.PhysicalAuthorityRequest{}, mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native whole-file authority requires its native subject")
-	}
-	for _, group := range evidence {
-		for _, alias := range group.Aliases {
-			expected, err := aggregate.AgentConfigDocumentSubject(identity, alias.Target(), alias.Scope())
-			if err == nil && expected == subject && alias.AggregateRoot() == destination {
-				request, err := group.AuthorityRequest(alias)
-				return request, group.Authority, err
-			}
-		}
-	}
-	return mutation.PhysicalAuthorityRequest{}, mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native whole-file authority has no selected namespace")
 }
 
 func hostMutationPaths(planned commandPlan) ([]string, error) {

@@ -14,7 +14,7 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-// assessNativeReplacement assembles only the selected native-key operation.
+// assessNativeReplacement assembles only the selected key or file operation.
 // Its complete persistence epoch is preserved for execution and recovery.
 func assessNativeReplacement(ctx context.Context, input Input) (Assessment, error) {
 	selection := input.NativeReplacement
@@ -155,5 +155,25 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 		OwnerReference:   input.Native.OwnerReference,
 		NativeSources:    []lockobserve.NativeSourceObservation{source},
 		ApprovalRegistry: ownershipobserve.ForApproval(input.Native.Registry),
-	}, nil
+	}.finishReplacement(ctx, input.Native, nil)
+}
+
+func (assessment Assessment) finishReplacement(ctx context.Context, native *NativeAssessmentInput, sources pathSources) (Assessment, error) {
+	configs, err := nativeConfigurations(assessment.NativeSources, nativeSourceInspection{})
+	if err != nil {
+		return Assessment{}, err
+	}
+	if err := assessment.bindNativeDocuments(ctx, native, configs); err != nil {
+		return Assessment{}, err
+	}
+	if err := assessment.bindNativeEvidence(native); err != nil {
+		return Assessment{}, err
+	}
+	if sources != nil {
+		assessment.Preview, err = assessment.copyPreviews(ctx, sources)
+		if err != nil {
+			return Assessment{}, err
+		}
+	}
+	return assessment, nil
 }

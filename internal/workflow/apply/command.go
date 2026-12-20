@@ -797,15 +797,11 @@ func BuildDiffs(ctx context.Context, result DryRunPlan) (DryRunDiffCollection, e
 	if result.planned.result.Blocked() {
 		return DryRunDiffCollection{}, fmt.Errorf("cannot collect diffs for a blocked plan")
 	}
-	return BuildDryRunDiffs(
+	return buildDryRunDiffs(
 		ctx,
 		result.planned.context.Paths,
-		result.planned.context.Lockfile,
-		result.planned.context.SourceEpoch,
-		result.planned.result.Reconciliation,
-		nil,
+		result.planned.assessment.Preview,
 		result.planned.context.physicalBudget,
-		result.planned.assessment.NativeApproval,
 	)
 }
 

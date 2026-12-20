@@ -104,6 +104,46 @@ func TestApplyIgnoreReportsDeferredWork(t *testing.T) {
 	}
 }
 
+func TestApplyIgnoreDiffUsesOnlyTheExecutableCopies(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	testkit.WriteFile(t, workspace, "daem.toml", `version = 1
+targets = ["codex"]
+[[agent_config]]
+id = "first"
+path = "first.toml"
+source = "./first.toml"
+ownership = "document"
+[[agent_config]]
+id = "second"
+path = "second.toml"
+source = "./second.toml"
+ownership = "document"
+`)
+	testkit.WriteFile(t, workspace, "first.toml", "a=1\n")
+	testkit.WriteFile(t, workspace, "second.toml", "b=1\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")
+	testkit.WriteFile(t, workspace, ".codex/first.toml", "a=2\n")
+	testkit.WriteFile(t, workspace, "first.toml", "a=3\n")
+	testkit.WriteFile(t, workspace, "second.toml", "b=3\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+
+	inspection := nativefixture.RunLifecycleCommand(t, "status", "--manifest", manifest, "--diff")
+	if !strings.Contains(inspection, "-a=2") || !strings.Contains(inspection, "+a=3") || !strings.Contains(inspection, "+b=3") {
+		t.Fatalf("missing independent comparisons: %s", inspection)
+	}
+	preview := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--ignore", "--dry-run", "--diff")
+	if strings.Contains(preview, "a=2") || strings.Contains(preview, "a=3") || !strings.Contains(preview, "-b=1") || !strings.Contains(preview, "+b=3") {
+		t.Fatalf("expected only the executable copy: %s", preview)
+	}
+	testkit.AssertFileContent(t, filepath.Join(workspace, ".codex/first.toml"), "a=2\n")
+	testkit.AssertFileContent(t, filepath.Join(workspace, ".codex/second.toml"), "b=1\n")
+}
+
 func TestApplyIgnoreDefersBothSidesOfConfigMove(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=1\n", "")
 	manifest := fixture.Manifest
