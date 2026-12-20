@@ -5,15 +5,12 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/isty2e/daem/internal/assurance/observe/pipackage"
-	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
+	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	"github.com/isty2e/daem/internal/effect/execute/configrelation"
-	daempaths "github.com/isty2e/daem/internal/paths"
-	"github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -26,9 +23,9 @@ func selectedOrderSequenceKey(edit selecteddoc.SelectedDocumentEdit) relationOrd
 	return relationOrderSequenceKey{edit.Sequence().ClassID(), edit.Sequence().SequenceID()}
 }
 
-func prepareNativeOrderConvergence(ctx context.Context, paths daempaths.Paths, locked lock.File, reconciliation reconcile.Result, orders []selecteddoc.SelectedDocumentEdit, options runOptions) (relationOrderRunResult, error) {
+func prepareNativeOrderConvergence(ctx context.Context, reconciliation reconcile.Result, orders []selecteddoc.SelectedDocumentEdit, options runOptions) (relationOrderRunResult, error) {
 	wanted := make(map[relationOrderSequenceKey]selecteddoc.SelectedDocumentEdit, len(orders))
-	classes := make(map[hostrelation.OrderClassID]selecteddoc.SelectedDocumentEdit)
+	classes := make(map[hostrelation.OrderClassID]bool)
 	hasOrder := false
 	for _, order := range orders {
 		key := selectedOrderSequenceKey(order)
@@ -36,7 +33,7 @@ func prepareNativeOrderConvergence(ctx context.Context, paths daempaths.Paths, l
 			return relationOrderRunResult{}, fmt.Errorf("native selected sequence actor is duplicated")
 		}
 		wanted[key] = order
-		classes[key.classID] = order
+		classes[key.classID] = true
 		_, ordered := order.SelectedSequence().Constraint()
 		hasOrder = hasOrder || ordered
 	}
@@ -48,22 +45,27 @@ func prepareNativeOrderConvergence(ctx context.Context, paths daempaths.Paths, l
 	var decisions []reconcile.RelationOrderDecision
 	var observed []observedOrderClass
 	matched := 0
-	for _, constraint := range locked.Locked.OrderConstraints() {
-		order, owned := classes[constraint.ClassID()]
-		if !owned {
+	for _, work := range options.orderWork {
+		admission := work.Binding.Admission()
+		classID := admission.Capability().ClassID()
+		if _, owned := classes[classID]; !owned {
 			continue
 		}
-		input := relationhost.OrderInput{Paths: paths, Lockfile: locked, Constraint: constraint}
-		if order.DocumentAddress().Target() == target.TargetPi && options.nativeInput != nil {
-			alias, err := pipackage.SettingsDocumentAddress(order.Scope())
+		constraint, ordered := work.Binding.Constraint()
+		if !ordered {
+			actual, err := work.Binding.ObserveRetirement(reconciliation.CarrierRetirementClaims(), observerelation.OrderHandoffs{})
 			if err != nil {
 				return relationOrderRunResult{}, err
 			}
-			if document, _, retained := options.nativeInput.Documents.Evidence().Document(alias); retained {
-				input.PiDocument = &document
+			_, count, err := matchNativeSelectedEdits(wanted, actual, reconciliation, admission)
+			if err != nil {
+				return relationOrderRunResult{}, err
 			}
+			matched += count
+			delete(classes, classID)
+			continue
 		}
-		observation, err := relationhost.ObserveOrder(input)
+		observation, err := observeBoundOrder(work.Binding, options)
 		if err != nil {
 			var blocked []reconcile.RelationOrderDecision
 			for _, reserved := range orders {
@@ -85,7 +87,7 @@ func prepareNativeOrderConvergence(ctx context.Context, paths daempaths.Paths, l
 		if err != nil {
 			return relationOrderRunResult{}, err
 		}
-		classDecisions, count, err := matchNativeSelectedEdits(wanted, actual, reconciliation)
+		classDecisions, count, err := matchNativeSelectedEdits(wanted, actual, reconciliation, admission)
 		if err != nil {
 			return relationOrderRunResult{}, err
 		}
@@ -94,27 +96,7 @@ func prepareNativeOrderConvergence(ctx context.Context, paths daempaths.Paths, l
 		observed = append(observed, observedOrderClass{observation: observation, decisions: classDecisions})
 		delete(classes, constraint.ClassID())
 	}
-	for _, order := range orders {
-		classID := order.Sequence().ClassID()
-		if _, pending := classes[classID]; !pending {
-			continue
-		}
-		if _, ordered := order.SelectedSequence().Constraint(); ordered || order.DocumentAddress().Target() != target.TargetOpenCode {
-			return relationOrderRunResult{}, fmt.Errorf("native selected order class has no locked constraint")
-		}
-		actual, err := relationhost.ObserveOpenCodeRetirementEdits(paths, locked, order.Scope(), reconciliation.CarrierRetirementClaims())
-		if err != nil {
-			return relationOrderRunResult{}, err
-		}
-		classDecisions, count, err := matchNativeSelectedEdits(wanted, actual, reconciliation)
-		if err != nil {
-			return relationOrderRunResult{}, err
-		}
-		matched += count
-		decisions = append(decisions, classDecisions...)
-		delete(classes, classID)
-	}
-	if matched != len(wanted) {
+	if len(classes) != 0 || matched != len(wanted) {
 		return relationOrderRunResult{}, fmt.Errorf("native selected actors changed before publication")
 	}
 	prepared, err := prepareObservedRelationOrders(ctx, reconciliation, decisions, observed, options)
@@ -145,6 +127,7 @@ func matchNativeSelectedEdits(
 	wanted map[relationOrderSequenceKey]selecteddoc.SelectedDocumentEdit,
 	actual []selecteddoc.SelectedDocumentEdit,
 	reconciliation reconcile.Result,
+	admission profile.ExtensionOrderAdmission,
 ) ([]reconcile.RelationOrderDecision, int, error) {
 	var decisions []reconcile.RelationOrderDecision
 	matched := 0
@@ -157,7 +140,7 @@ func matchNativeSelectedEdits(
 			return nil, 0, fmt.Errorf("native selected mutation differs from its reserved actor")
 		}
 		matched++
-		decision, admitted, err := readiness.DecideSelectedExtensionOrder(edit, reconciliation.Relations())
+		decision, admitted, err := readiness.DecideSelectedExtensionOrder(edit, admission, reconciliation.Relations())
 		if err != nil {
 			return nil, 0, err
 		}

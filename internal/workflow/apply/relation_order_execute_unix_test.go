@@ -31,8 +31,8 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/target"
-	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 func TestApplyAuthorityCoversEveryOpenCodeOrderSelectorCandidate(t *testing.T) {
@@ -47,17 +47,7 @@ func TestApplyAuthorityCoversEveryOpenCodeOrderSelectorCandidate(t *testing.T) {
 		target.TargetOpenCode,
 		[]string{"alpha@1", "beta@1"},
 	)
-	selection, err := targetselection.ForDiagnostics([]string{string(target.TargetOpenCode)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	selected, err := reconcile.NewSelectedTargets([]target.Target{target.TargetOpenCode})
-	if err != nil {
-		t.Fatal(err)
-	}
-	planned.context.Lockfile = locked
-	planned.context.Selection = selection
-	planned.assessment.SelectedTargets = selected
+	planned.assessment.Orders = relationOrderTestWork(t, planned.context.Paths, locked)
 
 	evidence, err := buildApplyAuthorityEvidence(t.Context(), planned)
 	if err != nil {
@@ -121,6 +111,7 @@ func TestRelationOrderConvergenceRequiresRenewedRiskAuthorization(t *testing.T) 
 	options := runOptions{
 		projectRoot:       projectRoot,
 		executionGuard:    testApplyExecutionGuard(t, paths),
+		orderWork:         relationOrderTestWork(t, paths, locked),
 		orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders()),
 		validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			return nil
@@ -130,7 +121,6 @@ func TestRelationOrderConvergenceRequiresRenewedRiskAuthorization(t *testing.T) 
 	result, err := runRelationOrderConvergence(
 		t.Context(),
 		paths,
-		locked,
 		initial,
 		options,
 	)
@@ -159,7 +149,6 @@ func TestRelationOrderConvergenceRequiresRenewedRiskAuthorization(t *testing.T) 
 	result, err = runRelationOrderConvergence(
 		t.Context(),
 		paths,
-		locked,
 		initial,
 		options,
 	)
@@ -192,7 +181,6 @@ func TestRelationOrderConvergenceRequiresRenewedRiskAuthorization(t *testing.T) 
 	result, err = runRelationOrderConvergence(
 		t.Context(),
 		paths,
-		locked,
 		initial,
 		options,
 	)
@@ -210,7 +198,7 @@ func TestRelationOrderConvergenceRequiresRenewedRiskAuthorization(t *testing.T) 
 	}
 	completed := result
 	options.nativeOrderResult = &completed
-	result, err = runRelationOrderConvergence(t.Context(), paths, locked, initial, options)
+	result, err = runRelationOrderConvergence(t.Context(), paths, initial, options)
 	if err != nil || authorized != 1 || result.actionCount != 0 || result.results[0].Outcome() != RelationOrderConverged || !result.results[0].Changed() {
 		t.Fatalf("completed order was reauthorized, replayed or lost: result=%#v authorized=%d err=%v", result, authorized, err)
 	}
@@ -222,7 +210,6 @@ func TestRelationOrderConvergenceRequiresRenewedRiskAuthorization(t *testing.T) 
 	result, err = runRelationOrderConvergence(
 		t.Context(),
 		paths,
-		locked,
 		exact,
 		options,
 	)
@@ -260,11 +247,11 @@ func TestRelationOrderConvergenceReportsPartialOpenCodeFailure(t *testing.T) {
 	result, err := runRelationOrderConvergence(
 		ctx,
 		paths,
-		locked,
 		initial,
 		runOptions{
 			projectRoot:       projectRoot,
 			executionGuard:    testApplyExecutionGuard(t, paths),
+			orderWork:         relationOrderTestWork(t, paths, locked),
 			orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders()),
 			validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 				return nil
@@ -401,6 +388,7 @@ func TestRelationOrderObservationFailureSuppressesLaterDelegate(t *testing.T) {
 		reconciliation,
 		observerelation.Batch{},
 		runOptions{
+			orderWork:         relationOrderTestWork(t, paths, combined),
 			orderRiskBaseline: newRelationOrderRiskBaseline(reconciliation.RelationOrders()),
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
@@ -498,6 +486,20 @@ func relationOrderTestPaths(t testing.TB, root string) daempaths.Paths {
 	return paths
 }
 
+func relationOrderTestWork(t testing.TB, paths daempaths.Paths, locked lock.File) []readiness.OrderWork {
+	t.Helper()
+	constraint := locked.Locked.OrderConstraints()[0]
+	admission, ok := hostsurfacecatalog.Product().ExtensionOrderAdmissionForClass(constraint.ClassID())
+	if !ok {
+		t.Fatal("order class is not admitted")
+	}
+	binding, err := relationhost.BindOrder(paths, locked, admission, constraint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []readiness.OrderWork{{Binding: binding}}
+}
+
 func relationOrderTestReconciliation(
 	t testing.TB,
 	paths daempaths.Paths,
@@ -506,15 +508,10 @@ func relationOrderTestReconciliation(
 ) reconcile.Result {
 	t.Helper()
 	constraint := locked.Locked.OrderConstraints()[0]
-	selectedTarget, capability, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-		constraint.ClassID(),
-	)
-	if !admitted {
-		t.Fatal("order class is not admitted")
-	}
-	observation, err := relationhost.ObserveOrder(relationhost.OrderInput{
-		Paths: paths, Lockfile: locked, Constraint: constraint,
-	})
+	binding := relationOrderTestWork(t, paths, locked)[0].Binding
+	admission := binding.Admission()
+	selectedTarget, capability := admission.Target(), admission.Capability()
+	observation, err := binding.Observe(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

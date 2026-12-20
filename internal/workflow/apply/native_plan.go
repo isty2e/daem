@@ -207,56 +207,10 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 		Narrowings:               assessment.Reconciliation.NativeNarrowings(),
 		WholeSources:             assessment.WholeSources,
 	}
-	var nativeOrders []selecteddoc.SelectedDocumentEdit
-	for _, order := range assessment.SequenceEdits {
-		if _, ordered := order.SelectedSequence().Constraint(); !ordered {
-			continue
-		}
-		if assessment.Documents.HasMember(order.DocumentAddress()) {
-			nativeOrders = append(nativeOrders, order)
-		}
+	if err := checkPaths(assessment.Sequences.Separate, native, nativeSupportNamespace); err != nil {
+		return err
 	}
-
-	for _, decision := range assessment.Reconciliation.RelationOrders() {
-		if !decision.RequiresMutation() {
-			continue
-		}
-		found := false
-		for _, order := range nativeOrders {
-			if order.Sequence().SequenceID() != decision.SequenceID() || !order.Changed() {
-				continue
-			}
-			stateInput.SequenceEdits = append(stateInput.SequenceEdits, order)
-			found = true
-		}
-		if !found {
-			for _, constraint := range planned.context.Lockfile.Locked.OrderConstraints() {
-				if constraint.ClassID() != decision.ClassID() {
-					continue
-				}
-				authority, err := relationhost.OrderAuthorityPaths(relationhost.OrderInput{Paths: planned.context.Paths, Lockfile: planned.context.Lockfile, Constraint: constraint})
-				if err != nil {
-					return err
-				}
-				var paths []relationobserve.AuthorityPath
-				for _, selected := range authority {
-					path, err := relationobserve.NewAuthorityPath(selected.Path(), selected.Target(), selected.Scope())
-					if err != nil {
-						return err
-					}
-					paths = append(paths, path)
-				}
-				if err := checkPaths(paths, native, nativeSupportNamespace); err != nil {
-					return err
-				}
-				found = true
-				break
-			}
-			if !found {
-				return nativeSupportError{nativeSupportOrder}
-			}
-		}
-	}
+	stateInput.SequenceEdits = assessment.Sequences.Writes
 	state, err := effectpreparation.PrepareNativeApplyState(ctx, stateInput)
 	if err != nil {
 		return err
@@ -276,7 +230,7 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	if err := assessment.RequireNativeBaseline(documents); err != nil {
 		return err
 	}
-	planned.nativePlan = &nativePlanInputs{state: state, codecs: codecs, stateCodec: codec, statefileCodec: physicalCodec, stateDocuments: documents, orders: nativeOrders}
+	planned.nativePlan = &nativePlanInputs{state: state, codecs: codecs, stateCodec: codec, statefileCodec: physicalCodec, stateDocuments: documents, orders: assessment.Sequences.Checks}
 	if opaque {
 		// The containing invocation checks all selected documents after each command.
 		if len(assessment.NativeUnavailable) != 0 {

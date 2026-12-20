@@ -5,6 +5,10 @@ views {
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
       List outputs follows the separate output inventory flow.
+      Readiness binds each order class before projecting it onto the files the host loads. Pi can reuse
+      the selected settings image. OpenCode loads server and TUI files separately. For Apply, Reconciliation
+      checks which sequences share a document with managed entries, including entries that stay unchanged.
+      A shared order check does not always require a write.
       For a setting release, Readiness supplies the observed bindings and claims. Reconciliation groups
       departures by physical file and retains each binding while its logical destination still needs it.
       Releasing a native key uses the recorded location, even if the selected home has changed.
@@ -43,6 +47,8 @@ views {
     link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
     link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
+    link ../internal/workflow/readiness/extension_order.go 'Select order observations and retained removals'
+    link ../internal/reconcile/build/setting/sequence.go 'Separate joint order edits from independent work'
     link ../internal/workflow/apply/command.go 'Apply preview'
     link ../internal/workflow/nativeconfig/assessment.go 'Shared assessment composition'
 

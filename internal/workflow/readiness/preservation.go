@@ -96,6 +96,10 @@ func (assessment *Assessment) bindNativeDocuments(ctx context.Context, input *Na
 		groups = append(groups, location.Addresses())
 	}
 	assessment.Documents, err = setting.AssessDocuments(ctx, groups, facts.recorded, assessment.Reconciliation)
+	if err != nil || !assessment.UsesNativeDocuments() || assessment.Reconciliation.HasErrors() {
+		return err
+	}
+	assessment.Sequences, err = assessment.documentSequences()
 	return err
 }
 

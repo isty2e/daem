@@ -10,9 +10,9 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
-	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -75,60 +75,54 @@ func (observation OrderObservation) SelectedHandoffEdits(retiring []durablecarri
 	return result, nil
 }
 
-// ObserveOpenCodeRetirementEdits prepares removal-only edits when no locked
-// order class remains. It uses the same inventory and exact-source normalizer
-// as ordered selected edits, without inventing a desired constraint.
-// Still-desired relations are protected without becoming an order class.
-func ObserveOpenCodeRetirementEdits(
-	paths daempaths.Paths,
-	locked lock.File,
-	scope target.Scope,
-	retiring []durablecarrier.ManagedCarrierClaim,
-) ([]selecteddoc.SelectedDocumentEdit, error) {
-	return ObserveOpenCodeHandoffRetirementEdits(paths, locked, scope, retiring, observerelation.OrderHandoffs{})
-}
-
-func ObserveOpenCodeHandoffRetirementEdits(
-	paths daempaths.Paths,
-	locked lock.File,
-	scope target.Scope,
-	retiring []durablecarrier.ManagedCarrierClaim,
-	handoffs observerelation.OrderHandoffs,
-) ([]selecteddoc.SelectedDocumentEdit, error) {
-	relations, err := openCodeRetiringRelations(retiring, scope)
-	if err != nil || len(relations) == 0 {
-		return nil, err
+// BindRetirement protects still-desired relations without inventing an order
+// constraint for a retained removal or handoff.
+func BindRetirement(paths daempaths.Paths, locked lock.File, admission profile.ExtensionOrderAdmission) (OrderBinding, error) {
+	if !admission.RetiresWithoutOrder() || admission.Target() != target.TargetOpenCode {
+		return OrderBinding{}, fmt.Errorf("extension surface does not support removal without order")
 	}
-	capability, admitted := hostsurfacecatalog.Product().ExtensionOrderCapability(target.TargetOpenCode, scope, desiredextension.CarrierOpenCodePlugin)
-	if !admitted {
-		return nil, fmt.Errorf("OpenCode retirement has no admitted scope capability")
+	binding, err := bindOrderScope(paths, admission)
+	if err != nil {
+		return OrderBinding{}, err
 	}
+	scope := admission.Capability().Scope()
 	selection, err := targetselection.ForAvailableTargets([]target.Target{target.TargetOpenCode}, nil)
 	if err != nil {
-		return nil, err
+		return OrderBinding{}, err
 	}
 	records, err := selectedCarrierRecords(locked.Locked.Subjects(), nil, selection)
 	if err != nil {
-		return nil, err
+		return OrderBinding{}, err
 	}
-	var desired []opencodeorder.ScopedRelation
 	for _, record := range records {
 		if record.scope != scope || record.carrier != desiredextension.CarrierOpenCodePlugin {
 			continue
 		}
 		relation, err := opencodeorder.NewScopedRelation(record.key, scope)
 		if err != nil {
-			return nil, err
+			return OrderBinding{}, err
 		}
-		desired = append(desired, relation)
+		binding.openCode.Relations = append(binding.openCode.Relations, relation)
 	}
-	inventory, err := opencodeplugin.ReadInventory(opencodeplugin.InventoryInput{ManifestRoot: paths.ManifestRoot, Scope: scope})
+	return binding, nil
+}
+
+func (binding OrderBinding) ObserveRetirement(retiring []durablecarrier.ManagedCarrierClaim, handoffs observerelation.OrderHandoffs) ([]selecteddoc.SelectedDocumentEdit, error) {
+	if binding.constraint != nil || !binding.admission.RetiresWithoutOrder() {
+		return nil, fmt.Errorf("classless retirement requires a removal-only binding")
+	}
+	input := binding.openCode
+	relations, err := openCodeRetiringRelations(retiring, input.Capability.Scope())
+	if err != nil || len(relations) == 0 {
+		return nil, err
+	}
+	inventory, err := opencodeplugin.ReadInventory(input.Inventory)
 	if err != nil {
 		return nil, err
 	}
 	var edits []selecteddoc.SelectedDocumentEdit
 	for _, document := range inventory.Documents() {
-		view, err := opencodeorder.ReconstructHandoffRetirement(capability, document, desired, relations, handoffs)
+		view, err := opencodeorder.ReconstructHandoffRetirement(input.Capability, document, input.Relations, relations, handoffs)
 		if err != nil {
 			return nil, err
 		}

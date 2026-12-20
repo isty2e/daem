@@ -35,7 +35,7 @@ type ExtensionSurfaceView struct {
 	sourceKind   desiredextension.SourceKind
 	namespace    string
 	routeProfile profile.DelegatedRouteProfile
-	order        profile.ExtensionOrderCapability
+	order        profile.ExtensionOrderAdmission
 	hasOrder     bool
 }
 
@@ -51,6 +51,10 @@ func (view ExtensionSurfaceView) RouteProfile() profile.DelegatedRouteProfile {
 }
 
 func (view ExtensionSurfaceView) OrderCapability() (profile.ExtensionOrderCapability, bool) {
+	return view.order.Capability(), view.hasOrder
+}
+
+func (view ExtensionSurfaceView) OrderAdmission() (profile.ExtensionOrderAdmission, bool) {
 	return view.order, view.hasOrder
 }
 
@@ -93,7 +97,7 @@ func compileExtensionSurfaces(
 		routes[routeProfile.Carrier()] = routeProfile
 	}
 
-	orders := make(map[extensionOrderKey]profile.ExtensionOrderCapability, len(seed.orders))
+	orders := make(map[extensionOrderKey]profile.ExtensionOrderAdmission, len(seed.orders))
 	for _, admission := range seed.orders {
 		capability := admission.Capability()
 		if err := capability.Validate(); err != nil {
@@ -120,7 +124,7 @@ func compileExtensionSurfaces(
 				capability.Scope(),
 			)
 		}
-		orders[key] = capability
+		orders[key] = admission
 	}
 
 	views := make([]ExtensionSurfaceView, 0)
@@ -207,6 +211,19 @@ func compileExtensionSurfaces(
 			orderKey := extensionOrderKey{target: selectedTarget, carrier: parsed, scope: scope}
 			order, hasOrder := orders[orderKey]
 			if hasOrder {
+				keys, err := routeProfile.NativeMembershipKeys()
+				if err != nil {
+					return nil, nil, err
+				}
+				projections := order.Capability().NativeSequences()
+				if order.UsesSettingsImage() && len(projections) != 1 {
+					return nil, nil, fmt.Errorf("shared settings require one order projection for %s/%s", parsed, scope)
+				}
+				for _, projection := range projections {
+					if !slices.Contains(keys, projection.ArrayPath()) {
+						return nil, nil, fmt.Errorf("order projection %q does not refer to a native membership key", projection.SequenceID())
+					}
+				}
 				referencedOrders[orderKey] = struct{}{}
 			}
 			id, err := hostsurface.NewSurfaceID(key)
@@ -366,19 +383,22 @@ func (catalog Catalog) ExtensionOrderCapability(
 func (catalog Catalog) ExtensionOrderCapabilityForClass(
 	classID hostrelation.OrderClassID,
 ) (target.Target, profile.ExtensionOrderCapability, bool) {
-	var selectedTarget target.Target
-	var selected profile.ExtensionOrderCapability
+	admission, ok := catalog.ExtensionOrderAdmissionForClass(classID)
+	return admission.Target(), admission.Capability(), ok
+}
+
+func (catalog Catalog) ExtensionOrderAdmissionForClass(classID hostrelation.OrderClassID) (profile.ExtensionOrderAdmission, bool) {
+	var selected profile.ExtensionOrderAdmission
 	count := 0
 	for _, view := range catalog.ExtensionsInOwnerOrder() {
 		capability, ok := view.OrderCapability()
 		if !ok || capability.ClassID() != classID {
 			continue
 		}
-		selectedTarget = view.Key().Target()
-		selected = capability
+		selected = view.order
 		count++
 	}
-	return selectedTarget, selected, count == 1
+	return selected, count == 1
 }
 
 func (catalog Catalog) LookupExtension(key hostsurface.SurfaceKey) (ExtensionSurfaceView, bool) {

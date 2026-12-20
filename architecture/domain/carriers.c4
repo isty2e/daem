@@ -123,6 +123,16 @@ model {
       link ../../internal/assurance/observe/relation/model.go 'Canonical rows and correlation outcomes'
       link ../../internal/assurance/observe/relation/occurrence.go 'Physical occurrence facts'
     }
+    orderBinding = domainObject 'Order binding' 'One host surface, its candidate paths and the relations to match.' {
+      description '''
+        Readiness binds the host scope and candidate paths before observing the loaded files. The binding keeps
+        the full order even when a file loads only some members. A retained OpenCode removal can require
+        observations without any desired order. Its binding still covers all four candidate paths.
+        Apply reserves these paths and uses the binding again to check fresh content.
+      '''
+      link ../../internal/assurance/observe/relation/host/order.go 'Bind selectors and correlations before reading a sequence'
+      link ../../internal/assurance/observe/relation/host/selected_document.go 'Protect surviving relations during removal'
+    }
     sequenceObservation = domainObject 'Observed relation sequence' 'One OrderClassID plus an independent PhysicalSequenceID.' {
       description '''
         A sequence identifies the observed settings source and its ordered occurrences, including entries outside
@@ -200,7 +210,8 @@ model {
   daem.owners.assurance.attemptHistory .domainRelation daem.owners.realization.executablePlan 'Matches a delegate attempt by plan identity'
   daem.owners.realization.lockSnapshot .domainRelation daem.owners.realization.relationOrder 'Keeps ordered members separately from subject rows'
   daem.owners.realization.relationOrder .domainRelation daem.owners.topology.hostRelation 'Members pair relation subjects with host load IDs'
-  daem.owners.assurance.sequenceObservation .domainRelation daem.owners.realization.relationOrder 'Compares each physical sequence within its class'
+  daem.owners.assurance.orderBinding .domainRelation daem.owners.realization.relationOrder 'Retains the full class when present'
+  daem.owners.assurance.orderBinding .domainRelation daem.owners.assurance.sequenceObservation 'Observes each selected file separately'
 }
 
 views 'Domain model' {
@@ -259,6 +270,7 @@ views 'Domain model' {
       daem.owners.realization.lockSnapshot,
       daem.owners.realization.relationOrder,
       daem.owners.topology.hostRelation,
+      daem.owners.assurance.orderBinding,
       daem.owners.assurance.sequenceObservation
     exclude * -> * where kind is not domainRelation
   }

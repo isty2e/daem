@@ -54,6 +54,7 @@ type runResult struct {
 }
 
 type runOptions struct {
+	orderWork                         []readiness.OrderWork
 	ExecuteEvents                     executionevent.Sink
 	HostRouteExecutor                 subprocess.CommandExecutor
 	HostRouteObserver                 HostRouteObserver
@@ -125,6 +126,7 @@ func runWithOptions(
 	assessment readiness.Assessment,
 	options runOptions,
 ) (result runResult, resultErr error) {
+	options.orderWork = assessment.Orders
 	if assessment.Reconciliation.IsProspective() {
 		return runResult{State: assessment.CurrentState, GlobalCarrierClaims: assessment.GlobalCarrierClaims},
 			errProspectiveCarrierHandoff
@@ -431,7 +433,6 @@ func runHostRoutesOrderDelegatesAndPersistAttemptRecords(
 	orderResult, orderErr := runRelationOrderConvergence(
 		ctx,
 		paths,
-		locked,
 		reconciliation,
 		options,
 	)

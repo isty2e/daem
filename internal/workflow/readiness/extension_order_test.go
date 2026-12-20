@@ -68,9 +68,13 @@ func TestSelectedOrderDecisionRetainsPhysicalSubsetAndClasslessCardinality(t *te
 	writeReadinessFile(t, filepath.Join(root, ".opencode", "opencode.json"), []byte(`{"plugin":["beta@2","foreign@1","alpha@1"]}`))
 	writeReadinessFile(t, filepath.Join(root, ".opencode", "tui.json"), []byte(`{"plugin":["only-foreign@1"]}`))
 	locked := readinessOpenCodeOrderLock(t, root)
-	observation, err := relationhost.ObserveOrder(relationhost.OrderInput{
-		Paths: readinessOrderPaths(t, root), Lockfile: locked, Constraint: locked.Locked.OrderConstraints()[0],
-	})
+	constraint := locked.Locked.OrderConstraints()[0]
+	admission, _ := hostsurfacecatalog.Product().ExtensionOrderAdmissionForClass(constraint.ClassID())
+	binding, err := relationhost.BindOrder(readinessOrderPaths(t, root), locked, admission, constraint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation, err := binding.Observe(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +84,7 @@ func TestSelectedOrderDecisionRetainsPhysicalSubsetAndClasslessCardinality(t *te
 	}
 	count := 0
 	for _, edit := range edits {
-		decision, admitted, err := DecideSelectedExtensionOrder(edit, nil)
+		decision, admitted, err := DecideSelectedExtensionOrder(edit, admission, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +117,7 @@ func TestSelectedOrderDecisionRetainsPhysicalSubsetAndClasslessCardinality(t *te
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, admitted, err := DecideSelectedExtensionOrder(edit, nil); err != nil || admitted {
+		if _, admitted, err := DecideSelectedExtensionOrder(edit, admission, nil); err != nil || admitted {
 			t.Fatal("retirement-only sequence fabricated an order result", err)
 		}
 	}
@@ -137,17 +141,17 @@ func TestClasslessRetirementAdmissionUsesLockedClassAndMatchingClaims(t *testing
 		{"pi_retirement_does_not_read_opencode", lock.File{}, []durablecarrier.ManagedCarrierClaim{piClaim}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if edits, err := observeClasslessRetirementEdits(paths, test.locked, test.claims, reconcile.CarrierHandoffs{}); err != nil || len(edits) != 0 {
+			if edits, err := observeClasslessRetirements(paths, test.locked, test.claims, reconcile.CarrierHandoffs{}); err != nil || len(edits) != 0 {
 				t.Fatal("classless admission read an inapplicable inventory or bypassed the locked class", edits, err)
 			}
 		})
 	}
 	writeReadinessFile(t, config, []byte(`{"plugin":["beta@2"]}`))
-	edits, err := observeClasslessRetirementEdits(paths, lock.File{}, []durablecarrier.ManagedCarrierClaim{claim}, reconcile.CarrierHandoffs{})
-	if err != nil || len(edits) != 2 || !edits[0].Changed() {
-		t.Fatal("classless retirement did not retain its existing and absent document actors", edits, err)
+	work, err := observeClasslessRetirements(paths, lock.File{}, []durablecarrier.ManagedCarrierClaim{claim}, reconcile.CarrierHandoffs{})
+	if err != nil || len(work) != 1 || len(work[0].Edits) != 2 || !work[0].Edits[0].Changed() || len(work[0].Binding.AuthorityPaths()) != 4 {
+		t.Fatal("classless retirement did not retain the loaded documents and all selector candidates", work, err)
 	}
-	for _, edit := range edits {
+	for _, edit := range work[0].Edits {
 		if _, ordered := edit.SelectedSequence().Constraint(); ordered {
 			t.Fatal("classless retirement invented a desired order class")
 		}
@@ -156,12 +160,12 @@ func TestClasslessRetirementAdmissionUsesLockedClassAndMatchingClaims(t *testing
 	if len(renamed.Locked.OrderConstraints()) != 0 {
 		t.Fatal("single desired plugin fixture unexpectedly has an order class")
 	}
-	if _, err := observeClasslessRetirementEdits(paths, renamed, []durablecarrier.ManagedCarrierClaim{claim}, reconcile.CarrierHandoffs{}); err == nil {
+	if _, err := observeClasslessRetirements(paths, renamed, []durablecarrier.ManagedCarrierClaim{claim}, reconcile.CarrierHandoffs{}); err == nil {
 		t.Fatal("a renamed still-desired source was admitted for classless retirement")
 	}
 	unrelated := readinessOrderLock(t, root, desiredextension.CarrierOpenCodePlugin, target.TargetOpenCode, []string{"unrelated@3"})
-	if edits, err := observeClasslessRetirementEdits(paths, unrelated, []durablecarrier.ManagedCarrierClaim{claim}, reconcile.CarrierHandoffs{}); err != nil || len(edits) != 2 || !edits[0].Changed() {
-		t.Fatal("an unrelated desired plugin prevented exact retirement", edits, err)
+	if work, err := observeClasslessRetirements(paths, unrelated, []durablecarrier.ManagedCarrierClaim{claim}, reconcile.CarrierHandoffs{}); err != nil || len(work) != 1 || len(work[0].Edits) != 2 || !work[0].Edits[0].Changed() {
+		t.Fatal("an unrelated desired plugin prevented exact retirement", work, err)
 	}
 }
 

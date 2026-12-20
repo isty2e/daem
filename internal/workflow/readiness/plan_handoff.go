@@ -173,7 +173,7 @@ func planCarrierOrderDecisions(input assessmentPlanInput, planned, actual carrie
 			return nil, fmt.Errorf("plan conditional carrier order: %w", err)
 		}
 		for _, edit := range edits {
-			decision, present, err := DecideSelectedExtensionOrder(edit, planned.relations)
+			decision, present, err := DecideSelectedExtensionOrder(edit, fact.binding.Admission(), planned.relations)
 			if err != nil {
 				return nil, err
 			}

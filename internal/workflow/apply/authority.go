@@ -10,7 +10,6 @@ import (
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -190,24 +189,10 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			return applyAuthorityEvidence{}, err
 		}
 	}
-	for _, constraint := range planned.context.Lockfile.Locked.OrderConstraints() {
-		selectedTarget, _, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-			constraint.ClassID(),
-		)
-		if !admitted || !planned.assessment.SelectedTargets.Contains(selectedTarget) {
-			continue
-		}
-		authorities, err := relationhost.OrderAuthorityPaths(relationhost.OrderInput{
-			Paths:      planned.context.Paths,
-			Lockfile:   planned.context.Lockfile,
-			Constraint: constraint,
-		})
-		if err != nil {
-			return applyAuthorityEvidence{}, fmt.Errorf(
-				"derive extension order authority for class %q: %w",
-				constraint.ClassID(),
-				err,
-			)
+	for _, work := range planned.assessment.Orders {
+		authorities := work.Binding.AuthorityPaths()
+		if len(authorities) == 0 {
+			return applyAuthorityEvidence{}, fmt.Errorf("extension order has no assessed authority")
 		}
 		for _, authority := range authorities {
 			if err := builder.AddPhysicalPair(

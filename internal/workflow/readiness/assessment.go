@@ -14,7 +14,6 @@ import (
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
@@ -49,7 +48,7 @@ type Assessment struct {
 	MCPProjections         []mcpobserve.LockedProjectionObservation
 	Reconciliation         reconcile.Result
 	RelationObservations   relationobserve.Batch
-	SequenceEdits          []selecteddoc.SelectedDocumentEdit
+	Orders                 []OrderWork
 	Owner                  stateauthority.Authority
 	OwnerReference         pathauthority.Reference
 	Ownership              []observe.OwnershipObservation
@@ -59,6 +58,7 @@ type Assessment struct {
 	NativeSources          []lockobserve.NativeSourceObservation
 	WholeSources           []lock.LockedSubjectContract
 	Documents              setting.DocumentCohort
+	Sequences              DocumentSequences
 	Preservation           setting.Preservation
 	NativeApproval         []journalobservation.ApprovalEvidence
 	NativeUnavailable      []*journalnamespace.UnavailableDocument
@@ -507,14 +507,14 @@ func buildAssessment(
 			if err != nil {
 				return Assessment{}, err
 			}
-			assessment.SequenceEdits = append(assessment.SequenceEdits, edits...)
+			assessment.Orders = append(assessment.Orders, OrderWork{Binding: fact.binding, Edits: edits})
 		}
 	}
-	edits, err := observeClasslessRetirementEdits(paths, locked, retiring, handoffs)
+	retirements, err := observeClasslessRetirements(paths, locked, retiring, handoffs)
 	if err != nil {
 		return Assessment{}, err
 	}
-	assessment.SequenceEdits = append(assessment.SequenceEdits, edits...)
+	assessment.Orders = append(assessment.Orders, retirements...)
 	return assessment, nil
 }
 

@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
-	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
@@ -376,63 +375,30 @@ func admittedOrderClasses(current commandPlan) ([]operationplan.OrderClassWork, 
 }
 
 func admittedOrderClassFacts(current commandPlan) ([]admittedOrderClass, error) {
-	decisions := current.assessment.ReservationReconciliation().RelationOrders()
-	classes := make(map[string][]reconcile.RelationOrderDecision)
-	for _, decision := range decisions {
-		key := string(decision.ClassID())
-		classes[key] = append(classes[key], decision)
+	classes, err := assessedOrderClasses(current.assessment.Orders, current.assessment.ReservationReconciliation().RelationOrders())
+	if err != nil {
+		return nil, err
 	}
-	selected := make(map[string]struct{})
-	for _, selectedTarget := range current.context.Selection.Targets() {
-		selected[string(selectedTarget)] = struct{}{}
+	nativeSequences := make(map[relationOrderSequenceKey]bool)
+	if current.nativePlan != nil {
+		for _, order := range current.nativePlan.orders {
+			nativeSequences[selectedOrderSequenceKey(order)] = true
+		}
 	}
 	result := make([]admittedOrderClass, 0, len(classes))
-	for _, constraint := range current.context.Lockfile.Locked.OrderConstraints() {
-		classID := string(constraint.ClassID())
-		classDecisions, planned := classes[classID]
-		if !planned {
-			continue
-		}
-		selectedTarget, capability, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-			constraint.ClassID(),
-		)
-		if !admitted {
-			return nil, fmt.Errorf(
-				"locked extension order class %q has no unique profile owner",
-				constraint.ClassID(),
-			)
-		}
-		if _, ok := selected[string(selectedTarget)]; !ok {
-			continue
-		}
-		nativeSequences := make(map[relationOrderSequenceKey]bool)
-		if current.nativePlan != nil {
-			for _, order := range current.nativePlan.state.SequenceEdits() {
-				nativeSequences[selectedOrderSequenceKey(order)] = true
-			}
-			for _, order := range current.nativePlan.orders {
-				nativeSequences[selectedOrderSequenceKey(order)] = true
-			}
-		}
+	for _, class := range classes {
+		admission := class.binding.Admission()
 		requiresMutation := false
-		for _, decision := range classDecisions {
+		for _, decision := range class.decisions {
 			key := relationOrderSequenceKey{decision.ClassID(), decision.SequenceID()}
 			requiresMutation = requiresMutation || decision.RequiresMutation() && !nativeSequences[key]
 		}
 		result = append(result, admittedOrderClass{
-			target:           selectedTarget,
-			scope:            capability.Scope(),
-			classID:          classID,
-			fingerprint:      constraint.Fingerprint(),
+			target: admission.Target(), scope: admission.Capability().Scope(),
+			classID:          string(class.constraint.ClassID()),
+			fingerprint:      class.constraint.Fingerprint(),
 			requiresMutation: requiresMutation,
 		})
-	}
-	if len(result) != len(classes) {
-		return nil, fmt.Errorf(
-			"planned extension order matched %d locked classes, want %d",
-			len(result),
-			len(classes),
-		)
 	}
 	return result, nil
 }

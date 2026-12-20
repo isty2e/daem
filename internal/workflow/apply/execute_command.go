@@ -791,7 +791,9 @@ func executeWithDependencies(
 					if nativeDelegatesScheduled(reconciliation.Delegates()) {
 						orders = nil
 					}
-					segment, err := executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, plan, orders, executionOptions)
+					phaseOptions := executionOptions
+					phaseOptions.orderWork = current.assessment.Orders
+					segment, err := executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, plan, orders, phaseOptions)
 					if err == nil && segment.applied.ExecutionAttempted {
 						settled, present := segment.applied.NativeSettlement()
 						if !present {
@@ -839,6 +841,7 @@ func executeWithDependencies(
 						input.Filesystem = options.NativeFilesystem
 					}
 					phaseOptions := executionOptions
+					phaseOptions.orderWork = current.assessment.Orders
 					phaseOptions.deferredNativeOrders = nil
 					return executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, remainder.plan, current.nativePlan.orders, phaseOptions)
 				}

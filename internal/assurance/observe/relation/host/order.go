@@ -12,7 +12,6 @@ import (
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/opencodeorder"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
-	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -22,26 +21,34 @@ import (
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
-// OrderInput selects one locked class and its host roots. PiDocument reuses
-// an already observed settings image instead of reading that layer again.
-type OrderInput struct {
-	Paths      daempaths.Paths
-	Lockfile   lock.File
-	Constraint hostrelation.RelationOrderConstraint
-	PiDocument *aggregate.Document
+// OrderBinding pins the complete class, correlations and candidate namespaces
+// at assessment. A physical decision may cover only a subset of these members.
+type OrderBinding struct {
+	admission  profile.ExtensionOrderAdmission
+	authority  []relationobserve.AuthorityPath
+	constraint *hostrelation.RelationOrderConstraint
+	shared     aggregate.DocumentAddress
+	settings   observepipackage.SettingsInput
+	pi         piorder.LoadedOrderInput
+	openCode   observeopencode.OrderInput
 }
 
-// OrderAuthorityPath is one target-visible path whose existence or content can
-// affect selection and mutation of an admitted extension-order sequence.
-type OrderAuthorityPath struct {
-	path   string
-	target target.Target
-	scope  target.Scope
+func (binding OrderBinding) Admission() profile.ExtensionOrderAdmission { return binding.admission }
+
+func (binding OrderBinding) Constraint() (hostrelation.RelationOrderConstraint, bool) {
+	if binding.constraint == nil {
+		return hostrelation.RelationOrderConstraint{}, false
+	}
+	return *binding.constraint, true
 }
 
-func (authority OrderAuthorityPath) Path() string          { return authority.path }
-func (authority OrderAuthorityPath) Target() target.Target { return authority.target }
-func (authority OrderAuthorityPath) Scope() target.Scope   { return authority.scope }
+func (binding OrderBinding) SharedDocument() (aggregate.DocumentAddress, bool) {
+	return binding.shared, binding.admission.UsesSettingsImage()
+}
+
+func (binding OrderBinding) AuthorityPaths() []relationobserve.AuthorityPath {
+	return slices.Clone(binding.authority)
+}
 
 // PhysicalOrderObservation owns one canonical current physical sequence.
 type PhysicalOrderObservation struct {
@@ -67,187 +74,157 @@ func (observation OrderObservation) Physical() []PhysicalOrderObservation {
 	return append([]PhysicalOrderObservation(nil), observation.physical...)
 }
 
-// OrderAuthorityPaths returns the complete static path set whose selection may
-// change before post-carrier reobservation.
-func OrderAuthorityPaths(input OrderInput) ([]OrderAuthorityPath, error) {
-	if err := input.Constraint.Validate(); err != nil {
-		return nil, fmt.Errorf("extension order constraint: %w", err)
+// BindOrder translates the lock once, before any per-document projection.
+func BindOrder(paths daempaths.Paths, locked lock.File, admission profile.ExtensionOrderAdmission, constraint hostrelation.RelationOrderConstraint) (OrderBinding, error) {
+	if err := constraint.Validate(); err != nil {
+		return OrderBinding{}, fmt.Errorf("extension order constraint: %w", err)
 	}
-	selectedTarget, capability, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-		input.Constraint.ClassID(),
-	)
-	if !admitted {
-		return nil, fmt.Errorf(
-			"locked extension order class %q has no unique profile owner",
-			input.Constraint.ClassID(),
-		)
+	if err := relationobserve.ValidateOrderConstraintBudget(constraint); err != nil {
+		return OrderBinding{}, err
 	}
-
-	var paths []string
-	switch selectedTarget {
+	capability := admission.Capability()
+	if capability.ClassID() != constraint.ClassID() {
+		return OrderBinding{}, fmt.Errorf("extension order constraint has a different owner")
+	}
+	binding, err := bindOrderScope(paths, admission)
+	if err != nil {
+		return OrderBinding{}, err
+	}
+	binding.constraint = &constraint
+	switch admission.Target() {
 	case target.TargetPi:
-		path, err := observepipackage.SettingsPath(observepipackage.SettingsInput{
-			WorkDir:     input.Paths.ManifestRoot,
-			ProjectRoot: input.Paths.ManifestRoot,
-			Scope:       capability.Scope(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		paths = []string{path}
+		binding.pi, err = bindPiOrder(paths, locked, binding.authority[0].Path(), capability, constraint)
 	case target.TargetOpenCode:
-		var err error
-		paths, err = observeopencode.OrderAuthorityPaths(observeopencode.InventoryInput{
-			ManifestRoot: input.Paths.ManifestRoot,
-			Scope:        capability.Scope(),
-		})
-		if err != nil {
-			return nil, err
-		}
-	default:
-		return nil, fmt.Errorf(
-			"extension order class %q resolved to unsupported target %q",
-			input.Constraint.ClassID(),
-			selectedTarget,
-		)
+		binding.openCode.Constraint = constraint
+		binding.openCode.Relations, err = openCodeOrderRelations(locked, capability, constraint)
 	}
-
-	result := make([]OrderAuthorityPath, 0, len(paths))
-	for _, path := range paths {
-		result = append(result, OrderAuthorityPath{
-			path: path, target: selectedTarget, scope: capability.Scope(),
-		})
+	if err != nil {
+		return OrderBinding{}, err
 	}
-	return result, nil
+	return binding, nil
 }
 
-// ObserveOrder dispatches one locked class to its admitted host observer and
-// returns only canonical sequence evidence.
-func ObserveOrder(input OrderInput) (OrderObservation, error) {
-	if err := input.Constraint.Validate(); err != nil {
-		return OrderObservation{}, fmt.Errorf("extension order constraint: %w", err)
+func bindOrderScope(paths daempaths.Paths, admission profile.ExtensionOrderAdmission) (OrderBinding, error) {
+	capability := admission.Capability()
+	if err := capability.Validate(); err != nil {
+		return OrderBinding{}, err
 	}
-	if err := relationobserve.ValidateOrderConstraintBudget(input.Constraint); err != nil {
-		return OrderObservation{}, err
-	}
-	selectedTarget, capability, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-		input.Constraint.ClassID(),
-	)
-	if !admitted {
-		return OrderObservation{}, fmt.Errorf(
-			"locked extension order class %q has no unique profile owner",
-			input.Constraint.ClassID(),
-		)
-	}
-
-	var physical []PhysicalOrderObservation
-	var piObservation *piorder.OrderObservation
-	var openCodeObservation *opencodeorder.OrderObservation
-	switch selectedTarget {
+	binding := OrderBinding{admission: admission}
+	scope := capability.Scope()
+	var candidates []string
+	switch admission.Target() {
 	case target.TargetPi:
-		relations, err := piOrderRelations(
-			input.Lockfile,
-			capability,
-			input.Constraint,
-			input.Paths.ManifestRoot,
-		)
+		binding.settings = observepipackage.SettingsInput{WorkDir: paths.ManifestRoot, ProjectRoot: paths.ManifestRoot, Scope: scope}
+		path, err := observepipackage.SettingsPath(binding.settings)
 		if err != nil {
-			return OrderObservation{}, err
+			return OrderBinding{}, err
 		}
-		settings := observepipackage.SettingsInput{
-			WorkDir: input.Paths.ManifestRoot, ProjectRoot: input.Paths.ManifestRoot, Scope: capability.Scope(),
+		candidates = []string{path}
+		if scope == target.ScopeGlobal {
+			binding.settings.ConfigRoot = filepath.Dir(path)
 		}
-		var document aggregate.Document
-		if input.PiDocument != nil {
-			document = *input.PiDocument
+	case target.TargetOpenCode:
+		input := observeopencode.InventoryInput{ManifestRoot: paths.ManifestRoot, Scope: scope}
+		var err error
+		candidates, err = observeopencode.OrderAuthorityPaths(input)
+		if err != nil {
+			return OrderBinding{}, err
+		}
+		if scope == target.ScopeGlobal && len(candidates) != 0 {
+			input.ConfigRoot = filepath.Dir(candidates[0])
+		}
+		binding.openCode = observeopencode.OrderInput{Inventory: input, Capability: capability}
+	default:
+		return OrderBinding{}, fmt.Errorf("unsupported order target %q", admission.Target())
+	}
+	projections := capability.NativeSequences()
+	if len(candidates) != len(projections) {
+		return OrderBinding{}, fmt.Errorf("order authority does not cover the admitted sequences")
+	}
+	for _, path := range candidates {
+		authority, err := relationobserve.NewAuthorityPath(path, admission.Target(), scope)
+		if err != nil {
+			return OrderBinding{}, err
+		}
+		binding.authority = append(binding.authority, authority)
+	}
+	if admission.UsesSettingsImage() {
+		address, err := aggregate.NewDocumentAddress(admission.Target(), scope, projections[0].Destination())
+		if err != nil {
+			return OrderBinding{}, err
+		}
+		binding.shared = address
+	}
+	return binding, nil
+}
+
+// Observe reads the selected host again without selecting a new scope or
+// rebuilding desired correlations. A shared image belongs to this generation.
+func (binding OrderBinding) Observe(shared *aggregate.Document) (OrderObservation, error) {
+	if binding.constraint == nil || (shared != nil && !binding.admission.UsesSettingsImage()) {
+		return OrderObservation{}, fmt.Errorf("missing order constraint or unsupported shared observation")
+	}
+	capability := binding.admission.Capability()
+	switch binding.admission.Target() {
+	case target.TargetPi:
+		input := binding.pi
+		if shared != nil {
+			input.Document = *shared
 		} else {
-			inventory, err := observepipackage.ReadSettings(settings)
+			inventory, err := observepipackage.ReadSettings(binding.settings)
 			if err != nil {
 				return OrderObservation{}, err
 			}
-			document = inventory.Document()
+			input.Document = inventory.Document()
 		}
-		observation, err := reconstructPiOrder(input, settings, relations, capability, document)
+		observation, err := piorder.ReconstructOrder(input)
 		if err != nil {
 			return OrderObservation{}, err
 		}
-		physical = append(physical, PhysicalOrderObservation{
-			sequence: observation.Sequence(),
-		})
-		piObservation = &observation
+		return newOrderObservation(capability, []PhysicalOrderObservation{{sequence: observation.Sequence()}}, &observation, nil)
 	case target.TargetOpenCode:
-		relations, err := openCodeOrderRelations(
-			input.Lockfile,
-			capability,
-			input.Constraint,
-		)
+		observation, err := observeopencode.ReadOrder(binding.openCode)
 		if err != nil {
 			return OrderObservation{}, err
 		}
-		observation, err := observeopencode.ReadOrder(observeopencode.OrderInput{
-			Capability: capability,
-			Inventory: observeopencode.InventoryInput{
-				ManifestRoot: input.Paths.ManifestRoot,
-				Scope:        capability.Scope(),
-			},
-			Constraint: input.Constraint,
-			Relations:  relations,
-		})
-		if err != nil {
-			return OrderObservation{}, err
-		}
+		var physical []PhysicalOrderObservation
 		for _, document := range observation.Documents() {
-			physical = append(physical, PhysicalOrderObservation{
-				sequence: document.Sequence(),
-			})
+			physical = append(physical, PhysicalOrderObservation{sequence: document.Sequence()})
 		}
-		openCodeObservation = &observation
+		return newOrderObservation(capability, physical, nil, &observation)
 	default:
-		return OrderObservation{}, fmt.Errorf(
-			"extension order class %q resolved to unsupported target %q",
-			input.Constraint.ClassID(),
-			selectedTarget,
-		)
+		return OrderObservation{}, fmt.Errorf("unsupported order target %q", binding.admission.Target())
 	}
-	return newOrderObservation(
-		capability,
-		physical,
-		piObservation,
-		openCodeObservation,
-	)
 }
 
-func reconstructPiOrder(input OrderInput, settings observepipackage.SettingsInput, relations []relationobserve.CorrelationKey, capability profile.ExtensionOrderCapability, document aggregate.Document) (piorder.OrderObservation, error) {
-	home, err := input.Paths.UserHomeDir()
+func bindPiOrder(paths daempaths.Paths, locked lock.File, path string, capability profile.ExtensionOrderCapability, constraint hostrelation.RelationOrderConstraint) (piorder.LoadedOrderInput, error) {
+	home, err := paths.UserHomeDir()
 	if err != nil {
-		return piorder.OrderObservation{}, err
-	}
-	path, err := observepipackage.SettingsPath(settings)
-	if err != nil {
-		return piorder.OrderObservation{}, err
+		return piorder.LoadedOrderInput{}, err
 	}
 	settingsContext, err := extensiontopology.NewLocalSourceContext(filepath.Dir(path), home)
 	if err != nil {
-		return piorder.OrderObservation{}, err
+		return piorder.LoadedOrderInput{}, err
 	}
-	commandContext, err := extensiontopology.NewLocalSourceContext(input.Paths.ManifestRoot, home)
+	commandContext, err := extensiontopology.NewLocalSourceContext(paths.ManifestRoot, home)
 	if err != nil {
-		return piorder.OrderObservation{}, err
+		return piorder.LoadedOrderInput{}, err
 	}
-
-	bound := make([]piorder.ScopedRelation, 0, len(relations))
-	for _, relation := range relations {
-		value, err := piorder.NewScopedRelation(relation, capability.Scope(), commandContext)
+	input := piorder.LoadedOrderInput{
+		Scope: capability.Scope(), Capability: capability, SettingsContext: settingsContext, Constraint: constraint,
+	}
+	for index, member := range constraint.Members() {
+		key, err := lockedOrderCorrelation(locked, capability, member)
 		if err != nil {
-			return piorder.OrderObservation{}, err
+			return piorder.LoadedOrderInput{}, fmt.Errorf("Pi order member[%d]: %w", index, err)
 		}
-		bound = append(bound, value)
+		relation, err := piorder.NewScopedRelation(key, capability.Scope(), commandContext)
+		if err != nil {
+			return piorder.LoadedOrderInput{}, err
+		}
+		input.Relations = append(input.Relations, relation)
 	}
-
-	return piorder.ReconstructOrder(piorder.LoadedOrderInput{
-		Scope: settings.Scope, Capability: capability, SettingsContext: settingsContext,
-		Document: document, Constraint: input.Constraint, Relations: bound,
-	})
+	return input, nil
 }
 
 func newOrderObservation(
@@ -338,28 +315,6 @@ func newOrderObservation(
 		pi:       piObservation,
 		openCode: openCodeObservation,
 	}, nil
-}
-
-func piOrderRelations(
-	locked lock.File,
-	capability profile.ExtensionOrderCapability,
-	constraint hostrelation.RelationOrderConstraint,
-	commandRoot string,
-) ([]relationobserve.CorrelationKey, error) {
-	relations := make([]relationobserve.CorrelationKey, 0, len(constraint.Members()))
-	for index, member := range constraint.Members() {
-		key, err := lockedOrderCorrelation(locked, capability, member)
-		if err != nil {
-			return nil, fmt.Errorf("Pi order member[%d]: %w", index, err)
-		}
-		if index == 0 {
-			if _, err := piorder.CleanPackageRoot("Pi package command root", commandRoot); err != nil {
-				return nil, fmt.Errorf("Pi order member[%d]: %w", index, err)
-			}
-		}
-		relations = append(relations, key)
-	}
-	return relations, nil
 }
 
 func openCodeOrderRelations(

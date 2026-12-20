@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/isty2e/daem/internal/assurance/observe/pipackage"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
@@ -15,9 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
-	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
@@ -177,10 +174,57 @@ type observedOrderClass struct {
 	decisions   []reconcile.RelationOrderDecision
 }
 
+// A decision can describe a loaded subset. Keep the full assessed constraint
+// for reservations and reobservation instead of extending that subset by guess.
+type assessedOrderClass struct {
+	binding    relationhost.OrderBinding
+	constraint hostrelation.RelationOrderConstraint
+	decisions  []reconcile.RelationOrderDecision
+}
+
+func assessedOrderClasses(work []readiness.OrderWork, decisions []reconcile.RelationOrderDecision) ([]assessedOrderClass, error) {
+	pending := make(map[hostrelation.OrderClassID][]reconcile.RelationOrderDecision)
+	for _, decision := range decisions {
+		pending[decision.ClassID()] = append(pending[decision.ClassID()], decision)
+	}
+	classes := make([]assessedOrderClass, 0, len(pending))
+	for _, group := range work {
+		constraint, ordered := group.Binding.Constraint()
+		if !ordered {
+			continue
+		}
+		id := constraint.ClassID()
+		rows := pending[id]
+		if len(rows) == 0 {
+			continue
+		}
+		admission := group.Binding.Admission()
+		capability := admission.Capability()
+		for _, row := range rows {
+			if row.Target() != admission.Target() || row.Scope() != capability.Scope() || !capability.AdmitsPhysicalSequenceID(row.SequenceID()) {
+				return nil, fmt.Errorf("extension order sequence %q is outside its assessed surface", row.SequenceID())
+			}
+		}
+		classes = append(classes, assessedOrderClass{group.Binding, constraint, rows})
+		delete(pending, id)
+	}
+	if len(pending) != 0 {
+		return nil, fmt.Errorf("extension order decisions have no assessed class")
+	}
+	return classes, nil
+}
+
+func observeBoundOrder(binding relationhost.OrderBinding, options runOptions) (relationhost.OrderObservation, error) {
+	if address, shared := binding.SharedDocument(); shared && options.nativeInput != nil {
+		if document, _, retained := options.nativeInput.Documents.Evidence().Document(address); retained {
+			return binding.Observe(&document)
+		}
+	}
+	return binding.Observe(nil)
+}
+
 func prepareRelationOrderConvergence(
 	ctx context.Context,
-	paths daempaths.Paths,
-	locked lock.File,
 	reconciliation reconcile.Result,
 	options runOptions,
 ) (relationOrderRunResult, error) {
@@ -196,42 +240,17 @@ func prepareRelationOrderConvergence(
 		return relationOrderRunResult{}, err
 	}
 
-	selectedClasses := make(map[hostrelation.OrderClassID]struct{})
-	for _, decision := range initial {
-		selectedClasses[decision.ClassID()] = struct{}{}
+	classes, err := assessedOrderClasses(options.orderWork, initial)
+	if err != nil {
+		return relationOrderRunResult{}, err
 	}
-	observed := make([]observedOrderClass, 0, len(selectedClasses))
+	observed := make([]observedOrderClass, 0, len(classes))
 	freshDecisions := make([]reconcile.RelationOrderDecision, 0, len(initial))
-	matchedClasses := 0
-	for _, constraint := range locked.Locked.OrderConstraints() {
-		if _, selected := selectedClasses[constraint.ClassID()]; !selected {
-			continue
-		}
-		matchedClasses++
-		selectedTarget, capability, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-			constraint.ClassID(),
-		)
-		if !admitted {
-			return relationOrderRunResult{}, fmt.Errorf(
-				"locked extension order class %q has no unique profile owner",
-				constraint.ClassID(),
-			)
-		}
-		orderInput := relationhost.OrderInput{
-			Paths:      paths,
-			Lockfile:   locked,
-			Constraint: constraint,
-		}
-		if selectedTarget == target.TargetPi && options.nativeInput != nil {
-			alias, err := pipackage.SettingsDocumentAddress(capability.Scope())
-			if err != nil {
-				return relationOrderRunResult{}, err
-			}
-			if document, _, retained := options.nativeInput.Documents.Evidence().Document(alias); retained {
-				orderInput.PiDocument = &document
-			}
-		}
-		observation, err := relationhost.ObserveOrder(orderInput)
+	for _, class := range classes {
+		constraint := class.constraint
+		admission := class.binding.Admission()
+		selectedTarget, capability := admission.Target(), admission.Capability()
+		observation, err := observeBoundOrder(class.binding, options)
 		if err != nil {
 			for _, sequenceID := range capability.PhysicalSequenceIDs() {
 				if retained, owned := completedOrDeferredOrderDecisions(initial, options, relationOrderSequenceKey{constraint.ClassID(), sequenceID}); owned {
@@ -282,13 +301,6 @@ func prepareRelationOrderConvergence(
 			observation: observation,
 			decisions:   ordinaryDecisions,
 		})
-	}
-	if matchedClasses != len(selectedClasses) {
-		return relationOrderRunResult{}, fmt.Errorf(
-			"post-carrier extension order matched %d locked classes, want %d",
-			matchedClasses,
-			len(selectedClasses),
-		)
 	}
 	return prepareObservedRelationOrders(ctx, reconciliation, freshDecisions, observed, options)
 }
@@ -384,11 +396,10 @@ func prepareObservedRelationOrders(
 func runRelationOrderConvergence(
 	ctx context.Context,
 	paths daempaths.Paths,
-	locked lock.File,
 	reconciliation reconcile.Result,
 	options runOptions,
 ) (relationOrderRunResult, error) {
-	result, err := prepareRelationOrderConvergence(ctx, paths, locked, reconciliation, options)
+	result, err := prepareRelationOrderConvergence(ctx, reconciliation, options)
 	if options.nativeOrderResult != nil {
 		for _, completed := range options.nativeOrderResult.results {
 			found := false

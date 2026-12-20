@@ -173,13 +173,13 @@ func TestExtensionOrderCapabilityRejectsPartialAndCollidingContracts(t *testing.
 		}
 	}
 
-	first := extensionOrderCapabilityRow{
+	first := ExtensionOrderAdmission{
 		target:     target.TargetOpenCode,
 		capability: mustExtensionOrderCapability(base),
 	}
 	duplicate := first
 	if err := validateExtensionOrderCapabilityCatalog(
-		[]extensionOrderCapabilityRow{first, duplicate},
+		[]ExtensionOrderAdmission{first, duplicate},
 	); err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatalf("duplicate catalog error = %v", err)
 	}

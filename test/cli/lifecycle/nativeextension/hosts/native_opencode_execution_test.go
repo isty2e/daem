@@ -16,6 +16,7 @@ import (
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	clipkg "github.com/isty2e/daem/internal/cli"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
 	opencodeconfig "github.com/isty2e/daem/internal/realization/configrelation/opencode"
 	"github.com/isty2e/daem/internal/target"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
@@ -199,6 +200,55 @@ func TestNativeOpenCodeDirectRemovalAndOrder(t *testing.T) {
 			testkit.AssertNoRecoveryArtifacts(t, f.workspace)
 		})
 	}
+}
+
+func TestNativeOpenCodeOrderWithSharedAndSeparateDocuments(t *testing.T) {
+	f := newNativeOpenCodeFixture(t, target.ScopeProject, target.ScopeGlobal, true)
+	f.declaration += "\n[[extension]]\nid='beta'\ntargets=['opencode']\ncarrier='opencode-plugin'\nscope='project'\nsource={host_source='@acme/beta@1'}\n"
+	testkit.WriteFile(t, f.workspace, "daem.toml", f.declaration)
+	f.setPayload(t, `{"plugin":["@acme/alpha@1","@acme/beta@1","@acme/foreign@1"],"keep":true}`)
+	f.require(t, "lock")
+	f.require(t, "apply", "--yes")
+	f.declaration += "\n[[agent_config]]\nid='theme'\ntargets=['opencode']\nscope='project'\npath='.opencode/tui.json'\nsource='./theme.json'\nownership='keys'\n"
+	testkit.WriteFile(t, f.workspace, "theme.json", `{"theme":"dark"}`)
+	testkit.WriteFile(t, f.workspace, "daem.toml", f.declaration)
+	for _, name := range []string{"opencode.json", "tui.json"} {
+		testkit.WriteFile(t, f.config, name, `{"plugin":["@acme/beta@1","@acme/alpha@1","@acme/foreign@1"],"keep":true}`)
+	}
+	f.require(t, "lock")
+	f.require(t, "apply", "--yes")
+	f.requireSources(t, "@acme/alpha@1", "@acme/beta@1", "@acme/foreign@1")
+	f.require(t, "status", "--check")
+	testkit.AssertFileContent(t, f.calls, "@acme/alpha@1\n@acme/beta@1\n")
+}
+
+func TestNativeOpenCodeOrderPreservesRetainedMCP(t *testing.T) {
+	f := newNativeOpenCodeFixture(t, target.ScopeGlobal, target.ScopeProject, false)
+	home := filepath.Join(os.Getenv("HOME"), ".config")
+	t.Setenv("XDG_CONFIG_HOME", home)
+	f.config = filepath.Join(home, "opencode")
+	t.Setenv("DAEM_TEST_OC_CONFIG", f.config)
+	testkit.WriteFile(t, f.config, "opencode.json", "{}")
+	f.declaration += "\n[[extension]]\nid='beta'\ntargets=['opencode']\ncarrier='opencode-plugin'\nscope='global'\nsource={host_source='@acme/beta@1'}\n"
+	testkit.WriteFile(t, f.workspace, "daem.toml", f.declaration)
+	f.setPayload(t, `{"plugin":["@acme/alpha@1","@acme/beta@1"],"keep":true}`)
+	f.require(t, "lock")
+	f.require(t, "apply", "--yes")
+	alternate := filepath.Join(f.config, "opencode.jsonc")
+	if err := os.Remove(alternate); err != nil {
+		t.Fatal(err)
+	}
+	f.declaration += "\n[[mcp_server]]\nname='search'\ntargets=['opencode']\nscope='global'\ntransport='stdio'\ncommand='echo'\n"
+	testkit.WriteFile(t, f.workspace, "daem.toml", f.declaration)
+	f.require(t, "lock")
+	f.require(t, "apply", "--yes")
+	server := filepath.Join(f.config, "opencode.json")
+	testkit.WriteFile(t, f.config, "opencode.json", `{"plugin":["@acme/beta@1","@acme/alpha@1"],"mcp":{"search":{"type":"local","command":["echo"]}},"keep":true}`)
+	f.require(t, "apply", "--yes")
+	nativefixture.RequireSharedValues(t, configdocument.JSON, testkit.ReadFile(t, server), `{"plugin":["@acme/alpha@1","@acme/beta@1"],"mcp":{"search":{"type":"local","command":["echo"]}},"keep":true}`, true)
+	testkit.AssertPathMissing(t, alternate)
+	f.require(t, "status", "--check")
+	testkit.AssertFileContent(t, f.calls, "@acme/alpha@1\n@acme/beta@1\n")
 }
 
 func TestNativeOpenCodeAndPiOrderCompletionIsPerClass(t *testing.T) {
