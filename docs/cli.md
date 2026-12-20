@@ -504,6 +504,12 @@ Output inventory v9 separates [the five roles of a managed script](#list).
 Update readers of `targets`: an unresolved match can select a row without
 adding a confirmed user to it.
 
+In plan v28, a blocked `apply --dry-run --json` returns the plan and exits `1`
+if daem could assess the work. Check `diagnostics` as well as `actions`: two
+changes can conflict even when each would work alone. When `guidance` includes
+a command, its `argv` previews a repair for the affected settings. Review that
+preview before deciding whether to apply the repair.
+
 Consumers must first distinguish `result_type: "cli_error"` from the expected
 ordinary command envelope, inspect that family's `schema_version`, and reject
 unsupported versions before interpreting its other fields. A consumer must not
@@ -1330,7 +1336,7 @@ an earlier preview. Neither command accepts `--expect-plan`, `--only`,
 `--manage-existing` or `--ignore`. Daem rechecks the selection and the
 direction of the change under the write leases.
 
-JSON previews use reconciliation plan version `27` and writes use apply
+JSON previews use reconciliation plan version `28` and writes use apply
 result version `33`. The `command` field identifies the operation. The `handoff`
 object lists the requested `resources`, any `targets`, `scope` or `key` you
 specified, and `change_required`. An `adopt` preview reports the selected

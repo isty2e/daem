@@ -26,6 +26,7 @@ type PathExclusion struct {
 type PlanSubject struct{ Kind, Namespace, Name string }
 
 type Plan struct {
+	Guidance        []FailureGuidance `json:"guidance"`
 	PathExclusions  []PathExclusion   `json:"path_exclusions"`
 	SchemaVersion   int               `json:"schema_version"`
 	Handoff         *Handoff          `json:"handoff"`

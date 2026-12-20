@@ -109,7 +109,7 @@ The complete JSON response SHALL be one document on stdout: the ordinary result 
 | `add`, `remove`, ordinary `import`, `manage`, `unmanage` | 8 |
 | `lock`, `outdated`, `update` | 7 |
 | List resources; outputs; paths | 4; 9; 2 |
-| Reconciliation plan (`status`, `apply`, `adopt` and `release` previews); `apply`, `adopt` and `release` results | 27; 33 |
+| Reconciliation plan (`status`, `apply`, `adopt` and `release` previews); `apply`, `adopt` and `release` results | 28; 33 |
 | `replace agent-config` (key mode); `import agent-config` and its recovery | 2; 3 |
 | Selected managed-output replacement, including `replace agent-config --whole-document` | 1 |
 | `recover` | 14 |
@@ -164,6 +164,12 @@ For admitted `apply --dry-run --json` and `apply --yes --json`, failure to prepa
 
 - **WHEN** `--manifest --json` binds `--json` as the manifest's value
 - **THEN** the operand does not select a JSON failure result
+
+#### Scenario: A completed apply preview reports a blocked configuration
+
+- **WHEN** `apply --dry-run --json` can assess the work but a configuration conflict prevents execution
+- **THEN** return the ordinary plan with `has_errors: true` and exit 1. Omit the approval fingerprint. Report a conflicting combination in `diagnostics` even when no single action explains it
+- **AND** include `guidance` when there is configuration repair advice. Command entries contain the complete argument vector for a preview, including the manifest and affected keys where applicable. When the declaration is gone, offer a release preview instead of a replacement
 
 ### Requirement: Preserve stream and process outcomes
 

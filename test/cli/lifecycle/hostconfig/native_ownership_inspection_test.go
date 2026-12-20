@@ -261,7 +261,7 @@ func TestWideningCannotMoveRecordedKeys(t *testing.T) {
 		}
 	}
 	out := runMCPCLIExpect(t, 1, "refuse transfer", "apply", "--manifest", project.manifestPath, "--dry-run", "--manage-existing", "--json")
-	clijson.DecodeFailure(t, out, "apply", "operation")
+	requirePlanReason(t, clijson.DecodePlan(t, []byte(out)), "ownership_state_conflict")
 }
 
 func TestOwnershipModeNeedsLiveDocument(t *testing.T) {

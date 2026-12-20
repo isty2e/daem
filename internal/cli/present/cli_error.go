@@ -21,7 +21,7 @@ type cliErrorJSONOutput struct {
 	ResultType           string                    `json:"result_type"`
 	Command              string                    `json:"command"`
 	Error                cliErrorJSONDetail        `json:"error"`
-	Guidance             []cliErrorJSONGuidance    `json:"guidance"`
+	Guidance             []jsonGuidance            `json:"guidance"`
 	PermissionProtection *permissionProtectionJSON `json:"permission_protection,omitempty"`
 }
 
@@ -30,10 +30,22 @@ type cliErrorJSONDetail struct {
 	Message string       `json:"message"`
 }
 
-type cliErrorJSONGuidance struct {
+type jsonGuidance struct {
 	Kind    GuidanceKind `json:"kind"`
 	Message string       `json:"message,omitempty"`
 	Argv    []string     `json:"argv,omitempty"`
+}
+
+func guidanceJSON(items []Guidance) []jsonGuidance {
+	guidance := make([]jsonGuidance, 0, len(items))
+	for _, item := range items {
+		guidance = append(guidance, jsonGuidance{
+			Kind:    item.kind,
+			Message: item.message,
+			Argv:    item.argv,
+		})
+	}
+	return guidance
 }
 
 // PrintCLIErrorJSON projects an owned diagnostic, never an arbitrary error or
@@ -43,21 +55,13 @@ func PrintCLIErrorJSON(output io.Writer, command string, kind CLIErrorKind, diag
 		return fmt.Errorf("invalid common CLI failure")
 	}
 
-	guidance := make([]cliErrorJSONGuidance, 0, len(diagnostic.guidance))
-	for _, item := range diagnostic.guidance {
-		guidance = append(guidance, cliErrorJSONGuidance{
-			Kind:    item.kind,
-			Message: item.message,
-			Argv:    item.argv,
-		})
-	}
 	payload := cliErrorJSONOutput{
 		PermissionProtection: permissionProtectionJSONFor(diagnostic.permissionProtection),
 		SchemaVersion:        contractversion.CLIErrorJSON,
 		ResultType:           "cli_error",
 		Command:              command,
 		Error:                cliErrorJSONDetail{Kind: kind, Message: diagnostic.message},
-		Guidance:             guidance,
+		Guidance:             guidanceJSON(diagnostic.guidance),
 	}
 
 	encoder := json.NewEncoder(output)

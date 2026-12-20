@@ -244,7 +244,7 @@ func TestNativeKeyGroupMissingKeyDoesNotImplyMissingSiblings(t *testing.T) {
 		if code != 1 {
 			t.Fatalf("expected a refused apply preview: exit=%d\n%s%s", code, stdout, stderr)
 		}
-		result := clijson.DecodeFailure(t, stdout, "apply", "operation")
+		result := clijson.DecodePlan(t, []byte(stdout))
 		for _, guidance := range result.Guidance {
 			if guidance.Kind == "command" && strings.Join(guidance.Argv, " ") ==
 				"daem replace agent-config preferences --key /b --dry-run --manifest "+fixture.Manifest {

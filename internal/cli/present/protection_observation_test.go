@@ -25,7 +25,7 @@ func TestProtectionProjectionPreservesFailureAnnotationsAndOmitsPrivateEvidence(
 			Message string `json:"message"`
 		} `json:"error"`
 		Protection *permissionProtectionJSON `json:"permission_protection"`
-		Guidance   []cliErrorJSONGuidance    `json:"guidance"`
+		Guidance   []jsonGuidance            `json:"guidance"`
 	}
 	if err := json.Unmarshal(output.Bytes(), &value); err != nil {
 		t.Fatal(err)

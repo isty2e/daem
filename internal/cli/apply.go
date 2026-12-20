@@ -166,6 +166,7 @@ func prepareApplyInvocation(args []string, stdout io.Writer, stderr io.Writer, o
 				}
 				exitCode := 0
 				if planning.Blocked() {
+					jsonInput.Guidance = clipresent.AgentConfigReconciliationGuidance(planning.Reconciliation, planning.ManifestPath, planning.AgentConfigDeclarations)
 					exitCode = 1
 				}
 				return finishPreparedApplyJSON(response, exitCode, func(output io.Writer) error {

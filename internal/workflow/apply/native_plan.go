@@ -106,10 +106,13 @@ func documentConflictDiagnostic(conflict *nativeoperation.DocumentProposalConfli
 			return findings.Diagnostic{}, fmt.Errorf("document proposal conflict has no configuration identity")
 		}
 	}
+	detail := conflict.Cause.Error()
 	next := "use separate paths or non-overlapping managed keys, or retire the previous management first"
 	switch cause := conflict.Cause.(type) {
 	case *nativeoperation.WholeDocumentConflict:
-		next = nativeDocumentConflictReason(cause.Kind).repairInstruction()
+		reason := nativeDocumentConflictReason(cause.Kind)
+		detail = reason.detail()
+		next = reason.repairInstruction()
 	case *nativeoperation.DocumentAdmissionError:
 		if _, removing := cause.RemovedAgentConfig(); removing {
 			next = "to keep the file, use unmanage with the recorded target and scope, then preview release for the same configuration"
@@ -118,7 +121,7 @@ func documentConflictDiagnostic(conflict *nativeoperation.DocumentProposalConfli
 	return findings.Diagnostic{
 		Severity: findings.SeverityError, Code: string(reconcile.ReasonDestinationConflict),
 		EntityID: id, Target: conflict.Document.Target(), Scope: conflict.Document.Scope(),
-		Detail: conflict.Cause.Error(), NextStep: next,
+		Detail: detail, NextStep: next,
 	}, nil
 }
 
