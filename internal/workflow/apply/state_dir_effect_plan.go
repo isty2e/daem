@@ -109,7 +109,7 @@ func applyEffectInput(
 		AdoptedProjectCarrierClaims: projectAdoptions,
 		ConfirmedRelationActions:    current.assessment.ReservationReconciliation().Relations(),
 		Owner:                       current.assessment.Owner,
-		Ownership:                   current.assessment.Ownership,
+		ClaimChecks:                 current.assessment.OrdinaryClaimChecks(),
 	}, nil
 }
 

@@ -50,6 +50,44 @@ func bindNilOwnershipRegistryStore(
 	return nil, nil
 }
 
+func TestOrdinaryAcquisitionRequiresTheCheckedDocumentUnit(t *testing.T) {
+	fixture, input := globalOwnershipCreateInput(t)
+	effect := input.AggregateEffects[0]
+	unit := observe.DocumentUnit(effect.DocumentAddress(), effect.ProjectionEffects()[0].Contract().Address().Footprint())
+	check, present := input.ClaimChecks.CheckFor(unit)
+	if !present {
+		t.Fatal("fixture lacks its initial check")
+	}
+	if _, err := PrepareApplyEffectPlan(input); err != nil {
+		t.Fatal(err)
+	}
+
+	// A check at the same destination for a different footprint cannot
+	// establish that the selected registration is free.
+	address, ok := check.Placement.ExactAddress()
+	if !ok {
+		t.Fatal("expected an exact document entry")
+	}
+	var unrelated observe.ControlFacts
+	whole, err := ownership.NewManagedAddress(address.PathAuthority(), output.WholePathFootprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unrelated.AddCheck(observe.PathUnit(unit.Destination()), observe.ClaimCheck{Placement: whole.Placement()}); err != nil {
+		t.Fatal(err)
+	}
+	input.ClaimChecks = unrelated.ClaimChecks
+	if _, err := PrepareApplyEffectPlan(input); err == nil {
+		t.Fatal("a different unit supplied missing acquisition evidence")
+	}
+	if _, err := ApplyWithOptions(t.Context(), input, ApplyOptions{}); err == nil {
+		t.Fatal("dispatch admitted an unchecked acquisition")
+	}
+	assertHostMissing(t, fixture.hostConfigPath)
+	assertNoActiveRecoveryOperation(t, input.Paths.RecoveryDir)
+	assertOwnershipRegistryClaimCount(t, input.Paths.OwnershipRegistryPath, 0)
+}
+
 func TestGlobalOwnershipApplyRequiresRegistryBinderBeforeDurableEffects(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	input.OwnershipRegistryBinder = nil
@@ -161,34 +199,49 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldGlobal := managedPathOwnershipObservation(t, filepath.Join(root, "global-old"), globalState.Destination(), owner, true)
-	newGlobal := managedPathOwnershipObservation(t, filepath.Join(root, "global-new"), outputtest.Parse(t, "~/global-new"), owner, false)
+	oldGlobal, err := ownership.NewManagedAddress(mustObservedPathAuthority(t, filepath.Join(root, "global-old")), output.WholePathFootprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := ownership.NewActiveClaim(oldGlobal, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newGlobal, err := ownership.NewManagedAddress(mustObservedPathAuthority(t, filepath.Join(root, "global-new")), output.WholePathFootprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var facts observe.ControlFacts
+	if err := facts.AddCheck(observe.PathUnit(globalState.Destination()), observe.ClaimCheck{
+		Placement: oldGlobal.Placement(), Claims: ownership.Intersections{Confirmed: []ownership.Claim{claim}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := facts.AddCheck(observe.PathUnit(outputtest.Parse(t, "~/global-new")), observe.ClaimCheck{Placement: newGlobal.Placement()}); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
-		name         string
-		previous     durable.ManagedPathState
-		scope        target.Scope
-		destination  output.Destination
-		observations []observe.OwnershipObservation
-		wantKinds    []ownershipmutation.TransitionKind
+		name        string
+		previous    durable.ManagedPathState
+		scope       target.Scope
+		destination output.Destination
+		wantKinds   []ownershipmutation.TransitionKind
 	}{
 		{
 			name: "project to global acquires only", previous: projectState,
 			scope: target.ScopeGlobal, destination: outputtest.Parse(t, "~/global-new"),
-			observations: []observe.OwnershipObservation{newGlobal},
-			wantKinds:    []ownershipmutation.TransitionKind{ownershipmutation.TransitionAcquire},
+			wantKinds: []ownershipmutation.TransitionKind{ownershipmutation.TransitionAcquire},
 		},
 		{
 			name: "global to project releases only", previous: globalState,
 			scope: target.ScopeProject, destination: outputtest.Parse(t, ".agents/skills/oracle"),
-			observations: []observe.OwnershipObservation{oldGlobal},
-			wantKinds:    []ownershipmutation.TransitionKind{ownershipmutation.TransitionRelease},
+			wantKinds: []ownershipmutation.TransitionKind{ownershipmutation.TransitionRelease},
 		},
 		{
 			name: "global to global releases then acquires", previous: globalState,
 			scope: target.ScopeGlobal, destination: outputtest.Parse(t, "~/global-new"),
-			observations: []observe.OwnershipObservation{oldGlobal, newGlobal},
-			wantKinds:    []ownershipmutation.TransitionKind{ownershipmutation.TransitionRelease, ownershipmutation.TransitionAcquire},
+			wantKinds: []ownershipmutation.TransitionKind{ownershipmutation.TransitionRelease, ownershipmutation.TransitionAcquire},
 		},
 	}
 	for _, test := range tests {
@@ -199,13 +252,13 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 				Scope: test.scope, Destination: test.destination, DesiredHash: testArtifactHash("new"),
 				ContentKind: previous.ContentKind(), PermissionPolicy: previous.PermissionPolicy(), Previous: &previous,
 			})
-			plan, err := claimoperation.PlanManagedPaths(
-				[]effectpreparation.ManagedPathEffect{effect}, owner, test.observations, "operation-1",
+			plan, err := claimoperation.ForEffects(
+				[]effectpreparation.ManagedPathEffect{effect}, nil, owner, facts.ClaimChecks, "operation-1",
 			)
 			if err != nil {
-				t.Fatalf("ownershipPlanForManagedPathEffects returned error: %v", err)
+				t.Fatalf("bind claims: %v", err)
 			}
-			transitions := claimoperation.NewState(plan).Transitions()
+			transitions := plan.Transitions()
 			if len(transitions) != len(test.wantKinds) {
 				t.Fatalf("transitions = %#v, want kinds %#v", transitions, test.wantKinds)
 			}
@@ -216,33 +269,6 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 			}
 		})
 	}
-}
-
-func managedPathOwnershipObservation(
-	t *testing.T,
-	path string,
-	destination output.Destination,
-	owner stateauthority.Authority,
-	claimed bool,
-) observe.OwnershipObservation {
-	t.Helper()
-	address, err := ownership.NewManagedAddressFromLegacy(mustObservedPathAuthority(t, path), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	claim := ownership.NoClaim()
-	if claimed {
-		active, err := ownership.NewActiveClaim(address, owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		claim, _ = ownership.PresentClaim(active)
-	}
-	observation, err := observe.NewExactOwnershipObservationFromLegacy(destination, "", address, claim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return observation
 }
 
 func TestGlobalOwnershipCancellationAfterReservationRestoresAbsentClaim(t *testing.T) {
@@ -794,13 +820,12 @@ func globalAggregateOwnershipInputAtHome(
 		}
 	}
 	var settings observe.ControlFacts
-	ownershipObservation, err := ownershipobserve.ObserveSetting(&settings, observe.SettingLookup{
+	_, err = ownershipobserve.ObserveSetting(&settings, observe.SettingLookup{
 		Owner: owner, Registry: registry, Location: pathObservation, Document: address.Document(), Unit: address.Footprint(), RegistrationRequired: removing,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownershipEvidence := []observe.OwnershipObservation{ownershipObservation}
 	decisions, err := (aggregatefixture.Plan{
 		DocumentBinding: reconcileprojection.DocumentBinding{
 			Locked:          locked,
@@ -827,7 +852,7 @@ func globalAggregateOwnershipInputAtHome(
 		CurrentState:            currentState,
 		Owner:                   owner,
 		OwnerReference:          mustObservedPathReference(t, fixture.paths.StatefilePath),
-		Ownership:               ownershipEvidence,
+		ClaimChecks:             settings.ClaimChecks,
 		Codecs:                  testAggregateCodecs(),
 		OwnershipRegistryBinder: testOwnershipRegistryBinder(),
 		StateCodec:              testStateCodec(), StatefileCodec: testPhysicalStateCodec(),

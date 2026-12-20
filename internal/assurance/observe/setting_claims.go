@@ -32,11 +32,17 @@ type settingFootprint struct {
 	footprint output.Footprint
 }
 
+// ClaimChecks keeps the complete result per installation or document unit.
+// A missing unit cannot stand in for a checked, unclaimed location.
+type ClaimChecks struct {
+	checked map[ControlUnit]ClaimCheck
+}
+
 // ControlFacts retains competing claims, not grants. An observed empty set
 // differs from a placement whose physical address could not be determined.
 type ControlFacts struct {
-	Entries           map[aggregate.DocumentAddress]RoleEntry
-	checked           map[ControlUnit]ClaimCheck
+	Entries map[aggregate.DocumentAddress]RoleEntry
+	ClaimChecks
 	history           map[settingFootprint]SettingHistory
 	records           map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
 	placementFailures map[output.Destination]string
@@ -153,7 +159,7 @@ func (p *ControlFacts) AddCheck(unit ControlUnit, check ClaimCheck) error {
 	return nil
 }
 
-func (p ControlFacts) CheckFor(unit ControlUnit) (ClaimCheck, bool) {
+func (p ClaimChecks) CheckFor(unit ControlUnit) (ClaimCheck, bool) {
 	check, ok := p.checked[unit]
 	check.Claims.Confirmed = slices.Clone(check.Claims.Confirmed)
 	check.Claims.Possible = slices.Clone(check.Claims.Possible)

@@ -632,7 +632,7 @@ func executeWithDependencies(
 		}
 		phase, phaseErr := runCarrierHandoffPrerequisite(ctx, applyRequalificationInput{
 			request: currentInput, operationContext: execution.operationContext,
-			current: current, currentAuthority: currentAuthority, originalOwnership: planned.assessment.Ownership,
+			current: current, currentAuthority: currentAuthority,
 			schedule: stateDirPlan.schedule, guard: executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
 			conflicts: continuationConflicts,
 		}, stateDirPlan, phaseOptions)
@@ -671,13 +671,12 @@ func executeWithDependencies(
 			executionOptions.nativeOrderChecks = current.nativePlan.orders
 		}
 		if current.nativePlan.opaque {
-			originalOwnership := current.assessment.Ownership
 			requalificationInput := func() applyRequalificationInput {
 				return applyRequalificationInput{
 					request: replanInput, operationContext: execution.operationContext,
 					current: current, currentAuthority: currentAuthority,
-					originalOwnership: originalOwnership, schedule: stateDirPlan.schedule,
-					guard: executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
+					schedule: stateDirPlan.schedule,
+					guard:    executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
 					stateDirBoundaryValidated: stateDirBoundaryValidated,
 				}
 			}

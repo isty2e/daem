@@ -17,10 +17,8 @@ import (
 
 func TestClaimStateRetainsSelectedPromotionProgressAcrossFailureAndRetry(t *testing.T) {
 	intents, transitions := claimStateFactsForTest(t)
-	plan := Plan{transitions: []ownershipmutation.ClaimTransition{transitions[0]}, intents: append([]ownership.ProvisionalAcquireIntent(nil), intents[1:]...)}
-	state := NewState(plan)
+	state := State{&claimState{transitions: []ownershipmutation.ClaimTransition{transitions[0]}, provisional: append([]ownership.ProvisionalAcquireIntent(nil), intents[1:]...)}}
 	copied := state
-	plan.transitions[0], plan.intents[0] = transitions[4], intents[4]
 	transitionSnapshot, intentSnapshot := state.Transitions(), state.Intents()
 	transitionSnapshot[0], intentSnapshot[0] = transitions[3], intents[3]
 	assertClaimState(t, state, transitions[:1], intents[1:])
@@ -103,7 +101,7 @@ func TestClaimStateEmptySelectionHasNoPromotionEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	intents, transitions := claimStateFactsForTest(t)
-	state := NewState(Plan{intents: intents[1:2]})
+	state := State{&claimState{provisional: intents[1:2]}}
 	if err := state.Promote(t.Context(), nil, nil); err != nil {
 		t.Fatal(err)
 	}

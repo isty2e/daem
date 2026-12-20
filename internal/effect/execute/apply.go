@@ -82,7 +82,7 @@ type ApplyInput struct {
 	ConfirmedRelationActions    []reconciliation.RelationAction
 	Owner                       stateauthority.Authority
 	OwnerReference              pathauthority.Reference
-	Ownership                   []observe.OwnershipObservation
+	ClaimChecks                 observe.ClaimChecks
 	ProjectRoot                 *rootedpath.CapturedRoot
 	Codecs                      aggregate.CodecCatalog
 	OwnershipRegistryBinder     ownershipmutation.RootedRegistryBinder
@@ -304,25 +304,10 @@ func applyWithOptions(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	managedOwnership, err := claimoperation.PlanManagedPaths(
-		input.ManagedPathEffects,
-		input.Owner,
-		input.Ownership,
-		operationID,
-	)
+	ownershipState, err := claimoperation.ForEffects(input.ManagedPathEffects, input.AggregateEffects, input.Owner, input.ClaimChecks, operationID)
 	if err != nil {
-		return ApplyResult{}, fmt.Errorf("derive managed path ownership claim transitions: %w", err)
+		return ApplyResult{}, fmt.Errorf("bind ordinary ownership claims: %w", err)
 	}
-	aggregateOwnership, err := claimoperation.PlanAggregates(
-		input.AggregateEffects,
-		input.Owner,
-		input.Ownership,
-		operationID,
-	)
-	if err != nil {
-		return ApplyResult{}, fmt.Errorf("derive managed aggregate ownership claim transitions: %w", err)
-	}
-	ownershipState := claimoperation.NewState(managedOwnership, aggregateOwnership)
 	if ownershipState.HasMutations() && input.OwnershipRegistryBinder == nil {
 		return ApplyResult{}, fmt.Errorf("apply ownership registry binder is required")
 	}

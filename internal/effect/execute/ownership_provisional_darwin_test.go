@@ -18,7 +18,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/operationplan"
-	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/reconcile"
 
@@ -256,13 +255,10 @@ func globalManagedPathRemovalInput(
 		mustObservedPathReference(t, paths.StatefilePath), pathAuthority.Reference()); err != nil {
 		t.Fatalf("seed ownership claim: %v", err)
 	}
-	ownershipObservation, err := observe.NewExactOwnershipObservationFromLegacy(
-		destination,
-		output.ContentPath(""),
-		address,
-		claimValue,
-	)
-	if err != nil {
+	var facts observe.ControlFacts
+	if err := facts.AddCheck(observe.PathUnit(destination), observe.ClaimCheck{
+		Placement: address.Placement(), Claims: ownership.Intersections{Confirmed: []ownership.Claim{claim}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	pathEvidence, err := observe.NewManagedPathEvidence(subject, destination, true, hash, 0)
@@ -281,7 +277,7 @@ func globalManagedPathRemovalInput(
 		Paths: paths, Resolver: destinationResolver(paths),
 		ManagedPathEffects: []effectpreparation.ManagedPathEffect{effect}, ManagedPathEvidence: []observe.ManagedPathEvidence{pathEvidence},
 		CurrentState: current, Owner: owner, OwnerReference: mustObservedPathReference(t, paths.StatefilePath),
-		Ownership:               []observe.OwnershipObservation{ownershipObservation},
+		ClaimChecks:             facts.ClaimChecks,
 		OwnershipRegistryBinder: testOwnershipRegistryBinder(),
 		StateCodec:              testStateCodec(), StatefileCodec: testPhysicalStateCodec(),
 		Filesystem: testFilesystem(),
@@ -321,7 +317,7 @@ func TestProvisionalGlobalOwnershipRejectsAliasOfClaimThatBecomesCurrent(t *test
 
 	address, err := ownership.NewManagedAddress(
 		aliasAuthority.Exact(),
-		input.Ownership[0].Footprint(),
+		provisionalAggregateUnit(input).Footprint(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -597,13 +593,16 @@ func TestProvisionalGlobalOwnershipRecoversFinalizedClaimByRetiringJournal(t *te
 	assertNoActiveRecoveryOperation(t, input.Paths.RecoveryDir)
 }
 
+func provisionalAggregateUnit(input ApplyInput) observe.ControlUnit {
+	effect := input.AggregateEffects[0]
+	return observe.DocumentUnit(effect.DocumentAddress(), effect.ProjectionEffects()[0].Contract().Address().Footprint())
+}
+
 func provisionalGlobalOwnershipCreateInput(t *testing.T) (mcpProjectionApplyFixture, ApplyInput) {
 	t.Helper()
 	fixture, input := globalAggregateOwnershipInputAtHome(t, false, "Hom\u00e9")
-	if len(input.Ownership) != 1 {
-		t.Fatalf("ownership observations = %d, want one", len(input.Ownership))
-	}
-	if _, provisional := input.Ownership[0].ProvisionalPath(); !provisional {
+	check, present := input.ClaimChecks.CheckFor(provisionalAggregateUnit(input))
+	if _, provisional := check.Placement.Provisional(); !present || !provisional {
 		t.Fatal("normalization-sensitive missing HOME did not produce provisional ownership")
 	}
 	return fixture, input
@@ -621,7 +620,7 @@ func seedForeignClaimForVisibleProvisionalOutput(
 	}
 	address, err := ownership.NewManagedAddress(
 		pathAuthority.Exact(),
-		input.Ownership[0].Footprint(),
+		provisionalAggregateUnit(input).Footprint(),
 	)
 	if err != nil {
 		return ownership.Claim{}, err

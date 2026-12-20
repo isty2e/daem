@@ -73,6 +73,12 @@ type Assessment struct {
 	desiredHookUses        reconcile.HookAssetUses
 }
 
+// OrdinaryClaimChecks supplies registration prerequisites from the same
+// assessment as the prepared effects. Ownership is the approval encoding.
+func (assessment Assessment) OrdinaryClaimChecks() observe.ClaimChecks {
+	return assessment.Settings.Physical.Facts.ClaimChecks
+}
+
 func (assessment Assessment) RequireNativeBaseline(documents []aggregate.DocumentAddress) error {
 	for _, alias := range documents {
 		if err := assessment.nativeFailures[alias]; err != nil {

@@ -19,6 +19,8 @@ views {
       Deferring a hook can withhold a script retirement. In a Pi MCP file, each newly present key must fit the
       surviving namespace. Deferring a removal also defers any insertion that needs it. Check the resulting map
       again after deferral or a fresh sibling merge, before publication.
+      Effect preparation binds each ordinary global change to the full claim check for that entry.
+      Replanning uses the new checks, never the single claim used for approval fingerprinting.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
       Recovery checks reservations against that operation, not just the workspace that owns them.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
@@ -35,6 +37,7 @@ views {
     link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
+    link ../internal/effect/execute/claimoperation/plan.go 'Bind ordinary claims to approved effects and checked locations'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'
     link ../internal/effect/journal/record/claim_coverage.go 'Bind global outputs to recorded claims or pending acquisitions'
 
