@@ -546,20 +546,34 @@ func pathReleaseSpec(t *testing.T, state durable.ManagedPathState, consumers ...
 	}
 }
 
-func releaseInput(t *testing.T, before durable.Snapshot, targets []target.Target) reconcileprojection.ManagedPathReleaseInput {
+type releaseFixture struct {
+	reconcileprojection.ManagedPathReleaseInput
+	Before durable.Snapshot
+}
+
+func releaseInput(t *testing.T, before durable.Snapshot, targets []target.Target) releaseFixture {
 	t.Helper()
 	selected, err := reconcile.NewSelectedTargets(targets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return reconcileprojection.ManagedPathReleaseInput{Before: before, SelectedTargets: selected}
+	return releaseFixture{Before: before, ManagedPathReleaseInput: reconcileprojection.ManagedPathReleaseInput{SelectedTargets: selected}}
 }
 
-func planPathReleaseForTest(t *testing.T, env desired.Environment, input reconcileprojection.ManagedPathReleaseInput) (reconcileprojection.ManagedPathRelease, error) {
+func planPathReleaseForTest(t *testing.T, env desired.Environment, input releaseFixture) (PathRelease, error) {
 	t.Helper()
 	expected, err := managedPathExpectations(env, lock.LockedSection{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return planPathRelease(env, lock.LockedSection{}, input, expected)
+	input.Paths = input.Before.ManagedPaths()
+	plan, err := planPathRelease(env, lock.LockedSection{}, input.ManagedPathReleaseInput, expected)
+	if err != nil {
+		return PathRelease{}, err
+	}
+	release := PathRelease{ManagedPathRelease: plan}
+	if err := release.project(input.Before, nil); err != nil {
+		return PathRelease{}, err
+	}
+	return release, nil
 }

@@ -17,7 +17,6 @@ import (
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -127,15 +126,6 @@ func (selection settingReleaseSelection) include(ctx context.Context, owner stat
 		plan.Outputs = &release
 	}
 
-	subjects := make([]topology.SubjectID, 0, len(selection.retiring))
-	for _, row := range selection.retiring {
-		subjects = append(subjects, row.Subject())
-	}
-	after, err := plan.After.WithoutManagedProjections(subjects)
-	if err != nil {
-		return err
-	}
-	plan.After = after
 	plan.Retiring = append(plan.Retiring, selection.retiring...)
 	return nil
 }

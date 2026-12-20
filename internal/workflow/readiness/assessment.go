@@ -82,12 +82,27 @@ func (assessment Assessment) RequireNativeBaseline(documents []aggregate.Documen
 	return nil
 }
 
+func scriptInventory(state durable.Snapshot) reconcile.ScriptInventory {
+	var inventory reconcile.ScriptInventory
+	for _, path := range state.ManagedPaths() {
+		if path.IsHookAsset() {
+			inventory.Files = append(inventory.Files, path)
+		}
+	}
+	for _, row := range state.ManagedAggregates() {
+		if _, hook := aggregate.HookPlacementForCodec(row.Contribution().CodecContractID()); hook {
+			inventory.Handlers = append(inventory.Handlers, row.Subject())
+		}
+	}
+	return inventory
+}
+
 func (assessment Assessment) ScriptChanges(allowDeferral bool) []reconcile.HookAssetChange {
-	return assessment.Reconciliation.ScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, allowDeferral)
+	return assessment.Reconciliation.ScriptChanges(scriptInventory(assessment.CurrentState), assessment.installedHookUses, assessment.desiredHookUses, allowDeferral)
 }
 
 func (assessment Assessment) RemainingScriptChanges(selection reconcile.SelectedProjections) []reconcile.HookAssetChange {
-	return assessment.Reconciliation.RemainingScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, true, selection)
+	return assessment.Reconciliation.RemainingScriptChanges(scriptInventory(assessment.CurrentState), assessment.installedHookUses, assessment.desiredHookUses, true, selection)
 }
 
 func (assessment Assessment) HookAssetSettlements() reconcile.HookAssetSettlements {

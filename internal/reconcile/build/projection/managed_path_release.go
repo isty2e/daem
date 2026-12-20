@@ -19,7 +19,7 @@ import (
 // the selection and its ownership evidence.
 type ManagedPathReleaseInput struct {
 	Context             reconcile.OperationContext
-	Before              durable.Snapshot
+	Paths               []durable.ManagedPathState
 	SelectedTargets     reconcile.SelectedTargets
 	SelectedProjections reconcile.SelectedProjections
 	Control             control.Checks
@@ -28,11 +28,10 @@ type ManagedPathReleaseInput struct {
 // ManagedPathRelease separates State-only handoffs from protected paths
 // that must remain under ordinary reconciliation.
 type ManagedPathRelease struct {
-	Retiring      []reconcile.PathRelease
-	Constraints   ManagedPathConstraints
-	After         durable.Snapshot
-	ScriptChanges []reconcile.HookAssetChange
-	Outputs       *ownership.OwnOutputRelease
+	Retiring        []reconcile.PathRelease
+	Constraints     ManagedPathConstraints
+	RetainedScripts []durable.ManagedPathState
+	Outputs         *ownership.OwnOutputRelease
 }
 
 // IncludeHookAssetReleases partitions recorded references before collapsing
@@ -45,23 +44,13 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 	for _, row := range plan.Retiring {
 		released[row.Subject()] = true
 	}
-	remaining := make(reconcile.HookAssetUses)
-	for asset, uses := range installed {
-		for _, u := range uses {
-			if !released[u.Hook] {
-				remaining[asset] = append(remaining[asset], u)
-			}
-		}
-	}
 	var claims []ownership.Claim
 	var retiring []reconcile.PathRelease
-	paths := plan.After.ManagedPaths()
-	kept := paths[:0]
-	for _, state := range paths {
+	var retained []durable.ManagedPathState
+	for _, state := range input.Paths {
 		subject := state.Subject()
 		_, asset := installed[subject]
-		if !asset {
-			kept = append(kept, state)
+		if !asset || released[subject] {
 			continue
 		}
 		explicit := excluded[subject] && input.SelectedProjections.Includes(subject) && (input.SelectedTargets.WholeScope() || input.SelectedProjections.Restricted())
@@ -70,7 +59,6 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 			return err
 		}
 		if !drop && state.Equal(next) {
-			kept = append(kept, state)
 			continue
 		}
 		finding, claim := input.Control.Path(state.Scope(), state.Destination(), true)
@@ -86,13 +74,9 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 			retiring = append(retiring, reconcile.NewPathRelease(state, participation))
 			continue
 		}
-		kept = append(kept, next)
+		retained = append(retained, next)
 	}
 
-	after, err := plan.After.WithManagedPaths(kept)
-	if err != nil {
-		return err
-	}
 	if len(claims) > 0 {
 		var documents []ownership.OwnDocumentRelease
 		if plan.Outputs != nil {
@@ -105,8 +89,7 @@ func (plan *ManagedPathRelease) IncludeHookAssetReleases(input ManagedPathReleas
 		}
 		plan.Outputs = &combined
 	}
-	plan.After = after
-	plan.ScriptChanges = reconcile.ReleasedScripts(input.Before, after, installed, remaining, released)
+	plan.RetainedScripts = retained
 	plan.Retiring = append(plan.Retiring, retiring...)
 	return nil
 }
@@ -119,12 +102,12 @@ func PlanManagedPathRelease(
 	expectations []ManagedPathExpectation,
 ) (ManagedPathRelease, error) {
 	if len(excluded) == 0 {
-		return ManagedPathRelease{After: input.Before}, nil
+		return ManagedPathRelease{}, nil
 	}
 
 	placements := pathPlacements(expectations)
 	active := indexActivePathUses(placements)
-	states := input.Before.ManagedPaths()
+	states := input.Paths
 	conflicts := managedPathAddressConflicts(placements, states)
 	holds := make(map[topology.SubjectID]pathHold)
 
@@ -204,16 +187,8 @@ func PlanManagedPathRelease(
 	if err != nil {
 		return ManagedPathRelease{}, err
 	}
-	subjects := make([]topology.SubjectID, len(retiring))
-	for i, path := range retiring {
-		subjects[i] = path.Subject()
-	}
-	after, err := input.Before.WithoutManagedProjections(subjects)
-	if err != nil {
-		return ManagedPathRelease{}, err
-	}
 	return ManagedPathRelease{
-		Retiring: retiring, After: after, Outputs: outputs,
+		Retiring: retiring, Outputs: outputs,
 		Constraints: ManagedPathConstraints{holds: holds, excluded: excluded},
 	}, nil
 }
