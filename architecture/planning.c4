@@ -5,6 +5,10 @@ views {
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
       List outputs follows the separate output inventory flow.
+      For Codex plugins, a declaration requests work and the lock must confirm it. Other carriers
+      take their requested work from the lock. Adoption requires both to agree. An unavailable home
+      can leave a settled claim in place, but cannot complete an attempt. Before a combined release
+      and apply, Readiness checks whether Pi would load the same package under a new ID in that scope.
       Readiness binds each order class before projecting it onto the files the host loads. Pi can reuse
       the selected settings image. OpenCode loads server and TUI files separately. For Apply, Reconciliation
       checks which sequences share a document with managed entries, including entries that stay unchanged.
@@ -72,6 +76,9 @@ views {
     link ../internal/reconcile/build/setting/document.go 'Check every participant before allowing a write'
     link ../internal/workflow/readiness/managed_aggregate_observe.go 'Qualify and reuse configuration reads'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
+    link ../internal/reconcile/build/hostroute/carrier_intent.go 'Join extension requests with lock evidence'
+    link ../internal/reconcile/build/hostroute/relation.go 'Check the recorded home and pending work'
+    link ../internal/workflow/readiness/carrier_release.go 'Compare surviving package loads with releases'
     link ../internal/workflow/readiness/extension_order.go 'Select order observations and retained removals'
     link ../internal/reconcile/build/setting/sequence.go 'Separate joint order edits from independent work'
     link ../internal/workflow/apply/command.go 'Apply preview'

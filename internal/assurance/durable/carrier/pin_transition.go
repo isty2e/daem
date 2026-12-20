@@ -40,6 +40,12 @@ func (claim ManagedCarrierClaim) PinTransitionTo(locked lock.LockedSubjectContra
 	if err != nil {
 		return PinTransition{}, err
 	}
+	return claim.PinTransitionFor(identity, request)
+}
+
+// PinTransitionFor checks an already normalized install against this acquisition
+// and any target reserved by a previous attempt.
+func (claim ManagedCarrierClaim) PinTransitionFor(identity ManagedCarrierIdentity, request realizationdelegate.Request) (PinTransition, error) {
 	before := claim
 	before.pendingPin = nil
 	transition, err := NewPinTransition(before, identity, request)

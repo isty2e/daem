@@ -11,7 +11,7 @@ func pinTransitionRelationAction(input RelationInput, item carrierRelationRecord
 		if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != ordinary.Subject() {
 			continue
 		}
-		transition, err := claim.PinTransitionTo(item.contract)
+		transition, err := claim.PinTransitionFor(item.identity, item.relation.RouteRequest())
 		if err != nil {
 			if claim.RequireStable() != nil {
 				return ordinary.BlockForPinTransition(), nil
@@ -62,8 +62,7 @@ func pinTransitionExclusive(input RelationInput, records []carrierRelationRecord
 		if item.contract.SubjectID() == before.Identity().RelationSubject() {
 			continue
 		}
-		identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(item.contract)
-		if err != nil || !admitted || durablecarrier.SharesPiGitFootprint(identity, transition.Identity()) {
+		if durablecarrier.SharesPiGitFootprint(item.identity, transition.Identity()) {
 			return false
 		}
 	}

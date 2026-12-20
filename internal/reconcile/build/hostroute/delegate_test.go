@@ -11,7 +11,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/delegate"
 	mcpdelegate "github.com/isty2e/daem/internal/realization/delegate/mcp"
 	"github.com/isty2e/daem/internal/realization/lock"
-	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/delegatepolicy"
 	"github.com/isty2e/daem/internal/target"
@@ -23,7 +22,7 @@ func TestBuildCreatesScheduledApplyActionWithProjectionDependency(t *testing.T) 
 	record := testMCPRecord(t, "context7")
 
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, record),
+		Contracts:       []lock.LockedSubjectContract{record},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Context:         reconciliation.ContextApply,
 	})
@@ -49,7 +48,7 @@ func TestBuildCreatesScheduledApplyActionWithProjectionDependency(t *testing.T) 
 
 func TestBuildSkipsUnselectedLockedSubject(t *testing.T) {
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, testMCPRecord(t, "context7")),
+		Contracts:       []lock.LockedSubjectContract{testMCPRecord(t, "context7")},
 		SelectedTargets: testSelectedTargets(t, target.TargetCodex),
 		Context:         reconciliation.ContextApply,
 	})
@@ -63,8 +62,8 @@ func TestBuildSkipsUnselectedLockedSubject(t *testing.T) {
 
 func TestBuildAcceptsEmptySelectedTargets(t *testing.T) {
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:  testLockedFile(t, testMCPRecord(t, "context7")),
-		Context: reconciliation.ContextApply,
+		Contracts: []lock.LockedSubjectContract{testMCPRecord(t, "context7")},
+		Context:   reconciliation.ContextApply,
 	})
 	if err != nil {
 		t.Fatalf("BuildDelegateActions empty selected targets returned error: %v", err)
@@ -78,7 +77,7 @@ func TestBuildDryRunKeepsPlanWithoutScheduling(t *testing.T) {
 	record := testMCPRecord(t, "context7")
 
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, record),
+		Contracts:       []lock.LockedSubjectContract{record},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Context:         reconciliation.ContextDryRun,
 	})
@@ -101,7 +100,7 @@ func TestBuildApplySchedulesAllowedDelegateAction(t *testing.T) {
 	record := testMCPRecord(t, "context7")
 
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, record),
+		Contracts:       []lock.LockedSubjectContract{record},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Context:         reconciliation.ContextApply,
 		Readiness: []DelegateReadinessFact{
@@ -125,7 +124,7 @@ func TestBuildApplyBlocksOnPassiveReadinessFacts(t *testing.T) {
 	record := testMCPRecord(t, "context7")
 
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, record),
+		Contracts:       []lock.LockedSubjectContract{record},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Context:         reconciliation.ContextApply,
 		Readiness: []DelegateReadinessFact{
@@ -153,7 +152,7 @@ func TestBuildApplyBlocksOnFailedDependencyPrecondition(t *testing.T) {
 	record := testMCPRecord(t, "context7")
 
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, record),
+		Contracts:       []lock.LockedSubjectContract{record},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Context:         reconciliation.ContextApply,
 		Readiness: []DelegateReadinessFact{
@@ -210,7 +209,7 @@ func TestNewDelegateActionRejectsEffectOutcomesAndIncompatibleDisposition(t *tes
 func TestActionAccessorsReturnDefensiveCopies(t *testing.T) {
 	record := testMCPRecord(t, "context7")
 	actions, err := BuildDelegateActions(DelegateInput{
-		Locked:          testLockedFile(t, record),
+		Contracts:       []lock.LockedSubjectContract{record},
 		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
 		Context:         reconciliation.ContextApply,
 		Readiness: []DelegateReadinessFact{
@@ -238,11 +237,6 @@ func TestActionAccessorsReturnDefensiveCopies(t *testing.T) {
 		action.Dependencies()[0].Subject.IsZero() {
 		t.Fatalf("action accessors leaked mutable state")
 	}
-}
-
-func testLockedFile(t *testing.T, records ...lock.LockedSubjectContract) lock.File {
-	t.Helper()
-	return snapshottest.File(t, records...)
 }
 
 func testMCPRecord(t *testing.T, serverID string) lock.LockedSubjectContract {

@@ -11,11 +11,11 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
 type carrierRelationRecord struct {
+	identity  durablecarrier.ManagedCarrierIdentity
 	contract  lock.LockedSubjectContract
 	relation  realization.DelegatedRelation
 	lockBlock reconciliation.RelationReasonCode
@@ -113,15 +113,8 @@ func buildCarrierRelationAction(
 	admission reconciliation.RelationRouteAdmissionDecision,
 	custody relationCustody,
 ) (reconciliation.RelationAction, error) {
-	carrierIdentity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(item.contract)
-	if err != nil {
-		return reconciliation.RelationAction{}, err
-	}
-	if !admitted {
-		return reconciliation.RelationAction{}, fmt.Errorf("carrier relation plan requires admitted carrier identity")
-	}
 	return reconciliation.NewRelationAction(reconciliation.RelationActionInput{
-		CarrierIdentity:       carrierIdentity,
+		CarrierIdentity:       item.identity,
 		RouteRequest:          item.relation.RouteRequest(),
 		Correlation:           correlation,
 		RouteAdmission:        admission,
@@ -149,6 +142,11 @@ func validateRelationManagementFacts(
 	return nil
 }
 
+func (item carrierRelationRecord) matchesClaim(claim durablecarrier.ManagedCarrierClaim) bool {
+	return claim.RequireStable() == nil && claim.Identity().ExactEqual(item.identity) &&
+		claim.InstallRequest().Equal(item.relation.RouteRequest())
+}
+
 type relationCustody struct {
 	pendingInstall bool
 	managed        bool
@@ -158,7 +156,7 @@ type relationCustody struct {
 func (input RelationInput) custodyFor(item carrierRelationRecord, observed relationobserve.CorrelationResult) relationCustody {
 	var result relationCustody
 	subject := item.contract.SubjectID()
-	scoped := item.relation.Target() == target.TargetCodex
+	scoped := item.identity.Planning().Home != ""
 	home := observed.Namespace()
 	unavailable := observed.State() == relationobserve.StateUnavailableEvidence
 	openAttempt := false
@@ -171,7 +169,7 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 			return result
 		}
 		openAttempt = true
-		result.pendingInstall = result.pendingInstall || pending.MatchesLockedRecord(item.contract)
+		result.pendingInstall = result.pendingInstall || (pending.Identity().ExactEqual(item.identity) && pending.InstallRequest().Equal(item.relation.RouteRequest()))
 	}
 	if scoped {
 		for _, removal := range input.PendingRemovals {
@@ -190,7 +188,7 @@ func (input RelationInput) custodyFor(item carrierRelationRecord, observed relat
 		if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != subject {
 			continue
 		}
-		exact := claim.MatchesLockedRecord(item.contract)
+		exact := item.matchesClaim(claim)
 		result.managed = result.managed || exact
 		if scoped && (!claim.QualifiesAt(home) || unavailable) {
 			result.scope = reconciliation.BlockUnqualifiedAcquisition(claim.CodexHome())

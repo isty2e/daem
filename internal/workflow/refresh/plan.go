@@ -26,7 +26,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/recoverygate"
-	"github.com/isty2e/daem/internal/target"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
@@ -388,7 +387,7 @@ func planAtPathsWithBarrier(
 			return refusedPlan(result, ReasonObservationUnavailable, fmt.Errorf("required current relation evidence is unavailable"), "run daem status and restore passive host inventory access")
 		}
 		observed := observation.Result
-		if identity.Target() == target.TargetCodex {
+		if identity.Planning().Home != "" {
 			codexHome = observed.Namespace()
 		}
 		authorityPaths, err = canonicalObservationAuthorityPaths(observation.AuthorityPaths)
@@ -407,7 +406,7 @@ func planAtPathsWithBarrier(
 		}
 	}
 
-	if identity.Target() == target.TargetCodex {
+	if identity.Planning().Home != "" {
 		if hint, err := qualifyCodexRefresh(ctx, paths, currentState, identity, codexHome); err != nil {
 			return refusedPlan(result, ReasonMutationAuthority, err, hint)
 		}

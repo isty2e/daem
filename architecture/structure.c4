@@ -52,7 +52,7 @@ model {
 
   daem.owners.desired .facts daem.surface 'Owner-local family and carrier contracts'
   daem.owners.topology .facts daem.surface 'Topology namespaces'
-  daem.owners.realization .facts daem.surface 'Placements, support, discovery and route facets'
+  daem.owners.realization .facts daem.surface 'Placement, support, discovery, carrier planning and routes'
   daem.commands.apply .coordination daem.surface 'Uses extension order capability at execution boundaries'
   daem.commands.adopt .coordination daem.surface 'Selects discovery and import routes'
   daem.commands.diagnose .coordination daem.surface 'Reads admitted support and discovery views'

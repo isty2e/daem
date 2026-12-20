@@ -3,7 +3,6 @@ package durable
 import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -43,7 +42,7 @@ func (state Snapshot) UnfinishedCodexPlugins(owner stateauthority.Authority) Unf
 		plugins:   make(map[topology.SubjectID]struct{}),
 	}
 	record := func(candidate stateauthority.Authority, identity durablecarrier.ManagedCarrierIdentity) {
-		if candidate.Equal(owner) && identity.Target() == target.TargetCodex {
+		if candidate.Equal(owner) && identity.Planning().Home != "" {
 			work.relations[identity.RelationSubject()] = struct{}{}
 			work.plugins[identity.CarrierSubject()] = struct{}{}
 		}

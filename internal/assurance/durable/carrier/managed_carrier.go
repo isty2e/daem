@@ -8,6 +8,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -17,6 +18,7 @@ import (
 // ManagedCarrierIdentity ties one structural carrier to one exact managed host
 // relation. It grants no current-state or mutation authority.
 type ManagedCarrierIdentity struct {
+	planning profile.CarrierPlanning
 	carrier  extensiontopology.Carrier
 	subject  topology.SubjectID
 	relation hostrelation.ExpectedRelation
@@ -55,7 +57,11 @@ func NewManagedCarrierIdentity(
 			"managed carrier relation key does not match carrier and subject identity",
 		)
 	}
-	return ManagedCarrierIdentity{carrier: carrier, subject: subject, relation: relation}, nil
+	planning, err := profile.CarrierPlanningFor(carrier.Key())
+	if err != nil {
+		return ManagedCarrierIdentity{}, err
+	}
+	return ManagedCarrierIdentity{carrier: carrier, subject: subject, relation: relation, planning: planning}, nil
 }
 
 // Validate rejects a zero or forged identity.
@@ -64,11 +70,15 @@ func (identity ManagedCarrierIdentity) Validate() error {
 	if err != nil {
 		return err
 	}
-	if !identity.ExactEqual(expected) {
+	if !identity.ExactEqual(expected) || identity.planning != expected.planning {
 		return fmt.Errorf("managed carrier identity is not canonical")
 	}
 	return nil
 }
+
+// Planning returns the current profile facts bound at ingress. They are not
+// part of the persisted identity or evidence of an acquisition.
+func (identity ManagedCarrierIdentity) Planning() profile.CarrierPlanning { return identity.planning }
 
 // Carrier returns the declaration-independent structural carrier identity.
 func (identity ManagedCarrierIdentity) Carrier() extensiontopology.Carrier {

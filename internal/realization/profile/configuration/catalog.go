@@ -160,6 +160,16 @@ func selectLayout(selected target.Target, scope target.Scope) (nativeLayout, err
 	return layout, nil
 }
 
+// CheckCarrierHome requires an admitted acquisition namespace and a matching
+// native root. Only the global Codex home can be recorded on carrier claims.
+func CheckCarrierHome(selected target.Target, scope target.Scope, home output.RootRole) error {
+	layout, ok := nativeLayouts[scopeKey{selected, scope}]
+	if home != output.RootCodexHome || !ok || layout.aliasRoot != home {
+		return fmt.Errorf("carrier home %q is not available for %s/%s", home, selected, scope)
+	}
+	return nil
+}
+
 // CheckOrdinaryHome verifies that a profile's ordinary home requirement
 // can be met by the selected scope's physical root.
 func CheckOrdinaryHome(selected target.Target, scope target.Scope, destination output.Destination) error {

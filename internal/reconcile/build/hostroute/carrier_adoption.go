@@ -56,7 +56,7 @@ func BuildCarrierAdoptionActions(
 			if !claim.Owner().Equal(input.CurrentOwner) {
 				continue
 			}
-			if _, err := claim.PinTransitionTo(item.contract); err == nil {
+			if _, err := claim.PinTransitionFor(item.identity, item.relation.RouteRequest()); err == nil {
 				retainedPinChange = true
 				break
 			}
@@ -77,25 +77,7 @@ func BuildCarrierAdoptionActions(
 				err,
 			)
 		}
-		identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(item.contract)
-		if err != nil {
-			return nil, fmt.Errorf("plan carrier adoption %q identity: %w", item.contract.SubjectID().Key(), err)
-		}
-		if !admitted {
-			return nil, fmt.Errorf(
-				"plan carrier adoption %q requires admitted carrier identity",
-				item.contract.SubjectID().Key(),
-			)
-		}
-		acquisition, err := lock.DelegatedOperationRequest(item.contract, lock.OperationInstall)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"plan carrier adoption %q acquisition request: %w",
-				item.contract.SubjectID().Key(),
-				err,
-			)
-		}
-		removal, err := resolveCurrentCarrierRemovalRoute(identity, acquisition)
+		removal, err := resolveCurrentCarrierRemovalRoute(item.identity, item.relation.RouteRequest())
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q removal lifecycle: %w",

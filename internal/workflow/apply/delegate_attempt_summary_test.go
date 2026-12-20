@@ -21,7 +21,7 @@ func TestPostAttemptSummariesDoNotPromoteAggregateProcessSuccessWithoutEquivalen
 	selection := applyMCPSelection(t)
 	locked, _ := applyMCPLockfile(t, "context7", "success-daem-test", []string{"--serve", "context7"})
 	actions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{
@@ -119,7 +119,7 @@ func delegateAttemptForSummaryTest(t *testing.T) delegate.AttemptRecord {
 	selection := applyMCPSelection(t)
 	locked, _ := applyMCPLockfile(t, "context7", "success-daem-test", []string{"--serve", "context7"})
 	actions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{

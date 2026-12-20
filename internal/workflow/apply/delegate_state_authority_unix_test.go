@@ -207,7 +207,7 @@ func testDelegatePersistenceRejectsStateRootReplacement(t *testing.T, projectSta
 	)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{{

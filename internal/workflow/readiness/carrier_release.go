@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/extension"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -37,7 +38,7 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 		return placement{identity.RelationSubject().Key(), identity.Target(), identity.Scope()}
 	}
 
-	var activePi []durablecarrier.ManagedCarrierIdentity
+	var active []durablecarrier.ManagedCarrierIdentity
 	for _, contract := range input.Lockfile.Locked.Subjects() {
 		if contract.EntityID().Kind() != entity.KindExtension {
 			continue
@@ -46,8 +47,8 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 		if err != nil {
 			return err
 		}
-		if found && identity.Target() == target.TargetPi {
-			activePi = append(activePi, identity)
+		if found {
+			active = append(active, identity)
 		}
 		if found && requests[key(identity)] {
 			return fmt.Errorf("excluded extension %q is still active in the lock; run daem lock", contract.EntityID())
@@ -102,7 +103,15 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 		return nil
 	}
 
-	if err := release.checkPiPackageTakeover(input, activePi); err != nil {
+	retiring, err := carrierLoads(input.Paths.ManifestRoot, release.Carriers, active)
+	if err != nil {
+		return err
+	}
+	remainingLoads, err := carrierLoads(input.Paths.ManifestRoot, active, release.Carriers)
+	if err != nil {
+		return err
+	}
+	if err := checkCarrierTakeover(retiring, remainingLoads); err != nil {
 		return err
 	}
 
@@ -159,40 +168,60 @@ func (release *PathRelease) includeCarriers(ctx context.Context, input Input, po
 	return nil
 }
 
-// The extension ID selects the claim to release. Pi can still see the same
-// package under another ID, selector or spelling in the ordinary remainder.
-func (release PathRelease) checkPiPackageTakeover(input Input, active []durablecarrier.ManagedCarrierIdentity) error {
-	if len(active) == 0 {
-		return nil
+// A declaration selects the claim. A host may still load the same package
+// through another declaration, spelling or pin in the remaining plan.
+type loadDomain struct {
+	rule  profile.LoadIdentity
+	scope target.Scope
+}
+
+type carrierLoad struct {
+	domain loadDomain
+	ref    string
+}
+
+type loadUse struct {
+	load    carrierLoad
+	subject topology.SubjectID
+}
+
+func loadDomainOf(id durablecarrier.ManagedCarrierIdentity) loadDomain {
+	return loadDomain{id.Planning().ReleaseLoad, id.Scope()}
+}
+
+// Only resolve sources for scopes with both a release and a surviving use.
+// A local package in an unrelated scope need not have a resolvable root.
+func carrierLoads(root string, ids, peers []durablecarrier.ManagedCarrierIdentity) ([]loadUse, error) {
+	domains := make(map[loadDomain]bool)
+	for _, peer := range peers {
+		domains[loadDomainOf(peer)] = true
 	}
-	type packageKey struct {
-		scope target.Scope
-		ref   string
-	}
-	resolve := func(carrier extension.CarrierKey) (string, error) {
-		return pipackage.HostLoadIdentityForInput(carrier.Source().Ref(), input.Paths.ManifestRoot, carrier.Scope())
-	}
-	retiring := make(map[packageKey]topology.SubjectID)
-	for _, identity := range release.Carriers {
-		if identity.Target() != target.TargetPi {
+	var loads []loadUse
+	for _, id := range ids {
+		domain := loadDomainOf(id)
+		if domain.rule == "" || !domains[domain] {
 			continue
 		}
-		ref, err := resolve(identity.Carrier().Key())
-		if err != nil {
-			return err
+		if domain.rule != profile.PackageLoad {
+			return nil, fmt.Errorf("no load identity resolver for %q", domain.rule)
 		}
-		retiring[packageKey{identity.Scope(), ref}] = identity.RelationSubject()
-	}
-	if len(retiring) == 0 {
-		return nil
-	}
-	for _, identity := range active {
-		ref, err := resolve(identity.Carrier().Key())
+		ref, err := pipackage.HostLoadIdentityForInput(id.Carrier().Key().Source().Ref(), root, domain.scope)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if prior, overlaps := retiring[packageKey{identity.Scope(), ref}]; overlaps {
-			return fmt.Errorf("cannot release Pi extension %q and manage the same package as %q in one apply; release the old ID separately before adopting the new one", prior.Key(), identity.RelationSubject().Key())
+		loads = append(loads, loadUse{carrierLoad{domain, ref}, id.RelationSubject()})
+	}
+	return loads, nil
+}
+
+func checkCarrierTakeover(retiring, active []loadUse) error {
+	released := make(map[carrierLoad]topology.SubjectID, len(retiring))
+	for _, use := range retiring {
+		released[use.load] = use.subject
+	}
+	for _, next := range active {
+		if prior, overlaps := released[next.load]; overlaps {
+			return fmt.Errorf("cannot release extension %q and manage the same package as %q in one apply; release the old ID separately before adopting the new one", prior.Key(), next.subject.Key())
 		}
 	}
 	return nil

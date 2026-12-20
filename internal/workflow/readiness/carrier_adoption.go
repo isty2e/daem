@@ -45,7 +45,11 @@ func AssessCarrierAdoption(ctx context.Context, input Input, request desired.Man
 	if err != nil {
 		return Assessment{}, err
 	}
-	intents, err := reconcilehostroute.NewAdoptionIntents(input.Lockfile, contracts)
+	declared, err := reconcilehostroute.BindCarrierDeclarations(input.Lockfile, contracts)
+	if err != nil {
+		return Assessment{}, err
+	}
+	intents, err := declared.Adoption()
 	if err != nil {
 		return Assessment{}, err
 	}

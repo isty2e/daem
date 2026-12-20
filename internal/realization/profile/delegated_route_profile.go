@@ -9,6 +9,7 @@ import (
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -94,9 +95,70 @@ func (p DelegatedRouteProfile) SettingsWrite(operation Operation) (SettingsWrite
 	}
 }
 
+// CarrierPlanning describes independent obligations for one admitted carrier.
+// Adoption always requires an exact current lock, irrespective of ordinary intent.
+type CarrierPlanning struct {
+	Intent           CarrierIntent
+	Home             output.RootRole
+	ReleaseLoad      LoadIdentity
+	RefreshInventory RefreshInventory
+}
+
+type CarrierIntent uint8
+
+const (
+	LockedIntent CarrierIntent = iota + 1
+	DeclaredIntent
+)
+
+type RefreshInventory uint8
+
+const (
+	RelatedInventory RefreshInventory = iota + 1
+	SubjectInventory
+)
+
+// LoadIdentity names a host equivalence rule for detecting takeover on release.
+// An empty rule requires only the ordinary relation checks.
+type LoadIdentity string
+
+const PackageLoad LoadIdentity = piOrderMemberIdentityV1
+
+// CarrierPlanningFor binds policy at declaration, lock or durable-record ingress.
+// The key has already been normalized by the corresponding reader.
+func CarrierPlanningFor(key desiredextension.CarrierKey) (CarrierPlanning, error) {
+	for _, route := range delegatedRouteProfiles {
+		if route.carrier == key.Carrier() && route.target == key.Target() && route.supportsScope(key.Scope()) {
+			return route.planning, nil
+		}
+	}
+	return CarrierPlanning{}, fmt.Errorf("no carrier planning profile for %s on %s/%s", key.Carrier(), key.Target(), key.Scope())
+}
+
+func (planning CarrierPlanning) validate(selected target.Target, scopes []target.Scope) error {
+	if planning.Intent != LockedIntent && planning.Intent != DeclaredIntent {
+		return fmt.Errorf("invalid carrier intent %d", planning.Intent)
+	}
+	if planning.RefreshInventory != RelatedInventory && planning.RefreshInventory != SubjectInventory {
+		return fmt.Errorf("invalid refresh inventory %d", planning.RefreshInventory)
+	}
+	if planning.ReleaseLoad != "" && planning.ReleaseLoad != PackageLoad {
+		return fmt.Errorf("unknown release load identity %q", planning.ReleaseLoad)
+	}
+	if planning.Home != "" {
+		for _, scope := range scopes {
+			if err := configuration.CheckCarrierHome(selected, scope, planning.Home); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // DelegatedRouteProfile selects a carrier, target, admitted scopes, and a
 // closed operation-indexed route set. It owns no host attempt outcome.
 type DelegatedRouteProfile struct {
+	planning               CarrierPlanning
 	settings               nativeSettings
 	carrier                desiredextension.Carrier
 	target                 target.Target
@@ -210,6 +272,9 @@ func (profile DelegatedRouteProfile) supportsScope(scope target.Scope) bool {
 }
 
 func (profile DelegatedRouteProfile) validate() error {
+	if err := profile.planning.validate(profile.target, profile.allowedScopes); err != nil {
+		return fmt.Errorf("delegated route %q: %w", profile.carrier, err)
+	}
 	if _, err := desiredextension.ParseCarrier(string(profile.carrier)); err != nil {
 		return err
 	}
@@ -331,6 +396,7 @@ func mustDelegatedRouteProfile(profile DelegatedRouteProfile) DelegatedRouteProf
 var delegatedRouteProfiles = []DelegatedRouteProfile{
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierClaudeCodePlugin, target.TargetClaudeCode,
 		claudeCodePluginPlacementID,
+		CarrierPlanning{Intent: LockedIntent, RefreshInventory: RelatedInventory},
 		nativeSettings{membership: []string{"enabledPlugins"}, change: InstalledPluginRoots, refresh: InstalledPluginRoots},
 		claudePluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, claudeCodePluginInstallRouteID, claudeCodePluginAdapterV1),
@@ -338,6 +404,7 @@ var delegatedRouteProfiles = []DelegatedRouteProfile{
 		delegatedOperationRoute(OperationRefresh, claudeCodePluginRefreshRouteID, claudeCodePluginRefreshV1)),
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierCodexPlugin, target.TargetCodex,
 		codexPluginPlacementID,
+		CarrierPlanning{Intent: DeclaredIntent, Home: output.RootCodexHome, RefreshInventory: SubjectInventory},
 		nativeSettings{membership: []string{"plugins", "marketplaces"}, change: PluginRegistration, refresh: MarketplaceRegistration},
 		codexPluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, codexPluginInstallRouteID, codexPluginAdapterV1),
@@ -345,6 +412,7 @@ var delegatedRouteProfiles = []DelegatedRouteProfile{
 		delegatedOperationRoute(OperationRefresh, codexPluginRefreshRouteID, codexPluginRefreshV1)),
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierOpenCodePlugin, target.TargetOpenCode,
 		openCodePluginPlacementID,
+		CarrierPlanning{Intent: LockedIntent, RefreshInventory: RelatedInventory},
 		nativeSettings{membership: []string{"plugin"}, change: PluginCandidateFiles, refresh: PluginCandidateFiles},
 		openCodePluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, openCodePluginInstallRouteID, openCodePluginAdapterV1),
@@ -352,6 +420,7 @@ var delegatedRouteProfiles = []DelegatedRouteProfile{
 		delegatedOperationRoute(OperationRefresh, openCodePluginRefreshRouteID, openCodePluginRefreshV1)),
 	newDelegatedRouteProfileWithRemoval(desiredextension.CarrierPiPackage, target.TargetPi,
 		piPackagePlacementID,
+		CarrierPlanning{Intent: LockedIntent, RefreshInventory: RelatedInventory, ReleaseLoad: PackageLoad},
 		nativeSettings{membership: []string{"packages", "extensions", "skills"}, change: PackageInSelectedScope, refresh: PackagesInBothScopes},
 		piPackageRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, piPackageInstallRouteID, piPackageAdapterV1),
@@ -359,6 +428,7 @@ var delegatedRouteProfiles = []DelegatedRouteProfile{
 		delegatedOperationRoute(OperationRefresh, piPackageRefreshRouteID, piPackageRefreshV1)),
 	newDelegatedRouteProfileWithRemovalSubset(desiredextension.CarrierAntigravityCLIPlugin, target.TargetAntigravityCLI,
 		antigravityCLIPluginPlacementID,
+		CarrierPlanning{Intent: LockedIntent, RefreshInventory: RelatedInventory},
 		nativeSettings{change: ImportedPluginStore, refresh: ImportedPluginStore},
 		antigravityCLIPluginRemovalDossiers(),
 		delegatedOperationRoute(OperationInstall, antigravityCLIPluginInstallID, antigravityCLIPluginAdapterV1),
@@ -388,11 +458,13 @@ func newDelegatedRouteProfileWithRemoval(
 	carrier desiredextension.Carrier,
 	selectedTarget target.Target,
 	correlationID string,
+	planning CarrierPlanning,
 	settings nativeSettings,
 	removalDossiers []delegatedRemovalDossierRow,
 	routeSpecs ...delegatedOperationRouteSpec,
 ) DelegatedRouteProfile {
 	profile := newDelegatedRouteProfileValue(carrier, selectedTarget, correlationID, routeSpecs...)
+	profile.planning = planning
 	profile.settings = settings
 	profile.removalDossiers = append([]delegatedRemovalDossierRow(nil), removalDossiers...)
 	return mustDelegatedRouteProfile(profile)
@@ -402,6 +474,7 @@ func newDelegatedRouteProfileWithRemovalSubset(
 	carrier desiredextension.Carrier,
 	selectedTarget target.Target,
 	correlationID string,
+	planning CarrierPlanning,
 	settings nativeSettings,
 	removalDossiers []delegatedRemovalDossierRow,
 	routeSpecs ...delegatedOperationRouteSpec,
@@ -412,6 +485,7 @@ func newDelegatedRouteProfileWithRemovalSubset(
 		correlationID,
 		routeSpecs...,
 	)
+	profile.planning = planning
 	profile.settings = settings
 	profile.removalDossiers = append(
 		[]delegatedRemovalDossierRow(nil),

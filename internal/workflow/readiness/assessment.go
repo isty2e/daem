@@ -28,11 +28,11 @@ import (
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
-	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
@@ -480,17 +480,28 @@ func buildAssessment(
 		return assessment, nil
 	}
 
-	var declaredCodex []desiredextension.Extension
+	var declared []desiredextension.Extension
 	for _, declaration := range environment.ManagedExtensions() {
-		if declaration.Target() == target.TargetCodex && selection.Includes(target.TargetCodex) {
-			declaredCodex = append(declaredCodex, declaration)
+		if !selection.Includes(declaration.Target()) {
+			continue
+		}
+		planning, err := profile.CarrierPlanningFor(declaration.CarrierKey())
+		if err != nil {
+			return Assessment{}, err
+		}
+		if planning.Intent == profile.DeclaredIntent {
+			declared = append(declared, declaration)
 		}
 	}
-	codexContracts, err := lockrefine.Extensions(declaredCodex)
+	expected, err := lockrefine.Extensions(declared)
 	if err != nil {
-		return Assessment{}, fmt.Errorf("normalize declared Codex extensions: %w", err)
+		return Assessment{}, fmt.Errorf("normalize declared extensions: %w", err)
 	}
-	carrierIntents, err := reconcilehostroute.NewCarrierIntents(locked, codexContracts)
+	declarations, err := reconcilehostroute.BindCarrierDeclarations(locked, expected)
+	if err != nil {
+		return Assessment{}, err
+	}
+	carrierIntents, err := reconcilehostroute.NewCarrierIntents(locked.Locked.Subjects(), declarations)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("plan current carrier intent: %w", err)
 	}

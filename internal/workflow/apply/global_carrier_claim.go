@@ -20,7 +20,6 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
 
@@ -183,7 +182,7 @@ func commitObservedGlobalCarrierClaimWithContinuation(
 					ref+"/global-registry",
 					operationplan.EffectStepPersistence,
 					func() error {
-						if claim.Identity().Target() == target.TargetCodex {
+						if claim.Identity().Planning().Home != "" {
 							if _, err := codexhome.RequireCodexHome(ctx, paths, claim.CodexHome()); err != nil {
 								return err
 							}

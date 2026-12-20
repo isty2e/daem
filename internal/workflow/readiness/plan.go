@@ -104,7 +104,7 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		return assessmentDecisionPlan{result: result}, err
 	}
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:              input.locked,
+		Contracts:           input.locked.Locked.Subjects(),
 		SelectedTargets:     input.selectedTargets,
 		SelectedProjections: input.selectedProjections,
 		Context:             input.operationContext,

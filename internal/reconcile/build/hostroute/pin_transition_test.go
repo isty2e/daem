@@ -22,8 +22,16 @@ func TestPinTransitionExclusivityIncludesUnclaimedDesiredPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	record := func(contract lock.LockedSubjectContract) carrierRelationRecord {
+		t.Helper()
+		r, ok, err := newCarrierRelationRecord(contract)
+		if err != nil || !ok {
+			t.Fatalf("pin relation: admitted=%t error=%v", ok, err)
+		}
+		return r
+	}
 	input := RelationInput{CurrentOwner: claim.Owner(), ManagedClaims: []durablecarrier.ManagedCarrierClaim{claim}}
-	if !pinTransitionExclusive(input, []carrierRelationRecord{{contract: next}}, pair) {
+	if !pinTransitionExclusive(input, []carrierRelationRecord{record(next)}, pair) {
 		t.Fatal("sole admitted pin was not exclusive")
 	}
 	for _, test := range []struct {
@@ -39,7 +47,7 @@ func TestPinTransitionExclusivityIncludesUnclaimedDesiredPins(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			other := pinRelationContract(t, "second", test.source, test.scope)
-			records := []carrierRelationRecord{{contract: next}, {contract: other}}
+			records := []carrierRelationRecord{record(next), record(other)}
 			if got := pinTransitionExclusive(input, records, pair); got != test.want {
 				t.Fatalf("desired-consumer exclusivity=%t, want %t", got, test.want)
 			}

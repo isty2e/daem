@@ -8,6 +8,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/extension"
@@ -295,7 +296,11 @@ func carrierIntentsFromTestLock(t *testing.T, locked lock.File) CarrierIntents {
 			codex = append(codex, contract)
 		}
 	}
-	intents, err := NewCarrierIntents(locked, codex)
+	declared, err := BindCarrierDeclarations(locked, codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intents, err := NewCarrierIntents(locked.Locked.Subjects(), declared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,6 +518,49 @@ func TestBuildCarrierRelationActionsUsesClaudeHostUserInventoryForGlobalDesiredS
 			}
 		})
 	}
+}
+
+func TestUnavailableNamespaceDistinguishesRetentionFromPendingWork(t *testing.T) {
+	locked, relation := statusCodexPluginExtensionLockfile(t, "plugin", "plugin@market")
+	claim := retainedCarrierFixtureFor(t, locked).claim
+	root := t.TempDir()
+	home, err := pathauthority.NewReference(pathtest.Exact(root), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed, err := observerelation.Correlate(relation.ExpectedRelation(), observerelation.UnavailableInventory()).InNamespace(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err = claim.WithCodexHome(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := durablecarrier.NewPendingCarrierInstall(claim.Owner(), claim.Identity(), claim.InstallRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err = pending.WithCodexHome(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := RelationInput{
+		Intents:         carrierIntentsFromTestLock(t, locked),
+		SelectedTargets: statusClaudeSelection(t, "codex"),
+		CurrentOwner:    claim.Owner(),
+		ManagedClaims:   []durablecarrier.ManagedCarrierClaim{claim},
+		Observations:    mustStatusObservationBatch(t, claim.Identity().RelationSubject(), relation, observed),
+	}
+	check := func(want reconciliation.RelationActionKind) {
+		t.Helper()
+		actions, err := BuildRelationActions(input)
+		if err != nil || len(actions) != 1 || actions[0].Kind() != want || actions[0].InvokesHostRoute() {
+			t.Fatalf("want non-invoking %s for unavailable home, got %v, %v", want, actions, err)
+		}
+	}
+	check(reconciliation.ActionRetain)
+	input.PendingInstalls = []durablecarrier.PendingCarrierInstall{pending}
+	check(reconciliation.ActionBlock)
 }
 
 func TestBuildCarrierRelationActionsUsesFreshCodexMissingObservation(t *testing.T) {

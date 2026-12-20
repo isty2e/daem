@@ -5,7 +5,6 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	"github.com/isty2e/daem/internal/target"
 )
 
 func validateSnapshotCarrierFacts(
@@ -399,15 +398,15 @@ func (snapshot Snapshot) WithoutManagedCarrierClaim(
 // pending fact selected for settlement at its recorded home.
 func (snapshot Snapshot) WithConvergedGlobalCarrierClaims(
 	registry durablecarrier.GlobalCarrierClaims,
-	selectedCodex []durablecarrier.PendingCarrierInstall,
+	selectedHomeBound []durablecarrier.PendingCarrierInstall,
 ) (Snapshot, bool, error) {
 	pending := snapshot.PendingCarrierInstalls()
 	if len(pending) == 0 {
 		return snapshot, false, nil
 	}
 
-	selected := make(map[durablecarrier.CarrierFactKey]durablecarrier.PendingCarrierInstall, len(selectedCodex))
-	for _, pending := range selectedCodex {
+	selected := make(map[durablecarrier.CarrierFactKey]durablecarrier.PendingCarrierInstall, len(selectedHomeBound))
+	for _, pending := range selectedHomeBound {
 		selected[pending.FactKey()] = pending
 	}
 	globalClaims := make(map[durablecarrier.CarrierFactKey]durablecarrier.ManagedCarrierClaim)
@@ -417,7 +416,7 @@ func (snapshot Snapshot) WithConvergedGlobalCarrierClaims(
 	next := make([]durablecarrier.PendingCarrierInstall, 0, len(pending))
 	changed := false
 	for _, candidate := range pending {
-		if candidate.Identity().Target() == target.TargetCodex &&
+		if candidate.Identity().Planning().Home != "" &&
 			(candidate.CodexHome().IsZero() || !candidate.ExactEqual(selected[candidate.FactKey()])) {
 			next = append(next, candidate)
 			continue

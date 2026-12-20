@@ -9,6 +9,7 @@ import (
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -267,7 +268,7 @@ func NewRelationAction(input RelationActionInput) (RelationAction, error) {
 	basis := ActionBasisLockedRelation
 	switch {
 	case input.LockBlock != ReasonNone:
-		if input.CarrierIdentity.Target() != target.TargetCodex ||
+		if input.CarrierIdentity.Planning().Intent != profile.DeclaredIntent ||
 			(input.LockBlock != ReasonCarrierLockMissing && input.LockBlock != ReasonCarrierLockStale) ||
 			input.RouteAdmission.SelectedOutcome() != AdmissionOutcomeBlocked {
 			return RelationAction{}, fmt.Errorf("invalid unlocked declaration: %q", input.LockBlock)
