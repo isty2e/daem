@@ -144,7 +144,7 @@ func validateAndRenderAggregate(
 	if err := validateAggregateBefore(effect, current, codec); err != nil {
 		return aggregate.Document{}, err
 	}
-	rendered, failure := codec.Render(current, effect.CodecPlan())
+	rendered, failure := effect.CodecPlan().Composition().Render(codec, current)
 	if failure != nil {
 		return aggregate.Document{}, failure
 	}

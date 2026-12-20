@@ -137,7 +137,7 @@ func nativeApplyWorkFor(input NativeApplyInput) (nativeApplyWork, error) {
 			return nativeApplyWork{}, err
 		}
 		work.edits = append(work.edits, edit)
-		rendered, failure := codec.Render(action.CurrentDocument(), plan)
+		rendered, failure := plan.Composition().Render(codec, action.CurrentDocument())
 		if failure != nil {
 			return nativeApplyWork{}, failure
 		}

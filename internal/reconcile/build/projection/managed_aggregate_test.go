@@ -1,7 +1,9 @@
 package projection
 
 import (
+	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +62,54 @@ func TestAggregatePlannerCreatesAndThenConvergesSharedHookSet(t *testing.T) {
 	if decision := onlyAggregateDecision(t, converged); decision.Kind() != reconcile.AggregateNoOp || decision.Reason() != reconcile.ReasonAlreadyCurrent {
 		t.Fatalf("converged decision = kind %q reason %q", decision.Kind(), decision.Reason())
 	}
+}
+
+func TestHookRemainderRecomposesOccurrencesAfterDeferral(t *testing.T) {
+	prior := aggregateItems(t, aggregateHookContract(t, "alpha", "old A"), aggregateHookContract(t, "beta", "old B"))
+	alpha, beta := aggregateHookContract(t, "alpha", "new A"), aggregateHookContract(t, "beta", "new B")
+	current := aggregate.ExistingDocument([]byte(`{"hooks":{"Stop":[{"hooks":[
+		{"type":"command","command":"other"},{"type":"command","command":"old A"},
+		{"type":"command","command":"old B"},{"type":"command","command":"other"}]}]}}`))
+	input := AggregateInput{
+		Locked: aggregateLockedSection(t, alpha, beta), Expected: []lock.LockedSubjectContract{alpha, beta}, Desired: aggregateItems(t, alpha, beta),
+		States: aggregateStates(t, prior...), Evidence: []observe.AggregateEvidence{aggregateEvidence(t, prior[0].Contribution().Contract(), current)},
+		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
+	}
+	check := func(want ...string) {
+		t.Helper()
+		decisions, err := buildAggregateDecisionsForTest(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := onlyAggregateDecision(t, decisions)
+		if !d.MutatesHost() {
+			t.Fatalf("no handler edit: %s: %s", d.Reason(), d.Detail())
+		}
+		var doc struct {
+			Hooks struct {
+				Stop []struct{ Hooks []struct{ Command string } }
+			}
+		}
+		if err := json.Unmarshal(d.Rendered().Document().Content(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, group := range doc.Hooks.Stop {
+			for _, handler := range group.Hooks {
+				got = append(got, handler.Command)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("handlers %v, want %v", got, want)
+		}
+	}
+	check("other", "new A", "new B", "other")
+	selection, err := reconcile.NewExcludedProjections([]topology.SubjectID{beta.SubjectID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.SelectedProjections = selection
+	check("other", "new A", "old B", "other")
 }
 
 func TestHookInputOnlyChangeRequiresCompleteDocumentControl(t *testing.T) {

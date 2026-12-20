@@ -39,15 +39,3 @@ func blockedAggregateDocument(
 		documentAddress: address, codecContractID: codecContractID, projections: projections,
 	}
 }
-
-func finalizeBlockedAggregateDocument(
-	address aggregate.DocumentAddress,
-	codecContractID aggregate.CodecContractID,
-	projections []setting.Projection,
-	evidence observe.AggregateEvidence,
-) aggregateDecision {
-	return aggregateDecision{
-		documentAddress: address, codecContractID: codecContractID, projections: projections,
-		document: evidence.Document(), snapshot: evidence.Snapshot(), evidence: evidence,
-	}
-}

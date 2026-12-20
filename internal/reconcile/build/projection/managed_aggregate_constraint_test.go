@@ -189,6 +189,41 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 	}
 }
 
+func TestBlockedContributionCannotPublishADiagnosticSubset(t *testing.T) {
+	withheld := aggregateMCPContract(t, "one", "npx", []string{"one"})
+	ready := aggregateMCPContract(t, "two", "npx", []string{"two"})
+	items := aggregateItems(t, withheld, ready)
+	constraint, err := setting.NewConstraint(withheld.SubjectID(), reconcile.ReasonDestinationConflict, "reserved entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := AggregateInput{
+		Locked: aggregateLockedSection(t, withheld, ready), Expected: []lock.LockedSubjectContract{withheld, ready}, Desired: items,
+		Evidence:        []observe.AggregateEvidence{aggregateEvidenceForContracts(t, aggregateContractsFromItems(items), aggregate.AbsentDocument())},
+		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
+	}
+	full, err := buildAggregateDecisionsForTest(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !onlyAggregateDecision(t, full).MutatesHost() {
+		t.Fatal("unconstrained document was not writable")
+	}
+	input.Constraints = []setting.Constraint{constraint}
+	partial, err := buildAggregateDecisionsForTest(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := onlyAggregateDecision(t, partial)
+	if !blocked.IsBlocked() || blocked.MutatesHost() || len(blocked.CodecPlan().Intents()) != 0 || blocked.Rendered().Document().Exists() {
+		t.Fatal("rendering the ready server for diagnosis yielded a write program")
+	}
+	views := aggregateSubjectDecisionsBySubject(t, mustReconciliationResult(t, nil, partial).Decisions())
+	if views[ready.SubjectID()].Reason() != reconcile.ReasonAggregateSiblingBlocked {
+		t.Fatal("diagnostic render lost the ready sibling")
+	}
+}
+
 func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
 	constrained := aggregateMCPContract(t, "a-constrained", "npx", []string{"-y", "constrained"})
 	lockOnly := aggregateMCPContract(t, "b-lock-only", "npx", []string{"-y", "lock-only"})

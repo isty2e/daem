@@ -169,7 +169,7 @@ func nativeDocumentSubset(source reconcile.AggregateDecision, selected []reconci
 	if err != nil {
 		return reconcile.AggregateDecision{}, err
 	}
-	rendered, failure := codec.Render(before, plan)
+	rendered, failure := plan.Composition().Render(codec, before)
 	if failure != nil {
 		return reconcile.AggregateDecision{}, failure
 	}

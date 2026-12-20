@@ -167,7 +167,7 @@ func (group piUpgradeDocument) validate(next map[topology.SubjectID]aggregate.Ma
 	if err != nil {
 		return err
 	}
-	result, failure := reader.Render(source, plan)
+	result, failure := plan.Composition().Render(reader, source)
 	if failure != nil {
 		return failure
 	}

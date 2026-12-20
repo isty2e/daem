@@ -37,9 +37,11 @@ views {
       records for the conditional plan. Only an approved conversion replaces ordinary file and key work.
       Reconciliation groups the requested keys, MCP entries and handlers with their recorded contributions.
       Each group determines which entries need a host read. A stale lock can block a member without
-      erasing it, and an unexpected lock entry alone cannot request a read. Codecs supply candidate
-      values and handler matches. The settings assessment checks all contributors before granting an
-      edit, including a script acceptance that changes only State.
+      erasing it, and an unexpected lock entry alone cannot request a read. The settings assessment proposes
+      edits for the complete group. The document adapter renders against the retained image and returns
+      the resulting values and handler matches. Only a reply for that proposal can settle an edit.
+      A smaller render can explain a conflict, but cannot authorize a partial write. Deferral starts a
+      new assessment of the remaining work. A script acceptance can change only State.
       A move has one blocked subject but two destinations for comparisons.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
@@ -73,6 +75,8 @@ views {
     link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
     link ../internal/reconcile/build/setting/groups.go 'Group retained and selected contributions'
     link ../internal/reconcile/build/setting/coverage.go 'Bind reads to document membership'
+    link ../internal/reconcile/build/setting/candidate.go 'Accept results for the current proposal'
+    link ../internal/reconcile/build/documenttransition/composition.go 'Interpret retained entries and render against one image'
     link ../internal/reconcile/build/setting/document.go 'Check every participant before allowing a write'
     link ../internal/workflow/readiness/managed_aggregate_observe.go 'Qualify and reuse configuration reads'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'

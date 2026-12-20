@@ -108,7 +108,7 @@ func (codec mcpProjectionCodec) ValidateContributions(contributions aggregate.Co
 	if err != nil {
 		return err
 	}
-	if _, failure := codec.Render(aggregate.AbsentDocument(), codecPlan); failure != nil {
+	if _, failure := codecPlan.Composition().Render(codec, aggregate.AbsentDocument()); failure != nil {
 		return failure
 	}
 	return nil
@@ -225,7 +225,7 @@ func (codec mcpProjectionCodec) Render(document aggregate.Document, plan aggrega
 		return aggregate.RenderedDocument{}, failure
 	}
 	if len(mutations) == 0 {
-		rendered, err := aggregate.NewRenderedDocument(document, plan, plan.Before())
+		rendered, err := plan.RenderedFrom(document, document, plan.Before())
 		if err != nil {
 			return aggregate.RenderedDocument{}, mcpCodecFailure(err, aggregate.CodecFailureCanonicalInvalid, "")
 		}
@@ -250,7 +250,7 @@ func (codec mcpProjectionCodec) Render(document aggregate.Document, plan aggrega
 	if err != nil {
 		return aggregate.RenderedDocument{}, mcpCodecFailure(err, aggregate.CodecFailureCanonicalInvalid, "")
 	}
-	rendered, err := aggregate.NewRenderedDocument(candidate, plan, expected)
+	rendered, err := plan.RenderedFrom(document, candidate, expected)
 	if err != nil {
 		return aggregate.RenderedDocument{}, mcpCodecFailure(err, aggregate.CodecFailureCanonicalInvalid, "")
 	}

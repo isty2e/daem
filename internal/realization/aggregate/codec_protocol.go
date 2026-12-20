@@ -353,6 +353,7 @@ func (intent ProjectionIntent) Desired() (ContributionSet, bool) {
 
 // Plan is one canonical batch over a single document and codec contract.
 type Plan struct {
+	attempt            *renderAttempt
 	before             Snapshot
 	intents            []ProjectionIntent
 	retainedContainers map[ProjectionAddress]bool
@@ -419,6 +420,8 @@ func (plan Plan) Intents() []ProjectionIntent {
 
 // RenderedDocument is a pure candidate plus its selected expected projection state.
 type RenderedDocument struct {
+	request  *Composition
+	attempt  *renderAttempt
 	document Document
 	expected Snapshot
 }

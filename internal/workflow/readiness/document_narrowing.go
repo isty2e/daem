@@ -82,7 +82,7 @@ func prepareNativeDocumentNarrowing(ctx context.Context, input nativeDocumentNar
 		return nativeDocumentNarrowing{}, err
 	}
 
-	rendered, failure := input.codec.Render(input.current, plan)
+	rendered, failure := plan.Composition().Render(input.codec, input.current)
 	if failure != nil {
 		return nativeDocumentNarrowing{}, failure
 	}

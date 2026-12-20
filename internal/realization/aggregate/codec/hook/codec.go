@@ -406,7 +406,7 @@ func (codec hookJSONCodec) Render(document aggregate.Document, plan aggregate.Pl
 
 	intent := plan.Intents()[0]
 	if intent.RetainsObserved() {
-		rendered, err := aggregate.NewRenderedDocument(document, plan, plan.Before())
+		rendered, err := plan.RenderedFrom(document, document, plan.Before())
 		if err != nil {
 			return aggregate.RenderedDocument{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
 		}
@@ -443,7 +443,7 @@ func (codec hookJSONCodec) Render(document aggregate.Document, plan aggregate.Pl
 	if err != nil {
 		return aggregate.RenderedDocument{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
 	}
-	rendered, err := aggregate.NewRenderedDocument(candidate, plan, expected)
+	rendered, err := plan.RenderedFrom(document, candidate, expected)
 	if err != nil {
 		return aggregate.RenderedDocument{}, hookCodecFailure(aggregate.CodecFailureCanonicalInvalid)
 	}

@@ -146,7 +146,7 @@ views {
       this document together. Insertion, adoption or content updates in the same file require a later plan.
       With no actual deletion, preserve the file, its mode and identity. No step selects a reader or package.
     '''
-    link ../internal/reconcile/build/projection/pi_mcp_transition.go 'Compare the recorded and current projections'
+    link ../internal/reconcile/build/setting/intent.go 'Compare the recorded and current projections'
     link ../internal/effect/execute/preparation/aggregate.go 'Prepare one document change'
     link ../internal/effect/journal/publication/native_capture_coverage.go 'Coverage alongside native work'
 

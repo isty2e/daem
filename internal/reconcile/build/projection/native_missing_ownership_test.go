@@ -14,13 +14,10 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/desired/entity"
-	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
-	nativecodec "github.com/isty2e/daem/internal/realization/aggregate/codec/native"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -34,22 +31,30 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits := configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
-	codec, err := nativecodec.New(t.Context(), set.Contract().CodecContractID(), limits, limits)
-	if err != nil {
-		t.Fatal(err)
-	}
 	current, err := aggregate.NewProjectionState(set.Contract(), false, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	group := setting.Group{Contract: set.Contract(), Desired: set.Contributions(), Previous: []durable.ManagedAggregateState{row}}
-	blocked, _, err := prepareAggregateProjection(codec, group, current, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
+	propose := func(group setting.Group, state aggregate.ProjectionState) (setting.Projection, aggregate.ProjectionIntent, error) {
+		t.Helper()
+		selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{group.Contract})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := aggregate.NewSnapshot(false, selection, []aggregate.ProjectionState{state})
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch := setting.Batch{Groups: []setting.Group{group}, Decision: selection}
+		return batch.Edits(snapshot, false).Propose(group)
+	}
+	blocked, _, err := propose(group, current)
 	if err != nil || blocked.Kind != reconcile.AggregateBlocked || blocked.Reason != reconcile.ReasonMissingOutput {
 		t.Fatal("ordinary native planning recreated a missing desired owned key", err)
 	}
 	group.Desired = nil
-	retiring, intent, err := prepareAggregateProjection(codec, group, current, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
+	retiring, intent, err := propose(group, current)
 	if err != nil || retiring.Kind == reconcile.AggregateBlocked || intent.Before().Present() {
 		t.Fatal("native absent retirement manufactured present before evidence", err)
 	}
@@ -82,15 +87,11 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordinaryCodec, present := aggregatecodec.Catalog().Lookup(ordinary.Contract.CodecContractID())
-	if !present {
-		t.Fatal("ordinary fixture codec is missing")
-	}
 	prior := setting.Group{
 		Contract: ordinary.Contract, Previous: []durable.ManagedAggregateState{ordinaryRow},
 		Relocating: map[topology.SubjectID]struct{}{ordinaryRow.Subject(): {}},
 	}
-	refused, _, err := prepareAggregateProjection(ordinaryCodec, prior, ordinaryCurrent, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
+	refused, _, err := propose(prior, ordinaryCurrent)
 	if err != nil || refused.Kind != reconcile.AggregateBlocked || refused.Reason != reconcile.ReasonMissingOutput {
 		t.Fatal("absent retirement accepted an ordinary relocation with no prior live baseline", err)
 	}
