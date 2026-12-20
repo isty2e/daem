@@ -1966,13 +1966,18 @@ not verify the location or another required fact. Neither `--ignore` nor
 appear in `list outputs` as unmanaged: reading it does not require permission
 to adopt it.
 
-If daem can identify a configuration file but cannot read it, `status` and
-`list outputs` can now return reports instead of failing the command.
-`list outputs` omits matches it cannot verify. Both commands still report
-a conflicting claim on the file or key. For example, a claim on `model`
+If a configuration file cannot be opened for reading or a directory takes
+its place, `status` reports which settings it could not check. Other targets
+still get their own results. `list outputs` omits matches it cannot verify.
+Both commands still report a conflicting claim on the file or key.
+For example, a claim on `model`
 blocks another workspace's request for `model`, even with `apply --ignore`.
 A request for `timeout` in the same file can have a separate read error.
 Use `status --check` in scripts to catch either problem.
+
+If `.pi/mcp.json` is a directory, you can still inspect an
+independent OpenCode setting. Applying both targets fails before writing,
+even with `--ignore`. Select OpenCode alone to apply just its settings.
 
 If the selected Codex home or plugin configuration cannot be inspected, status
 can still report other targets. A retained plugin claim means daem kept its

@@ -25,6 +25,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
@@ -358,7 +359,7 @@ scope = "project"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := inputs.observeForPlanning(t.Context(), resolver, locked.Locked, testSelectedTargets(t, selection), aggregatecodec.Catalog(), nil, reconcile.SelectedProjections{}, setting.Control{}); err != nil {
+	if err := inputs.observeForPlanning(t.Context(), resolver, locked.Locked, testSelectedTargets(t, selection), aggregatecodec.Catalog(), nil, configuration.InspectOutputs, reconcile.SelectedProjections{}, setting.Control{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(inputs.evidence) != 1 {

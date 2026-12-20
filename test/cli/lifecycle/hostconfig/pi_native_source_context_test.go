@@ -115,6 +115,32 @@ func TestPiSeparationOnRecordedAndUnlockedEntries(t *testing.T) {
 	requirePlanReason(t, plan, "missing_lock")
 }
 
+func TestSelectedDocumentKindIsLocalToInspection(t *testing.T) {
+	for _, link := range []bool{false, true} {
+		t.Run(fmt.Sprintf("link=%t", link), func(t *testing.T) {
+			p := newMCPCLIProject(t)
+			t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(p.root, "other"))
+			testkit.WriteFile(t, p.root, "daem.toml", piPlacementManifest(t, p, "project", false))
+			runMCPLock(t, p)
+			testkit.WriteFile(t, p.root, ".pi/other.json", `{"mcpServers":{"search":{"command":"node"}}}`)
+			name := filepath.Join(p.root, ".pi", "mcp.json")
+			if link {
+				if err := os.Symlink("other.json", name); err != nil {
+					t.Skip(err)
+				}
+			} else if err := os.Mkdir(name, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			plan := settingPlan(t, p, 1, "status", "--check")
+			requirePlanReason(t, plan, "missing_live_observation")
+			requirePlanReason(t, plan, "missing_output")
+			requireInventory(t, inventoryAt(t, p, nil), nil, nil, nil)
+			runMCPCLIExpect(t, 1, "require a regular file for apply", "apply", "--manifest", p.manifestPath, "--yes", "--ignore", "--json")
+			testkit.AssertPathMissing(t, filepath.Join(p.root, "opencode.json"))
+		})
+	}
+}
+
 func TestUnobservableMCPAddressKeepsIndependentSettings(t *testing.T) {
 	for _, scope := range []string{"project", "global"} {
 		for _, withNative := range []bool{false, true} {

@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/observe/codexplugin"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
+	"github.com/isty2e/daem/internal/filesnapshot"
 	managedhostpath "github.com/isty2e/daem/internal/output/hostpath/managed"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
@@ -61,11 +62,11 @@ func TestOrdinaryCodexConfigReaderReusesPhysicalHomeThroughAlias(t *testing.T) {
 			}
 			budget := physicalwork.NewPathBudget()
 			resolver := managedhostpath.Resolver(paths, nil).Resolve
-			observations, err := observeAggregateDocuments(t.Context(), resolver, []aggregate.SubjectContribution{desired}, nil, selection, aggregatecodec.Catalog(), budget)
+			observations, err := observeAggregateDocuments(t.Context(), resolver, []aggregate.SubjectContribution{desired}, selection, aggregatecodec.Catalog(), budget)
 			if err != nil {
 				t.Fatal(err)
 			}
-			reader, err := assessmentConfigReader(nil, observations.codexReads)
+			reader, err := assessmentConfigReader(nil, observations.sharedReads)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,6 +75,11 @@ func TestOrdinaryCodexConfigReaderReusesPhysicalHomeThroughAlias(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if !scenario.directory {
+				if _, _, err := reader(t.Context(), config, int64(len(original)-1)); !errors.Is(err, filesnapshot.ErrLimitExceeded) {
+					t.Fatalf("shared image bypassed the second reader's size limit: %v", err)
+				}
+			}
 			if err := os.Remove(config); err != nil {
 				t.Fatal(err)
 			}

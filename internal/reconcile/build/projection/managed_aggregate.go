@@ -32,16 +32,12 @@ type AggregateInput struct {
 // BuildAggregateDecisions reconciles semantic projections by address, then
 // batches every projection sharing one physical document and codec.
 func BuildAggregateDecisions(input AggregateInput) ([]reconcile.AggregateDecision, error) {
-	return buildAggregateDecisions(input, nil)
-}
-
-func buildAggregateDecisions(input AggregateInput, replacement *topologyprojection.AgentConfigKeySelection) ([]reconcile.AggregateDecision, error) {
 	layout, err := input.Bind()
 	if err != nil {
 		return nil, err
 	}
 	facts := DocumentEvidence{Evidence: input.Evidence, Failures: input.ObservationFailures, Preconditions: input.PreconditionEvidence, Settings: input.Settings, Codecs: input.Codecs}
-	return facts.assess(layout, input.ManageUnmanagedMatches, input.Hooks, replacement)
+	return facts.Assess(layout, input.ManageUnmanagedMatches, input.Hooks)
 }
 
 // Bind checks the complete contracts once, before any grouping or rendering.

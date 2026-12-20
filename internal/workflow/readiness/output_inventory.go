@@ -13,6 +13,7 @@ import (
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
@@ -152,7 +153,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		return OutputInventoryAssessment{}, err
 	}
 
-	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, budget, ownershipResult.ControlFacts, native...)
+	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, documentReads{budget: budget, purpose: configuration.InspectOutputs, facts: ownershipResult.ControlFacts}, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}

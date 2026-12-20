@@ -37,18 +37,6 @@ import (
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
-type documentReadPurpose uint8
-
-const (
-	requiredRead documentReadPurpose = iota
-	inspectOutputs
-	assessApply
-)
-
-func (purpose documentReadPurpose) allowsLocalFailure(address aggregate.DocumentAddress) bool {
-	return purpose == inspectOutputs || purpose == assessApply && configuration.LocalApplyReadFailure(address)
-}
-
 type DocumentObservationInput struct {
 	Paths            daempaths.Paths
 	Environment      desired.Environment
@@ -64,7 +52,7 @@ func ObserveDocuments(ctx context.Context, input DocumentObservationInput) (*Doc
 		return nil, fmt.Errorf("native document observation context is required")
 	}
 	operation := &DocumentObservation{}
-	_, err := observeRetainedDocumentInputs(ctx, readiness.Input{Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch}, requiredRead, operation)
+	_, err := observeRetainedDocumentInputs(ctx, readiness.Input{Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch}, configuration.RequiredRead, operation)
 	if err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
@@ -88,7 +76,7 @@ func ObserveInventoryDocuments(ctx context.Context, paths daempaths.Paths, epoch
 	if err != nil {
 		return nil, err
 	}
-	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(selected.Native), aliases, false, inspectOutputs, operation); err != nil {
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(selected.Native), aliases, false, configuration.InspectOutputs, operation); err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
 	return operation, nil
@@ -102,13 +90,13 @@ func ObserveSelectedDocuments(ctx context.Context, paths daempaths.Paths, epoch 
 		return nil, fmt.Errorf("selected native observation requires context, persistence and addresses")
 	}
 	operation := &DocumentObservation{}
-	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, requiredRead, operation); err != nil {
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, configuration.RequiredRead, operation); err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
 	return operation, nil
 }
 
-func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, purpose documentReadPurpose, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, purpose configuration.ReadPurpose, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
 	if input.PersistenceEpoch == nil {
 		return nil, fmt.Errorf("native observation requires its selected persistence epoch")
 	}
@@ -190,7 +178,7 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, p
 	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, purpose, operation)
 }
 
-func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement bool, purpose documentReadPurpose, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement bool, purpose configuration.ReadPurpose, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
 	locations, err := nativehostpath.CaptureLocationsForPaths(paths)
 	if err != nil {
 		return nil, err
@@ -266,7 +254,7 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 		} else {
 			location, locationErr := locations.Resolve(reference)
 			if locationErr != nil {
-				if purpose == inspectOutputs && location.Source() != "" {
+				if purpose == configuration.InspectOutputs && location.Source() != "" {
 					missingRoots[reference] = true
 					unlocated = append(unlocated, alias)
 					continue
@@ -276,7 +264,7 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 			selection, err = journalnamespace.CaptureRootSelector(ctx, location.Path(), budget)
 		}
 		if err != nil {
-			if purpose == inspectOutputs && ctx.Err() == nil && journalnamespace.AddressUnavailable(err) {
+			if purpose == configuration.InspectOutputs && ctx.Err() == nil && journalnamespace.AddressUnavailable(err) {
 				missingRoots[reference] = true
 				unlocated = append(unlocated, alias)
 				continue
@@ -312,10 +300,10 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	}
 	local := make(map[aggregate.DocumentAddress]bool)
 	for _, address := range addresses {
-		local[address] = purpose.allowsLocalFailure(address)
+		local[address] = purpose.Requirements(address).LocalFailure
 	}
 	for address := range ordinaryAliases {
-		local[address] = purpose.allowsLocalFailure(address)
+		local[address] = purpose.Requirements(address).LocalFailure
 	}
 	registry := &observedRegistry{RegistryReader: reader, epoch: epoch}
 	documents, err := journal.ObserveNativeDocuments(ctx, journalobservation.Input{
@@ -323,7 +311,7 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 		Protection: protection,
 		Filesystem: storagecommit.Adapter{}, Registry: registry, Limits: DocumentLimits(), Budget: budget,
 		ReportReadFailures:      local,
-		ReportPlacementFailures: purpose == inspectOutputs,
+		ReportPlacementFailures: purpose == configuration.InspectOutputs,
 		UnresolvedRoots:         unlocated,
 	})
 	if err != nil {

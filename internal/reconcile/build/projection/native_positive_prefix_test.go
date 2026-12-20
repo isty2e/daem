@@ -141,7 +141,11 @@ func TestPositiveNativePrefixRetainsExplicitReplacementAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := BuildNativeReplacementDecisions(input, selection)
+	replacement, err := BindKeyReplacement(input, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := replacement.Assess(DocumentEvidence{Evidence: input.Evidence, Failures: input.ObservationFailures, Preconditions: input.PreconditionEvidence, Settings: input.Settings, Codecs: input.Codecs})
 	if err != nil {
 		t.Fatal(err)
 	}

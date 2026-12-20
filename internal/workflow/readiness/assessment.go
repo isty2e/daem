@@ -28,6 +28,7 @@ import (
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
@@ -281,6 +282,18 @@ func normalizedPathSources(locked lock.LockedSection, epoch *lockobserve.SourceE
 	return sources
 }
 
+// AssessmentReadPurpose is shared by the native and ordinary readers.
+func AssessmentReadPurpose(operation reconcile.OperationContext) configuration.ReadPurpose {
+	switch operation {
+	case reconcile.ContextInspect:
+		return configuration.InspectOutputs
+	case reconcile.ContextDryRun, reconcile.ContextApply:
+		return configuration.AssessApply
+	default:
+		return configuration.RequiredRead
+	}
+}
+
 func buildAssessment(
 	ctx context.Context,
 	paths daempaths.Paths,
@@ -399,7 +412,7 @@ func buildAssessment(
 		ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
 	}
 
-	if err := aggregateInputs.observeForPlanning(ctx, resolver, locked.Locked, selectedTargets, codecs, physicalBudget, projections, settings, native...); err != nil {
+	if err := aggregateInputs.observeForPlanning(ctx, resolver, locked.Locked, selectedTargets, codecs, physicalBudget, AssessmentReadPurpose(operationContext), projections, settings, native...); err != nil {
 		return Assessment{}, err
 	}
 	managedEvidence, err := pathReads.observe(ctx, ownershipResult.ResolvedPath, operationContext == reconcile.ContextInspect)
@@ -446,7 +459,7 @@ func buildAssessment(
 		planInput.nativeSources = native[0].sources
 		planInput.keyRemovals = native[0].removals
 	}
-	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
+	configReader, err := assessmentConfigReader(native, aggregateInputs.sharedReads)
 	if err != nil {
 		return Assessment{}, err
 	}

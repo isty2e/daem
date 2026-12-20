@@ -7,6 +7,7 @@ import (
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
@@ -113,8 +114,18 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 			inputs.states = append(inputs.states, previous)
 		}
 	}
+	targets, err := reconciliationTargets(input.Selection)
+	if err != nil {
+		return Assessment{}, err
+	}
+	replacement, err := reconcileprojection.BindKeyReplacement(reconcileprojection.AggregateInput{
+		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired, States: inputs.states, SelectedTargets: targets,
+	}, keySelection)
+	if err != nil {
+		return Assessment{}, err
+	}
 	facts := nativeAssessmentSources{input: input.Native, sources: []lockobserve.NativeSourceObservation{source}}
-	observations, err := observeAggregateDocuments(ctx, input.Resolver, inputs.desired, inputs.states, input.Selection, input.Codecs, nil, facts)
+	observations, err := observeAggregateSelections(ctx, input.Resolver, replacement.Reads(), input.Codecs, documentReads{purpose: configuration.RequiredRead, budget: budget}, facts)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -128,15 +139,10 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 			return Assessment{}, err
 		}
 	}
-	targets, err := reconcile.NewSelectedTargets(input.Selection.Targets())
-	if err != nil {
-		return Assessment{}, err
-	}
-	decisions, err := reconcileprojection.BuildNativeReplacementDecisions(reconcileprojection.AggregateInput{
-		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired,
-		States: inputs.states, Evidence: observations.evidence, ObservationFailures: observations.failures,
-		SelectedTargets: targets, Settings: setting.NewControl(input.Native.Owner, ownership.ControlFacts), Codecs: input.Codecs,
-	}, keySelection)
+	decisions, err := replacement.Assess(reconcileprojection.DocumentEvidence{
+		Evidence: observations.evidence, Failures: observations.failures, Preconditions: observations.preconditions,
+		Settings: setting.NewControl(input.Native.Owner, ownership.ControlFacts), Codecs: input.Codecs,
+	})
 	if err != nil {
 		return Assessment{}, err
 	}

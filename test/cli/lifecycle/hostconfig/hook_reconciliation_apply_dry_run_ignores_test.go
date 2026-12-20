@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 )
 
 func TestRunApplyDryRunPlansLockedHookContribution(t *testing.T) {
@@ -41,7 +42,7 @@ targets = ["claude-code"]
 	}
 }
 
-func TestRunStatusRejectsDirectoryAtManagedHookSettingsDestination(t *testing.T) {
+func TestRunStatusReportsDirectoryAtManagedHookSettingsDestination(t *testing.T) {
 	tempDir := t.TempDir()
 	manifestPath := filepath.Join(tempDir, "daem.toml")
 	if err := os.MkdirAll(filepath.Join(tempDir, ".claude/settings.json"), 0o700); err != nil {
@@ -60,18 +61,12 @@ targets = ["claude-code"]
 `)
 	testkit.WriteHookAggregateStateFromLock(t, tempDir)
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := testkit.RunVerboseCLI([]string{"status", "--manifest", manifestPath}, &stdout, &stderr)
-	if exitCode != 1 {
-		t.Fatalf("exitCode = %d, want 1", exitCode)
+	code, report, diagnostic := testkit.RunCapturedCLI("status", "--manifest", manifestPath, "--json")
+	if code != 0 {
+		t.Fatalf("status failed: %d %s %s", code, report, diagnostic)
 	}
-	if stdout.Len() != 0 {
-		t.Fatalf("stdout = %q, want empty", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), `aggregate destination is not a regular file`) {
-		t.Fatalf("stderr = %q, want expected regular file diagnostic", stderr.String())
-	}
+	plan := clijson.DecodePlan(t, []byte(report))
+	requirePlanReason(t, plan, "missing_live_observation")
 	code, preview, stderrText := testkit.RunCapturedCLI("apply", "--manifest", manifestPath, "--dry-run", "--json")
 	if code != 1 || !strings.Contains(preview, "aggregate destination is not a regular file") || strings.Contains(preview, "native configuration rules") {
 		t.Fatalf("apply preview did not report the ordinary file-type refusal: %d %s %s", code, preview, stderrText)

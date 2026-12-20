@@ -51,6 +51,7 @@ type nativeLayout struct {
 	subtree               string
 	observations          observationSet
 	localApplyReadFailure bool
+	shareOrdinaryImage    bool
 }
 
 var (
@@ -85,11 +86,11 @@ var nativeLayouts = map[scopeKey]nativeLayout{
 	},
 	{target.TargetCodex, target.ScopeGlobal}: {
 		root: codexRoot, aliasRoot: output.RootCodexHome, legacyHomeDir: ".codex/", policy: "codex-native-v1", observations: codexRuntime,
-		localApplyReadFailure: true,
+		localApplyReadFailure: true, shareOrdinaryImage: true,
 	},
 	{target.TargetCodex, target.ScopeProject}: {
 		root: projectRoot, aliasRoot: output.RootProject, aliasDirectory: ".codex/", relativePrefix: ".codex/", policy: "codex-native-v1", observations: codexRuntime,
-		localApplyReadFailure: true,
+		localApplyReadFailure: true, shareOrdinaryImage: true,
 	},
 	{target.TargetClaudeCode, target.ScopeGlobal}: {
 		root: claudePreferences, aliasRoot: output.RootHome, aliasDirectory: ".claude/", policy: "claude-native-v1",
@@ -113,10 +114,32 @@ var absentNativeScopes = map[scopeKey]string{
 	{target.TargetAntigravityCLI, target.ScopeProject}: "the CLI publishes user preferences, not a project preferences layer",
 }
 
-// LocalApplyReadFailure reports whether an unavailable document can be
-// assessed per output instead of aborting the apply invocation.
-func LocalApplyReadFailure(address aggregate.DocumentAddress) bool {
-	return nativeLayouts[scopeKey{address.Target(), address.Scope()}].localApplyReadFailure
+// ReadPurpose determines whether an unavailable document can be reported
+// without ending this operation. Explicit reads require an image.
+type ReadPurpose uint8
+
+const (
+	RequiredRead ReadPurpose = iota
+	InspectOutputs
+	AssessApply
+)
+
+// ReadRequirements separates reuse by other consumers of this image from
+// permission to report a failure locally. Each consumer keeps its own limits.
+type ReadRequirements struct {
+	ShareImage   bool
+	LocalFailure bool
+	// An ordinary open denial can block the item even when a wrong entry type must abort apply.
+	ReportOpenDenial bool
+}
+
+func (purpose ReadPurpose) Requirements(address aggregate.DocumentAddress) ReadRequirements {
+	layout := nativeLayouts[scopeKey{address.Target(), address.Scope()}]
+	return ReadRequirements{
+		ShareImage:       layout.shareOrdinaryImage,
+		ReportOpenDenial: purpose == InspectOutputs || purpose == AssessApply,
+		LocalFailure:     purpose == InspectOutputs || purpose == AssessApply && layout.localApplyReadFailure,
+	}
 }
 
 func selectLayout(selected target.Target, scope target.Scope) (nativeLayout, error) {

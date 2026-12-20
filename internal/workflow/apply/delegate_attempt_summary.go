@@ -2,12 +2,13 @@ package apply
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -26,17 +27,36 @@ type postAttemptSummary struct {
 	postcondition observerelation.PostconditionSummary
 }
 
-func defaultPostAttemptSummaries(
+// Snapshot exactly the attempted contributions. A missing read leaves the
+// corresponding result unknown, even if the host command succeeded.
+func postAttemptInputs(
 	locked lock.File,
+	selection targetselection.Selection,
 	attempts []delegate.AttemptRecord,
-) map[delegateAttemptKey]postAttemptSummary {
+) (map[delegateAttemptKey]postAttemptSummary, []aggregate.SubjectContribution) {
 	summaries := make(map[delegateAttemptKey]postAttemptSummary, len(attempts))
+	var projections []aggregate.SubjectContribution
 	for _, attempt := range attempts {
-		summaries[delegateAttemptKeyForAttempt(attempt)] = defaultPostAttemptSummary(
-			attemptHasAggregateProjection(locked, attempt),
-		)
+		key := delegateAttemptKeyForAttempt(attempt)
+		if _, seen := summaries[key]; seen {
+			continue
+		}
+		summary := postAttemptSummary{observation: observerelation.ObservationNotObserved, postcondition: observerelation.PostconditionNotObserved}
+		if contract, present := locked.Locked.Subject(key.subject); present {
+			item, managed, err := contract.ManagedAggregateContribution()
+			if err != nil || managed {
+				summary.observation = observerelation.ObservationUnknown
+			}
+			if err == nil && managed {
+				contribution := item.Contribution()
+				if selection.Includes(contribution.Target()) && string(contribution.Target()) == key.target && string(contribution.Scope()) == key.scope {
+					projections = append(projections, item)
+				}
+			}
+		}
+		summaries[key] = summary
 	}
-	return summaries
+	return summaries, projections
 }
 
 func delegateAttemptResults(
@@ -47,7 +67,7 @@ func delegateAttemptResults(
 	for _, attempt := range attempts {
 		summary, ok := summaries[delegateAttemptKeyForAttempt(attempt)]
 		if !ok {
-			summary = defaultPostAttemptSummary(false)
+			return nil, fmt.Errorf("missing summary for delegate attempt %q", attempt.Subject())
 		}
 		result, err := newDelegateAttemptResult(attempt, summary.observation, summary.postcondition)
 		if err != nil {
@@ -58,32 +78,25 @@ func delegateAttemptResults(
 	return results, nil
 }
 
-func postAttemptSummaries(
+func observeAttemptedProjections(
 	ctx context.Context,
 	paths daempaths.Paths,
-	locked lock.File,
 	selection targetselection.Selection,
-	current durable.Snapshot,
-	attempts []delegate.AttemptRecord,
-) map[delegateAttemptKey]postAttemptSummary {
-	summaries := defaultPostAttemptSummaries(locked, attempts)
-	subjects := aggregateProjectionAttemptSubjects(locked, attempts)
-	if len(subjects) == 0 {
-		return summaries
+	projections []aggregate.SubjectContribution,
+	summaries map[delegateAttemptKey]postAttemptSummary,
+) {
+	if len(projections) == 0 {
+		return
 	}
-
 	observations, err := readiness.ObserveAggregateProjectionSummaries(
 		ctx,
 		liveobserve.DestinationResolver(destinationResolver(paths).ForBudget(nil).Resolve),
-		locked,
 		selection,
-		current,
 		aggregatecodec.Catalog(),
-		subjects,
+		projections,
 	)
 	if err != nil {
-		markAggregateProjectionSummariesUnknown(summaries, locked, attempts)
-		return summaries
+		return
 	}
 	for _, observation := range observations {
 		key := delegateAttemptKey{
@@ -96,72 +109,8 @@ func postAttemptSummaries(
 			continue
 		}
 		summary.observation = observation.Current()
-		summary.postcondition = observerelation.PostconditionNotObserved
 		summaries[key] = summary
 	}
-	return summaries
-}
-
-func defaultPostAttemptSummary(observableAggregate bool) postAttemptSummary {
-	if observableAggregate {
-		return postAttemptSummary{
-			observation:   observerelation.ObservationUnknown,
-			postcondition: observerelation.PostconditionNotObserved,
-		}
-	}
-	return postAttemptSummary{
-		observation:   observerelation.ObservationNotObserved,
-		postcondition: observerelation.PostconditionNotObserved,
-	}
-}
-
-func markAggregateProjectionSummariesUnknown(
-	summaries map[delegateAttemptKey]postAttemptSummary,
-	locked lock.File,
-	attempts []delegate.AttemptRecord,
-) {
-	for _, attempt := range attempts {
-		if !attemptHasAggregateProjection(locked, attempt) {
-			continue
-		}
-		key := delegateAttemptKeyForAttempt(attempt)
-		summaries[key] = postAttemptSummary{
-			observation:   observerelation.ObservationUnknown,
-			postcondition: observerelation.PostconditionNotObserved,
-		}
-	}
-}
-
-func aggregateProjectionAttemptSubjects(
-	locked lock.File,
-	attempts []delegate.AttemptRecord,
-) []topology.SubjectID {
-	seen := make(map[topology.SubjectID]struct{}, len(attempts))
-	subjects := make([]topology.SubjectID, 0, len(attempts))
-	for _, attempt := range attempts {
-		if !attemptHasAggregateProjection(locked, attempt) {
-			continue
-		}
-		subject := attempt.Subject()
-		if _, duplicate := seen[subject]; duplicate {
-			continue
-		}
-		seen[subject] = struct{}{}
-		subjects = append(subjects, subject)
-	}
-	return subjects
-}
-
-func attemptHasAggregateProjection(
-	locked lock.File,
-	attempt delegate.AttemptRecord,
-) bool {
-	contract, present := locked.Locked.Subject(attempt.Subject())
-	if !present {
-		return false
-	}
-	_, aggregateProjection, err := contract.ManagedAggregateContribution()
-	return err == nil && aggregateProjection
 }
 
 func delegateAttemptKeyForAttempt(attempt delegate.AttemptRecord) delegateAttemptKey {

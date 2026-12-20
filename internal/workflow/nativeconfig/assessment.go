@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -28,11 +28,9 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 		input.SourceEpoch = &epoch
 	}
 	operation.documents = &DocumentObservation{}
-	purpose := assessApply
+	purpose := readiness.AssessmentReadPurpose(input.Context)
 	if input.NativeReplacement != nil {
-		purpose = requiredRead
-	} else if input.Context == reconcile.ContextInspect {
-		purpose = inspectOutputs
+		purpose = configuration.RequiredRead
 	}
 	input.Native, err = observeRetainedDocumentInputs(ctx, input, purpose, operation.documents)
 	if err != nil {

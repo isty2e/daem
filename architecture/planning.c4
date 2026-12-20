@@ -17,6 +17,8 @@ views {
       before separating ordinary paths from configuration files. Both use the same installation rules.
       The settings assessment checks control at both ends of a move. An ownership conflict
       withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
+      Readiness requests each document once for the selected operation. Codecs can share the image,
+      but each read still needs its own authority and byte limit. An explicit replacement needs a fresh image.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
       Readiness observes the configured roles, including any required peer outside the selection.
@@ -66,6 +68,7 @@ views {
     link ../internal/reconcile/build/setting/groups.go 'Group retained and selected contributions'
     link ../internal/reconcile/build/setting/coverage.go 'Bind reads to document membership'
     link ../internal/reconcile/build/setting/document.go 'Check every participant before allowing a write'
+    link ../internal/workflow/readiness/managed_aggregate_observe.go 'Qualify and reuse configuration reads'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/workflow/readiness/extension_order.go 'Select order observations and retained removals'
     link ../internal/reconcile/build/setting/sequence.go 'Separate joint order edits from independent work'

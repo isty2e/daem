@@ -213,9 +213,9 @@ func runDelegatesAndPersistAttemptRecords(
 	}
 	delegateErr := delegate.FailedAttemptError(delegateAttempts)
 	rootErr := validateDelegateProjectRoot(options, paths.ManifestRoot, delegateActions)
-	summaries := defaultPostAttemptSummaries(locked, delegateAttempts)
+	summaries, projections := postAttemptInputs(locked, selection, delegateAttempts)
 	if rootErr == nil {
-		summaries = postAttemptSummaries(ctx, paths, locked, selection, current, delegateAttempts)
+		observeAttemptedProjections(ctx, paths, selection, projections, summaries)
 	}
 	delegateResults, resultErr := delegateAttemptResults(delegateAttempts, summaries)
 	if resultErr != nil {
