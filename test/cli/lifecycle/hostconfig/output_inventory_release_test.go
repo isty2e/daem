@@ -401,7 +401,7 @@ func TestListOutputsLegacyPiReleasePreservesForeignClaim(t *testing.T) {
 	check()
 }
 
-func TestListOutputsSkipsOnlyUnneededAliases(t *testing.T) {
+func TestListOutputsPreservesIndependentSettingsAcrossAliasFailure(t *testing.T) {
 	p := newMCPCLIProject(t)
 	nativefixture.SetRecoveryEnvironment(t, t.TempDir())
 	const manifest = inventoryCodex + `
@@ -434,10 +434,16 @@ targets = ["codex"]
 	files := []string{filepath.Join(p.root, ".codex/prefs.toml")}
 	requireInventory(t, inventoryAt(t, p, files), nil, []string{".codex/prefs.toml:model"}, nil)
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
-	inspectOutputs(t, p, files, 1, "--json")
+	requireInventory(t, inventoryAt(t, p, files), nil, []string{".codex/prefs.toml:model"}, nil)
+	requirePlanReason(t, settingPlan(t, p, 1, "status", "--check"), "missing_live_observation")
 	if target, err := os.Readlink(link); err != nil || target != "config.toml" {
 		t.Fatalf("alias changed: %q, %v", target, err)
 	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, p.root, ".codex/config.toml", "[mcp_servers.search]\ncommand='echo'\n")
+	requireInventory(t, inventoryAt(t, p, append(files, link)), nil, []string{"projection/codex.project.mcp-server/search", ".codex/prefs.toml:model"}, nil)
 }
 
 func TestListOutputsEmptySelectionStillRequiresAdmission(t *testing.T) {
