@@ -9,6 +9,9 @@ views {
       take their requested work from the lock. Adoption requires both to agree. An unavailable home
       can leave a settled claim in place, but cannot complete an attempt. Before a combined release
       and apply, Readiness checks whether Pi would load the same package under a new ID in that scope.
+      Only a retirement with a matching live installation requests a removal route. Reconciliation
+      checks that admission against the claim, other users and any pending attempt. An observed
+      absence can settle a pending removal without asking for another host command.
       Readiness binds each order class before projecting it onto the files the host loads. Pi can reuse
       the selected settings image. OpenCode loads server and TUI files separately. For Apply, Reconciliation
       checks which sequences share a document with managed entries, including entries that stay unchanged.
@@ -89,6 +92,10 @@ views {
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/reconcile/build/hostroute/carrier_intent.go 'Join extension requests with lock evidence'
     link ../internal/reconcile/build/hostroute/relation.go 'Check the recorded home and pending work'
+    link ../internal/reconcile/build/hostroute/carrier_absence.go 'Identify retirements that need an admitted route'
+    link ../internal/reconcile/build/hostroute/carrier_removal_route.go 'Bind the operation to the recorded acquisition'
+    link ../internal/assurance/observe/mcp/projection_batch.go 'Join MCP evidence to ownership and separate attempt history'
+    link ../internal/assurance/observe/mcp/observe.go 'Classify an entry at its recorded address'
     link ../internal/workflow/readiness/carrier_release.go 'Compare surviving package loads with releases'
     link ../internal/workflow/readiness/extension_order.go 'Select order observations and retained removals'
     link ../internal/reconcile/build/setting/sequence.go 'Separate joint order edits from independent work'

@@ -1,76 +1,38 @@
 package mcp
 
 import (
-	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
 
-func projectionOwnership(
-	contract lock.LockedSubjectContract,
-	contribution aggregate.ManagedContribution,
-	currentState durable.Snapshot,
-	projectionPresent bool,
-) (OwnershipState, error) {
-	if stateOwnsProjection(contract, contribution, currentState) {
-		if contract.Ownership() == lock.OwnershipAdopted {
-			return OwnershipAdopted, nil
+func (binding projectionBinding) ownership(recorded aggregate.ProjectionAddress, present bool) OwnershipState {
+	if recorded == binding.contribution.Address() {
+		if binding.adopted {
+			return OwnershipAdopted
 		}
-		return OwnershipManaged, nil
+		return OwnershipManaged
 	}
-	if projectionPresent {
-		return OwnershipUnmanagedSameName, nil
+	if present {
+		return OwnershipUnmanagedSameName
 	}
-	return OwnershipUnknown, nil
+	return OwnershipUnknown
 }
 
-func stateOwnsProjection(
-	contract lock.LockedSubjectContract,
-	contribution aggregate.ManagedContribution,
-	currentState durable.Snapshot,
-) bool {
-	subject := contract.SubjectID()
-	for _, state := range currentState.ManagedAggregates() {
-		if state.Subject() == subject {
-			return state.Contribution().Address() == contribution.Address()
-		}
-	}
-	return false
-}
-
-func lastDelegateAttempt(
-	contract lock.LockedSubjectContract,
-	contribution aggregate.ManagedContribution,
-	currentState durable.Snapshot,
-) (LastDelegateAttemptInput, error) {
-	delegatePlan, ok := contract.DelegatePlan()
+func (binding projectionBinding) lastAttempt(attempts []durableattempt.DelegateAttempt, planIdentity string) LastDelegateAttemptInput {
+	recordedAttempt, ok := findDelegateAttemptRecord(attempts, binding.subject, binding.contribution.Target(), binding.contribution.Scope())
 	if !ok {
-		return LastDelegateAttemptInput{}, nil
+		return LastDelegateAttemptInput{}
 	}
-	recordedAttempt, ok := findDelegateAttemptRecord(
-		currentState.DelegateAttempts(),
-		contract.SubjectID(),
-		contribution.Target(),
-		contribution.Scope(),
-	)
-	if !ok {
-		return LastDelegateAttemptInput{}, nil
-	}
-	if !recordedAttempt.MatchesPlanIdentity(delegatePlan.IdentityKey()) {
-		return LastDelegateAttemptInput{
-			Observed:            true,
-			MatchesPlanIdentity: false,
-		}, nil
+	if !recordedAttempt.MatchesPlanIdentity(planIdentity) {
+		return LastDelegateAttemptInput{Observed: true}
 	}
 	return LastDelegateAttemptInput{
-		Observed:            true,
-		MatchesPlanIdentity: true,
-		Status:              delegateAttemptState(recordedAttempt.Status()),
-		Reason:              delegateAttemptReason(recordedAttempt.Reason()),
-	}, nil
+		Observed: true, MatchesPlanIdentity: true,
+		Status: delegateAttemptState(recordedAttempt.Status()),
+		Reason: delegateAttemptReason(recordedAttempt.Reason()),
+	}
 }
 
 func findDelegateAttemptRecord(

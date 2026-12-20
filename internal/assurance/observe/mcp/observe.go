@@ -3,69 +3,41 @@ package mcp
 import (
 	"fmt"
 
-	"github.com/isty2e/daem/internal/hostsurface/catalog"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/topology"
 )
 
-// ObserveAggregateProjection classifies passive MCP evidence already
-// normalized by the generic aggregate observer.
-func ObserveAggregateProjection(
-	input AggregateProjectionObservationInput,
-) (AggregateProjectionObservation, error) {
-	subject, contribution, err := lockedMCPProjection(input.Contract)
-	if err != nil {
-		return AggregateProjectionObservation{}, err
-	}
-	if input.Observed == (input.FailureReason != "" || input.ReadUnavailable) ||
-		(input.ReadUnavailable && input.FailureReason != "") {
+type projectionBinding struct {
+	subject      topology.SubjectID
+	contribution aggregate.ManagedContribution
+	adopted      bool
+}
+
+func (binding projectionBinding) observe(input aggregateProjectionObservation, recorded aggregate.ProjectionAddress, shadowing ShadowState) (AggregateProjectionObservation, error) {
+	subject, contribution := binding.subject, binding.contribution
+	if input.observed == (input.failureReason != "" || input.readUnavailable) ||
+		(input.readUnavailable && input.failureReason != "") {
 		return AggregateProjectionObservation{}, fmt.Errorf("MCP aggregate observation requires exactly one success or failure fact")
 	}
-	if input.Observed && !input.Projection.Contract().Equal(contribution.Contract()) {
+	if input.observed && !input.state.Contract().Equal(contribution.Contract()) {
 		return AggregateProjectionObservation{}, fmt.Errorf("MCP aggregate projection evidence differs from its locked contract")
 	}
 	contentPath, err := contribution.LegacyContentPath()
 	if err != nil {
 		return AggregateProjectionObservation{}, err
 	}
-	ownership := ownershipObservation(input.Ownership)
+	ownership := ownershipObservation(binding.ownership(recorded, input.observed && input.state.Present()))
 	observation := AggregateProjectionObservation{
 		Subject:   subject,
 		Ownership: ownership,
-		Shadowing: shadowObservation(input.Shadowing),
+		Shadowing: shadowObservation(shadowing),
 	}
 	observation.Projection = projectionObservationFromAggregate(input, contribution, contentPath, ownership)
 	return observation, nil
 }
 
-func lockedMCPProjection(
-	contract lock.LockedSubjectContract,
-) (topology.SubjectID, aggregate.ManagedContribution, error) {
-	subject := contract.SubjectID()
-	if _, ok := catalog.Product().LookupMCPBySubject(subject); !ok {
-		return topology.SubjectID{}, aggregate.ManagedContribution{}, fmt.Errorf(
-			"locked subject %s/%s %q is not an admitted MCP projection",
-			subject.Kind(),
-			subject.Namespace(),
-			subject.Key(),
-		)
-	}
-	item, present, err := contract.ManagedAggregateContribution()
-	if err != nil {
-		return topology.SubjectID{}, aggregate.ManagedContribution{}, err
-	}
-	if !present {
-		return topology.SubjectID{}, aggregate.ManagedContribution{}, fmt.Errorf(
-			"MCP projection subject %q is missing a managed aggregate realization",
-			subject.Key(),
-		)
-	}
-	return subject, item.Contribution(), nil
-}
-
 func projectionObservationFromAggregate(
-	input AggregateProjectionObservationInput,
+	input aggregateProjectionObservation,
 	contribution aggregate.ManagedContribution,
 	contentPath string,
 	ownership OwnershipObservation,
@@ -75,20 +47,20 @@ func projectionObservationFromAggregate(
 		ConfigPath:  contribution.AggregateRoot(),
 		ContentPath: contentPath,
 	}
-	if input.UnsupportedAlternateConfig {
+	if input.unsupportedAlternateConfig {
 		observation.State = ProjectionUnsupported
 		observation.Reason = ReasonUnsupportedAlternateConfig
 		return observation
 	}
-	if input.ReadUnavailable {
+	if input.readUnavailable {
 		observation.State = ProjectionUnsupported
 		observation.Reason = ReasonConfigUnavailable
 		return observation
 	}
-	if input.FailureReason != "" {
+	if input.failureReason != "" {
 		observation.State = ProjectionUnsupported
-		observation.Reason = reasonFromCodecFailure(input.FailureReason)
-		switch input.FailureReason {
+		observation.Reason = reasonFromCodecFailure(input.failureReason)
+		switch input.failureReason {
 		case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey:
 			observation.State = ProjectionMalformed
 			if observation.Reason == ReasonNone {
@@ -101,12 +73,12 @@ func projectionObservationFromAggregate(
 		}
 		return observation
 	}
-	observation.Present = input.Projection.Present()
+	observation.Present = input.state.Present()
 	if !observation.Present {
 		return observation
 	}
 	observation.Equivalent =
-		input.Projection.DeclaredProjection() == contribution.CanonicalContribution()
+		input.state.DeclaredProjection() == contribution.CanonicalContribution()
 	if ownership.State == OwnershipUnmanagedSameName {
 		observation.State = ProjectionUnmanagedSameName
 		observation.Reason = ReasonRoutePreexistingUnowned

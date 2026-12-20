@@ -1,8 +1,6 @@
 package hostroute
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +11,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization"
-	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/target"
@@ -37,9 +34,6 @@ func TestBuildCarrierAbsenceActionsSeparatesCandidateAuthorityFromOccupancy(t *t
 		Observations:    observations,
 		CurrentOwner:    current.claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{foreign.claim, current.claim},
-		ResolveRoute: func(durablecarrier.ManagedCarrierClaim) (carrierabsence.RouteAdmission, error) {
-			return admittedCarrierRemovalRoute(t, false), nil
-		},
 	})
 	if err != nil {
 		t.Fatalf("BuildCarrierAbsenceActions: %v", err)
@@ -53,6 +47,18 @@ func TestBuildCarrierAbsenceActionsSeparatesCandidateAuthorityFromOccupancy(t *t
 		len(action.RemainingDaemKnownConsumers()) != 1 {
 		t.Fatalf("action = %#v, want current candidate blocked by foreign occupancy", action)
 	}
+}
+
+func actionsWithoutAdmission(t *testing.T, input CarrierAbsenceInput, wantRoute bool) ([]carrierabsence.Action, error) {
+	t.Helper()
+	candidates, err := input.candidates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 1 || needsRemovalRoute(candidates[0]) != wantRoute {
+		t.Fatalf("want route request=%t for one candidate, got %+v", wantRoute, candidates)
+	}
+	return candidates.actions()
 }
 
 func TestBuildCarrierAbsenceActionsClassifiesDesiredStateBeforeObservationOrRoute(t *testing.T) {
@@ -69,25 +75,17 @@ func TestBuildCarrierAbsenceActionsClassifiesDesiredStateBeforeObservationOrRout
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			resolverCalls := 0
-			actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
+			actions, err := actionsWithoutAdmission(t, CarrierAbsenceInput{
 				Intents:         carrierIntentsFromTestLock(t, test.locked),
 				SelectedTargets: statusClaudeSelection(t, "claude-code"),
 				CurrentOwner:    fixture.claim.Owner(),
 				AllClaims:       []durablecarrier.ManagedCarrierClaim{fixture.claim},
-				ResolveRoute: func(durablecarrier.ManagedCarrierClaim) (carrierabsence.RouteAdmission, error) {
-					resolverCalls++
-					return admittedCarrierRemovalRoute(t, false), nil
-				},
-			})
+			}, false)
 			if err != nil {
 				t.Fatalf("BuildCarrierAbsenceActions: %v", err)
 			}
 			if len(actions) != 1 || actions[0].Decision() != test.want {
 				t.Fatalf("actions = %#v, want %q", actions, test.want)
-			}
-			if resolverCalls != 0 {
-				t.Fatalf("route resolver called %d times for %q", resolverCalls, test.want)
 			}
 			if _, present := actions[0].Observation(); present {
 				t.Fatalf("%q action consumed absence observation", test.want)
@@ -109,18 +107,13 @@ func TestBuildCarrierAbsenceActionsRetiresFreshExactAbsenceWithoutRoute(t *testi
 		relation,
 		inventory,
 	)
-	resolverCalls := 0
-	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
+	actions, err := actionsWithoutAdmission(t, CarrierAbsenceInput{
 		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observations,
 		CurrentOwner:    fixture.claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{fixture.claim},
-		ResolveRoute: func(durablecarrier.ManagedCarrierClaim) (carrierabsence.RouteAdmission, error) {
-			resolverCalls++
-			return admittedCarrierRemovalRoute(t, false), nil
-		},
-	})
+	}, false)
 	if err != nil {
 		t.Fatalf("BuildCarrierAbsenceActions: %v", err)
 	}
@@ -129,9 +122,6 @@ func TestBuildCarrierAbsenceActionsRetiresFreshExactAbsenceWithoutRoute(t *testi
 		!actions[0].StateOnly() ||
 		!actions[0].RetiresClaim() {
 		t.Fatalf("actions = %#v, want state-only retirement", actions)
-	}
-	if resolverCalls != 0 {
-		t.Fatalf("route resolver called %d times for already-absent action", resolverCalls)
 	}
 }
 
@@ -149,19 +139,14 @@ func TestBuildCarrierAbsenceActionsSettlesPendingRemovalWithoutRouteRetry(t *tes
 		relation,
 		inventory,
 	)
-	resolverCalls := 0
-	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
+	actions, err := actionsWithoutAdmission(t, CarrierAbsenceInput{
 		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    observations,
 		CurrentOwner:    fixture.claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{fixture.claim},
 		PendingRemovals: []durablecarrier.PendingCarrierRemoval{pending},
-		ResolveRoute: func(durablecarrier.ManagedCarrierClaim) (carrierabsence.RouteAdmission, error) {
-			resolverCalls++
-			return admittedCarrierRemovalRoute(t, false), nil
-		},
-	})
+	}, false)
 	if err != nil {
 		t.Fatalf("BuildCarrierAbsenceActions: %v", err)
 	}
@@ -170,9 +155,6 @@ func TestBuildCarrierAbsenceActionsSettlesPendingRemovalWithoutRouteRetry(t *tes
 		!actions[0].VerifiesPendingRemoval() ||
 		actions[0].StateOnly() {
 		t.Fatalf("actions = %#v, want pending-removal verification", actions)
-	}
-	if resolverCalls != 0 {
-		t.Fatalf("route resolver called %d times for observation-only settlement", resolverCalls)
 	}
 }
 
@@ -249,13 +231,13 @@ func TestBuildCarrierAbsenceActionsRejectsInvalidPendingRemovalSet(t *testing.T)
 func TestBuildCarrierAbsenceActionsDefaultsToHonestRouteBlock(t *testing.T) {
 	previous, relation := statusClaudePluginExtensionLockfile(t, "context7", "context7@market")
 	fixture := retainedCarrierFixtureFor(t, previous)
-	actions, err := BuildCarrierAbsenceActions(CarrierAbsenceInput{
+	actions, err := actionsWithoutAdmission(t, CarrierAbsenceInput{
 		Intents:         carrierIntentsFromTestLock(t, lock.File{Version: lock.CurrentVersion}),
 		SelectedTargets: statusClaudeSelection(t, "claude-code"),
 		Observations:    exactCarrierAbsenceBatch(t, previous, relation),
 		CurrentOwner:    fixture.claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{fixture.claim},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("BuildCarrierAbsenceActions: %v", err)
 	}
@@ -364,57 +346,15 @@ func exactCarrierAbsenceBatch(
 	)
 }
 
-func admittedCarrierRemovalRoute(
-	t *testing.T,
-	preservesSharedCarrier bool,
-) carrierabsence.RouteAdmission {
-	t.Helper()
-	operation, err := lock.NewOperationContract(lock.OperationContractInput{
-		Operation: lock.OperationRemove,
-		Actuation: lock.ActuationDelegatedHostRoute,
-		Authority: lock.AuthorityRemove,
-		Route: lock.RouteContractRef{
-			RouteID:                "test.remove",
-			AdapterContractVersion: "test-remove-v1",
-		},
-		EffectEnvelope:  lock.EffectEnvelopeComplete,
-		Idempotency:     lock.ConditionallyIdempotent,
-		Verification:    lock.VerificationHostRelation,
-		TrustActivation: lock.TrustActivationNotRequired,
-		Recovery:        lock.OperationRecoverySafeRetry,
-	})
-	if err != nil {
-		t.Fatalf("NewOperationContract: %v", err)
-	}
-	digest := sha256.Sum256([]byte("test remove"))
-	request, err := realizationdelegate.NewRequest(
-		"test.remove",
-		"test-remove-v1",
-		"sha256:"+hex.EncodeToString(digest[:]),
-	)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
-	admission, err := carrierabsence.NewRouteAdmission(carrierabsence.RouteAdmissionInput{
-		Operation:              operation,
-		Request:                request,
-		PreservesSharedCarrier: preservesSharedCarrier,
-		RemovedEffects:         []string{"managed_relation"},
-		RetainedEffects:        []string{"external_stores"},
-		NonClaims:              []string{"prune"},
-	})
-	if err != nil {
-		t.Fatalf("NewRouteAdmission: %v", err)
-	}
-	return admission
-}
-
 func pendingCarrierRemovalFor(
 	t *testing.T,
 	claim durablecarrier.ManagedCarrierClaim,
 ) durablecarrier.PendingCarrierRemoval {
 	t.Helper()
-	route := admittedCarrierRemovalRoute(t, false)
+	route, err := ResolveCurrentCarrierRemovalRoute(claim)
+	if err != nil || route.Status() != carrierabsence.RouteAdmitted {
+		t.Fatalf("pending removal needs an admitted route: %v, %v", route.Status(), err)
+	}
 	baselines, err := durablecarrier.NewEffectBaselineSet(nil)
 	if err != nil {
 		t.Fatalf("NewEffectBaselineSet: %v", err)

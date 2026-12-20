@@ -77,9 +77,9 @@ func ObservationContract(
 
 func (index aggregateObservationIndex) lockedProjection(
 	locked aggregate.ProjectionContract,
-	input LockedProjectionBatchInput,
+	retained map[aggregate.ProjectionAddress]aggregate.ProjectionContract, codecs aggregate.CodecCatalog,
 ) (aggregateProjectionObservation, error) {
-	physical := ObservationContract(locked, input.RetainedPiMCP)
+	physical := ObservationContract(locked, retained)
 	view, err := index.projection(physical)
 	if err != nil || physical.Equal(locked) {
 		return view, err
@@ -99,7 +99,7 @@ func (index aggregateObservationIndex) lockedProjection(
 		}
 	}
 
-	codec, ok := input.Codecs.Lookup(locked.CodecContractID())
+	codec, ok := codecs.Lookup(locked.CodecContractID())
 	if !ok {
 		return aggregateProjectionObservation{}, fmt.Errorf("MCP codec %q is not admitted", locked.CodecContractID())
 	}

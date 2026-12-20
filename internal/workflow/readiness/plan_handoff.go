@@ -59,7 +59,6 @@ func buildCarrierPlanningFacts(input assessmentPlanInput, claims []durablecarrie
 	absences, err := reconcilehostroute.BuildCarrierAbsenceActions(reconcilehostroute.CarrierAbsenceInput{
 		Intents: input.carrierIntents, SelectedTargets: input.selectedTargets, Observations: observations,
 		CurrentOwner: input.owner, AllClaims: claims, PendingRemovals: pending,
-		ResolveRoute: reconcilehostroute.ResolveCurrentCarrierRemovalRoute,
 	})
 	if err != nil {
 		return carrierPlanningFacts{}, fmt.Errorf("plan carrier retirements: %w", err)
@@ -142,11 +141,12 @@ func assembleAssessment(ctx context.Context, input assessmentPlanInput) (Assessm
 
 func assessmentFromPlan(input assessmentPlanInput, current reconcile.Result) (Assessment, error) {
 	var mcpProjections []mcpobserve.LockedProjectionObservation
-	if !input.selectedProjections.Restricted() {
+	if !input.selectedProjections.Restricted() && len(input.mcpContracts) != 0 {
 		var err error
 		mcpProjections, err = mcpobserve.ClassifyLockedProjections(mcpobserve.LockedProjectionBatchInput{
 			Contracts:     input.mcpContracts,
-			CurrentState:  input.currentState,
+			Managed:       input.currentState.ManagedAggregates(),
+			Attempts:      input.currentState.DelegateAttempts(),
 			Evidence:      input.aggregateInputs.evidence,
 			Failures:      input.aggregateInputs.failures,
 			Preconditions: input.aggregateInputs.preconditions,

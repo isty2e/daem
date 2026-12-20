@@ -14,15 +14,16 @@ func TestObserveAggregateProjectionClassifiesCurrentPassiveAxes(t *testing.T) {
 	contract := claudeMCPRecord(t)
 	projected := projectionStateForContract(t, contract, true, lockedCanonicalContribution(t, contract))
 
-	observation, err := ObserveAggregateProjection(AggregateProjectionObservationInput{
-		Contract:   contract,
-		Projection: projected,
-		Observed:   true,
-		Ownership:  OwnershipManaged,
-		Shadowing:  ShadowCarrierCollision,
-	})
+	binding, err := lockedMCPProjection(contract)
 	if err != nil {
-		t.Fatalf("ObserveAggregateProjection returned error: %v", err)
+		t.Fatal(err)
+	}
+	observation, err := binding.observe(aggregateProjectionObservation{
+		state:    projected,
+		observed: true,
+	}, binding.contribution.Address(), ShadowCarrierCollision)
+	if err != nil {
+		t.Fatalf("classify MCP projection: %v", err)
 	}
 	if observation.Subject != contract.SubjectID() ||
 		observation.Projection.State != ProjectionProjected ||
@@ -33,44 +34,68 @@ func TestObserveAggregateProjectionClassifiesCurrentPassiveAxes(t *testing.T) {
 	}
 }
 
+func TestAdoptionRequiresTheRecordedEntry(t *testing.T) {
+	contract := claudeMCPRecord(t)
+	binding, err := lockedMCPProjection(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding.adopted = true
+	view := aggregateProjectionObservation{
+		observed: true, state: projectionStateForContract(t, contract, true, lockedCanonicalContribution(t, contract)),
+	}
+	other, err := lockedMCPProjection(openCodeMCPRecord(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := binding.observe(view, binding.contribution.Address(), ShadowObserverUnsupported)
+	if err != nil || current.Ownership.State != OwnershipAdopted {
+		t.Fatalf("matching entry: %+v, %v", current, err)
+	}
+	moved, err := binding.observe(view, other.contribution.Address(), ShadowObserverUnsupported)
+	if err != nil || moved.Ownership.State != OwnershipUnmanagedSameName || moved.Projection.State != ProjectionUnmanagedSameName {
+		t.Fatalf("different recorded address: %+v, %v", moved, err)
+	}
+}
+
 func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *testing.T) {
 	contract := antigravityMCPRecord(t)
+	binding, err := lockedMCPProjection(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name          string
-		input         AggregateProjectionObservationInput
+		input         aggregateProjectionObservation
+		recorded      aggregate.ProjectionAddress
 		wantState     ProjectionState
 		wantReason    ReasonCode
 		wantOwnership OwnershipState
 	}{
 		{
 			name: "missing",
-			input: AggregateProjectionObservationInput{
-				Contract:   contract,
-				Projection: projectionStateForContract(t, contract, false, ""),
-				Observed:   true,
-				Ownership:  OwnershipUnknown,
+			input: aggregateProjectionObservation{
+				state:    projectionStateForContract(t, contract, false, ""),
+				observed: true,
 			},
 			wantState:     ProjectionMissing,
 			wantOwnership: OwnershipUnknown,
 		},
 		{
 			name: "drifted",
-			input: AggregateProjectionObservationInput{
-				Contract:   contract,
-				Projection: projectionStateForContract(t, contract, true, `{"different":true}`),
-				Observed:   true,
-				Ownership:  OwnershipManaged,
+			input: aggregateProjectionObservation{
+				state:    projectionStateForContract(t, contract, true, `{"different":true}`),
+				observed: true,
 			},
+			recorded:      binding.contribution.Address(),
 			wantState:     ProjectionDrifted,
 			wantOwnership: OwnershipManaged,
 		},
 		{
 			name: "same name unmanaged takes precedence",
-			input: AggregateProjectionObservationInput{
-				Contract:   contract,
-				Projection: projectionStateForContract(t, contract, true, `{"different":true}`),
-				Observed:   true,
-				Ownership:  OwnershipUnmanagedSameName,
+			input: aggregateProjectionObservation{
+				state:    projectionStateForContract(t, contract, true, `{"different":true}`),
+				observed: true,
 			},
 			wantState:     ProjectionUnmanagedSameName,
 			wantReason:    ReasonRoutePreexistingUnowned,
@@ -78,10 +103,8 @@ func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *
 		},
 		{
 			name: "malformed observation failure",
-			input: AggregateProjectionObservationInput{
-				Contract:      contract,
-				FailureReason: aggregate.CodecFailureDocumentMalformed,
-				Ownership:     OwnershipUnknown,
+			input: aggregateProjectionObservation{
+				failureReason: aggregate.CodecFailureDocumentMalformed,
 			},
 			wantState:     ProjectionMalformed,
 			wantReason:    ReasonConfigMalformed,
@@ -89,10 +112,8 @@ func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *
 		},
 		{
 			name: "unsupported transport failure",
-			input: AggregateProjectionObservationInput{
-				Contract:      contract,
-				FailureReason: aggregate.CodecFailureUnsupportedTransport,
-				Ownership:     OwnershipUnknown,
+			input: aggregateProjectionObservation{
+				failureReason: aggregate.CodecFailureUnsupportedTransport,
 			},
 			wantState:     ProjectionUnsupported,
 			wantReason:    ReasonUnsupportedTransport,
@@ -100,10 +121,8 @@ func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *
 		},
 		{
 			name: "unsupported managed field failure",
-			input: AggregateProjectionObservationInput{
-				Contract:      contract,
-				FailureReason: aggregate.CodecFailureUnsupportedManagedField,
-				Ownership:     OwnershipUnknown,
+			input: aggregateProjectionObservation{
+				failureReason: aggregate.CodecFailureUnsupportedManagedField,
 			},
 			wantState:     ProjectionUnsupported,
 			wantReason:    ReasonUnsupportedManagedField,
@@ -111,10 +130,8 @@ func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *
 		},
 		{
 			name: "secret literal failure",
-			input: AggregateProjectionObservationInput{
-				Contract:      contract,
-				FailureReason: aggregate.CodecFailureSecretLiteralForbidden,
-				Ownership:     OwnershipUnknown,
+			input: aggregateProjectionObservation{
+				failureReason: aggregate.CodecFailureSecretLiteralForbidden,
 			},
 			wantState:     ProjectionUnsupported,
 			wantReason:    ReasonSecretLiteralForbidden,
@@ -122,13 +139,12 @@ func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *
 		},
 		{
 			name: "unsupported alternate config",
-			input: AggregateProjectionObservationInput{
-				Contract:                   contract,
-				Projection:                 projectionStateForContract(t, contract, true, lockedCanonicalContribution(t, contract)),
-				Observed:                   true,
-				UnsupportedAlternateConfig: true,
-				Ownership:                  OwnershipManaged,
+			input: aggregateProjectionObservation{
+				state:                      projectionStateForContract(t, contract, true, lockedCanonicalContribution(t, contract)),
+				observed:                   true,
+				unsupportedAlternateConfig: true,
 			},
+			recorded:      binding.contribution.Address(),
 			wantState:     ProjectionUnsupported,
 			wantReason:    ReasonUnsupportedAlternateConfig,
 			wantOwnership: OwnershipManaged,
@@ -137,9 +153,9 @@ func TestObserveAggregateProjectionClassifiesMissingDriftOwnershipAndFailure(t *
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			observation, err := ObserveAggregateProjection(test.input)
+			observation, err := binding.observe(test.input, test.recorded, ShadowObserverUnsupported)
 			if err != nil {
-				t.Fatalf("ObserveAggregateProjection returned error: %v", err)
+				t.Fatalf("classify MCP projection: %v", err)
 			}
 			if observation.Projection.State != test.wantState ||
 				observation.Projection.Reason != test.wantReason ||
@@ -168,18 +184,21 @@ func TestObserveAggregateProjectionRejectsContradictoryOrForeignEvidence(t *test
 		lockedCanonicalContribution(t, foreignContract),
 	)
 
-	tests := []AggregateProjectionObservationInput{
-		{Contract: contract},
+	binding, err := lockedMCPProjection(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []aggregateProjectionObservation{
+		{},
 		{
-			Contract:      contract,
-			Projection:    projected,
-			Observed:      true,
-			FailureReason: aggregate.CodecFailureDocumentMalformed,
+			state:         projected,
+			observed:      true,
+			failureReason: aggregate.CodecFailureDocumentMalformed,
 		},
-		{Contract: contract, Projection: foreign, Observed: true},
+		{state: foreign, observed: true},
 	}
 	for index, input := range tests {
-		if _, err := ObserveAggregateProjection(input); err == nil {
+		if _, err := binding.observe(input, aggregate.ProjectionAddress{}, ShadowObserverUnsupported); err == nil {
 			t.Fatalf("input %d returned nil error", index)
 		}
 	}
@@ -191,11 +210,8 @@ func TestObserveAggregateProjectionRejectsContradictoryOrForeignEvidence(t *test
 		ArtifactKind: artifact.ArtifactKindDirectory,
 		ContentHash:  artifact.HashFileContent([]byte("review")),
 	})
-	if _, err := ObserveAggregateProjection(AggregateProjectionObservationInput{
-		Contract:      resource,
-		FailureReason: aggregate.CodecFailureEquivalenceUndefined,
-	}); err == nil {
-		t.Fatal("ObserveAggregateProjection accepted a non-MCP subject")
+	if _, err := lockedMCPProjection(resource); err == nil {
+		t.Fatal("admitted a non-MCP subject")
 	}
 }
 

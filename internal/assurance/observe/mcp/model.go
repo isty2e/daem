@@ -2,8 +2,6 @@ package mcp
 
 import (
 	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/topology"
 )
 
@@ -92,19 +90,6 @@ const (
 	ResidueUnobserved         ResidueState = "residue_unobserved"
 	ResidueDeferred           ResidueState = "deferred"
 )
-
-// AggregateProjectionObservationInput classifies one MCP status row from the
-// generic aggregate observer without rereading or reparsing host config.
-type AggregateProjectionObservationInput struct {
-	Contract                   lock.LockedSubjectContract
-	Projection                 aggregate.ProjectionState
-	Observed                   bool
-	FailureReason              aggregate.CodecFailureReason
-	ReadUnavailable            bool
-	UnsupportedAlternateConfig bool
-	Ownership                  OwnershipState
-	Shadowing                  ShadowState
-}
 
 // AggregateProjectionObservation is current passive evidence for one locked
 // MCP aggregate projection. It carries no history, runtime, residue, or

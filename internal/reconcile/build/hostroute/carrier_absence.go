@@ -13,12 +13,6 @@ import (
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
-// CarrierRemovalRouteResolver selects an already-admitted operation-specific
-// removal route. Returning UnavailableRoute is an honest supported outcome.
-type CarrierRemovalRouteResolver func(
-	durablecarrier.ManagedCarrierClaim,
-) (carrierabsence.RouteAdmission, error)
-
 // CarrierAbsenceInput separates current-authority candidates from the complete
 // claim set used to derive daem-known occupancy.
 type CarrierAbsenceInput struct {
@@ -28,13 +22,11 @@ type CarrierAbsenceInput struct {
 	CurrentOwner    stateauthority.Authority
 	AllClaims       []durablecarrier.ManagedCarrierClaim
 	PendingRemovals []durablecarrier.PendingCarrierRemoval
-	ResolveRoute    CarrierRemovalRouteResolver
 }
 
-// BuildCarrierAbsenceActions plans one pure decision for each exact managed
-// claim owned by the selected state authority. It never treats another
-// manifest's global claim or a pending install as a removal candidate.
-func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Action, error) {
+// Only claims of the selected owner can retire. Other claims still
+// participate in occupancy, even if they are outside the selection.
+func (input CarrierAbsenceInput) candidates() (absenceCandidates, error) {
 	if err := input.CurrentOwner.Validate(); err != nil {
 		return nil, fmt.Errorf("carrier absence current owner: %w", err)
 	}
@@ -57,7 +49,7 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 		byCarrier[carrier] = append(byCarrier[carrier], claim)
 	}
 
-	actions := make([]carrierabsence.Action, 0)
+	var candidates absenceCandidates
 	for index, claim := range claims {
 		if !claim.Owner().Equal(input.CurrentOwner) ||
 			!input.SelectedTargets.Contains(claim.Identity().Target()) {
@@ -83,18 +75,23 @@ func BuildCarrierAbsenceActions(input CarrierAbsenceInput) ([]carrierabsence.Act
 				return nil, fmt.Errorf("plan carrier absence observation[%d]: %w", index, err)
 			}
 			actionInput.Observation = observation
-			if claim.QualifiesAt(observation.Result.Namespace()) && carrierabsence.ObservationAdmitsRouteResolution(
-				claim.Identity(),
-				observation.Result,
-			) &&
-				input.ResolveRoute != nil {
-				route, err := input.ResolveRoute(claim)
-				if err != nil {
-					return nil, fmt.Errorf("resolve carrier absence route[%d]: %w", index, err)
-				}
-				actionInput.Route = route
-			}
 		}
+		candidates = append(candidates, actionInput)
+	}
+	return candidates, nil
+}
+
+type absenceCandidates []carrierabsence.ActionInput
+
+func needsRemovalRoute(candidate carrierabsence.ActionInput) bool {
+	return candidate.Desired.RequestsRetirement() &&
+		candidate.Claim.QualifiesAt(candidate.Observation.Result.Namespace()) &&
+		carrierabsence.ObservationAdmitsRouteResolution(candidate.Claim.Identity(), candidate.Observation.Result)
+}
+
+func (candidates absenceCandidates) actions() ([]carrierabsence.Action, error) {
+	actions := make([]carrierabsence.Action, 0, len(candidates))
+	for index, actionInput := range candidates {
 		action, err := carrierabsence.NewAction(actionInput)
 		if err != nil {
 			return nil, fmt.Errorf("plan carrier absence claim[%d]: %w", index, err)

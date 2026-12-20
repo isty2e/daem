@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/hostsurface/catalog"
 	"github.com/isty2e/daem/internal/output"
@@ -17,7 +18,8 @@ import (
 // locked MCP projections it covers.
 type LockedProjectionBatchInput struct {
 	Contracts     []lock.LockedSubjectContract
-	CurrentState  durable.Snapshot
+	Managed       []durable.ManagedAggregateState
+	Attempts      []durableattempt.DelegateAttempt
 	Evidence      []observe.AggregateEvidence
 	Failures      []observe.AggregateObservationFailure
 	Preconditions []observe.AggregatePreconditionEvidence
@@ -37,8 +39,23 @@ type LockedProjectionObservation struct {
 	adapterContractVersion aggregate.CodecContractID
 }
 
-// ClassifyLockedProjections derives typed MCP observations without performing
-// I/O or granting mutation authority.
+func lockedMCPProjection(contract lock.LockedSubjectContract) (projectionBinding, error) {
+	subject := contract.SubjectID()
+	if _, ok := catalog.Product().LookupMCPBySubject(subject); !ok {
+		return projectionBinding{}, fmt.Errorf("subject %q is not an MCP projection", subject)
+	}
+	item, present, err := contract.ManagedAggregateContribution()
+	if err != nil {
+		return projectionBinding{}, err
+	}
+	if !present {
+		return projectionBinding{}, fmt.Errorf("MCP projection subject %q is missing a managed aggregate realization", subject.Key())
+	}
+	return projectionBinding{subject: subject, contribution: item.Contribution(), adopted: contract.Ownership() == lock.OwnershipAdopted}, nil
+}
+
+// ClassifyLockedProjections joins each locked entry to its observed view,
+// recorded address and attempt history before classifying it.
 func ClassifyLockedProjections(input LockedProjectionBatchInput) ([]LockedProjectionObservation, error) {
 	if len(input.Contracts) == 0 {
 		return nil, nil
@@ -55,52 +72,34 @@ func ClassifyLockedProjections(input LockedProjectionBatchInput) ([]LockedProjec
 	if err != nil {
 		return nil, err
 	}
+	managed := make(map[topology.SubjectID]aggregate.ProjectionAddress, len(input.Managed))
+	for _, state := range input.Managed {
+		if _, duplicate := managed[state.Subject()]; duplicate {
+			return nil, fmt.Errorf("duplicate recorded projection for %q", state.Subject())
+		}
+		managed[state.Subject()] = state.Contribution().Address()
+	}
 	result := make([]LockedProjectionObservation, 0, len(input.Contracts))
 	for _, contract := range input.Contracts {
-		subject := contract.SubjectID()
-		_, ok := catalog.Product().LookupMCPBySubject(subject)
-		if !ok {
-			return nil, fmt.Errorf("subject %q is not an MCP projection", subject)
+		binding, err := lockedMCPProjection(contract)
+		if err != nil {
+			return nil, err
 		}
-		realization, ok := contract.Realization()
-		if !ok {
-			return nil, fmt.Errorf("MCP projection subject %q is missing a realization", subject.Key())
+		subject, contribution := binding.subject, binding.contribution
+		var lastDelegateInput LastDelegateAttemptInput
+		if plan, ok := contract.DelegatePlan(); ok {
+			lastDelegateInput = binding.lastAttempt(input.Attempts, plan.IdentityKey())
 		}
-		contribution, ok := realization.ManagedAggregateContribution()
-		if !ok {
-			return nil, fmt.Errorf("MCP projection subject %q is not a managed aggregate contribution", subject.Key())
-		}
-		projection, err := observed.lockedProjection(contribution.Contract(), input)
+
+		projection, err := observed.lockedProjection(contribution.Contract(), input.RetainedPiMCP, input.Codecs)
 		if err != nil {
 			return nil, fmt.Errorf("MCP projection %q config evidence: %w", subject.Key(), err)
-		}
-		ownership, err := projectionOwnership(
-			contract,
-			contribution,
-			input.CurrentState,
-			projection.observed && projection.state.Present(),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("MCP projection %q ownership evidence: %w", subject.Key(), err)
-		}
-		lastDelegateInput, err := lastDelegateAttempt(contract, contribution, input.CurrentState)
-		if err != nil {
-			return nil, fmt.Errorf("MCP projection %q delegate attempt evidence: %w", subject.Key(), err)
 		}
 		lastDelegateObservation, err := LastDelegateAttemptObservationFromInput(lastDelegateInput)
 		if err != nil {
 			return nil, fmt.Errorf("MCP projection %q delegate attempt classification: %w", subject.Key(), err)
 		}
-		current, err := ObserveAggregateProjection(AggregateProjectionObservationInput{
-			Contract:                   contract,
-			Projection:                 projection.state,
-			Observed:                   projection.observed,
-			FailureReason:              projection.failureReason,
-			ReadUnavailable:            projection.readUnavailable,
-			UnsupportedAlternateConfig: projection.unsupportedAlternateConfig,
-			Ownership:                  ownership,
-			Shadowing:                  ShadowObserverUnsupported,
-		})
+		current, err := binding.observe(projection, managed[subject], ShadowObserverUnsupported)
 		if err != nil {
 			return nil, err
 		}
