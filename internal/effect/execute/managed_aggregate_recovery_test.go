@@ -319,7 +319,7 @@ func TestApplyRollsBackManagedDirectoryAndAggregateAfterStatefileFailure(t *test
 		t.Fatalf("applyForTest error = %v, want successful mixed-family rollback", err)
 	}
 	if len(completed) != 2 ||
-		completed[0].Index != 0 || completed[0].ManagedPathKind != effectpreparation.ManagedPathEffectCreate ||
+		completed[0].Index != 0 || completed[0].ManagedPathKind != reconcile.ManagedPathCreate ||
 		completed[1].Index != 1 || completed[1].AggregateKind != effectpreparation.AggregateEffectCreate {
 		t.Fatalf("completed action facts = %#v, want distinct managed-path and aggregate indices", completed)
 	}

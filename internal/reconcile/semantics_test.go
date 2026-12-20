@@ -60,6 +60,8 @@ func TestManagedPathDecisionKindClassification(t *testing.T) {
 		{kind: ManagedPathReplace, actionKind: ActionKindUpdate, mutatesHost: true, mutatesState: true},
 		{kind: ManagedPathRemove, actionKind: ActionKindDelete, mutatesHost: true, mutatesState: true},
 		{kind: ManagedPathRecord, actionKind: ActionKindRecord, mutatesState: true},
+		{kind: ManagedPathHandoff, actionKind: ActionKindRecord, mutatesState: true},
+		{kind: ManagedPathRetireAbsent, actionKind: ActionKindRecord, mutatesState: true},
 		{kind: ManagedPathNoOp, actionKind: ActionKindNoOp},
 		{kind: ManagedPathBlocked, actionKind: ActionKindError},
 	}
@@ -72,38 +74,6 @@ func TestManagedPathDecisionKindClassification(t *testing.T) {
 				t.Fatalf("MutatesHost() = %t, want %t", got, test.mutatesHost)
 			}
 			if got := test.kind.MutatesState(); got != test.mutatesState {
-				t.Fatalf("MutatesState() = %t, want %t", got, test.mutatesState)
-			}
-		})
-	}
-}
-
-func TestManagedPathDecisionDelegatesMutationClassificationToKind(t *testing.T) {
-	facts := managedPathDecisionFacts{}
-	tests := []struct {
-		name         string
-		decision     ManagedPathDecision
-		mutatesHost  bool
-		mutatesState bool
-	}{
-		{
-			name: "create", decision: newManagedPathCreate(facts, ReasonMissingOutput),
-			mutatesHost: true, mutatesState: true,
-		},
-		{
-			name: "record", decision: newManagedPathRecord(facts, ReasonStateStale, ""),
-			mutatesState: true,
-		},
-		{
-			name: "blocked", decision: newManagedPathBlocked(facts, ReasonUnmanagedOutputExists, ""),
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := test.decision.MutatesHost(); got != test.mutatesHost {
-				t.Fatalf("MutatesHost() = %t, want %t", got, test.mutatesHost)
-			}
-			if got := test.decision.MutatesState(); got != test.mutatesState {
 				t.Fatalf("MutatesState() = %t, want %t", got, test.mutatesState)
 			}
 		})
@@ -136,12 +106,13 @@ func TestResultHasLockReadinessErrorsIncludesUnexpectedManagedPathProjection(t *
 		t.Fatal(err)
 	}
 	plan := mustReconciliationResult(t, []ManagedPathDecision{
-		newManagedPathBlocked(managedPathDecisionFacts{
-			subject:         projection,
-			consumerTargets: []target.Target{target.TargetCodex},
-			scope:           target.ScopeProject,
-			destination:     outputtest.Parse(t, "AGENTS.md"),
-		}, ReasonUnexpectedLockSubject, "unexpected locked projection"),
+		mustPathDecision(t, ManagedPathDecisionInput{
+			Kind: ManagedPathBlocked, Reason: ReasonUnexpectedLockSubject, Detail: "unexpected locked projection",
+			Subject:         projection,
+			ConsumerTargets: []target.Target{target.TargetCodex},
+			Scope:           target.ScopeProject,
+			Destination:     outputtest.Parse(t, "AGENTS.md"),
+		}),
 	}, nil)
 	if !plan.HasLockReadinessErrors() {
 		t.Fatal("HasLockReadinessErrors() = false, want true for unexpected managed path projection")
@@ -189,14 +160,16 @@ func TestResultDecisionsExpandAggregateSubjectsAndOrderPublishSwitchRetire(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	pathFacts := managedPathDecisionFacts{
-		subject: assetSubject, consumerTargets: []target.Target{target.TargetCodex},
-		scope: target.ScopeProject, destination: outputtest.Parse(t, ".daem/hook-assets/runner/new/asset"),
+	pathFacts := ManagedPathDecisionInput{
+		Kind: ManagedPathCreate, Reason: ReasonMissingOutput,
+		Subject: assetSubject, ConsumerTargets: []target.Target{target.TargetCodex},
+		Scope: target.ScopeProject, Destination: outputtest.Parse(t, ".daem/hook-assets/runner/new/asset"),
 	}
-	publish := newManagedPathCreate(pathFacts, ReasonMissingOutput)
+	publish := mustPathDecision(t, pathFacts)
 	retireFacts := pathFacts
-	retireFacts.destination = outputtest.Parse(t, ".daem/hook-assets/runner/old/asset")
-	retire := newManagedPathRemove(retireFacts, ReasonRemovedFromManifest)
+	retireFacts.Kind, retireFacts.Reason = ManagedPathRemove, ReasonRemovedFromManifest
+	retireFacts.Destination = outputtest.Parse(t, ".daem/hook-assets/runner/old/asset")
+	retire := mustPathDecision(t, retireFacts)
 
 	guard := aggregateDecisionInputForServer(t, "guard")
 	audit := aggregateDecisionInputForServer(t, "audit")
@@ -246,9 +219,10 @@ func TestResultMutatingDecisionsOwnVariantSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts := managedPathDecisionFacts{
-		subject: subject, consumerTargets: []target.Target{target.TargetCodex},
-		scope: target.ScopeProject, destination: outputtest.Parse(t, "AGENTS.md"),
+	facts := ManagedPathDecisionInput{
+		Kind: ManagedPathNoOp, Reason: ReasonAlreadyCurrent,
+		Subject: subject, ConsumerTargets: []target.Target{target.TargetCodex},
+		Scope: target.ScopeProject, Destination: outputtest.Parse(t, "AGENTS.md"),
 	}
 	recordSubject, err := topology.NewSubjectID(
 		topology.SubjectProjection,
@@ -259,11 +233,12 @@ func TestResultMutatingDecisionsOwnVariantSemantics(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordFacts := facts
-	recordFacts.subject = recordSubject
-	recordFacts.destination = outputtest.Parse(t, "RECORD.md")
+	recordFacts.Kind, recordFacts.Reason = ManagedPathRecord, ReasonStateStale
+	recordFacts.Subject = recordSubject
+	recordFacts.Destination = outputtest.Parse(t, "RECORD.md")
 	planned := mustReconciliationResult(t, []ManagedPathDecision{
-		newManagedPathNoOp(facts, ReasonAlreadyCurrent),
-		newManagedPathRecord(recordFacts, ReasonStateStale, ""),
+		mustPathDecision(t, facts),
+		mustPathDecision(t, recordFacts),
 	}, nil)
 	decisions := planned.Decisions()
 	noOps := 0
@@ -293,15 +268,16 @@ func TestResultDecisionsRankSharedManagedPathsByEveryConsumer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := newManagedPathCreate(managedPathDecisionFacts{
-		subject: subject,
-		consumerTargets: []target.Target{
+	shared := mustPathDecision(t, ManagedPathDecisionInput{
+		Kind: ManagedPathCreate, Reason: ReasonMissingOutput,
+		Subject: subject,
+		ConsumerTargets: []target.Target{
 			target.TargetAntigravityCLI,
 			target.TargetCodex,
 		},
-		scope:       target.ScopeProject,
-		destination: outputtest.Parse(t, "ZZZ.md"),
-	}, ReasonMissingOutput)
+		Scope:       target.ScopeProject,
+		Destination: outputtest.Parse(t, "ZZZ.md"),
+	})
 	claudeSubject, err := topology.NewSubjectID(
 		topology.SubjectProjection,
 		"hook.project.claude",
@@ -310,10 +286,11 @@ func TestResultDecisionsRankSharedManagedPathsByEveryConsumer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claude := newManagedPathCreate(managedPathDecisionFacts{
-		subject: claudeSubject, consumerTargets: []target.Target{target.TargetClaudeCode},
-		scope: target.ScopeProject, destination: outputtest.Parse(t, "AAA.json"),
-	}, ReasonMissingOutput)
+	claude := mustPathDecision(t, ManagedPathDecisionInput{
+		Kind: ManagedPathCreate, Reason: ReasonMissingOutput,
+		Subject: claudeSubject, ConsumerTargets: []target.Target{target.TargetClaudeCode},
+		Scope: target.ScopeProject, Destination: outputtest.Parse(t, "AAA.json"),
+	})
 
 	decisions := mustReconciliationResult(t, []ManagedPathDecision{claude, shared}, nil).Decisions()
 	if first, ok := decisions[0].ManagedPath(); !ok || first.Subject() != subject {

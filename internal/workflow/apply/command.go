@@ -607,17 +607,13 @@ func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 }
 
 func rejectUnsupportedPreviewActions(assessment readiness.Assessment) error {
-	if !assessment.UsesNativeDocuments() {
-		return execute.RejectUnsupportedExecutableActions(assessment.Reconciliation)
-	}
-	var paths []reconcile.ManagedPathDecision
 	for _, decision := range assessment.Reconciliation.ManagedPaths() {
-		if !decision.IsBlocked() && !decision.IsNoOp() && !aggregate.IsAgentConfigDocumentSubject(decision.Subject()) {
-			paths = append(paths, decision)
+		if decision.IsBlocked() || decision.IsNoOp() || aggregate.IsAgentConfigDocumentSubject(decision.Subject()) {
+			continue
 		}
-	}
-	if _, err := effectpreparation.ManagedPathEffects(paths); err != nil {
-		return err
+		if err := effectpreparation.CheckManagedPathEffect(decision); err != nil {
+			return err
+		}
 	}
 	var aggregates []reconcile.AggregateDecision
 	for _, decision := range assessment.Reconciliation.Aggregates() {

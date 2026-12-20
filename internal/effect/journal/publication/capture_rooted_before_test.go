@@ -18,6 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestCaptureGlobalExistingDirectoryUsesRootedCapabilityAndHashEquivalentBackup(t *testing.T) {
@@ -150,7 +151,7 @@ func TestCaptureGlobalFileFallbackUsesBoundedStableSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	contentHash := artifact.HashFileContentWithExecutable(content, true)
-	action := normalizedPathCapture(t, journalrecord.CaptureReplace, target.ScopeGlobal, outputtest.Parse(t, "~/.codex/AGENTS.md"), contentHash, realization.PathProjectionFile)
+	action := journalfixture.PathCapture(t, journalrecord.CaptureReplace, target.ScopeGlobal, outputtest.Parse(t, "~/.codex/AGENTS.md"), contentHash, realization.PathProjectionFile)
 	operationDir := t.TempDir()
 
 	before, backupIndex, err := captureExistingRecoveryBeforePath(
@@ -207,5 +208,5 @@ func rootedGlobalDirectoryFixture(
 
 func rootedGlobalUpdateAction(t *testing.T, contentHash artifact.ContentHash) journalrecord.CaptureMutation {
 	t.Helper()
-	return normalizedPathCapture(t, journalrecord.CaptureReplace, target.ScopeGlobal, outputtest.Parse(t, "~/.agents/skills/review"), contentHash, realization.PathProjectionDirectory)
+	return journalfixture.PathCapture(t, journalrecord.CaptureReplace, target.ScopeGlobal, outputtest.Parse(t, "~/.agents/skills/review"), contentHash, realization.PathProjectionDirectory)
 }

@@ -64,15 +64,7 @@ func applyEffectInput(
 	if err != nil {
 		return execute.ApplyInput{}, err
 	}
-	managedEffects, err := effectpreparation.ManagedPathEffects(
-		current.assessment.Reconciliation.ManagedPaths(),
-	)
-	if err != nil {
-		return execute.ApplyInput{}, err
-	}
-	aggregateEffects, err := effectpreparation.AggregateEffects(
-		current.assessment.Reconciliation.Aggregates(),
-	)
+	managedEffects, aggregateEffects, err := execute.PrepareOrdinaryEffects(current.assessment.Reconciliation)
 	if err != nil {
 		return execute.ApplyInput{}, err
 	}
@@ -94,7 +86,6 @@ func applyEffectInput(
 		OrdinaryCodexHome:           current.assessment.OrdinaryCodexHome,
 		ManagedPathEffects:          managedEffects,
 		AggregateEffects:            aggregateEffects,
-		NativeNarrowings:            current.assessment.Reconciliation.NativeNarrowings(),
 		CurrentState:                baseline,
 		GlobalCarrierClaims:         registry,
 		RetiredProjectCarrierClaims: projectRetirements,

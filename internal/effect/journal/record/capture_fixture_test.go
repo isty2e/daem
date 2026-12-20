@@ -60,16 +60,10 @@ func normalizedPathCapture(t *testing.T, kind CaptureKind, scope target.Scope, d
 		if previousErr != nil {
 			t.Fatal(previousErr)
 		}
-		switch kind {
-		case CaptureReplace:
-			mutation, err = NewManagedPathReplaceMutation(subject, consumers, scope, destination, liveHash, liveHash, contentKind, mode, previous)
-		case CaptureRemove:
-			mutation, err = NewManagedPathRemoveMutation(previous, liveHash)
-		case CaptureRecord:
-			mutation, err = NewManagedPathRecordMutation(subject, consumers, scope, destination, liveHash, liveHash, contentKind, mode, &previous)
-		default:
+		if kind != CaptureReplace {
 			t.Fatalf("unsupported capture fixture kind %q", kind)
 		}
+		mutation, err = NewManagedPathReplaceMutation(subject, consumers, scope, destination, liveHash, liveHash, contentKind, mode, previous)
 	}
 	if err != nil {
 		t.Fatal(err)

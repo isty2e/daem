@@ -71,7 +71,6 @@ type ApplyInput struct {
 	Resolver                    mutationnamespace.Resolver
 	ManagedPathEffects          []effectpreparation.ManagedPathEffect
 	AggregateEffects            []effectpreparation.AggregateEffect
-	NativeNarrowings            []reconciliation.NativeNarrowingAction
 	ManagedPathEvidence         []observe.ManagedPathEvidence
 	CurrentState                durable.Snapshot
 	OrdinaryCodexHome           pathauthority.Reference
@@ -261,14 +260,11 @@ func ApplyWithEffectPlan(
 	if err != nil {
 		return ApplyResult{}, fmt.Errorf("marshal statefile: %w", err)
 	}
-	managedMutations, err := effectpreparation.ManagedPathJournalMutations(input.ManagedPathEffects)
-	if err != nil {
-		return ApplyResult{}, err
-	}
 	managedSchedule, err := hostmutation.PlanManagedPaths(input.ManagedPathEffects)
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	managedMutations := managedSchedule.JournalMutations()
 	aggregateMutations, err := effectpreparation.AggregateJournalMutations(input.AggregateEffects)
 	if err != nil {
 		return ApplyResult{}, err
@@ -538,7 +534,7 @@ func ApplyWithEffectPlan(
 	}
 	events.Emit(executionevent.RollbackStaged, executionevent.StageRollbackStage, nil, nil)
 
-	managedProgress := hostmutation.NewActionProgress(managedSchedule.MutationCount())
+	managedProgress := hostmutation.NewActionProgress(len(managedMutations))
 	promoteManagedOwnership := func(
 		ctx context.Context,
 		effect effectpreparation.ManagedPathEffect,

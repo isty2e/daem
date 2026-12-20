@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/isty2e/daem/internal/reconcile"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/payload"
@@ -16,17 +18,17 @@ func (operation *Operation) ApplyManagedPathStep(ctx context.Context, step Manag
 		return EffectNotStarted, fmt.Errorf("managed path operation is required")
 	}
 	effect := step.effect
-	if !effect.MutatesHost() {
-		if err := operation.verifyManagedPathRecord(ctx, effect); err != nil {
-			return EffectNotStarted, err
-		}
-		return EffectExpectedAfter, nil
-	}
 	if step.relocation {
 		if step.phase == ManagedPathPublishPhase {
 			return operation.publishManagedPathRelocation(ctx, effect, payloads)
 		}
 		return operation.retireManagedPathRelocation(ctx, effect)
+	}
+	if !step.mutatesHost() {
+		if err := operation.verifyManagedPathRecord(ctx, effect); err != nil {
+			return EffectNotStarted, err
+		}
+		return EffectExpectedAfter, nil
 	}
 	return operation.applyManagedPathMutation(ctx, effect, payloads)
 }
@@ -39,7 +41,7 @@ func (operation *Operation) VerifyAbsentManagedPathRetirements(ctx context.Conte
 				return err
 			}
 		}
-		if effect.Kind() == effectpreparation.ManagedPathEffectRetireAbsent {
+		if effect.Kind() == reconcile.ManagedPathRetireAbsent {
 			if err := operation.verifyManagedPathRecord(ctx, effect); err != nil {
 				return err
 			}
@@ -53,7 +55,7 @@ func (operation *Operation) verifyManagedPathRecord(ctx context.Context, effect 
 	if err != nil {
 		return err
 	}
-	expectPresent := effect.Kind() != effectpreparation.ManagedPathEffectRetireAbsent
+	expectPresent := effect.Kind() != reconcile.ManagedPathRetireAbsent
 	return operation.verifyInstalledPath(ctx, destination, expectPresent, effect.LiveHash(), effect.ContentKind())
 }
 
@@ -62,13 +64,13 @@ func (operation *Operation) applyManagedPathMutation(ctx context.Context, effect
 	if err != nil {
 		return EffectNotStarted, err
 	}
-	precondition, err := operation.CapturePath(ctx, destination, effect.Kind() != effectpreparation.ManagedPathEffectCreate, effect.LiveHash(), effect.ContentKind(), nil)
+	precondition, err := operation.CapturePath(ctx, destination, effect.Kind() != reconcile.ManagedPathCreate, effect.LiveHash(), effect.ContentKind(), nil)
 	if err != nil {
 		return EffectNotStarted, err
 	}
 	defer precondition.Close()
 
-	if effect.Kind() == effectpreparation.ManagedPathEffectRemove {
+	if effect.Kind() == reconcile.ManagedPathRemove {
 		if err := precondition.Remove(ctx); err != nil {
 			return ProgressAfterMutationError(err), fmt.Errorf("remove managed destination %q: %w", effect.Destination(), err)
 		}

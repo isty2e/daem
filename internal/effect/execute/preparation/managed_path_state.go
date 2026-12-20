@@ -23,7 +23,8 @@ func AfterManagedPaths(snapshot durable.Snapshot, effects []ManagedPathEffect) (
 		if _, duplicate := replacements[effect.Subject()]; duplicate {
 			return durable.Snapshot{}, fmt.Errorf("duplicate managed path state replacement for subject %q", effect.Subject())
 		}
-		if script := effect.facts().script; script != nil && script.WithdrawalOnly {
+		script, scripted := effect.Script()
+		if scripted && script.WithdrawalOnly {
 			previous, _ := effect.PreviousState()
 			next, err := script.Record(previous)
 			if err != nil {
@@ -46,13 +47,13 @@ func AfterManagedPaths(snapshot durable.Snapshot, effects []ManagedPathEffect) (
 				return durable.Snapshot{}, err
 			}
 		}
-		if script := effect.facts().script; script != nil {
+		if scripted {
 			state, err = script.Record(state)
 			if err != nil {
 				return durable.Snapshot{}, err
 			}
 		}
-		state, err = state.WithTreeMembers(effect.facts().desiredMembers)
+		state, err = state.WithTreeMembers(effect.DesiredMembers())
 		if err != nil {
 			return durable.Snapshot{}, err
 		}

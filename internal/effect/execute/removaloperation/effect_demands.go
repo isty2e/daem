@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/isty2e/daem/internal/reconcile"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
@@ -88,19 +90,19 @@ func addManagedPathRemovalDemands(
 	add func(target.Scope, output.Destination, recovery.RemovalState) error,
 ) error {
 	switch effect.Kind() {
-	case effectpreparation.ManagedPathEffectCreate:
+	case reconcile.ManagedPathCreate:
 		expected, err := ExpectedManagedPathState(effect)
 		if err != nil {
 			return err
 		}
 		return add(effect.Scope(), effect.Destination(), expected)
-	case effectpreparation.ManagedPathEffectRemove:
+	case reconcile.ManagedPathRemove:
 		before, err := beforeManagedPathRemovalState(effect, effect.Destination(), evidenceByDestination)
 		if err != nil {
 			return err
 		}
 		return add(effect.Scope(), effect.Destination(), before)
-	case effectpreparation.ManagedPathEffectReplace:
+	case reconcile.ManagedPathReplace:
 		expected, err := ExpectedManagedPathState(effect)
 		if err != nil {
 			return err
@@ -141,7 +143,7 @@ func addManagedPathRemovalDemands(
 			return err
 		}
 		return add(effect.Scope(), effect.Destination(), expected)
-	case effectpreparation.ManagedPathEffectRecord, effectpreparation.ManagedPathEffectHandoff, effectpreparation.ManagedPathEffectRetireAbsent:
+	case reconcile.ManagedPathRecord, reconcile.ManagedPathHandoff, reconcile.ManagedPathRetireAbsent:
 		return nil
 	default:
 		return fmt.Errorf("unsupported managed path effect kind %q", effect.Kind())

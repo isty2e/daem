@@ -8,402 +8,181 @@ import (
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-// ManagedPathEffectKind is the closed set of authorized managed-path effects.
-type ManagedPathEffectKind string
+// Admit only through ManagedPathEffects. Embedding the decision privately keeps
+// its immutable facts without letting callers promote an arbitrary decision.
+type admittedPath = reconcile.ManagedPathDecision
 
-const (
-	ManagedPathEffectCreate       ManagedPathEffectKind = "create"
-	ManagedPathEffectReplace      ManagedPathEffectKind = "replace"
-	ManagedPathEffectRemove       ManagedPathEffectKind = "remove"
-	ManagedPathEffectHandoff      ManagedPathEffectKind = "handoff"
-	ManagedPathEffectRetireAbsent ManagedPathEffectKind = "retire_absent"
-	ManagedPathEffectRecord       ManagedPathEffectKind = "record"
-)
+// ManagedPathEffect is a decision admitted for execution.
+type ManagedPathEffect struct{ admittedPath }
 
-type managedPathEffectFacts struct {
-	script           *reconcile.ScriptDecision
-	desiredMembers   artifact.TreeMembers
-	previousMembers  artifact.TreeMembers
-	subject          topology.SubjectID
-	consumerTargets  []target.Target
-	scope            target.Scope
-	destination      output.Destination
-	desiredHash      artifact.ContentHash
-	liveHash         artifact.ContentHash
-	previousLiveHash artifact.ContentHash
-	contentKind      realization.PathProjectionContentKind
-	permissionPolicy realization.PathPermissionPolicy
-	desiredFileMode  os.FileMode
-	liveFileMode     os.FileMode
-	previous         *durable.ManagedPathState
-}
-
-type (
-	managedPathCreateEffect  struct{ facts managedPathEffectFacts }
-	managedPathReplaceEffect struct {
-		facts                 managedPathEffectFacts
-		retiresAbsentPrevious bool
-	}
-	managedPathRemoveEffect       struct{ facts managedPathEffectFacts }
-	managedPathHandoffEffect      struct{ facts managedPathEffectFacts }
-	managedPathRetireAbsentEffect struct{ facts managedPathEffectFacts }
-	managedPathRecordEffect       struct{ facts managedPathEffectFacts }
-)
-
-// ManagedPathEffect is an execution-owned closed union. It contains only
-// authority already established by a mutating managed-path decision.
-type ManagedPathEffect struct {
-	create       *managedPathCreateEffect
-	replace      *managedPathReplaceEffect
-	remove       *managedPathRemoveEffect
-	handoff      *managedPathHandoffEffect
-	retireAbsent *managedPathRetireAbsentEffect
-	record       *managedPathRecordEffect
-}
-
-// ManagedPathEffects admits executable decisions without translating them to
-// a wide cross-family action model.
+// ManagedPathEffects drops no-ops and rejects the entire batch on any refusal.
 func ManagedPathEffects(decisions []reconcile.ManagedPathDecision) ([]ManagedPathEffect, error) {
 	effects := make([]ManagedPathEffect, 0, len(decisions))
 	for index, decision := range decisions {
-		if decision.IsBlocked() {
-			return nil, fmt.Errorf(
-				"managed path decision for %q is blocked: %s: %s",
-				decision.Destination(),
-				decision.Reason(),
-				decision.Detail(),
-			)
-		}
 		if decision.IsNoOp() {
 			continue
 		}
-		if decision.PlacementMode() != "" && decision.PlacementMode() != realization.PathProjectionCopy {
-			if decision.ContentKind() == realization.PathProjectionDirectory {
-				return nil, fmt.Errorf(
-					"managed path %s for %q uses unsupported placement mode %q",
-					decision.Kind(),
-					decision.Destination(),
-					decision.PlacementMode(),
-				)
-			}
-			return nil, fmt.Errorf(
-				"apply %s mode for %q is not implemented",
-				decision.PlacementMode(),
-				decision.Destination(),
-			)
-		}
-		facts := managedPathEffectFacts{
-			desiredMembers:   decision.DesiredMembers(),
-			previousMembers:  decision.PreviousMembers(),
-			subject:          decision.Subject(),
-			consumerTargets:  decision.ConsumerTargets(),
-			scope:            decision.Scope(),
-			destination:      decision.Destination(),
-			desiredHash:      decision.DesiredHash(),
-			liveHash:         decision.LiveHash(),
-			previousLiveHash: decision.PreviousLiveHash(),
-			contentKind:      decision.ContentKind(),
-			permissionPolicy: decision.PermissionPolicy(),
-			desiredFileMode:  decision.DesiredFileMode(),
-			liveFileMode:     decision.LiveFileMode(),
-		}
-		if s, ok := decision.Script(); ok {
-			facts.script = &s
-		}
-		if previous, ok := decision.PreviousState(); ok {
-			copy := previous
-			facts.previous = &copy
-		}
-		var effect ManagedPathEffect
-		switch decision.Kind() {
-		case reconcile.ManagedPathCreate:
-			effect.create = &managedPathCreateEffect{facts: facts}
-		case reconcile.ManagedPathReplace:
-			effect.replace = &managedPathReplaceEffect{facts: facts, retiresAbsentPrevious: decision.RetiresAbsentPrevious()}
-		case reconcile.ManagedPathRemove:
-			effect.remove = &managedPathRemoveEffect{facts: facts}
-		case reconcile.ManagedPathHandoff:
-			effect.handoff = &managedPathHandoffEffect{facts: facts}
-		case reconcile.ManagedPathRetireAbsent:
-			effect.retireAbsent = &managedPathRetireAbsentEffect{facts: facts}
-		case reconcile.ManagedPathRecord:
-			effect.record = &managedPathRecordEffect{facts: facts}
-		default:
-			return nil, fmt.Errorf("managed path decision[%d] has unsupported kind %q", index, decision.Kind())
-		}
-		if err := effect.Validate(); err != nil {
+		if err := CheckManagedPathEffect(decision); err != nil {
 			return nil, fmt.Errorf("managed path effect[%d]: %w", index, err)
 		}
-		effects = append(effects, effect)
+		effects = append(effects, ManagedPathEffect{decision})
 	}
 	return effects, nil
 }
 
-func (effect ManagedPathEffect) Validate() error {
-	facts := effect.facts()
-	if err := facts.subject.Validate(); err != nil {
-		return fmt.Errorf("subject: %w", err)
+// CheckManagedPathEffect checks execution requirements beyond reconciliation.
+// Preview can check an executable decision without preparing a second work list.
+func CheckManagedPathEffect(d reconcile.ManagedPathDecision) error {
+	if d.IsBlocked() {
+		return fmt.Errorf("managed path decision for %q is blocked: %s: %s", d.Destination(), d.Reason(), d.Detail())
 	}
-	if facts.subject.Kind() != topology.SubjectProjection {
-		return fmt.Errorf("managed path effect requires projection subject")
+	if d.Kind() == "" || d.IsNoOp() {
+		return fmt.Errorf("managed path decision %q is not executable", d.Kind())
 	}
-	if _, err := target.ParseScope(string(facts.scope)); err != nil {
-		return err
+	if mode := d.PlacementMode(); mode != "" && mode != realization.PathProjectionCopy {
+		if d.ContentKind() == realization.PathProjectionDirectory {
+			return fmt.Errorf("managed path %s for %q uses unsupported placement mode %q", d.Kind(), d.Destination(), mode)
+		}
+		return fmt.Errorf("apply %s mode for %q is not implemented", mode, d.Destination())
 	}
-	if err := facts.destination.ValidateScope(facts.scope); err != nil {
-		return fmt.Errorf("destination: %w", err)
-	}
-	if facts.contentKind != realization.PathProjectionFile && facts.contentKind != realization.PathProjectionDirectory {
-		return fmt.Errorf("content kind %q is not implemented", facts.contentKind)
-	}
-	if facts.contentKind == realization.PathProjectionDirectory {
-		if facts.permissionPolicy != realization.PathPermissionsNone ||
-			facts.desiredFileMode != 0 || facts.liveFileMode != 0 {
+
+	switch d.ContentKind() {
+	case realization.PathProjectionDirectory:
+		if d.PermissionPolicy() != realization.PathPermissionsNone || d.DesiredFileMode() != 0 || d.LiveFileMode() != 0 {
 			return fmt.Errorf("managed directory effect must not carry file modes")
 		}
-	} else {
-		if facts.permissionPolicy != realization.PathPermissionsExecutableClass &&
-			facts.permissionPolicy != realization.PathPermissionsExact {
-			return fmt.Errorf("managed file permission policy %q is unsupported", facts.permissionPolicy)
-		}
-		if effect.Kind() == ManagedPathEffectCreate || effect.Kind() == ManagedPathEffectReplace {
-			switch facts.permissionPolicy {
-			case realization.PathPermissionsExecutableClass:
-				if facts.desiredFileMode != 0o600 && facts.desiredFileMode != 0o700 {
-					return fmt.Errorf("executable-class managed file write requires a canonical publish mode")
-				}
-			case realization.PathPermissionsExact:
-				if facts.desiredFileMode != facts.desiredFileMode.Perm() {
-					return fmt.Errorf("exact managed file write mode must contain permission bits only")
-				}
+	case realization.PathProjectionFile:
+		writes := d.Kind() == reconcile.ManagedPathCreate || d.Kind() == reconcile.ManagedPathReplace
+		mode := d.DesiredFileMode()
+		switch d.PermissionPolicy() {
+		case realization.PathPermissionsExecutableClass:
+			if writes && mode != 0o600 && mode != 0o700 {
+				return fmt.Errorf("executable-class managed file write requires a canonical publish mode")
 			}
+		case realization.PathPermissionsExact:
+			if writes && mode != mode.Perm() {
+				return fmt.Errorf("exact managed file write mode must contain permission bits only")
+			}
+		default:
+			return fmt.Errorf("managed file permission policy %q is unsupported", d.PermissionPolicy())
 		}
+	default:
+		return fmt.Errorf("content kind %q is not implemented", d.ContentKind())
 	}
-	if facts.previous != nil && facts.previous.Subject() != facts.subject {
-		currentEntity, currentEntityBacked := topologyprojection.EntityID(facts.subject)
-		previousEntity, previousEntityBacked := topologyprojection.EntityID(facts.previous.Subject())
-		if effect.Kind() != ManagedPathEffectReplace ||
-			!currentEntityBacked || !previousEntityBacked ||
-			currentEntity != previousEntity ||
-			(facts.previous.Scope() == facts.scope && facts.previous.Destination() == facts.destination) ||
-			facts.previous.ContentKind() != facts.contentKind ||
-			!slices.Equal(facts.previous.ConsumerTargets(), facts.consumerTargets) {
-			return fmt.Errorf("previous managed state subject does not match effect relocation")
+
+	previous, recorded := d.PreviousState()
+	consumers := d.ConsumerTargets()
+	switch d.Kind() {
+	case reconcile.ManagedPathRetireAbsent:
+		return nil
+	case reconcile.ManagedPathRemove, reconcile.ManagedPathHandoff:
+		if !recorded || d.LiveHash() == "" {
+			return fmt.Errorf("remove effect requires previous managed state and fresh live hash")
 		}
-	}
-	if effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectHandoff {
-		if facts.previous != nil && (facts.previous.RetainsInstallation() != (effect.Kind() == ManagedPathEffectHandoff) ||
-			facts.previous.Scope() != facts.scope || facts.previous.Destination() != facts.destination) {
+		if previous.Scope() != d.Scope() || previous.Destination() != d.Destination() {
 			return fmt.Errorf("departure does not match previous installation or its deletion authority")
 		}
-		if len(facts.consumerTargets) != 0 {
+		if len(consumers) != 0 {
 			return fmt.Errorf("remove effect must not retain consumers")
 		}
-		if facts.previous == nil {
-			return fmt.Errorf("remove effect requires previous managed state and fresh live hash")
-		}
-		if facts.liveHash == "" {
-			return fmt.Errorf("remove effect requires previous managed state and fresh live hash")
-		}
-		if err := facts.liveHash.ValidateManaged(); err != nil {
+		if err := d.LiveHash().ValidateManaged(); err != nil {
 			return fmt.Errorf("remove effect live hash: %w", err)
 		}
-		if facts.liveHash != facts.previousLiveHash {
+		if d.LiveHash() != d.PreviousLiveHash() {
 			return fmt.Errorf("remove effect live hash does not match previous managed state")
 		}
 		return nil
 	}
-	if effect.Kind() == ManagedPathEffectRetireAbsent {
-		if facts.previous == nil || facts.previous.Subject() != facts.subject ||
-			facts.previous.Scope() != facts.scope || facts.previous.Destination() != facts.destination ||
-			facts.previous.ContentKind() != facts.contentKind || facts.previous.PermissionPolicy() != facts.permissionPolicy ||
-			len(facts.consumerTargets) != 0 || facts.desiredHash != "" || facts.liveHash != "" ||
-			facts.desiredFileMode != 0 || facts.liveFileMode != 0 {
-			return fmt.Errorf("absent retirement requires a previously managed path and no live or desired image")
-		}
-		return nil
-	}
-	if s := facts.script; s != nil && s.WithdrawalOnly {
-		if effect.Kind() != ManagedPathEffectRecord || facts.previous == nil || !facts.previous.IsHookAsset() || facts.previous.Destination() != facts.destination || len(s.Withdrawn) == 0 || len(s.Accepted) != 0 || s.FileWork != nil {
+	script, scripted := d.Script()
+	if scripted && script.WithdrawalOnly {
+		if d.Kind() != reconcile.ManagedPathRecord || !recorded || !previous.IsHookAsset() || previous.Destination() != d.Destination() ||
+			len(script.Withdrawn) == 0 || len(script.Accepted) != 0 || script.FileWork != nil {
 			return fmt.Errorf("invalid script withdrawal")
 		}
 		return nil
 	}
-	if len(facts.consumerTargets) == 0 {
+	if len(consumers) == 0 {
 		return fmt.Errorf("effect requires at least one consumer target")
 	}
-	previous := target.Target("")
-	for index, consumer := range facts.consumerTargets {
-		if _, err := target.ParseTarget(string(consumer)); err != nil {
-			return err
-		}
-		if index > 0 && consumer <= previous {
-			return fmt.Errorf("consumer targets must be sorted and duplicate-free")
-		}
-		previous = consumer
+	if !slices.IsSorted(consumers) {
+		return fmt.Errorf("consumer targets must be sorted and duplicate-free")
 	}
-	if err := facts.desiredHash.ValidateManaged(); err != nil {
+	if err := d.DesiredHash().ValidateManaged(); err != nil {
 		return fmt.Errorf("desired hash: %w", err)
 	}
-	if effect.Kind() == ManagedPathEffectReplace {
-		if facts.previous == nil {
+	switch d.Kind() {
+	case reconcile.ManagedPathCreate:
+		return nil
+	case reconcile.ManagedPathReplace:
+		if !recorded {
 			return fmt.Errorf("replace effect requires previous managed state")
 		}
-		if facts.liveHash != "" {
-			if err := facts.liveHash.ValidateManaged(); err != nil {
+		if d.LiveHash() != "" {
+			if err := d.LiveHash().ValidateManaged(); err != nil {
 				return fmt.Errorf("replace effect live hash: %w", err)
 			}
-		} else if facts.previous.Scope() == facts.scope && facts.previous.Destination() == facts.destination {
+		} else if previous.Scope() == d.Scope() && previous.Destination() == d.Destination() {
 			return fmt.Errorf("in-place replace effect requires fresh live hash")
 		}
-		if effect.RetiresAbsentPrevious() && (!(aggregate.IsAgentConfigDocumentSubject(facts.subject) && facts.permissionPolicy == realization.PathPermissionsExact ||
-			facts.previous.IsHookAsset() && facts.previous.Subject() == facts.subject && facts.previous.Scope() == facts.scope && facts.script != nil) ||
-			facts.previous.Scope() == facts.scope && facts.previous.Destination() == facts.destination ||
-			facts.contentKind != realization.PathProjectionFile ||
-			facts.liveHash != "" || facts.liveFileMode != 0) {
+		if d.RetiresAbsentPrevious() && !scripted && !aggregate.IsAgentConfigDocumentSubject(d.Subject()) {
 			return fmt.Errorf("a move from an absent path requires a script or dedicated agent configuration and an absent destination")
 		}
-	}
-	if effect.Kind() == ManagedPathEffectRecord {
-		if facts.liveHash == "" {
+	case reconcile.ManagedPathRecord:
+		if d.LiveHash() == "" {
 			return fmt.Errorf("record effect requires fresh live hash")
 		}
-		if err := facts.liveHash.ValidateManaged(); err != nil {
+		if err := d.LiveHash().ValidateManaged(); err != nil {
 			return fmt.Errorf("record effect live hash: %w", err)
 		}
-		if facts.liveHash != facts.desiredHash && !(facts.previous != nil && facts.previousMembers.Known() && facts.previousLiveHash == facts.liveHash) {
+		if d.LiveHash() != d.DesiredHash() && !(recorded && d.PreviousMembers().Known() && d.PreviousLiveHash() == d.LiveHash()) {
 			return fmt.Errorf("record effect live hash does not match desired hash")
 		}
+	default:
+		return fmt.Errorf("unsupported managed path effect %q", d.Kind())
 	}
 	return nil
 }
 
-func (effect ManagedPathEffect) facts() managedPathEffectFacts {
-	switch {
-	case effect.create != nil:
-		return effect.create.facts
-	case effect.replace != nil:
-		return effect.replace.facts
-	case effect.remove != nil:
-		return effect.remove.facts
-	case effect.handoff != nil:
-		return effect.handoff.facts
-	case effect.retireAbsent != nil:
-		return effect.retireAbsent.facts
-	case effect.record != nil:
-		return effect.record.facts
-	default:
-		return managedPathEffectFacts{}
+// Validate rejects an uninitialized effect at execution boundaries.
+func (effect ManagedPathEffect) Validate() error {
+	if effect.Kind() == "" {
+		return fmt.Errorf("uninitialized managed path effect")
 	}
-}
-
-func (effect ManagedPathEffect) Kind() ManagedPathEffectKind {
-	switch {
-	case effect.create != nil:
-		return ManagedPathEffectCreate
-	case effect.replace != nil:
-		return ManagedPathEffectReplace
-	case effect.remove != nil:
-		return ManagedPathEffectRemove
-	case effect.handoff != nil:
-		return ManagedPathEffectHandoff
-	case effect.retireAbsent != nil:
-		return ManagedPathEffectRetireAbsent
-	case effect.record != nil:
-		return ManagedPathEffectRecord
-	default:
-		return ""
-	}
+	return nil
 }
 
 func (effect ManagedPathEffect) DropsManagedState() bool {
-	return effect.Kind() == ManagedPathEffectHandoff || effect.Kind() == ManagedPathEffectRemove || effect.Kind() == ManagedPathEffectRetireAbsent
+	switch effect.Kind() {
+	case reconcile.ManagedPathHandoff, reconcile.ManagedPathRemove, reconcile.ManagedPathRetireAbsent:
+		return true
+	}
+	return false
 }
 
 func (effect ManagedPathEffect) WithdrawsScriptWork() bool {
-	s := effect.facts().script
-	return s != nil && s.WithdrawalOnly
+	script, ok := effect.Script()
+	return ok && script.WithdrawalOnly
 }
 
-func (effect ManagedPathEffect) MutatesHost() bool {
-	switch effect.Kind() {
-	case ManagedPathEffectCreate, ManagedPathEffectReplace, ManagedPathEffectRemove:
-		return true
-	default:
-		return false
-	}
-}
-
-func (effect ManagedPathEffect) RetiresAbsentPrevious() bool {
-	return effect.replace != nil && effect.replace.retiresAbsentPrevious
-}
-
-func (effect ManagedPathEffect) Subject() topology.SubjectID { return effect.facts().subject }
-func (effect ManagedPathEffect) ConsumerTargets() []target.Target {
-	return append([]target.Target(nil), effect.facts().consumerTargets...)
-}
-
-// BindingConsumers returns the host conflicts for this physical endpoint.
 func (effect ManagedPathEffect) BindingConsumers() []target.Target {
-	if s := effect.facts().script; s != nil {
-		return slices.Clone(s.Hosts)
+	if script, ok := effect.Script(); ok {
+		return script.Hosts
 	}
-	if consumers := effect.ConsumerTargets(); len(consumers) != 0 {
-		return consumers
-	}
-	if previous, present := effect.PreviousState(); present {
-		return previous.ConsumerTargets()
-	}
-	return nil
+	return effect.PlacementConsumers()
 }
 
 func (effect ManagedPathEffect) PreviousPhysicalTargets() []target.Target {
-	if s := effect.facts().script; s != nil {
-		return slices.Clone(s.PreviousHosts)
+	if script, ok := effect.Script(); ok {
+		return script.PreviousHosts
 	}
 	previous, _ := effect.PreviousState()
 	return previous.ConsumerTargets()
-}
-
-func (effect ManagedPathEffect) Scope() target.Scope             { return effect.facts().scope }
-func (effect ManagedPathEffect) Destination() output.Destination { return effect.facts().destination }
-
-func (effect ManagedPathEffect) DesiredHash() artifact.ContentHash { return effect.facts().desiredHash }
-
-func (effect ManagedPathEffect) PreviousMembers() artifact.TreeMembers {
-	return effect.facts().previousMembers
-}
-
-func (effect ManagedPathEffect) LiveHash() artifact.ContentHash { return effect.facts().liveHash }
-
-func (effect ManagedPathEffect) PreviousLiveHash() artifact.ContentHash {
-	return effect.facts().previousLiveHash
-}
-
-func (effect ManagedPathEffect) ContentKind() realization.PathProjectionContentKind {
-	return effect.facts().contentKind
-}
-
-func (effect ManagedPathEffect) PermissionPolicy() realization.PathPermissionPolicy {
-	return effect.facts().permissionPolicy
-}
-
-func (effect ManagedPathEffect) DesiredFileMode() os.FileMode {
-	return effect.facts().desiredFileMode
-}
-
-func (effect ManagedPathEffect) LiveFileMode() os.FileMode {
-	return effect.facts().liveFileMode
 }
 
 // StateFileMode retains the declared creation mode for exact-policy records.
@@ -414,111 +193,110 @@ func (effect ManagedPathEffect) StateFileMode() os.FileMode {
 	return effect.DesiredFileMode().Perm()
 }
 
-func (effect ManagedPathEffect) PreviousState() (durable.ManagedPathState, bool) {
-	previous := effect.facts().previous
-	if previous == nil {
-		return durable.ManagedPathState{}, false
-	}
-	return *previous, true
-}
-
 // RequiresPayload reports whether execution must materialize exact Supply
 // bytes for this effect.
 func (effect ManagedPathEffect) RequiresPayload() bool {
-	return effect.Kind() == ManagedPathEffectCreate || effect.Kind() == ManagedPathEffectReplace
+	return effect.Kind() == reconcile.ManagedPathCreate || effect.Kind() == reconcile.ManagedPathReplace
 }
 
-// ManagedPathJournalMutations projects prepared effects into capture facts,
-// splitting relocation into distinct creation and retirement requests.
+// ManagedPathJournalMutations projects a batch in journal order.
 func ManagedPathJournalMutations(effects []ManagedPathEffect) ([]journalrecord.ManagedPathMutation, error) {
-	mutations := make([]journalrecord.ManagedPathMutation, 0, len(effects)+1)
+	mutations := make([]journalrecord.ManagedPathMutation, 0, len(effects))
 	for index, effect := range effects {
-		if effect.RetiresAbsentPrevious() && aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
-			return nil, ErrNativeOperationRequired
-		}
-		previous, hasPrevious := effect.PreviousState()
-		if effect.WithdrawsScriptWork() {
-			continue
-		}
-		var mutation journalrecord.ManagedPathMutation
 		var err error
-		switch effect.Kind() {
-		case ManagedPathEffectCreate:
-			mutation, err = effect.createMutation(managedPathPreviousPointer(previous, hasPrevious))
-		case ManagedPathEffectReplace:
-			if !hasPrevious {
-				return nil, fmt.Errorf("managed path effect[%d] replace lacks previous state", index)
-			}
-			if previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination() {
-				create, createErr := effect.createMutation(nil)
-				if createErr != nil {
-					return nil, fmt.Errorf("managed path effect[%d] relocation creation: %w", index, createErr)
-				}
-				var departure journalrecord.ManagedPathMutation
-				if effect.RetiresAbsentPrevious() {
-					departure, err = journalrecord.NewManagedPathAbsentRetirement(previous)
-				} else {
-					departure, err = journalrecord.NewManagedPathDeparture(previous, effect.PreviousLiveHash())
-				}
-				if err != nil {
-					return nil, fmt.Errorf("managed path effect[%d] relocation departure: %w", index, err)
-				}
-				if script := effect.facts().script; script != nil {
-					create, err = create.WithHookHosts(script.Hosts)
-					if err != nil {
-						return nil, err
-					}
-					departure, err = departure.WithHookHosts(script.PreviousHosts)
-					if err != nil {
-						return nil, err
-					}
-				}
-				mutations = append(mutations, create, departure)
-				continue
-			}
-			expectedMode := effect.DesiredFileMode()
-			if effect.ContentKind() == realization.PathProjectionFile && effect.DesiredHash().IsInstalled() {
-				expectedMode = effect.LiveFileMode()
-			}
-			mutation, err = journalrecord.NewManagedPathReplaceMutation(
-				effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(),
-				effect.DesiredHash(), effect.LiveHash(), effect.ContentKind(), expectedMode, previous,
-			)
-		case ManagedPathEffectRemove, ManagedPathEffectHandoff:
-			if !hasPrevious {
-				return nil, fmt.Errorf("managed path effect[%d] remove lacks previous state", index)
-			}
-			mutation, err = journalrecord.NewManagedPathDeparture(previous, effect.LiveHash())
-		case ManagedPathEffectRetireAbsent:
-			if aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
-				return nil, fmt.Errorf("absent native document retirement requires native publication")
-			}
-			mutation, err = journalrecord.NewManagedPathAbsentRetirement(previous)
-		case ManagedPathEffectRecord:
-			expectedMode := effect.DesiredFileMode()
-			if effect.ContentKind() == realization.PathProjectionFile && !aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
-				expectedMode = effect.LiveFileMode()
-			}
-			mutation, err = journalrecord.NewManagedPathRecordMutation(
-				effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(),
-				effect.DesiredHash(), effect.LiveHash(), effect.ContentKind(), expectedMode,
-				managedPathPreviousPointer(previous, hasPrevious),
-			)
-		default:
-			return nil, fmt.Errorf("managed path effect[%d] has invalid kind %q", index, effect.Kind())
-		}
+		mutations, err = effect.AppendJournalMutations(mutations)
 		if err != nil {
-			return nil, fmt.Errorf("managed path effect[%d] journal mutation: %w", index, err)
+			return nil, fmt.Errorf("managed path effect[%d]: %w", index, err)
 		}
-		if script := effect.facts().script; script != nil {
-			mutation, err = mutation.WithHookHosts(script.Hosts)
-			if err != nil {
-				return nil, err
-			}
-		}
-		mutations = append(mutations, mutation)
 	}
 	return mutations, nil
+}
+
+// AppendJournalMutations skips script-only withdrawals and emits both endpoints
+// of a relocation, with creation before departure.
+func (effect ManagedPathEffect) AppendJournalMutations(mutations []journalrecord.ManagedPathMutation) ([]journalrecord.ManagedPathMutation, error) {
+	if effect.RetiresAbsentPrevious() && aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
+		return nil, ErrNativeOperationRequired
+	}
+	previous, hasPrevious := effect.PreviousState()
+	script, scripted := effect.Script()
+	if scripted && script.WithdrawalOnly {
+		return mutations, nil
+	}
+	var prior *durable.ManagedPathState
+	if hasPrevious {
+		prior = &previous
+	}
+	var mutation journalrecord.ManagedPathMutation
+	var err error
+	switch effect.Kind() {
+	case reconcile.ManagedPathCreate:
+		mutation, err = effect.createMutation(prior)
+	case reconcile.ManagedPathReplace:
+		if previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination() {
+			create, createErr := effect.createMutation(nil)
+			if createErr != nil {
+				return nil, fmt.Errorf("relocation creation: %w", createErr)
+			}
+			var departure journalrecord.ManagedPathMutation
+			if effect.RetiresAbsentPrevious() {
+				departure, err = journalrecord.NewManagedPathAbsentRetirement(previous)
+			} else {
+				departure, err = journalrecord.NewManagedPathDeparture(previous, effect.PreviousLiveHash())
+			}
+			if err != nil {
+				return nil, fmt.Errorf("relocation departure: %w", err)
+			}
+			if scripted {
+				create, err = create.WithHookHosts(script.Hosts)
+				if err != nil {
+					return nil, err
+				}
+				departure, err = departure.WithHookHosts(script.PreviousHosts)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return append(mutations, create, departure), nil
+		}
+		expectedMode := effect.DesiredFileMode()
+		if effect.ContentKind() == realization.PathProjectionFile && effect.DesiredHash().IsInstalled() {
+			expectedMode = effect.LiveFileMode()
+		}
+		mutation, err = journalrecord.NewManagedPathReplaceMutation(
+			effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(),
+			effect.DesiredHash(), effect.LiveHash(), effect.ContentKind(), expectedMode, previous,
+		)
+	case reconcile.ManagedPathRemove, reconcile.ManagedPathHandoff:
+		mutation, err = journalrecord.NewManagedPathDeparture(previous, effect.LiveHash())
+	case reconcile.ManagedPathRetireAbsent:
+		if aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
+			return nil, fmt.Errorf("absent native document retirement requires native publication")
+		}
+		mutation, err = journalrecord.NewManagedPathAbsentRetirement(previous)
+	case reconcile.ManagedPathRecord:
+		expectedMode := effect.DesiredFileMode()
+		if effect.ContentKind() == realization.PathProjectionFile && !aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
+			expectedMode = effect.LiveFileMode()
+		}
+		mutation, err = journalrecord.NewManagedPathRecordMutation(
+			effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(),
+			effect.DesiredHash(), effect.LiveHash(), effect.ContentKind(), expectedMode,
+			prior,
+		)
+	default:
+		return nil, fmt.Errorf("invalid kind %q", effect.Kind())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("journal mutation: %w", err)
+	}
+	if scripted {
+		mutation, err = mutation.WithHookHosts(script.Hosts)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return append(mutations, mutation), nil
 }
 
 // AbsentRelocationCreation projects only the new endpoint of a native move.
@@ -538,12 +316,4 @@ func (effect ManagedPathEffect) createMutation(previous *durable.ManagedPathStat
 		effect.Subject(), effect.ConsumerTargets(), effect.Scope(), effect.Destination(),
 		effect.DesiredHash(), effect.ContentKind(), effect.DesiredFileMode(), previous,
 	)
-}
-
-func managedPathPreviousPointer(previous durable.ManagedPathState, present bool) *durable.ManagedPathState {
-	if !present {
-		return nil
-	}
-	copy := previous
-	return &copy
 }

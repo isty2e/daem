@@ -6,40 +6,18 @@ import (
 	"time"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/desired/entity"
 
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/retirement"
 	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
 
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func inventoryJournalSnapshot(t *testing.T, seed string) durable.Snapshot {
 	t.Helper()
-	id, err := entity.New(entity.KindInstructions, "project")
-	if err != nil {
-		t.Fatal(err)
-	}
-	subject, err := topologyprojection.Subject(id, "instructions.project.agents")
-	if err != nil {
-		t.Fatal(err)
-	}
-	destination, err := output.Parse("AGENTS.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, err := durable.NewManagedPathState(subject, []target.Target{target.TargetCodex}, target.ScopeProject, destination, testContentHash(seed), realization.PathProjectionFile, realization.PathPermissionsExecutableClass, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: []durable.ManagedPathState{row}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return snapshot
+	return journalfixture.Snapshot(t, journalfixture.ProjectInstruction(t, "project", target.TargetCodex, testContentHash(seed)))
 }
 
 func captureInventoryJournal(

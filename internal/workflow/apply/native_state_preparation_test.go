@@ -300,7 +300,7 @@ func TestNativeApplyStateWholeAdoptionRetiresKeysWithoutContentEffects(t *testin
 	if len(after.ManagedAggregates()) != 0 || len(after.ManagedPaths()) != 1 || after.ManagedPaths()[0].Subject() != decisions[0].Subject() || after.ManagedPaths()[0].ContentHash() != decisions[0].DesiredHash() {
 		t.Fatal("native whole adoption retained stale key rows or lost whole identity")
 	}
-	if len(prepared.AggregateEffects()) != 0 || len(prepared.ManagedPathEffects()) != 1 || prepared.ManagedPathEffects()[0].Kind() != effectpreparation.ManagedPathEffectRecord || prepared.ManagedPathEffects()[0].RequiresPayload() {
+	if len(prepared.AggregateEffects()) != 0 || len(prepared.ManagedPathEffects()) != 1 || prepared.ManagedPathEffects()[0].Kind() != reconcile.ManagedPathRecord || prepared.ManagedPathEffects()[0].RequiresPayload() {
 		t.Fatal("metadata retirement manufactured a content delete or rewrite")
 	}
 	bindings := prepared.WholeAdoptions()

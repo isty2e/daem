@@ -15,11 +15,12 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func claimAuthorityDraftForTest(t *testing.T) *journalrecord.OrdinaryDraft {
 	t.Helper()
-	mutation := normalizedPathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, outputtest.Parse(t, "~/.agents/skills/capture"), "", realization.PathProjectionDirectory)
+	mutation := journalfixture.PathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, outputtest.Parse(t, "~/.agents/skills/capture"), "", realization.PathProjectionDirectory)
 	root := t.TempDir()
 	provenance, err := rootedpath.NewAuthorityProvenance(root, testContentHashString("claim root"), testContentHashString("claim mount"))
 	if err != nil {

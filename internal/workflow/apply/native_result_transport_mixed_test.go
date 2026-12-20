@@ -9,7 +9,6 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	clipresent "github.com/isty2e/daem/internal/cli/present"
-	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
@@ -35,16 +34,14 @@ args = ["-y", "@upstash/context7-mcp"]
 	if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifestPath}); err != nil {
 		t.Fatal(err)
 	}
-	planned, err := applyworkflow.PlanWrite(t.Context(), applyworkflow.CommandInput{ManifestPath: manifestPath})
+	planned, err := applyworkflow.PlanDryRun(t.Context(), applyworkflow.CommandInput{ManifestPath: manifestPath})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer planned.Close()
 	ordinary, err := reconcile.NewResult(reconcile.ResultInput{Context: reconcile.ContextDryRun, Aggregates: planned.Reconciliation.Aggregates()})
 	if err != nil || ordinary.ProjectionDecisionCount() == 0 {
 		t.Fatal("ordinary fixture has no projected work", err)
-	}
-	if err := execute.RejectUnsupportedExecutableActions(ordinary); err != nil {
-		t.Fatal("ordinary supported work was blocked", err)
 	}
 	action := nativeTransportAction(t, "settings", `{}`)
 	mixed, err := reconcile.NewResult(reconcile.ResultInput{Context: reconcile.ContextDryRun, Aggregates: ordinary.Aggregates(), NativeNarrowings: []reconcile.NativeNarrowingAction{action}})

@@ -83,7 +83,7 @@ func captureScript(t *testing.T, before, after durable.Snapshot, hosts []target.
 		mutation, err = NewManagedPathCreateMutation(path.Subject(), []target.Target{target.TargetCodex}, path.Scope(), path.Destination(), path.ContentHash(), path.ContentKind(), path.FileMode(), previous)
 		entry.Before = recoveryBeforePathDTO{}
 	} else {
-		mutation, err = NewManagedPathRemoveMutation(*previous, previous.ContentHash())
+		mutation, err = NewManagedPathDeparture(*previous, previous.ContentHash())
 		entry.ExpectedAfter = recoveryExpectedPathDTO{}
 	}
 	if err != nil {

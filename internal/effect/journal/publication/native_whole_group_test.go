@@ -423,7 +423,7 @@ func wholeGroupFixtureAtPath(t *testing.T, selected target.Target, scope target.
 	case "record":
 		mutation, err = journalrecord.NewManagedPathRecordMutation(subject, []target.Target{selected}, scope, placement.Destination(), artifact.HashFileContent(original), artifact.HashFileContent(original), realization.PathProjectionFile, 0o644, &before)
 	case "remove":
-		mutation, err = journalrecord.NewManagedPathRemoveMutation(before, artifact.HashFileContent(original))
+		mutation, err = journalrecord.NewManagedPathDeparture(before, artifact.HashFileContent(original))
 	default:
 		t.Fatalf("unknown action %s", action)
 	}

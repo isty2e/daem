@@ -57,7 +57,8 @@ func rejectUnsupportedCommandPlan(planned commandPlan) error {
 	if planned.assessment.UsesNativeDocuments() {
 		return effectpreparation.ErrNativeOperationRequired
 	}
-	return execute.RejectUnsupportedActions(planned.assessment.Reconciliation)
+	_, _, err := execute.PrepareOrdinaryEffects(planned.assessment.Reconciliation)
+	return err
 }
 
 func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyInput) (applyprogram.Plan, error) {

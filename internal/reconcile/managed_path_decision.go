@@ -31,53 +31,49 @@ const (
 	ManagedPathBlocked      ManagedPathDecisionKind = "blocked"
 )
 
-type managedPathDecisionClassification struct {
-	actionKind   ActionKind
-	mutatesHost  bool
-	mutatesState bool
-}
-
-func (kind ManagedPathDecisionKind) classification() managedPathDecisionClassification {
+func (kind ManagedPathDecisionKind) actionKind() ActionKind {
 	switch kind {
 	case ManagedPathCreate:
-		return managedPathDecisionClassification{
-			actionKind: ActionKindCreate, mutatesHost: true, mutatesState: true,
-		}
+		return ActionKindCreate
 	case ManagedPathReplace:
-		return managedPathDecisionClassification{
-			actionKind: ActionKindUpdate, mutatesHost: true, mutatesState: true,
-		}
+		return ActionKindUpdate
 	case ManagedPathRemove:
-		return managedPathDecisionClassification{
-			actionKind: ActionKindDelete, mutatesHost: true, mutatesState: true,
-		}
+		return ActionKindDelete
 	case ManagedPathHandoff, ManagedPathRecord, ManagedPathRetireAbsent:
-		return managedPathDecisionClassification{
-			actionKind: ActionKindRecord, mutatesState: true,
-		}
+		return ActionKindRecord
 	case ManagedPathNoOp:
-		return managedPathDecisionClassification{actionKind: ActionKindNoOp}
+		return ActionKindNoOp
 	case ManagedPathBlocked:
-		return managedPathDecisionClassification{actionKind: ActionKindError}
+		return ActionKindError
 	default:
-		panic(fmt.Sprintf("managed path decision kind %q has no classification", kind))
+		return ""
 	}
 }
 
-// MutatesHost reports whether this decision kind changes host state.
-// It panics for unsupported kinds, which must not escape canonical construction.
+// MutatesHost reports whether this decision changes host state.
+// It panics for unsupported kinds.
 func (kind ManagedPathDecisionKind) MutatesHost() bool {
-	return kind.classification().mutatesHost
+	switch kind.actionKind() {
+	case ActionKindCreate, ActionKindUpdate, ActionKindDelete:
+		return true
+	case "":
+		panic(fmt.Sprintf("managed path decision kind %q has no classification", kind))
+	default:
+		return false
+	}
 }
 
-// MutatesState reports whether this decision kind changes durable managed state.
-// It panics for unsupported kinds, which must not escape canonical construction.
+// MutatesState reports whether this decision changes durable managed state.
+// It panics for unsupported kinds.
 func (kind ManagedPathDecisionKind) MutatesState() bool {
-	return kind.classification().mutatesState
-}
-
-func (kind ManagedPathDecisionKind) actionKind() ActionKind {
-	return kind.classification().actionKind
+	switch kind.actionKind() {
+	case ActionKindNoOp, ActionKindError:
+		return false
+	case "":
+		panic(fmt.Sprintf("managed path decision kind %q has no classification", kind))
+	default:
+		return true
+	}
 }
 
 // PathUse describes one target at an instruction or copied skill placement.
@@ -151,6 +147,8 @@ func (release PathRelease) Setting() (aggregate.ProjectionAddress, bool) {
 }
 
 type managedPathDecisionFacts struct {
+	kind                     ManagedPathDecisionKind
+	retiresAbsentPrevious    bool
 	script                   *ScriptDecision
 	desiredMembers           artifact.TreeMembers
 	previousMembers          artifact.TreeMembers
@@ -202,30 +200,9 @@ type ManagedPathDecisionInput struct {
 	Detail                   string
 }
 
-type (
-	managedPathCreateDecision  struct{ facts managedPathDecisionFacts }
-	managedPathReplaceDecision struct {
-		facts                 managedPathDecisionFacts
-		retiresAbsentPrevious bool
-	}
-	managedPathRemoveDecision       struct{ facts managedPathDecisionFacts }
-	managedPathHandoffDecision      struct{ facts managedPathDecisionFacts }
-	managedPathRetireAbsentDecision struct{ facts managedPathDecisionFacts }
-	managedPathRecordDecision       struct{ facts managedPathDecisionFacts }
-	managedPathNoOpDecision         struct{ facts managedPathDecisionFacts }
-	managedPathBlockedDecision      struct{ facts managedPathDecisionFacts }
-)
-
-// ManagedPathDecision is a closed union. Exactly one private variant is present.
+// ManagedPathDecision holds the validated facts for one physical occupancy.
 type ManagedPathDecision struct {
-	create       *managedPathCreateDecision
-	replace      *managedPathReplaceDecision
-	remove       *managedPathRemoveDecision
-	handoff      *managedPathHandoffDecision
-	retireAbsent *managedPathRetireAbsentDecision
-	record       *managedPathRecordDecision
-	noOp         *managedPathNoOpDecision
-	blocked      *managedPathBlockedDecision
+	data *managedPathDecisionFacts
 }
 
 // NewManagedPathDecision constructs one validated closed managed-path variant.
@@ -264,6 +241,7 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		}
 	}
 	facts := managedPathDecisionFacts{
+		kind: input.Kind, retiresAbsentPrevious: input.RetiresAbsentPrevious,
 		desiredMembers:  input.DesiredMembers,
 		previousMembers: previousMembers,
 		subject:         input.Subject,
@@ -290,31 +268,13 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 		s := input.Script.clone()
 		facts.script = &s
 	}
-	var decision ManagedPathDecision
 	if input.RetiresAbsentPrevious && input.Kind != ManagedPathReplace {
 		return ManagedPathDecision{}, fmt.Errorf("retiring an absent previous destination requires relocation")
 	}
-	switch input.Kind {
-	case ManagedPathCreate:
-		decision = ManagedPathDecision{create: &managedPathCreateDecision{facts: facts}}
-	case ManagedPathReplace:
-		decision = ManagedPathDecision{replace: &managedPathReplaceDecision{facts: facts, retiresAbsentPrevious: input.RetiresAbsentPrevious}}
-	case ManagedPathRemove:
-		decision = ManagedPathDecision{remove: &managedPathRemoveDecision{facts: facts}}
-	case ManagedPathHandoff:
-		decision = ManagedPathDecision{handoff: &managedPathHandoffDecision{facts: facts}}
-	case ManagedPathRetireAbsent:
-		decision = ManagedPathDecision{retireAbsent: &managedPathRetireAbsentDecision{facts: facts}}
-	case ManagedPathRecord:
-		decision = ManagedPathDecision{record: &managedPathRecordDecision{facts: facts}}
-	case ManagedPathNoOp:
-		decision = ManagedPathDecision{noOp: &managedPathNoOpDecision{facts: facts}}
-	case ManagedPathBlocked:
-		decision = ManagedPathDecision{blocked: &managedPathBlockedDecision{facts: facts}}
-	default:
+	if input.Kind.actionKind() == "" {
 		return ManagedPathDecision{}, fmt.Errorf("managed path decision kind %q is unsupported", input.Kind)
 	}
-	_ = input.Kind.classification()
+	decision := ManagedPathDecision{data: &facts}
 	if err := validateActionReason(input.Reason); err != nil {
 		return ManagedPathDecision{}, fmt.Errorf("managed path decision: %w", err)
 	}
@@ -324,29 +284,10 @@ func NewManagedPathDecision(input ManagedPathDecisionInput) (ManagedPathDecision
 	return decision, nil
 }
 
-func newManagedPathCreate(facts managedPathDecisionFacts, reason ActionReason) ManagedPathDecision {
-	facts.reason = reason
-	return ManagedPathDecision{create: &managedPathCreateDecision{facts: facts}}
-}
-
-func newManagedPathRemove(facts managedPathDecisionFacts, reason ActionReason) ManagedPathDecision {
-	facts.reason = reason
-	return ManagedPathDecision{remove: &managedPathRemoveDecision{facts: facts}}
-}
-
-func newManagedPathRecord(facts managedPathDecisionFacts, reason ActionReason, detail string) ManagedPathDecision {
-	facts.reason, facts.detail = reason, detail
-	return ManagedPathDecision{record: &managedPathRecordDecision{facts: facts}}
-}
-
-func newManagedPathNoOp(facts managedPathDecisionFacts, reason ActionReason) ManagedPathDecision {
-	facts.reason = reason
-	return ManagedPathDecision{noOp: &managedPathNoOpDecision{facts: facts}}
-}
-
 func newManagedPathBlocked(facts managedPathDecisionFacts, reason ActionReason, detail string) ManagedPathDecision {
-	facts.reason, facts.detail = reason, detail
-	return ManagedPathDecision{blocked: &managedPathBlockedDecision{facts: facts}}
+	facts.kind, facts.reason, facts.detail = ManagedPathBlocked, reason, detail
+	facts.retiresAbsentPrevious = false
+	return ManagedPathDecision{data: &facts}
 }
 
 // BlockSkillRemoval preserves the recorded placement and participants when a
@@ -367,50 +308,13 @@ func (decision ManagedPathDecision) BlockSkillRemoval(reason ActionReason) (Mana
 }
 
 func (decision ManagedPathDecision) facts() managedPathDecisionFacts {
-	switch {
-	case decision.create != nil:
-		return decision.create.facts
-	case decision.replace != nil:
-		return decision.replace.facts
-	case decision.remove != nil:
-		return decision.remove.facts
-	case decision.handoff != nil:
-		return decision.handoff.facts
-	case decision.retireAbsent != nil:
-		return decision.retireAbsent.facts
-	case decision.record != nil:
-		return decision.record.facts
-	case decision.noOp != nil:
-		return decision.noOp.facts
-	case decision.blocked != nil:
-		return decision.blocked.facts
-	default:
+	if decision.data == nil {
 		return managedPathDecisionFacts{}
 	}
+	return *decision.data
 }
 
-func (decision ManagedPathDecision) Kind() ManagedPathDecisionKind {
-	switch {
-	case decision.create != nil:
-		return ManagedPathCreate
-	case decision.replace != nil:
-		return ManagedPathReplace
-	case decision.remove != nil:
-		return ManagedPathRemove
-	case decision.handoff != nil:
-		return ManagedPathHandoff
-	case decision.retireAbsent != nil:
-		return ManagedPathRetireAbsent
-	case decision.record != nil:
-		return ManagedPathRecord
-	case decision.noOp != nil:
-		return ManagedPathNoOp
-	case decision.blocked != nil:
-		return ManagedPathBlocked
-	default:
-		return ""
-	}
-}
+func (decision ManagedPathDecision) Kind() ManagedPathDecisionKind { return decision.facts().kind }
 
 func (decision ManagedPathDecision) Subject() topology.SubjectID { return decision.facts().subject }
 func (decision ManagedPathDecision) ConsumerTargets() []target.Target {
@@ -493,7 +397,7 @@ func (decision ManagedPathDecision) RemovesAdditionalEntries() bool {
 func (decision ManagedPathDecision) Detail() string { return decision.facts().detail }
 
 func (decision ManagedPathDecision) RetiresAbsentPrevious() bool {
-	return decision.replace != nil && decision.replace.retiresAbsentPrevious
+	return decision.facts().retiresAbsentPrevious
 }
 
 // HandsOffPrevious is a non-deleting departure, including a move to a new script.
@@ -552,25 +456,6 @@ func (decision ManagedPathDecision) MutatesState() bool {
 }
 
 func validateManagedPathDecision(decision ManagedPathDecision) error {
-	variants := 0
-	for _, present := range []bool{
-		decision.create != nil,
-		decision.replace != nil,
-		decision.remove != nil,
-		decision.handoff != nil,
-		decision.retireAbsent != nil,
-		decision.record != nil,
-		decision.noOp != nil,
-		decision.blocked != nil,
-	} {
-		if present {
-			variants++
-		}
-	}
-	if variants != 1 {
-		return fmt.Errorf("requires exactly one variant, got %d", variants)
-	}
-
 	facts := decision.facts()
 	if err := facts.subject.Validate(); err != nil {
 		return fmt.Errorf("subject: %w", err)

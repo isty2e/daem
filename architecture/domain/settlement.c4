@@ -90,9 +90,10 @@ model {
         At an already recorded location, matching live content can update a stale baseline,
         permission policy or exact mode, or consumer set (`state_stale`). Neither kind of record writes host content.
         A removed output already absent at its recorded placement retires State and its claim without deleting
-        or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses
-        separate evidence for the previous and replacement locations. The settings assessment uses these same
-        rules for a dedicated file, but only an ownership transition can consume previously managed keys.
+        or recreating a path. A surviving consumer keeps the record and claim. Apply uses the admitted decision directly.
+        An ordinary move has one decision but two journal entries, one for creation and one for departure.
+        The settings assessment uses these same rules for a dedicated file, but only an ownership transition
+        can consume previously managed keys.
 
         A shared instruction or copied skill has one baseline. Follow each selected target from its recorded
         placement to its requested placement. A split or merge can change the other users at either end.
@@ -109,6 +110,7 @@ model {
         release settles and the journal retires, Apply checks the remaining work against fresh observations.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
+      link ../../internal/effect/execute/preparation/managed_path.go 'Execution admission and journal entries'
       link ../../internal/reconcile/build/installation/copy.go 'Shared copy, baseline, drift, movement and removal rules'
       link ../../internal/reconcile/build/setting/file.go 'Configuration file and ownership transition decisions'
       link ../../internal/reconcile/build/projection/managed_path_release.go 'Shared placement and ownership checks'

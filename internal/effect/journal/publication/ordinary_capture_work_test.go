@@ -25,6 +25,7 @@ import (
 
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestOrdinaryCaptureStopsBeforeSecondBackupWhenSharedBytesAreExhausted(t *testing.T) {
@@ -97,7 +98,7 @@ func TestOrdinaryCaptureStopsBeforeSecondBackupWhenSharedBytesAreExhausted(t *te
 }
 
 func TestUninitializedCaptureInputIsRejectedBeforeEffects(t *testing.T) {
-	valid := normalizedPathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, outputtest.Parse(t, "~/.agents/skills/review"), "", realization.PathProjectionDirectory)
+	valid := journalfixture.PathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, outputtest.Parse(t, "~/.agents/skills/review"), "", realization.PathProjectionDirectory)
 	for _, bounded := range []bool{false, true} {
 		work := &ordinaryCaptureWork{}
 		if bounded {
@@ -145,7 +146,7 @@ func TestOrdinaryDirectoryCaptureBoundsStreamingBeforeAdditionalCopies(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	action := normalizedPathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, "skills"), hash, realization.PathProjectionDirectory)
+	action := journalfixture.PathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, "skills"), hash, realization.PathProjectionDirectory)
 	directory := t.TempDir()
 	_, _, err = captureProjectExistingRecoveryBeforePath(t.Context(), ordinaryCaptureReader{Reader: journalTestFilesystem(), work: work}, directory, 0, action, session, work)
 	if err == nil {

@@ -141,19 +141,11 @@ func runWithOptions(
 	if options.validatePhysicalAuthorityRequests != nil {
 		validateBeforeEffects = nil
 	}
-	if err := execute.RejectUnsupportedActions(assessment.Reconciliation); err != nil {
+	managedPathEffects, aggregateEffects, err := execute.PrepareOrdinaryEffects(assessment.Reconciliation)
+	if err != nil {
 		return runResult{}, err
 	}
 	if err := execute.RequireOrdinarySnapshot(assessment.CurrentState); err != nil {
-		return runResult{}, err
-	}
-
-	managedPathEffects, err := effectpreparation.ManagedPathEffects(assessment.Reconciliation.ManagedPaths())
-	if err != nil {
-		return runResult{}, err
-	}
-	aggregateEffects, err := effectpreparation.AggregateEffects(assessment.Reconciliation.Aggregates())
-	if err != nil {
 		return runResult{}, err
 	}
 	carrierOwner := assessment.Owner
@@ -200,7 +192,6 @@ func runWithOptions(
 		Resolver:                    destinationResolver(paths).Resolve,
 		ManagedPathEffects:          managedPathEffects,
 		AggregateEffects:            aggregateEffects,
-		NativeNarrowings:            assessment.Reconciliation.NativeNarrowings(),
 		ManagedPathEvidence:         assessment.ManagedPathEvidence,
 		CurrentState:                assessment.CurrentState,
 		GlobalCarrierClaims:         assessment.GlobalCarrierClaims,

@@ -7,10 +7,12 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/desired/entity"
+	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/payload"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/profile"
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
@@ -19,236 +21,98 @@ import (
 	"github.com/isty2e/daem/test/outputtest"
 )
 
-func TestManagedPathEffectRejectsMissingCurrentEvidence(t *testing.T) {
+func executablePath(t *testing.T, input reconcile.ManagedPathDecisionInput) ManagedPathEffect {
+	t.Helper()
+	decision, err := reconcile.NewManagedPathDecision(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects, err := ManagedPathEffects([]reconcile.ManagedPathDecision{decision})
+	if err != nil || len(effects) != 1 {
+		t.Fatalf("expected one executable decision, got %d: %v", len(effects), err)
+	}
+	return effects[0]
+}
+
+func TestManagedPathEffectChecksCurrentEvidence(t *testing.T) {
 	previous := testManagedPathEffectState(t, "oracle", outputtest.Parse(t, ".agents/skills/oracle"))
-	facts := managedPathEffectFacts{
-		subject:          previous.Subject(),
-		consumerTargets:  previous.ConsumerTargets(),
-		scope:            previous.Scope(),
-		destination:      previous.Destination(),
-		desiredHash:      testArtifactHash("new"),
-		contentKind:      realization.PathProjectionDirectory,
-		permissionPolicy: realization.PathPermissionsNone,
-		previous:         &previous,
+	base := reconcile.ManagedPathDecisionInput{
+		Kind: reconcile.ManagedPathReplace, Reason: reconcile.ReasonContentChanged,
+		Subject: previous.Subject(), ConsumerTargets: previous.ConsumerTargets(),
+		Scope: previous.Scope(), Destination: previous.Destination(),
+		DesiredHash: testArtifactHash("new"), LiveHash: previous.ContentHash(),
+		ContentKind: previous.ContentKind(), PermissionPolicy: previous.PermissionPolicy(), Previous: &previous,
 	}
-
-	replace := ManagedPathEffect{replace: &managedPathReplaceEffect{facts: facts}}
-	if err := replace.Validate(); err == nil || !strings.Contains(err.Error(), "fresh live hash") {
-		t.Fatalf("replace validation error = %v, want missing live evidence rejection", err)
-	}
-	record := ManagedPathEffect{record: &managedPathRecordEffect{facts: facts}}
-	if err := record.Validate(); err == nil || !strings.Contains(err.Error(), "fresh live hash") {
-		t.Fatalf("record validation error = %v, want missing live evidence rejection", err)
-	}
-}
-
-func TestManagedPathEffectAllowsRelocationWithAbsentNewDestination(t *testing.T) {
-	previous := testManagedPathEffectState(t, "oracle", outputtest.Parse(t, ".agents/skills/oracle"))
-	facts := managedPathEffectFacts{
-		subject:          previous.Subject(),
-		consumerTargets:  previous.ConsumerTargets(),
-		scope:            previous.Scope(),
-		destination:      outputtest.Parse(t, ".agents/skills-v2/oracle"),
-		desiredHash:      testArtifactHash("new"),
-		contentKind:      realization.PathProjectionDirectory,
-		permissionPolicy: realization.PathPermissionsNone,
-		previous:         &previous,
-	}
-
-	effect := ManagedPathEffect{replace: &managedPathReplaceEffect{facts: facts}}
-	if err := effect.Validate(); err != nil {
-		t.Fatalf("relocation effect validation: %v", err)
-	}
-}
-
-func TestManagedPathEffectRejectsPreviousStateFromAnotherSubject(t *testing.T) {
-	previous := testManagedPathEffectState(t, "review", outputtest.Parse(t, ".agents/skills/oracle"))
-	oracle := testManagedPathEffectState(t, "oracle", outputtest.Parse(t, ".agents/skills/oracle"))
-	facts := managedPathEffectFacts{
-		subject:          oracle.Subject(),
-		consumerTargets:  oracle.ConsumerTargets(),
-		scope:            oracle.Scope(),
-		destination:      oracle.Destination(),
-		desiredHash:      testArtifactHash("new"),
-		liveHash:         testArtifactHash("old"),
-		contentKind:      realization.PathProjectionDirectory,
-		permissionPolicy: realization.PathPermissionsNone,
-		previous:         &previous,
-	}
-
-	effect := ManagedPathEffect{replace: &managedPathReplaceEffect{facts: facts}}
-	if err := effect.Validate(); err == nil || !strings.Contains(err.Error(), "subject") {
-		t.Fatalf("cross-subject validation error = %v, want rejection", err)
-	}
-}
-
-func TestManagedPathEffectCorrelatesExactCrossPlacementRelocation(t *testing.T) {
-	previous := testManagedPathEffectStateAt(
-		t,
-		"oracle",
-		"skill.project.opencode",
-		[]target.Target{target.TargetOpenCode},
-		outputtest.Parse(t, ".opencode/skills/oracle"),
-	)
-	nextSubject := testManagedPathEffectSubject(t, "oracle", "skill.project.agents")
-	facts := managedPathEffectFacts{
-		subject:          nextSubject,
-		consumerTargets:  previous.ConsumerTargets(),
-		scope:            previous.Scope(),
-		destination:      outputtest.Parse(t, ".agents/skills/oracle"),
-		desiredHash:      testArtifactHash("new"),
-		contentKind:      previous.ContentKind(),
-		permissionPolicy: previous.PermissionPolicy(),
-		previousLiveHash: previous.ContentHash(),
-		previous:         &previous,
-	}
-	effect := ManagedPathEffect{replace: &managedPathReplaceEffect{facts: facts}}
-
-	if err := effect.Validate(); err != nil {
-		t.Fatalf("cross-placement relocation validation: %v", err)
-	}
-	mutations, err := ManagedPathJournalMutations([]ManagedPathEffect{effect})
-	if err != nil {
-		t.Fatalf("ManagedPathJournalMutations returned error: %v", err)
-	}
-	if len(mutations) != 2 {
-		t.Fatalf("relocation journal mutation count = %d, want create plus remove", len(mutations))
-	}
-
-	current, err := durable.NewSnapshot(durable.SnapshotInput{
-		ManagedPaths: []durable.ManagedPathState{previous},
-	})
-	if err != nil {
-		t.Fatalf("NewSnapshot returned error: %v", err)
-	}
-	next, err := AfterManagedPaths(current, []ManagedPathEffect{effect})
-	if err != nil {
-		t.Fatalf("AfterManagedPaths returned error: %v", err)
-	}
-	states := next.ManagedPaths()
-	if len(states) != 1 {
-		t.Fatalf("managed path state count = %d, want 1", len(states))
-	}
-	if states[0].Subject() != nextSubject {
-		t.Fatalf("managed path subject = %q, want %q", states[0].Subject(), nextSubject)
-	}
-	if states[0].Destination() != facts.destination {
-		t.Fatalf("managed path destination = %q, want %q", states[0].Destination(), facts.destination)
-	}
-	if states[0].ContentHash() != facts.desiredHash {
-		t.Fatalf("managed path content hash = %q, want %q", states[0].ContentHash(), facts.desiredHash)
-	}
-}
-
-func TestManagedPathEffectRejectsInexactCrossPlacementRelocation(t *testing.T) {
-	previous := testManagedPathEffectStateAt(
-		t,
-		"oracle",
-		"skill.project.opencode",
-		[]target.Target{target.TargetOpenCode},
-		outputtest.Parse(t, ".opencode/skills/oracle"),
-	)
-	base := managedPathEffectFacts{
-		subject:          testManagedPathEffectSubject(t, "oracle", "skill.project.agents"),
-		consumerTargets:  previous.ConsumerTargets(),
-		scope:            previous.Scope(),
-		destination:      outputtest.Parse(t, ".agents/skills/oracle"),
-		desiredHash:      testArtifactHash("new"),
-		contentKind:      previous.ContentKind(),
-		permissionPolicy: previous.PermissionPolicy(),
-		previous:         &previous,
-	}
-
-	for _, test := range []struct {
-		name   string
-		mutate func(*managedPathEffectFacts)
-	}{
-		{
-			name: "different entity",
-			mutate: func(facts *managedPathEffectFacts) {
-				facts.subject = testManagedPathEffectSubject(t, "review", "skill.project.agents")
-			},
+	executablePath(t, base)
+	for name, change := range map[string]func(*reconcile.ManagedPathDecisionInput){
+		"replace without live hash": func(in *reconcile.ManagedPathDecisionInput) { in.LiveHash = "" },
+		"record without live hash":  func(in *reconcile.ManagedPathDecisionInput) { in.Kind = reconcile.ManagedPathRecord; in.LiveHash = "" },
+		"malformed desired hash":    func(in *reconcile.ManagedPathDecisionInput) { in.DesiredHash = "sha256:short" },
+		"malformed live hash": func(in *reconcile.ManagedPathDecisionInput) {
+			in.LiveHash = artifact.ContentHash("sha512:" + strings.Repeat("a", 64))
 		},
-		{
-			name: "different consumers",
-			mutate: func(facts *managedPathEffectFacts) {
-				facts.consumerTargets = []target.Target{target.TargetCodex}
-			},
-		},
-		{
-			name: "same physical location",
-			mutate: func(facts *managedPathEffectFacts) {
-				facts.destination = previous.Destination()
-			},
-		},
-		{
-			name: "different content kind",
-			mutate: func(facts *managedPathEffectFacts) {
-				facts.contentKind = realization.PathProjectionFile
-				facts.permissionPolicy = realization.PathPermissionsExact
-				facts.desiredFileMode = 0o600
-			},
+		"unsorted consumers": func(in *reconcile.ManagedPathDecisionInput) {
+			in.ConsumerTargets = []target.Target{target.TargetOpenCode, target.TargetCodex}
 		},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			facts := base
-			test.mutate(&facts)
-			effect := ManagedPathEffect{replace: &managedPathReplaceEffect{facts: facts}}
-			if err := effect.Validate(); err == nil || !strings.Contains(err.Error(), "relocation") {
-				t.Fatalf("cross-placement validation error = %v, want exact-correlation rejection", err)
+		in := base
+		change(&in)
+		decision, err := reconcile.NewManagedPathDecision(in)
+		if err == nil {
+			if _, err = ManagedPathEffects([]reconcile.ManagedPathDecision{decision}); err == nil {
+				t.Errorf("accepted %s", name)
 			}
-		})
+		}
 	}
+	base.Destination = outputtest.Parse(t, ".agents/skills-v2/oracle")
+	base.LiveHash = ""
+	executablePath(t, base)
 }
 
-func TestManagedPathEffectRejectsMalformedDesiredAndLiveHashes(t *testing.T) {
-	previous := testManagedPathEffectState(t, "oracle", outputtest.Parse(t, ".agents/skills/oracle"))
-	facts := managedPathEffectFacts{
-		subject:          previous.Subject(),
-		consumerTargets:  previous.ConsumerTargets(),
-		scope:            previous.Scope(),
-		destination:      previous.Destination(),
-		desiredHash:      testArtifactHash("new"),
-		liveHash:         previous.ContentHash(),
-		contentKind:      previous.ContentKind(),
-		permissionPolicy: previous.PermissionPolicy(),
-		previous:         &previous,
+func TestManagedPathEffectCorrelatesCrossPlacementRelocation(t *testing.T) {
+	previous := testManagedPathEffectStateAt(t, "oracle", "skill.project.opencode", []target.Target{target.TargetOpenCode}, outputtest.Parse(t, ".opencode/skills/oracle"))
+	nextSubject := testManagedPathEffectSubject(t, "oracle", "skill.project.agents")
+	input := reconcile.ManagedPathDecisionInput{
+		Kind: reconcile.ManagedPathReplace, Reason: reconcile.ReasonContentChanged,
+		Subject: nextSubject, ConsumerTargets: previous.ConsumerTargets(), Scope: previous.Scope(),
+		Destination: outputtest.Parse(t, ".agents/skills/oracle"), DesiredHash: testArtifactHash("new"),
+		ContentKind: previous.ContentKind(), PermissionPolicy: previous.PermissionPolicy(), Previous: &previous,
 	}
-
-	malformedDesired := facts
-	malformedDesired.desiredHash = "sha256:short"
-	if err := (ManagedPathEffect{
-		replace: &managedPathReplaceEffect{facts: malformedDesired},
-	}).Validate(); err == nil || !strings.Contains(err.Error(), "desired hash") {
-		t.Fatalf("malformed desired hash error = %v", err)
-	}
-
-	malformedLive := facts
-	malformedLive.liveHash = artifact.ContentHash("sha512:" + strings.Repeat("a", 64))
-	if err := (ManagedPathEffect{
-		replace: &managedPathReplaceEffect{facts: malformedLive},
-	}).Validate(); err == nil || !strings.Contains(err.Error(), "replace effect live hash") {
-		t.Fatalf("malformed live hash error = %v", err)
-	}
-
-	for _, test := range []struct {
-		scope       target.Scope
-		destination output.Destination
-		want        string
-	}{
-		{scope: target.ScopeProject, destination: outputtest.Parse(t, "~/agents/skills/oracle"), want: "destination"},
-		{scope: target.ScopeGlobal, destination: outputtest.Parse(t, ".agents/skills/oracle"), want: "destination"},
-		{scope: target.ScopeProject, want: "destination"},
-		{destination: outputtest.Parse(t, ".agents/skills/oracle"), want: "unknown scope"},
+	for name, change := range map[string]func(*reconcile.ManagedPathDecisionInput){
+		"different entity": func(in *reconcile.ManagedPathDecisionInput) {
+			in.Subject = testManagedPathEffectSubject(t, "review", "skill.project.agents")
+		},
+		"different consumers":    func(in *reconcile.ManagedPathDecisionInput) { in.ConsumerTargets = []target.Target{target.TargetCodex} },
+		"same physical location": func(in *reconcile.ManagedPathDecisionInput) { in.Destination = previous.Destination() },
+		"different content kind": func(in *reconcile.ManagedPathDecisionInput) {
+			in.ContentKind = realization.PathProjectionFile
+			in.PermissionPolicy = realization.PathPermissionsExact
+			in.DesiredFileMode = 0o600
+		},
 	} {
-		malformedDestination := facts
-		malformedDestination.scope = test.scope
-		malformedDestination.destination = test.destination
-		if err := (ManagedPathEffect{
-			replace: &managedPathReplaceEffect{facts: malformedDestination},
-		}).Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-			t.Fatalf("scope %q destination %q error = %v", test.scope, test.destination, err)
+		in := input
+		change(&in)
+		if _, err := reconcile.NewManagedPathDecision(in); err == nil {
+			t.Errorf("accepted %s", name)
 		}
+	}
+	effects := []ManagedPathEffect{executablePath(t, input)}
+	mutations, err := ManagedPathJournalMutations(effects)
+	if err != nil || len(mutations) != 2 || mutations[0].Kind() != journalrecord.CaptureCreate || mutations[0].Subject() != nextSubject ||
+		mutations[1].Kind() != journalrecord.CaptureRemove || mutations[1].Subject() != previous.Subject() {
+		t.Fatalf("expected creation and departure, got %+v: %v", mutations, err)
+	}
+	current, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: []durable.ManagedPathState{previous}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := AfterManagedPaths(current, effects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if states := next.ManagedPaths(); len(states) != 1 || states[0].Subject() != nextSubject ||
+		states[0].Destination() != input.Destination || states[0].ContentHash() != input.DesiredHash {
+		t.Fatalf("unexpected relocation state: %+v", states)
 	}
 }
 
@@ -261,10 +125,11 @@ func TestManagedPathEffectValidatesExactModeWithoutFamilyAssumptions(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := managedPathEffectFacts{
-		subject: subject, consumerTargets: []target.Target{target.TargetCodex},
-		scope: target.ScopeProject, destination: outputtest.Parse(t, ".daem/future-exact"),
-		desiredHash: testArtifactHash("future"), contentKind: realization.PathProjectionFile,
+	base := reconcile.ManagedPathDecisionInput{
+		Kind: reconcile.ManagedPathCreate, Reason: reconcile.ReasonMissingOutput,
+		Subject: subject, ConsumerTargets: []target.Target{target.TargetCodex},
+		Scope: target.ScopeProject, Destination: outputtest.Parse(t, ".daem/future-exact"),
+		DesiredHash: testArtifactHash("future"), ContentKind: realization.PathProjectionFile,
 	}
 	for _, test := range []struct {
 		name    string
@@ -279,10 +144,13 @@ func TestManagedPathEffectValidatesExactModeWithoutFamilyAssumptions(t *testing.
 		{name: "class noncanonical", policy: realization.PathPermissionsExecutableClass, mode: 0o640, wantErr: "canonical publish mode"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			facts := base
-			facts.permissionPolicy = test.policy
-			facts.desiredFileMode = test.mode
-			err := (ManagedPathEffect{create: &managedPathCreateEffect{facts: facts}}).Validate()
+			input := base
+			input.PermissionPolicy, input.DesiredFileMode = test.policy, test.mode
+			decision, err := reconcile.NewManagedPathDecision(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = ManagedPathEffects([]reconcile.ManagedPathDecision{decision})
 			if test.wantErr == "" {
 				if err != nil {
 					t.Fatalf("validate returned error: %v", err)
@@ -329,46 +197,29 @@ func TestManagedPathPayloadRejectsContentVariantAndExactModeMismatch(t *testing.
 
 	for _, test := range []struct {
 		name    string
-		facts   managedPathEffectFacts
+		kind    realization.PathProjectionContentKind
+		mode    os.FileMode
 		value   payload.Payload
 		wantErr string
 	}{
-		{
-			name: "directory payload for file effect",
-			facts: managedPathEffectFacts{
-				subject: previous.Subject(), destination: previous.Destination(), desiredHash: directoryHash,
-				contentKind: realization.PathProjectionFile, permissionPolicy: realization.PathPermissionsExact,
-				desiredFileMode: 0o600,
-			},
-			value:   directoryPayload,
-			wantErr: "non-file payload",
-		},
-		{
-			name: "file payload for directory effect",
-			facts: managedPathEffectFacts{
-				subject: previous.Subject(), destination: previous.Destination(), desiredHash: filePayload.Hash(),
-				contentKind: realization.PathProjectionDirectory, permissionPolicy: realization.PathPermissionsNone,
-			},
-			value:   filePayload,
-			wantErr: "non-directory payload",
-		},
-		{
-			name: "file mode differs from exact effect",
-			facts: managedPathEffectFacts{
-				subject: previous.Subject(), destination: previous.Destination(), desiredHash: filePayload.Hash(),
-				contentKind: realization.PathProjectionFile, permissionPolicy: realization.PathPermissionsExact,
-				desiredFileMode: 0o640,
-			},
-			value:   filePayload,
-			wantErr: "payload mode 0600 does not match planned mode 0640",
-		},
+		{"directory for file", realization.PathProjectionFile, 0o600, directoryPayload, "non-file payload"},
+		{"file for directory", realization.PathProjectionDirectory, 0, filePayload, "non-directory payload"},
+		{"wrong mode", realization.PathProjectionFile, 0o640, filePayload, "payload mode 0600 does not match planned mode 0640"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			set, err := payload.NewPayloadSet([]payload.Payload{test.value}, nil)
 			if err != nil {
-				t.Fatalf("NewPayloadSet returned error: %v", err)
+				t.Fatal(err)
 			}
-			effect := ManagedPathEffect{create: &managedPathCreateEffect{facts: test.facts}}
+			policy := realization.PathPermissionsExact
+			if test.kind == realization.PathProjectionDirectory {
+				policy = realization.PathPermissionsNone
+			}
+			effect := executablePath(t, reconcile.ManagedPathDecisionInput{
+				Kind: reconcile.ManagedPathCreate, Reason: reconcile.ReasonMissingOutput, Subject: previous.Subject(),
+				Scope: previous.Scope(), ConsumerTargets: previous.ConsumerTargets(), Destination: previous.Destination(),
+				DesiredHash: test.value.Hash(), ContentKind: test.kind, PermissionPolicy: policy, DesiredFileMode: test.mode,
+			})
 			if _, err := ManagedPathPayload(effect, set); err == nil || !strings.Contains(err.Error(), test.wantErr) {
 				t.Fatalf("managedPathPayload error = %v, want containing %q", err, test.wantErr)
 			}
@@ -376,42 +227,28 @@ func TestManagedPathPayloadRejectsContentVariantAndExactModeMismatch(t *testing.
 	}
 }
 
-func TestManagedPathEffectRejectsUncorrelatedRecordAndRemoveEvidence(t *testing.T) {
+func TestManagedPathEffectCorrelatesRecordAndRemoveHashesIndependentlyOfMode(t *testing.T) {
 	previous := testExactManagedPathEffectState(t)
-	base := managedPathEffectFacts{
-		subject: previous.Subject(), scope: previous.Scope(), destination: previous.Destination(),
-		desiredHash: previous.ContentHash(), liveHash: previous.ContentHash(),
-		previousLiveHash: previous.ContentHash(),
-		contentKind:      realization.PathProjectionFile, permissionPolicy: realization.PathPermissionsExact,
-		desiredFileMode: 0o700, liveFileMode: 0o700,
-	}
-
-	recordHashMismatch := base
-	recordHashMismatch.consumerTargets = previous.ConsumerTargets()
-	recordHashMismatch.liveHash = testArtifactHash("foreign")
-	if err := (ManagedPathEffect{record: &managedPathRecordEffect{facts: recordHashMismatch}}).Validate(); err == nil || !strings.Contains(err.Error(), "live hash") {
-		t.Fatalf("record hash mismatch error = %v", err)
-	}
-
-	recordModeMismatch := base
-	recordModeMismatch.consumerTargets = previous.ConsumerTargets()
-	recordModeMismatch.liveFileMode = 0o755
-	if err := (ManagedPathEffect{record: &managedPathRecordEffect{facts: recordModeMismatch}}).Validate(); err != nil {
-		t.Fatalf("record mode mismatch error = %v", err)
-	}
-
-	removeHashMismatch := base
-	removeHashMismatch.liveHash = testArtifactHash("foreign")
-	removeHashMismatch.previous = &previous
-	if err := (ManagedPathEffect{remove: &managedPathRemoveEffect{facts: removeHashMismatch}}).Validate(); err == nil || !strings.Contains(err.Error(), "live hash") {
-		t.Fatalf("remove hash mismatch error = %v", err)
-	}
-
-	removeModeMismatch := base
-	removeModeMismatch.liveFileMode = 0o755
-	removeModeMismatch.previous = &previous
-	if err := (ManagedPathEffect{remove: &managedPathRemoveEffect{facts: removeModeMismatch}}).Validate(); err != nil {
-		t.Fatalf("remove mode mismatch error = %v", err)
+	for _, kind := range []reconcile.ManagedPathDecisionKind{reconcile.ManagedPathRecord, reconcile.ManagedPathRemove} {
+		input := reconcile.ManagedPathDecisionInput{
+			Kind: kind, Subject: previous.Subject(), Scope: previous.Scope(), Destination: previous.Destination(),
+			LiveHash: previous.ContentHash(), LiveFileMode: 0o755, ContentKind: previous.ContentKind(), PermissionPolicy: previous.PermissionPolicy(),
+		}
+		if kind == reconcile.ManagedPathRecord {
+			input.Reason, input.ConsumerTargets = reconcile.ReasonStateStale, previous.ConsumerTargets()
+			input.DesiredHash, input.DesiredFileMode = previous.ContentHash(), 0o700
+		} else {
+			input.Reason, input.Previous = reconcile.ReasonRemovedFromManifest, &previous
+		}
+		executablePath(t, input)
+		input.LiveHash = testArtifactHash("foreign")
+		decision, err := reconcile.NewManagedPathDecision(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ManagedPathEffects([]reconcile.ManagedPathDecision{decision}); err == nil {
+			t.Errorf("%s admitted an unrelated live hash", kind)
+		}
 	}
 }
 

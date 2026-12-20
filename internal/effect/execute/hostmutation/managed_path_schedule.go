@@ -5,6 +5,8 @@ import (
 	"iter"
 
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
+	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
+	"github.com/isty2e/daem/internal/output"
 )
 
 type ManagedPathPhase uint8
@@ -16,28 +18,24 @@ const (
 
 type ManagedPathOperation struct {
 	effect        effectpreparation.ManagedPathEffect
+	mutation      journalrecord.ManagedPathMutation
 	effectIndex   int
 	mutationIndex int
 	relocation    bool
 	phase         ManagedPathPhase
 }
 
-func (operation ManagedPathOperation) Effect() effectpreparation.ManagedPathEffect {
-	return operation.effect
+// Destination is the physical step's endpoint, including the old path on departure.
+func (operation ManagedPathOperation) Destination() output.Destination {
+	return operation.mutation.Destination()
 }
 
-func (operation ManagedPathOperation) EffectIndex() int { return operation.effectIndex }
-
-func (operation ManagedPathOperation) MutationIndex() int { return operation.mutationIndex }
-
-func (operation ManagedPathOperation) Relocates() bool { return operation.relocation }
-
 func (operation ManagedPathOperation) mutatesHost() bool {
-	if operation.relocation && operation.phase == ManagedPathRetirePhase {
-		previous, _ := operation.effect.PreviousState()
-		return !previous.RetainsInstallation() && !operation.effect.RetiresAbsentPrevious()
+	switch operation.mutation.Kind() {
+	case journalrecord.CaptureCreate, journalrecord.CaptureReplace, journalrecord.CaptureRemove:
+		return true
 	}
-	return operation.effect.MutatesHost()
+	return false
 }
 
 func (operation ManagedPathOperation) ScheduleReference() string {
@@ -48,77 +46,50 @@ func (operation ManagedPathOperation) ScheduleReference() string {
 	return fmt.Sprintf("%s/%d", prefix, operation.effectIndex)
 }
 
-// ManagedPathSchedule retains publication order, not execution authority.
+// ManagedPathSchedule retains journal order. Execution publishes the new
+// endpoints before retiring old ones, without renumbering journal entries.
 type ManagedPathSchedule struct {
-	publish       []ManagedPathOperation
-	retire        []ManagedPathOperation
-	mutationCount int
+	steps []ManagedPathOperation
 }
 
 func PlanManagedPaths(effects []effectpreparation.ManagedPathEffect) (ManagedPathSchedule, error) {
-	mutations, err := effectpreparation.ManagedPathJournalMutations(effects)
-	if err != nil {
-		return ManagedPathSchedule{}, err
-	}
-	schedule := ManagedPathSchedule{mutationCount: len(mutations)}
-	mutationIndex := 0
-	for effectIndex, effect := range effects {
-		if effect.WithdrawsScriptWork() {
-			continue
+	steps := make([]ManagedPathOperation, 0, len(effects))
+	var endpoints []journalrecord.ManagedPathMutation
+	for i, effect := range effects {
+		var err error
+		endpoints, err = effect.AppendJournalMutations(endpoints[:0])
+		if err != nil {
+			return ManagedPathSchedule{}, fmt.Errorf("managed path effect[%d]: %w", i, err)
 		}
-		operation := ManagedPathOperation{
-			effect: effect, effectIndex: effectIndex, mutationIndex: mutationIndex, phase: ManagedPathPublishPhase,
-		}
-		if effect.Kind() == effectpreparation.ManagedPathEffectReplace {
-			previous, _ := effect.PreviousState()
-			if previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination() {
-				operation.relocation = true
-				schedule.publish = append(schedule.publish, operation)
-				operation.mutationIndex++
-				operation.phase = ManagedPathRetirePhase
-				schedule.retire = append(schedule.retire, operation)
-				mutationIndex += 2
-				continue
+		for j, mutation := range endpoints {
+			phase := ManagedPathPublishPhase
+			if j > 0 || mutation.Kind() == journalrecord.CaptureRemove || mutation.Kind() == journalrecord.CaptureHandoff {
+				phase = ManagedPathRetirePhase
 			}
+			steps = append(steps, ManagedPathOperation{
+				effect: effect, effectIndex: i, mutation: mutation, mutationIndex: len(steps),
+				phase: phase, relocation: len(endpoints) == 2,
+			})
 		}
-		if effect.Kind() == effectpreparation.ManagedPathEffectHandoff || effect.Kind() == effectpreparation.ManagedPathEffectRemove {
-			operation.phase = ManagedPathRetirePhase
-			schedule.retire = append(schedule.retire, operation)
-		} else {
-			schedule.publish = append(schedule.publish, operation)
-		}
-		mutationIndex++
 	}
-	if mutationIndex != len(mutations) {
-		return ManagedPathSchedule{}, fmt.Errorf("managed path effect expansion produced %d operations, want %d", mutationIndex, len(mutations))
+	return ManagedPathSchedule{steps: steps}, nil
+}
+
+// JournalMutations returns the capture inputs indexed by execution progress.
+func (schedule ManagedPathSchedule) JournalMutations() []journalrecord.ManagedPathMutation {
+	mutations := make([]journalrecord.ManagedPathMutation, len(schedule.steps))
+	for i, step := range schedule.steps {
+		mutations[i] = step.mutation
 	}
-	return schedule, nil
+	return mutations
 }
 
 func (schedule ManagedPathSchedule) Operations(phase ManagedPathPhase) iter.Seq[ManagedPathOperation] {
 	return func(yield func(ManagedPathOperation) bool) {
-		operations := schedule.publish
-		if phase == ManagedPathRetirePhase {
-			operations = schedule.retire
-		}
-		for _, operation := range operations {
-			if !yield(operation) {
+		for _, step := range schedule.steps {
+			if step.phase == phase && !yield(step) {
 				return
 			}
 		}
 	}
-}
-
-func (schedule ManagedPathSchedule) MutationCount() int { return schedule.mutationCount }
-
-func (schedule ManagedPathSchedule) WriteCount() int {
-	count := 0
-	for _, phase := range []ManagedPathPhase{ManagedPathPublishPhase, ManagedPathRetirePhase} {
-		for operation := range schedule.Operations(phase) {
-			if operation.mutatesHost() {
-				count++
-			}
-		}
-	}
-	return count
 }

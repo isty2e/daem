@@ -179,10 +179,8 @@ func TestNativeOperationAdmitsStaticPlanningAndStateButNotOrdinaryExecution(t *t
 			if before.ContainsAgentConfig() != (kind != reconcile.AggregateCreate && kind != reconcile.AggregateRecord) {
 				t.Fatal("native membership query lost before-state meaning")
 			}
-			for _, guard := range []func(reconcile.Result) error{execute.RejectUnsupportedActions, execute.RejectUnsupportedExecutableActions} {
-				if err := guard(result); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-					t.Fatal("ordinary Result admission accepted native work", err)
-				}
+			if _, _, err := execute.PrepareOrdinaryEffects(result); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
+				t.Fatal("ordinary Result admission accepted native work", err)
 			}
 			root := t.TempDir()
 			resolverCalls := 0
@@ -307,7 +305,7 @@ func TestNativeOperationWholeNoOpCannotBecomeOrdinaryWork(t *testing.T) {
 	if err != nil || !before.ContainsAgentConfig() {
 		t.Fatal("native whole before-state lost its family identity", err)
 	}
-	if err := execute.RejectUnsupportedExecutableActions(result); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
+	if _, _, err := execute.PrepareOrdinaryEffects(result); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
 		t.Fatal("ordinary Result guard skipped a native whole no-op", err)
 	}
 	if _, err := execute.PrepareApplyEffectPlan(execute.ApplyInput{CurrentState: before}); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {

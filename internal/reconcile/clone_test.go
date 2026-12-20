@@ -1,11 +1,11 @@
 package reconcile
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
@@ -14,17 +14,27 @@ import (
 	"github.com/isty2e/daem/test/outputtest"
 )
 
+func mustPathDecision(t *testing.T, input ManagedPathDecisionInput) ManagedPathDecision {
+	t.Helper()
+	decision, err := NewManagedPathDecision(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decision
+}
+
 func TestResultCloneIsIndependentFromOuterSliceMutation(t *testing.T) {
 	subject, err := topology.NewSubjectID(topology.SubjectProjection, "test.plan", "one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := newManagedPathNoOp(managedPathDecisionFacts{
-		subject:         subject,
-		consumerTargets: []target.Target{target.TargetCodex},
-		scope:           target.ScopeProject,
-		destination:     outputtest.Parse(t, "AGENTS.md"),
-	}, ReasonAlreadyCurrent)
+	decision := mustPathDecision(t, ManagedPathDecisionInput{
+		Kind: ManagedPathNoOp, Reason: ReasonAlreadyCurrent,
+		Subject:         subject,
+		ConsumerTargets: []target.Target{target.TargetCodex},
+		Scope:           target.ScopeProject,
+		Destination:     outputtest.Parse(t, "AGENTS.md"),
+	})
 	input := []ManagedPathDecision{decision}
 	original := mustReconciliationResult(t, input, nil)
 	input[0] = ManagedPathDecision{}
@@ -49,18 +59,19 @@ func TestNewResultRejectsMissingAndDuplicateManagedPathVariants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := newManagedPathNoOp(managedPathDecisionFacts{
-		subject:         subject,
-		consumerTargets: []target.Target{target.TargetCodex},
-		scope:           target.ScopeProject,
-		destination:     outputtest.Parse(t, "AGENTS.md"),
-	}, ReasonAlreadyCurrent)
+	decision := mustPathDecision(t, ManagedPathDecisionInput{
+		Kind: ManagedPathNoOp, Reason: ReasonAlreadyCurrent,
+		Subject:         subject,
+		ConsumerTargets: []target.Target{target.TargetCodex},
+		Scope:           target.ScopeProject,
+		Destination:     outputtest.Parse(t, "AGENTS.md"),
+	})
 	if _, err := NewResult(ResultInput{Context: ContextInspect, ManagedPaths: []ManagedPathDecision{decision, decision}}); err == nil {
 		t.Fatal("NewResult accepted duplicate managed path decisions")
 	}
 }
 
-func TestNewResultRejectsMalformedManagedPathDecisions(t *testing.T) {
+func TestManagedPathDecisionRejectsInvalidIdentity(t *testing.T) {
 	projection, err := topology.NewSubjectID(topology.SubjectProjection, "test.plan", "valid")
 	if err != nil {
 		t.Fatal(err)
@@ -69,87 +80,28 @@ func TestNewResultRejectsMalformedManagedPathDecisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	validFacts := managedPathDecisionFacts{
-		subject:         projection,
-		consumerTargets: []target.Target{target.TargetCodex},
-		scope:           target.ScopeProject,
-		destination:     outputtest.Parse(t, "AGENTS.md"),
+	base := ManagedPathDecisionInput{
+		Kind: ManagedPathNoOp, Reason: ReasonAlreadyCurrent, Subject: projection,
+		ConsumerTargets: []target.Target{target.TargetCodex}, Scope: target.ScopeProject,
+		Destination: outputtest.Parse(t, "AGENTS.md"),
 	}
-	control, err := NewResult(ResultInput{Context: ContextInspect, ManagedPaths: []ManagedPathDecision{newManagedPathNoOp(validFacts, ReasonAlreadyCurrent)}})
-	if err != nil || len(control.ManagedPaths()) != 1 {
-		t.Fatalf("valid decision control was rejected: %v", err)
-	}
-
-	tests := []struct {
-		name     string
-		decision ManagedPathDecision
-		want     string
-	}{
-		{
-			name:     "missing variant",
-			decision: ManagedPathDecision{},
+	mustPathDecision(t, base)
+	for name, change := range map[string]func(*ManagedPathDecisionInput){
+		"resource":                            func(in *ManagedPathDecisionInput) { in.Subject = resource },
+		"unknown scope":                       func(in *ManagedPathDecisionInput) { in.Scope = "workspace" },
+		"project destination in global scope": func(in *ManagedPathDecisionInput) { in.Scope = target.ScopeGlobal },
+		"global destination in project scope": func(in *ManagedPathDecisionInput) { in.Destination = outputtest.Parse(t, "~/AGENTS.md") },
+		"no destination":                      func(in *ManagedPathDecisionInput) { in.Destination = output.Destination{} },
+		"no owner":                            func(in *ManagedPathDecisionInput) { in.ConsumerTargets = nil },
+		"duplicate consumer": func(in *ManagedPathDecisionInput) {
+			in.ConsumerTargets = []target.Target{target.TargetCodex, target.TargetCodex}
 		},
-		{
-			name: "multiple variants",
-			decision: ManagedPathDecision{
-				noOp:    &managedPathNoOpDecision{facts: validFacts},
-				blocked: &managedPathBlockedDecision{facts: validFacts},
-			},
-		},
-		{
-			name: "wrong subject kind",
-			decision: newManagedPathNoOp(managedPathDecisionFacts{
-				subject: resource, consumerTargets: validFacts.consumerTargets,
-				scope: validFacts.scope, destination: validFacts.destination,
-			}, ReasonAlreadyCurrent),
-		},
-		{
-			name: "invalid scope",
-			decision: newManagedPathNoOp(managedPathDecisionFacts{
-				subject: projection, consumerTargets: validFacts.consumerTargets,
-				scope: "workspace", destination: validFacts.destination,
-			}, ReasonAlreadyCurrent),
-		},
-		{
-			name: "scope destination contradiction",
-			decision: newManagedPathNoOp(managedPathDecisionFacts{
-				subject: projection, consumerTargets: validFacts.consumerTargets,
-				scope: target.ScopeGlobal, destination: validFacts.destination,
-			}, ReasonAlreadyCurrent),
-			want: "destination:",
-		},
-		{
-			name: "no current or previous owner",
-			decision: newManagedPathNoOp(managedPathDecisionFacts{
-				subject: projection, scope: validFacts.scope, destination: validFacts.destination,
-			}, ReasonAlreadyCurrent),
-		},
-		{
-			name: "duplicate consumer",
-			decision: newManagedPathNoOp(managedPathDecisionFacts{
-				subject: projection,
-				consumerTargets: []target.Target{
-					target.TargetCodex,
-					target.TargetCodex,
-				},
-				scope: validFacts.scope, destination: validFacts.destination,
-			}, ReasonAlreadyCurrent),
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			result, err := NewResult(ResultInput{Context: ContextInspect, ManagedPaths: []ManagedPathDecision{test.decision}})
-			if err == nil {
-				t.Fatal("constructor admitted a malformed managed-path decision")
-			}
-			if test.want != "" && !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("constructor error = %v, want %q", err, test.want)
-			}
-			if len(result.ManagedPaths()) != 0 || len(result.Aggregates()) != 0 {
-				t.Fatal("failed constructor returned partial projection decisions")
-			}
-		})
+	} {
+		in := base
+		change(&in)
+		if _, err := NewManagedPathDecision(in); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }
 
@@ -175,12 +127,13 @@ func TestNewResultAcceptsRemovalWithOnlyPreviousConsumerAuthority(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := newManagedPathRemove(managedPathDecisionFacts{
-		subject:     subject,
-		scope:       target.ScopeProject,
-		destination: outputtest.Parse(t, "AGENTS.md"),
-		previous:    &previous,
-	}, ReasonRemovedFromManifest)
+	decision := mustPathDecision(t, ManagedPathDecisionInput{
+		Kind: ManagedPathRemove, Reason: ReasonRemovedFromManifest,
+		Subject:     subject,
+		Scope:       target.ScopeProject,
+		Destination: outputtest.Parse(t, "AGENTS.md"),
+		Previous:    &previous,
+	})
 	if _, err := NewResult(ResultInput{Context: ContextInspect, ManagedPaths: []ManagedPathDecision{decision}}); err != nil {
 		t.Fatalf("NewResult rejected previous-state-backed removal: %v", err)
 	}

@@ -63,7 +63,7 @@ type nativeApplyWork struct {
 }
 
 func nativeApplyWorkFor(input NativeApplyInput) (nativeApplyWork, error) {
-	if len(input.ManagedPathEffects)+len(input.AggregateEffects)+len(input.NativeNarrowings)+len(input.RetiredProjectCarrierClaims)+len(input.AdoptedProjectCarrierClaims)+len(input.ConfirmedRelationActions) != 0 {
+	if len(input.ManagedPathEffects)+len(input.AggregateEffects)+len(input.RetiredProjectCarrierClaims)+len(input.AdoptedProjectCarrierClaims)+len(input.ConfirmedRelationActions) != 0 {
 		return nativeApplyWork{}, fmt.Errorf("native execution requires its derived effects rather than independent ordinary decisions")
 	}
 	if input.RecoveryCodecs == nil {
@@ -429,17 +429,13 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 	}
 	for _, phase := range []hostmutation.ManagedPathPhase{hostmutation.ManagedPathPublishPhase, hostmutation.ManagedPathRetirePhase} {
 		for operation := range ordinary.managedSchedule.Operations(phase) {
-			path := operation.Effect().Destination()
-			if phase == hostmutation.ManagedPathRetirePhase && operation.Relocates() {
-				previous, _ := operation.Effect().PreviousState()
-				path = previous.Destination()
-			}
-			forwardPaths[operation.ScheduleReference()] = []output.Destination{path}
+			forwardPaths[operation.ScheduleReference()] = []output.Destination{operation.Destination()}
 		}
 	}
 	for index, effect := range work.ordinaryAggregates {
 		forwardPaths[hostmutation.AggregateScheduleReference(index)] = []output.Destination{effect.Destination()}
 	}
+	managedMutations := ordinary.managedSchedule.JournalMutations()
 	var captured journalpublication.CapturedNativeJournal
 	if err := run("apply/native-journal-publication", func() error {
 		result.ExecutionAttempted = true
@@ -451,7 +447,7 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 			CaptureOptions: journalpublication.CaptureOptions{
 				Filesystem: input.Filesystem, StateCodec: input.StateCodec, Codecs: input.Codecs,
 				OperationAuthority: authority.journalEntries.Directory(), ManifestRoot: authority.capturedRoot,
-				ManagedPathMutations: ordinary.managedMutations, ManagedAggregateMutations: ordinary.aggregateMutations, ManagedPathEvidence: input.ManagedPathEvidence,
+				ManagedPathMutations: managedMutations, ManagedAggregateMutations: ordinary.aggregateMutations, ManagedPathEvidence: input.ManagedPathEvidence,
 				ClaimTransitions: ordinary.ownership.Transitions(), ProvisionalAcquires: ordinary.ownership.Intents(), RemovalDemands: ordinary.demands,
 				Resolver: authority.destinations.JournalResolver(input.Resolver), RootedCapability: authority.destinations.JournalCapability,
 			}, ProjectCarrierCompletions: input.Preparation.ProjectCarrierCompletions(), SequenceEdits: input.Preparation.SequenceEdits(), WholeDocuments: work.wholeMutations, Payloads: input.Payloads,
@@ -524,7 +520,7 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 		}
 	}
 	events := executionevent.NewEmitter(options.Events, len(work.managed)+effectpreparation.AggregateSubjectCount(input.Preparation.AggregateEffects()))
-	managedProgress := hostmutation.NewActionProgress(ordinary.managedSchedule.MutationCount())
+	managedProgress := hostmutation.NewActionProgress(len(managedMutations))
 	promoteManaged := func(ctx context.Context, effect effectpreparation.ManagedPathEffect, phase hostmutation.ManagedPathPhase) error {
 		return promoteNativeOrdinaryAcquires(ctx, &ordinary.ownership, hostmutation.ProvisionalAcquireKeysForManagedPath(effect, phase), &captured, authority, input, store, gate, execution)
 	}

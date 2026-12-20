@@ -23,7 +23,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func hasRootedPathFailureKind(err error, kind rootedpath.FailureKind) bool {
@@ -78,14 +78,14 @@ func TestLoadActivePlanRejectsReplacedProjectRootBeforePathClassification(t *tes
 		t.Fatalf("write project destination: %v", err)
 	}
 	contentHash := artifact.HashFileContent(content)
-	mutation, evidence, current := projectJournalCaptureFacts(t, contentHash)
+	mutation, evidence, current := journalfixture.ProjectRecord(t, contentHash)
 	paths := journalpublication.Paths{
 		RecoveryDir:   filepath.Join(stateRoot, "recovery"),
 		StatefilePath: filepath.Join(stateRoot, "state.json"),
 		ManifestRoot:  root,
 		DataDir:       filepath.Join(stateRoot, "data"),
 	}
-	captured := mustJournalProjectRoot(t, root)
+	captured := journalfixture.ProjectRoot(t, root)
 	_, err := journalpublication.CaptureJournalWithOptions(
 		context.Background(),
 		paths,
@@ -193,7 +193,7 @@ func TestManifestRecoveryAuthorityAdmitsBudgetBeforeRootObservation(t *testing.T
 	if err := os.Mkdir(manifestRoot, 0o700); err != nil {
 		t.Fatalf("create manifest root: %v", err)
 	}
-	captured := mustJournalProjectRoot(t, manifestRoot)
+	captured := journalfixture.ProjectRoot(t, manifestRoot)
 	authority, err := captured.Authority()
 	if err != nil {
 		t.Fatalf("read captured manifest authority: %v", err)
@@ -274,46 +274,4 @@ func TestObserveGlobalRecoveryPathRejectsResolverCapabilityMismatch(t *testing.T
 	if !strings.Contains(observation.Error, "does not match retained authority path") {
 		t.Fatalf("observation error = %q, want resolver/capability mismatch refusal", observation.Error)
 	}
-}
-
-func projectJournalCaptureFacts(
-	t *testing.T,
-	contentHash artifact.ContentHash,
-) (journalrecord.ManagedPathMutation, observe.ManagedPathEvidence, durable.Snapshot) {
-	t.Helper()
-	previous := testAppliedState(target.TargetCodex, string(contentHash))
-	mutation, err := journalrecord.NewManagedPathRecordMutation(
-		previous.Subject(),
-		previous.ConsumerTargets(),
-		previous.Scope(),
-		previous.Destination(),
-		contentHash,
-		contentHash,
-		previous.ContentKind(),
-		0o600,
-		&previous,
-	)
-	if err != nil {
-		t.Fatalf("NewManagedPathRecordMutation returned error: %v", err)
-	}
-	evidence, err := observe.NewManagedPathEvidence(
-		previous.Subject(),
-		previous.Destination(),
-		true,
-		contentHash,
-		0o600,
-	)
-	if err != nil {
-		t.Fatalf("NewManagedPathEvidence returned error: %v", err)
-	}
-	return mutation, evidence, statefileFor(previous)
-}
-
-func mustJournalProjectRoot(t *testing.T, root string) *rootedpath.CapturedRoot {
-	t.Helper()
-	captured, err := rootedpath.CaptureRoot(root)
-	if err != nil {
-		t.Fatalf("CaptureRoot(%q) returned error: %v", root, err)
-	}
-	return captured
 }

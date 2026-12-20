@@ -19,6 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestCaptureProjectExistingDirectoryCreatesHashEquivalentRootedBackup(t *testing.T) {
@@ -49,7 +50,7 @@ func TestCaptureProjectExistingDirectoryCreatesHashEquivalentRootedBackup(t *tes
 	}
 	session := mustManifestAuthoritySession(t, root)
 	defer session.Close()
-	mutation := normalizedPathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), contentHash, realization.PathProjectionDirectory)
+	mutation := journalfixture.PathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), contentHash, realization.PathProjectionDirectory)
 	operationDir := t.TempDir()
 	before, backupIndex, err := captureProjectExistingRecoveryBeforePath(
 		context.Background(),
@@ -97,7 +98,7 @@ func TestCaptureProjectExistingDirectoryRejectsAncestorSymlinkWithoutBackup(t *t
 	}
 	session := mustManifestAuthoritySession(t, root)
 	defer session.Close()
-	mutation := normalizedPathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), testContentHash("unreachable"), realization.PathProjectionDirectory)
+	mutation := journalfixture.PathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), testContentHash("unreachable"), realization.PathProjectionDirectory)
 	operationDir := t.TempDir()
 	_, _, err := captureProjectExistingRecoveryBeforePath(
 		context.Background(),
@@ -139,7 +140,7 @@ func TestCaptureProjectExistingFileRejectsOversizedRecoveryBackup(t *testing.T) 
 	}
 	session := mustManifestAuthoritySession(t, root)
 	defer session.Close()
-	mutation := normalizedPathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, "large.bin"), artifact.ContentHash("sha256:"+strings.Repeat("0", 64)), realization.PathProjectionFile)
+	mutation := journalfixture.PathCapture(t, journalrecord.CaptureReplace, target.ScopeProject, outputtest.Parse(t, "large.bin"), artifact.ContentHash("sha256:"+strings.Repeat("0", 64)), realization.PathProjectionFile)
 	operationDir := t.TempDir()
 
 	_, _, err = captureProjectExistingRecoveryBeforePath(

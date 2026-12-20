@@ -29,6 +29,7 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestNativeMixedJournalCombinesSelectedWholeAndDirectoryBackups(t *testing.T) {
@@ -56,7 +57,7 @@ func TestNativeMixedJournalCombinesSelectedWholeAndDirectoryBackups(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := durable.NewManagedPathState(testManagedPathSubject(t, "directory"), []target.Target{target.TargetCodex}, target.ScopeProject, destination, hash, realization.PathProjectionDirectory, realization.PathPermissionsNone, 0)
+	state, err := durable.NewManagedPathState(journalfixture.SkillSubject(t, "directory"), []target.Target{target.TargetCodex}, target.ScopeProject, destination, hash, realization.PathProjectionDirectory, realization.PathPermissionsNone, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

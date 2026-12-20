@@ -18,6 +18,7 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestRecoveryGlobalPathBindingCanonicalizesRootAliasesOnce(t *testing.T) {
@@ -53,7 +54,7 @@ func TestRecoveryGlobalPathBindingCanonicalizesRootAliasesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("persist global path binding: %v", err)
 	}
-	entry := globalEntryForTest(t, destination, boundGlobalPathForTest(t, bindings, destination), persisted)
+	entry := journalfixture.GlobalEntry(t, destination, boundGlobalPathForTest(t, bindings, destination), persisted)
 	if entry.GlobalPath() != want {
 		t.Fatalf("captured global path = %q, want %q", entry.GlobalPath(), want)
 	}
@@ -109,7 +110,7 @@ func TestRecoveryGlobalPathBindingCanonicalizesRootAliasesOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			forged := globalEntryForTest(t, destination, want, journalrecord.NewGlobalBinding(want, forgedProvenance))
+			forged := journalfixture.GlobalEntry(t, destination, want, journalrecord.NewGlobalBinding(want, forgedProvenance))
 			err = journalqualification.ValidateGlobalPathBindings(t.Context(), []journalrecord.PathEntry{forged}, resolver, nil, newRecoveryPathBudget(t))
 			if !hasRootedPathFailureKind(err, test.kind) {
 				t.Fatalf("forged %s provenance error = %v, want %s", test.name, err, test.kind)
@@ -117,7 +118,7 @@ func TestRecoveryGlobalPathBindingCanonicalizesRootAliasesOnce(t *testing.T) {
 		})
 	}
 	conflictingPath := filepath.Join(physicalRoot, ".codex", "OTHER.md")
-	conflicting := globalEntryForTest(t, destination, conflictingPath, journalrecord.NewGlobalBinding(conflictingPath, provenance))
+	conflicting := journalfixture.GlobalEntry(t, destination, conflictingPath, journalrecord.NewGlobalBinding(conflictingPath, provenance))
 	if err := journalqualification.ValidateGlobalPathBindings(
 		t.Context(),
 		[]journalrecord.PathEntry{entry, conflicting},
@@ -183,7 +184,7 @@ func TestCodexParentSelectorDoesNotRedirectAnOldLexicalGlobalBinding(t *testing.
 		t.Fatal(err)
 	}
 	oldPath := filepath.Join(lexical, "config.toml")
-	entry := globalEntryForTest(t, destination, oldPath, journalrecord.NewGlobalBinding(oldPath, provenance))
+	entry := journalfixture.GlobalEntry(t, destination, oldPath, journalrecord.NewGlobalBinding(oldPath, provenance))
 
 	checkBinding := func(home string) error {
 		t.Helper()
@@ -242,7 +243,7 @@ func TestRecoveryGlobalPathBindingPassesSharedBudgetIntoRetainedCapability(t *te
 	sawSharedBudget := false
 	err = journalqualification.ValidateGlobalPathBindings(
 		t.Context(),
-		[]journalrecord.PathEntry{globalEntryForTest(t, destination, captured.ResolvedPath(), persisted)},
+		[]journalrecord.PathEntry{journalfixture.GlobalEntry(t, destination, captured.ResolvedPath(), persisted)},
 		resolver,
 		func(
 			requested output.Destination,
@@ -293,7 +294,7 @@ func TestRecoveryGlobalPathBindingRejectsSamePathRootReplacement(t *testing.T) {
 	resolvedPath := filepath.Join(selectedRoot, ".codex", "AGENTS.md")
 	resolver := func(output.Destination) (string, error) { return resolvedPath, nil }
 	bindings, err := journalqualification.CaptureGlobalPathBindings(
-		[]journalrecord.CaptureMutation{normalizedPathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, destination, "", realization.PathProjectionDirectory)},
+		[]journalrecord.CaptureMutation{journalfixture.PathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, destination, "", realization.PathProjectionDirectory)},
 		resolver,
 		nil,
 		nil,
@@ -314,7 +315,7 @@ func TestRecoveryGlobalPathBindingRejectsSamePathRootReplacement(t *testing.T) {
 		t.Fatalf("create replacement global root: %v", err)
 	}
 
-	entry := globalEntryForTest(t, destination, boundGlobalPathForTest(t, bindings, destination), persisted)
+	entry := journalfixture.GlobalEntry(t, destination, boundGlobalPathForTest(t, bindings, destination), persisted)
 	err = journalqualification.ValidateGlobalPathBindings(
 		t.Context(),
 		[]journalrecord.PathEntry{entry},
@@ -339,7 +340,7 @@ func TestRecoveryGlobalPathBindingAcceptsNewSameMountDescendantRoot(t *testing.T
 	resolvedPath := filepath.Join(selectedRoot, "missing-parent", "server.json")
 	resolver := func(output.Destination) (string, error) { return resolvedPath, nil }
 	bindings, err := journalqualification.CaptureGlobalPathBindings(
-		[]journalrecord.CaptureMutation{normalizedPathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, destination, "", realization.PathProjectionDirectory)},
+		[]journalrecord.CaptureMutation{journalfixture.PathCapture(t, journalrecord.CaptureCreate, target.ScopeGlobal, destination, "", realization.PathProjectionDirectory)},
 		resolver,
 		nil,
 		nil,
@@ -355,7 +356,7 @@ func TestRecoveryGlobalPathBindingAcceptsNewSameMountDescendantRoot(t *testing.T
 	if err != nil {
 		t.Fatalf("resolve selected global root: %v", err)
 	}
-	entry := globalEntryForTest(t, destination, boundGlobalPathForTest(t, bindings, destination), persisted)
+	entry := journalfixture.GlobalEntry(t, destination, boundGlobalPathForTest(t, bindings, destination), persisted)
 	_, provenance, err := entry.GlobalBinding()
 	if err != nil {
 		t.Fatal(err)
