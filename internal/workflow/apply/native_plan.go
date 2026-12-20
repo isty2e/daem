@@ -83,13 +83,7 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 }
 
 func checkDocumentProposal(assessment readiness.Assessment) (*nativeoperation.DocumentProposalConflict, error) {
-	var groups [][]aggregate.DocumentAddress
-	for _, evidence := range assessment.NativeApproval {
-		groups = append(groups, evidence.Aliases)
-	}
-	for _, unavailable := range assessment.NativeUnavailable {
-		groups = append(groups, unavailable.Addresses())
-	}
+	groups := assessment.Documents.Groups()
 	if len(groups) == 0 {
 		return nil, nil
 	}
@@ -213,28 +207,13 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 		Narrowings:               assessment.Reconciliation.NativeNarrowings(),
 		WholeSources:             assessment.WholeSources,
 	}
-	state, err := effectpreparation.PrepareNativeApplyState(ctx, stateInput)
-	if err != nil {
-		return err
-	}
 	var nativeOrders []selecteddoc.SelectedDocumentEdit
 	for _, order := range assessment.SequenceEdits {
 		if _, ordered := order.SelectedSequence().Constraint(); !ordered {
 			continue
 		}
-		alias := order.DocumentAddress()
-		for _, evidence := range assessment.NativeApproval {
-			if !slices.Contains(evidence.Aliases, alias) {
-				continue
-			}
-			member, err := evidence.HasMembers(ctx, assessment.CurrentState, state.AfterState())
-			if err != nil {
-				return err
-			}
-			if member {
-				nativeOrders = append(nativeOrders, order)
-				break
-			}
+		if assessment.Documents.HasMember(order.DocumentAddress()) {
+			nativeOrders = append(nativeOrders, order)
 		}
 	}
 
@@ -278,11 +257,9 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 			}
 		}
 	}
-	if len(stateInput.SequenceEdits) != 0 {
-		state, err = effectpreparation.PrepareNativeApplyState(ctx, stateInput)
-		if err != nil {
-			return err
-		}
+	state, err := effectpreparation.PrepareNativeApplyState(ctx, stateInput)
+	if err != nil {
+		return err
 	}
 	_, handoff := assessment.Reconciliation.CarrierHandoff()
 	opaque := handoff || nativeDelegatesScheduled(assessment.Reconciliation.Delegates())
@@ -292,8 +269,8 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	for _, action := range assessment.Reconciliation.CarrierAbsences() {
 		opaque = opaque || action.InvokesHostRoute()
 	}
-	documents, err := nativeStateDocuments(ctx, assessment, state.AfterState())
-	if err != nil {
+	documents := assessment.Documents.Publication(state.StateChanged())
+	if err := validateDocumentCoverage(ctx, assessment, state); err != nil {
 		return err
 	}
 	if err := assessment.RequireNativeBaseline(documents); err != nil {
@@ -369,45 +346,48 @@ func prepareNativeInvocationRemainder(ctx context.Context, planned *commandPlan)
 	return nil
 }
 
-// nativeStateDocuments includes unchanged namespace actors needed to publish a
-// complete successor. Membership does not grant permission to write a document.
-func nativeStateDocuments(ctx context.Context, assessment readiness.Assessment, after durable.Snapshot) ([]aggregate.DocumentAddress, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// validateDocumentCoverage can veto the prepared payload, never select new
+// participants. Read failures allow only exact retention of the old records.
+func validateDocumentCoverage(ctx context.Context, assessment readiness.Assessment, state effectpreparation.NativeApplyStatePreparation) error {
+	if !state.StateChanged() {
+		return ctx.Err()
 	}
-	if after.Equal(assessment.CurrentState) {
-		return nil, nil
-	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, assessment.CurrentState, after, journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, state.BeforeState(), state.AfterState(), journaldocument.NativeClaims)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var documents []aggregate.DocumentAddress
-	for _, evidence := range assessment.NativeApproval {
-		member, err := indexes.HasMembers(ctx, evidence.Aliases)
-		if err != nil {
-			return nil, err
+	groups := assessment.Documents.Groups()
+	if len(groups) != len(assessment.NativeApproval)+len(assessment.NativeUnavailable) {
+		return fmt.Errorf("prepared document groups differ from assessment")
+	}
+	for i, group := range groups {
+		var observed []aggregate.DocumentAddress
+		if i < len(assessment.NativeApproval) {
+			observed = assessment.NativeApproval[i].Aliases
+		} else {
+			observed = assessment.NativeUnavailable[i-len(assessment.NativeApproval)].Addresses()
 		}
-		if member {
-			documents = append(documents, evidence.Aliases...)
+		if !slices.Equal(observed, group) {
+			return fmt.Errorf("prepared document aliases differ from assessment")
+		}
+		actual, err := indexes.HasMembers(ctx, group)
+		if err != nil {
+			return err
+		}
+		if actual != assessment.Documents.HasMember(group[0]) {
+			return fmt.Errorf("prepared document membership differs from assessment")
 		}
 	}
 	for _, unavailable := range assessment.NativeUnavailable {
-		aliases := unavailable.Addresses()
-		member, err := indexes.HasMembers(ctx, aliases)
+		same, err := indexes.UnchangedMembers(ctx, unavailable.Addresses())
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if member {
-			if same, err := indexes.UnchangedMembers(ctx, aliases); err != nil {
-				return nil, err
-			} else if !same {
-				return nil, fmt.Errorf("cannot change unavailable document members")
-			}
-			documents = append(documents, aliases...)
+		if !same {
+			return fmt.Errorf("cannot change unavailable document members")
 		}
 	}
-	return documents, nil
+	return ctx.Err()
 }
 
 func nativeAuthorityRequestFor(current commandPlan, address aggregate.DocumentAddress) (mutation.PhysicalAuthorityRequest, error) {

@@ -12,7 +12,9 @@ views {
       For ordinary project-only changes, a shared Registry lease protects the ownership comparison even when no
       registry file existed at preview. A new claim at the installation can stop an approved update or
       retirement before effects. A comparison alone does not add the location to the write set.
-      Publishing State also requires the registrations of unchanged and deferred configuration records.
+      For each candidate, include every document with a recorded or newly admitted member when publishing State.
+      Unchanged and deferred records retain their registration checks. A deferred first installation adds none.
+      Reject a prepared successor whose participating documents differ from the assessment.
       If only the location is needed, Apply checks the entry and referent under lease without requesting a write.
       Deferring a hook can withhold a script retirement. In a Pi MCP file, each newly present key must fit the
       surviving namespace. Deferring a removal also defers any insertion that needs it. Check the resulting map
@@ -24,6 +26,7 @@ views {
     link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
     link ../internal/workflow/apply/managed_path_authority.go 'Path users and linked moves in the approval'
     link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
+    link ../internal/reconcile/build/setting/membership.go 'Select publication groups independently of write access'
     link ../internal/workflow/apply/authority.go 'Bind writable and retained locations to the plan'
     link ../internal/output/ownership/document_scope.go 'Project the registry onto the affected locations'
     link ../internal/effect/execute/nativeoperation/whole_document_work.go 'Check the proposal and the actual document operations'

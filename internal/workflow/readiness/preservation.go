@@ -14,28 +14,48 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
+type configurationInputs struct {
+	members      setting.InvocationMembers
+	recorded     []aggregate.DocumentAddress
+	wholeSources []lock.LockedSubjectContract
+}
+
 // The source association is for publishing the exact admitted whole-file
 // projection. Protection decisions only use the normalized member facts.
-func invocationMembers(ctx context.Context, before durable.Snapshot, configs []nativeConfiguration) (setting.InvocationMembers, []lock.LockedSubjectContract, error) {
+func invocationMembers(ctx context.Context, before durable.Snapshot, configs []nativeConfiguration) (configurationInputs, error) {
+	var facts configurationInputs
 	members := setting.InvocationMembers{
 		RecordedFiles: make(map[topology.SubjectID]durable.ManagedPathState),
 		RecordedKeys:  make(map[topology.SubjectID]setting.ProtectedKey),
 	}
 	for _, file := range before.ManagedPaths() {
+		if err := ctx.Err(); err != nil {
+			return configurationInputs{}, err
+		}
+		for _, consumer := range file.ConsumerTargets() {
+			address, err := aggregate.NewDocumentAddress(consumer, file.Scope(), file.Destination())
+			if err != nil {
+				return configurationInputs{}, err
+			}
+			facts.recorded = append(facts.recorded, address)
+		}
 		if aggregate.IsAgentConfigDocumentSubject(file.Subject()) {
 			members.RecordedFiles[file.Subject()] = file
 		}
 	}
 	for _, key := range before.ManagedAggregates() {
+		if err := ctx.Err(); err != nil {
+			return configurationInputs{}, err
+		}
 		value := key.Contribution()
+		facts.recorded = append(facts.recorded, value.Address().Document())
 		if syntax, native := aggregate.AgentConfigSyntaxForCodec(value.CodecContractID()); native {
 			members.RecordedKeys[key.Subject()] = setting.ProtectedKey{Value: value, Grammar: configuration.Grammar(syntax)}
 		}
 	}
-	var files []lock.LockedSubjectContract
 	for _, config := range configs {
 		if err := ctx.Err(); err != nil {
-			return setting.InvocationMembers{}, nil, err
+			return configurationInputs{}, err
 		}
 		if config.failure.Reason != "" {
 			continue
@@ -43,13 +63,13 @@ func invocationMembers(ctx context.Context, before durable.Snapshot, configs []n
 		if config.request.Whole {
 			file, whole, err := config.source.DesiredWholeState()
 			if err != nil {
-				return setting.InvocationMembers{}, nil, err
+				return configurationInputs{}, err
 			}
 			if !whole {
-				return setting.InvocationMembers{}, nil, fmt.Errorf("configuration file has no verified whole source")
+				return configurationInputs{}, fmt.Errorf("configuration file has no verified whole source")
 			}
 			members.Files = append(members.Files, file)
-			files = append(files, config.source.SourceContract())
+			facts.wholeSources = append(facts.wholeSources, config.source.SourceContract())
 			continue
 		}
 		members.Keys = append(members.Keys, setting.KeyRequest{
@@ -57,16 +77,25 @@ func invocationMembers(ctx context.Context, before durable.Snapshot, configs []n
 			Grammar: config.request.Grammar, Values: config.values,
 		})
 	}
-	return members, files, ctx.Err()
+	facts.members = members
+	return facts, ctx.Err()
 }
 
-func (assessment *Assessment) bindInvocationMembers(ctx context.Context, configs []nativeConfiguration) error {
-	members, files, err := invocationMembers(ctx, assessment.CurrentState, configs)
+func (assessment *Assessment) bindNativeDocuments(ctx context.Context, input *NativeAssessmentInput, configs []nativeConfiguration) error {
+	facts, err := invocationMembers(ctx, assessment.CurrentState, configs)
 	if err != nil {
 		return err
 	}
-	assessment.WholeSources = files
-	assessment.Preservation, err = members.AfterPrefix(assessment.Reconciliation.NativeNarrowings())
+	assessment.WholeSources = facts.wholeSources
+	assessment.Preservation, err = facts.members.AfterPrefix(assessment.Reconciliation.NativeNarrowings())
+	if err != nil || input == nil || input.Documents == nil {
+		return err
+	}
+	var groups [][]aggregate.DocumentAddress
+	for _, location := range input.Documents.Evidence().Locations() {
+		groups = append(groups, location.Addresses())
+	}
+	assessment.Documents, err = setting.AssessDocuments(ctx, groups, facts.recorded, assessment.Reconciliation)
 	return err
 }
 
@@ -87,10 +116,11 @@ func RefreshPreservation(ctx context.Context, input NativeAssessmentInput, sourc
 		return setting.Preservation{}, err
 	}
 	evidence := input.Documents.Evidence()
-	members, _, err := invocationMembers(ctx, evidence.BeforeState(), configs)
+	facts, err := invocationMembers(ctx, evidence.BeforeState(), configs)
 	if err != nil {
 		return setting.Preservation{}, err
 	}
+	members := facts.members
 	matching := make(map[topology.SubjectID]bool)
 	for subject, file := range members.RecordedFiles {
 		for _, consumer := range file.ConsumerTargets() {

@@ -58,6 +58,7 @@ type Assessment struct {
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
 	WholeSources           []lock.LockedSubjectContract
+	Documents              setting.DocumentCohort
 	Preservation           setting.Preservation
 	NativeApproval         []journalobservation.ApprovalEvidence
 	NativeUnavailable      []*journalnamespace.UnavailableDocument
@@ -141,7 +142,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		if err != nil {
 			return Assessment{}, err
 		}
-		if err := assessment.bindInvocationMembers(ctx, configs); err != nil {
+		if err := assessment.bindNativeDocuments(ctx, input.Native, configs); err != nil {
 			return Assessment{}, err
 		}
 		return assessment, nil
@@ -238,7 +239,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 		}
 	}
 	if input.Native != nil && input.Context != reconcile.ContextInspect {
-		if err := assessment.bindInvocationMembers(ctx, native.configurations); err != nil {
+		if err := assessment.bindNativeDocuments(ctx, input.Native, native.configurations); err != nil {
 			return Assessment{}, NativeAssessmentError(err)
 		}
 	}

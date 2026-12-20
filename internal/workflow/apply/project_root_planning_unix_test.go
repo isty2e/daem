@@ -11,15 +11,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
-
-	"github.com/isty2e/daem/internal/assurance/durable"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/output"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -241,33 +240,34 @@ func TestNativeStateDocumentCohortUsesCompleteMembership(t *testing.T) {
 	}
 	defer prepared.Close()
 	planned := prepared.lifecycle.planned
-	assessment, after := planned.assessment, planned.nativePlan.state.AfterState()
-	documents, err := nativeStateDocuments(t.Context(), assessment, after)
-	if err != nil || len(documents) != 1 || documents[0].Scope() != target.ScopeProject {
-		t.Fatal("native member disappeared from a changed complete successor", err)
+	assessment := planned.assessment
+	documents := planned.nativePlan.stateDocuments
+	if len(documents) != 1 || documents[0].Scope() != target.ScopeProject {
+		t.Fatal("native member disappeared from a changed complete successor")
 	}
-	noChange, err := nativeStateDocuments(t.Context(), assessment, assessment.CurrentState)
-	if err != nil || len(noChange) != 0 {
-		t.Fatal("unchanged full snapshot acquired native namespace obligations", err)
+	if len(assessment.Documents.Publication(false)) != 0 {
+		t.Fatal("unchanged full snapshot acquired native namespace obligations")
 	}
-	withoutMembers, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: after.ManagedPaths()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	emptyAssessment := assessment
-	emptyAssessment.CurrentState = durable.EmptySnapshot()
-	empty, err := nativeStateDocuments(t.Context(), emptyAssessment, withoutMembers)
-	if err != nil || len(empty) != 0 {
+	groups := assessment.Documents.Groups()
+	empty, err := setting.AssessDocuments(t.Context(), groups, nil, reconcile.Result{})
+	if err != nil || len(empty.Publication(true)) != 0 {
 		t.Fatal("declaration without state members acquired native authority", err)
+	}
+	invalid := assessment
+	invalid.Documents = setting.DocumentCohort{}
+	if err := validateDocumentCoverage(t.Context(), invalid, planned.nativePlan.state); err == nil {
+		t.Fatal("missing physical group was treated as an empty membership")
+	}
+	invalid.Documents = empty
+	if err := validateDocumentCoverage(t.Context(), invalid, planned.nativePlan.state); err == nil {
+		t.Fatal("prepared successor gained an unassessed document member")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if documents, err := nativeStateDocuments(ctx, assessment, after); !errors.Is(err, context.Canceled) || documents != nil {
+	if cohort, err := setting.AssessDocuments(ctx, groups, documents, reconcile.Result{}); !errors.Is(err, context.Canceled) || cohort.Publication(true) != nil {
 		t.Fatal("canceled membership projection returned a usable cohort", err)
 	}
-	invalid := assessment
-	invalid.NativeApproval = []journalobservation.ApprovalEvidence{{Aliases: []aggregate.DocumentAddress{{}}}}
-	if documents, err := nativeStateDocuments(t.Context(), invalid, after); err == nil || documents != nil {
+	if cohort, err := setting.AssessDocuments(t.Context(), [][]aggregate.DocumentAddress{{{}}}, nil, reconcile.Result{}); err == nil || cohort.Publication(true) != nil {
 		t.Fatal("invalid namespace membership became an empty or partial authority", err)
 	}
 	root, err := output.Parse("@codex-home/config.toml")
