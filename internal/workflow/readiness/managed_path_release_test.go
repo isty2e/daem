@@ -489,13 +489,17 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 	for _, test := range []struct {
 		owner        stateauthority.Authority
 		observations []observe.OwnershipObservation
+		homeFailure  string
 	}{
-		{owner, nil},
-		{other, []observe.OwnershipObservation{observation}},
-		{owner, []observe.OwnershipObservation{observation.WithPlacementFailure("unconfirmed root")}},
+		{owner, nil, ""},
+		{other, []observe.OwnershipObservation{observation}, ""},
+		{owner, []observe.OwnershipObservation{observation}, "unconfirmed root"},
 	} {
 		unqualified := input
 		settings := ownershiptest.Paths(test.owner, test.observations)
+		if test.homeFailure != "" {
+			settings.Physical.Facts.BlockPlacement(state.Destination(), test.homeFailure)
+		}
 		unqualified.Control = settings.Physical
 		plan, err := planPathReleaseForTest(t, env, unqualified)
 		if err == nil || len(plan.Retiring) != 0 || plan.Outputs != nil {

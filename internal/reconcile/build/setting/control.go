@@ -76,12 +76,6 @@ func (c Control) Plan(subject topology.SubjectID, document aggregate.DocumentAdd
 }
 
 func (c Control) assess(subject topology.SubjectID, document aggregate.DocumentAddress, unit output.Footprint, inventory, changing bool) Finding {
-	if c.Physical.Facts.Unlocated(document) {
-		if inventory {
-			return Finding{}
-		}
-		return Finding{Reason: reconcile.ReasonMissingLiveObservation, Detail: observe.DocumentAddressUnavailable.Error()}
-	}
 	declaration := declarationFor(subject, document)
 	block := c.Placements.check(subject, document)
 	if !inventory && len(block.linked) != 0 {

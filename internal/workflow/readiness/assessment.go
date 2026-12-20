@@ -359,13 +359,21 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
+	var placementBudget rootedpath.PhysicalTraversalBudget
+	if physicalBudget != nil {
+		placementBudget = physicalBudget
+	}
+	home, unavailableHome, err := inspectOrdinaryHome(ctx, paths, currentState, placementBudget, &pathReads, aggregateInputs, selection, operationContext == reconcile.ContextInspect)
+	if err != nil {
+		return Assessment{}, err
+	}
 	placements := make(setting.Placements)
 	var ownershipResult ownershipobserve.Result
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
 		if err := native[0].checkPlacements(aggregateInputs.desired, currentState, operationContext == reconcile.ContextInspect, placements); err != nil {
 			return Assessment{}, err
 		}
-		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0], operationContext == reconcile.ContextInspect)
+		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0], operationContext == reconcile.ContextInspect, unavailableHome)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
@@ -375,21 +383,13 @@ func buildAssessment(
 			aggregateInputs.ownershipProjections(),
 			currentState,
 			selection,
-			releasing, operationContext == reconcile.ContextInspect,
+			releasing, operationContext == reconcile.ContextInspect, unavailableHome,
 		)
 	}
 	if err != nil {
 		return Assessment{}, err
 	}
-	var placementBudget rootedpath.PhysicalTraversalBudget
-	if physicalBudget != nil {
-		placementBudget = physicalBudget
-	}
-	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, &ownershipResult.ControlFacts, placementBudget)
-	if err != nil {
-		return Assessment{}, err
-	}
-	ownershipResult.Observations = qualifiedOwnership
+	home.apply(&ownershipResult.ControlFacts)
 	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	settings.Placements = placements
 	if err := aggregateInputs.checkSeparation(ctx, paths, resolver, selectedTargets, projections, settings, operationContext == reconcile.ContextInspect); err != nil {
@@ -464,7 +464,7 @@ func buildAssessment(
 		return Assessment{}, err
 	}
 	attachObservations := func(assessment *Assessment) {
-		assessment.OrdinaryCodexHome = ordinaryCodexHome
+		assessment.OrdinaryCodexHome = home.qualified
 		assessment.Settings = settings
 		assessment.ApprovalRegistry = ownershipResult.ApprovalRegistry
 		if len(native) != 0 {

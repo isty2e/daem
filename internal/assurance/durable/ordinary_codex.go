@@ -4,18 +4,19 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/target"
 )
 
 func hasOrdinaryCodexOutputs(paths []ManagedPathState, aggregates []ManagedAggregateState) bool {
 	for _, state := range paths {
-		if state.Scope() == target.ScopeGlobal && state.Destination().IsOrdinaryCodexOutput() {
+		if state.Scope() == target.ScopeGlobal && state.Destination().OrdinaryHome() == output.RootCodexHome {
 			return true
 		}
 	}
 	for _, state := range aggregates {
 		contribution := state.Contribution()
-		if contribution.Scope() == target.ScopeGlobal && contribution.AggregateRoot().IsOrdinaryCodexOutput() {
+		if contribution.Scope() == target.ScopeGlobal && contribution.AggregateRoot().OrdinaryHome() == output.RootCodexHome {
 			return true
 		}
 	}

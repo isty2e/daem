@@ -7,11 +7,42 @@ import (
 
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/hostsurface"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
+
+func TestOrdinaryHomeMembersComeFromAdmittedPlacements(t *testing.T) {
+	c := Product()
+	members := c.OrdinaryHomeMembers(output.RootCodexHome)
+	want := map[string]bool{"~/.codex/AGENTS.md": true, "~/.codex/config.toml": true, "~/.codex/hooks.json": true}
+	for _, member := range members {
+		if member.Target != target.TargetCodex || !want[member.Destination.String()] {
+			t.Fatalf("unexpected home member: %+v", member)
+		}
+		delete(want, member.Destination.String())
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing home members %v", want)
+	}
+
+	// An admitted coordinate cannot silently become relative to a different provider.
+	c.views = slices.Clone(c.views)
+	key, err := hostsurface.MCPSurfaceKey(target.TargetPi, target.ScopeGlobal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range c.views {
+		if c.views[i].placement.ConfigPath().OrdinaryHome() == output.RootCodexHome {
+			c.views[i].key = key
+		}
+	}
+	if err := c.compileHomes(); err == nil {
+		t.Fatal("accepted an ordinary output under an unrelated root")
+	}
+}
 
 func TestProductCatalogMatchesOwnerMCPRows(t *testing.T) {
 	t.Parallel()

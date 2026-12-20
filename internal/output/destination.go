@@ -63,8 +63,9 @@ func (reference RootReference) Validate() error {
 // Destination is one canonical portable output root plus a slash-separated
 // relative path. Its zero value is invalid.
 type Destination struct {
-	root     RootRole
-	relative string
+	ordinaryHome RootRole
+	root         RootRole
+	relative     string
 }
 
 // Parse parses the one canonical persisted spelling of a destination.
@@ -116,7 +117,7 @@ func NewDestination(root RootRole, relative string) (Destination, error) {
 	if root == RootProject && (strings.HasPrefix(relative, "~") || strings.HasPrefix(relative, "@")) {
 		return Destination{}, fmt.Errorf("project relative path must not use a reserved root prefix")
 	}
-	return Destination{root: root, relative: relative}, nil
+	return Destination{root: root, relative: relative, ordinaryHome: ordinaryHome(root, relative)}, nil
 }
 
 // RootRole returns the destination's root role.

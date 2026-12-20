@@ -27,6 +27,7 @@ type DestinationResolver func(output.Destination) (string, error)
 // Input contains normalized output/state facts and one already-loaded registry snapshot.
 type Input struct {
 	ReportLocationFailures bool
+	UnavailableHome        output.RootRole
 	Paths                  daempaths.Paths
 	Resolver               DestinationResolver
 	ManagedPaths           []ManagedPathInput
@@ -156,6 +157,9 @@ func Build(input Input) (Result, error) {
 
 	resolvedPaths := make(map[output.Destination]string)
 	addPath := func(scope target.Scope, destination output.Destination) error {
+		if input.ReportLocationFailures && input.UnavailableHome != "" && destination.OrdinaryHome() == input.UnavailableHome {
+			return nil
+		}
 		unit := observe.PathUnit(destination)
 		if _, checked := settings.CheckFor(unit); checked {
 			return nil

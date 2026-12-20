@@ -13,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
@@ -110,9 +111,16 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	_, _, err = qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, own.Observations, &own.ControlFacts, budget)
-	if err != nil {
-		return nil, err
+	for _, item := range own.Observations {
+		if item.Destination().OrdinaryHome() != output.RootCodexHome {
+			continue
+		}
+		home, err := assessOrdinaryCodexHome(ctx, input.Paths, before, budget)
+		if err != nil {
+			return nil, err
+		}
+		home.apply(&own.ControlFacts)
+		break
 	}
 	selected := reconcileprojection.ManagedPathReleaseInput{
 		Context: input.Context,

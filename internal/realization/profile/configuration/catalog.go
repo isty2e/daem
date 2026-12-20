@@ -160,6 +160,21 @@ func selectLayout(selected target.Target, scope target.Scope) (nativeLayout, err
 	return layout, nil
 }
 
+// CheckOrdinaryHome verifies that a profile's ordinary home requirement
+// can be met by the selected scope's physical root.
+func CheckOrdinaryHome(selected target.Target, scope target.Scope, destination output.Destination) error {
+	home := destination.OrdinaryHome()
+	if home == "" {
+		return nil
+	}
+	layout, ok := nativeLayouts[scopeKey{selected, scope}]
+	_, admitted := layout.reservationPathFor(destination)
+	if !ok || layout.aliasRoot != home || !admitted {
+		return fmt.Errorf("ordinary output %q requires home %q not provided by %s/%s", destination, home, selected, scope)
+	}
+	return nil
+}
+
 func (layout nativeLayout) contains(nativePath string) bool {
 	return layout.subtree == "" || strings.HasPrefix(nativePath, layout.subtree) || slices.Contains(layout.rootFiles, nativePath)
 }

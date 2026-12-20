@@ -133,7 +133,7 @@ func SelectedHome(paths daempaths.Paths) (Home, error) {
 // ManagedCoordinate returns the forward Codex coordinate of a built-in
 // global output. The original destination remains the lock and State key.
 func ManagedCoordinate(destination output.Destination) (output.Destination, bool) {
-	if !destination.IsOrdinaryCodexOutput() {
+	if destination.OrdinaryHome() != output.RootCodexHome {
 		return destination, false
 	}
 	child := strings.TrimPrefix(destination.RelativePath(), ".codex/")

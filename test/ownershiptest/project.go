@@ -107,7 +107,6 @@ func Paths(owner stateauthority.Authority, global []observe.OwnershipObservation
 			}
 		}
 		addCheck(&checks, observe.PathUnit(observation.Destination()), address.PathAuthority(), registry)
-		checks.BlockPlacement(observation.Destination(), observation.PlacementFailure())
 	}
 	return setting.NewControl(owner, checks)
 }

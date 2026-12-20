@@ -134,9 +134,13 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		return OutputInventoryAssessment{}, err
 	}
 
+	home, unavailableHome, err := inspectOrdinaryHome(ctx, input.Paths, plan.currentState, budget, &paths, plan.aggregateInputs, plan.selection, true)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
 	var ownershipResult ownershipobserve.Result
 	if observed != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0], true)
+		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0], true, unavailableHome)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
@@ -146,7 +150,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 			plan.aggregateInputs.ownershipProjections(),
 			plan.currentState,
 			plan.selection,
-			nil, true,
+			nil, true, unavailableHome,
 		)
 	}
 	if err != nil {
@@ -162,10 +166,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
 	}
 	ownershipResult.ControlFacts.StateMissing = input.PersistenceEpoch.MissingState().Path() != ""
-	_, _, err = qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, &ownershipResult.ControlFacts, budget)
-	if err != nil {
-		return OutputInventoryAssessment{}, err
-	}
+	home.apply(&ownershipResult.ControlFacts)
 	plan.managedEvidence = managedEvidence
 	plan.settings = setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	return planOutputInventory(plan)

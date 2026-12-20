@@ -13,8 +13,6 @@ import (
 type OwnershipObservation struct {
 	globalPlacement
 	claim ownership.ClaimValue
-
-	placementFailure string
 }
 
 type globalPlacement struct {
@@ -126,17 +124,6 @@ func (observation OwnershipObservation) ProvisionalPath() (pathauthority.Provisi
 // Claim returns the durable claim proven to conflict with this observation, if any.
 func (observation OwnershipObservation) Claim() ownership.ClaimValue {
 	return observation.claim
-}
-
-// WithPlacementFailure records why the selected address cannot continue the
-// output's retained placement, independently of any claim found there.
-func (observation OwnershipObservation) WithPlacementFailure(detail string) OwnershipObservation {
-	observation.placementFailure = detail
-	return observation
-}
-
-func (observation OwnershipObservation) PlacementFailure() string {
-	return observation.placementFailure
 }
 
 // Overlaps reports a proven footprint overlap. Exact and provisional authority

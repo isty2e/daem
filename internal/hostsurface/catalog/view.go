@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"github.com/isty2e/daem/internal/hostsurface"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 )
@@ -56,6 +57,8 @@ func (view SurfaceView) IsDefaultVariant() bool {
 
 // Catalog is an immutable compiled host-surface snapshot.
 type Catalog struct {
+	homeMembers map[output.RootRole][]HomeMember
+
 	views      []SurfaceView
 	ownerOrder []int
 	byID       map[hostsurface.SurfaceID]int

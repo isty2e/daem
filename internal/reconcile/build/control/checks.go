@@ -105,12 +105,18 @@ func comparisonBasis(current ownership.Placement, history observe.SettingHistory
 func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 	var finding Finding
 	var registration ownership.Claim
+	if detail := c.Facts.PlacementFailure(p.unit.Destination()); detail != "" {
+		return Finding{reconcile.ReasonOwnershipConflict, detail}, registration
+	}
+	if !p.ordinary && c.Facts.Unlocated(p.unit.Document()) {
+		if p.inventory {
+			return Finding{}, registration
+		}
+		return Finding{reconcile.ReasonMissingLiveObservation, observe.DocumentAddressUnavailable.Error()}, registration
+	}
 	check, checked := c.Facts.CheckFor(p.unit)
 	if !checked || (p.global || p.requiresClaim || len(check.Claims.Confirmed) != 0) && c.Owner.IsZero() {
 		return Finding{reconcile.ReasonOwnershipObservationMissing, "ownership check at the physical destination is required"}, registration
-	}
-	if detail := c.Facts.PlacementFailure(p.unit.Destination()); detail != "" {
-		return Finding{reconcile.ReasonOwnershipConflict, detail}, registration
 	}
 	doc, unit := p.unit.Document(), p.unit.Footprint()
 	history := c.Facts.History(doc, unit)

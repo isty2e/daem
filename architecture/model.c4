@@ -302,6 +302,8 @@ model {
         MCP inventory, effective and runtime facts are separate views. The product catalog adds typed support and selected
         placement and route views for instructions, skills, hooks, hook assets and extensions. Several logical instruction, skill
         or hook-asset consumers can share a physical path without inheriting one another’s target support.
+        The compiler checks which ordinary outputs need the same selected home. A shared skill outside that home
+        has no such requirement, even when it has a consumer whose instructions use the home.
 
         Lookups return facts and stable references, not adapter objects, callbacks, mutable registrations or host behavior. A
         missing capability does not change product support. Catalog and owner-local consumers coexist during migration. Owner-local
@@ -374,6 +376,7 @@ model {
           manifest selector as authority.
         '''
         link ../internal/output/hostpath/codex 'Codex lookup policy'
+        link ../internal/workflow/readiness/codex_placement.go 'Compare the selected and recorded homes'
         link ../internal/assurance/observe/hostpath/codex.go 'Physical qualification for files and plugin operations'
         link ../internal/assurance/observe/codexplugin 'Config and cache observation'
       }

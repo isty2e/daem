@@ -3,6 +3,7 @@ package readiness
 import (
 	"context"
 	"fmt"
+	"iter"
 	"os"
 	"slices"
 	"sort"
@@ -41,13 +42,25 @@ type managedAggregatePlanningInputs struct {
 	aggregateDocumentObservations
 }
 
+func (input managedAggregatePlanningInputs) placements() iter.Seq[aggregate.ProjectionAddress] {
+	return func(yield func(aggregate.ProjectionAddress) bool) {
+		for _, desired := range input.desired {
+			if !yield(desired.Contribution().Address()) {
+				return
+			}
+		}
+		for _, state := range input.states {
+			if !yield(state.Contribution().Address()) {
+				return
+			}
+		}
+	}
+}
+
 func (input managedAggregatePlanningInputs) ownershipProjections() []aggregate.ProjectionAddress {
 	byAddress := make(map[aggregate.ProjectionAddress]struct{}, len(input.desired)+len(input.states))
-	for _, desired := range input.desired {
-		byAddress[desired.Contribution().Address()] = struct{}{}
-	}
-	for _, state := range input.states {
-		byAddress[state.Contribution().Address()] = struct{}{}
+	for address := range input.placements() {
+		byAddress[address] = struct{}{}
 	}
 	result := make([]aggregate.ProjectionAddress, 0, len(byAddress))
 	for address := range byAddress {

@@ -4,6 +4,7 @@ import (
 	"iter"
 
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -29,7 +30,7 @@ var instructionPlacements = []ManagedPathPlacement{
 	}),
 	mustManagedPathPlacement(ManagedPathPlacementInput{
 		ID: "instructions.global.codex", ResourceKind: entity.KindInstructions,
-		Scope: target.ScopeGlobal, Root: "~/.codex/AGENTS.md", ContentKind: realization.PathProjectionFile,
+		Scope: target.ScopeGlobal, Root: output.CodexInstructionsPath, ContentKind: realization.PathProjectionFile,
 	}),
 	mustManagedPathPlacement(ManagedPathPlacementInput{
 		ID: "instructions.global.claude", ResourceKind: entity.KindInstructions,
@@ -67,7 +68,7 @@ var instructionDiscoveries = []DiscoveryLocation{
 	mustDiscoveryLocation(target.TargetCodex, entity.KindInstructions, target.ScopeProject, "AGENTS.override.md", -10),
 	mustDiscoveryLocation(target.TargetCodex, entity.KindInstructions, target.ScopeProject, "AGENTS.md", 0),
 	mustDiscoveryLocation(target.TargetCodex, entity.KindInstructions, target.ScopeGlobal, "~/.codex/AGENTS.override.md", -10),
-	mustDiscoveryLocation(target.TargetCodex, entity.KindInstructions, target.ScopeGlobal, "~/.codex/AGENTS.md", 0),
+	mustDiscoveryLocation(target.TargetCodex, entity.KindInstructions, target.ScopeGlobal, output.CodexInstructionsPath, 0),
 	mustDiscoveryLocation(target.TargetClaudeCode, entity.KindInstructions, target.ScopeProject, "CLAUDE.md", 0),
 	mustDiscoveryLocation(target.TargetClaudeCode, entity.KindInstructions, target.ScopeProject, ".claude/CLAUDE.md", 10),
 	mustDiscoveryLocation(target.TargetClaudeCode, entity.KindInstructions, target.ScopeGlobal, "~/.claude/CLAUDE.md", 0),

@@ -391,6 +391,8 @@ Status does not mutate managed settings or state. For Pi MCP entries, report the
 
 If the selected Codex plugin home cannot be verified, or its inventory cannot be read or interpreted, report the affected plugin observations as unavailable and preserve independent results. An unchanged acquisition may retain its existing management without verifying the plugin at the selected home. Retention alone does not fail the check; unavailable evidence needed to check a selected plugin does.
 
+If the selected home for global Codex instructions, MCP servers or hooks cannot be verified or differs from the recorded home, `status` and `list outputs` SHALL report the home conflict on the affected outputs. A missing file location does not hide the failed home check. A copied skill outside that home does not inherit the conflict.
+
 For every supported host, `status` and `list outputs` SHALL keep a denied open of the identified configuration file or a confirmed wrong entry type local to that document. Report dependent checks as unavailable rather than treating a missing image as proof of absence. Preserve independent results and apply each reader's access rules and limits even when readers share an image. Cancellation, exhausted limits and changes during a read remain command failures.
 
 When selected Codex work shares a configuration document that cannot be read or parsed, the same rule applies to all dependent checks. An unavailable check on selected work makes `--check` nonclean.

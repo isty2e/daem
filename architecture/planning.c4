@@ -12,6 +12,8 @@ views {
       For a setting release, Readiness supplies the observed bindings and claims. Reconciliation groups
       departures by physical file and retains each binding while its logical destination still needs it.
       Releasing a native key uses the recorded location, even if the selected home has changed.
+      Readiness checks the selected home for the ordinary outputs that depend on it. A failed check
+      blocks those outputs even when their individual files cannot be located.
       For ordinary installations and settings, Readiness observes the physical placement and all overlapping
       claims. Reconciliation matches declared and locked sites and checks collisions across the full set
       before separating ordinary paths from configuration files. Both use the same installation rules.

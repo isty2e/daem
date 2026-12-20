@@ -59,7 +59,7 @@ model {
   daem.commands.list .coordination daem.surface 'Reads placement and route views for path inventory'
   daem.commands.author .coordination daem.surface 'Selects admitted placements'
   daem.commands.probe .coordination daem.surface 'Selects an admitted runtime-probe capability'
-  daem.services.readiness .coordination daem.surface 'Selects observer and order facts separately'
+  daem.services.readiness .coordination daem.surface 'Selects home, observation and order requirements'
   daem.io.observe .coordination daem.surface 'Selects purpose-specific native observations'
   daem.io.subprocess .coordination daem.surface 'Selects extension route profile when building argv'
   daem.owners.effect .coordination daem.surface 'Selects shared hook-asset placement when building payloads'

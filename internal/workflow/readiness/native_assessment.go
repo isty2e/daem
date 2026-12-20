@@ -187,7 +187,7 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	return facts, nil
 }
 
-func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, facts nativeAssessmentSources, inspect bool) (ownershipobserve.Result, error) {
+func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, facts nativeAssessmentSources, inspect bool, unavailableHome output.RootRole) (ownershipobserve.Result, error) {
 	native, projection := facts.input, facts.ownership
 	batch := native.Documents.Evidence()
 	var ordinaryProjections []aggregate.ProjectionAddress
@@ -240,8 +240,8 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 		}
 	}
 	ordinary, err := ownershipobserve.Build(ownershipobserve.Input{
-		ReportLocationFailures: inspect,
-		Paths:                  paths, Resolver: ownershipobserve.DestinationResolver(resolver),
+		ReportLocationFailures: inspect, UnavailableHome: unavailableHome,
+		Paths: paths, Resolver: ownershipobserve.DestinationResolver(resolver),
 		ManagedPaths: ordinaryPaths, Aggregates: ordinaryProjections,
 		StatePaths: ordinaryPathStates, RecordedAggregates: ordinaryStates,
 		Selection: selection, Registry: native.Registry,

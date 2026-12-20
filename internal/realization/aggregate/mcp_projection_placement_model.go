@@ -37,7 +37,7 @@ const (
 	OpenCodeGlobalMCPLocalEnvV1      = "opencode-global-mcp-local-env-v1"
 	CodexProjectMCPConfigPath        = ".codex/config.toml"
 	CodexProjectMCPStdioCommandV1    = "codex-project-mcp-stdio-command-v1"
-	CodexGlobalMCPConfigPath         = "~/.codex/config.toml"
+	CodexGlobalMCPConfigPath         = output.CodexConfigurationPath
 	CodexGlobalMCPStdioEnvVarsV1     = "codex-global-mcp-stdio-env-vars-v1"
 	PiProjectMCPConfigPath           = ".pi/mcp.json"
 	PiGlobalMCPConfigPath            = "~/.pi/agent/mcp.json"
