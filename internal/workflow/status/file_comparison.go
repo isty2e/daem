@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 
-	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -15,7 +14,7 @@ import (
 // reconstructs the old file from its installed digest.
 type FileComparison struct{ Actual, Desired []byte }
 
-func compareFile(ctx context.Context, req readiness.PathComparison, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver, remaining *int) Comparison {
+func compareFile(ctx context.Context, req readiness.PathComparison, remaining *int) Comparison {
 	row, seen, original := req.Decision, req.Observed, req.File.Original
 	state, _ := row.PreviousState()
 	base := state.ContentHash()
@@ -47,7 +46,7 @@ func compareFile(ctx context.Context, req readiness.PathComparison, reads *liveo
 			return c
 		}
 	} else if seen.Exists() {
-		view, err := reads.ObservedView(row.Subject(), row.Destination(), resolver)
+		view, err := req.File.Live.Open()
 		if err != nil {
 			c.Detail = "file difference; path changed or unavailable after assessment"
 			return c

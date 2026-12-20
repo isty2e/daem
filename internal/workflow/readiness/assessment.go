@@ -262,7 +262,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	switch {
 	case input.Context == reconcile.ContextInspect && input.Readbacks != nil:
 		sources := normalizedPathSources(input.Lockfile.Locked, sourceEpoch, supplies)
-		assessment.Inspection, err = assessment.inspectionComparisons(ctx, sources, input.Native, input.Readbacks.MemberDigests)
+		assessment.Inspection, err = assessment.inspectionComparisons(ctx, sources, input.Native, input.Readbacks)
 	case input.Context == reconcile.ContextDryRun && !assessment.Reconciliation.HasErrors():
 		sources := normalizedPathSources(input.Lockfile.Locked, sourceEpoch, supplies)
 		assessment.Preview, err = assessment.copyPreviews(ctx, sources)

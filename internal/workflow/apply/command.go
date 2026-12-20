@@ -793,16 +793,25 @@ func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile
 	return qualified, nil
 }
 
-func BuildDiffs(ctx context.Context, result DryRunPlan) (DryRunDiffCollection, error) {
+func BuildDiffs(ctx context.Context, result DryRunPlan) (diffs DryRunDiffCollection, resultErr error) {
 	if result.planned.result.Blocked() {
 		return DryRunDiffCollection{}, fmt.Errorf("cannot collect diffs for a blocked plan")
 	}
-	return buildDryRunDiffs(
-		ctx,
-		result.planned.context.Paths,
-		result.planned.assessment.Preview,
-		result.planned.context.physicalBudget,
-	)
+	if err := ctx.Err(); err != nil {
+		return DryRunDiffCollection{}, err
+	}
+	requests := result.planned.assessment.Preview
+	loaded := result.planned.context
+	reader := diffReader{global: destinationResolver(loaded.Paths).ForBudget(loaded.physicalBudget), budget: loaded.physicalBudget}
+	if managedFileDiffNeedsProjectRoot(requests.Files) {
+		root, err := rootedpath.CaptureRoot(loaded.Paths.ManifestRoot)
+		if err != nil {
+			return DryRunDiffCollection{}, fmt.Errorf("capture diff project root: %w", err)
+		}
+		defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
+		reader.project = root
+	}
+	return buildDryRunDiffs(ctx, requests, reader)
 }
 
 func planReadinessAtPathsWithAssessor(

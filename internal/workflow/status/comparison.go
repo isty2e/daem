@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
-	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
@@ -38,7 +37,7 @@ type Endpoint struct {
 	Destination output.Destination
 }
 
-func comparisons(ctx context.Context, requests readiness.InspectionComparisons, reads *liveobserve.Readbacks, resolver liveobserve.DestinationResolver) (map[Endpoint]Comparison, error) {
+func comparisons(ctx context.Context, requests readiness.InspectionComparisons) (map[Endpoint]Comparison, error) {
 	rows := make(map[Endpoint]Comparison)
 	remaining := 16 << 20
 	for _, req := range requests.Contributions {
@@ -87,7 +86,7 @@ func comparisons(ctx context.Context, requests readiness.InspectionComparisons, 
 		case req.Skill != nil:
 			c = compareSkill(ctx, req, &remaining)
 		case req.File != nil:
-			c = compareFile(ctx, req, reads, resolver, &remaining)
+			c = compareFile(ctx, req, &remaining)
 		case row.ContentKind() == realization.PathProjectionDirectory:
 			c.Detail = "shipped member comparison unavailable"
 		}

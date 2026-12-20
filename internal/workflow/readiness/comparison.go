@@ -6,8 +6,9 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
+	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/desired/entity"
-	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -63,6 +64,7 @@ type SkillComparison struct {
 }
 
 type FileComparison struct {
+	Live     *liveobserve.FileReadback
 	Desired  DesiredFile
 	Original *aggregate.Document
 	Referent string
@@ -87,7 +89,7 @@ type InspectionComparisons struct {
 	Paths         []PathComparison
 }
 
-func (assessment Assessment) inspectionComparisons(ctx context.Context, sources pathSources, native *NativeAssessmentInput, members *artifact.MemberDigests) (InspectionComparisons, error) {
+func (assessment Assessment) inspectionComparisons(ctx context.Context, sources pathSources, native *NativeAssessmentInput, reads *liveobserve.Readbacks) (InspectionComparisons, error) {
 	var result InspectionComparisons
 	type route struct{ selected, referent string }
 	routes := make(map[aggregate.DocumentAddress]route)
@@ -131,7 +133,7 @@ func (assessment Assessment) inspectionComparisons(ctx context.Context, sources 
 		}
 		seen := evidence[pathRequestKey{row.Subject(), row.Destination()}]
 		req := PathComparison{Decision: row, Observed: seen}
-		req.bindInspection(sources, native, members)
+		req.bindInspection(sources, native, reads)
 		result.Paths = append(result.Paths, req)
 	}
 	return result, nil
@@ -149,7 +151,7 @@ func allowsAggregateComparison(row reconcile.AggregateSubjectDecision) bool {
 	}
 }
 
-func (req *PathComparison) bindInspection(sources pathSources, native *NativeAssessmentInput, members *artifact.MemberDigests) {
+func (req *PathComparison) bindInspection(sources pathSources, native *NativeAssessmentInput, reads *liveobserve.Readbacks) {
 	row, seen := req.Decision, req.Observed
 	previous, recorded := row.PreviousState()
 	if !recorded || previous.Destination() != row.Destination() || previous.Scope() != row.Scope() ||
@@ -171,7 +173,7 @@ func (req *PathComparison) bindInspection(sources pathSources, native *NativeAss
 		if !installed.Known() {
 			installed = seen.VerifiedMembers(previous.ContentHash())
 		}
-		files, omitted := members.Files(row.Subject().String() + "\x00" + row.Destination().String())
+		files, omitted := reads.MemberDigests.Files(row.Subject().String() + "\x00" + row.Destination().String())
 		req.Skill = &SkillComparison{Installed: MemberEvidence{Members: installed, Files: files, Omitted: omitted}, Desired: *source.tree}
 	case realization.PathProjectionFile:
 		if source.file == nil || row.DesiredHash() == "" {
@@ -184,6 +186,8 @@ func (req *PathComparison) bindInspection(sources pathSources, native *NativeAss
 				return
 			}
 			file.Original, file.Referent = &document, referent
+		} else if seen.Exists() {
+			file.Live = reads.BindFile(row.Subject(), row.Destination())
 		}
 		req.File = file
 	}
@@ -195,16 +199,40 @@ type CopyPreviews struct {
 }
 
 type CopyPreview struct {
-	Decision    reconcile.ManagedPathDecision
-	Entity      entity.ID
-	Desired     DesiredFile
-	ReadCurrent bool
-	Native      *NativeComparison
+	Decision reconcile.ManagedPathDecision
+	Entity   entity.ID
+	Desired  DesiredFile
+	Current  *CopyBaseline
 }
 
-type NativeComparison struct {
-	Path  string
-	Entry mutation.DirectoryEntryAuthorityObservation
+// CopyBaseline identifies the live side of an in-place replacement. Native
+// files also need the selected route to recheck its referent.
+type CopyBaseline struct {
+	Entry      pathauthority.Exact
+	Hash       artifact.ContentHash
+	NativePath string
+}
+
+func (assessment Assessment) copyBaseline(row reconcile.ManagedPathDecision) (*CopyBaseline, error) {
+	current := &CopyBaseline{Hash: row.LiveHash()}
+	if aggregate.IsAgentConfigDocumentSubject(row.Subject()) {
+		request, entry, err := assessment.WholeFileAuthority(row.Subject(), row.Destination())
+		if err != nil {
+			return nil, err
+		}
+		current.NativePath = request.Path
+		current.Entry, _ = entry.Exact()
+	} else {
+		check, checked := assessment.OrdinaryClaimChecks().CheckFor(observe.PathUnit(row.Destination()))
+		address, exact := check.Placement.ExactAddress()
+		if checked && exact {
+			current.Entry = address.PathAuthority()
+		}
+	}
+	if current.Entry.IsZero() || current.Hash == "" {
+		return nil, fmt.Errorf("missing live comparison evidence for %q", row.Destination())
+	}
+	return current, nil
 }
 
 // Count every visited decision against the diagnostic limit, including
@@ -234,14 +262,15 @@ func (assessment Assessment) copyPreviews(ctx context.Context, sources pathSourc
 		}
 		copy := CopyPreview{
 			Decision: row, Entity: id, Desired: DesiredFile{source, row.DesiredHash()},
-			ReadCurrent: row.Kind() == reconcile.ManagedPathReplace && !row.RetiresAbsentPrevious() && !row.HandsOffPrevious(),
 		}
-		if copy.ReadCurrent && aggregate.IsAgentConfigDocumentSubject(row.Subject()) {
-			request, entry, err := assessment.WholeFileAuthority(row.Subject(), row.Destination())
+		// Relocation replaces a record but creates a file at a vacant site.
+		previous, recorded := row.PreviousState()
+		if row.Kind() == reconcile.ManagedPathReplace && recorded &&
+			previous.Scope() == row.Scope() && previous.Destination() == row.Destination() {
+			copy.Current, err = assessment.copyBaseline(row)
 			if err != nil {
 				return CopyPreviews{}, err
 			}
-			copy.Native = &NativeComparison{Path: request.Path, Entry: entry}
 		}
 		result.Files = append(result.Files, copy)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	outputmodel "github.com/isty2e/daem/internal/output"
-	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/output/hostpath"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	artifactaccess "github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
@@ -56,30 +56,17 @@ type DryRunDiffCollection struct {
 
 func buildDryRunDiffs(
 	ctx context.Context,
-	paths daempaths.Paths,
 	requests readiness.CopyPreviews,
-	physicalBudget rootedpath.PhysicalTraversalBudget,
-) (result DryRunDiffCollection, resultErr error) {
+	reader diffReader,
+) (DryRunDiffCollection, error) {
 	if err := ctx.Err(); err != nil {
 		return DryRunDiffCollection{}, err
 	}
 	diffs := make([]DryRunDiff, 0, len(requests.Files))
-	result = DryRunDiffCollection{
+	result := DryRunDiffCollection{
 		Diffs:                       diffs,
 		UninspectedManagedPathCount: requests.Uninspected,
 	}
-	var projectRoot *rootedpath.CapturedRoot
-	if managedFileDiffNeedsProjectRoot(requests.Files) {
-		capturedRoot, captureErr := rootedpath.CaptureRoot(paths.ManifestRoot)
-		if captureErr != nil {
-			return DryRunDiffCollection{}, fmt.Errorf("capture diff project root: %w", captureErr)
-		}
-		projectRoot = capturedRoot
-		defer func() {
-			resultErr = errors.Join(resultErr, projectRoot.Close())
-		}()
-	}
-	resolver := destinationResolver(paths).ForBudget(physicalBudget).Resolve
 	budget := dryRunDiffCollectionBudget{remainingBytes: maximumDryRunDiffOperationBytes}
 
 	for _, req := range requests.Files {
@@ -107,23 +94,11 @@ func buildDryRunDiffs(
 		}
 
 		currentContent := []byte(nil)
-		if req.ReadCurrent {
+		if req.Current != nil {
 			currentLimit := min(MaximumDryRunDiffInputBytes, budget.remainingBytes)
 			var omitted bool
 			var readErr error
-			if req.Native != nil {
-				currentContent, omitted, readErr = readNativeWholeFileForDiff(ctx, *req.Native, decision.LiveHash(), currentLimit, physicalBudget)
-			} else {
-				currentContent, omitted, readErr = readManagedFileForDiff(
-					ctx,
-					projectRoot,
-					decision.Scope(),
-					decision.Destination(),
-					decision.LiveHash(),
-					resolver,
-					currentLimit,
-				)
-			}
+			currentContent, omitted, readErr = reader.readManagedFileForDiff(ctx, decision.Scope(), decision.Destination(), *req.Current, currentLimit)
 			if readErr != nil {
 				return DryRunDiffCollection{}, fmt.Errorf("read current destination %q: %w", decision.Destination(), readErr)
 			}
@@ -172,74 +147,76 @@ func buildDryRunDiffs(
 	return result, nil
 }
 
-func readNativeWholeFileForDiff(ctx context.Context, native readiness.NativeComparison, expectedHash artifact.ContentHash, maximumBytes int64, budget rootedpath.PhysicalTraversalBudget) (content []byte, omitted bool, resultErr error) {
+type diffReader struct {
+	project *rootedpath.CapturedRoot
+	global  hostpath.Resolver
+	budget  rootedpath.PhysicalTraversalBudget
+}
+
+func (reader diffReader) readManagedFileForDiff(
+	ctx context.Context,
+	scope target.Scope,
+	destination outputmodel.Destination,
+	current readiness.CopyBaseline,
+	maximumBytes int64,
+) (content []byte, omitted bool, resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	path, err := rootedpath.ResolveReferentPathBounded(native.Path, physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil {
-		return nil, false, err
-	}
-	observed, err := mutation.ObserveDirectoryEntryAuthorityBounded(path, physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil || !observed.Equal(native.Entry) {
-		return nil, false, errors.Join(fmt.Errorf("native whole-file diff namespace changed after planning"), err)
-	}
-	root, bound, err := rootedpath.CaptureDestinationBounded(path, physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
-	return readBoundFileForDiff(ctx, root, bound, expectedHash, maximumBytes)
-}
-
-func readManagedFileForDiff(
-	ctx context.Context,
-	projectRoot *rootedpath.CapturedRoot,
-	scope target.Scope,
-	destination outputmodel.Destination,
-	expectedHash artifact.ContentHash,
-	resolver func(outputmodel.Destination) (string, error),
-	maximumBytes int64,
-) (content []byte, omitted bool, resultErr error) {
 	if maximumBytes <= 0 {
 		return nil, true, nil
 	}
-	var root *rootedpath.CapturedRoot
+	root := reader.project
 	var bound rootedpath.Destination
 	var err error
-	switch scope {
-	case target.ScopeProject:
-		if projectRoot == nil {
+	switch {
+	case current.NativePath != "", scope == target.ScopeGlobal:
+		var path string
+		if current.NativePath != "" {
+			path, err = rootedpath.ResolveReferentPathBounded(current.NativePath, physicalwork.MaximumPhysicalPathDepth, reader.budget)
+		} else {
+			path, err = reader.global.Resolve(destination)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		root, bound, err = rootedpath.CaptureDestinationBounded(path, physicalwork.MaximumPhysicalPathDepth, reader.budget)
+		if err != nil {
+			return nil, false, err
+		}
+		defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
+	case scope == target.ScopeProject:
+		if root == nil {
 			return nil, false, fmt.Errorf("project root authority is required")
 		}
-		authority, authorityErr := projectRoot.Authority()
-		if authorityErr != nil {
-			return nil, false, authorityErr
+		authority, err := root.Authority()
+		if err != nil {
+			return nil, false, err
 		}
-		relative, relativeErr := rootedpath.NewRelativeDestination(destination.RelativePath())
-		if relativeErr != nil {
-			return nil, false, relativeErr
+		relative, err := rootedpath.NewRelativeDestination(destination.RelativePath())
+		if err != nil {
+			return nil, false, err
 		}
 		bound, err = authority.Bind(relative)
-		root = projectRoot
-	case target.ScopeGlobal:
-		hostPath, resolveErr := resolver(destination)
-		if resolveErr != nil {
-			return nil, false, resolveErr
-		}
-		root, bound, err = rootedpath.CaptureDestination(hostPath)
-		if err == nil {
-			defer func() {
-				resultErr = errors.Join(resultErr, root.Close())
-			}()
+		if err != nil {
+			return nil, false, err
 		}
 	default:
 		return nil, false, fmt.Errorf("unsupported scope %q", scope)
 	}
+	// Check the entry behind the captured root, then read through that root.
+	path, err := bound.LexicalPath()
 	if err != nil {
 		return nil, false, err
 	}
-	return readBoundFileForDiff(ctx, root, bound, expectedHash, maximumBytes)
+	observed, err := mutation.ObserveDirectoryEntryAuthorityBounded(path, physicalwork.MaximumPhysicalPathDepth, reader.budget)
+	if err != nil {
+		return nil, false, err
+	}
+	if entry, exact := observed.Exact(); !exact || !entry.Equal(current.Entry) {
+		return nil, false, fmt.Errorf("file destination changed after planning")
+	}
+	return readBoundFileForDiff(ctx, root, bound, current.Hash, maximumBytes)
 }
 
 func readBoundFileForDiff(ctx context.Context, root *rootedpath.CapturedRoot, bound rootedpath.Destination, expectedHash artifact.ContentHash, maximumBytes int64) (content []byte, omitted bool, resultErr error) {
@@ -299,7 +276,7 @@ func dryRunDiffLimitReason(
 
 func managedFileDiffNeedsProjectRoot(files []readiness.CopyPreview) bool {
 	for _, req := range files {
-		if req.ReadCurrent && req.Native == nil && req.Decision.Scope() == target.ScopeProject {
+		if req.Current != nil && req.Current.NativePath == "" && req.Decision.Scope() == target.ScopeProject {
 			return true
 		}
 	}

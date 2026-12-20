@@ -53,10 +53,11 @@ views {
       For a skill, it checks which consumers moved and which could still share the directory.
       Readiness lists only roots that can supply a departing use. An unavailable source cannot prove
       absence. The current plan and its projected carrier handoff share these output decisions.
-      Readiness pairs each eligible output with verified input from this assessment. Status can compare a
-      managed entry even when a sibling blocks Apply. It uses only shipped members for skills. A preview
-      compares only executable file copies after deferrals. Both readers verify the bytes they disclose.
-      A whole-file replacement also rechecks the selected directory entry.
+      Readiness binds each comparison to the observed destination and verified source. Status can
+      compare a managed entry even when a sibling blocks Apply. It uses only shipped members for skills.
+      Apply previews only executable copies after deferrals. An in-place replacement must still point
+      to the same entry. A move previews a new file at the vacant destination. Both readers verify the
+      bytes they disclose.
       This assessment cannot authorize host writes. For Pi MCP it observes the selected file and ownership,
       not a reader or version. Readiness groups requests by physical file. Reconciliation checks retained older
       entries against both their recorded baseline and the new lock on one observation. An unsupported combination
@@ -65,6 +66,7 @@ views {
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
     link ../internal/workflow/readiness/managed_path_release.go 'Shared path release planning'
     link ../internal/workflow/readiness/comparison.go 'Qualify inspection and preview requests'
+    link ../internal/assurance/observe/live/readback.go 'Recheck the observed file before reading it'
     link ../internal/workflow/status/comparison.go 'Compare managed entries independently'
     link ../internal/workflow/apply/diff.go 'Recheck and compare planned copies'
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'

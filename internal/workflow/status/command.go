@@ -98,17 +98,17 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 		return result, err
 	}
 
+	resolver := destinationResolver(loaded.Paths).ForBudget(budget)
 	var readbacks *liveobserve.Readbacks
 	if input.ShowDiff {
 		members := artifact.NewMemberDigests(16 << 20)
-		readbacks = &liveobserve.Readbacks{MemberDigests: members}
+		readbacks = &liveobserve.Readbacks{Resolver: resolver, MemberDigests: members}
 		loaded.SourceEpoch.MemberDigests = members
 	}
-	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
 	assessmentInput := readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
-		Resolver:                resolver,
+		Resolver:                resolver.Resolve,
 		Readbacks:               readbacks,
 		Environment:             loaded.RuntimeEnvironment,
 		Lockfile:                loaded.Lockfile,
@@ -147,7 +147,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	result.Reconciliation = assessment.Reconciliation
 	result.ScriptChanges = append(result.ScriptChanges, assessment.ScriptChanges(false)...)
 	if input.ShowDiff {
-		result.Comparisons, err = comparisons(ctx, assessment.Inspection, readbacks, resolver)
+		result.Comparisons, err = comparisons(ctx, assessment.Inspection)
 	}
 	if err = errors.Join(err, operation.Close()); err != nil {
 		return result, err

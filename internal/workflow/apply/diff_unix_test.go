@@ -5,16 +5,19 @@ package apply
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
-	"github.com/isty2e/daem/internal/output/hostpath"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 	"github.com/isty2e/daem/test/outputtest"
 )
 
@@ -48,23 +51,22 @@ func TestDryRunDiffReadsOnlyThePlannedInstruction(t *testing.T) {
 	}
 }
 
-func TestDryRunDiffKeepsTheNativeEntryOnReplacement(t *testing.T) {
-	base := t.TempDir()
+func planReplacementDiff(t *testing.T, base, first, next string) DryRunPlan {
+	t.Helper()
 	t.Setenv("HOME", filepath.Join(base, "home"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "data"))
 	root := filepath.Join(base, "project")
 	manifest := filepath.Join(root, "daem.toml")
-	writeApplyFile(t, manifest, "version=1\ntargets=['codex']\n[[agent_config]]\nid='prefs'\npath='extension/prefs.toml'\nsource='./source'\nownership='document'\n")
 	input := CommandInput{ManifestPath: manifest}
-	lock := func(content string) {
+	lock := func(declaration, content string) {
 		t.Helper()
+		writeApplyFile(t, manifest, "version=1\ntargets=['codex']\n"+declaration)
 		writeApplyFile(t, filepath.Join(root, "source"), content)
 		if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	const before, after = "value=1\n", "value=2\n"
-	lock(before)
+	lock(first, "value=1\n")
 	write, err := PlanWrite(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -72,18 +74,53 @@ func TestDryRunDiffKeepsTheNativeEntryOnReplacement(t *testing.T) {
 	if _, err := ExecuteWithOptions(t.Context(), write, ExecuteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	lock(after)
+	lock(next, "value=2\n")
 	plan, err := PlanDryRun(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer plan.Close()
+	t.Cleanup(func() { plan.Close() })
+	return plan
+}
+
+func requireReplacementDiff(t *testing.T, base, declaration string) DryRunPlan {
+	t.Helper()
+	plan := planReplacementDiff(t, base, declaration, declaration)
 	got, err := BuildDiffs(t.Context(), plan)
-	if err != nil || len(got.Diffs) != 1 || string(got.Diffs[0].CurrentContent) != before || string(got.Diffs[0].DesiredContent) != after {
+	if err != nil || len(got.Diffs) != 1 || string(got.Diffs[0].CurrentContent) != "value=1\n" || string(got.Diffs[0].DesiredContent) != "value=2\n" {
 		t.Fatalf("replacement: %+v, error %v", got, err)
 	}
+	return plan
+}
 
-	parent := filepath.Join(root, ".codex", "extension")
+const diffDocument = "[[agent_config]]\nid='prefs'\npath='extension/prefs.toml'\nsource='./source'\nownership='document'\n"
+
+func TestDryRunDiffShowsTheVacantSideOfADocumentMove(t *testing.T) {
+	plan := planReplacementDiff(t, t.TempDir(), diffDocument, strings.Replace(diffDocument, "prefs.toml", "moved.toml", 1))
+	got, err := BuildDiffs(t.Context(), plan)
+	if err != nil || len(got.Diffs) != 1 || got.Diffs[0].CurrentLabel != "/dev/null" || len(got.Diffs[0].CurrentContent) != 0 ||
+		!strings.HasSuffix(got.Diffs[0].Destination, "/moved.toml") || string(got.Diffs[0].DesiredContent) != "value=2\n" {
+		t.Fatalf("copy to vacant destination: %+v, error %v", got, err)
+	}
+}
+
+func TestDryRunDiffKeepsTheSelectedEntry(t *testing.T) {
+	t.Run("native document", func(t *testing.T) {
+		base := t.TempDir()
+		plan := requireReplacementDiff(t, base, diffDocument)
+		requireChangedEntryRefused(t, plan, filepath.Join(base, "project", ".codex", "extension"))
+	})
+	t.Run("global instructions", func(t *testing.T) {
+		base := t.TempDir()
+		home := filepath.Join(base, "agent")
+		t.Setenv("CODEX_HOME", home)
+		plan := requireReplacementDiff(t, base, fmt.Sprintf("[instructions.global]\nsource=%q\n", filepath.Join(base, "project", "source")))
+		requireChangedEntryRefused(t, plan, home)
+	})
+}
+
+func requireChangedEntryRefused(t *testing.T, plan DryRunPlan, parent string) {
+	t.Helper()
 	if err := os.Rename(parent, parent+".saved"); err != nil {
 		t.Fatal(err)
 	}
@@ -91,10 +128,23 @@ func TestDryRunDiffKeepsTheNativeEntryOnReplacement(t *testing.T) {
 	if err := os.Symlink(parent+".saved", parent); err != nil {
 		t.Fatal(err)
 	}
-	got, err = BuildDiffs(t.Context(), plan)
+	got, err := BuildDiffs(t.Context(), plan)
 	if err == nil || len(got.Diffs) != 0 {
 		t.Fatalf("compared a different entry with equal contents: %+v, error %v", got, err)
 	}
+}
+
+func plannedDiffEntry(t *testing.T, destination string, hash artifact.ContentHash) readiness.CopyBaseline {
+	t.Helper()
+	entry, err := mutation.ObserveDirectoryEntryAuthority(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact, ok := entry.Exact()
+	if !ok {
+		t.Fatal("expected existing file")
+	}
+	return readiness.CopyBaseline{Entry: exact, Hash: hash}
 }
 
 func TestReadManagedFileForDiffRejectsPostPlanReplacement(t *testing.T) {
@@ -143,14 +193,14 @@ func TestReadManagedFileForDiffRejectsPostPlanReplacement(t *testing.T) {
 			}
 			defer captured.Close()
 
+			baseline := plannedDiffEntry(t, destination, artifact.HashFileContent(before))
 			test.replace(t, destination, secret)
-			content, omitted, err := readManagedFileForDiff(
-				context.Background(),
-				captured,
+			reader := diffReader{project: captured, budget: physicalwork.NewPathBudget()}
+			content, omitted, err := reader.readManagedFileForDiff(
+				t.Context(),
 				target.ScopeProject,
 				outputtest.Parse(t, "AGENTS.md"),
-				artifact.HashFileContent(before),
-				hostpath.NewResolver(root).Resolve,
+				baseline,
 				MaximumDryRunDiffInputBytes,
 			)
 			if err == nil {
@@ -187,13 +237,12 @@ func TestReadManagedFileForDiffPreservesExecutableIdentityClass(t *testing.T) {
 	}
 	defer captured.Close()
 
-	content, omitted, err := readManagedFileForDiff(
-		context.Background(),
-		captured,
+	reader := diffReader{project: captured, budget: physicalwork.NewPathBudget()}
+	content, omitted, err := reader.readManagedFileForDiff(
+		t.Context(),
 		target.ScopeProject,
 		outputtest.Parse(t, "AGENTS.md"),
-		artifact.HashFileContentWithExecutable(before, true),
-		hostpath.NewResolver(root).Resolve,
+		plannedDiffEntry(t, destination, artifact.HashFileContentWithExecutable(before, true)),
 		MaximumDryRunDiffInputBytes,
 	)
 	if err != nil {
@@ -222,13 +271,12 @@ func TestReadManagedFileForDiffOmitsBeforeRetainingOversizedContent(t *testing.T
 	}
 	defer captured.Close()
 
-	got, omitted, err := readManagedFileForDiff(
-		context.Background(),
-		captured,
+	reader := diffReader{project: captured, budget: physicalwork.NewPathBudget()}
+	got, omitted, err := reader.readManagedFileForDiff(
+		t.Context(),
 		target.ScopeProject,
 		outputtest.Parse(t, "AGENTS.md"),
-		artifact.HashFileContent(content),
-		hostpath.NewResolver(root).Resolve,
+		plannedDiffEntry(t, destination, artifact.HashFileContent(content)),
 		64,
 	)
 	if err != nil {
