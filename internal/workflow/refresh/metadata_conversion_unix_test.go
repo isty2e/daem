@@ -5,7 +5,6 @@ package refresh
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -62,11 +61,7 @@ func TestRefreshUsesFreshPhysicalPlanAfterMetadataConversion(t *testing.T) {
 					if observeErr != nil {
 						t.Fatal(observeErr)
 					}
-					image, imageErr := statefile.NewStateImage(snapshot, observed.Reference())
-					if imageErr != nil {
-						t.Fatal(imageErr)
-					}
-					before, err = statefile.MarshalImage(image)
+					before, err = statefile.MarshalImage(snapshot, observed.Reference())
 				} else {
 					before, err = statefile.Marshal(snapshot)
 				}
@@ -103,20 +98,12 @@ func TestRefreshUsesFreshPhysicalPlanAfterMetadataConversion(t *testing.T) {
 			if err != nil || calls != 1 || !result.AttemptHistory.Persisted {
 				t.Fatal("refresh did not execute the confirmed operation once", err, result)
 			}
-			current, err := statefile.Load(t.Context(), paths.StatefilePath)
+			current, ref, err := statefile.DecodePersisted(t.Context(), readTestFile(t, paths.StatefilePath))
 			if err != nil || len(current.HostRouteAttempts()) != 1 || (!test.missing && current.NativeDocumentCommit() != 17) {
 				t.Fatal("refresh did not preserve State facts and attempt history", err)
 			}
-			var version struct{ Version int }
-			if err := json.Unmarshal(readTestFile(t, paths.StatefilePath), &version); err != nil {
-				t.Fatal(err)
-			}
-			want := 11
-			if test.foreign {
-				want = 10
-			}
-			if version.Version != want {
-				t.Fatalf("refresh State version=%d, want %d", version.Version, want)
+			if ref.IsZero() != test.foreign {
+				t.Fatal("refresh changed the selected State location policy")
 			}
 			if test.foreign && !bytes.Equal(readTestFile(t, paths.OwnershipRegistryPath), registryBefore) {
 				t.Fatal("deferred conversion changed foreign protection")
@@ -243,8 +230,8 @@ func TestRefreshMetadataReplanWithManagedNativeSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.UnmarshalImage(encoded)
-	if err != nil || len(image.Snapshot().ManagedAggregates()) != 1 || len(image.Snapshot().HostRouteAttempts()) != 0 {
+	savedState, savedRef, err := statefile.DecodePersisted(t.Context(), encoded)
+	if err != nil || savedRef.IsZero() || len(savedState.ManagedAggregates()) != 1 || len(savedState.HostRouteAttempts()) != 0 {
 		t.Fatal("refresh replan did not retain its native physical epoch", err)
 	}
 	if !bytes.Equal(before, readTestFile(t, host)) {

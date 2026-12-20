@@ -26,11 +26,7 @@ func TestStateRelocationRetainsLocatedRegistryEvidenceForForeignOwners(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceImage, err := statefile.NewStateImage(sourceState, sourceObservation.Reference())
-	if err != nil {
-		t.Fatal(err)
-	}
-	sourceBytes, err := statefile.MarshalImage(sourceImage)
+	sourceBytes, err := statefile.MarshalImage(sourceState, sourceObservation.Reference())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +128,8 @@ func TestStateRelocationRetainsLocatedRegistryEvidenceForForeignOwners(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	stateAfter, err := statefile.UnmarshalImage(stateBytes)
-	if err != nil || !stateAfter.Reference().Identity().Equal(to.StatefileAuthority()) {
+	_, savedRef, err := statefile.DecodePersisted(t.Context(), stateBytes)
+	if err != nil || !savedRef.Identity().Equal(to.StatefileAuthority()) {
 		t.Fatal("state relocation downgraded its image or retained the retired self reference", err)
 	}
 	for _, lookup := range []func(pathauthority.Exact) (pathauthority.Reference, bool){outputAfter.Reference, carrierAfter.Reference} {

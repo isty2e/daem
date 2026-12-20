@@ -9,12 +9,8 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
-	"github.com/isty2e/daem/internal/effect/mutation"
 )
-
-type imageCodec struct{ reference pathauthority.Reference }
 
 func Physical(t testing.TB, codec durable.SnapshotCodec) statefile.PhysicalCodec {
 	t.Helper()
@@ -27,27 +23,11 @@ func Physical(t testing.TB, codec durable.SnapshotCodec) statefile.PhysicalCodec
 
 func NewCodec(t testing.TB, path string) statefile.PhysicalCodec {
 	t.Helper()
-	authority, err := mutation.ObservePersistedDirectoryEntryAuthority(path)
+	state, err := statefile.LoadOptionalPhysical(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Physical(t, imageCodec{reference: authority.Reference()})
-}
-
-func (codec imageCodec) Encode(snapshot durable.Snapshot) ([]byte, error) {
-	image, err := statefile.NewStateImage(snapshot, codec.reference)
-	if err != nil {
-		return nil, err
-	}
-	return statefile.MarshalImage(image)
-}
-
-func (imageCodec) Decode(content []byte) (durable.Snapshot, error) {
-	image, err := statefile.UnmarshalImage(content)
-	if err != nil {
-		return durable.Snapshot{}, err
-	}
-	return image.Snapshot(), nil
+	return state.Codec()
 }
 
 // CheckPublishedJournal compares its embedded State producer output, ignoring

@@ -135,34 +135,7 @@ func loadPhysical(ctx context.Context, path string, codec PhysicalCodec, budget 
 }
 
 func decodePhysical(ctx context.Context, path string, content []byte, codec PhysicalCodec, budget rootedpath.PhysicalTraversalBudget) (PhysicalState, error) {
-	version, err := statefileDocumentVersion(content)
-	if err != nil {
-		return PhysicalState{}, fmt.Errorf("decode statefile %q: %w", path, err)
-	}
-	var snapshot durable.Snapshot
-	var recorded pathauthority.Reference
-	if isLocatedSnapshot(version) {
-		if _, owned := codec.codec.(imageFactCodec); owned {
-			facts, err := codec.imageFactsCodec(ctx)
-			if err != nil {
-				return PhysicalState{}, err
-			}
-			image, err := unmarshalImage(content, facts)
-			if err != nil {
-				return PhysicalState{}, fmt.Errorf("decode State image %q: %w", path, err)
-			}
-			snapshot, recorded = image.Snapshot(), image.Reference()
-		} else {
-			snapshot, err = codec.DecodeState(content)
-			if err == nil {
-				recorded, err = stateImageReference(content)
-			}
-		}
-	} else if version == retiredStatefileVersion {
-		snapshot, err = decodeRetiredStatefile(content)
-	} else {
-		snapshot, err = codec.DecodeState(content)
-	}
+	snapshot, recorded, err := codec.decodePersisted(ctx, content)
 	if err != nil {
 		return PhysicalState{}, fmt.Errorf("decode statefile %q: %w", path, err)
 	}

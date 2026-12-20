@@ -56,10 +56,10 @@ With no active record, the command can disclose a distinct `cleanup` action for 
 
 `manage`, `unmanage` and local handoffs SHALL NOT start metadata conversion. Ordinary apply may convert before a non-no-op write, never during read-only planning, a no-op or an invocation that first clears recovery records. Refresh may convert before its route and rebuild the physical plan. Preserve each operation’s consent and effects. Verify the same authorized work, logical state, declaration, lock and applicable host evidence before execution.
 
-#### Scenario: An operation can use its existing format
+#### Scenario: An operation can proceed without optional conversion
 
 - **WHEN** optional conversion cannot qualify, or a local handoff limits work to the requested management change
-- **THEN** the operation can proceed in its eligible existing format, but an active conversion fence still requires recovery
+- **THEN** the operation can use eligible existing records without adding a lookup location. New State writes follow the [State encoding rule](../durable-management-formats/spec.md#requirement-select-the-statefile-encoding-from-the-facts-it-must-retain). An active conversion fence still requires recovery
 
 #### Scenario: Format preparation succeeds but a refreshed observation has changed
 

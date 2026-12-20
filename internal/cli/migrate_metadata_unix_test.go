@@ -109,8 +109,8 @@ func TestMigrateMetadataJSONPreviewExecutionAndNoop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		image, err := statefile.UnmarshalImage(content)
-		if err != nil || image.Snapshot().NativeDocumentCommit() != 21 {
+		savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+		if err != nil || savedRef.IsZero() || savedState.NativeDocumentCommit() != 21 {
 			t.Fatal("CLI conversion changed State facts", err)
 		}
 	}

@@ -125,7 +125,7 @@ source='source.toml'
 				nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, managed), source, false)
 			}
 			nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, managed), mcpValue, true)
-			state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+			state, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 			if err != nil || len(state.ManagedAggregates()) != 1 || len(state.ManagedPaths()) != 0 {
 				t.Fatal("retiring native management did not preserve MCP-only ownership", err)
 			}

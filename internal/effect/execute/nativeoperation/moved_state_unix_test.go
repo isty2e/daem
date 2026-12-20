@@ -39,11 +39,7 @@ func TestNativeMovedStatePassesPostCommitObservationAndIndeterminateSettlement(t
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := statefile.NewStateImage(old.Snapshot(), observed.Reference())
-			if err != nil {
-				t.Fatal(err)
-			}
-			content, err := statefile.MarshalImage(image)
+			content, err := statefile.MarshalImage(old.Snapshot(), observed.Reference())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,8 +82,8 @@ func TestNativeMovedStatePassesPostCommitObservationAndIndeterminateSettlement(t
 			if err != nil {
 				t.Fatal(err)
 			}
-			after, err := statefile.UnmarshalImage(content)
-			if err != nil || !after.Reference().Identity().Equal(input.Owner.StatefileAuthority()) {
+			_, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+			if err != nil || !savedRef.Identity().Equal(input.Owner.StatefileAuthority()) {
 				t.Fatal("moved State did not publish its fresh self-reference", err)
 			}
 			requireNoStateCodecJournal(t, input.Paths.RecoveryDir)

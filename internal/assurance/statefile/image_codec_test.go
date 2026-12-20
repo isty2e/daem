@@ -84,18 +84,18 @@ func requireVersionedStateImages(t *testing.T, mixed durable.Snapshot, plainVers
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := NewStateImage(mixed, ref)
+	located, err := MarshalImage(mixed, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	located, err := MarshalImage(image)
-	if err != nil {
-		t.Fatal(err)
+	historic := bytes.Replace(located, []byte(`"version": 24`), []byte(`"version": `+locatedVersion), 1)
+	if old, self, err := DecodePersisted(t.Context(), historic); err != nil || !self.Equal(ref) || !old.Equal(mixed) {
+		t.Fatal("historic located State lost recorded facts", err)
 	}
 	for _, tc := range []struct {
 		data               []byte
 		version, downgrade string
-	}{{plain, plainVersion, olderPlain}, {located, locatedVersion, olderLocated}} {
+	}{{plain, plainVersion, olderPlain}, {located, "24", olderLocated}} {
 		persisted, _, err := DecodePersisted(t.Context(), tc.data)
 		if err != nil || !persisted.Equal(mixed) {
 			t.Fatalf("mixed state did not round trip: %v", err)
@@ -159,39 +159,28 @@ func TestStateImageWirePreservesFactsAndVersionBarrier(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := NewStateImage(test.snapshot, reference)
-			if err != nil {
-				t.Fatal(err)
-			}
 			legacy, err := Marshal(test.snapshot)
 			if err != nil {
 				t.Fatal(err)
 			}
-			content, err := MarshalImage(image)
+			content, err := MarshalImage(test.snapshot, reference)
 			if err != nil {
 				t.Fatal(err)
-			}
-			loaded, err := UnmarshalImage(content)
-			if err != nil || !loaded.Snapshot().Equal(test.snapshot) || !loaded.Reference().Equal(reference) {
-				t.Fatal("state image lost a fact or access spelling", err)
 			}
 			persisted, self, err := DecodePersisted(t.Context(), content)
 			if err != nil || !persisted.Equal(test.snapshot) || !self.Equal(reference) {
 				t.Fatal("persisted facts lost the statefile reference", err)
 			}
-			reencoded, err := MarshalImage(loaded)
+			reencoded, err := MarshalImage(persisted, self)
 			if err != nil || !bytes.Equal(reencoded, content) {
 				t.Fatal("state image encoding is not canonical", err)
 			}
-			legacyAfter, err := Marshal(loaded.Snapshot())
+			legacyAfter, err := Marshal(persisted)
 			if err != nil || !bytes.Equal(legacyAfter, legacy) {
 				t.Fatal("state image changed default format bytes", err)
 			}
 			if _, err := Decode(content); err == nil {
 				t.Fatal("default decoder silently adopted state images")
-			}
-			if _, err := UnmarshalImage(legacy); err == nil {
-				t.Fatal("state image decoder invented missing legacy evidence")
 			}
 		})
 	}
@@ -202,11 +191,7 @@ func TestStateImageWireRequiresCompleteStrictEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := NewStateImage(durable.EmptySnapshot(), reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := MarshalImage(image)
+	content, err := MarshalImage(durable.EmptySnapshot(), reference)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,12 +220,17 @@ func TestStateImageWireRequiresCompleteStrictEvidence(t *testing.T) {
 		{name: "unknown field", field: "unowned", value: json.RawMessage("true")},
 		{name: "invalid native counter", field: "native_document_commit", value: json.RawMessage("-1")},
 		{name: "legacy image cannot acquire a hook location", field: "claude_hook_settings", value: json.RawMessage(`"/work/settings.json"`)},
+		{name: "retention required", field: "version", value: json.RawMessage("21")},
+		{name: "hook evidence required", field: "version", value: json.RawMessage("23")},
 		{name: "profile-aware image needs a location", field: "version", value: json.RawMessage(`13`)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(content, &fields); err != nil {
 				t.Fatal(err)
+			}
+			if test.field == "claude_hook_settings" || test.field == "statefile_reference" && test.value == nil {
+				fields["version"] = json.RawMessage("11")
 			}
 			if test.value == nil {
 				delete(fields, test.field)
@@ -251,26 +241,23 @@ func TestStateImageWireRequiresCompleteStrictEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := UnmarshalImage(malformed); err == nil {
-				t.Fatal("malformed state image was admitted")
+			if _, _, err := DecodePersisted(t.Context(), malformed); err == nil {
+				t.Fatal("invalid physical State was admitted")
 			}
 		})
 	}
-	duplicate := bytes.Replace(content, []byte(`"version": 11`), []byte(`"version": 11, "version": 11`), 1)
-	if _, err := UnmarshalImage(duplicate); err == nil {
+	duplicate := bytes.Replace(content, []byte(`"version": 24`), []byte(`"version": 24, "version": 24`), 1)
+	if _, _, err := DecodePersisted(t.Context(), duplicate); err == nil {
 		t.Fatal("duplicate JSON field was admitted")
 	}
-	if content, err := MarshalImage(StateImage{}); err == nil || content != nil {
-		t.Fatal("uninitialized image produced state metadata")
-	}
-	if _, err := UnmarshalImage(bytes.Repeat([]byte(" "), int(maximumStatefileBytes)+1)); err == nil {
+	if _, _, err := DecodePersisted(t.Context(), bytes.Repeat([]byte(" "), int(maximumStatefileBytes)+1)); err == nil {
 		t.Fatal("oversized state image was admitted")
 	}
 }
 
 func assertStateImageWireRejectsReference(t *testing.T, content []byte, reference pathauthority.Reference) {
 	t.Helper()
-	var record stateImageRecord
+	var record map[string]json.RawMessage
 	if err := json.Unmarshal(content, &record); err != nil {
 		t.Fatal(err)
 	}
@@ -278,12 +265,15 @@ func assertStateImageWireRejectsReference(t *testing.T, content []byte, referenc
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.StatefileReference = encoded
+	record["statefile_reference"], err = json.Marshal(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
 	malformed, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UnmarshalImage(malformed); err == nil {
+	if _, _, err := DecodePersisted(t.Context(), malformed); err == nil {
 		t.Fatal("wire reference granted a foreign owner")
 	}
 }

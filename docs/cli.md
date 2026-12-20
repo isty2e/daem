@@ -2221,21 +2221,21 @@ pin changes retain their in-place route. See
 [managed source handoffs](host-integrations.md#managed-source-handoffs) for
 supported boundaries, source swaps, retry and ownership-preserving alternatives.
 
-New script records and verified hook inputs require State v22 (v23 with a
-recorded statefile location). Older target lists remain readable without a
-rewrite. They do not prove which handler requested the file. Use a version
-that understands these records for recovery too: new script journal entries
-record the affected tools separately from verified command inputs.
+daem writes `state.json` in State v24, with or without a recorded file
+location. Reading older State does not rewrite it. After a write, use a
+version that reads v24 for recovery. Older script target lists remain
+readable but do not prove which handler requested the file. New script
+journal entries record the affected tools separately from verified inputs.
 
-Before a non-no-op apply, daem may upgrade management metadata without changing
-managed content. This maintenance has its own transaction and may finish even
-if the requested apply is later refused. If conversion cannot be qualified,
-apply continues in the existing format under its usual ownership and recovery
-checks; an unfinished metadata transaction still requires recovery. Read-only
-planning and no-op apply do not start conversion. Older daem versions may refuse
-the new formats; see [metadata migration](#migrate-metadata). An apply invocation
-that first clears recovery records skips this separate conversion and can use
-existing readable metadata formats for its normal work.
+Before an apply that changes state, daem may [convert management metadata](#migrate-metadata)
+without changing managed content. This separate transaction may finish even
+if daem later refuses the requested change. If conversion cannot proceed,
+apply can still use the existing records under the usual ownership and
+recovery checks. A State write alone does not add a missing location to an
+existing file. An unfinished conversion still requires recovery.
+
+Read-only planning, no-op apply and an apply that first clears recovery
+records skip this separate conversion.
 
 When a plan replaces or removes a [copied skill](manifest.md#skills), it warns
 that files added to the installation directory will also be removed. An

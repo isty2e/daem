@@ -280,8 +280,8 @@ func assertLocatedFixture(t *testing.T, fixture compilationFixture) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		image, err := statefile.UnmarshalImage(content)
-		if err != nil || !image.Snapshot().Equal(snapshot) {
+		savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+		if err != nil || savedRef.IsZero() || !savedState.Equal(snapshot) {
 			t.Fatal("converted State lost semantic facts", path, err)
 		}
 	}

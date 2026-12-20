@@ -82,11 +82,7 @@ func TestCarrierWritersSupplySelectedOwnerReferences(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				image, err := statefile.NewStateImage(before, reference)
-				if err != nil {
-					t.Fatal(err)
-				}
-				content, err := statefile.MarshalImage(image)
+				content, err := statefile.MarshalImage(before, reference)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -137,8 +133,8 @@ func TestCarrierWritersSupplySelectedOwnerReferences(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					state, err := statefile.UnmarshalImage(stateBytes)
-					if err != nil || !state.Reference().Equal(reference) || len(state.Snapshot().PendingCarrierInstalls()) != 0 || state.Snapshot().NativeDocumentCommit() != 21 {
+					savedState, savedRef, err := statefile.DecodePersisted(t.Context(), stateBytes)
+					if err != nil || !savedRef.Equal(reference) || len(savedState.PendingCarrierInstalls()) != 0 || savedState.NativeDocumentCommit() != 21 {
 						t.Fatal("carrier settlement changed State format, reference or unrelated facts", err)
 					}
 				}

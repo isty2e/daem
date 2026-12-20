@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -37,7 +36,7 @@ func LoadOptional(ctx context.Context, path string) (durable.Snapshot, error) {
 	return state.Snapshot(), nil
 }
 
-// Decode decodes one strict current or explicitly supported legacy state JSON value.
+// Decode reads a journal snapshot, not a physical State image.
 func Decode(content []byte) (durable.Snapshot, error) {
 	codec, err := currentSnapshotCodec(context.Background())
 	if err != nil {
@@ -57,30 +56,16 @@ func decodeSnapshot(content []byte, codec snapshotCodec) (durable.Snapshot, erro
 	return decodeSupported(content, version, codec)
 }
 
-func decodePersisted(ctx context.Context, content []byte) (durable.Snapshot, pathauthority.Reference, error) {
+func (codec PhysicalCodec) decodePersisted(ctx context.Context, content []byte) (durable.Snapshot, pathauthority.Reference, error) {
 	version, err := statefileDocumentVersion(content)
 	if err != nil {
 		return durable.Snapshot{}, pathauthority.Reference{}, err
 	}
-	factsVersion, located := snapshotFactVersion(version)
-	switch factsVersion {
-	case snapshotV10, previousSnapshotVersion, legacySnapshotVersion, hookPlacementSnapshotVersion, installedSnapshotVersion, treeMembersSnapshotVersion, codexHomeSnapshotVersion, retainedAssetSnapshotVersion, hookEvidenceVersion:
-		codec, err := currentSnapshotCodec(ctx)
-		if err != nil {
-			return durable.Snapshot{}, pathauthority.Reference{}, err
-		}
-		if located {
-			image, err := unmarshalImage(content, codec)
-			return image.Snapshot(), image.Reference(), err
-		}
-		snapshot, err := decodeSupported(content, version, codec)
-		return snapshot, pathauthority.Reference{}, err
-	case retiredStatefileVersion:
+	if version == retiredStatefileVersion {
 		snapshot, err := decodeRetiredStatefile(content)
 		return snapshot, pathauthority.Reference{}, err
-	default:
-		return durable.Snapshot{}, pathauthority.Reference{}, unsupportedStatefileVersion(version)
 	}
+	return codec.decode(ctx, content, version)
 }
 
 func statefileDocumentVersion(content []byte) (int, error) {
@@ -104,21 +89,20 @@ func decodeSupported(content []byte, version int, codec snapshotCodec) (durable.
 
 func decodeSnapshotDocument[Aggregate aggregateStateRecord](content []byte, version int, codec snapshotCodec) (durable.Snapshot, error) {
 	var persisted snapshotDocumentDTO[Aggregate]
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&persisted); err != nil {
-		return durable.Snapshot{}, err
-	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); err == nil {
-		return durable.Snapshot{}, fmt.Errorf("statefile contains multiple JSON values")
-	} else if err != io.EOF {
+	if err := decodeRecord(content, &persisted); err != nil {
 		return durable.Snapshot{}, err
 	}
 	if persisted.Version != version {
 		return durable.Snapshot{}, unsupportedStatefileVersion(persisted.Version)
 	}
 	return persisted.canonical(version, codec)
+}
+
+// statefileDocumentVersion already checked for duplicate keys and trailing input.
+func decodeRecord[T any](content []byte, record *T) error {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(record)
 }
 
 func unsupportedStatefileVersion(version int) error {
@@ -134,7 +118,7 @@ func unsupportedStatefileVersion(version int) error {
 	)
 }
 
-// Marshal renders one canonical Snapshot as deterministic current JSON.
+// Marshal preserves the canonical snapshot bytes used by recovery journals.
 func Marshal(snapshot durable.Snapshot) ([]byte, error) {
 	codec, err := currentSnapshotCodec(context.Background())
 	if err != nil {
@@ -147,8 +131,11 @@ func marshalSnapshot(snapshot durable.Snapshot, codec snapshotCodec) ([]byte, er
 	if err := codec.validateSnapshotForPersistence(snapshot); err != nil {
 		return nil, err
 	}
-	persisted := persistedSnapshot(snapshot)
-	content, err := json.MarshalIndent(persisted, "", "  ")
+	return marshalState(stateImageRecord{snapshotDTO: persistedSnapshot(snapshot)})
+}
+
+func marshalState(record stateImageRecord) ([]byte, error) {
+	content, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return nil, err
 	}

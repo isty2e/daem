@@ -133,7 +133,7 @@ func TestNativeOwnershipTransitionWithPiCommand(t *testing.T) {
 				if code != 0 {
 					t.Fatalf("ownership transition with real command failed: %d %s %s", code, stdout, stderr)
 				}
-				launched, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, f.LaunchState))
+				launched, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, f.LaunchState))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -169,7 +169,7 @@ func TestNativeOwnershipTransitionWithPiCommand(t *testing.T) {
 				if info, err := os.Stat(g.Destination); err != nil || info.Mode().Perm() != 0o600 {
 					t.Fatal("transition changed private permissions", err)
 				}
-				final, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+				final, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 				paths, keys := 0, 2
 				if mode == "adopt" {
 					paths, keys = 1, 0
@@ -252,7 +252,7 @@ ownership = "document"
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+	before, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 	if err != nil || len(before.ManagedPaths()) != 1 {
 		t.Fatal("expected one dedicated baseline before removal", err)
 	}
@@ -280,18 +280,18 @@ source = "next.toml"
 	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, added), "notify = true\n", true)
 	nativefixture.RequireRecoveryDryRun(t, fixture, "needs_finalize", "clean_after")
 	f.Require(t, "recover", "--yes")
-	retained, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+	retained, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 	if err != nil || len(retained.ManagedPaths()) != 1 || !retained.ManagedPaths()[0].Equal(before.ManagedPaths()[0]) {
 		t.Fatal("earlier recovery altered the deferred dedicated baseline", err)
 	}
 	testkit.AssertPathMissing(t, obsolete)
 
 	f.Require(t, "apply", "--yes")
-	launch, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, f.LaunchState))
+	launch, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, f.LaunchState))
 	if err != nil || len(launch.ManagedPaths()) != 1 || !launch.ManagedPaths()[0].Equal(before.ManagedPaths()[0]) {
 		t.Fatal("retirement happened before the interposed command", err)
 	}
-	final, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+	final, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 	if err != nil || len(final.ManagedPaths()) != 0 || len(final.ManagedAggregates()) != 2 {
 		t.Fatal("final phase did not retire exactly the dedicated file", err)
 	}
@@ -307,7 +307,7 @@ func TestNativeWholeAdoptionRecoveryAfterPiCommand(t *testing.T) {
 			for _, boundary := range []string{"before-state", "state"} {
 				t.Run(string(selected)+"/"+string(scope)+"/"+boundary, func(t *testing.T) {
 					f, g := nativeTransitionCommandFixture(t, selected, scope, "adopt")
-					prior, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+					prior, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 					if err != nil || len(prior.ManagedPaths()) != 0 || len(prior.ManagedAggregates()) != 1 {
 						t.Fatal("adoption interruption fixture has no unique real key-to-whole transition", err)
 					}
@@ -326,7 +326,7 @@ func TestNativeWholeAdoptionRecoveryAfterPiCommand(t *testing.T) {
 						t.Fatal("state-only adoption did not preserve its actual journal")
 					}
 					f.Require(t, "recover", "--yes")
-					state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+					state, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 					paths, keys := 0, 1
 					if boundary == "state" {
 						paths, keys = 1, 0
@@ -353,7 +353,7 @@ func TestNativeNarrowingCommitSurvivesLaterCommandFailure(t *testing.T) {
 			if code, _, _ := f.Run("apply", "--yes"); code == 0 {
 				t.Fatal("failed command was reported as successful")
 			}
-			state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+			state, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 			if err != nil || len(state.ManagedPaths()) != 0 || len(state.ManagedAggregates()) != 2 {
 				t.Fatal("later command failure undid committed narrowing ownership", err)
 			}
@@ -405,7 +405,7 @@ func TestNativeNarrowingDoesNotAdoptCommandChanges(t *testing.T) {
 				}
 				testkit.AssertFileContent(t, g.Destination, changed)
 				testkit.AssertFileContent(t, f.Calls, "install\ninstall\n")
-				state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+				state, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 				if err != nil || len(state.ManagedPaths()) != 0 || len(state.ManagedAggregates()) != 2 {
 					t.Fatal("invocation conflict lost committed key ownership", err)
 				}

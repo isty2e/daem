@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how to interpret recorded management and recovery evidence across compatible versions. The [statefile codec](../../../internal/assurance/statefile), [output registry](../../../internal/output/ownership/store), [carrier registry](../../../internal/effect/storage/carrierclaim), [journal codec](../../../internal/effect/journal/record) and [file-set codec](../../../internal/effect/fileset) implement the exact field, ordering and encoding rules. Manifest, lock, CLI and durable data versions are independent. [State image tests](../../../internal/assurance/statefile/image_codec_test.go) cover mixed baselines and version selection; [file-set tests](../../../internal/effect/fileset/reference_test.go) cover reference-image validation and older-reader refusal.
+Define how to interpret recorded management and recovery evidence across compatible versions. The [statefile codec](../../../internal/assurance/statefile), [output registry](../../../internal/output/ownership/store), [carrier registry](../../../internal/effect/storage/carrierclaim), [journal codec](../../../internal/effect/journal/record) and [file-set codec](../../../internal/effect/fileset) implement the exact field, ordering and encoding rules. Manifest, lock, CLI and durable data versions are independent. [State image tests](../../../internal/assurance/statefile/image_codec_test.go) cover mixed baselines and historical formats; [file-set tests](../../../internal/effect/fileset/reference_test.go) cover reference-image validation and older-reader refusal.
 
 ## Requirements
 
@@ -12,22 +12,15 @@ Daem SHALL distinguish installed baselines, native document commits, pending car
 
 #### Scenario: Choose a statefile encoding
 
-- **WHEN** daem writes a snapshot
-- **THEN** choose the first applicable row by recorded facts, including [script evidence](#requirement-preserve-script-evidence-independently-of-file-management), rather than the highest version:
+- **WHEN** daem serializes a new physical State file
+- **THEN** write v24 regardless of the facts present. Include `statefile_reference` only for a selected lookup location. Preserve the distinction between a missing reference and an observed location. Reject null, incomplete or conflicting references. A comparison identity alone is not a locator.
+- **AND** do not select a different version when adding or removing [script evidence](#requirement-preserve-script-evidence-independently-of-file-management) or other optional facts. Earlier development builds need not read the new file.
 
-| Statefile contents, in precedence order | Without recorded statefile location | With recorded statefile location |
-| --- | --- | --- |
-| An encoded `hook_asset_evidence` or a script row with `prepared_targets` and `legacy_targets` (including empty arrays) | v22 | v23 |
-| A hook asset retained for a released handler | v20 | v21 |
-| Recorded ordinary Codex output home, plugin claim home, or pending operation home | v18 | v19 |
-| Copied-skill shipped path membership | v16 | v17 |
-| Installed-content digest without membership | v14 | v15 |
-| Legacy baselines with selected Claude global hook settings path | v12 | v13 |
-| Other state using legacy baselines | v10 | v11 |
+Read v8–v23 under their original rules without rewriting on read. V8 combines process and working-directory outcomes; v10 introduced RFC 6901 `key_path`. From v10 through v23, even versions lack a recorded location and the following odd version requires one. The successive pairs add Claude hook placement, installed digests, tree membership, Codex homes, retained installations, then hook evidence. V20/v21 require retention without hook evidence; v22/v23 require hook evidence. A snapshot may mix installed and older digests.
 
-Statefile v20 and v21 require at least one managed hook asset with `retain_installation: true` and no fact requiring v22/v23. Earlier formats cannot represent retention. When management ends, daem leaves a retained file in place. A replacement or later fresh takeover does not inherit this flag.
+The physical write rule does not change [journal encodings](#requirement-use-the-journal-format-that-supports-its-recovery-obligations) or the obligation to restore exact recorded bytes. Registries keep their own encodings.
 
-One snapshot may include both installed and older digests. Statefile v10 introduced RFC 6901 `key_path` for aggregate contributions. V8 and v9 remain readable without a rewrite; the v8 reader translates the old combined process/working-directory reason. A recorded lookup location is distinct from the filesystem comparison identity. Existing usable legacy files may keep their encoding; files may have different versions, but one registry uses one encoding.
+When management ends, daem leaves a retained file in place. A replacement or later fresh takeover does not inherit retention.
 
 The optional `native_document_commit` advances only on a real native file mutation that would otherwise leave recorded state unchanged. It distinguishes rollback from finalization. A no-op does not advance it.
 
@@ -40,7 +33,7 @@ The optional `native_document_commit` advances only on a real native file mutati
 
 - **WHEN** daem gives back a handler with a confirmed use or [possible current reference](../hooks/spec.md#scenario-release-a-possible-reference-while-another-user-remains), another confirmed managed user remains and the installation itself is not being returned
 - **THEN** record retention on that installation and preserve the surviving users even if the target list stays the same. Retention records a duty, not a new user or a verified input
-- **AND** when management later ends, leave the retained file in place. Ordinary departure can leave outstanding demand or preparation. Once no installation needs retention, the next write selects the encoding for the remaining facts
+- **AND** when management later ends, leave the retained file in place. Ordinary departure can leave outstanding demand or preparation.
 
 ### Requirement: Keep registry versions and reference roles independent
 
@@ -263,7 +256,7 @@ Daem SHALL preserve the exact location authority of located Codex management fac
 
 ### Requirement: Preserve script evidence independently of file management
 
-Statefile v22 and v23 SHALL store the input addresses verified for the managed handler’s current command. The managed installation owns its baseline, preparation, unattributed older targets and retention. Validate each record and their common State owner. A handler can retain an address without a managed file there. Neither a substitution nor a path row establishes that a request settled in this operation.
+State SHALL store the input addresses verified for the managed handler’s current command. The managed installation owns its baseline, preparation, unattributed older targets and retention. Validate each record and their common State owner. A handler can retain an address without a managed file there. Neither a substitution nor a path row establishes that a request settled in this operation.
 
 #### Scenario: Record an installation without copying the handler population
 
@@ -281,7 +274,7 @@ Statefile v22 and v23 SHALL store the input addresses verified for the managed h
 #### Scenario: Read older target lists
 
 - **WHEN** a script row has only the older nonempty `consumer_targets` for target evidence
-- **THEN** read it as unattributed `legacy_targets`, with no known preparation. Keep the old form on unrelated writes, including in a mixed snapshot. It does not by itself require v22/v23. Never expand it to hook identities
+- **THEN** read it as unattributed `legacy_targets`, with no known preparation. Keep the old form on unrelated writes, including in a mixed snapshot. Never expand it to hook identities
 - **AND** on a continuing installation, convert its row when the target evidence changes or **any** explicit request settles there, even for a target outside the old list. Subtract only the older targets actually accounted for. A merely planned acceptance that waits causes no conversion. Reject a row without either form and new fields in older encodings. Reads need no recipe, lock, live file or rewrite
 
 #### Scenario: A new tool joins an older installation
@@ -333,4 +326,4 @@ Statefile v22 and v23 SHALL store the input addresses verified for the managed h
 - **WHEN** ordinary or native forward recovery compares an operation with its before and after State
 - **THEN** derive each managed script identity from its own image. For an old row use its original `consumer_targets`. For a new row use only the sorted, distinct targets of confirmed substitutions for the same owner, asset, scope and destination in that image. Do not substitute a preparation, legacy coverage, literal paths, accepted requests or a file action’s request targets
 - **AND** a retained substitution without a path row yields no path identity. Distinguish this from an existing row with no confirmed substitutions. An empty projection neither authorizes nor forbids a qualified creation or repair. Use a distinct before identity when the projections differ, even at the same address
-- **AND** preserve each image’s encoding, evidence and retention, including through v29 release. Read historic journals under their original rules without consulting current recipes or aliases. After the last new fact leaves, select the encoding for the remaining facts. An earlier reader must preserve the facts exactly or refuse before effects
+- **AND** preserve each image’s encoding, evidence and retention, including through v29 release. Read historic journals under their original rules without consulting current recipes or aliases. An earlier reader must preserve the facts exactly or refuse before effects

@@ -4,7 +4,6 @@ package apply
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -171,11 +170,11 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := statefile.UnmarshalImage(initial)
-			if err != nil {
+			initialState, initialRef, err := statefile.DecodePersisted(t.Context(), initial)
+			if err != nil || initialRef.IsZero() {
 				t.Fatal("fresh apply did not write a located State image", err)
 			}
-			legacy, err := statefile.Marshal(image.Snapshot())
+			legacy, err := statefile.Marshal(initialState)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,17 +195,6 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 				}
 			} else if !os.IsNotExist(err) {
 				t.Fatal(err)
-			}
-			var version struct{ Version int }
-			unlocatedVersion := 10
-			switch {
-			case image.Snapshot().HasRecordedCodexHome():
-				unlocatedVersion = 18
-			case image.Snapshot().HasInstalledHashes():
-				unlocatedVersion = 14
-			}
-			if err := json.Unmarshal(legacy, &version); err != nil || version.Version != unlocatedVersion {
-				t.Fatal("fixture did not begin with legacy State", err, version)
 			}
 			identity, err := os.Stat(paths.StatefilePath)
 			if err != nil {
@@ -259,18 +247,12 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if qualificationErr == nil {
-				if _, err := statefile.UnmarshalImage(content); err != nil {
-					t.Fatal("eligible write did not consume a converted State image", err)
-				}
-			} else {
-				if err := json.Unmarshal(content, &version); err != nil || version.Version != unlocatedVersion {
-					t.Fatal("deferred conversion did not preserve the usable unlocated State format", err, version)
-				}
+			afterState, ref, err := statefile.DecodePersisted(t.Context(), content)
+			if err != nil || ref.IsZero() != (qualificationErr != nil) {
+				t.Fatal("State location disagrees with conversion qualification", err)
 			}
-			afterState, _, err := statefile.DecodePersisted(t.Context(), content)
-			if err != nil || !afterState.OrdinaryCodexHome().Equal(image.Snapshot().OrdinaryCodexHome()) {
-				t.Fatal("metadata conversion or deferral changed the Codex placement", err)
+			if !afterState.OrdinaryCodexHome().Equal(initialState.OrdinaryCodexHome()) {
+				t.Fatal("metadata conversion or deferral changed the Codex placement")
 			}
 			if foreignState != "" {
 				content, err := os.ReadFile(foreignState)

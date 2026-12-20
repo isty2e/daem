@@ -10,7 +10,7 @@ import (
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 )
 
-// Codec implements the canonical durable snapshot codec with the current statefile schema.
+// Codec preserves the canonical snapshot encoding used in recovery journals.
 type Codec struct{}
 
 func (Codec) physicalImageFacts(ctx context.Context) (snapshotCodec, error) {
@@ -19,12 +19,12 @@ func (Codec) physicalImageFacts(ctx context.Context) (snapshotCodec, error) {
 
 var _ durable.SnapshotCodec = Codec{}
 
-// Encode renders one canonical Snapshot as deterministic statefile JSON.
+// Encode renders one canonical Snapshot as deterministic JSON.
 func (Codec) Encode(snapshot durable.Snapshot) ([]byte, error) {
 	return Marshal(snapshot)
 }
 
-// Decode parses one strict statefile JSON value into canonical durable state.
+// Decode parses one strict journal snapshot into canonical durable state.
 func (Codec) Decode(content []byte) (durable.Snapshot, error) {
 	return Decode(content)
 }

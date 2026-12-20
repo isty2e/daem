@@ -127,7 +127,7 @@ func testHostRouteRejectsStateDirReplacement(t *testing.T, replaceDuringCommand 
 	if readErr != nil {
 		t.Fatalf("read moved statefile: %v", readErr)
 	}
-	snapshot, decodeErr := statefile.DecodePersistedFacts(t.Context(), content)
+	snapshot, _, decodeErr := statefile.DecodePersisted(t.Context(), content)
 	if decodeErr != nil {
 		t.Fatalf("decode moved statefile: %v", decodeErr)
 	}

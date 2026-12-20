@@ -135,7 +135,7 @@ func TestRunUnmanageExtensionReleasesClaimAfterManualManifestOmission(t *testing
 
 func assertUnmanageSnapshotUnchanged(t *testing.T, path string, before []byte) {
 	t.Helper()
-	previous, err := statefile.DecodePersistedFacts(t.Context(), before)
+	previous, _, err := statefile.DecodePersisted(t.Context(), before)
 	if err != nil {
 		t.Fatal(err)
 	}

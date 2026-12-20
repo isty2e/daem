@@ -43,8 +43,8 @@ func TestNativeApplySeparatesPhysicalStateAndJournalEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.UnmarshalImage(content)
-	if err != nil || !image.Snapshot().Equal(result.State) {
+	savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+	if err != nil || savedRef.IsZero() || !savedState.Equal(result.State) {
 		t.Fatal("native publication lost its selected image codec", err)
 	}
 	entries, err := os.ReadDir(input.Paths.RecoveryDir)
@@ -103,7 +103,6 @@ func TestCancelledNativeApplyRebuildsPhysicalCodecForSettlement(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	input.StatefileCodec = stateimage.Physical(t, cancelBoundStateCodec{ctx, input.StatefileCodec})
 	freshCodecs := input.RecoveryCodecs
 	rebuilt := 0
 	input.RecoveryCodecs = func(ctx context.Context) (aggregate.CodecCatalog, durable.SnapshotCodec, statefile.PhysicalCodec, error) {
@@ -150,35 +149,20 @@ func TestCancelledNativeApplyRebuildsPhysicalCodecForSettlement(t *testing.T) {
 	requireNoStateCodecJournal(t, input.Paths.RecoveryDir)
 }
 
-type cancelBoundStateCodec struct {
-	ctx   context.Context
-	codec statefile.PhysicalCodec
-}
-
-func (codec cancelBoundStateCodec) Encode(snapshot durable.Snapshot) ([]byte, error) {
-	if err := codec.ctx.Err(); err != nil {
-		return nil, err
-	}
-	return codec.codec.EncodeState(snapshot)
-}
-
-func (codec cancelBoundStateCodec) Decode(content []byte) (durable.Snapshot, error) {
-	if err := codec.ctx.Err(); err != nil {
-		return durable.Snapshot{}, err
-	}
-	return codec.codec.DecodeState(content)
-}
-
 func selectImageState(t *testing.T, input *NativeApplyInput) {
 	t.Helper()
-	physical := stateimage.NewCodec(t, input.Paths.StatefilePath)
-	content, err := physical.EncodeState(input.CurrentState)
+	observed, err := mutation.ObservePersistedDirectoryEntryAuthority(input.Paths.StatefilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := statefile.MarshalImage(input.CurrentState, observed.Reference())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(input.Paths.StatefilePath, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	physical := stateimage.NewCodec(t, input.Paths.StatefilePath)
 	input.StatefileCodec = physical
 	catalog, journalCodec := input.Codecs, input.StateCodec
 	input.RecoveryCodecs = func(context.Context) (aggregate.CodecCatalog, durable.SnapshotCodec, statefile.PhysicalCodec, error) {

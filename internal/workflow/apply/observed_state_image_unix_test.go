@@ -65,11 +65,11 @@ func TestApplyWorkflowsPreserveObservedStateImageAndAlias(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := statefile.UnmarshalImage(content)
-			if err != nil || !image.Reference().Equal(reference) {
+			savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+			if err != nil || !savedRef.Equal(reference) {
 				t.Fatal("workflow downgraded State or replaced its observed alias", err)
 			}
-			if !native && image.Snapshot().NativeDocumentCommit() != 21 {
+			if !native && savedState.NativeDocumentCommit() != 21 {
 				t.Fatal("ordinary apply changed unrelated native commit facts")
 			}
 		})
@@ -97,11 +97,7 @@ func seedWorkflowStateImage(t *testing.T, paths daempaths.Paths) pathauthority.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.NewStateImage(snapshot, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := statefile.MarshalImage(image)
+	content, err := statefile.MarshalImage(snapshot, reference)
 	if err != nil {
 		t.Fatal(err)
 	}

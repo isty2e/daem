@@ -37,8 +37,8 @@ func TestMissingPhysicalStateSelectsLocatedSuccessorWithoutCreatingMetadata(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := UnmarshalImage(content)
-			if err != nil || image.Reference().IsZero() {
+			_, imageRef, err := DecodePersisted(t.Context(), content)
+			if err != nil || imageRef.IsZero() {
 				t.Fatal("new State did not select a located successor", err)
 			}
 			if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
@@ -88,8 +88,8 @@ func TestPhysicalStateRetainsRecordedAliasAndGuardsUnrelatedReferenceChanges(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := UnmarshalImage(after)
-	if err != nil || !image.Snapshot().Equal(next) || !image.Reference().Equal(recorded) {
+	saved, imageRef, err := DecodePersisted(t.Context(), after)
+	if err != nil || !saved.Equal(next) || !imageRef.Equal(recorded) {
 		t.Fatal("physical update did not retain its recorded alias", err)
 	}
 	for _, input := range [][]byte{content, after} {
@@ -97,11 +97,7 @@ func TestPhysicalStateRetainsRecordedAliasAndGuardsUnrelatedReferenceChanges(t *
 			t.Fatal("selected codec rejected its own Before or successor", err)
 		}
 	}
-	unrelated, err := NewStateImage(before, observed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed, err := MarshalImage(unrelated)
+	changed, err := MarshalImage(before, observed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +150,8 @@ func TestMovedOrdinaryStateAcceptsBeforeAndSuccessorPhysicalReferences(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := UnmarshalImage(after)
-	if err != nil || !image.Reference().Equal(statePhysicalReference(t, newPath)) {
+	_, imageRef, err := DecodePersisted(t.Context(), after)
+	if err != nil || !imageRef.Equal(statePhysicalReference(t, newPath)) {
 		t.Fatal("moved State did not select its observed current reference", err)
 	}
 	for _, content := range [][]byte{before, after} {
@@ -198,32 +194,7 @@ func TestPhysicalStateEnvelopeUsesTheOperationSelectedFactCatalog(t *testing.T) 
 	}
 }
 
-func TestPersistedFactsAdmitLocatedStateWithoutChangingSnapshotCodec(t *testing.T) {
-	snapshot, err := durable.NewSnapshot(durable.SnapshotInput{NativeDocumentCommit: 17})
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err := NewStateImage(snapshot, statePhysicalReference(t, filepath.Join(t.TempDir(), "state.json")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := MarshalImage(image)
-	if err != nil {
-		t.Fatal(err)
-	}
-	facts, err := DecodePersistedFacts(t.Context(), content)
-	if err != nil || !facts.Equal(snapshot) {
-		t.Fatal("persisted facts lost a readable physical image", err)
-	}
-	if _, err := Decode(content); err == nil {
-		t.Fatal("physical facts widened the frozen Snapshot codec")
-	}
-	if _, err := DecodePersistedFacts(t.Context(), []byte(`{"version":11}`)); err == nil {
-		t.Fatal("physical facts bypassed required self-reference validation")
-	}
-}
-
-func TestLegacyPhysicalStateKeepsItsFormatWithoutMaskingObservationFailures(t *testing.T) {
+func TestLegacyPhysicalStateUpgradesOnlyOnWriteWithoutInventingLocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	frozen, err := Marshal(durable.EmptySnapshot())
 	if err != nil {
@@ -237,14 +208,16 @@ func TestLegacyPhysicalStateKeepsItsFormatWithoutMaskingObservationFailures(t *t
 		t.Fatal(err)
 	}
 	encoded, err := state.Codec().EncodeState(state.Snapshot())
-	if err != nil || !bytes.Equal(encoded, frozen) {
-		t.Fatal("observation changed the recorded legacy format", err)
+	if err != nil || !bytes.Contains(encoded, []byte(`"version": 24`)) {
+		t.Fatal("new State did not use the current format", err)
 	}
-	image, err := NewStateImage(durable.EmptySnapshot(), statePhysicalReference(t, path))
-	if err != nil {
-		t.Fatal(err)
+	if facts, ref, err := DecodePersisted(t.Context(), encoded); err != nil || !facts.Equal(state.Snapshot()) || !ref.IsZero() {
+		t.Fatal("unlocated State changed on round trip", err)
 	}
-	intervening, err := MarshalImage(image)
+	if onDisk, err := os.ReadFile(path); err != nil || !bytes.Equal(onDisk, frozen) {
+		t.Fatal("observation rewrote the legacy file", err)
+	}
+	intervening, err := MarshalImage(durable.EmptySnapshot(), statePhysicalReference(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,11 +241,7 @@ func statePhysicalReference(t *testing.T, path string) pathauthority.Reference {
 
 func writePhysicalStateImage(t *testing.T, path string, snapshot durable.Snapshot, reference pathauthority.Reference) []byte {
 	t.Helper()
-	image, err := NewStateImage(snapshot, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := MarshalImage(image)
+	content, err := MarshalImage(snapshot, reference)
 	if err != nil {
 		t.Fatal(err)
 	}

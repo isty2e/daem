@@ -114,11 +114,7 @@ func TestStatePreservesLocatedAndLegacyCodexOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := NewStateImage(facts, self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	located, err := MarshalImage(image)
+	located, err := MarshalImage(facts, self)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +126,7 @@ func TestStatePreservesLocatedAndLegacyCodexOperations(t *testing.T) {
 		older   string
 	}{
 		{"plain", plain, pathauthority.Reference{}, "18", "16"},
-		{"located", located, self, "19", "17"},
+		{"located", located, self, "24", "17"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			decoded, reference, err := DecodePersisted(t.Context(), test.content)
