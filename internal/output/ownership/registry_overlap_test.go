@@ -236,7 +236,8 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownNested, err := NewActiveClaim(alternateChild.Address(), own)
+	similarChild := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "Cafe.json", "child")))
+	ownNested, err := NewActiveClaim(similarChild.Address(), own)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,6 +285,7 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 		{name: "retained entry distinguishes sibling subtree", claims: []Claim{ownClaim, nestedSibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
 		{name: "separate entries in one before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, true}}},
 		{name: "sibling missing beside visible entry", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, false}}},
+		{name: "present child under a distinct stored parent", claims: []Claim{ownClaim, ownNested}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownNested, true}}},
 		{name: "missing descendant does not distinguish its parent", claims: []Claim{ownClaim, ownNested}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownNested, false}}, stale: true},
 		{name: "both missing in before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, false}, {ownSimilar, false}}, stale: true},
 		{name: "same owner without joint observation", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, stale: true},

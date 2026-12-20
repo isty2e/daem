@@ -275,8 +275,9 @@ func (provisional Provisional) MatchesMissingExact(exact Exact) bool {
 }
 
 // SiblingEvidence separates current visibility from the journal observation.
-// ObservedTogether requires a visible entry at the path to restore and a
-// known presence or absence at the other path in the same before image.
+// ObservedTogether means that before any writes, one journal recorded
+// the entry to restore as present and the other path as present or absent.
+// These observations require a stable namespace; capture is not atomic.
 type SiblingEvidence struct {
 	OtherExistingDepth int
 	ObservedTogether   bool
@@ -297,9 +298,15 @@ func (provisional Provisional) DistinguishesSibling(previous, other Exact, evide
 	modes := darwinFilesystemModes(previous.Witness())
 	depth := len(modes)
 	if evidence.ObservedTogether {
+		// Two present paths have keys derived from stored names. Even
+		// through an alias, a child keeps its parent's prefix, so the
+		// MayOverlap guard above already ruled out that case.
+		if evidence.OtherExisted {
+			return true
+		}
 		// A missing name beside a visible entry cannot name that entry.
 		// A missing descendant says nothing about its first component.
-		if _, sibling := provisional.namespace.ImmediateChildName(other); sibling || evidence.OtherExisted {
+		if _, sibling := provisional.namespace.ImmediateChildName(other); sibling {
 			return true
 		}
 	}
