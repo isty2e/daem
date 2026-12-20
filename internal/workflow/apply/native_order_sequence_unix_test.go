@@ -12,17 +12,18 @@ import (
 	"testing"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute/configrelation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/target"
-	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -42,7 +43,8 @@ func TestNativeOrderCompletionAndDeferralPartitionPhysicalDocuments(t *testing.T
 			writeRelationOrderTestFile(t, server, string(original))
 			writeRelationOrderTestFile(t, tui, string(original))
 			initial := relationOrderTestReconciliation(t, paths, locked, nil)
-			observation, err := relationhost.ObserveOrder(relationhost.OrderInput{Paths: paths, Lockfile: locked, Constraint: locked.Locked.OrderConstraints()[0]})
+			work := relationOrderTestWork(t, paths, locked)
+			observation, err := work[0].Binding.Observe(nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,12 +62,11 @@ func TestNativeOrderCompletionAndDeferralPartitionPhysicalDocuments(t *testing.T
 				t.Fatal(err)
 			}
 			planned := applyAuthorityTestPlan(t)
-			planned.context.Lockfile = locked
-			planned.context.Selection, err = targetselection.ForDiagnostics([]string{string(target.TargetOpenCode)})
-			if err != nil {
-				t.Fatal(err)
-			}
 			planned.assessment = readiness.Assessment{Reconciliation: initial}
+			if _, err := admittedOrderClassFacts(planned); err == nil {
+				t.Fatal("a mutation was reserved without its assessed order surface")
+			}
+			planned.assessment.Orders = work
 			planned.nativePlan = &nativePlanInputs{orders: []selecteddoc.SelectedDocumentEdit{native}}
 			classes, err := admittedOrderClassFacts(planned)
 			if err != nil || len(classes) != 1 || !classes[0].requiresMutation || !applyOrderScheduleFacts(classes)[0].requiresMutation {
@@ -75,9 +76,9 @@ func TestNativeOrderCompletionAndDeferralPartitionPhysicalDocuments(t *testing.T
 			defer projectRoot.Close()
 			options := runOptions{
 				projectRoot: projectRoot, executionGuard: testApplyExecutionGuard(t, paths),
-				orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders()),
+				orderWork: work, orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders()),
 			}
-			prepared, err := prepareNativeOrderConvergence(t.Context(), paths, locked, initial, []selecteddoc.SelectedDocumentEdit{native}, options)
+			prepared, err := prepareNativeOrderConvergence(t.Context(), initial, []selecteddoc.SelectedDocumentEdit{native}, options)
 			if err != nil || len(prepared.results) != 1 {
 				t.Fatal("native preparation required the unrelated ordinary actor", prepared, err)
 			}
@@ -122,7 +123,7 @@ func TestNativeOrderCompletionAndDeferralPartitionPhysicalDocuments(t *testing.T
 				}
 				return nil
 			}
-			result, err := runRelationOrderConvergence(t.Context(), paths, locked, initial, options)
+			result, err := runRelationOrderConvergence(t.Context(), paths, initial, options)
 			if err != nil || result.actionCount != 1 || checks != 1 || len(result.results) != 2 {
 				t.Fatal("mixed physical sequences did not converge independently", result, checks, err)
 			}
@@ -141,7 +142,14 @@ func TestNativeOrderCompletionAndDeferralPartitionPhysicalDocuments(t *testing.T
 func TestNativeClasslessRetirementMatchesAnActorWithoutOrderDecision(t *testing.T) {
 	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
 	paths := relationOrderTestPaths(t, fixture.root)
-	edits, err := relationhost.ObserveOpenCodeRetirementEdits(paths, lock.File{}, target.ScopeProject, []durablecarrier.ManagedCarrierClaim{fixture.claim})
+	view, _ := hostsurfacecatalog.Product().LookupExtensionCell(target.TargetOpenCode, target.ScopeProject, desiredextension.CarrierOpenCodePlugin)
+	admission, _ := view.OrderAdmission()
+	binding, err := relationhost.BindRetirement(paths, lock.File{}, admission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := runOptions{orderWork: []readiness.OrderWork{{Binding: binding}}}
+	edits, err := binding.ObserveRetirement([]durablecarrier.ManagedCarrierClaim{fixture.claim}, observerelation.OrderHandoffs{})
 	if err != nil || len(edits) == 0 {
 		t.Fatal(err)
 	}
@@ -149,7 +157,7 @@ func TestNativeClasslessRetirementMatchesAnActorWithoutOrderDecision(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := prepareNativeOrderConvergence(t.Context(), paths, lock.File{}, result, edits, runOptions{})
+	prepared, err := prepareNativeOrderConvergence(t.Context(), result, edits, options)
 	if err != nil || len(prepared.results) != 0 || len(prepared.reconciliation.RelationOrders()) != 0 || fixture.executorCalls != 0 {
 		t.Fatal("classless actor needed a fabricated order decision or host work", prepared, err)
 	}
@@ -159,7 +167,7 @@ func TestNativeClasslessRetirementMatchesAnActorWithoutOrderDecision(t *testing.
 		}
 	}
 	writeRelationOrderTestFile(t, edits[0].SelectedPath(), `{"plugin":["changed-after-planning@1"]}`)
-	if _, err := prepareNativeOrderConvergence(t.Context(), paths, lock.File{}, result, edits, runOptions{}); err == nil {
+	if _, err := prepareNativeOrderConvergence(t.Context(), result, edits, options); err == nil {
 		t.Fatal("changed classless CAS evidence kept its reserved actor")
 	}
 }
@@ -171,9 +179,10 @@ func TestNativeExactActorRefusesDriftAndKeepsTypedObservationFailure(t *testing.
 	path := filepath.Join(root, ".opencode", "opencode.json")
 	writeRelationOrderTestFile(t, path, `{"plugin":["alpha@1","beta@1"]}`)
 	initial := relationOrderTestReconciliation(t, paths, locked, nil)
+	work := relationOrderTestWork(t, paths, locked)
 	observe := func() selecteddoc.SelectedDocumentEdit {
 		t.Helper()
-		observation, err := relationhost.ObserveOrder(relationhost.OrderInput{Paths: paths, Lockfile: locked, Constraint: locked.Locked.OrderConstraints()[0]})
+		observation, err := work[0].Binding.Observe(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,13 +199,13 @@ func TestNativeExactActorRefusesDriftAndKeepsTypedObservationFailure(t *testing.
 		return selecteddoc.SelectedDocumentEdit{}
 	}
 	exact := observe()
-	options := runOptions{orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders())}
+	options := runOptions{orderWork: work, orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders())}
 	if err := requireNativeSelectedActors([]selecteddoc.SelectedDocumentEdit{exact}, nil); err != nil {
 		t.Fatal("a checked exact native document invented a mutation actor", err)
 	}
 	writeRelationOrderTestFile(t, path, `{"plugin":["beta@1","alpha@1"]}`)
 	changed := observe()
-	if _, err := prepareNativeOrderConvergence(t.Context(), paths, locked, initial, []selecteddoc.SelectedDocumentEdit{exact}, options); err == nil {
+	if _, err := prepareNativeOrderConvergence(t.Context(), initial, []selecteddoc.SelectedDocumentEdit{exact}, options); err == nil {
 		t.Fatal("an exact native document drifted into the ordinary channel")
 	}
 	if requireNativeSelectedActors([]selecteddoc.SelectedDocumentEdit{changed}, nil) == nil ||
@@ -207,7 +216,7 @@ func TestNativeExactActorRefusesDriftAndKeepsTypedObservationFailure(t *testing.
 		t.Fatal("matched selected publication actor was refused", err)
 	}
 	writeRelationOrderTestFile(t, path, `{`)
-	blocked, err := prepareNativeOrderConvergence(t.Context(), paths, locked, initial, []selecteddoc.SelectedDocumentEdit{exact}, options)
+	blocked, err := prepareNativeOrderConvergence(t.Context(), initial, []selecteddoc.SelectedDocumentEdit{exact}, options)
 	if !errors.Is(err, ErrRelationOrderBlock) || strings.Contains(err.Error(), root) ||
 		len(blocked.results) != 1 || blocked.results[0].Outcome() != RelationOrderNotAttempted {
 		t.Fatal("native observation lost its typed, path-neutral refusal", blocked.results, err)
@@ -229,7 +238,8 @@ func TestNativeSubsetWithoutDecisionIsNotTransferredToOrdinaryWriter(t *testing.
 			writeRelationOrderTestFile(t, server, `{"plugin":["alpha@1","beta@1"]}`)
 			writeRelationOrderTestFile(t, tui, `{"plugin":["foreign@1"]}`)
 			initial := relationOrderTestReconciliation(t, paths, locked, nil)
-			observation, err := relationhost.ObserveOrder(relationhost.OrderInput{Paths: paths, Lockfile: locked, Constraint: locked.Locked.OrderConstraints()[0]})
+			work := relationOrderTestWork(t, paths, locked)
+			observation, err := work[0].Binding.Observe(nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -253,8 +263,8 @@ func TestNativeSubsetWithoutDecisionIsNotTransferredToOrdinaryWriter(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			options := runOptions{orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders())}
-			prepared, err := prepareNativeOrderConvergence(t.Context(), paths, locked, initial, []selecteddoc.SelectedDocumentEdit{native}, options)
+			options := runOptions{orderWork: work, orderRiskBaseline: newRelationOrderRiskBaseline(initial.RelationOrders())}
+			prepared, err := prepareNativeOrderConvergence(t.Context(), initial, []selecteddoc.SelectedDocumentEdit{native}, options)
 			if err != nil || len(prepared.results) != 0 {
 				t.Fatal("empty native subset invented an order result", prepared, err)
 			}
@@ -265,7 +275,7 @@ func TestNativeSubsetWithoutDecisionIsNotTransferredToOrdinaryWriter(t *testing.
 			}
 			changed := `{"plugin":["beta@1","alpha@1"]}`
 			writeRelationOrderTestFile(t, tui, changed)
-			result, err := runRelationOrderConvergence(t.Context(), paths, locked, initial, options)
+			result, err := runRelationOrderConvergence(t.Context(), paths, initial, options)
 			if err != nil || result.actionCount != 0 || len(result.results) != 1 || string(readRelationOrderTestFile(t, tui)) != changed {
 				t.Fatal("a decisionless native subset acquired an ordinary mutation owner", result, err)
 			}

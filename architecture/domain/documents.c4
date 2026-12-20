@@ -86,10 +86,12 @@ model {
     documentCandidate = domainObject 'Composed document candidate' 'One candidate file and verified participant snapshots.' {
       description '''
         `compose.DocumentCandidate` is computed from one original document. Each selected codec proposes the edit for
-        its own disjoint region. Composition checks the combined result against the individual semantic expectations.
+        its own disjoint region. Each render must answer the current request using that original image, even if
+        the selected values match a previous read. Composition checks the combined result against each proposal.
         The caller must first establish one physical document and later qualify publication and recovery. For example,
         Codex MCP and native keys can change one `config.toml` without owning or rewriting each other's regions.
       '''
+      link ../../internal/realization/aggregate/composition.go 'Bind a codec reply to the request and input image'
       link ../../internal/realization/aggregate/compose/document.go 'Compose and re-read candidate projections'
       link ../../internal/realization/aggregate/compose/document_test.go 'Codex MCP plus native values, with and without an original file'
       link ../../internal/workflow/apply/native_shared_source_command_test.go 'Shared physical file versus separate documents'

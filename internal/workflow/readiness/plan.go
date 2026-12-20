@@ -3,13 +3,11 @@ package readiness
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	mcpobserve "github.com/isty2e/daem/internal/assurance/observe/mcp"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -21,6 +19,7 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
@@ -29,7 +28,6 @@ type assessmentPlanInput struct {
 	environment            desired.Environment
 	locked                 lock.File
 	carrierIntents         reconcilehostroute.CarrierIntents
-	selection              targetselection.Selection
 	selectedTargets        reconcile.SelectedTargets
 	selectedProjections    reconcile.SelectedProjections
 	supplyObservations     []observe.ExactSupplyObservation
@@ -47,105 +45,69 @@ type assessmentPlanInput struct {
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
 	ownershipObservations  []observe.OwnershipObservation
+	settings               setting.Control
 	relationObservations   relationobserve.Batch
 	extensionOrderFacts    []extensionOrderObservation
 	mcpContracts           []lock.LockedSubjectContract
 	nativeSources          []lockobserve.NativeSourceObservation
 	keyRemovals            *keyRemovalChecks
 	nativeNarrowings       []reconcile.NativeNarrowingAction
-	nativeWholeAdoptions   []reconcileprojection.NativeWholeAdoptionPlan
 }
 
-func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, removals skillRemovalChecks, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
-	aggregateConstraints := slices.Concat(input.aggregateInputs.hookAssetConstraints, input.aggregateInputs.nativeSourceConstraints)
-	projections := projectionPlanningInput{
-		hookProposals: input.aggregateInputs.hookProposals, hooks: input.aggregateInputs.hooks,
-		operationContext:       input.operationContext,
-		environment:            input.environment,
-		locked:                 input.locked.Locked,
-		selectedTargets:        input.selectedTargets,
-		selectedProjections:    input.selectedProjections,
-		supplyObservations:     input.supplyObservations,
-		currentState:           input.currentState,
-		managedPathStates:      input.managedInputs.states,
-		managedPathEvidence:    input.managedEvidence,
-		installedHookUses:      input.installedHookUses,
-		desiredHookUses:        input.desiredHookUses,
-		aggregateExpected:      input.aggregateInputs.expected,
-		aggregateDesired:       input.aggregateInputs.desired,
-		aggregateConstraints:   aggregateConstraints,
-		aggregateStates:        input.aggregateInputs.states,
-		aggregateEvidence:      input.aggregateInputs.evidence,
-		aggregateFailures:      input.aggregateInputs.failures,
-		aggregatePreconditions: input.aggregateInputs.preconditions,
-		manageUnmanagedMatches: input.manageUnmanagedMatches,
-		owner:                  input.owner,
-		ownership:              input.ownershipObservations,
-		codecs:                 input.codecs,
-		nativeNarrowings:       input.nativeNarrowings,
-		nativeWholeAdoptions:   input.nativeWholeAdoptions,
+// A carrier handoff changes relations, not file inputs. Both plans must
+// use the same decisions, including any return checks for a deletion.
+func planOutputs(ctx context.Context, input assessmentPlanInput) (reconcile.ResultInput, error) {
+	layout := input.aggregateInputs.documents
+	reads := reconcileprojection.DocumentEvidence{
+		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures, Preconditions: input.aggregateInputs.preconditions,
+		Settings: input.settings, Codecs: input.codecs,
 	}
-	managedPaths, aggregates, err := buildProjectionDecisions(projections)
+	aggregates, err := reads.Assess(layout, input.manageUnmanagedMatches, input.aggregateInputs.hookProposals)
 	if err != nil {
-		return assessmentDecisionPlan{}, err
+		return reconcile.ResultInput{}, fmt.Errorf("build managed aggregate decisions: %w", err)
 	}
-	blocked, err := input.keyRemovals.constraints(ctx, input, aggregates)
+	blocked, err := input.keyRemovals.constraints(ctx, input.paths, aggregates)
 	if err != nil {
-		return assessmentDecisionPlan{}, err
+		return reconcile.ResultInput{}, err
 	}
 	if len(blocked) != 0 {
-		projections.aggregateConstraints = append(projections.aggregateConstraints, blocked...)
-		managedPaths, aggregates, err = buildProjectionDecisions(projections)
+		layout, err = layout.WithConstraints(blocked)
 		if err != nil {
-			return assessmentDecisionPlan{}, err
+			return reconcile.ResultInput{}, err
+		}
+		aggregates, err = reads.Assess(layout, input.manageUnmanagedMatches, input.aggregateInputs.hookProposals)
+		if err != nil {
+			return reconcile.ResultInput{}, fmt.Errorf("build managed aggregate decisions: %w", err)
 		}
 	}
-	if err := removals.qualify(ctx, input, managedPaths); err != nil {
-		return assessmentDecisionPlan{}, err
+	// A script can be retired only after the remaining handlers are known.
+	managedPaths, err := planInstallations(input, aggregates)
+	if err != nil {
+		return reconcile.ResultInput{}, err
+	}
+	if err := qualifySkillRemovals(ctx, input.paths, input.environment.SkillSets(), input.environment.Unmanaged(), managedPaths); err != nil {
+		return reconcile.ResultInput{}, err
 	}
 	if input.selectedProjections.Restricted() {
-		result, err := reconcile.NewResult(reconcile.ResultInput{
+		return reconcile.ResultInput{
 			Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
-		})
-		return assessmentDecisionPlan{result: result}, err
+		}, nil
 	}
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:              input.locked,
+		Contracts:           input.locked.Locked.Subjects(),
 		SelectedTargets:     input.selectedTargets,
 		SelectedProjections: input.selectedProjections,
 		Context:             input.operationContext,
 		BlockedDependencies: blockedProjectionDependencies(managedPaths, aggregates),
 	})
 	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("plan delegate actions: %w", err)
+		return reconcile.ResultInput{}, fmt.Errorf("plan delegate actions: %w", err)
 	}
-	result, err := reconcile.NewResult(reconcile.ResultInput{
-		Context:          input.operationContext,
-		ManagedPaths:     managedPaths,
-		NativeNarrowings: input.nativeNarrowings,
-		Aggregates:       aggregates,
-		Relations:        carrier.relations,
-		RelationOrders:   relationOrderDecisions,
-		CarrierAdoptions: carrier.adoptions,
-		CarrierAbsences:  carrier.absences,
-		Delegates:        delegateActions,
-	})
-	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("assemble complete reconciliation result: %w", err)
-	}
-	mcpProjections, err := mcpobserve.ClassifyLockedProjections(mcpobserve.LockedProjectionBatchInput{
-		Contracts:     input.mcpContracts,
-		CurrentState:  input.currentState,
-		Evidence:      input.aggregateInputs.evidence,
-		Failures:      input.aggregateInputs.failures,
-		Preconditions: input.aggregateInputs.preconditions,
-		RetainedPiMCP: input.aggregateInputs.retainedPiMCP,
-		Codecs:        input.codecs,
-	})
-	if err != nil {
-		return assessmentDecisionPlan{}, fmt.Errorf("inspect MCP projection status: %w", err)
-	}
-	return assessmentDecisionPlan{result: result, projections: mcpProjections}, nil
+	return reconcile.ResultInput{
+		Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
+		NativeNarrowings: input.nativeNarrowings, ConversionMoves: input.settings.ConversionMoves(),
+		Delegates: delegateActions,
+	}, nil
 }
 
 type outputInventoryPlanInput struct {
@@ -160,8 +122,7 @@ type outputInventoryPlanInput struct {
 	inventory         reconcileprojection.AggregateInventory
 	managedEvidence   []observe.ManagedPathEvidence
 	installedHookUses reconcile.HookAssetUses
-	owner             stateauthority.Authority
-	ownership         []observe.OwnershipObservation
+	settings          setting.Control
 	codecs            aggregate.CodecCatalog
 }
 
@@ -178,18 +139,18 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 			SelectedTargets:   input.selectedTargets,
 			States:            input.managedInputs.states,
 			Evidence:          input.managedEvidence,
-			Owner:             input.owner,
-			Ownership:         input.ownership,
+			Settings:          input.settings,
 			InstalledHookUses: input.installedHookUses,
 		},
 	)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory paths: %w", err)
 	}
-	aggregates, err := input.inventory.Classify(reconcileprojection.InventoryEvidence{
+	aggregates, err := input.inventory.Classify(reconcileprojection.DocumentEvidence{
 		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures,
-		Preconditions: input.aggregateInputs.preconditions, Owner: input.owner,
-		Ownership: input.ownership, Codecs: input.codecs,
+		Preconditions: input.aggregateInputs.preconditions,
+		Codecs:        input.codecs,
+		Settings:      input.settings,
 	})
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory aggregates: %w", err)

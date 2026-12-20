@@ -51,7 +51,10 @@ func ValidateAggregateReadPreconditions(
 		return fmt.Errorf("observe destination %q: parse %q for Codex inline hooks: %w", destination, configDestination, err)
 	}
 	unavailable := func(reason observe.DocumentReadUnavailable) error {
-		return wrap(observe.UnavailableDocumentPrerequisite{Destination: configDestination, Reason: reason})
+		if canceled := ctx.Err(); canceled != nil {
+			return canceled
+		}
+		return observe.UnavailableDocumentPrerequisite{Destination: configDestination, Reason: reason}
 	}
 
 	content, exists, err := read(ctx, configPath, maximumCodexInlineConfigBytes)
@@ -103,13 +106,13 @@ func ReadCodexInlineConfigReferent(ctx context.Context, path string, maximumByte
 // entry or already scoped by a retained read. Traversal failures,
 // cancellation, and budget exhaustion stay with the operation.
 func ConfigurationReadUnavailable(err error) observe.DocumentReadUnavailable {
-	var retained observe.DocumentReadUnavailable
-	switch {
-	case errors.As(err, &retained):
+	if retained, ok := err.(observe.DocumentReadUnavailable); ok {
 		return retained
-	case errors.Is(err, filesnapshot.ErrNotRegular):
+	}
+	switch {
+	case err == filesnapshot.ErrNotRegular:
 		return observe.DocumentReadWrongType
-	case errors.Is(err, filesnapshot.ErrOpenPermission):
+	case filesnapshot.IsOpenDenied(err):
 		return observe.DocumentReadPermission
 	default:
 		return ""

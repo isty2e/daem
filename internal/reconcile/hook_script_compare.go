@@ -17,31 +17,48 @@ type scriptImage struct {
 	uses  HookAssetUses
 }
 
-func scriptState(state durable.Snapshot, uses HookAssetUses) scriptImage {
+// ScriptInventory is the recorded population before a change. Keep the
+// individual handler identities, even when several use one installation.
+type ScriptInventory struct {
+	Files    []durable.ManagedPathState
+	Handlers []topology.SubjectID
+}
+
+func scriptState(state ScriptInventory, uses HookAssetUses) scriptImage {
 	image := scriptImage{make(map[realization.HookAssetAddress]*ScriptSnapshot), make(map[topology.SubjectID]bool), uses}
-	for _, row := range state.ManagedPaths() {
-		if row.IsHookAsset() {
-			snap := uses.Snapshot(row)
-			image.files[realization.HookAssetAddress{Subject: row.Subject(), Destination: row.Destination()}] = &snap
-		}
+	for _, row := range state.Files {
+		snap := uses.Snapshot(row)
+		image.files[realization.HookAssetAddress{Subject: row.Subject(), Destination: row.Destination()}] = &snap
 	}
-	for _, row := range state.ManagedAggregates() {
-		image.hooks[row.Subject()] = true
+	for _, subject := range state.Handlers {
+		image.hooks[subject] = true
 	}
 	return image
 }
 
-func ReleasedScripts(before, after durable.Snapshot, installed, remaining HookAssetUses, released map[topology.SubjectID]bool) []HookAssetChange {
+func ReleasedScripts(before, after ScriptInventory, installed HookAssetUses, retiring []PathRelease) []HookAssetChange {
+	released := make(map[topology.SubjectID]bool)
+	for _, row := range retiring {
+		released[row.Subject()] = true
+	}
+	remaining := make(HookAssetUses)
+	for asset, uses := range installed {
+		for _, u := range uses {
+			if !released[u.Hook] {
+				remaining[asset] = append(remaining[asset], u)
+			}
+		}
+	}
 	return compareScripts(scriptState(before, installed), scriptState(after, remaining), nil, released, true)
 }
 
-func (result Result) ScriptChanges(state durable.Snapshot, installed, desired HookAssetUses, allowDeferral bool) []HookAssetChange {
+func (result Result) ScriptChanges(state ScriptInventory, installed, desired HookAssetUses, allowDeferral bool) []HookAssetChange {
 	return result.RemainingScriptChanges(state, installed, desired, allowDeferral, SelectedProjections{})
 }
 
 // RemainingScriptChanges projects the original approval after removing deferred
 // transitions. It cannot introduce a new file action or withdrawal.
-func (result Result) RemainingScriptChanges(state durable.Snapshot, installed, desired HookAssetUses, allowDeferral bool, selection SelectedProjections) []HookAssetChange {
+func (result Result) RemainingScriptChanges(state ScriptInventory, installed, desired HookAssetUses, allowDeferral bool, selection SelectedProjections) []HookAssetChange {
 	before := scriptState(state, installed)
 	after := scriptState(state, installed.afterSelection(desired, result.aggregates, selection))
 	for _, d := range result.aggregates {

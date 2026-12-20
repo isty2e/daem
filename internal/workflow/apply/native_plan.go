@@ -12,8 +12,6 @@ import (
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	"github.com/isty2e/daem/internal/assurance/statefile"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
@@ -22,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/operationplan"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -29,9 +28,11 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -53,7 +54,7 @@ func rejectUnsupportedCommandPlan(planned commandPlan) error {
 	if planned.nativePlan != nil {
 		return nil
 	}
-	if len(planned.assessment.NativeSources) != 0 || planned.assessment.CurrentState.ContainsAgentConfig() {
+	if planned.assessment.UsesNativeDocuments() {
 		return effectpreparation.ErrNativeOperationRequired
 	}
 	return execute.RejectUnsupportedActions(planned.assessment.Reconciliation)
@@ -81,66 +82,145 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 	return nativeoperation.PrepareNativeApplyEffectPlan(input)
 }
 
+func checkDocumentProposal(assessment readiness.Assessment) (*nativeoperation.DocumentProposalConflict, error) {
+	groups := assessment.Documents.Groups()
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	return nativeoperation.CheckDocumentProposal(assessment.Reconciliation, groups)
+}
+
+func documentConflictDiagnostic(conflict *nativeoperation.DocumentProposalConflict) (findings.Diagnostic, error) {
+	id, _, key := topologyprojection.AgentConfigKeyIdentity(conflict.Subject)
+	if !key {
+		var ok bool
+		id, ok = topologyprojection.EntityID(conflict.Subject)
+		if !ok {
+			return findings.Diagnostic{}, fmt.Errorf("document proposal conflict has no configuration identity")
+		}
+	}
+	detail := conflict.Cause.Error()
+	next := "use separate paths or non-overlapping managed keys, or retire the previous management first"
+	switch cause := conflict.Cause.(type) {
+	case *nativeoperation.WholeDocumentConflict:
+		reason := nativeDocumentConflictReason(cause.Kind)
+		detail = reason.detail()
+		next = reason.repairInstruction()
+	case *nativeoperation.DocumentAdmissionError:
+		if _, removing := cause.RemovedAgentConfig(); removing {
+			next = "to keep the file, use unmanage with the recorded target and scope, then preview release for the same configuration"
+		}
+	}
+	return findings.Diagnostic{
+		Severity: findings.SeverityError, Code: string(reconcile.ReasonDestinationConflict),
+		EntityID: id, Target: conflict.Document.Target(), Scope: conflict.Document.Scope(),
+		Detail: detail, NextStep: next,
+	}, nil
+}
+
+func documentSupportError(err error) error {
+	var conflict *nativeoperation.WholeDocumentConflict
+	if errors.As(err, &conflict) {
+		return errors.Join(nativeSupportError{nativeDocumentConflictReason(conflict.Kind)}, err)
+	}
+	return err
+}
+
+type hostSettingsPlan struct {
+	private     []relationobserve.AuthorityPath
+	invocations map[setting.CarrierWrite]relationhost.NativeSettingsRewrites
+}
+
+// bindHostSettings joins the scheduled writes to this generation's protection
+// and retains the same paths for the lease and exceptions for dispatch.
+func bindHostSettings(ctx context.Context, planned commandPlan) (hostSettingsPlan, error) {
+	assessment := planned.assessment
+	native := assessment.UsesNativeDocuments()
+	var documents nativeconfig.HostDocuments
+	if native {
+		documents = nativeconfig.ProtectedDocuments(assessment.Preservation, assessment.NativeApproval, assessment.NativeUnavailable)
+	}
+	writes := setting.CarrierWrites(assessment.ReservationReconciliation().Relations(), assessment.Reconciliation.CarrierAbsences())
+	var bound hostSettingsPlan
+	budget := planned.context.physicalBudget
+	if native && (len(writes) != 0 || len(assessment.Sequences.Separate) != 0) {
+		var err error
+		budget, err = planned.context.PersistenceEpoch.PhysicalBudget()
+		if err != nil {
+			return hostSettingsPlan{}, err
+		}
+	}
+	for _, write := range writes {
+		if !native && write.Actuation != lock.ActuationDelegatedHostRoute {
+			continue
+		}
+		profile, err := relationhost.NativeSettingsProfileFor(write.Identity.Carrier().Key(), write.Operation)
+		if err != nil || profile.RequireActuation(write.Actuation) != nil {
+			return hostSettingsPlan{}, nativeSupportError{nativeSupportRoutes}
+		}
+		if !native {
+			paths, err := profile.ExclusionPaths(planned.context.Paths)
+			if err != nil {
+				return hostSettingsPlan{}, err
+			}
+			bound.private = append(bound.private, paths...)
+			continue
+		}
+		binding, err := profile.Resolve(planned.context.Paths, budget)
+		if err != nil {
+			return hostSettingsPlan{}, err
+		}
+		if err := documents.CheckHost(ctx, binding, budget); err != nil {
+			return hostSettingsPlan{}, namespaceError(err)
+		}
+		if write.Actuation == lock.ActuationDelegatedHostRoute {
+			bound.private = append(bound.private, binding.PrivatePaths()...)
+			rewrites, err := documents.BindRewrites(binding)
+			if err != nil {
+				return hostSettingsPlan{}, err
+			}
+			if bound.invocations == nil {
+				bound.invocations = make(map[setting.CarrierWrite]relationhost.NativeSettingsRewrites)
+			}
+			bound.invocations[write] = rewrites
+		}
+	}
+	if err := documents.RequireSeparate(ctx, assessment.Sequences.Separate, budget); err != nil {
+		return hostSettingsPlan{}, namespaceError(err)
+	}
+	return bound, nil
+}
+
+func namespaceError(err error) error {
+	switch {
+	case errors.Is(err, nativeconfig.ErrWholeRewriteOverlap):
+		return nativeSupportError{nativeSupportWholeRewrite}
+	case errors.Is(err, nativeconfig.ErrOpaqueNamespaceOverlap):
+		return nativeSupportError{nativeSupportNamespace}
+	default:
+		return err
+	}
+}
+
 func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 	assessment := planned.assessment
-	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !assessment.Reconciliation.ContainsAgentConfig() {
+	if assessment.UsesNativeDocuments() {
+		if err := checkNativeCommandSupport(assessment); err != nil {
+			return err
+		}
+	}
+	host, err := bindHostSettings(ctx, *planned)
+	if err != nil {
+		return err
+	}
+	planned.hostSettings = host
+	if !assessment.UsesNativeDocuments() {
 		return nil
 	}
-	if err := checkNativeCommandSupport(assessment); err != nil {
-		return err
-	}
-	var native, whole []mutation.DirectoryEntryAuthorityObservation
-	for _, evidence := range assessment.NativeApproval {
-		native = append(native, evidence.Authority)
-		if nativeconfig.IsWholeInvocationDocument(evidence.Aliases, assessment.NativeSources, assessment.CurrentState) {
-			whole = append(whole, evidence.Authority)
-		}
-	}
-	checkPaths := func(paths []relationobserve.AuthorityPath, selected []mutation.DirectoryEntryAuthorityObservation, reason nativeSupportReason) error {
-		if len(selected) == 0 || len(paths) == 0 {
-			return nil
-		}
-		budget, err := planned.context.PersistenceEpoch.PhysicalBudget()
-		if err != nil {
-			return err
-		}
-		err = nativeconfig.RequireDisjointOpaqueNamespaces(ctx, selected, paths, budget)
-		if errors.Is(err, nativeconfig.ErrOpaqueNamespaceOverlap) {
-			return nativeSupportError{reason}
-		}
-		return err
-	}
-	checkNamespaces := func(key desiredextension.CarrierKey, operation lock.OperationKind) error {
-		profile, err := relationhost.NativeSettingsProfileFor(key, operation)
-		if err != nil {
-			return err
-		}
-		paths, err := profile.ExclusionPaths(planned.context.Paths)
-		if err != nil {
-			return err
-		}
-		if err := checkPaths(paths, native, nativeSupportNamespace); err != nil {
-			return err
-		}
-		rewrite, err := profile.RewritePaths(planned.context.Paths, planned.context.physicalBudget)
-		if err != nil {
-			return err
-		}
-		return checkPaths(rewrite, whole, nativeSupportWholeRewrite)
-	}
-	for _, action := range assessment.ReservationReconciliation().Relations() {
-		if action.InvokesHostRoute() {
-			if err := checkNamespaces(action.CarrierIdentity().Carrier().Key(), lock.OperationInstall); err != nil {
-				return err
-			}
-		}
-	}
-	for _, action := range assessment.Reconciliation.CarrierAbsences() {
-		if action.InvokesHostRoute() || action.MutatesDirectProjection() {
-			if err := checkNamespaces(action.Claim().Identity().Carrier().Key(), lock.OperationRemove); err != nil {
-				return err
-			}
-		}
+	_, handoff := assessment.Reconciliation.CarrierHandoff()
+	opaque := handoff || nativeDelegatesScheduled(assessment.Reconciliation.Delegates()) || len(host.invocations) != 0
+	if opaque && len(assessment.NativeUnavailable) != 0 {
+		return nativeSupportError{nativeSupportPreservation}
 	}
 	codecs, codec, physicalCodec, err := nativePersistenceCodecs(ctx)
 	if err != nil {
@@ -157,97 +237,21 @@ func admitNativeCommandPlan(ctx context.Context, planned *commandPlan) error {
 		Aggregates: assessment.Reconciliation.Aggregates(), StateCodec: codec,
 		ConfirmedRelationActions: assessment.Reconciliation.Relations(),
 		Narrowings:               assessment.Reconciliation.NativeNarrowings(),
+		WholeSources:             assessment.WholeSources,
 	}
-	for _, source := range assessment.NativeSources {
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		if placement.Ownership() == agentconfig.OwnershipDocument {
-			stateInput.WholeSources = append(stateInput.WholeSources, source.SourceContract())
-		}
-	}
+	stateInput.SequenceEdits = assessment.Sequences.Writes
 	state, err := effectpreparation.PrepareNativeApplyState(ctx, stateInput)
 	if err != nil {
 		return err
 	}
-	var nativeOrders []selecteddoc.SelectedDocumentEdit
-	for _, order := range assessment.SequenceEdits {
-		if _, ordered := order.SelectedSequence().Constraint(); !ordered {
-			continue
-		}
-		alias := order.DocumentAddress()
-		for _, evidence := range assessment.NativeApproval {
-			if !slices.Contains(evidence.Aliases, alias) {
-				continue
-			}
-			member, err := evidence.HasMembers(ctx, assessment.CurrentState, state.AfterState())
-			if err != nil {
-				return err
-			}
-			if member {
-				nativeOrders = append(nativeOrders, order)
-				break
-			}
-		}
-	}
-
-	for _, decision := range assessment.Reconciliation.RelationOrders() {
-		if !decision.RequiresMutation() {
-			continue
-		}
-		found := false
-		for _, order := range nativeOrders {
-			if order.Sequence().SequenceID() != decision.SequenceID() || !order.Changed() {
-				continue
-			}
-			stateInput.SequenceEdits = append(stateInput.SequenceEdits, order)
-			found = true
-		}
-		if !found {
-			for _, constraint := range planned.context.Lockfile.Locked.OrderConstraints() {
-				if constraint.ClassID() != decision.ClassID() {
-					continue
-				}
-				authority, err := relationhost.OrderAuthorityPaths(relationhost.OrderInput{Paths: planned.context.Paths, Lockfile: planned.context.Lockfile, Constraint: constraint})
-				if err != nil {
-					return err
-				}
-				var paths []relationobserve.AuthorityPath
-				for _, selected := range authority {
-					path, err := relationobserve.NewAuthorityPath(selected.Path(), selected.Target(), selected.Scope())
-					if err != nil {
-						return err
-					}
-					paths = append(paths, path)
-				}
-				if err := checkPaths(paths, native, nativeSupportNamespace); err != nil {
-					return err
-				}
-				found = true
-				break
-			}
-			if !found {
-				return nativeSupportError{nativeSupportOrder}
-			}
-		}
-	}
-	if len(stateInput.SequenceEdits) != 0 {
-		state, err = effectpreparation.PrepareNativeApplyState(ctx, stateInput)
-		if err != nil {
-			return err
-		}
-	}
-	_, handoff := assessment.Reconciliation.CarrierHandoff()
-	opaque := handoff || nativeDelegatesScheduled(assessment.Reconciliation.Delegates())
-	for _, action := range assessment.Reconciliation.Relations() {
-		opaque = opaque || action.InvokesHostRoute()
-	}
-	for _, action := range assessment.Reconciliation.CarrierAbsences() {
-		opaque = opaque || action.InvokesHostRoute()
-	}
-	documents, err := nativeStateDocuments(ctx, assessment, state.AfterState())
-	if err != nil {
+	documents := assessment.Documents.Publication(state.StateChanged())
+	if err := validateDocumentCoverage(ctx, assessment, state); err != nil {
 		return err
 	}
-	planned.nativePlan = &nativePlanInputs{state: state, codecs: codecs, stateCodec: codec, statefileCodec: physicalCodec, stateDocuments: documents, orders: nativeOrders}
+	if err := assessment.RequireNativeBaseline(documents); err != nil {
+		return err
+	}
+	planned.nativePlan = &nativePlanInputs{state: state, codecs: codecs, stateCodec: codec, statefileCodec: physicalCodec, stateDocuments: documents, orders: assessment.Sequences.Checks}
 	if opaque {
 		if err := prepareNativeInvocationRemainder(ctx, planned); err != nil {
 			return err
@@ -273,11 +277,7 @@ func observeNativeAdmissionForPlan(ctx context.Context, planned *commandPlan) er
 	}
 	admission, err := nativeoperation.ObserveForwardDocumentPhases(ctx, planned.context.Paths, assessment.NativeApproval, destinationResolver(planned.context.Paths).Resolve, budget, phases...)
 	if err != nil {
-		var conflict *nativeoperation.WholeDocumentConflict
-		if errors.As(err, &conflict) {
-			return errors.Join(nativeSupportError{nativeDocumentConflictReason(conflict.Kind)}, err)
-		}
-		return err
+		return documentSupportError(err)
 	}
 	plan.admission = admission
 	return nil
@@ -317,30 +317,48 @@ func prepareNativeInvocationRemainder(ctx context.Context, planned *commandPlan)
 	return nil
 }
 
-// nativeStateDocuments includes unchanged namespace actors needed to publish a
-// complete successor. Membership does not grant permission to write a document.
-func nativeStateDocuments(ctx context.Context, assessment readiness.Assessment, after durable.Snapshot) ([]aggregate.DocumentAddress, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// validateDocumentCoverage can veto the prepared payload, never select new
+// participants. Read failures allow only exact retention of the old records.
+func validateDocumentCoverage(ctx context.Context, assessment readiness.Assessment, state effectpreparation.NativeApplyStatePreparation) error {
+	if !state.StateChanged() {
+		return ctx.Err()
 	}
-	if after.Equal(assessment.CurrentState) {
-		return nil, nil
-	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, assessment.CurrentState, after, journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, state.BeforeState(), state.AfterState(), journaldocument.NativeClaims)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var documents []aggregate.DocumentAddress
-	for _, evidence := range assessment.NativeApproval {
-		member, err := indexes.HasMembers(ctx, evidence.Aliases)
+	groups := assessment.Documents.Groups()
+	if len(groups) != len(assessment.NativeApproval)+len(assessment.NativeUnavailable) {
+		return fmt.Errorf("prepared document groups differ from assessment")
+	}
+	for i, group := range groups {
+		var observed []aggregate.DocumentAddress
+		if i < len(assessment.NativeApproval) {
+			observed = assessment.NativeApproval[i].Aliases
+		} else {
+			observed = assessment.NativeUnavailable[i-len(assessment.NativeApproval)].Addresses()
+		}
+		if !slices.Equal(observed, group) {
+			return fmt.Errorf("prepared document aliases differ from assessment")
+		}
+		actual, err := indexes.HasMembers(ctx, group)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if member {
-			documents = append(documents, evidence.Aliases...)
+		if actual != assessment.Documents.HasMember(group[0]) {
+			return fmt.Errorf("prepared document membership differs from assessment")
 		}
 	}
-	return documents, nil
+	for _, unavailable := range assessment.NativeUnavailable {
+		same, err := indexes.UnchangedMembers(ctx, unavailable.Addresses())
+		if err != nil {
+			return err
+		}
+		if !same {
+			return fmt.Errorf("cannot change unavailable document members")
+		}
+	}
+	return ctx.Err()
 }
 
 func nativeAuthorityRequestFor(current commandPlan, address aggregate.DocumentAddress) (mutation.PhysicalAuthorityRequest, error) {
@@ -366,7 +384,7 @@ func nativeApplyInputFor(current commandPlan) (nativeoperation.NativeApplyInput,
 			OrdinaryCodexHome: current.assessment.OrdinaryCodexHome,
 			CurrentState:      current.assessment.CurrentState, GlobalCarrierClaims: current.assessment.GlobalCarrierClaims,
 			ManagedPathEvidence: current.assessment.ManagedPathEvidence,
-			Owner:               current.assessment.Owner, Ownership: current.assessment.Ownership, ProjectRoot: current.projectRoot,
+			Owner:               current.assessment.Owner, ClaimChecks: current.assessment.OrdinaryClaimChecks(), ProjectRoot: current.projectRoot,
 			OwnerReference: current.assessment.OwnerReference,
 			Codecs:         current.nativePlan.codecs, StateCodec: current.nativePlan.stateCodec, StatefileCodec: current.nativePlan.statefileCodec, Filesystem: storagecommit.Adapter{}, OwnershipRegistryBinder: ownershipstore.BindRooted,
 		},
@@ -410,8 +428,13 @@ func applyOperationFingerprint(planned commandPlan, operationContext reconcile.O
 		}
 		return mutation.NewOperationFingerprint(payload), nil
 	}
-	if planned.nativePlan == nil && (planned.assessment.Reconciliation.ContainsAgentConfig() || planned.assessment.CurrentState.ContainsAgentConfig()) {
-		return mutation.OperationFingerprint{}, effectpreparation.ErrNativeOperationRequired
+	if planned.nativePlan == nil {
+		if planned.assessment.UsesNativeDocuments() {
+			return mutation.OperationFingerprint{}, effectpreparation.ErrNativeOperationRequired
+		}
+		if err := execute.RequireOrdinarySnapshot(planned.assessment.CurrentState); err != nil {
+			return mutation.OperationFingerprint{}, err
+		}
 	}
 	identity, err := applyOperationIdentity(planned, operationContext)
 	if err != nil {

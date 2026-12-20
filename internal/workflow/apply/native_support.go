@@ -2,11 +2,8 @@ package apply
 
 import (
 	"github.com/isty2e/daem/internal/assurance/durable"
-	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -20,6 +17,7 @@ const (
 	nativeSupportCarrierState
 	nativeSupportNamespace
 	nativeSupportWholeRewrite
+	nativeSupportPreservation
 	nativeSupportWholeDocumentOverlap
 	nativeSupportDuplicateWholeDocument
 	nativeSupportWholeMoveToSameDocument
@@ -58,6 +56,8 @@ func (reason nativeSupportReason) detail() string {
 		return "selected settings overlap the plugin host's private namespace without a supported rewrite contract"
 	case nativeSupportWholeRewrite:
 		return "whole-file ownership overlaps settings rewritten by an extension command"
+	case nativeSupportPreservation:
+		return "the host command requires a readable copy of each selected configuration file"
 	case nativeSupportWholeDocumentOverlap, nativeSupportAbsentWholeAndKeys, nativeSupportWholeRemovalAndKeys:
 		return "whole-file management and selected settings changes overlap in the same configuration file"
 	case nativeSupportDuplicateWholeDocument:
@@ -71,9 +71,6 @@ func (reason nativeSupportReason) detail() string {
 
 func checkNativeCommandSupport(assessment readiness.Assessment) error {
 	result := assessment.Reconciliation
-	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !result.ContainsAgentConfig() {
-		return nil
-	}
 	if err := rejectBlockedCarrierHandoffPlan(result); err != nil {
 		return err
 	}
@@ -81,21 +78,7 @@ func checkNativeCommandSupport(assessment readiness.Assessment) error {
 		return err
 	}
 	for _, relation := range assessment.ReservationReconciliation().Relations() {
-		if relation.Execution() != reconcile.ExecutionNoMutation {
-			if !relation.InvokesHostRoute() || !nativeInvocationCarrierSupported(relation.CarrierIdentity().Carrier().Key(), lock.OperationInstall) {
-				return nativeSupportError{nativeSupportRoutes}
-			}
-		}
-	}
-	for _, absence := range result.CarrierAbsences() {
-		if absence.BlocksOrdinaryApply() || absence.InvokesHostRoute() || absence.MutatesDirectProjection() || absence.RetiresClaim() {
-			profile, err := relationhost.NativeSettingsProfileFor(absence.Claim().Identity().Carrier().Key(), lock.OperationRemove)
-			if err == nil && (!absence.MutatesDirectProjection() || profile.RequireActuation(lock.ActuationDirectProjection) == nil) {
-				continue
-			}
-			if !absence.InvokesHostRoute() && !absence.MutatesDirectProjection() {
-				return nativeSupportError{nativeSupportCarrierState}
-			}
+		if relation.Execution() != reconcile.ExecutionNoMutation && !relation.InvokesHostRoute() {
 			return nativeSupportError{nativeSupportRoutes}
 		}
 	}
@@ -118,11 +101,6 @@ func nativeDelegatesScheduled(actions []reconcile.DelegateAction) bool {
 	return false
 }
 
-func nativeInvocationCarrierSupported(key desiredextension.CarrierKey, operation lock.OperationKind) bool {
-	profile, err := relationhost.NativeSettingsProfileFor(key, operation)
-	return err == nil && profile.RequireActuation(lock.ActuationDelegatedHostRoute) == nil
-}
-
 func (reason nativeSupportReason) repairInstruction() string {
 	switch reason {
 	case nativeSupportRoutes:
@@ -135,6 +113,8 @@ func (reason nativeSupportReason) repairInstruction() string {
 		return "inspect resolved configuration-root aliases; this overlap requires an explicit rewrite profile before apply"
 	case nativeSupportWholeRewrite:
 		return "use key ownership for the shared settings file, or choose a separate dedicated file"
+	case nativeSupportPreservation:
+		return "restore read access to the configuration files and preview the apply plan again"
 	case nativeSupportWholeDocumentOverlap:
 		return "use separate paths, or use key ownership for the shared configuration file"
 	case nativeSupportDuplicateWholeDocument:

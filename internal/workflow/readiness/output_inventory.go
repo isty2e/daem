@@ -13,8 +13,9 @@ import (
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -40,7 +41,7 @@ type OutputInventoryAssessment struct {
 	CurrentState          durable.Snapshot
 	Selection             targetselection.Selection
 	ManagedPaths          []reconcile.ManagedPathDecision
-	Aggregates            []projection.AggregateFinding
+	Aggregates            []setting.AggregateFinding
 	HookAssetLockRequired bool
 
 	installedHookUses reconcile.HookAssetUses
@@ -121,21 +122,25 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		if err := observed.validatePersistenceEpoch(ctx, input.PersistenceEpoch, plan.currentState); err != nil {
 			return OutputInventoryAssessment{}, err
 		}
-		native = []nativeAssessmentSources{{input: observed}}
+		projection, err := observed.Documents.Evidence().InspectOwnership(ctx)
+		if err != nil {
+			return OutputInventoryAssessment{}, err
+		}
+		native = []nativeAssessmentSources{{input: observed, ownership: projection}}
 	}
 
-	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, budget, native...)
+	paths, err := preparePathObservations(ctx, plan.managedInputs.requests, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
-	managedEvidence, err := observeManagedPaths(ctx, input.Resolver, plan.managedInputs.requests, false, native...)
-	if err != nil {
-		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
-	}
 
+	home, unavailableHome, err := inspectOrdinaryHome(ctx, input.Paths, plan.currentState, budget, &paths, plan.aggregateInputs, plan.selection, true)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
 	var ownershipResult ownershipobserve.Result
 	if observed != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, observed)
+		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0], true, unavailableHome)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
@@ -145,20 +150,28 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 			plan.aggregateInputs.ownershipProjections(),
 			plan.currentState,
 			plan.selection,
-			nil,
+			nil, true, unavailableHome,
 		)
 	}
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
 
-	qualifiedOwnership, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, plan.currentState, ownershipResult.Observations, budget)
+	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, documentReads{budget: budget, purpose: configuration.InspectOutputs, facts: ownershipResult.ControlFacts}, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
+	managedEvidence, err := paths.observe(ctx, ownershipResult.ResolvedPath, false)
+	if err != nil {
+		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)
+	}
+	ownershipResult.ControlFacts.StateMissing = input.PersistenceEpoch.MissingState().Path() != ""
+	if err := ownershipResult.ObserveRegistrations(ctx, input.Paths, plan.currentState, budget); err != nil {
+		return OutputInventoryAssessment{}, err
+	}
+	home.apply(&ownershipResult.ControlFacts)
 	plan.managedEvidence = managedEvidence
-	plan.owner = ownershipResult.Owner
-	plan.ownership = qualifiedOwnership
+	plan.settings = setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
 	return planOutputInventory(plan)
 }
 

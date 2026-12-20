@@ -46,7 +46,7 @@ func TestDelegatePersistsAttemptWithControlBearingStateDir(t *testing.T) {
 	locked, _ := applyMCPLockfile(t, serverID, command, args)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{{
@@ -106,7 +106,7 @@ func TestRunKeepsProjectionWhenDelegateAttemptFails(t *testing.T) {
 	locked, canonical := applyMCPLockfile(t, serverID, command, args)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{
@@ -262,7 +262,7 @@ func TestRunPersistsDelegateFailureAttemptsForMissingEnvAndTimeout(t *testing.T)
 			locked, _ := applyMCPLockfile(t, "context7", command, args)
 			assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
 			delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-				Locked:          locked,
+				Contracts:       locked.Locked.Subjects(),
 				SelectedTargets: applySelectedTargets(t, selection),
 				Context:         reconcile.ContextApply,
 				Readiness: []reconcilehostroute.DelegateReadinessFact{
@@ -333,7 +333,7 @@ func TestRunPersistsDelegateAttemptsWhenProjectionAlreadyConverged(t *testing.T)
 	}
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{
@@ -402,7 +402,7 @@ func TestRunPersistsBlockedDelegateAttemptsWithoutRunnerLaunch(t *testing.T) {
 	locked, _ := applyMCPLockfile(t, "context7", command, args)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
 	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{

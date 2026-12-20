@@ -60,7 +60,7 @@ func TestCarrierAdoptionLifecycleClassifiesEveryGateInNormativeOrder(t *testing.
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			lifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-				Locked:         fixture.contract,
+				Install:        fixture.install,
 				InstallRoute:   test.installRoute,
 				RemovalRoute:   test.removal,
 				StoreAvailable: test.available,
@@ -83,7 +83,6 @@ func TestCarrierAdoptionLifecycleClassifiesEveryGateInNormativeOrder(t *testing.
 			}
 			for _, manageExisting := range []bool{false, true} {
 				action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-					Locked:         fixture.contract,
 					Observation:    fixture.exact,
 					CurrentOwner:   fixture.owner,
 					Lifecycle:      lifecycle,

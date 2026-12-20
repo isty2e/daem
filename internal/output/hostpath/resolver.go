@@ -2,6 +2,7 @@
 package hostpath
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,10 @@ import (
 
 	"github.com/isty2e/daem/internal/output"
 )
+
+// ErrSelectedRoot identifies an unavailable host-selected root, distinct
+// from an invalid destination or a failed physical traversal allocation.
+var ErrSelectedRoot = errors.New("cannot select configured host root")
 
 // Resolver expands canonical portable destinations using operation-selected roots.
 type Resolver struct {

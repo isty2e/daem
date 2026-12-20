@@ -52,7 +52,7 @@ func ObserveDocuments(ctx context.Context, input DocumentObservationInput) (*Doc
 		return nil, fmt.Errorf("native document observation context is required")
 	}
 	operation := &DocumentObservation{}
-	_, err := observeRetainedDocumentInputs(ctx, readiness.Input{Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch}, false, operation)
+	_, err := observeRetainedDocumentInputs(ctx, readiness.Input{Paths: input.Paths, Environment: input.Environment, Lockfile: input.Lockfile, Selection: input.Selection, PersistenceEpoch: input.PersistenceEpoch}, configuration.RequiredRead, operation)
 	if err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
@@ -76,7 +76,7 @@ func ObserveInventoryDocuments(ctx context.Context, paths daempaths.Paths, epoch
 	if err != nil {
 		return nil, err
 	}
-	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(selected.Native), aliases, false, false, operation); err != nil {
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(selected.Native), aliases, false, configuration.InspectOutputs, operation); err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
 	return operation, nil
@@ -90,13 +90,13 @@ func ObserveSelectedDocuments(ctx context.Context, paths daempaths.Paths, epoch 
 		return nil, fmt.Errorf("selected native observation requires context, persistence and addresses")
 	}
 	operation := &DocumentObservation{}
-	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, false, operation); err != nil {
+	if _, err := observeDocumentAddresses(ctx, paths, epoch, slices.Clone(addresses), nil, false, configuration.RequiredRead, operation); err != nil {
 		return nil, errors.Join(err, operation.Close())
 	}
 	return operation, nil
 }
 
-func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, reportReadFailures bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, purpose configuration.ReadPurpose, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
 	if input.PersistenceEpoch == nil {
 		return nil, fmt.Errorf("native observation requires its selected persistence epoch")
 	}
@@ -175,10 +175,10 @@ func observeRetainedDocumentInputs(ctx context.Context, input readiness.Input, r
 	if err != nil {
 		return nil, err
 	}
-	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, reportReadFailures, operation)
+	return observeDocumentAddresses(ctx, input.Paths, input.PersistenceEpoch, addresses, candidates, input.NativeReplacement != nil, purpose, operation)
 }
 
-func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement, reportReadFailures bool, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
+func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch *readiness.PersistenceEpoch, addresses, candidates []aggregate.DocumentAddress, replacement bool, purpose configuration.ReadPurpose, operation *DocumentObservation) (result *readiness.NativeAssessmentInput, resultErr error) {
 	locations, err := nativehostpath.CaptureLocationsForPaths(paths)
 	if err != nil {
 		return nil, err
@@ -225,12 +225,18 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	if err != nil {
 		return nil, err
 	}
+	missingRoots := make(map[output.RootReference]bool)
+	var unlocated []aggregate.DocumentAddress
 	for _, alias := range addresses {
 		binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: alias.Target(), Scope: alias.Scope(), Destination: alias.AggregateRoot()})
 		if err != nil {
 			return nil, err
 		}
 		reference := binding.RootReference()
+		if missingRoots[reference] {
+			unlocated = append(unlocated, alias)
+			continue
+		}
 		if _, supplied := roots.Selection(reference); supplied {
 			continue
 		}
@@ -248,11 +254,21 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 		} else {
 			location, locationErr := locations.Resolve(reference)
 			if locationErr != nil {
+				if purpose == configuration.InspectOutputs && location.Source() != "" {
+					missingRoots[reference] = true
+					unlocated = append(unlocated, alias)
+					continue
+				}
 				return nil, locationErr
 			}
 			selection, err = journalnamespace.CaptureRootSelector(ctx, location.Path(), budget)
 		}
 		if err != nil {
+			if purpose == configuration.InspectOutputs && ctx.Err() == nil && journalnamespace.AddressUnavailable(err) {
+				missingRoots[reference] = true
+				unlocated = append(unlocated, alias)
+				continue
+			}
 			return nil, fmt.Errorf("observe selected native root %q without creating it: %w", reference.Identity(), err)
 		}
 		retained = append(retained, selection)
@@ -282,12 +298,21 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	if err != nil {
 		return nil, err
 	}
+	local := make(map[aggregate.DocumentAddress]bool)
+	for _, address := range addresses {
+		local[address] = purpose.Requirements(address).LocalFailure
+	}
+	for address := range ordinaryAliases {
+		local[address] = purpose.Requirements(address).LocalFailure
+	}
 	registry := &observedRegistry{RegistryReader: reader, epoch: epoch}
 	documents, err := journal.ObserveNativeDocuments(ctx, journalobservation.Input{
 		Owner: owner, Before: before, Aliases: addresses, OrdinaryAliases: ordinaryAliases, Roots: roots,
 		Protection: protection,
 		Filesystem: storagecommit.Adapter{}, Registry: registry, Limits: DocumentLimits(), Budget: budget,
-		ReportCodexReadFailures: reportReadFailures,
+		ReportReadFailures:      local,
+		ReportPlacementFailures: purpose == configuration.InspectOutputs,
+		UnresolvedRoots:         unlocated,
 	})
 	if err != nil {
 		return nil, err

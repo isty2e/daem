@@ -293,7 +293,7 @@ func MatchRecordedGlobalBinding(
 			return err
 		}
 		hint := "select the original host directory explicitly before retrying recovery"
-		if destination.IsOrdinaryCodexOutput() || destination.RootRole() == output.RootCodexHome {
+		if destination.OrdinaryHome() == output.RootCodexHome || destination.RootRole() == output.RootCodexHome {
 			hint = "set CODEX_HOME to the original Codex home and retry daem recover --dry-run with the same manifest"
 		}
 		return fmt.Errorf(

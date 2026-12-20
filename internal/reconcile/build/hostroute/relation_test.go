@@ -8,6 +8,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observeclaudeplugin "github.com/isty2e/daem/internal/assurance/observe/claudeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/extension"
@@ -291,11 +292,15 @@ func carrierIntentsFromTestLock(t *testing.T, locked lock.File) CarrierIntents {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if admitted && relation.relation.Target() == target.TargetCodex {
+		if admitted && relation.Identity().Target() == target.TargetCodex {
 			codex = append(codex, contract)
 		}
 	}
-	intents, err := NewCarrierIntents(locked, codex)
+	declared, err := BindCarrierDeclarations(locked, codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intents, _, err := NewCarrierIntents(locked.Locked.Subjects(), declared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,6 +517,102 @@ func TestBuildCarrierRelationActionsUsesClaudeHostUserInventoryForGlobalDesiredS
 				)
 			}
 		})
+	}
+}
+
+func TestUnavailableNamespaceDistinguishesRetentionFromPendingWork(t *testing.T) {
+	locked, relation := statusCodexPluginExtensionLockfile(t, "plugin", "plugin@market")
+	claim := retainedCarrierFixtureFor(t, locked).claim
+	root := t.TempDir()
+	home, err := pathauthority.NewReference(pathtest.Exact(root), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed, err := observerelation.Correlate(relation.ExpectedRelation(), observerelation.UnavailableInventory()).InNamespace(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err = claim.WithCodexHome(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := durablecarrier.NewPendingCarrierInstall(claim.Owner(), claim.Identity(), claim.InstallRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err = pending.WithCodexHome(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := RelationInput{
+		Intents:         carrierIntentsFromTestLock(t, locked),
+		SelectedTargets: statusClaudeSelection(t, "codex"),
+		CurrentOwner:    claim.Owner(),
+		ManagedClaims:   []durablecarrier.ManagedCarrierClaim{claim},
+		Observations:    mustStatusObservationBatch(t, claim.Identity().RelationSubject(), relation, observed),
+	}
+	check := func(want reconciliation.RelationActionKind) {
+		t.Helper()
+		actions, err := BuildRelationActions(input)
+		if err != nil || len(actions) != 1 || actions[0].Kind() != want || actions[0].InvokesHostRoute() {
+			t.Fatalf("want non-invoking %s for unavailable home, got %v, %v", want, actions, err)
+		}
+	}
+	check(reconciliation.ActionRetain)
+	input.PendingInstalls = []durablecarrier.PendingCarrierInstall{pending}
+	check(reconciliation.ActionBlock)
+}
+
+func TestCarrierIntentKeepsUnverifiedRequestsOutOfHostObservations(t *testing.T) {
+	current, _ := statusCodexPluginExtensionLockfile(t, "current", "one@market")
+	old, _ := statusCodexPluginExtensionLockfile(t, "changed", "two@old")
+	changed, requested := statusCodexPluginExtensionLockfile(t, "changed", "two@new")
+	missing, _ := statusCodexPluginExtensionLockfile(t, "missing", "three@market")
+	confirmed := current.Locked.Subjects()[0]
+	locked := snapshottest.File(t, confirmed, old.Locked.Subjects()[0])
+	declarations, err := BindCarrierDeclarations(locked, []lock.LockedSubjectContract{
+		changed.Locked.Subjects()[0], confirmed, missing.Locked.Subjects()[0],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := declarations.Adoption(); err == nil {
+		t.Fatal("adoption accepted declarations without current proofs")
+	}
+	intents, observable, err := NewCarrierIntents(locked.Locked.Subjects(), declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(observable) != 1 || !observable[0].Equal(confirmed) {
+		t.Fatalf("host queries = %v, want only the current relation", observable)
+	}
+
+	actions, err := BuildRelationActions(RelationInput{
+		Intents: intents, CurrentOwner: relationTestOwner(t), SelectedTargets: statusClaudeSelection(t, "codex"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := map[string]reconciliation.RelationReasonCode{
+		"changed": reconciliation.ReasonCarrierLockStale,
+		"missing": reconciliation.ReasonCarrierLockMissing,
+	}
+	for _, action := range actions {
+		name := action.Subject().Key()
+		if reason, ok := blocked[name]; ok {
+			if action.Reason() != reason || action.InvokesHostRoute() {
+				t.Fatalf("%s: got %v, want blocked by %s", name, action, reason)
+			}
+			if name == "changed" && !action.RouteRequest().Equal(requested.RouteRequest()) {
+				t.Fatal("planning substituted the previously locked request")
+			}
+			delete(blocked, name)
+		} else if action.Subject() != confirmed.SubjectID() {
+			t.Fatalf("unexpected extra action for %q", name)
+		}
+	}
+	if len(actions) != 3 || len(blocked) != 0 {
+		t.Fatalf("actions = %v, missing refusals %v", actions, blocked)
 	}
 }
 

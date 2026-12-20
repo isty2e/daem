@@ -73,8 +73,6 @@ func ApplyIntentOwnershipEvidence(
 			return nil, fmt.Errorf("observe ownership intent destination: %w", err)
 		}
 
-		var conflict outputownership.Claim
-		var present bool
 		if exact, ok := authority.Exact(); ok {
 			address, addressErr := outputownership.NewManagedAddress(exact, intent.Footprint())
 			if addressErr != nil {
@@ -85,16 +83,18 @@ func ApplyIntentOwnershipEvidence(
 				observations[index].Error = fmt.Sprintf("ownership intent path authority changed: %v", admitErr)
 				continue
 			}
-			conflict, present = registry.Conflict(address)
 		} else if provisional, ok := authority.Provisional(); ok {
 			if !provisional.Equal(intent.Path()) {
 				observations[index].Error = "ownership intent provisional path authority changed"
 				continue
 			}
-			conflict, present = registry.ProvisionalAncestorConflict(provisional)
 		} else {
 			observations[index].Error = "ownership intent path authority observation is empty"
 			continue
+		}
+		conflict, present, err := registry.AcquisitionConflict(authority, intent.Footprint())
+		if err != nil {
+			return nil, err
 		}
 		if present {
 			observations[index].BlockedReason = "ownership_conflict"

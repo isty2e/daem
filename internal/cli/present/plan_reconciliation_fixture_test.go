@@ -35,7 +35,10 @@ func newPresentCarrierAdoptionFixtureFromContract(
 	relation realization.DelegatedRelation,
 ) presentCarrierAdoptionFixture {
 	t.Helper()
-	identity := presentManagedCarrierIdentity(t, contract)
+	install, admitted, err := durablecarrier.BindInstall(contract)
+	if err != nil || !admitted {
+		t.Fatalf("BindInstall: admitted=%t, err=%v", admitted, err)
+	}
 	root := t.TempDir()
 	owner, err := stateauthority.New(pathtest.Exact(
 		filepath.Join(root, ".daem", "state.json"),
@@ -45,14 +48,10 @@ func newPresentCarrierAdoptionFixtureFromContract(
 	if err != nil {
 		t.Fatalf("stateauthority.New: %v", err)
 	}
-	request, err := lock.DelegatedOperationRequest(contract, lock.OperationInstall)
-	if err != nil {
-		t.Fatalf("DelegatedOperationRequest: %v", err)
-	}
 	candidate, err := durablecarrier.NewManagedCarrierClaim(
 		owner,
-		identity,
-		request,
+		install.Identity(),
+		install.Request(),
 		durablecarrier.ClaimProvenanceExplicitlyAdoptedObserved,
 	)
 	if err != nil {
@@ -63,7 +62,7 @@ func newPresentCarrierAdoptionFixtureFromContract(
 		t.Fatalf("ResolveCurrentCarrierRemovalRoute: %v", err)
 	}
 	lifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-		Locked:         contract,
+		Install:        install,
 		InstallRoute:   carrieradoption.InstallRouteAdmitted,
 		RemovalRoute:   removal,
 		StoreAvailable: true,
@@ -89,7 +88,7 @@ func newPresentCarrierAdoptionFixtureFromContract(
 		t.Fatalf("NewInventory: %v", err)
 	}
 	return presentCarrierAdoptionFixture{
-		contract:  contract,
+		install:   install,
 		owner:     owner,
 		exact:     observerelation.Correlate(expected, inventory),
 		lifecycle: lifecycle,

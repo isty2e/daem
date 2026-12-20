@@ -8,10 +8,23 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
 )
+
+type futureEntry struct{ path pathauthority.Provisional }
+
+func (entry futureEntry) Exact() (pathauthority.Exact, bool) {
+	return pathauthority.Exact{}, false
+}
+
+func (entry futureEntry) Provisional() (pathauthority.Provisional, bool) {
+	return entry.path, true
+}
 
 func TestOwnershipExecutionCarriesNativeScopesIntoAcquisition(t *testing.T) {
 	root := t.TempDir()
@@ -26,45 +39,71 @@ func TestOwnershipExecutionCarriesNativeScopesIntoAcquisition(t *testing.T) {
 		t.Fatal(err)
 	}
 	destination := outputtest.Parse(t, "@pi-agent/settings.json")
-	var observations []observe.OwnershipObservation
+
+	document, err := aggregate.NewDocumentAddress(target.TargetPi, target.ScopeGlobal, destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var facts observe.ControlFacts
 	for _, scope := range []output.Footprint{
 		output.WholePathFootprint(), outputtest.KeyFootprint(t, ""),
 		outputtest.KeyFootprint(t, "a/b"), outputtest.KeyFootprint(t, "a", "b"),
 		outputtest.KeyFootprint(t, "a~1b"), outputtest.KeyFootprint(t, "line\n\x00key"),
 	} {
-		future, err := observe.NewProvisionalOwnershipObservation(destination, scope, provisional, ownership.NoClaim())
+		future, err := ownership.NewPlacement(futureEntry{provisional}, scope)
 		if err != nil {
 			t.Fatal(err)
 		}
-		plan := Plan{}
-		if err := appendOwnershipAcquire(&plan, future, owner, "operation-1"); err != nil {
+		plan := claimState{}
+		if err := plan.bind(destination, ownershipmutation.TransitionAcquire, observe.ClaimCheck{Placement: future}, owner, "operation-1"); err != nil {
 			t.Fatal(err)
 		}
-		if len(plan.intents) != 1 || len(plan.transitions) != 0 || !plan.intents[0].Footprint().Equal(scope) {
+		if len(plan.provisional) != 1 || len(plan.transitions) != 0 || !plan.provisional[0].Footprint().Equal(scope) {
 			t.Fatal("future native scope changed or gained exact claim authority")
 		}
 		address, err := ownership.NewManagedAddress(exact, scope)
 		if err != nil {
 			t.Fatal(err)
 		}
-		visible, err := observe.NewExactOwnershipObservation(destination, scope, address, ownership.NoClaim())
-		if err != nil {
+		unit := observe.DocumentUnit(document, scope)
+		if err := facts.AddCheck(unit, observe.ClaimCheck{Placement: address.Placement()}); err != nil {
 			t.Fatal(err)
 		}
-		plan = Plan{}
-		if err := appendOwnershipAcquire(&plan, visible, owner, "operation-1"); err != nil {
+		check, ok := facts.CheckFor(unit)
+		if !ok || facts.AddCheck(unit, check) == nil {
+			t.Fatal("missing or duplicate claim check admitted")
+		}
+		plan = claimState{}
+		if err := plan.bind(destination, ownershipmutation.TransitionAcquire, check, owner, "operation-1"); err != nil {
 			t.Fatal(err)
 		}
-		if len(plan.transitions) != 1 || len(plan.intents) != 0 || !plan.transitions[0].Address().Footprint().Equal(scope) {
+		if len(plan.transitions) != 1 || len(plan.provisional) != 0 || !plan.transitions[0].Address().Footprint().Equal(scope) {
 			t.Fatal("visible acquisition changed native scope or retained provisional authority")
 		}
-		observations = append(observations, visible)
 	}
-	indexed, err := ownershipObservationsByOutput(observations)
-	if err != nil || len(indexed) != len(observations) {
-		t.Fatalf("execution index conflated native scopes: %d, %v", len(indexed), err)
+
+	child, err := ownership.NewManagedAddress(pathtest.DarwinCaseSensitive(filepath.Join(physical, "child")), output.WholePathFootprint())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := ownershipObservationsByOutput(append(observations, observations[1])); err == nil {
-		t.Fatal("execution admitted duplicate native observation authority")
+	claim, err := ownership.NewActiveClaim(child, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := ownership.NewRegistry([]ownership.Claim{claim})
+	if err != nil {
+		t.Fatal(err)
+	}
+	future, err := ownership.NewPlacement(futureEntry{provisional}, output.WholePathFootprint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := registry.CompareClaims(future)
+	if err != nil || len(hits.Possible) != 1 || len(hits.Confirmed) != 0 {
+		t.Fatal("fixture requires an unresolved descendant", err)
+	}
+	var blocked claimState
+	if err := blocked.bind(destination, ownershipmutation.TransitionAcquire, observe.ClaimCheck{Placement: future, Claims: hits}, owner, "operation-1"); err == nil || len(blocked.provisional) != 0 {
+		t.Fatal("unresolved intersection became a pending acquisition")
 	}
 }

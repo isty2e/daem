@@ -7,27 +7,25 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
-	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-
+	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
+	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
-
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
-
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
 
@@ -42,11 +40,13 @@ type NativeAssessmentInput struct {
 }
 
 type nativeAssessmentSources struct {
-	input       *NativeAssessmentInput
-	sources     []lockobserve.NativeSourceObservation
-	removals    *keyRemovalChecks
-	preparation *NativeSourcePreparation
-	inspection  nativeSourceInspection
+	ownership      journalobservation.OwnershipProjection
+	input          *NativeAssessmentInput
+	sources        []lockobserve.NativeSourceObservation
+	removals       *keyRemovalChecks
+	configurations []nativeConfiguration
+	requests       []setting.ModeRequest
+	inspection     nativeSourceInspection
 }
 
 func (input NativeAssessmentInput) validatePersistenceEpoch(ctx context.Context, epoch *PersistenceEpoch, before durable.Snapshot) error {
@@ -60,7 +60,7 @@ func (input NativeAssessmentInput) validatePersistenceEpoch(ctx context.Context,
 	if budget != input.Budget || !input.Documents.Evidence().BeforeState().Equal(before) {
 		return fmt.Errorf("native observation differs from its complete persistence epoch or pending allocation")
 	}
-	return input.Documents.Evidence().ValidatePlanningContext(ctx, input.Owner, input.Registry, input.Budget)
+	return input.Documents.Evidence().ValidateAssessmentContext(ctx, input.Owner, input.Registry, input.Budget)
 }
 
 // NativeAssessmentError reports the reconciliation reason without losing the ownership error.
@@ -79,7 +79,7 @@ func requireOrdinaryNativeSourceAgreement(ctx context.Context, resolver liveDest
 		return fmt.Errorf("ordinary document %q has no retained native namespace", logical)
 	}
 	input := sources[0].input
-	for _, namespace := range input.Documents.Evidence().Namespaces() {
+	for _, namespace := range input.Documents.Evidence().Locations() {
 		if !slices.Contains(namespace.Addresses(), address) {
 			continue
 		}
@@ -106,31 +106,42 @@ func requireOrdinaryNativeSourceAgreement(ctx context.Context, resolver liveDest
 	return fmt.Errorf("ordinary document %q has no retained native namespace", logical)
 }
 
-func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) (nativeAssessmentSources, error) {
+// verifyNativeSources also runs at the end of assessment. A fresh source
+// check can invalidate the assessment, never replace its ownership facts.
+func verifyNativeSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) ([]lockobserve.NativeSourceObservation, error) {
 	sources, err := epoch.NativeSources(ctx, inspection.verifiable(input.Environment.ManagedAgentConfigs()), input.Selection)
+	if err != nil {
+		return nil, err
+	}
+	if input.Native == nil || input.Native.Documents == nil {
+		if len(sources) != 0 {
+			return nil, fmt.Errorf("native source requires its selected document observation")
+		}
+		return nil, nil
+	}
+	if input.Context != reconcile.ContextInspect {
+		if err := requireNativeSourcePermissions(sources, input.Native.Documents, before); err != nil {
+			return nil, err
+		}
+	}
+	if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, before); err != nil {
+		return nil, err
+	}
+	if err := input.Native.Budget.RequireCapturePending(); err != nil {
+		return nil, err
+	}
+	return sources, nil
+}
+
+func prepareNativeAssessmentSources(ctx context.Context, input Input, before durable.Snapshot, epoch lockobserve.SourceEpoch, inspection nativeSourceInspection) (nativeAssessmentSources, error) {
+	sources, err := verifyNativeSources(ctx, input, before, epoch, inspection)
 	if err != nil {
 		return nativeAssessmentSources{}, err
 	}
-	if len(sources) != 0 && (input.Native == nil || input.Native.Documents == nil) {
-		return nativeAssessmentSources{}, fmt.Errorf("native source requires its selected document observation")
-	}
 	facts := nativeAssessmentSources{input: input.Native, sources: sources, inspection: inspection}
-	if epoch.ChecksKeyRemovals() && before.ContainsAgentConfig() {
-		facts.removals = &keyRemovalChecks{epoch: epoch, host: input.Native, observed: make(keyMemberships)}
-	}
-	if input.Native != nil && input.Native.Documents != nil {
-		if err := requireNativeSourcePermissions(facts.sources, input.Native.Documents, before); err != nil {
-			return nativeAssessmentSources{}, err
-		}
-	}
-	if input.Native != nil && input.Native.Documents != nil {
-		if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, before); err != nil {
-			return nativeAssessmentSources{}, err
-		}
-	}
 
 	requireDocument := func(address aggregate.DocumentAddress) error {
-		if _, unavailable := nativeDocumentUnavailable(facts.input, address); unavailable {
+		if _, unavailable := nativeDocumentUnavailable(facts.input, address); unavailable || facts.input != nil && facts.input.Documents != nil && facts.input.Documents.Evidence().Unlocated(address) {
 			return nil
 		}
 		if _, _, present := retainedNativeDocument([]nativeAssessmentSources{facts}, address); !present {
@@ -146,91 +157,68 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 		}
 	}
 
-	for _, source := range facts.sources {
-		if len(source.Projections()) == 0 {
-			continue
-		}
-		placement, _ := source.SourceContract().AgentConfigPlacement()
-		address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
+	facts.configurations, err = nativeConfigurations(sources, inspection)
+	if err != nil {
+		return nativeAssessmentSources{}, err
+	}
+	if before.ContainsAgentConfig() {
+		facts.requests, err = modeRequests(input.Environment.ManagedAgentConfigs(), facts.configurations)
 		if err != nil {
 			return nativeAssessmentSources{}, err
 		}
-		if err := requireDocument(address); err != nil {
+		if epoch.ChecksKeyRemovals() {
+			facts.removals, err = bindKeyRemovals(input, epoch, facts.requests, before.ManagedAggregates())
+			if err != nil {
+				return nativeAssessmentSources{}, err
+			}
+		}
+	}
+	for _, config := range facts.configurations {
+		if config.failure.Reason != "" || !config.request.Whole && len(config.keys) == 0 {
+			continue
+		}
+		if err := requireDocument(config.request.Document); err != nil {
 			return nativeAssessmentSources{}, err
 		}
 	}
 	if input.Native != nil && input.Native.Documents != nil {
-		prepared, err := PrepareNativeSources(ctx, NativeSourcePreparationInput{
-			Environment: input.Environment, Selection: input.Selection, SourceEpoch: epoch,
-			inspection:          inspection,
-			SelectedProjections: input.SelectedProjections,
-			Documents:           *input.Native.Documents,
-			Codecs:              input.Codecs, ManageUnmanagedMatches: input.ManageUnmanagedMatches,
-		})
+		facts.ownership, err = input.Native.Documents.Evidence().InspectOwnership(ctx)
 		if err != nil {
 			return nativeAssessmentSources{}, err
 		}
-		facts.preparation = &prepared
 	}
 	return facts, nil
 }
 
-// ErrSelectedOwnershipTransition rejects an ownership change outside the authority of a named apply request.
-var ErrSelectedOwnershipTransition = errors.New("--only cannot change document ownership mode; preview a full apply")
-
-func rejectSelectedOwnershipTransitions(projections reconcile.SelectedProjections, prepared NativeSourcePreparation) error {
-	for _, transition := range prepared.Narrowings() {
-		if projections.Includes(transition.Baseline().Subject()) {
-			return ErrSelectedOwnershipTransition
-		}
-		for _, item := range transition.DesiredContributions() {
-			if projections.Includes(item.SubjectID()) {
-				return ErrSelectedOwnershipTransition
-			}
-		}
-	}
-	for _, transition := range prepared.WholeAdoptions() {
-		if projections.Includes(transition.Decision().Subject()) {
-			return ErrSelectedOwnershipTransition
-		}
-		if slices.ContainsFunc(transition.RetiredSubjects(), projections.Includes) {
-			return ErrSelectedOwnershipTransition
-		}
-	}
-	return nil
-}
-
-func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, native *NativeAssessmentInput) (ownershipobserve.Result, error) {
-	if err := requireNativeAggregatePermissions(aggregates.desired, native.Documents); err != nil {
-		return ownershipobserve.Result{}, err
-	}
-	projection, err := native.Documents.Evidence().Ownership(ctx)
-	if err != nil {
-		return ownershipobserve.Result{}, err
-	}
+func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, facts nativeAssessmentSources, inspect bool, unavailableHome output.RootRole) (ownershipobserve.Result, error) {
+	native, projection := facts.input, facts.ownership
+	batch := native.Documents.Evidence()
 	var ordinaryProjections []aggregate.ProjectionAddress
 	var nativeProjections []aggregate.ProjectionAddress
 	for _, address := range aggregates.ownershipProjections() {
-		if !selection.Includes(address.Document().Target()) {
+		if !selection.Includes(address.Document().Target()) || batch.Unlocated(address.Document()) {
 			continue
 		}
-		if _, unavailable := nativeDocumentUnavailable(native, address.Document()); unavailable {
-			continue
-		}
-		if _, _, retained := native.Documents.Evidence().Document(address.Document()); retained {
+		_, unavailable := nativeDocumentUnavailable(native, address.Document())
+		if _, _, retained := native.Documents.Evidence().Document(address.Document()); retained || unavailable {
 			nativeProjections = append(nativeProjections, address)
 		} else {
 			ordinaryProjections = append(ordinaryProjections, address)
 		}
 	}
-	var ordinaryStates []durable.ManagedAggregateState
+	var retainedKeys []aggregate.ProjectionAddress
+	var ordinaryStates []aggregate.ProjectionAddress
 	for _, state := range before.ManagedAggregates() {
-		address := state.Contribution().Contract().Address().Document()
-		if _, unavailable := nativeDocumentUnavailable(native, address); unavailable {
+		key := state.Contribution().Address()
+		address := key.Document()
+		if batch.Unlocated(address) {
 			continue
 		}
-		if _, _, retained := native.Documents.Evidence().Document(address); !retained {
-			ordinaryStates = append(ordinaryStates, state)
+		_, unavailable := nativeDocumentUnavailable(native, address)
+		if _, _, retained := native.Documents.Evidence().Document(address); !retained && !unavailable {
+			ordinaryStates = append(ordinaryStates, key)
+		} else if selection.Includes(address.Target()) {
+			retainedKeys = append(retainedKeys, key)
 		}
 	}
 	var ordinaryPaths []ownershipobserve.ManagedPathInput
@@ -241,15 +229,11 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 			ordinaryPaths = append(ordinaryPaths, managed.ownership[index])
 			continue
 		}
-		if native.wholeFileUnavailable(request.Subject, request.Destination) {
-			continue
-		}
-		selected, err := native.wholeFileAlias(request.Subject, request.Destination)
+		alias, err := native.wholeFileAddress(request.Subject, request.Destination)
 		if err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		alias := selected.Address()
-		if !slices.Contains(nativePaths, alias) {
+		if !batch.Unlocated(alias) && !slices.Contains(nativePaths, alias) {
 			nativePaths = append(nativePaths, alias)
 		}
 	}
@@ -259,9 +243,10 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 		}
 	}
 	ordinary, err := ownershipobserve.Build(ownershipobserve.Input{
+		ReportLocationFailures: inspect, UnavailableHome: unavailableHome,
 		Paths: paths, Resolver: ownershipobserve.DestinationResolver(resolver),
 		ManagedPaths: ordinaryPaths, Aggregates: ordinaryProjections,
-		StatePaths: ordinaryPathStates, StateAggregates: ordinaryStates,
+		StatePaths: ordinaryPathStates, RecordedAggregates: ordinaryStates,
 		Selection: selection, Registry: native.Registry,
 	})
 	if err != nil {
@@ -270,30 +255,92 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	if !ordinary.Owner.Equal(native.Owner) {
 		return ownershipobserve.Result{}, fmt.Errorf("state authority changed during native assessment")
 	}
-	result := ordinary.Observations
+	for _, address := range batch.UnlocatedAddresses() {
+		ordinary.ControlFacts.Entries[address] = observe.RoleEntry{}
+	}
 	for _, alias := range nativePaths {
-		if alias.Scope() != target.ScopeGlobal {
-			continue
-		}
-		observed, err := projection.Global(ctx, alias, output.WholePathFootprint())
-		if err != nil {
+		if err := collectNativeOwnership(ctx, projection, alias, output.WholePathFootprint(), &ordinary); err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		result = append(result, observed)
 	}
 	for _, address := range nativeProjections {
-		if address.Document().Scope() != target.ScopeGlobal {
+		if err := collectNativeOwnership(ctx, projection, address.Document(), address.Footprint(), &ordinary); err != nil {
+			return ownershipobserve.Result{}, err
+		}
+	}
+	// A conversion can replace the old key effects, never their evidence.
+	for _, key := range retainedKeys {
+		if _, checked := ordinary.ControlFacts.CheckFor(observe.DocumentUnit(key.Document(), key.Footprint())); checked {
 			continue
 		}
-		observed, err := projection.Global(ctx, address.Document(), address.Footprint())
+		lookup, err := projection.Setting(ctx, key.Document(), key.Footprint())
 		if err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		result = append(result, observed)
+		if _, err := ownershipobserve.ObserveSetting(&ordinary.ControlFacts, lookup); err != nil {
+			return ownershipobserve.Result{}, err
+		}
 	}
-	ordinary.Owner = native.Owner
-	ordinary.Observations = result
+	requested := make(map[aggregate.DocumentAddress]bool)
+	for _, alias := range managed.inventoryWhole {
+		requested[alias] = true
+	}
+	for _, config := range facts.configurations {
+		requested[config.request.Document] = true
+	}
+	for _, proposal := range aggregates.desired {
+		requested[proposal.Contribution().Address().Document()] = true
+	}
+	markHistorical := func(alias aggregate.DocumentAddress, unit output.Footprint) {
+		history := ordinary.ControlFacts.History(alias, unit)
+		if requested[alias] || !history.RegistrationRequired {
+			return
+		}
+		if document, _, known := native.Documents.Evidence().Document(alias); known && !document.Exists() {
+			history.AbsentRecordOnly = true
+			ordinary.ControlFacts.Record(alias, unit, history)
+		}
+	}
+	for _, alias := range nativePaths {
+		markHistorical(alias, output.WholePathFootprint())
+	}
+	for _, key := range retainedKeys {
+		markHistorical(key.Document(), key.Footprint())
+	}
 	return ordinary, nil
+}
+
+// SelectedOwnership compares the units of a capture or replacement against
+// the full registration history without adding other targets to the operation.
+func (input NativeAssessmentInput) SelectedOwnership(ctx context.Context, paths daempaths.Paths, projection journalobservation.OwnershipProjection, units []observe.ControlUnit) (ownershipobserve.Result, error) {
+	result := ownershipobserve.Result{Owner: input.Owner, OwnerReference: input.OwnerReference, ApprovalRegistry: ownershipobserve.ForApproval(input.Registry)}
+	for _, unit := range units {
+		if result.ControlFacts.CheckedPlacement(unit) != (ownership.Placement{}) {
+			continue
+		}
+		if err := collectNativeOwnership(ctx, projection, unit.Document(), unit.Footprint(), &result); err != nil {
+			return ownershipobserve.Result{}, err
+		}
+	}
+	if err := result.ObserveRegistrations(ctx, paths, input.Documents.Evidence().BeforeState(), input.Budget); err != nil {
+		return ownershipobserve.Result{}, err
+	}
+	return result, nil
+}
+
+func collectNativeOwnership(ctx context.Context, projection journalobservation.OwnershipProjection, alias aggregate.DocumentAddress, footprint output.Footprint, result *ownershipobserve.Result) error {
+	lookup, err := projection.Setting(ctx, alias, footprint)
+	if err != nil {
+		return err
+	}
+	observed, err := ownershipobserve.ObserveSetting(&result.ControlFacts, lookup)
+	if err != nil {
+		return err
+	}
+	if alias.Scope() == target.ScopeGlobal {
+		result.Observations = append(result.Observations, observed)
+	}
+	return nil
 }
 
 func retainedNativeDocument(native []nativeAssessmentSources, address aggregate.DocumentAddress) (aggregate.Document, *recovery.PermissionMode, bool) {
@@ -308,17 +355,4 @@ func nativeDocumentUnavailable(input *NativeAssessmentInput, address aggregate.D
 		return nil, false
 	}
 	return input.Documents.Evidence().UnavailableDocument(address)
-}
-
-func nativeSourceDocumentUnavailable(documents *journalpublication.NativeDocumentObservationBatch, source lock.LockedSubjectContract) bool {
-	placement, present := source.AgentConfigPlacement()
-	if !present {
-		return false
-	}
-	address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
-	if err != nil {
-		return false
-	}
-	_, unavailable := documents.Evidence().UnavailableDocument(address)
-	return unavailable
 }

@@ -70,11 +70,11 @@ func TestNativeWholeAdoptionUsesBindingOwnerDestinationAndNamespace(t *testing.T
 			requireNativePreparationFile(t, fixture.registryPath, content)
 			fixture.observe(t)
 			reads := fixture.reader.reads
-			plan, err := PrepareNativeWholeAdoption(t.Context(), fixture.adoption(t, true))
-			if err != nil || plan.Validate() != nil || plan.Decision().IsBlocked() != test.blocked || fixture.reader.reads != reads {
-				t.Fatal("whole adoption conflated binding identity, provenance or physical namespace", err)
+			plan := fixture.adoption(t, true)
+			if plan.file.IsBlocked() != test.blocked || fixture.reader.reads != reads {
+				t.Fatal("whole adoption conflated binding identity, provenance or physical namespace")
 			}
-			if test.blocked && len(plan.RetiredSubjects()) != 0 || !test.blocked && (plan.Decision().Kind() != reconcile.ManagedPathRecord || len(plan.RetiredSubjects()) != 1) {
+			if test.blocked && len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) || !test.blocked && (plan.file.Kind() != reconcile.ManagedPathRecord || len(plan.remainingKeys) != 0) {
 				t.Fatal("binding classification forced mutation or consumed the wrong prior rows")
 			}
 			facts, err := fixture.input.Documents.Evidence().Ownership(t.Context())

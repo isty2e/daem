@@ -336,6 +336,33 @@ func validateRecoveryClaimCoverage(
 	return nil
 }
 
+// Ownership coverage already binds each exact transition to an entry. Use
+// the physical before image as well: a release can start with a missing path.
+func capturedOrdinaryClaims(entries []recoveryEntry, transitions []ownershipmutation.ClaimTransition) ([]ownership.CapturedEntry, error) {
+	pathExisted := make(map[pathauthority.Exact]bool)
+	for index, entry := range entries {
+		if entry.OwnershipPathAuthority == nil {
+			continue
+		}
+		path, err := canonicalPathAuthority(*entry.OwnershipPathAuthority)
+		if err != nil {
+			return nil, fmt.Errorf("recovery entries[%d] ownership_path_authority: %w", index, err)
+		}
+		pathExisted[path] = pathExisted[path] || entry.Before.Existed || entry.Before.PathExisted
+	}
+	var claims []ownership.CapturedEntry
+	for _, transition := range transitions {
+		claim, ok := transition.Before().Get()
+		if !ok {
+			continue
+		}
+		if existed, observed := pathExisted[claim.Address().PathAuthority()]; observed {
+			claims = append(claims, ownership.CapturedEntry{Claim: claim, PathExisted: existed})
+		}
+	}
+	return claims, nil
+}
+
 func recoveryEntryRequiresOwnership(entry recoveryEntry) bool {
 	return entry.Scope == string(target.ScopeGlobal) &&
 		(!entry.StateIndependent || entry.Aggregate != nil)

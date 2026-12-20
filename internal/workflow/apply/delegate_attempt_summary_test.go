@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -22,7 +21,7 @@ func TestPostAttemptSummariesDoNotPromoteAggregateProcessSuccessWithoutEquivalen
 	selection := applyMCPSelection(t)
 	locked, _ := applyMCPLockfile(t, "context7", "success-daem-test", []string{"--serve", "context7"})
 	actions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{
@@ -46,14 +45,11 @@ func TestPostAttemptSummariesDoNotPromoteAggregateProcessSuccessWithoutEquivalen
 	})
 	attempt := executor.Execute(context.Background(), actions[0], delegateSummaryWorkingDirectoryBinder(t))
 
-	summaries := postAttemptSummaries(
-		context.Background(),
-		paths,
-		locked,
-		selection,
-		durable.EmptySnapshot(),
-		[]delegate.AttemptRecord{attempt},
-	)
+	summaries, projections := postAttemptInputs(locked, selection, []delegate.AttemptRecord{attempt, attempt})
+	if len(projections) != 1 || summaries[delegateAttemptKeyForAttempt(attempt)].observation != observerelation.ObservationUnknown {
+		t.Fatalf("before observation: %v, projections=%v", summaries, projections)
+	}
+	observeAttemptedProjections(t.Context(), paths, selection, projections, summaries)
 	if len(summaries) != 1 {
 		t.Fatalf("post-attempt summaries = %#v, want one summary", summaries)
 	}
@@ -123,7 +119,7 @@ func delegateAttemptForSummaryTest(t *testing.T) delegate.AttemptRecord {
 	selection := applyMCPSelection(t)
 	locked, _ := applyMCPLockfile(t, "context7", "success-daem-test", []string{"--serve", "context7"})
 	actions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Locked:          locked,
+		Contracts:       locked.Locked.Subjects(),
 		SelectedTargets: applySelectedTargets(t, selection),
 		Context:         reconcile.ContextApply,
 		Readiness: []reconcilehostroute.DelegateReadinessFact{

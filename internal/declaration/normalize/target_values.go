@@ -41,17 +41,30 @@ func targetsWithDefault(values []string, defaultTargets []target.Target, context
 	return normalizeTargets(values, context)
 }
 
-func scopeWithDefault(value string, defaultScope target.Scope, context string) (target.Scope, error) {
-	if value == "" {
-		return defaultScope, nil
-	}
+type resolvedScope struct {
+	effective target.Scope
+	explicit  bool
+}
 
+// A default can select the global scope without authorizing a host mutation.
+func (scope resolvedScope) requiresExplicitGlobal() bool {
+	return scope.effective == target.ScopeGlobal && !scope.explicit
+}
+
+func resolveScope(value string, defaultScope target.Scope, context string) (resolvedScope, error) {
+	if value == "" {
+		return resolvedScope{effective: defaultScope}, nil
+	}
 	scope, err := target.ParseScope(value)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", context, err)
+		return resolvedScope{}, fmt.Errorf("%s: %w", context, err)
 	}
+	return resolvedScope{effective: scope, explicit: true}, nil
+}
 
-	return scope, nil
+func scopeWithDefault(value string, defaultScope target.Scope, context string) (target.Scope, error) {
+	scope, err := resolveScope(value, defaultScope, context)
+	return scope.effective, err
 }
 
 func installModeWithDefault(value string, defaultMode desiredskill.InstallMode, context string) (desiredskill.InstallMode, error) {

@@ -9,6 +9,7 @@ import (
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
+	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 )
@@ -23,6 +24,10 @@ func (plan NativeRecoveryPlan) OrdinaryRollbackActions() []recovery.Action {
 }
 
 func (plan NativeRecoveryPlan) StatefileBefore() durable.Snapshot { return plan.journal.Before() }
+
+func (plan NativeRecoveryPlan) OrdinaryClaimTransitions() ([]ownershipmutation.ClaimTransition, error) {
+	return plan.journal.ClaimTransitions()
+}
 
 func (plan NativeRecoveryPlan) OrdinaryProvisionalAcquires() ([]ownership.ProvisionalAcquireIntent, error) {
 	return plan.journal.ProvisionalAcquires()

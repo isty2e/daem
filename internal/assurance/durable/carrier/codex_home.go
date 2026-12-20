@@ -12,14 +12,14 @@ func (a carrierAcquisition) CodexHome() pathauthority.Reference { return a.codex
 
 // QualifiesAt separates a plugin's recorded management location from current inventory.
 func (a carrierAcquisition) QualifiesAt(observed pathauthority.Reference) bool {
-	if a.identity.Target() != target.TargetCodex {
+	if a.identity.Planning().Home == "" {
 		return observed.IsZero()
 	}
 	return !a.codexHome.IsZero() && !observed.IsZero() && a.codexHome.Identity().Equal(observed.Identity())
 }
 
 func (a *carrierAcquisition) acquireAt(observed pathauthority.Reference) error {
-	if a.identity.Target() != target.TargetCodex {
+	if a.identity.Planning().Home == "" {
 		return validateCodexHome(a.identity, observed)
 	}
 	return a.recordCodexHome(observed)

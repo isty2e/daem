@@ -316,17 +316,23 @@ func (spec DocumentSpec) Compare(other DocumentSpec) int {
 	)
 }
 
+// Accepts reports whether every document in the writer's language can be read.
+func (reader Grammar) Accepts(writer Grammar) bool {
+	switch reader {
+	case JSONC:
+		return writer == JSON || writer == JSONLineComments || writer == JSONC
+	case JSONLineComments:
+		return writer == JSON || writer == JSONLineComments
+	case JSON, TOML:
+		return reader == writer
+	}
+	return false
+}
+
 // RequireWriterGrammar allows only a producer language accepted by the physical
 // document. Existing bytes still pass the selected producer's own parser.
 func (spec DocumentSpec) RequireWriterGrammar(writer Grammar) error {
-	compatible := writer != "" && writer != Opaque && writer == spec.grammar
-	switch spec.grammar {
-	case JSONC:
-		compatible = writer == JSON || writer == JSONLineComments || writer == JSONC
-	case JSONLineComments:
-		compatible = writer == JSON || writer == JSONLineComments
-	}
-	if !compatible {
+	if !spec.grammar.Accepts(writer) {
 		return fmt.Errorf("%w: declared %s syntax cannot produce the %s syntax required by the physical document", ErrGrammar, writer, spec.grammar)
 	}
 	return nil

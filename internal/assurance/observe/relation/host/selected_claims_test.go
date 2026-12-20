@@ -8,12 +8,14 @@ import (
 	"testing"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/entity"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/lock"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
@@ -118,7 +120,13 @@ func TestObserveOpenCodeRetirementEditsUsesClasslessNormalizerAndOriginalImage(t
 		t.Fatal(err)
 	}
 	claim := selectedCarrierClaim(t, owner, settingsProfileKey(t, desiredextension.CarrierOpenCodePlugin, target.TargetOpenCode, target.ScopeProject, "retired@1"), "opencode.plugin-carrier", "retired")
-	edits, err := ObserveOpenCodeRetirementEdits(daempaths.Paths{ManifestRoot: root}, lock.File{}, target.ScopeProject, []durablecarrier.ManagedCarrierClaim{claim})
+	view, _ := hostsurfacecatalog.Product().LookupExtensionCell(target.TargetOpenCode, target.ScopeProject, desiredextension.CarrierOpenCodePlugin)
+	admission, _ := view.OrderAdmission()
+	binding, err := BindRetirement(daempaths.Paths{ManifestRoot: root}, lock.File{}, admission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits, err := binding.ObserveRetirement([]durablecarrier.ManagedCarrierClaim{claim}, observerelation.OrderHandoffs{})
 	if err != nil || len(edits) != 2 {
 		t.Fatal("classless inventory did not retain every loaded document", len(edits), err)
 	}

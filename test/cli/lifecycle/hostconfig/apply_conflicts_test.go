@@ -104,6 +104,46 @@ func TestApplyIgnoreReportsDeferredWork(t *testing.T) {
 	}
 }
 
+func TestApplyIgnoreDiffUsesOnlyTheExecutableCopies(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	testkit.WriteFile(t, workspace, "daem.toml", `version = 1
+targets = ["codex"]
+[[agent_config]]
+id = "first"
+path = "first.toml"
+source = "./first.toml"
+ownership = "document"
+[[agent_config]]
+id = "second"
+path = "second.toml"
+source = "./second.toml"
+ownership = "document"
+`)
+	testkit.WriteFile(t, workspace, "first.toml", "a=1\n")
+	testkit.WriteFile(t, workspace, "second.toml", "b=1\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--yes")
+	testkit.WriteFile(t, workspace, ".codex/first.toml", "a=2\n")
+	testkit.WriteFile(t, workspace, "first.toml", "a=3\n")
+	testkit.WriteFile(t, workspace, "second.toml", "b=3\n")
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+
+	inspection := nativefixture.RunLifecycleCommand(t, "status", "--manifest", manifest, "--diff")
+	if !strings.Contains(inspection, "-a=2") || !strings.Contains(inspection, "+a=3") || !strings.Contains(inspection, "+b=3") {
+		t.Fatalf("missing independent comparisons: %s", inspection)
+	}
+	preview := nativefixture.RunLifecycleCommand(t, "apply", "--manifest", manifest, "--ignore", "--dry-run", "--diff")
+	if strings.Contains(preview, "a=2") || strings.Contains(preview, "a=3") || !strings.Contains(preview, "-b=1") || !strings.Contains(preview, "+b=3") {
+		t.Fatalf("expected only the executable copy: %s", preview)
+	}
+	testkit.AssertFileContent(t, filepath.Join(workspace, ".codex/first.toml"), "a=2\n")
+	testkit.AssertFileContent(t, filepath.Join(workspace, ".codex/second.toml"), "b=1\n")
+}
+
 func TestApplyIgnoreDefersBothSidesOfConfigMove(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=1\n", "")
 	manifest := fixture.Manifest
@@ -277,7 +317,7 @@ func TestApplyIgnoreKeepsAbsentOldPlacementWhenNewTargetConflicts(t *testing.T) 
 	}
 }
 
-func TestApplyIgnoreReportsDeferralsWhenIndependentWorkIsRefused(t *testing.T) {
+func TestApplyReportsBlockedInstructionAlongsideNativeDrift(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=1\n", "")
 	manifest := fixture.Manifest
 	workspace := filepath.Dir(manifest)
@@ -289,6 +329,32 @@ func TestApplyIgnoreReportsDeferralsWhenIndependentWorkIsRefused(t *testing.T) {
 
 	testkit.WriteFile(t, workspace, "guide.md", "# Changes after lock\n")
 	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=2\n")
+	for _, options := range [][]string{nil, {"--ignore"}} {
+		args := append([]string{"apply", "--dry-run", "--json", "--manifest", manifest}, options...)
+		code, stdout, stderr := testkit.RunCapturedCLI(args...)
+		if code != 1 {
+			t.Fatalf("%v: exit=%d %s %s", args, code, stdout, stderr)
+		}
+		plan := clijson.DecodePlan(t, []byte(stdout))
+		if !plan.HasErrors || plan.Fingerprint != "" {
+			t.Fatalf("blocked plan with approval: %s", stdout)
+		}
+		requirePlanReason(t, plan, "stale_lock")
+		if len(options) == 0 {
+			requirePlanReason(t, plan, "drifted_output")
+		}
+	}
+	var errorOutput bytes.Buffer
+	if code := clipkg.RunWithOptions([]string{"apply", "--manifest", manifest}, clipkg.RunOptions{
+		Context: t.Context(), Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &errorOutput,
+		StdinIsTerminal: true, StdoutIsTerminal: true, StderrIsTerminal: true,
+		ReadConfirmationLine: func(context.Context, io.Reader, int) (string, error) {
+			t.Fatal("offered consent with a stale instruction")
+			return "", nil
+		},
+	}); code != 1 {
+		t.Fatalf("interactive apply exit=%d: %s", code, errorOutput.String())
+	}
 	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--ignore", "--yes", "--json", "--manifest", manifest)
 	if code != 1 {
 		t.Fatalf("stale instruction did not refuse apply: %d %s %s", code, stdout, stderr)
@@ -324,7 +390,7 @@ func TestApplyIgnoreIsolatesObstructedNativeKey(t *testing.T) {
 	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=2\n", true)
 }
 
-func TestApplyIgnoreKeepsOverlappingNativeChangesTogether(t *testing.T) {
+func TestApplyIgnoreRejectsExchangeBeforeSiblingEdit(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=1\nb=1\n", "")
 	manifest := fixture.Manifest
 	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
@@ -332,10 +398,9 @@ func TestApplyIgnoreKeepsOverlappingNativeChangesTogether(t *testing.T) {
 	testkit.WriteFile(t, filepath.Dir(manifest), "preferences.toml", "b=2\n[a]\nx=1\n")
 	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
 
-	out := nativefixture.RunLifecycleCommand(t, "apply", "--ignore", "--yes", "--json", "--manifest", manifest)
-	applied := clijson.DecodeApplyResult(t, []byte(out))
-	if applied.ActionCount != 1 || len(applied.DeferredOutputs) != 2 {
-		t.Fatalf("apply did not defer both sides of the blocked tree transition: %s", out)
+	code, out, errOut := testkit.RunCapturedCLI("apply", "--ignore", "--yes", "--json", "--manifest", manifest)
+	if code != 1 {
+		t.Fatalf("exchange with sibling: %d %s%s", code, out, errOut)
 	}
-	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=2\n", true)
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, fixture.Destination), "a=9\nb=1\n", true)
 }

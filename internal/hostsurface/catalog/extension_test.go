@@ -119,6 +119,10 @@ func TestProductExtensionSurfacesMatchCarrierRouteNamespaceAndOrderOwners(t *tes
 				t.Fatalf("Extension order cell lookup mismatch for %s", view.ID())
 			}
 			if gotOrderOK {
+				admission, found := catalog.ExtensionOrderAdmissionForClass(gotOrder.ClassID())
+				if !found || !admission.ComposesOrder() || admission.UsesSettingsImage() != (carrier == desiredextension.CarrierPiPackage) || admission.RetiresWithoutOrder() != (carrier == desiredextension.CarrierOpenCodePlugin) {
+					t.Fatalf("wrong order participation for %s", view.ID())
+				}
 				byClassTarget, byClassOrder, byClassOK := catalog.ExtensionOrderCapabilityForClass(gotOrder.ClassID())
 				if !byClassOK || byClassTarget != selectedTarget || byClassOrder.ClassID() != gotOrder.ClassID() {
 					t.Fatalf("Extension order class lookup mismatch for %s", view.ID())

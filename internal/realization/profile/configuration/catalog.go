@@ -41,15 +41,17 @@ func RootReferenceForScope(selected target.Target, scope target.Scope) (output.R
 }
 
 type nativeLayout struct {
-	root           rootFact
-	aliasRoot      output.RootRole
-	aliasDirectory string
-	legacyHomeDir  string
-	relativePrefix string
-	policy         string
-	rootFiles      []string
-	subtree        string
-	observations   observationSet
+	root                  rootFact
+	aliasRoot             output.RootRole
+	aliasDirectory        string
+	legacyHomeDir         string
+	relativePrefix        string
+	policy                string
+	rootFiles             []string
+	subtree               string
+	observations          observationSet
+	localApplyReadFailure bool
+	shareOrdinaryImage    bool
 }
 
 var (
@@ -84,9 +86,11 @@ var nativeLayouts = map[scopeKey]nativeLayout{
 	},
 	{target.TargetCodex, target.ScopeGlobal}: {
 		root: codexRoot, aliasRoot: output.RootCodexHome, legacyHomeDir: ".codex/", policy: "codex-native-v1", observations: codexRuntime,
+		localApplyReadFailure: true, shareOrdinaryImage: true,
 	},
 	{target.TargetCodex, target.ScopeProject}: {
 		root: projectRoot, aliasRoot: output.RootProject, aliasDirectory: ".codex/", relativePrefix: ".codex/", policy: "codex-native-v1", observations: codexRuntime,
+		localApplyReadFailure: true, shareOrdinaryImage: true,
 	},
 	{target.TargetClaudeCode, target.ScopeGlobal}: {
 		root: claudePreferences, aliasRoot: output.RootHome, aliasDirectory: ".claude/", policy: "claude-native-v1",
@@ -110,6 +114,34 @@ var absentNativeScopes = map[scopeKey]string{
 	{target.TargetAntigravityCLI, target.ScopeProject}: "the CLI publishes user preferences, not a project preferences layer",
 }
 
+// ReadPurpose determines whether an unavailable document can be reported
+// without ending this operation. Explicit reads require an image.
+type ReadPurpose uint8
+
+const (
+	RequiredRead ReadPurpose = iota
+	InspectOutputs
+	AssessApply
+)
+
+// ReadRequirements separates reuse by other consumers of this image from
+// permission to report a failure locally. Each consumer keeps its own limits.
+type ReadRequirements struct {
+	ShareImage   bool
+	LocalFailure bool
+	// An ordinary open denial can block the item even when a wrong entry type must abort apply.
+	ReportOpenDenial bool
+}
+
+func (purpose ReadPurpose) Requirements(address aggregate.DocumentAddress) ReadRequirements {
+	layout := nativeLayouts[scopeKey{address.Target(), address.Scope()}]
+	return ReadRequirements{
+		ShareImage:       layout.shareOrdinaryImage,
+		ReportOpenDenial: purpose == InspectOutputs || purpose == AssessApply,
+		LocalFailure:     purpose == InspectOutputs || purpose == AssessApply && layout.localApplyReadFailure,
+	}
+}
+
 func selectLayout(selected target.Target, scope target.Scope) (nativeLayout, error) {
 	if _, err := target.ParseTarget(string(selected)); err != nil {
 		return nativeLayout{}, err
@@ -126,6 +158,31 @@ func selectLayout(selected target.Target, scope target.Scope) (nativeLayout, err
 		return nativeLayout{}, fmt.Errorf("native configuration facts are missing for %s/%s", selected, scope)
 	}
 	return layout, nil
+}
+
+// CheckCarrierHome requires an admitted acquisition namespace and a matching
+// native root. Only the global Codex home can be recorded on carrier claims.
+func CheckCarrierHome(selected target.Target, scope target.Scope, home output.RootRole) error {
+	layout, ok := nativeLayouts[scopeKey{selected, scope}]
+	if home != output.RootCodexHome || !ok || layout.aliasRoot != home {
+		return fmt.Errorf("carrier home %q is not available for %s/%s", home, selected, scope)
+	}
+	return nil
+}
+
+// CheckOrdinaryHome verifies that a profile's ordinary home requirement
+// can be met by the selected scope's physical root.
+func CheckOrdinaryHome(selected target.Target, scope target.Scope, destination output.Destination) error {
+	home := destination.OrdinaryHome()
+	if home == "" {
+		return nil
+	}
+	layout, ok := nativeLayouts[scopeKey{selected, scope}]
+	_, admitted := layout.reservationPathFor(destination)
+	if !ok || layout.aliasRoot != home || !admitted {
+		return fmt.Errorf("ordinary output %q requires home %q not provided by %s/%s", destination, home, selected, scope)
+	}
+	return nil
 }
 
 func (layout nativeLayout) contains(nativePath string) bool {
@@ -183,6 +240,13 @@ func dedicatedAliasFor(input AliasInput) (dedicatedAliasFact, bool) {
 		}
 	}
 	return dedicatedAliasFact{}, false
+}
+
+// RetainsMCPBinding identifies an account carrier whose recorded location
+// must survive a partial release, even without a native configuration key.
+func RetainsMCPBinding(doc aggregate.DocumentAddress) bool {
+	alias, ok := dedicatedAliasFor(AliasInput{Target: doc.Target(), Scope: doc.Scope(), Destination: doc.AggregateRoot()})
+	return ok && alias.root == claudeAccount
 }
 
 type documentRule struct {

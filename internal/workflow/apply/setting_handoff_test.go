@@ -8,6 +8,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
@@ -228,6 +229,138 @@ keys=["/ui~1scale"]
 		t.Fatal("adopted the same setting twice")
 	}
 	keep()
+}
+
+func TestSettingReleaseRetainsSharedAccountBinding(t *testing.T) {
+	paths := documentProtectionCommandFixture(t, false)
+	home := os.Getenv("HOME")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	const header = "version=1\ntargets=['claude-code']\n"
+	writeApplyFile(t, paths.ManifestPath, header+`
+[[mcp_server]]
+name='first'
+scope='global'
+transport='stdio'
+command='one'
+[[mcp_server]]
+name='second'
+scope='global'
+transport='stdio'
+command='two'
+`)
+	relockPaths(t, paths)
+	applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+	keep := keepSettingFile(t, filepath.Join(home, ".claude.json"))
+	store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeApplyFile(t, paths.ManifestPath, header+`
+[[unmanaged]]
+scope='global'
+targets=['claude-code']
+resources=['mcp-server/first','mcp-server/second']
+`)
+
+	// Ordinary MCP installs need no binding. Exercise a retained one from
+	// a bound document transaction at the same physical address.
+	installed, err := store.Load(t.Context())
+	if err != nil || len(installed.Claims()) != 2 {
+		t.Fatalf("expected two registered servers: %v", err)
+	}
+	owner := installed.Claims()[0].Owner()
+	destination := loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()[0].Contribution().AggregateRoot()
+	binding, err := ownership.NewDocumentBinding(owner, destination, installed.Claims()[0].Address().PathAuthority())
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := ownership.PresentDocumentBinding(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := ownership.NewExactDocumentBindingIntent(owner, destination, ownership.NoDocumentBinding(), value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := ownership.NewDocumentBindingConvergence([]ownership.DocumentBindingIntent{intent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ownership.NewClaimConvergence(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConvergeRegistry(t.Context(), claims, bindings); err != nil {
+		t.Fatal(err)
+	}
+
+	for i, name := range []string{"first", "second"} {
+		unit := excludedUnit(t, entity.KindMCPServer, name, target.TargetClaudeCode, target.ScopeGlobal, "")
+		runSetting(t, PlanSettingRelease, paths.ManifestPath, unit)
+		keep()
+		after, err := store.Load(t.Context())
+		if err != nil || len(after.Claims()) != 1-i || len(after.DocumentBindings()) != 1-i {
+			t.Fatalf("unexpected claim or binding count after releasing %s: %v", name, err)
+		}
+		if i == 0 && !binding.Equal(after.DocumentBindings()[0]) {
+			t.Fatal("partial release changed the surviving server's binding")
+		}
+	}
+}
+
+func TestSettingReleaseAfterHomeChange(t *testing.T) {
+	for _, kind := range []entity.Kind{entity.KindMCPServer, entity.KindAgentConfig} {
+		t.Run(string(kind), func(t *testing.T) {
+			paths := documentProtectionCommandFixture(t, false)
+			source := filepath.Join(paths.ManifestRoot, "preferences.toml")
+			manifest := "version=1\ntargets=['codex']\n[[mcp_server]]\nname='single'\nscope='global'\ntransport='stdio'\ncommand='example'\n"
+			name, pointer := "single", ""
+			exclude := "resources=['mcp-server/single']\n"
+			if kind == entity.KindAgentConfig {
+				manifest = nativeReleaseManifest(target.ScopeGlobal, source)
+				name, pointer = "preferences", "/model"
+				exclude = "resources=['agent-config/preferences']\nkeys=['/model']\n"
+			}
+			writeApplyFile(t, paths.ManifestPath, manifest)
+			relockPaths(t, paths)
+			applyPaths(t, CommandInput{ManifestPath: paths.ManifestPath})
+			oldHome := os.Getenv("CODEX_HOME")
+			keepOld := keepSettingFile(t, filepath.Join(oldHome, "config.toml"))
+
+			t.Setenv("CODEX_HOME", t.TempDir())
+			current := filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")
+			writeApplyFile(t, current, "model='unmanaged'\n")
+			keepCurrent := keepSettingFile(t, current)
+			if err := os.Remove(source); err != nil {
+				t.Fatal(err)
+			}
+			writeApplyFile(t, paths.ManifestPath, "version=1\ntargets=['codex']\n[[unmanaged]]\nscope='global'\ntargets=['codex']\n"+exclude)
+			unit := excludedUnit(t, kind, name, target.TargetCodex, target.ScopeGlobal, pointer)
+
+			if kind == entity.KindMCPServer {
+				keepState := keepSettingFile(t, paths.StatefilePath)
+				keepRegistry := keepSettingFile(t, paths.OwnershipRegistryPath)
+				refuseSetting(t, PlanSettingRelease, paths.ManifestPath, unit)
+				keepState()
+				keepRegistry()
+				t.Setenv("CODEX_HOME", oldHome)
+			}
+			result := runSetting(t, PlanSettingRelease, paths.ManifestPath, unit)
+			if !result.PathReleaseProgress.Retired() || len(loadApplyStatefile(t, paths.StatefilePath).ManagedAggregates()) != 0 {
+				t.Fatal("selected setting did not leave management")
+			}
+			store, err := ownershipstore.New(paths.OwnershipRegistryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, err := store.Load(t.Context())
+			if err != nil || len(registry.DocumentBindings()) != 0 || len(registry.Claims()) != 0 {
+				t.Fatalf("retained metadata after releasing the selected setting: %v", err)
+			}
+			keepOld()
+			keepCurrent()
+		})
+	}
 }
 
 func TestSettingHandoffLastKeyWithoutRecipeOrFile(t *testing.T) {

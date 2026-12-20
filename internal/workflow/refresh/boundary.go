@@ -10,6 +10,7 @@ import (
 	executehostroute "github.com/isty2e/daem/internal/effect/execute/hostroute"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
@@ -78,7 +79,7 @@ func defaultRelationObserver(
 	}
 	contracts := []lock.LockedSubjectContract{contract}
 	var allClaims []durablecarrier.ManagedCarrierClaim
-	if input.Target != target.TargetCodex {
+	if identity.Planning().RefreshInventory == profile.RelatedInventory {
 		carrierClaimsStore, err := carrierclaimstore.New(input.Paths.CarrierClaimRegistryPath)
 		if err != nil {
 			return RelationObservation{}, err

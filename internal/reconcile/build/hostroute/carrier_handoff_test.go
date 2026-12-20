@@ -312,9 +312,6 @@ func carrierHandoffInput(t *testing.T, before, after map[string]string, installe
 		Intents: carrierIntentsFromTestLock(t, finalLock), SelectedTargets: selection,
 		CurrentOwner: owner, AllClaims: input.Claims, Observations: input.Observations,
 		PendingRemovals: input.PendingRemovals,
-		ResolveRoute: func(durablecarrier.ManagedCarrierClaim) (carrierabsence.RouteAdmission, error) {
-			return admittedCarrierRemovalRoute(t, false), nil
-		},
 	})
 	if err != nil {
 		t.Fatal(err)

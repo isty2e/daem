@@ -23,7 +23,7 @@ func TestMCPServerAddBehaviorAppendsFirstSliceDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MCPServerFromAddRequest returned error: %v", err)
 	}
-	updated, changeKind, err := ApplyAddMCPServerToManifest(original, server, declaration.ManifestHeader{})
+	updated, changeKind, err := ApplyAddMCPServerToManifest(original, server.MCPServer, declaration.ManifestHeader{})
 	if err != nil {
 		t.Fatalf("ApplyAddMCPServerToManifest returned error: %v", err)
 	}

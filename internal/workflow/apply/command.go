@@ -43,6 +43,7 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/recoverygate"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
@@ -470,6 +471,7 @@ type CommandInput struct {
 }
 
 type CommandResult struct {
+	documentConflict         *nativeoperation.DocumentProposalConflict
 	ClaudeHookSettings       durable.ClaudeHookSettings
 	CarrierHandoffProgress   *CarrierHandoffProgress
 	RecoveryCleanup          []workspacecleanup.Step
@@ -507,6 +509,11 @@ type CommandResult struct {
 	UncompensatedEffectsAttempted bool
 }
 
+// Blocked includes combinations that are unsafe even when no individual action is blocked.
+func (result CommandResult) Blocked() bool {
+	return result.documentConflict != nil || result.Reconciliation.HasErrors()
+}
+
 // HasBlockedRelationActions reports whether relation planning blocks ordinary apply.
 func (result CommandResult) HasBlockedRelationActions() bool {
 	return result.Reconciliation.HasBlockedRelations()
@@ -539,6 +546,7 @@ type commandPlan struct {
 	cleanup            *workspacecleanup.Plan
 	pathRelease        *managedPathRelease
 	preserved          []preservedReleasePath
+	hostSettings       hostSettingsPlan
 	nativePlan         *nativePlanInputs
 	nativeOperation    *nativeconfig.AssessmentOperation
 	handoffReservation []carrierabsence.Action
@@ -585,7 +593,7 @@ func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 	if !planned.result.ReconciliationReady && canPlanRecoveryCleanup(input, paths, planned.result.LockfilePath) && workspacecleanup.MayQualify(err) {
 		return planDryRunWithRecoveryCleanup(ctx, input, paths, planned, err)
 	}
-	if err != nil {
+	if err != nil || planned.result.Blocked() {
 		return newDryRunPlan(planned), err
 	}
 	if err := rejectLocalSourceMutationOverlap(planned); err != nil {
@@ -599,10 +607,7 @@ func planDryRun(ctx context.Context, input CommandInput) (DryRunPlan, error) {
 }
 
 func rejectUnsupportedPreviewActions(assessment readiness.Assessment) error {
-	if err := checkNativeCommandSupport(assessment); err != nil {
-		return err
-	}
-	if len(assessment.NativeSources) == 0 && !assessment.CurrentState.ContainsAgentConfig() && !assessment.Reconciliation.ContainsAgentConfig() {
+	if !assessment.UsesNativeDocuments() {
 		return execute.RejectUnsupportedExecutableActions(assessment.Reconciliation)
 	}
 	var paths []reconcile.ManagedPathDecision
@@ -724,7 +729,7 @@ func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile
 	if err != nil {
 		return qualified, pendingRecoveryInputError(pendingFence, err)
 	}
-	if purpose == reconcile.ContextDryRun && planned.result.Reconciliation.HasErrors() {
+	if purpose == reconcile.ContextDryRun && planned.result.Blocked() {
 		return qualified, nil
 	}
 	if err := rejectUnsupportedCommandPlan(*planned); err != nil {
@@ -788,17 +793,25 @@ func qualifyApplyPlan(ctx context.Context, input CommandInput, purpose reconcile
 	return qualified, nil
 }
 
-func BuildDiffs(ctx context.Context, result DryRunPlan) (DryRunDiffCollection, error) {
-	return BuildDryRunDiffs(
-		ctx,
-		result.planned.context.Paths,
-		result.planned.context.Lockfile,
-		result.planned.context.SourceEpoch,
-		result.planned.result.Reconciliation,
-		nil,
-		result.planned.context.physicalBudget,
-		result.planned.assessment.NativeApproval,
-	)
+func BuildDiffs(ctx context.Context, result DryRunPlan) (diffs DryRunDiffCollection, resultErr error) {
+	if result.planned.result.Blocked() {
+		return DryRunDiffCollection{}, fmt.Errorf("cannot collect diffs for a blocked plan")
+	}
+	if err := ctx.Err(); err != nil {
+		return DryRunDiffCollection{}, err
+	}
+	requests := result.planned.assessment.Preview
+	loaded := result.planned.context
+	reader := diffReader{global: destinationResolver(loaded.Paths).ForBudget(loaded.physicalBudget), budget: loaded.physicalBudget}
+	if managedFileDiffNeedsProjectRoot(requests.Files) {
+		root, err := rootedpath.CaptureRoot(loaded.Paths.ManifestRoot)
+		if err != nil {
+			return DryRunDiffCollection{}, fmt.Errorf("capture diff project root: %w", err)
+		}
+		defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
+		reader.project = root
+	}
+	return buildDryRunDiffs(ctx, requests, reader)
 }
 
 func planReadinessAtPathsWithAssessor(
@@ -897,8 +910,8 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 	}
 	planned.nativeOperation = observation
 	if err != nil {
-		if errors.Is(err, readiness.ErrSelectedOwnershipTransition) {
-			err = namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		if errors.Is(err, setting.ErrSelectedOwnershipTransition) {
+			err = namedSelectionRefusal(setting.ErrSelectedOwnershipTransition.Error())
 		}
 		return planned, err
 	}
@@ -908,8 +921,12 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		}
 	}
 
+	conflict, err := checkDocumentProposal(planning)
+	if err != nil {
+		return planned, err
+	}
 	deferred := input.deferredOutputs
-	for input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
+	for conflict == nil && input.conflictDiscovery != fixedDeferrals && (planning.Reconciliation.HasErrors() || !input.approvedHookAssets.Empty()) {
 		discovered := input.outputConflicts(planning, loaded.SelectedProjections)
 		if len(discovered) == 0 {
 			break
@@ -933,12 +950,17 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		if err != nil {
 			return planned, err
 		}
+		conflict, err = checkDocumentProposal(planning)
+		if err != nil {
+			return planned, err
+		}
 		loaded.SelectedProjections = selected
 		planned.context = loaded
 	}
 
 	result.DeferredOutputs = deferred
 	result.Reconciliation = planning.Reconciliation
+	result.Diagnostics = append(result.Diagnostics, diagnose.ConversionDiagnostics(result.Reconciliation)...)
 	result.ScriptChanges = slices.Concat(result.ScriptChanges, planning.ScriptChanges(input.ConflictPolicy != StrictConflicts))
 	result.NamedWorkOnly = loaded.SelectedProjections.Restricted()
 	result.ReconciliationReady = true
@@ -953,6 +975,14 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		return planned, err
 	}
 	result.MCPProjections = planning.MCPProjections
+	if conflict != nil {
+		diagnostic, err := documentConflictDiagnostic(conflict)
+		if err != nil {
+			return planned, err
+		}
+		result.documentConflict = conflict
+		result.Diagnostics = append(result.Diagnostics, diagnostic)
+	}
 
 	planned.result = result
 	planned.assessment = planning
@@ -963,12 +993,15 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		if !planned.pathRelease.record.Owner().ExactEqual(planning.Owner) {
 			return planned, fmt.Errorf("management owner changed during apply planning")
 		}
-		if operationContext != reconcile.ContextDryRun && planning.Reconciliation.HasErrors() {
-			return planned, fmt.Errorf("management release requires an executable plan")
-		}
 	}
-	if result.Reconciliation.HasErrors() && ((operationContext == reconcile.ContextDryRun && result.NamedWorkOnly) || input.ConflictPolicy != StrictConflicts) {
-		return planned, nil
+	if result.Blocked() {
+		if operationContext == reconcile.ContextDryRun {
+			return planned, nil
+		}
+		if conflict != nil {
+			return planned, documentSupportError(conflict.Cause)
+		}
+		return planned, blockedPlanError(planning)
 	}
 	if operationContext == reconcile.ContextApply || operationContext == reconcile.ContextDryRun {
 		if err := admitNativeCommandPlan(ctx, &planned); err != nil {
@@ -976,6 +1009,20 @@ func planLoadedReadiness(ctx context.Context, planned commandPlan, input Command
 		}
 	}
 	return planned, nil
+}
+
+func blockedPlanError(planning readiness.Assessment) error {
+	if err := rejectBlockedCarrierHandoffPlan(planning.Reconciliation); err != nil {
+		return err
+	}
+	remaining := planning.ReservationReconciliation()
+	if err := rejectBlockedRelationOrders(remaining); err != nil {
+		return err
+	}
+	if err := execute.RejectBlockedProjections(remaining); err != nil {
+		return err
+	}
+	return fmt.Errorf("apply requires a plan without blocked actions")
 }
 
 func rejectBlockedRelationActions(result reconcile.Result) error {

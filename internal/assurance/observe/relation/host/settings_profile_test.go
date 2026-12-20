@@ -86,6 +86,17 @@ func TestClaudeOpaqueInvocationKeepsConfigurationAndOverriddenPluginStore(t *tes
 	}
 }
 
+func TestNativeSettingsFollowActualRemovalCoverage(t *testing.T) {
+	key := settingsProfileKey(t, desiredextension.CarrierAntigravityCLIPlugin, target.TargetAntigravityCLI, target.ScopeGlobal, "./plugins/tools")
+	install, err := NativeSettingsProfileFor(key, lock.OperationInstall)
+	if err != nil || install.RequireActuation(lock.ActuationDelegatedHostRoute) != nil {
+		t.Fatal("local installation lost its own route", err)
+	}
+	if _, err := NativeSettingsProfileFor(key, lock.OperationRemove); err == nil {
+		t.Fatal("installation granted a removal rewrite without a removal contract")
+	}
+}
+
 func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 	for _, row := range []struct {
 		carrier    desiredextension.Carrier
@@ -97,7 +108,7 @@ func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 		{desiredextension.CarrierPiPackage, target.TargetPi, []target.Scope{target.ScopeProject, target.ScopeGlobal}, "npm:@acme/tools@1", 0},
 		{desiredextension.CarrierCodexPlugin, target.TargetCodex, []target.Scope{target.ScopeGlobal}, "alpha@market", 0},
 		{desiredextension.CarrierClaudeCodePlugin, target.TargetClaudeCode, []target.Scope{target.ScopeProject, target.ScopeGlobal}, "alpha@market", 2},
-		{desiredextension.CarrierAntigravityCLIPlugin, target.TargetAntigravityCLI, []target.Scope{target.ScopeGlobal}, "acme/tools", 2},
+		{desiredextension.CarrierAntigravityCLIPlugin, target.TargetAntigravityCLI, []target.Scope{target.ScopeGlobal}, "tools@acme", 2},
 		{desiredextension.CarrierOpenCodePlugin, target.TargetOpenCode, []target.Scope{target.ScopeProject, target.ScopeGlobal}, "@acme/tools@1", 4},
 	} {
 		for _, scope := range row.scopes {
@@ -119,7 +130,8 @@ func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 					if err := selected.RequireActuation(lock.ActuationNoMutation); err == nil {
 						t.Fatal("profile grants a different actuation")
 					}
-					exclusions, err := selected.ExclusionPaths(paths)
+					resolved, err := selected.Resolve(paths, nil)
+					exclusions := resolved.PrivatePaths()
 					count := row.exclusions
 					if row.carrier == desiredextension.CarrierClaudeCodePlugin && scope == target.ScopeProject {
 						count++
@@ -127,11 +139,11 @@ func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 					if err != nil || len(exclusions) != count {
 						t.Fatal("wrong host exclusion facts", err, exclusions)
 					}
-					_, err = selected.BindInvocationRewrites(paths, nil)
+					_, err = resolved.BindInvocationRewrites(nil)
 					if (err == nil) != (want == lock.ActuationDelegatedHostRoute) {
 						t.Fatal("direct removal gained an invocation rewrite", err)
 					}
-					rewrite, err := selected.RewritePaths(paths, nil)
+					rewrite := resolved.RewritePaths()
 					var expectedRewrite []string
 					switch row.carrier {
 					case desiredextension.CarrierPiPackage:
@@ -146,8 +158,8 @@ func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 					case desiredextension.CarrierCodexPlugin:
 						expectedRewrite = []string{filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")}
 					}
-					if err != nil || len(rewrite) != len(expectedRewrite) {
-						t.Fatal("wrong operation rewrite paths", err, rewrite)
+					if len(rewrite) != len(expectedRewrite) {
+						t.Fatal("wrong operation rewrite paths", rewrite)
 					}
 					for index, path := range expectedRewrite {
 						if rewrite[index].Path() != path {
@@ -155,15 +167,15 @@ func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 						}
 					}
 					if operation == lock.OperationRefresh {
-						fence, err := selected.FencePaths(paths, nil)
+						fence := resolved.FencePaths()
 						if row.carrier == desiredextension.CarrierPiPackage {
 							count = 2
 						}
 						if row.carrier == desiredextension.CarrierCodexPlugin {
 							count = 1
 						}
-						if err != nil || len(fence) != count {
-							t.Fatal("wrong declaration-independent protection fence", err, fence)
+						if len(fence) != count {
+							t.Fatal("wrong declaration-independent protection fence", fence)
 						}
 					}
 					if _, err := NativeSettingsProfileFor(key, lock.OperationObserve); err == nil {
@@ -178,6 +190,34 @@ func TestNativeSettingsProfileOperationMatrix(t *testing.T) {
 	}
 	if _, err := (NativeSettingsProfile{}).ExclusionPaths(daempaths.Paths{}); err == nil {
 		t.Fatal("zero profile granted an exclusion envelope")
+	}
+}
+
+func TestNativeSettingsRefreshFenceWithoutComparisonHome(t *testing.T) {
+	paths := settingsProfilePaths(t)
+	t.Setenv("HOME", "")
+	if _, err := os.UserHomeDir(); err == nil {
+		t.Skip("user home remains available without HOME")
+	}
+	paths, err := daempaths.Resolve(paths.ManifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := settingsProfileKey(t, desiredextension.CarrierPiPackage, target.TargetPi, target.ScopeProject, "npm:@acme/tools@1")
+	profile, err := NativeSettingsProfileFor(key, lock.OperationRefresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := profile.Resolve(paths, nil)
+	if err != nil || len(binding.FencePaths()) != 2 {
+		t.Fatal("could not fence explicit project and global settings roots", err)
+	}
+	project, err := pipackage.SettingsDocumentAddress(target.ScopeProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := binding.BindInvocationRewrites([][]aggregate.DocumentAddress{{project}}); err == nil {
+		t.Fatal("fencing a path also granted a rewrite without a package source context")
 	}
 }
 
@@ -201,7 +241,11 @@ func TestNativeSettingsPiBindingRetainsOperationAndAliasSemantics(t *testing.T) 
 		}
 		key := settingsProfileKey(t, desiredextension.CarrierPiPackage, target.TargetPi, scope, "npm:@acme/tools@1")
 		selected, _ := NativeSettingsProfileFor(key, lock.OperationInstall)
-		bound, err := selected.BindInvocationRewrites(paths, groups)
+		selectedBinding, err := selected.Resolve(paths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bound, err := selectedBinding.BindInvocationRewrites(groups)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +254,7 @@ func TestNativeSettingsPiBindingRetainsOperationAndAliasSemantics(t *testing.T) 
 		if same, err := bound.PreservesOutside(t.Context(), other, before, after); err != nil || !same {
 			t.Fatal("operation-scope rewrite lost physical alias coverage", err)
 		}
-		strict, err := selected.BindInvocationRewrites(paths, nil)
+		strict, err := selectedBinding.BindInvocationRewrites(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,7 +266,11 @@ func TestNativeSettingsPiBindingRetainsOperationAndAliasSemantics(t *testing.T) 
 	before := settingsProfileDocument(t, configdocument.JSON, `{"packages":[]}`)
 	after := settingsProfileDocument(t, configdocument.JSON, `{"packages":["../tools"]}`)
 	install, _ := NativeSettingsProfileFor(key, lock.OperationInstall)
-	installed, err := install.BindInvocationRewrites(paths, groups)
+	installBinding, err := install.Resolve(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := installBinding.BindInvocationRewrites(groups)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +278,11 @@ func TestNativeSettingsPiBindingRetainsOperationAndAliasSemantics(t *testing.T) 
 		t.Fatal("install did not use operation-scope local context", err)
 	}
 	refresh, _ := NativeSettingsProfileFor(key, lock.OperationRefresh)
-	refreshed, err := refresh.BindInvocationRewrites(paths, groups)
+	refreshBinding, err := refresh.Resolve(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := refreshBinding.BindInvocationRewrites(groups)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +304,11 @@ func TestNativeSettingsCodexKeepsPluginAndMarketplaceRewritesDistinct(t *testing
 	market := settingsProfileDocument(t, configdocument.TOML, strings.Replace(original, "'/old'", "'/new'", 1))
 	for _, operation := range []lock.OperationKind{lock.OperationInstall, lock.OperationRemove, lock.OperationRefresh} {
 		selected, _ := NativeSettingsProfileFor(key, operation)
-		bound, err := selected.BindInvocationRewrites(paths, [][]aggregate.DocumentAddress{{address}})
+		selectedBinding, err := selected.Resolve(paths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bound, err := selectedBinding.BindInvocationRewrites([][]aggregate.DocumentAddress{{address}})
 		if err != nil {
 			t.Fatal(err)
 		}

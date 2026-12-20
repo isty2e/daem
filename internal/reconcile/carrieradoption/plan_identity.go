@@ -91,7 +91,8 @@ type planFingerprint struct {
 }
 
 func planIdentityFor(action Action) (PlanIdentity, error) {
-	expected := action.identity.ExpectedRelation()
+	identity := action.CarrierIdentity()
+	expected := identity.ExpectedRelation()
 	removal := action.lifecycle.RemovalRoute()
 	claims := make([]claimFingerprint, 0, len(action.claims))
 	for _, claim := range action.claims {
@@ -105,14 +106,14 @@ func planIdentityFor(action Action) (PlanIdentity, error) {
 	canonical, err := json.Marshal(planFingerprint{
 		OwnerStatefileAuthority: statefileAuthorityFingerprintFor(action.owner),
 		OwnerManifestPath:       action.owner.ManifestPath(),
-		CarrierSubject:          action.identity.CarrierSubject(),
-		RelationSubject:         action.identity.RelationSubject(),
-		Target:                  action.identity.Target(),
-		Scope:                   action.identity.Scope(),
-		SourceNamespace:         action.identity.SourceNamespace(),
+		CarrierSubject:          identity.CarrierSubject(),
+		RelationSubject:         identity.RelationSubject(),
+		Target:                  identity.Target(),
+		Scope:                   identity.Scope(),
+		SourceNamespace:         identity.SourceNamespace(),
 		RelationSubjectKey:      string(expected.SubjectKey()),
 		ManagedInstanceKey:      string(expected.ManagedInstanceKey()),
-		AcquisitionRequest:      action.acquisition,
+		AcquisitionRequest:      action.AcquisitionRequest(),
 		ObservationState:        action.observation.State(),
 		ObservationReason:       action.observation.Reason(),
 		EvidenceAvailability:    action.observation.EvidenceAvailability(),

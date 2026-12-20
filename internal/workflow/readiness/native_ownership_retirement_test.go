@@ -4,13 +4,17 @@ import (
 	"os"
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -25,8 +29,9 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := fixture.observation.Before.ManagedAggregates()[0]
-	owned, err := claims.Global(t.Context(), fixture.observation.Aliases[0], row.Contribution().Footprint())
-	if err != nil || !owned.CorrelatesClaimAddress() {
+	var facts ownershipobserve.Result
+	err = collectNativeOwnership(t.Context(), claims, fixture.observation.Aliases[0], row.Contribution().Footprint(), &facts)
+	if err != nil || len(facts.Observations) != 1 || !facts.Observations[0].CorrelatesClaimAddress() {
 		t.Fatal("missing baseline has no matching actual retained claim", err)
 	}
 	catalog, err := aggregatecodec.ForOperation(t.Context(), []aggregate.CodecContractID{row.Contribution().CodecContractID()}, narrowingLimits, narrowingLimits)
@@ -50,10 +55,12 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
-		States: fixture.observation.Before.ManagedAggregates(), Evidence: []observe.AggregateEvidence{evidence},
-		SelectedTargets: selected, Owner: fixture.observation.Owner, Ownership: []observe.OwnershipObservation{owned}, Codecs: catalog,
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: projection.DocumentBinding{
+			States: fixture.observation.Before.ManagedAggregates(), SelectedTargets: selected, Settings: setting.NewControl(fixture.observation.Owner, facts.ControlFacts), Codecs: catalog,
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
+	}).Assess()
 	if err != nil || len(decisions) != 1 || decisions[0].Kind() != reconcile.AggregateRecord {
 		t.Fatal("actual retained missing ownership was rejected by native planning", err)
 	}

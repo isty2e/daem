@@ -37,12 +37,30 @@ func NewManagedPathExpectation(contract lock.LockedSubjectContract) (ManagedPath
 func (expectation ManagedPathExpectation) decisionInput() reconcile.ManagedPathDecisionInput {
 	realization, _ := expectation.contract.Realization()
 	projection, _ := realization.ManagedPathProjection()
+	return projectionFacts(expectation.contract.SubjectID(), projection)
+}
+
+func projectionFacts(subject topology.SubjectID, projection realization.ManagedPathProjection) reconcile.ManagedPathDecisionInput {
 	return reconcile.ManagedPathDecisionInput{
-		Subject: expectation.contract.SubjectID(), ConsumerTargets: projection.ConsumerTargets(),
+		Subject: subject, ConsumerTargets: projection.ConsumerTargets(),
 		Scope: projection.Scope(), Destination: projection.Destination(),
 		ContentKind: projection.ContentKind(), PlacementMode: projection.PlacementMode(),
 		PermissionPolicy: projection.PermissionPolicy(), DesiredFileMode: managedPathProjectionExactMode(projection),
 	}
+}
+
+func supplyFileFacts(facts *reconcile.ManagedPathDecisionInput, supply lock.LockedSubjectContract) error {
+	use, ok := supply.ExactFileUse()
+	if !ok || use.Scope() != facts.Scope {
+		return fmt.Errorf("managed file subject %q exact file use is missing or has the wrong scope", facts.Subject)
+	}
+	materialized, ok := supply.MaterializedFileIdentity()
+	if !ok {
+		return fmt.Errorf("managed file subject %q materialized identity is missing", facts.Subject)
+	}
+	facts.DesiredHash = materialized.ContentHash()
+	facts.DesiredFileMode = managedFileDesiredMode(facts.PermissionPolicy, facts.DesiredFileMode, use.Executable())
+	return nil
 }
 
 // Subject returns the expected projection identity.
@@ -66,17 +84,20 @@ func (expectation ManagedPathExpectation) matches(contract lock.LockedSubjectCon
 	return expectation.contract.Equal(contract)
 }
 
-func managedPathExpectationIndex(values []ManagedPathExpectation) (map[topology.SubjectID]ManagedPathExpectation, error) {
-	result := make(map[topology.SubjectID]ManagedPathExpectation, len(values))
-	for index, value := range values {
-		subject := value.subject()
-		if subject.IsZero() {
-			return nil, fmt.Errorf("managed path expectation[%d] is invalid", index)
-		}
-		if _, duplicate := result[subject]; duplicate {
-			return nil, fmt.Errorf("duplicate managed path expectation[%d] for subject %q", index, subject)
-		}
-		result[subject] = value
+func managedFilePublishMode(executable bool) os.FileMode {
+	if executable {
+		return 0o700
 	}
-	return result, nil
+	return 0o600
+}
+
+func managedFileDesiredMode(
+	policy realization.PathPermissionPolicy,
+	realizationMode os.FileMode,
+	executable bool,
+) os.FileMode {
+	if policy == realization.PathPermissionsExact {
+		return realizationMode
+	}
+	return managedFilePublishMode(executable)
 }

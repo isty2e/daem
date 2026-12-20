@@ -8,6 +8,29 @@ import (
 	"testing"
 )
 
+func TestOnlyAnUnchangedEntryCanReportOpenDenial(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied := func() error {
+		return classifyOpenFailure(path, before, before, "", rejectFinalSymlink, os.ErrPermission)
+	}
+	if err := denied(); !IsOpenDenied(err) || !errors.Is(err, os.ErrPermission) || IsOpenDenied(errors.Join(err, context.Canceled)) {
+		t.Fatalf("stable entry: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := denied(); IsOpenDenied(err) || !errors.Is(err, ErrChanged) {
+		t.Fatalf("removed entry: %v", err)
+	}
+}
+
 func TestReadRegularFileContextAdmitsExactLimit(t *testing.T) {
 	t.Parallel()
 

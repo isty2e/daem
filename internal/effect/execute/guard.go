@@ -5,6 +5,7 @@ import (
 
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 )
@@ -12,8 +13,20 @@ import (
 // ErrNativeOperationRequired marks work the ordinary Apply pipeline cannot execute.
 var ErrNativeOperationRequired = effectpreparation.ErrNativeOperationRequired
 
+// RequireOrdinarySnapshot rejects a persistence payload the ordinary pipeline
+// cannot cover, even if the caller supplied an empty plan.
+func RequireOrdinarySnapshot(before durable.Snapshot) error {
+	if before.ContainsAgentConfig() {
+		return ErrNativeOperationRequired
+	}
+	return nil
+}
+
 func rejectUnsupportedNativeInput(input ApplyInput) error {
-	if len(input.NativeNarrowings) != 0 || input.CurrentState.ContainsAgentConfig() {
+	if err := RequireOrdinarySnapshot(input.CurrentState); err != nil {
+		return err
+	}
+	if len(input.NativeNarrowings) != 0 {
 		return ErrNativeOperationRequired
 	}
 	for _, effect := range input.ManagedPathEffects {
@@ -31,14 +44,15 @@ func rejectUnsupportedNativeInput(input ApplyInput) error {
 
 // RejectUnsupportedActions rejects planner errors and action shapes execution cannot commit.
 func RejectUnsupportedActions(planResult reconcile.Result) error {
-	if err := rejectPlanErrorActions(planResult); err != nil {
+	if err := RejectBlockedProjections(planResult); err != nil {
 		return err
 	}
 
 	return RejectUnsupportedExecutableActions(planResult)
 }
 
-func rejectPlanErrorActions(planResult reconcile.Result) error {
+// RejectBlockedProjections reports the first path or document refusal without preparing effects.
+func RejectBlockedProjections(planResult reconcile.Result) error {
 	for _, decision := range planResult.ManagedPaths() {
 		if !decision.IsBlocked() {
 			continue

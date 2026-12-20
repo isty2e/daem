@@ -30,10 +30,22 @@ func (batch Batch) ValidateBefore(ctx context.Context) error {
 // ValidatePlanningContext binds shared planner facts to the retained observation;
 // equal values do not supply freshness or execution authority.
 func (batch Batch) ValidatePlanningContext(ctx context.Context, owner stateauthority.Authority, registry ownership.Registry, budget *physicalwork.Budget) error {
-	if !batch.initialized || !batch.owner.Equal(owner) || batch.budget != budget {
+	if err := batch.ValidateAssessmentContext(ctx, owner, registry, budget); err != nil {
+		return err
+	}
+	return batch.ValidateBefore(ctx)
+}
+
+// ValidateAssessmentContext checks provenance without requiring executable history.
+func (batch Batch) ValidateAssessmentContext(ctx context.Context, owner stateauthority.Authority, registry ownership.Registry, budget *physicalwork.Budget) error {
+	if ctx == nil || !batch.initialized || !batch.owner.Equal(owner) || batch.budget != budget {
 		return fmt.Errorf("native planning context differs from its observed owner, registry or allocation")
 	}
-	scope, err := batch.RegistryScope()
+	return batch.compareRegistry(ctx, registry, batch.Locations())
+}
+
+func (batch Batch) compareRegistry(ctx context.Context, registry ownership.Registry, locations []journalnamespace.Location) error {
+	scope, err := journalnamespace.RegistryScope(locations)
 	if err != nil {
 		return err
 	}
@@ -42,10 +54,42 @@ func (batch Batch) ValidatePlanningContext(ctx context.Context, owner stateautho
 	} else if !same {
 		return fmt.Errorf("native planning ownership scope differs from its observation")
 	}
-	return batch.ValidateBefore(ctx)
+	for _, location := range locations {
+		for _, alias := range location.Addresses() {
+			prior, had := batch.registry.DocumentBinding(batch.owner.Key(), alias.AggregateRoot())
+			now, has := registry.DocumentBinding(batch.owner.Key(), alias.AggregateRoot())
+			if had != has || had && !prior.Equal(now) {
+				return fmt.Errorf("native planning binding differs from its observation")
+			}
+		}
+	}
+	return ctx.Err()
 }
 
-func nativeDocumentClaimBaseline(namespace journalnamespace.DocumentNamespace, owned map[string][]ownership.Claim, before map[output.Footprint]struct{}) (pathauthority.Exact, []ownership.Claim, error) {
+// ValidateRetainedMembers checks non-writers under the containing leases
+// without reopening their contents or treating an unreadable file as absent.
+func (batch Batch) ValidateRetainedMembers(ctx context.Context, roots journalnamespace.Roots, registry ownership.Registry) error {
+	if len(batch.unavailable) == 0 {
+		return ctx.Err()
+	}
+	if err := batch.compareRegistry(ctx, registry, locations(nil, batch.unavailable)); err != nil {
+		return err
+	}
+	for _, document := range batch.unavailable {
+		for _, alias := range document.Addresses() {
+			current, err := journalnamespace.ObserveAlias(ctx, alias, roots, batch.budget)
+			if err != nil {
+				return err
+			}
+			if !current.Equal(document.Observation()) {
+				return fmt.Errorf("retained document location changed before publication")
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func nativeDocumentClaimBaseline(namespace journalnamespace.Location, owned map[string][]ownership.Claim, before map[output.Footprint]struct{}) (pathauthority.Exact, []ownership.Claim, error) {
 	exact, known := namespace.Observation().Exact()
 	if !known {
 		missing, provisional := namespace.Observation().Provisional()

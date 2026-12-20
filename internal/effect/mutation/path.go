@@ -88,6 +88,7 @@ type canonicalPath struct {
 	keyPath        string
 	accessPath     string
 	witness        pathSemanticsWitness
+	existingDepth  int
 	provisional    pathauthority.Provisional
 	namespaceLease namespaceLeaseIntent
 }
@@ -283,6 +284,9 @@ func selectPathWithResolver(
 	if effect == PathEffectDirectoryEntry && filepath.Dir(absolutePath) != absolutePath {
 		parent, err := resolve(filepath.Dir(absolutePath))
 		if err != nil {
+			if link, ok := err.(danglingLink); ok {
+				return pathSelection{}, rootedpath.NewBoundaryFailure(rootedpath.FailureDanglingAncestorSymlink, link.path, "destination ancestor has no referent", err)
+			}
 			return pathSelection{}, fmt.Errorf("canonicalize mutation path %q: %w", path, err)
 		}
 		missing := append(slices.Clone(parent.missingComponents), filepath.Base(absolutePath))
@@ -361,6 +365,15 @@ func admitPlatformPathTraversal(
 	return budget.AdmitPathComponents(depth)
 }
 
+// A failed referent lookup only identifies a dangling ancestor when
+// the caller selected a parent, not the final entry itself.
+type danglingLink struct {
+	path string
+	error
+}
+
+func (e danglingLink) Unwrap() error { return e.error }
+
 func resolveDeepestExisting(path string) (pathSelection, error) {
 	return resolveDeepestExistingWith(path, filepath.EvalSymlinks, requireDirectoryAncestor)
 }
@@ -373,10 +386,13 @@ func resolveDeepestExistingWith(
 	candidate := filepath.Clean(path)
 	missing := make([]string, 0)
 	for {
-		_, err := os.Lstat(candidate)
+		entry, err := os.Lstat(candidate)
 		if err == nil {
 			resolved, err := resolveSymlinks(candidate)
 			if err != nil {
+				if entry.Mode()&os.ModeSymlink != 0 && os.IsNotExist(err) {
+					return pathSelection{}, danglingLink{candidate, err}
+				}
 				return pathSelection{}, err
 			}
 			if len(missing) != 0 {

@@ -22,15 +22,6 @@ type claimState struct {
 	provisional []ownership.ProvisionalAcquireIntent
 }
 
-func NewState(plans ...Plan) State {
-	state := State{claimState: &claimState{}}
-	for _, plan := range plans {
-		state.transitions = append(state.transitions, plan.transitions...)
-		state.provisional = append(state.provisional, plan.intents...)
-	}
-	return state
-}
-
 func (state State) HasMutations() bool {
 	return state.HasTransitions() || state.IntentCount() != 0
 }

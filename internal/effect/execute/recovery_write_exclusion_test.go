@@ -45,6 +45,33 @@ func TestOrdinaryProjectRestorationExcludesForeignClaimWithoutRecordedOwnership(
 	}
 }
 
+func TestProjectRestorationRefusesUnrecordedClaimFromSameState(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(map[bool]string{false: "qualification", true: "write gate"}[late], func(t *testing.T) {
+			fixture := newProjectPathRecoveryFixture(t, projectInstructionRecoverySpec("codex-project", target.TargetCodex, "AGENTS.md"))
+			path := filepath.Join(fixture.projectRoot, "AGENTS.md")
+			seed := func() {
+				seedRestorationClaim(t, fixture.paths, fixture.paths.StatefilePath, path, output.WholePathFootprint(), late)
+			}
+			var err error
+			if late {
+				options := testRecoveryOptions(fixture.paths)
+				options.beforeHostAction = func(int) error { seed(); return nil }
+				err = executeRecoveryPlanWithOptionsForTest(t.Context(), fixture.plan, fixture.paths, options)
+			} else {
+				seed()
+				_, err = journal.LoadActivePlanWithOptions(t.Context(), fixture.paths.JournalPaths(), testPlanLoadOptions(fixture.paths))
+			}
+			var stale *ownership.StaleClaimError
+			if !errors.As(err, &stale) {
+				t.Fatalf("unrecorded global claim did not stop project rollback: %v", err)
+			}
+			assertRecoveryTestContent(t, path, fixture.after["AGENTS.md"])
+			assertRecoveryJournalRetained(t, fixture.plan)
+		})
+	}
+}
+
 func TestOrdinaryProjectRestorationRechecksForeignClaimAtTheWriteGate(t *testing.T) {
 	fixture := newProjectPathRecoveryFixture(t, projectInstructionRecoverySpec("codex-project", target.TargetCodex, "AGENTS.md"))
 	options := testRecoveryOptions(fixture.paths)
@@ -275,6 +302,11 @@ func seedRestorationForeignClaim(t *testing.T, paths Paths, hostPath string, foo
 	t.Helper()
 	statefile := filepath.Join(filepath.Dir(paths.StatefilePath), "foreign", "state.json")
 	writeRecoveryTestStatefile(t, statefile, durable.EmptySnapshot())
+	return seedRestorationClaim(t, paths, statefile, hostPath, footprint, reserved)
+}
+
+func seedRestorationClaim(t *testing.T, paths Paths, statefile, hostPath string, footprint output.Footprint, reserved bool) ownership.Claim {
+	t.Helper()
 	owner, err := stateauthority.New(mustObservedPathAuthority(t, statefile), filepath.Join(filepath.Dir(statefile), "daem.toml"))
 	if err != nil {
 		t.Fatal(err)

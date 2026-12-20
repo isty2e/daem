@@ -223,6 +223,7 @@ var implementedMCPPlacements = []MCPPlacement{
 	}),
 	mustMCPPlacement(MCPPlacementInput{
 		ID:                     MCPPlacementPiProject,
+		SeparateFrom:           MCPPlacementPiGlobal,
 		Target:                 target.TargetPi,
 		Scope:                  target.ScopeProject,
 		ConfigLayer:            MCPConfigLayerPiProjectFile,
@@ -238,6 +239,7 @@ var implementedMCPPlacements = []MCPPlacement{
 	}),
 	mustMCPPlacement(MCPPlacementInput{
 		ID:                     MCPPlacementPiGlobal,
+		SeparateFrom:           MCPPlacementPiProject,
 		Target:                 target.TargetPi,
 		Scope:                  target.ScopeGlobal,
 		ConfigLayer:            MCPConfigLayerPiGlobalAgentFile,

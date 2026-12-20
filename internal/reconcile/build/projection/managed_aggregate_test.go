@@ -1,14 +1,19 @@
 package projection
 
 import (
+	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/isty2e/daem/test/ownershiptest"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/hook"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
@@ -17,6 +22,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
@@ -30,7 +36,7 @@ func TestAggregatePlannerCreatesAndThenConvergesSharedHookSet(t *testing.T) {
 	desired := aggregateItems(t, guard, audit)
 	contract := desired[0].Contribution().Contract()
 
-	created, err := buildAggregateDecisionsForTest(AggregateInput{
+	created, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: locked, Expected: []lock.LockedSubjectContract{guard, audit}, Desired: desired,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, contract, aggregate.AbsentDocument())},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -45,7 +51,7 @@ func TestAggregatePlannerCreatesAndThenConvergesSharedHookSet(t *testing.T) {
 
 	current := decision.Rendered().Document()
 	states := aggregateStates(t, desired...)
-	converged, err := buildAggregateDecisionsForTest(AggregateInput{
+	converged, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: locked, Expected: []lock.LockedSubjectContract{guard, audit}, Desired: desired,
 		States: states, Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -58,6 +64,97 @@ func TestAggregatePlannerCreatesAndThenConvergesSharedHookSet(t *testing.T) {
 	}
 }
 
+func TestHookRemainderRecomposesOccurrencesAfterDeferral(t *testing.T) {
+	prior := aggregateItems(t, aggregateHookContract(t, "alpha", "old A"), aggregateHookContract(t, "beta", "old B"))
+	alpha, beta := aggregateHookContract(t, "alpha", "new A"), aggregateHookContract(t, "beta", "new B")
+	current := aggregate.ExistingDocument([]byte(`{"hooks":{"Stop":[{"hooks":[
+		{"type":"command","command":"other"},{"type":"command","command":"old A"},
+		{"type":"command","command":"old B"},{"type":"command","command":"other"}]}]}}`))
+	input := documentFixture{
+		Locked: aggregateLockedSection(t, alpha, beta), Expected: []lock.LockedSubjectContract{alpha, beta}, Desired: aggregateItems(t, alpha, beta),
+		States: aggregateStates(t, prior...), Evidence: []observe.AggregateEvidence{aggregateEvidence(t, prior[0].Contribution().Contract(), current)},
+		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
+	}
+	check := func(want ...string) {
+		t.Helper()
+		decisions, err := buildAggregateDecisionsForTest(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := onlyAggregateDecision(t, decisions)
+		if !d.MutatesHost() {
+			t.Fatalf("no handler edit: %s: %s", d.Reason(), d.Detail())
+		}
+		var doc struct {
+			Hooks struct {
+				Stop []struct{ Hooks []struct{ Command string } }
+			}
+		}
+		if err := json.Unmarshal(d.Rendered().Document().Content(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, group := range doc.Hooks.Stop {
+			for _, handler := range group.Hooks {
+				got = append(got, handler.Command)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("handlers %v, want %v", got, want)
+		}
+	}
+	check("other", "new A", "new B", "other")
+	selection, err := reconcile.NewExcludedProjections([]topology.SubjectID{beta.SubjectID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.SelectedProjections = selection
+	check("other", "new A", "old B", "other")
+}
+
+func TestHookInputOnlyChangeRequiresCompleteDocumentControl(t *testing.T) {
+	_, _, script, path, _ := managedHookAssetPathLock(t)
+	requests := []realization.HookAssetAddress{{Subject: script.SubjectID(), Destination: path}}
+	verified, err := (durable.HookInputs{}).Settle(requests, requests, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := aggregateHookContract(t, "guard", "sh "+path.RelativePath())
+	audit := aggregateHookContract(t, "audit", "echo audit")
+	items := aggregateItems(t, guard, audit)
+	contract := items[0].Contribution().Contract()
+	address := contract.Address()
+	evidence := []observe.AggregateEvidence{aggregateEvidence(t, contract, aggregateDocumentFor(t, contract, items))}
+	input := documentFixture{
+		Locked: aggregateLockedSection(t, guard, audit), Expected: []lock.LockedSubjectContract{guard, audit},
+		States: aggregateStates(t, items...), Desired: items, Evidence: evidence,
+		SelectedTargets: planSelectedTargets(t, target.TargetCodex), Codecs: aggregatecodec.Catalog(),
+		Settings: ownershiptest.ProjectSettings(evidence, nil),
+	}
+	assess := func() reconcile.AggregateDecision {
+		t.Helper()
+		planned, err := assessFixture(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return onlyAggregateDecision(t, planned)
+	}
+	input.Settings.Physical.Facts.Record(address.Document(), address.Footprint(), observe.SettingHistory{InvalidBaseline: true})
+	if current := assess(); current.Kind() != reconcile.AggregateNoOp {
+		t.Fatalf("unchanged handler: %s", current.Reason())
+	}
+	input.Hooks = setting.HookProposals{guard.SubjectID(): {Inputs: verified, PendingAsset: true}}
+	if refused := assess(); !refused.IsBlocked() || refused.Reason() != reconcile.ReasonOwnershipStateConflict || len(refused.HookInputs()) != 0 {
+		t.Fatalf("accepted script against inconsistent membership: %s/%s", refused.Kind(), refused.Reason())
+	}
+	input.Settings = ownershiptest.ProjectSettings(evidence, nil)
+	accepted := assess()
+	changing := accepted.MutatingSubjects()
+	if accepted.Kind() != reconcile.AggregateRecord || accepted.MutatesHost() || len(changing) != 1 || changing[0] != guard.SubjectID() || !accepted.HookInputs()[guard.SubjectID()].Equal(verified) {
+		t.Fatalf("script acceptance changed the wrong handler or document: %s, %v", accepted.Kind(), changing)
+	}
+}
+
 func TestAggregatePlannerRemovesOneSubjectBeforeFinalProjectionCleanup(t *testing.T) {
 	guard := aggregateHookContract(t, "guard", "echo guard")
 	audit := aggregateHookContract(t, "audit", "echo audit")
@@ -67,7 +164,7 @@ func TestAggregatePlannerRemovesOneSubjectBeforeFinalProjectionCleanup(t *testin
 	current := aggregateDocumentFor(t, contract, beforeItems)
 
 	remainingItems := aggregateItems(t, audit)
-	partial, err := buildAggregateDecisionsForTest(AggregateInput{
+	partial, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, audit), Expected: []lock.LockedSubjectContract{audit}, Desired: remainingItems,
 		States: beforeStates, Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -110,7 +207,7 @@ func TestAggregatePlannerRemovesOneSubjectBeforeFinalProjectionCleanup(t *testin
 		t.Fatalf("partial mutating decision = %#v, want removed subject %q", mutating[0], guard.SubjectID())
 	}
 
-	final, err := buildAggregateDecisionsForTest(AggregateInput{
+	final, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t), States: beforeStates,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -129,7 +226,7 @@ func TestAggregatePlannerBlocksUnmanagedOrDriftedHookProjection(t *testing.T) {
 	desired := aggregateItems(t, guard)
 	contract := desired[0].Contribution().Contract()
 	current := aggregateDocumentFor(t, contract, desired)
-	base := AggregateInput{
+	base := documentFixture{
 		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard}, Desired: desired,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -173,15 +270,17 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 	requests := aggregateItems(t, guard, other)
 	contract := requests[0].Contribution().Contract()
 	live := aggregateDocumentFor(t, contract, requests[:1])
-	facts := InventoryEvidence{
-		Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, live)},
+	liveEvidence := aggregateEvidence(t, contract, live)
+	facts := DocumentEvidence{
+		Evidence: []observe.AggregateEvidence{liveEvidence},
+		Settings: ownershiptest.Unclaimed(liveEvidence),
 		Codecs:   aggregatecodec.Catalog(),
 	}
 
 	// The same command bytes may represent a rendered handler or an unresolved template.
-	for _, supply := range []InventorySupply{InventoryUnexpanded, InventoryUnconfirmed} {
-		inventory, err := NewAggregateInventory(requests, nil, map[topology.SubjectID]InventorySupply{
-			guard.SubjectID(): InventorySupplied, other.SubjectID(): supply,
+	for _, supply := range []setting.InventorySupply{setting.InventoryUnexpanded, setting.InventoryUnconfirmed} {
+		inventory, err := NewAggregateInventory(requests, nil, map[topology.SubjectID]setting.InventorySupply{
+			guard.SubjectID(): setting.InventorySupplied, other.SubjectID(): supply,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -190,7 +289,7 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if supply == InventoryUnexpanded {
+		if supply == setting.InventoryUnexpanded {
 			if len(found) != 1 || found[0].Subject != guard.SubjectID() || found[0].Reason != reconcile.ReasonUnmanagedOutputExists {
 				t.Fatalf("unexpanded command suppressed a confirmed sibling: %+v", found)
 			}
@@ -207,7 +306,7 @@ func TestAggregatePlannerAttributesUnmanagedOccupancyPerSubject(t *testing.T) {
 	contract := desired[0].Contribution().Contract()
 	current := aggregateDocumentFor(t, contract, aggregateItems(t, alpha))
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, alpha, beta),
 		Expected: []lock.LockedSubjectContract{
 			alpha,
@@ -266,7 +365,7 @@ func TestAggregatePlannerClassifiesFailedUnmanagedObservationByAdoptionPolicy(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := AggregateInput{
+	base := documentFixture{
 		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard},
 		Desired: desired, ObservationFailures: []observe.AggregateObservationFailure{failure},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -290,6 +389,57 @@ func TestAggregatePlannerClassifiesFailedUnmanagedObservationByAdoptionPolicy(t 
 	}
 }
 
+func TestHookAdoptionNeedsBothHandlerAndPlacementEvidence(t *testing.T) {
+	for _, fixture := range []struct{ name, document string }{
+		{"guard", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo ok"}]}]}}`},
+		{"renamed", `{"hooks": {"Stop": [{"hooks": [{"command":"echo ok", "type":"command"}]}]}}`},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			items := aggregateItems(t, aggregateHookContract(t, fixture.name, "echo ok"))
+			desired, err := aggregate.NewContributionSet(items)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contract := desired.Contract()
+			live := aggregateEvidence(t, contract, aggregate.ExistingDocument([]byte(fixture.document)))
+			want := aggregateEvidence(t, contract, aggregateDocumentFor(t, contract, items))
+			group := setting.Group{Contract: contract, Desired: items}
+			proposal := group.InitialProjection(&desired, live.Snapshot().States()[0])
+			proposal.Expected = want.Snapshot().States()[0]
+			request := proposal.Entering(false)
+			if request == nil || !request.Equal(desired) {
+				t.Fatal("occupancy must be checked for the requested handler")
+			}
+			present, err := aggregate.NewUniformContributionOccupancySet(*request, aggregate.ContributionPresent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked := ownershiptest.Unclaimed(live)
+			for _, tc := range []struct {
+				adopt     bool
+				control   setting.Control
+				occupancy aggregate.ContributionOccupancySet
+				kind      reconcile.AggregateDecisionKind
+				reason    reconcile.ActionReason
+			}{
+				{true, checked, present, reconcile.AggregateRecord, reconcile.ReasonManagedExisting},
+				{false, checked, present, reconcile.AggregateBlocked, reconcile.ReasonUnmanagedOutputExists},
+				{true, checked, aggregate.ContributionOccupancySet{}, reconcile.AggregateBlocked, reconcile.ReasonInvalidDesiredState},
+				{true, setting.Control{}, present, reconcile.AggregateBlocked, reconcile.ReasonOwnershipObservationMissing},
+			} {
+				rows := []setting.Projection{proposal.Assess(tc.adopt, false, tc.occupancy)}
+				kind, reason, _ := tc.control.Settle(rows, nil, reconcile.SelectedProjections{}, true, true)
+				if kind != tc.kind || reason != tc.reason || rows[0].MutatesState() != (kind == reconcile.AggregateRecord) {
+					t.Fatalf("got %s/%s, state change=%t; want %s/%s", kind, reason, rows[0].MutatesState(), tc.kind, tc.reason)
+				}
+				if subjects := rows[0].Subjects; len(subjects) != 1 || subjects[0].Subject != items[0].SubjectID() || subjects[0].MutatesHost {
+					t.Fatalf("adoption must preserve the selected handler without editing the file: %+v", subjects)
+				}
+			}
+		})
+	}
+}
+
 func TestAggregatePlannerRecordsAdoptedHookWithoutRewritingSharedFile(t *testing.T) {
 	guard := aggregateHookContract(t, "guard", "echo guard")
 	desired := aggregateItems(t, guard)
@@ -297,7 +447,7 @@ func TestAggregatePlannerRecordsAdoptedHookWithoutRewritingSharedFile(t *testing
 	current := aggregateDocumentFor(t, contract, desired)
 	evidence := aggregateEvidenceWithMode(t, contract, current, 0o644)
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard}, Desired: desired,
 		Evidence:               []observe.AggregateEvidence{evidence},
 		SelectedTargets:        planSelectedTargets(t, target.TargetCodex),
@@ -318,7 +468,7 @@ func TestAggregatePlannerCreatesHookProjectionWithoutClaimingExistingSiblingDocu
 	contract := desired[0].Contribution().Contract()
 	current := aggregate.ExistingDocument([]byte("{\n  \"unmanaged\": true\n}\n"))
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard}, Desired: desired,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -349,7 +499,7 @@ func TestAggregatePlannerIgnoresUnmanagedSiblingAndFormattingDrift(t *testing.T)
 	current := aggregate.ExistingDocument([]byte(
 		`{"unmanaged":{"changed":true},"hooks":{"Stop":[{"hooks":[{"command":"echo guard","type":"command"}]}]}}` + "\n",
 	))
-	base := AggregateInput{
+	base := documentFixture{
 		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard}, Desired: desired,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -383,14 +533,14 @@ func TestAggregatePlannerRepairsStaleMembershipWithoutRewritingCurrentProjection
 	contract := desiredItems[0].Contribution().Contract()
 	current := aggregateDocumentFor(t, contract, desiredItems)
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, desiredContract), Expected: []lock.LockedSubjectContract{desiredContract},
 		Desired: desiredItems, States: aggregateStates(t, previousItems...),
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, contract, current)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 	})
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assessFixture returned error: %v", err)
 	}
 	decision := onlyAggregateDecision(t, decisions)
 	if decision.Kind() != reconcile.AggregateRecord || decision.Reason() != reconcile.ReasonStateStale || decision.MutatesHost() {
@@ -429,7 +579,7 @@ func TestAggregatePlannerRefreshesStaleContributionWhenLiveAlreadyMatchesDesired
 	contract := desired[0].Contribution().Contract()
 	current := aggregateDocumentFor(t, contract, desired)
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, desiredContract),
 		Expected: []lock.LockedSubjectContract{
 			desiredContract,
@@ -472,7 +622,7 @@ func TestAggregatePlannerBatchesMixedMCPProjectionTransitionsByDocument(t *testi
 	current := aggregateDocumentForSelections(t, beforeItems)
 	desiredItems := aggregateItems(t, alphaAfter, gamma, adopt)
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, alphaAfter, gamma, adopt),
 		Expected: []lock.LockedSubjectContract{
 			alphaAfter,
@@ -491,7 +641,7 @@ func TestAggregatePlannerBatchesMixedMCPProjectionTransitionsByDocument(t *testi
 		ManageUnmanagedMatches: true,
 	})
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assessFixture returned error: %v", err)
 	}
 	decision := onlyAggregateDecision(t, decisions)
 	if decision.Kind() != reconcile.AggregateReplace {
@@ -549,7 +699,7 @@ func TestAggregatePlannerCanonicalizesMultiProjectionInputOrder(t *testing.T) {
 
 	build := func(expected []lock.LockedSubjectContract, desired []aggregate.SubjectContribution) reconcile.AggregateDecision {
 		t.Helper()
-		decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+		decisions, err := buildAggregateDecisionsForTest(documentFixture{
 			Locked:          aggregateLockedSection(t, expected...),
 			Expected:        expected,
 			Desired:         desired,
@@ -618,7 +768,7 @@ func aggregateSubjectDecisionsBySubject(t *testing.T, decisions []reconcile.Deci
 func TestAggregatePlannerReportsMissingPortableLockSubject(t *testing.T) {
 	guard := aggregateHookContract(t, "guard", "echo guard")
 	desired := aggregateItems(t, guard)
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t), Expected: []lock.LockedSubjectContract{guard}, Desired: desired,
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 	})
@@ -633,7 +783,7 @@ func TestAggregatePlannerReportsMissingPortableLockSubject(t *testing.T) {
 func TestAggregatePlannerKeepsSharedSubjectsVisibleWhenOneLockIsMissing(t *testing.T) {
 	guard := aggregateHookContract(t, "guard", "echo guard")
 	audit := aggregateHookContract(t, "audit", "echo audit")
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, audit), Expected: []lock.LockedSubjectContract{guard, audit},
 		Desired:         aggregateItems(t, guard, audit),
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -661,7 +811,7 @@ func TestAggregatePlannerKeepsLockOnlyMCPSubjectVisibleWithDesiredSibling(t *tes
 	desiredContract := aggregateMCPContract(t, "context7", "npx", []string{"-y", "@upstash/context7-mcp"})
 	lockOnlyContract := aggregateMCPContract(t, "filesystem", "npx", []string{"-y", "@modelcontextprotocol/server-filesystem", "."})
 	desired := aggregateItems(t, desiredContract)
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked:          aggregateLockedSection(t, desiredContract, lockOnlyContract),
 		Expected:        []lock.LockedSubjectContract{desiredContract},
 		Desired:         desired,
@@ -706,7 +856,7 @@ func TestAggregatePlannerKeepsLockOnlyHookSubjectVisibleWithDesiredSibling(t *te
 		{desiredContract, lockOnlyContract},
 		{lockOnlyContract, desiredContract},
 	} {
-		decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+		decisions, err := buildAggregateDecisionsForTest(documentFixture{
 			Locked:          aggregateLockedSection(t, locked...),
 			Expected:        []lock.LockedSubjectContract{desiredContract},
 			Desired:         desired,
@@ -759,7 +909,7 @@ func TestAggregatePlannerPreservesLockBlockersAcrossObservationFailure(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked:              aggregateLockedSection(t, desiredContract, lockOnlyContract),
 		Expected:            []lock.LockedSubjectContract{desiredContract},
 		Desired:             desired,
@@ -927,9 +1077,9 @@ func aggregateItems(t *testing.T, contracts ...lock.LockedSubjectContract) []agg
 	t.Helper()
 	items := make([]aggregate.SubjectContribution, 0, len(contracts))
 	for _, contract := range contracts {
-		item, ok, err := aggregateContributionFromLocked(contract)
+		item, ok, err := contract.ManagedAggregateContribution()
 		if err != nil || !ok {
-			t.Fatalf("aggregateContributionFromLocked = %#v, %t, %v", item, ok, err)
+			t.Fatalf("ManagedAggregateContribution = %#v, %t, %v", item, ok, err)
 		}
 		items = append(items, item)
 	}

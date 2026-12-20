@@ -88,7 +88,7 @@ func checkInstalledClaudeHookProfile(settings string, before durable.Snapshot, s
 	if !slices.Contains(selected, document) {
 		return nil
 	}
-	for _, namespace := range native.Documents.Evidence().Namespaces() {
+	for _, namespace := range native.Documents.Evidence().Locations() {
 		if !slices.Contains(namespace.Addresses(), document) {
 			continue
 		}
@@ -110,7 +110,11 @@ func checkInstalledClaudeHookProfile(settings string, before durable.Snapshot, s
 		if !present || !claim.OwnedBy(native.Owner) || claim.State() != ownership.ClaimActive {
 			return ownership.ErrClaimMissing
 		}
-		keySettings, err := namespace.WriterPath()
+		writer, ok := namespace.(interface{ WriterPath() (string, error) })
+		if !ok {
+			return fmt.Errorf("installed hook profile differs from the selected unreadable document")
+		}
+		keySettings, err := writer.WriterPath()
 		if err != nil {
 			return err
 		}

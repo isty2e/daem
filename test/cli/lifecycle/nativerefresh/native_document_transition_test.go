@@ -905,7 +905,12 @@ func TestNativeAbsentWholeMoveRefusesAnInadmissibleDestination(t *testing.T) {
 					t.Fatalf("%s reached the inadmissible destination: %d\n%s%s", flag, code, stdout, stderr)
 				}
 				if name == "alias of old path" {
-					text := clijson.FailureText(t, stdout, stderr, "apply", "operation", flag == "--dry-run")
+					text := stderr
+					if flag == "--dry-run" {
+						plan := clijson.DecodePlan(t, []byte(stdout))
+						conflict := clijson.FindPlanDiagnostic(t, plan, "destination_conflict", "error", "agent-config/prefs", "codex")
+						text = conflict.Detail + " " + conflict.NextStep
+					}
 					if !strings.Contains(text, "same configuration destination") || !strings.Contains(text, "keep the original path") {
 						t.Fatalf("%s did not explain that the move only changes the path spelling: %s", flag, text)
 					}
@@ -955,14 +960,15 @@ source='new.toml'
 			if code != 1 {
 				t.Fatalf("preview admitted conflicting whole and key changes: %d\n%s%s", code, stdout, stderr)
 			}
-			failure := clijson.DecodeFailure(t, stdout, "apply", "operation")
-			if !strings.Contains(failure.Error.Message, "same configuration file") {
-				t.Fatalf("preview did not explain the overlap: %s", failure.Error.Message)
+			plan := clijson.DecodePlan(t, []byte(stdout))
+			conflict := clijson.FindPlanDiagnostic(t, plan, "destination_conflict", "error", "agent-config/prefs", "codex")
+			if !plan.HasErrors || plan.Fingerprint != "" || !strings.Contains(conflict.Detail, "same configuration file") {
+				t.Fatalf("preview did not explain or block the overlap: %s", stdout)
 			}
-			if len(failure.Guidance) != 1 || !strings.Contains(failure.Guidance[0].Message, "daem lock") {
-				t.Fatalf("preview did not tell the user to relock when separating the changes: %+v", failure.Guidance)
+			advice := conflict.NextStep
+			if !strings.Contains(advice, "daem lock") {
+				t.Fatalf("preview did not tell the user to relock when separating the changes: %s", advice)
 			}
-			advice := failure.Guidance[0].Message
 			if scenario.missing && strings.Contains(advice, "deletes the existing managed file") {
 				t.Fatalf("preview warned of deleting a file that is already absent: %s", advice)
 			}
@@ -971,7 +977,7 @@ source='new.toml'
 			}
 
 			code, stdout, stderr = testkit.RunCapturedCLI("apply", "--manifest", f.Manifest, "--yes")
-			if code != 1 || !strings.Contains(stderr, strings.TrimPrefix(failure.Error.Message, "apply preview failed: ")) || !strings.Contains(stderr, advice) {
+			if code != 1 || !strings.Contains(stderr, conflict.Detail) || !strings.Contains(stderr, advice) {
 				t.Fatalf("apply did not report the same overlap: %d\n%s%s", code, stdout, stderr)
 			}
 			if !reflect.DeepEqual(before, nativefixture.SnapshotRecoveryEvidence(t, f.RecoveryFixture)) {

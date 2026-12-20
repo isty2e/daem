@@ -12,7 +12,7 @@ func TestGitCommitPinChangePreservesTheExactLocator(t *testing.T) {
 		"git:git@github.com:team/repo@", "https://github.com/team/repo#",
 	} {
 		t.Run(locator, func(t *testing.T) {
-			if !GitCommitPinChange(locator+oldPin, locator+newPin) {
+			if !ParseGitCheckout(locator + oldPin).ChangesPinTo(ParseGitCheckout(locator + newPin)) {
 				t.Fatal("exact locator commit change was refused")
 			}
 		})
@@ -27,7 +27,7 @@ func TestGitCommitPinChangePreservesTheExactLocator(t *testing.T) {
 		"npm:repo@" + newPin, "./repo", "git:github.com/team/repo@" + strings.Repeat("B", 40),
 	} {
 		t.Run(after, func(t *testing.T) {
-			if GitCommitPinChange(before, after) {
+			if ParseGitCheckout(before).ChangesPinTo(ParseGitCheckout(after)) {
 				t.Fatal("non-canonical or non-pin change was admitted")
 			}
 		})

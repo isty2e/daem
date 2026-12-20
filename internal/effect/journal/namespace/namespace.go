@@ -329,6 +329,12 @@ func ObserveAlias(ctx context.Context, address aggregate.DocumentAddress, roots 
 }
 
 func Observe(ctx context.Context, aliases []aggregate.DocumentAddress, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget) (DocumentNamespace, error) {
+	return ObserveCurrent(ctx, aliases, roots, protection, filesystem, budget, false)
+}
+
+// ObserveCurrent can retain a qualified location without reading its
+// protected contents during inspection. Execution and recovery stay strict.
+func ObserveCurrent(ctx context.Context, aliases []aggregate.DocumentAddress, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, inspect bool) (DocumentNamespace, error) {
 	if ctx == nil || filesystem == nil || budget == nil {
 		return DocumentNamespace{}, fmt.Errorf("native namespace context, filesystem and shared traversal budget are required")
 	}
@@ -336,7 +342,7 @@ func Observe(ctx context.Context, aliases []aggregate.DocumentAddress, roots Roo
 	if err != nil {
 		return DocumentNamespace{}, err
 	}
-	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, nil)
+	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, nil, inspect)
 }
 
 func Reobserve(ctx context.Context, aliases []RecordedAlias, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pin WriterPin) (DocumentNamespace, error) {
@@ -353,7 +359,7 @@ func Reobserve(ctx context.Context, aliases []RecordedAlias, roots Roots, protec
 	if err != nil {
 		return DocumentNamespace{}, err
 	}
-	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, &pin)
+	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, &pin, false)
 }
 
 func (namespace DocumentNamespace) Addresses() []aggregate.DocumentAddress {
@@ -385,7 +391,7 @@ func (namespace DocumentNamespace) QualifyRoots(ctx context.Context, budget root
 // AcquireReferent requalifies root selections and aliases before returning a
 // final-entry-no-follow capability. The caller closes or consumes the capability.
 func (namespace DocumentNamespace) AcquireReferent(ctx context.Context, budget rootedpath.PhysicalTraversalBudget) (rootedpath.CommitCapability, error) {
-	current, err := observeNativeDocumentNamespace(ctx, namespace.inputs, namespace.roots, namespace.protection, namespace.filesystem, budget, &namespace.writerPin)
+	current, err := observeNativeDocumentNamespace(ctx, namespace.inputs, namespace.roots, namespace.protection, namespace.filesystem, budget, &namespace.writerPin, false)
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +408,7 @@ func (namespace DocumentNamespace) AcquireReferent(ctx context.Context, budget r
 	return capability, nil
 }
 
-func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pinned *WriterPin) (DocumentNamespace, error) {
+func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pinned *WriterPin, inspect bool) (DocumentNamespace, error) {
 	if ctx == nil || filesystem == nil || budget == nil {
 		return DocumentNamespace{}, fmt.Errorf("native namespace context, filesystem and shared traversal budget are required")
 	}
@@ -439,6 +445,11 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 	}
 	observer := newPhysicalObserver(protection, budget)
 	if err := observer.requireUnreserved(ctx, protectionAliases(result.aliases)); err != nil {
+		if inspect && ctx.Err() == nil {
+			if reason := InspectionFailure(err); reason != "" {
+				return DocumentNamespace{}, newUnavailableDocument(result, reason)
+			}
+		}
 		return DocumentNamespace{}, err
 	}
 	result.physical, err = observer.documents(ctx, result.aliases, qualified)
@@ -446,6 +457,9 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 		return DocumentNamespace{}, err
 	}
 	writerGrant, relative, err := nativeDocumentWriterGrant(grants, boundRoots, referent, result.observation, pinned)
+	if err == ErrNoTrustedWriterRoot && inspect && ctx.Err() == nil {
+		return DocumentNamespace{}, newUnavailableDocument(result, observe.DocumentOutsideAuthority)
+	}
 	if err != nil {
 		return DocumentNamespace{}, err
 	}

@@ -7,45 +7,22 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
-)
-
-// InventorySupply distinguishes concrete requests from unexpanded commands.
-// A concrete request competes for a live match even without matching supply.
-// An unexpanded hook identifies only a placement.
-type InventorySupply uint8
-
-const (
-	InventoryUnconfirmed InventorySupply = iota
-	InventorySupplied
-	InventoryUnexpanded
 )
 
 type AggregateInventory struct {
 	views    map[aggregate.DocumentCodecKey]aggregate.Selection
-	recorded map[aggregate.ProjectionAddress]aggregate.ContributionSet
-	requests []aggregate.ContributionSet
-	supply   map[topology.SubjectID]InventorySupply
+	subjects setting.Inventory
 }
 
-type InventoryEvidence struct {
+type DocumentEvidence struct {
 	Evidence      []observe.AggregateEvidence
 	Failures      []observe.AggregateObservationFailure
 	Preconditions []observe.AggregatePreconditionEvidence
-	Owner         stateauthority.Authority
-	Ownership     []observe.OwnershipObservation
+	Settings      setting.Control
 	Codecs        aggregate.CodecCatalog
-}
-
-// AggregateFinding is a confirmed unowned match or an ownership blocker.
-type AggregateFinding struct {
-	Subject  topology.SubjectID
-	Contract aggregate.ProjectionContract
-	Reason   reconcile.ActionReason
-	Detail   string
 }
 
 // NewAggregateInventory groups each role independently. A subject may have
@@ -53,7 +30,7 @@ type AggregateFinding struct {
 func NewAggregateInventory(
 	desired []aggregate.SubjectContribution,
 	states []durable.ManagedAggregateState,
-	supply map[topology.SubjectID]InventorySupply,
+	supply map[topology.SubjectID]setting.InventorySupply,
 ) (AggregateInventory, error) {
 	prior := make([]aggregate.SubjectContribution, 0, len(states))
 	for _, row := range states {
@@ -73,21 +50,23 @@ func NewAggregateInventory(
 	}
 
 	inventory := AggregateInventory{
-		views:    make(map[aggregate.DocumentCodecKey]aggregate.Selection),
-		recorded: make(map[aggregate.ProjectionAddress]aggregate.ContributionSet, len(records)),
-		requests: requests,
-		supply:   maps.Clone(supply),
+		views: make(map[aggregate.DocumentCodecKey]aggregate.Selection),
+		subjects: setting.Inventory{
+			Recorded: make(map[aggregate.ProjectionAddress]aggregate.ContributionSet, len(records)),
+			Requests: requests,
+			Supply:   maps.Clone(supply),
+		},
 	}
 
 	contracts := make(map[aggregate.DocumentCodecKey][]aggregate.ProjectionContract)
 	for _, record := range records {
-		inventory.recorded[record.Address()] = record
+		inventory.subjects.Recorded[record.Address()] = record
 		key := record.Contract().DocumentCodecKey()
 		contracts[key] = append(contracts[key], record.Contract())
 	}
 	for _, request := range requests {
 		contract := request.Contract()
-		if prior, ok := inventory.recorded[request.Address()]; ok {
+		if prior, ok := inventory.subjects.Recorded[request.Address()]; ok {
 			if prior.Contract().Equal(contract) {
 				continue
 			}
@@ -123,7 +102,7 @@ type inventoryViewKey struct {
 	codec   aggregate.CodecContractID
 }
 
-func (inventory AggregateInventory) liveProjections(input InventoryEvidence) (map[inventoryViewKey]aggregate.ProjectionState, error) {
+func (inventory AggregateInventory) liveProjections(input DocumentEvidence) (map[inventoryViewKey]aggregate.ProjectionState, error) {
 	evidence, err := aggregateEvidenceIndex(input.Evidence)
 	if err != nil {
 		return nil, err
@@ -174,104 +153,48 @@ func (inventory AggregateInventory) liveProjections(input InventoryEvidence) (ma
 	return live, nil
 }
 
-func (inventory AggregateInventory) Classify(input InventoryEvidence) ([]AggregateFinding, error) {
+func (inventory AggregateInventory) Classify(input DocumentEvidence) ([]setting.AggregateFinding, error) {
 	live, err := inventory.liveProjections(input)
 	if err != nil {
 		return nil, err
 	}
-	ownership, conflicts, err := ownershipObservations(input.Ownership)
+
+	findings, probes, err := input.Settings.InspectInventory(inventory.subjects)
 	if err != nil {
 		return nil, err
 	}
-
-	var findings []AggregateFinding
-	blocked := func(set aggregate.ContributionSet) bool {
-		_, managed := inventory.recorded[set.Address()]
-		reason, detail := aggregateOwnershipBlock(set.Contract(), managed, input.Owner, ownership, conflicts)
-		if reason == "" {
-			return false
-		}
-		for _, item := range set.Contributions() {
-			findings = append(findings, AggregateFinding{item.SubjectID(), set.Contract(), reason, detail})
-		}
-		return true
-	}
-
-	for _, record := range inventory.recorded {
-		blocked(record)
-	}
-	for _, request := range inventory.requests {
-		if blocked(request) {
-			continue
-		}
-		state, observed := live[inventoryViewKey{request.Address(), request.Contract().CodecContractID()}]
+	for _, probe := range probes {
+		request := probe.Candidates
+		id := request.Contract().CodecContractID()
+		state, observed := live[inventoryViewKey{request.Address(), id}]
 		if !observed || !state.Present() {
 			continue
 		}
-		matches, err := inventory.unowned(request, state, input.Codecs)
+		codec, ok := input.Codecs.Lookup(id)
+		if !ok {
+			return nil, fmt.Errorf("aggregate codec %q is not admitted", id)
+		}
+		var occupancy aggregate.ContributionOccupancySet
+		if probe.Recorded != nil {
+			hooks, ok := codec.(interface {
+				ClassifyUnmanagedHooks(aggregate.ProjectionState, aggregate.ContributionSet, aggregate.ContributionSet) (aggregate.ContributionOccupancySet, error)
+			})
+			if !ok {
+				return nil, fmt.Errorf("hook codec %q lacks handler attribution", id)
+			}
+			occupancy, err = hooks.ClassifyUnmanagedHooks(state, request, *probe.Recorded)
+		} else {
+			occupancy, err = codec.ClassifyContributionOccupancy(state, request)
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		matches, err := inventory.subjects.Matches(probe, occupancy)
 		if err != nil {
 			return nil, err
 		}
 		findings = append(findings, matches...)
-	}
-	return findings, nil
-}
-
-func (inventory AggregateInventory) unowned(
-	request aggregate.ContributionSet,
-	state aggregate.ProjectionState,
-	codecs aggregate.CodecCatalog,
-) ([]AggregateFinding, error) {
-	recorded, managed := inventory.recorded[request.Address()]
-	id := request.Contract().CodecContractID()
-	if _, hook := aggregate.HookPlacementForCodec(id); managed && !hook {
-		return nil, nil
-	}
-
-	items := request.Contributions()
-	concrete := slices.DeleteFunc(items, func(item aggregate.SubjectContribution) bool {
-		return inventory.supply[item.SubjectID()] == InventoryUnexpanded
-	})
-	if len(concrete) == 0 {
-		return nil, nil
-	}
-	var err error
-	if len(concrete) != len(items) {
-		request, err = aggregate.NewContributionSet(concrete)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	codec, ok := codecs.Lookup(id)
-	if !ok {
-		return nil, fmt.Errorf("aggregate codec %q is not admitted", id)
-	}
-	var occupancy aggregate.ContributionOccupancySet
-	if managed {
-		hooks, ok := codec.(interface {
-			ClassifyUnmanagedHooks(aggregate.ProjectionState, aggregate.ContributionSet, aggregate.ContributionSet) (aggregate.ContributionOccupancySet, error)
-		})
-		if !ok {
-			return nil, fmt.Errorf("hook codec %q lacks handler attribution", id)
-		}
-		occupancy, err = hooks.ClassifyUnmanagedHooks(state, request, recorded)
-	} else {
-		occupancy, err = codec.ClassifyContributionOccupancy(state, request)
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	var findings []AggregateFinding
-	for _, item := range concrete {
-		subject := item.SubjectID()
-		if fact, _ := occupancy.State(subject); fact == aggregate.ContributionPresent && inventory.supply[subject] == InventorySupplied {
-			findings = append(findings, AggregateFinding{
-				Subject: subject, Contract: request.Contract(),
-				Reason: reconcile.ReasonUnmanagedOutputExists, Detail: unmanagedAggregateDetail,
-			})
-		}
 	}
 	return findings, nil
 }

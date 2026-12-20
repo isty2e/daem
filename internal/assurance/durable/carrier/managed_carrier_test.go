@@ -249,7 +249,7 @@ func TestObservedAdoptionCreatesExactClaimWithoutHostTransition(t *testing.T) {
 
 	claim, err := durablecarrier.ClaimFromObservedAdoption(
 		owner,
-		fixture.contract,
+		fixture.install,
 		exactCorrelation(t, fixture),
 	)
 	if err != nil {
@@ -299,7 +299,7 @@ func TestObservedAdoptionRejectsInexactStaleAndMixedEvidence(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := durablecarrier.ClaimFromObservedAdoption(
 				owner,
-				fixture.contract,
+				fixture.install,
 				test.observation,
 			); err == nil {
 				t.Fatal("ClaimFromObservedAdoption accepted ineligible evidence")
@@ -322,7 +322,7 @@ func TestObservedAdoptionRejectsSourceInexactCarrierAndZeroOwner(t *testing.T) {
 	owner := mustAuthority(t, t.TempDir(), "daem.toml")
 	if _, err := durablecarrier.ClaimFromObservedAdoption(
 		owner,
-		antigravity.contract,
+		antigravity.install,
 		unkeyedCorrelation(t, antigravity),
 	); err == nil || !strings.Contains(err.Error(), "source-exact") {
 		t.Fatalf("Antigravity adoption error = %v, want source-exact refusal", err)
@@ -331,7 +331,7 @@ func TestObservedAdoptionRejectsSourceInexactCarrierAndZeroOwner(t *testing.T) {
 	fixture := carrierFixtureFor(t, "context7", "context7@official", target.ScopeGlobal)
 	if _, err := durablecarrier.ClaimFromObservedAdoption(
 		stateauthority.Authority{},
-		fixture.contract,
+		fixture.install,
 		exactCorrelation(t, fixture),
 	); err == nil || !strings.Contains(err.Error(), "owner") {
 		t.Fatalf("zero-owner adoption error = %v, want owner refusal", err)
@@ -513,6 +513,7 @@ func TestPendingInstallPromotionBoundsAntigravityNameEvidence(t *testing.T) {
 }
 
 type carrierFixture struct {
+	install        durablecarrier.InstallBinding
 	carrier        extensiontopology.Carrier
 	subject        topology.SubjectID
 	relation       hostrelation.ExpectedRelation
@@ -596,9 +597,9 @@ func carrierFixtureForSpec(
 	if err != nil {
 		t.Fatalf("NewDelegatedRelationCarrierContract returned error: %v", err)
 	}
-	installRequest, err := lock.DelegatedOperationRequest(contract, lock.OperationInstall)
-	if err != nil {
-		t.Fatalf("DelegatedOperationRequest returned error: %v", err)
+	install, admitted, err := durablecarrier.BindInstall(contract)
+	if err != nil || !admitted {
+		t.Fatalf("BindInstall: admitted=%t, err=%v", admitted, err)
 	}
 	return carrierFixture{
 		carrier:        carrier,
@@ -606,7 +607,8 @@ func carrierFixtureForSpec(
 		relation:       relation,
 		identity:       identity,
 		contract:       contract,
-		installRequest: installRequest,
+		install:        install,
+		installRequest: install.Request(),
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/desired"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -17,8 +18,12 @@ func FromManifestLockAndState(
 ) ([]target.Target, error) {
 	targets := projectionTargetSet(environment, locked, state)
 	for _, declaration := range environment.Extensions() {
-		if declaration.Target() == target.TargetCodex {
-			targets[target.TargetCodex] = struct{}{}
+		planning, err := profile.CarrierPlanningFor(declaration.CarrierKey())
+		if err != nil {
+			return nil, err
+		}
+		if planning.Intent == profile.DeclaredIntent {
+			targets[declaration.Target()] = struct{}{}
 		}
 	}
 	for _, pending := range state.PendingCarrierInstalls() {

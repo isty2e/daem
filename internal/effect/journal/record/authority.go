@@ -40,7 +40,11 @@ func canonicalRecoveryAuthority(
 	if err != nil {
 		return recovery.Authority{}, err
 	}
-	return recovery.NewAuthority(
+	captured, err := capturedOrdinaryClaims(journal.Entries, claimTransitions)
+	if err != nil {
+		return recovery.Authority{}, err
+	}
+	authority, err := recovery.NewAuthority(
 		journal.OperationID,
 		operationDir,
 		entries,
@@ -52,6 +56,10 @@ func canonicalRecoveryAuthority(
 		fingerprint,
 		removalIntents,
 	)
+	if err != nil {
+		return recovery.Authority{}, err
+	}
+	return authority.WithCapturedEntries(outputownership.NewCapturedEntries(captured)), nil
 }
 
 func canonicalRecoveryRemovalIntents(values []recoveryRemovalIntent) ([]recovery.RemovalIntent, error) {

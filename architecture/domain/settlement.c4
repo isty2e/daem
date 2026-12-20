@@ -89,7 +89,8 @@ model {
         permission policy or exact mode, or consumer set (`state_stale`). Neither kind of record writes host content.
         A removed output already absent at its recorded placement retires State and its claim without deleting
         or recreating a path. A surviving consumer keeps the record and claim. Moving a managed output uses
-        separate evidence for the previous and replacement locations.
+        separate evidence for the previous and replacement locations. The settings assessment uses these same
+        rules for a dedicated file, but only an ownership transition can consume previously managed keys.
 
         A shared instruction or copied skill has one baseline. Follow each selected target from its recorded
         placement to its requested placement. A split or merge can change the other users at either end.
@@ -106,14 +107,20 @@ model {
         release settles and the journal retires, Apply checks the remaining work against fresh observations.
       '''
       link ../../internal/reconcile/managed_path_decision.go 'Closed decision kinds and authority implications'
-      link ../../internal/reconcile/build/projection/managed_path_reconcile.go 'Baseline, drift, and movement'
+      link ../../internal/reconcile/build/installation/copy.go 'Shared copy, baseline, drift, movement and removal rules'
+      link ../../internal/reconcile/build/setting/file.go 'Configuration file and ownership transition decisions'
       link ../../internal/reconcile/build/projection/managed_path_release.go 'Shared placement and ownership checks'
       link ../../internal/reconcile/build/projection/managed_path_last_use.go 'Recorded exclusions, recipe destinations and protected paths'
     }
     aggregateDecision = domainObject 'Aggregate decision' 'One document decision, distinct projections, and member deltas.' {
       description '''
         An `AggregateDecision` retains target/scope, document/codec, and one or more projection decisions.
-        The projection decisions keep observed/expected evidence and subject-specific membership changes. For
+        The settings assessment joins recorded and requested contributions by address. It compares observed
+        values with the managed baseline, then checks control for every proposed change. Accepting a prepared
+        script for an unchanged command can update one handler’s record without rewriting its siblings.
+        A blocked document grants no host edits, even when a codec could render a subset for diagnosis.
+
+        The projection decisions keep observed and expected values and each subject’s membership changes. For
         example, a known absent hook member can retire from State without editing the document. Other members
         keep their ownership, and an empty Hooks container is preserved. Distinct codec decisions can be composed
         after physical placement is qualified. A shared claim on /hooks survives until its last managed
@@ -123,6 +130,8 @@ model {
         in that file uses the recorded codec to remove a sibling or prove it absent. Retaining a present entry
         is neither a deletion nor an absent retirement. The current contribution is not an old-format upsert.
       '''
+      link ../../internal/reconcile/build/setting/contribution.go 'Assess live membership and baseline changes'
+      link ../../internal/reconcile/build/setting/hook_inputs.go 'Bind script evidence to its handler'
       link ../../internal/reconcile/managed_aggregate.go 'Aggregate decision and subject deltas'
       link ../../internal/realization/aggregate/compose/document.go 'Shared document composition'
     }
@@ -135,6 +144,7 @@ model {
         into the source before narrowing. An empty selection keeps the file without a key plan. The action consumes
         the old baseline and new key subjects rather than running separate path and aggregate decisions for them.
       '''
+      link ../../internal/reconcile/build/setting/mode.go 'Check ownership of the recorded file and requested keys'
       link ../../internal/reconcile/native_narrowing.go 'Validated action inputs and optional key plan'
       link ../../internal/workflow/readiness/document_narrowing.go 'Bounded preparation and render check before publishing the action'
       link ../../internal/reconcile/build/documenttransition/plan.go 'Decide from recorded whole-file ownership and observed keys'
@@ -143,12 +153,15 @@ model {
     }
     nativeWholeAdoption = domainObject 'Key-to-whole adoption' 'An exact whole-file record plus prior key retirements.' {
       description '''
-        `NativeWholeAdoptionPlan` records a whole-file baseline without changing host bytes. It needs the actual
+        `setting.Control` admits a whole-file record without changing host bytes. It needs the verified
         source, matching existing content, `--manage-existing`, and the exact active claims for the
         prior key subjects of the same declaration and document. It cannot consume another participant, omit old
         keys, or retarget the file. A blocked decision does not retire its earlier key subjects.
       '''
-      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Exact source, claims, and retirements'
+      link ../../internal/reconcile/build/setting/mode.go 'Check registrations, participants, content and consent'
+      link ../../internal/workflow/readiness/native_source_preparation.go 'Identify both endpoints before filtering the work'
+      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Bind the expected file to its verified source'
+      link ../../internal/reconcile/agent_config.go 'Retain a blocked conversion even without a visible action'
       link ../../internal/workflow/readiness/native_planning_ownership_test.go 'Actual before evidence without host mutation'
     }
   }
@@ -410,6 +423,8 @@ views 'Domain model' {
       The same declaration can change ownership mode without moving its document. Whole-to-keys can rewrite
       retained keys while preserving released content. Keys-to-whole needs `--manage-existing` and an existing
       exact match; it records the new ownership and retires the earlier keys without rewriting the document.
+      Selecting one endpoint of a simultaneous move cannot split the change. Even an empty request at a
+      different location blocks the conversion until the previous management is settled.
     '''
     include
       daem.owners.reconcile.nativeNarrowing,

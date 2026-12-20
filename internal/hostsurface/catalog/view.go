@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"github.com/isty2e/daem/internal/hostsurface"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 )
@@ -12,6 +13,7 @@ type SurfaceView struct {
 	id              hostsurface.SurfaceID
 	key             hostsurface.SurfaceKey
 	placement       aggregate.MCPPlacement
+	separationPeer  aggregate.MCPPlacement
 	namespace       string
 	writeRouteID    string
 	removeRouteID   string
@@ -27,6 +29,12 @@ func (view SurfaceView) Key() hostsurface.SurfaceKey { return view.key }
 
 // Placement returns the owner-local MCP placement row.
 func (view SurfaceView) Placement() aggregate.MCPPlacement { return view.placement }
+
+// SeparationPeer is required for the address comparison only. It grants
+// neither a read of the other document nor authority to manage it.
+func (view SurfaceView) SeparationPeer() (aggregate.MCPPlacement, bool) {
+	return view.separationPeer, view.placement.SeparateFrom() != ""
+}
 
 // Namespace returns the topology projection namespace token.
 func (view SurfaceView) Namespace() string { return view.namespace }
@@ -49,6 +57,8 @@ func (view SurfaceView) IsDefaultVariant() bool {
 
 // Catalog is an immutable compiled host-surface snapshot.
 type Catalog struct {
+	homeMembers map[output.RootRole][]HomeMember
+
 	views      []SurfaceView
 	ownerOrder []int
 	byID       map[hostsurface.SurfaceID]int

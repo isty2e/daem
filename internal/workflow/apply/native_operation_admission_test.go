@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -28,7 +32,7 @@ import (
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
-func nativeAggregatePlanningInput(t *testing.T, kind reconcile.AggregateDecisionKind) (projectionbuild.AggregateInput, durable.Snapshot) {
+func nativeAggregatePlanningInput(t *testing.T, kind reconcile.AggregateDecisionKind) (aggregatefixture.Plan, durable.Snapshot) {
 	t.Helper()
 	current := `{"theme":1}`
 	if kind == reconcile.AggregateNoOp || kind == reconcile.AggregateRecord {
@@ -98,10 +102,14 @@ func nativeAggregatePlanningInput(t *testing.T, kind reconcile.AggregateDecision
 	if err != nil {
 		t.Fatal(err)
 	}
-	return projectionbuild.AggregateInput{
-		Locked: locked, Expected: projections, Desired: desiredItems, States: states,
-		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected,
-		ManageUnmanagedMatches: kind == reconcile.AggregateRecord, Codecs: catalog,
+	return aggregatefixture.Plan{
+		DocumentBinding: projectionbuild.DocumentBinding{
+			Locked: locked, Expected: projections, Desired: desiredItems, States: states,
+			SelectedTargets: selected,
+			Settings:        ownershiptest.Unclaimed(evidence),
+			Codecs:          catalog,
+		},
+		Evidence: []observe.AggregateEvidence{evidence}, ManageUnmanagedMatches: kind == reconcile.AggregateRecord,
 	}, before
 }
 
@@ -109,7 +117,7 @@ func TestNativeOperationAdmitsStaticPlanningAndStateButNotOrdinaryExecution(t *t
 	for _, kind := range []reconcile.AggregateDecisionKind{reconcile.AggregateCreate, reconcile.AggregateReplace, reconcile.AggregateRecord, reconcile.AggregateNoOp, reconcile.AggregateRemove} {
 		t.Run(string(kind), func(t *testing.T) {
 			input, before := nativeAggregatePlanningInput(t, kind)
-			decisions, err := projectionbuild.BuildAggregateDecisions(input)
+			decisions, err := input.Assess()
 			expectedDocumentKind := kind
 			if kind == reconcile.AggregateRemove {
 				expectedDocumentKind = reconcile.AggregateReplace
@@ -243,7 +251,7 @@ func TestNativeOperationBeforeStateAloneCannotBecomeOrdinaryNoWork(t *testing.T)
 
 func TestNativeOperationDecisionRejectsMissingOrMismatchedContract(t *testing.T) {
 	planning, _ := nativeAggregatePlanningInput(t, reconcile.AggregateRecord)
-	decisions, err := projectionbuild.BuildAggregateDecisions(planning)
+	decisions, err := planning.Assess()
 	if err != nil || len(decisions) != 1 {
 		t.Fatal(err)
 	}
@@ -285,7 +293,7 @@ func TestNativeOperationDecisionRejectsMissingOrMismatchedContract(t *testing.T)
 		t.Fatal("native decision accepted another key's static admission")
 	}
 	planning.Codecs = aggregatecodec.Catalog()
-	if result, err := projectionbuild.BuildAggregateDecisions(planning); err == nil || len(result) != 0 {
+	if result, err := planning.Assess(); err == nil || len(result) != 0 {
 		t.Fatal("native planning silently fell back to the ordinary codec catalog")
 	}
 }

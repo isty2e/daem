@@ -46,6 +46,58 @@ func TestNativeDarwinKeysLocateAndDistinguishExistingEntries(t *testing.T) {
 	}
 }
 
+func TestNativeDarwinRecoveryRecognizesChildUnderAliasedParent(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "config-ß")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(parent, "child")
+	if err := os.WriteFile(child, []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "config-ss", "child")
+	actual, err := os.Stat(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viaAlias, err := os.Stat(alias)
+	if os.IsNotExist(err) {
+		t.Skip("the volume treats these directory names as distinct")
+	}
+	if err != nil || !os.SameFile(actual, viaAlias) {
+		t.Fatal("alternate path does not identify the child", err)
+	}
+
+	previous, err := ObservePersistedDirectoryEntryAuthority(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := ObservePersistedDirectoryEntryAuthority(alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !previous.Exact().ConfirmsContainment(nested.Exact()) {
+		t.Fatal("observed child lost its stored parent", previous.Exact(), nested.Exact())
+	}
+
+	if err := os.RemoveAll(parent); err != nil {
+		t.Fatal(err)
+	}
+	current, err := ObserveDirectoryEntryAuthority(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, ok := current.Provisional()
+	if !ok || !missing.MatchesMissingExact(previous.Exact()) {
+		t.Fatal("removed directory did not retain its recorded comparison key")
+	}
+	evidence := pathauthority.SiblingEvidence{ObservedTogether: true, OtherExisted: true}
+	if missing.DistinguishesSibling(previous.Exact(), nested.Exact(), evidence) {
+		t.Fatal("two present paths were treated as separate branches despite their shared prefix")
+	}
+}
+
 func TestNativeDarwinHardLinksRetainDistinctEntryAuthorities(t *testing.T) {
 	for _, created := range []string{"i", "İ"} {
 		for _, queried := range []string{"i", "İ"} {

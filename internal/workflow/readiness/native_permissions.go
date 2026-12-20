@@ -2,17 +2,20 @@ package readiness
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
-	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type NativeClaimRefusalKind = configuration.NativeClaimRefusalKind
@@ -23,40 +26,7 @@ const (
 	NativeClaimScopeTransfer = configuration.NativeClaimScopeTransfer
 )
 
-// NativeClaimRefusal describes new planning intent, never frozen recovery or
-// retirement of a recorded claim. Its fields contain no resolved host paths.
-type NativeClaimRefusal struct {
-	kind     NativeClaimRefusalKind
-	resource string
-	address  aggregate.DocumentAddress
-	global   output.RootReference
-	role     configuration.DocumentSpec
-	previous target.Scope
-	cause    error
-}
-
-func (failure *NativeClaimRefusal) Kind() NativeClaimRefusalKind       { return failure.kind }
-func (failure *NativeClaimRefusal) Resource() string                   { return failure.resource }
-func (failure *NativeClaimRefusal) Address() aggregate.DocumentAddress { return failure.address }
-func (failure *NativeClaimRefusal) GlobalLocation() (output.RootReference, bool) {
-	return failure.global, failure.global.Validate() == nil
-}
-func (failure *NativeClaimRefusal) PhysicalRole() configuration.DocumentSpec { return failure.role }
-func (failure *NativeClaimRefusal) Unwrap() error                            { return failure.cause }
-
-func (failure *NativeClaimRefusal) Error() string {
-	if failure.kind == NativeClaimScopeTransfer {
-		return fmt.Sprintf("native document %q is already managed at %s scope; resource %q cannot transfer that management to %s scope in the same apply", failure.address.AggregateRoot().String(), failure.previous, failure.resource, failure.address.Scope())
-	}
-	if failure.kind == NativeClaimPhysicalRole {
-		name, directory := failure.role.Coordinate().DirectoryChild()
-		if !directory {
-			name = failure.role.Destination().String()
-		}
-		return fmt.Sprintf("host configuration resource %q cannot manage native document %q as declared: the same file is %s %q; %v", failure.resource, failure.address.AggregateRoot().String(), failure.role.Target(), name, failure.cause)
-	}
-	return fmt.Sprintf("project resource %q cannot manage native document %q: that document is also global host configuration in the %s; project claims do not grant global write authority", failure.resource, failure.address.AggregateRoot().String(), configuration.NativeRootDescription(failure.global))
-}
+type NativeClaimRefusal = setting.NativeClaimRefusal
 
 type nativeClaimNamespace interface {
 	Addresses() []aggregate.DocumentAddress
@@ -92,106 +62,141 @@ func requireNativeSourcePermissions(sources []lockobserve.NativeSourceObservatio
 	return nil
 }
 
-func requireNativeProjectionPermissions(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract, byAddress map[aggregate.DocumentAddress]nativeClaimNamespace, history map[aggregate.DocumentAddress][]output.Footprint) error {
+func requireNativeProjectionPermissions(source lock.LockedSubjectContract, projections []lock.LockedSubjectContract, byAddress map[aggregate.DocumentAddress]nativeClaimNamespace, history map[aggregate.DocumentAddress][]setting.ClaimUnit) error {
 	if len(projections) == 0 {
 		return nil
 	}
-	placement, _ := source.AgentConfigPlacement()
-	address, err := aggregate.NewDocumentAddress(placement.Target(), placement.Scope(), placement.Destination())
+	config, err := configurationRequest(source, projections)
 	if err != nil {
 		return err
 	}
+	return config.checkPermissions(byAddress, history, nil)
+}
+
+func checkPhysicalRules(namespace nativeClaimNamespace, address aggregate.DocumentAddress, blocks setting.Placements) error {
+	if err := namespace.RequireCompletePhysicalRules(); err != nil {
+		if blocks == nil {
+			return err
+		}
+		reason := journalnamespace.InspectionFailure(err)
+		if reason == "" {
+			return err
+		}
+		blocks.RefuseDocument(address, reason)
+	}
+	return nil
+}
+
+func (config nativeConfiguration) checkPermissions(byAddress map[aggregate.DocumentAddress]nativeClaimNamespace, history map[aggregate.DocumentAddress][]setting.ClaimUnit, blocks setting.Placements) error {
+	request := config.request
+	if !request.Whole && len(config.values) == 0 {
+		return nil
+	}
+	address := request.Document
 	namespace, present := byAddress[address]
 	if !present {
 		return fmt.Errorf("native claim requires its observed document namespace")
 	}
-	if err := namespace.RequireCompletePhysicalRules(); err != nil {
+	if err := checkPhysicalRules(namespace, address, blocks); err != nil {
 		return err
 	}
-	locations, roles, aliases := namespace.GlobalLocations(), namespace.PhysicalRoles(), namespace.Addresses()
-	resource := source.EntityID().String()
-	footprints := make([]output.Footprint, 0, len(projections))
-	for _, projection := range projections {
-		footprint := output.WholePathFootprint()
-		contribution, aggregateProjection, err := projection.ManagedAggregateContribution()
-		if err != nil {
+	rules := setting.ClaimRules{Address: address, Global: namespace.GlobalLocations(), Roles: namespace.PhysicalRoles()}
+	for _, alias := range namespace.Addresses() {
+		rules.Previous = append(rules.Previous, history[alias]...)
+	}
+	id, _ := topologyprojection.EntityID(request.File)
+	check := func(subject topology.SubjectID, footprint output.Footprint) error {
+		refusal := rules.CheckNative(id.String(), request.Grammar, footprint)
+		if refusal == nil {
+			return nil
+		}
+		if blocks == nil {
+			return refusal
+		}
+		blocks.RefuseClaim(setting.ClaimUnit{Subject: subject, Document: address, Footprint: footprint}, rules.Previous, refusal)
+		return nil
+	}
+	if request.Whole {
+		return check(request.File, output.WholePathFootprint())
+	}
+	for _, value := range config.values {
+		if err := check(value.SubjectID(), value.Contribution().Footprint()); err != nil {
 			return err
-		}
-		if aggregateProjection {
-			footprint = contribution.Contribution().Footprint()
-		}
-		footprints = append(footprints, footprint)
-		for _, role := range roles {
-			err := role.RequireWriterGrammar(placement.Grammar())
-			if err == nil {
-				err = profile.ValidatePhysicalAgentConfigFootprint(role, footprint)
-			}
-			if err != nil {
-				failure := &NativeClaimRefusal{kind: NativeClaimPhysicalRole, resource: resource, address: address, role: role, cause: err}
-				if len(locations) != 0 {
-					failure.global = locations[0]
-				}
-				return failure
-			}
-		}
-	}
-	if address.Scope() == target.ScopeProject && len(locations) != 0 {
-		return &NativeClaimRefusal{kind: NativeClaimProjectGlobal, resource: resource, address: address, global: locations[0]}
-	}
-	for _, footprint := range footprints {
-		if previous, occupied := priorNativeScope(aliases, address.Scope(), footprint, history); occupied {
-			return &NativeClaimRefusal{kind: NativeClaimScopeTransfer, resource: resource, address: address, previous: previous}
 		}
 	}
 	return nil
 }
 
-func recordedNativeFootprints(before durable.Snapshot) map[aggregate.DocumentAddress][]output.Footprint {
-	result := make(map[aggregate.DocumentAddress][]output.Footprint)
+func reportNativeRefusal(blocks setting.Placements, subject topology.SubjectID, refusal *NativeClaimRefusal) error {
+	if blocks == nil {
+		return refusal
+	}
+	blocks.Refuse(subject, refusal.Address(), setting.Finding{Reason: reconcile.ReasonDestinationConflict, Detail: refusal.Error()})
+	return nil
+}
+
+func recordedNativeFootprints(before durable.Snapshot) map[aggregate.DocumentAddress][]setting.ClaimUnit {
+	result := make(map[aggregate.DocumentAddress][]setting.ClaimUnit)
 	for _, state := range before.ManagedAggregates() {
 		previous := state.Contribution().Address()
-		result[previous.Document()] = append(result[previous.Document()], previous.Footprint())
+		result[previous.Document()] = append(result[previous.Document()], setting.ClaimUnit{Subject: state.Subject(), Document: previous.Document(), Footprint: previous.Footprint()})
 	}
 	for _, state := range before.ManagedPaths() {
 		for _, consumer := range state.ConsumerTargets() {
 			address, err := aggregate.NewDocumentAddress(consumer, state.Scope(), state.Destination())
 			if err == nil {
-				result[address] = append(result[address], output.WholePathFootprint())
+				result[address] = append(result[address], setting.ClaimUnit{Subject: state.Subject(), Document: address, Footprint: output.WholePathFootprint()})
 			}
 		}
 	}
 	return result
 }
 
-func priorNativeScope(aliases []aggregate.DocumentAddress, scope target.Scope, footprint output.Footprint, history map[aggregate.DocumentAddress][]output.Footprint) (target.Scope, bool) {
-	for _, alias := range aliases {
-		if alias.Scope() == scope {
-			continue
-		}
-		if slices.ContainsFunc(history[alias], footprint.Overlaps) {
-			return alias.Scope(), true
-		}
-	}
-	return "", false
+func requireNativeAggregatePermissions(desired []aggregate.SubjectContribution, documents *journalpublication.NativeDocumentObservationBatch) error {
+	return checkAggregatePermissions(desired, nativeClaimNamespaces(documents), nil)
 }
 
-func requireNativeAggregatePermissions(desired []aggregate.SubjectContribution, documents *journalpublication.NativeDocumentObservationBatch) error {
-	byAddress := nativeClaimNamespaces(documents)
+func checkAggregatePermissions(desired []aggregate.SubjectContribution, byAddress map[aggregate.DocumentAddress]nativeClaimNamespace, blocks setting.Placements) error {
 	for _, item := range desired {
 		address := item.Contribution().Address().Document()
 		namespace, native := byAddress[address]
 		if !native {
 			continue
 		}
-		if err := namespace.RequireCompletePhysicalRules(); err != nil {
+		if err := checkPhysicalRules(namespace, address, blocks); err != nil {
 			return err
 		}
-		if address.Scope() != target.ScopeProject {
-			continue
-		}
-		if locations := namespace.GlobalLocations(); len(locations) != 0 {
-			return &NativeClaimRefusal{kind: NativeClaimProjectGlobal, resource: item.SubjectID().String(), address: address, global: locations[0]}
+		rules := setting.ClaimRules{Address: address, Global: namespace.GlobalLocations()}
+		if refusal := rules.CheckScope(item.SubjectID().String()); refusal != nil {
+			if err := reportNativeRefusal(blocks, item.SubjectID(), refusal); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func (sources nativeAssessmentSources) checkPlacements(desired []aggregate.SubjectContribution, before durable.Snapshot, inspect bool, blocks setting.Placements) error {
+	if !inspect {
+		return requireNativeAggregatePermissions(desired, sources.input.Documents)
+	}
+	for _, denied := range sources.input.Documents.Evidence().UnavailableDocuments() {
+		switch denied.Reason() {
+		case observe.DocumentProtectionUnknown, observe.DocumentLocationProtected, observe.DocumentOutsideAuthority:
+			for _, address := range denied.Addresses() {
+				blocks.RefuseDocument(address, denied.Reason())
+			}
+		}
+	}
+	namespaces := nativeClaimNamespaces(sources.input.Documents)
+	history := recordedNativeFootprints(before)
+	for _, config := range sources.configurations {
+		if sources.input.Documents.Evidence().Unlocated(config.request.Document) {
+			continue
+		}
+		if err := config.checkPermissions(namespaces, history, blocks); err != nil {
+			return err
+		}
+	}
+	return checkAggregatePermissions(desired, namespaces, blocks)
 }

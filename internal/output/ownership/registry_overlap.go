@@ -45,73 +45,130 @@ func (registry Registry) ProvisionalAncestorClaims(candidate pathauthority.Provi
 	return result, nil
 }
 
-// RequireWriteExclusion checks value, existence, mode and provisional effects
-// separately. It grants neither mutation authority nor a mode transition;
-// phase and protection checks remain separate.
-func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, values []ManagedAddress, existence, modes []pathauthority.Exact, missing []pathauthority.Provisional) error {
-	if !registry.initialized {
-		return fmt.Errorf("ownership registry is required")
-	}
+// RequireWriteExclusion checks a prospective write against the selected
+// journal transitions. Registry convergence is evaluated, never published.
+// An owner match alone does not cover a claim, even during rollback.
+func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, recorded ClaimConvergence, values []ManagedAddress, existence, modes []pathauthority.Exact, missing []pathauthority.Provisional) error {
 	if err := owner.Validate(); err != nil {
 		return fmt.Errorf("write owner: %w", err)
 	}
-
-	for _, address := range values {
-		claims, err := registry.Overlapping(address)
-		if err != nil {
-			return err
+	if _, _, err := recorded.Apply(registry); err != nil {
+		return err
+	}
+	// Apply checked each independent row against either endpoint, and each
+	// document against a complete phase. Only those exact rows are eligible.
+	allowed := make(map[ManagedAddress]struct{}, len(recorded.changes))
+	for _, change := range recorded.changes {
+		allowed[change.address] = struct{}{}
+	}
+	for _, document := range recorded.documents {
+		for _, claim := range document.expected {
+			allowed[claim.Address()] = struct{}{}
 		}
-		for _, claim := range claims {
-			if claim.Owner().Key() != owner {
-				return &ForeignClaimError{Existing: claim}
-			}
+		for _, claim := range document.target {
+			allowed[claim.Address()] = struct{}{}
 		}
 	}
 
+	for _, address := range values {
+		if err := address.Validate(); err != nil {
+			return err
+		}
+		if err := registry.checkWrite(owner, allowed, address.Placement(), false); err != nil {
+			return err
+		}
+	}
 	for _, physical := range existence {
 		whole, err := NewManagedAddress(physical, output.WholePathFootprint())
 		if err != nil {
 			return err
 		}
-		claims, err := registry.Overlapping(whole)
-		if err != nil {
+		if err := registry.checkWrite(owner, allowed, whole.Placement(), false); err != nil {
 			return err
 		}
-		for _, claim := range claims {
-			if claim.Owner().Key() != owner {
-				return &ForeignClaimError{Existing: claim}
-			}
-		}
 	}
-
 	for _, physical := range modes {
 		whole, err := NewManagedAddress(physical, output.WholePathFootprint())
 		if err != nil {
 			return err
 		}
-		claims, err := registry.Overlapping(whole)
-		if err != nil {
+		if err := registry.checkWrite(owner, allowed, whole.Placement(), true); err != nil {
 			return err
-		}
-		for _, claim := range claims {
-			if claim.Address().WholePath() && claim.Address().PathAuthority().MayContain(physical) && claim.Owner().Key() != owner {
-				return &ForeignClaimError{Existing: claim}
-			}
 		}
 	}
-
 	for _, candidate := range missing {
-		claims, err := registry.ProvisionalAncestorClaims(candidate)
-		if err != nil {
+		if err := candidate.Validate(); err != nil {
 			return err
 		}
-		for _, claim := range claims {
-			if claim.Owner().Key() != owner {
-				return &ForeignClaimError{Existing: claim}
-			}
+		if err := registry.checkWrite(owner, allowed, Placement{missing: candidate, unit: output.WholePathFootprint()}, false); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (registry Registry) checkWrite(owner stateauthority.Key, allowed map[ManagedAddress]struct{}, p Placement, modeOnly bool) error {
+	hits, err := registry.CompareClaims(p)
+	if err != nil {
+		return err
+	}
+	var retained Claim
+	for _, class := range []struct {
+		claims  []Claim
+		certain bool
+	}{{hits.Confirmed, true}, {hits.Possible, false}} {
+		for _, claim := range class.claims {
+			address := claim.Address()
+			if modeOnly && (!address.WholePath() || !address.PathAuthority().MayContain(p.exact)) {
+				continue
+			}
+			if !class.certain && retained.State() == ClaimActive {
+				other := address.PathAuthority()
+				existed, captured := registry.captured.pathExisted[claim]
+				evidence := pathauthority.SiblingEvidence{
+					OtherExistingDepth: registry.existingDepths[other],
+					ObservedTogether:   claim.Owner().Key() == owner && registry.captured.pathExisted[retained] && captured,
+					OtherExisted:       existed,
+				}
+				if p.missing.DistinguishesSibling(retained.Address().PathAuthority(), other, evidence) {
+					continue
+				}
+			}
+			if claim.Owner().Key() != owner {
+				return &ForeignClaimError{Existing: claim}
+			}
+			if _, ok := allowed[address]; ok && class.certain && p.MatchesLocation(address) {
+				// Only the recorded active claim can anchor this comparison.
+				// A reservation need never have had a directory entry.
+				if !p.missing.IsZero() && claim.State() == ClaimActive {
+					retained = claim
+				}
+				continue
+			}
+			actual, _ := PresentClaim(claim)
+			return &StaleClaimError{Address: address, Expected: NoClaim(), Actual: actual}
+		}
+	}
+	return nil
+}
+
+// AcquisitionConflict checks a pending acquisition without treating its intent as a reservation.
+func (registry Registry) AcquisitionConflict(location PhysicalLocation, unit output.Footprint) (Claim, bool, error) {
+	placement, err := NewPlacement(location, unit)
+	if err != nil {
+		return Claim{}, false, err
+	}
+	hits, err := registry.CompareClaims(placement)
+	if err != nil {
+		return Claim{}, false, err
+	}
+	if len(hits.Confirmed) > 0 {
+		return hits.Confirmed[0], true, nil
+	}
+	if len(hits.Possible) > 0 {
+		return hits.Possible[0], true, nil
+	}
+	return Claim{}, false, nil
 }
 
 // ForeignClaimError identifies the blocker without inventing an exact request

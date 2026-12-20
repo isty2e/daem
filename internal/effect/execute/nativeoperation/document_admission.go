@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	physicalhostpath "github.com/isty2e/daem/internal/assurance/observe/hostpath"
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
@@ -19,11 +20,9 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/output"
-	nativehostpath "github.com/isty2e/daem/internal/output/hostpath/native"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -311,13 +310,20 @@ func documentIntents(preparation effectpreparation.NativeApplyStatePreparation, 
 		return nil, err
 	}
 	for _, mutation := range slices.Concat(ordinary, whole.mutations) {
-		if mutation.Kind() == journalrecord.CaptureRecord {
+		var member documentMember
+		switch mutation.Kind() {
+		case journalrecord.CaptureRecord, journalrecord.CaptureRetireAbsent, journalrecord.CaptureHandoff:
 			continue
-		}
-		member := members.after[mutation.Subject()]
-		if mutation.Kind() == journalrecord.CaptureRemove {
+		case journalrecord.CaptureCreate, journalrecord.CaptureReplace:
+			member = members.after[mutation.Subject()]
+		case journalrecord.CaptureRemove:
 			member = members.before[mutation.Subject()]
 			member.removing = true
+		default:
+			return nil, fmt.Errorf("unsupported managed path capture %q at %q", mutation.Kind(), mutation.Destination())
+		}
+		if member.route.path != mutation.Destination() || member.scope != mutation.Scope() {
+			return nil, fmt.Errorf("managed path write at %q has no matching document member", mutation.Destination())
 		}
 		intents = append(intents, documentIntent{member: member, write: true})
 	}
@@ -428,41 +434,17 @@ type documentRouteFact struct {
 	cause       error
 }
 
-type trackedDocumentRouteBudget struct {
-	*physicalwork.Budget
-	limit error
-}
-
-func (budget *trackedDocumentRouteBudget) AdmitPathComponents(count int) error {
-	err := budget.Budget.AdmitPathComponents(count)
-	if err != nil {
-		budget.limit = err
-	}
-	return err
-}
-
-func (budget *trackedDocumentRouteBudget) AdmitPhysicalWork(count, entries int, bytes int64) error {
-	err := budget.Budget.AdmitPhysicalWork(count, entries, bytes)
-	if err != nil {
-		budget.limit = err
-	}
-	return err
-}
-
 type documentRouteObservation struct {
-	budget        *trackedDocumentRouteBudget
-	resolver      mutationnamespace.Resolver
-	observe       func(string) (string, mutation.DirectoryEntryAuthorityObservation, error)
-	facts         map[documentRoute]documentRouteFact
-	paths         daempaths.Paths
-	locations     nativehostpath.Locations
-	locationsErr  error
-	locationsRead bool
+	budget   *physicalhostpath.DocumentBudget
+	resolver mutationnamespace.Resolver
+	observe  func(string) (string, mutation.DirectoryEntryAuthorityObservation, error)
+	facts    map[documentRoute]documentRouteFact
+	locator  physicalhostpath.DocumentLocator
 }
 
 func newDocumentRouteObservation(paths daempaths.Paths, resolver mutationnamespace.Resolver, budget *physicalwork.Budget) *documentRouteObservation {
-	shared := &trackedDocumentRouteBudget{Budget: budget}
-	return &documentRouteObservation{paths: paths, budget: shared, resolver: resolver, observe: mutation.NewFutureReferentAuthorityObserverBounded(physicalwork.MaximumPhysicalPathDepth, shared), facts: make(map[documentRoute]documentRouteFact)}
+	shared := &physicalhostpath.DocumentBudget{Budget: budget}
+	return &documentRouteObservation{locator: physicalhostpath.DocumentLocator{Paths: paths}, budget: shared, resolver: resolver, observe: mutation.NewFutureReferentAuthorityObserverBounded(physicalwork.MaximumPhysicalPathDepth, shared), facts: make(map[documentRoute]documentRouteFact)}
 }
 
 func (observation *documentRouteObservation) fact(route documentRoute) documentRouteFact {
@@ -488,41 +470,14 @@ func (observation *documentRouteObservation) resolve(route documentRoute) (strin
 	if !route.native {
 		return observation.resolver(route.path, observation.budget)
 	}
-	alias := route.alias
-	binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: alias.Target(), Scope: alias.Scope(), Destination: alias.AggregateRoot()})
-	if err != nil {
-		return "", err
-	}
-	child, directory := binding.Coordinate().DirectoryChild()
-	if !directory {
-		return "", fmt.Errorf("native configuration comparison requires a directory child")
-	}
-	manifest, err := configuration.ProjectRootReference()
-	if err != nil {
-		return "", err
-	}
-	if binding.RootReference() == manifest {
-		return filepath.Join(observation.paths.ManifestRoot, filepath.FromSlash(child)), nil
-	}
-	if !observation.locationsRead {
-		observation.locations, observation.locationsErr = nativehostpath.CaptureLocationsForPaths(observation.paths)
-		observation.locationsRead = true
-	}
-	if observation.locationsErr != nil {
-		return "", observation.locationsErr
-	}
-	location, err := observation.locations.Resolve(binding.RootReference())
-	if err != nil {
-		return "", err
-	}
-	return location.Path() + string(filepath.Separator) + filepath.FromSlash(child), nil
+	return observation.locator.NativePath(route.alias)
 }
 
 func (observation *documentRouteObservation) terminal(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return observation.budget.limit
+	return observation.budget.Refusal
 }
 
 // ObserveForwardDocumentAdmission checks complete prepared work. Unchanged or
@@ -663,7 +618,7 @@ func observeForwardDocumentAdmission(ctx context.Context, preparation effectprep
 	return checkRemovalPaths(ctx, intents, whole.indexByAlias, evidence, observation.budget)
 }
 
-func checkRemovalPaths(ctx context.Context, intents []documentIntent, indexByAlias map[aggregate.DocumentAddress]int, evidence []journalobservation.ApprovalEvidence, budget *trackedDocumentRouteBudget) error {
+func checkRemovalPaths(ctx context.Context, intents []documentIntent, indexByAlias map[aggregate.DocumentAddress]int, evidence []journalobservation.ApprovalEvidence, budget *physicalhostpath.DocumentBudget) error {
 	checked := make(map[int]struct{})
 	for _, intent := range intents {
 		member := intent.member
@@ -682,8 +637,8 @@ func checkRemovalPaths(ctx context.Context, intents []documentIntent, indexByAli
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if budget.limit != nil {
-			return budget.limit
+		if budget.Refusal != nil {
+			return budget.Refusal
 		}
 		if refusal != nil {
 			return routeRefusal(member, member, refusal)
@@ -798,4 +753,4 @@ func (admission ForwardDocumentAdmission) recheck(ctx context.Context, budget *p
 	return refusal
 }
 
-var _ rootedpath.DirectoryObservationBudget = (*trackedDocumentRouteBudget)(nil)
+var _ rootedpath.DirectoryObservationBudget = (*physicalhostpath.DocumentBudget)(nil)

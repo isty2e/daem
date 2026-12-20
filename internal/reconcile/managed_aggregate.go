@@ -3,15 +3,13 @@ package reconcile
 import (
 	"fmt"
 	"maps"
-	"slices"
-
-	"github.com/isty2e/daem/internal/realization"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/topology"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
 
 // AggregateDecisionKind is the closed reconciliation result for one physical
@@ -37,9 +35,10 @@ type AggregateSubjectDecisionInput struct {
 	Kind          AggregateDecisionKind
 	Reason        ActionReason
 	Detail        string
-	LiveFailure   *observe.AggregateObservationFailure
+	LiveFailure   *observe.AggregateReadFailure
 	MutatesHost   bool
 	RetiresAbsent bool
+	HookInputs    *durable.HookInputs
 }
 
 // AggregateProjectionDecisionInput contains one complete semantic projection
@@ -99,6 +98,7 @@ type AggregateDecision struct {
 // AggregateProjectionDecision owns one semantic projection transition inside
 // an enclosing physical document decision.
 type AggregateProjectionDecision struct {
+	serverName         aggregate.MCPName
 	kind               AggregateDecisionKind
 	reason             ActionReason
 	detail             string
@@ -129,68 +129,6 @@ type aggregateSubjectDelta struct {
 	upgradesPiMCP bool
 }
 
-// HookProposal is the evidence available if this handler actually settles.
-// A new verified input on a known literal is work, unlike a gap in an old record.
-type HookProposal struct {
-	Inputs           durable.HookInputs
-	Requests         []realization.HookAssetAddress
-	VerifiedAddition bool
-}
-
-// SettleHookInputs binds evidence to the same subject delta as its contribution.
-// A sibling write cannot certify or erase a no-op handler's history.
-func (decision AggregateDecision) SettleHookInputs(proposals map[topology.SubjectID]HookProposal, before durable.Snapshot, selected SelectedProjections) AggregateDecision {
-	if decision.IsBlocked() || len(proposals) == 0 {
-		return decision
-	}
-	if _, ok := aggregate.HookPlacementForCodec(decision.CodecContractID()); !ok {
-		return decision
-	}
-	entry := make(map[realization.HookAssetAddress]bool)
-	for _, row := range before.ManagedPaths() {
-		if !row.IsHookAsset() {
-			continue
-		}
-		work, _ := row.HookAssetWork()
-		entry[realization.HookAssetAddress{Subject: row.Subject(), Destination: row.Destination()}] = len(work.Prepared()) != 0
-	}
-	decision.projections = cloneAggregateProjectionDecisions(decision.projections)
-	decision.hookInputs = make(map[topology.SubjectID]durable.HookInputs)
-	for i := range decision.projections {
-		p := &decision.projections[i]
-		for _, row := range p.previous {
-			decision.hookInputs[row.Subject()] = row.HookInputs()
-		}
-		for j := range p.deltas {
-			delta := &p.deltas[j]
-			proposed, found := proposals[delta.subject]
-			if !found || !selected.Includes(delta.subject) || delta.kind == AggregateRemove {
-				continue
-			}
-			if delta.kind == AggregateNoOp {
-				if selected.Restricted() {
-					continue
-				}
-				accepts := slices.ContainsFunc(proposed.Requests, func(a realization.HookAssetAddress) bool { prepared, exists := entry[a]; return !exists || prepared })
-				if !proposed.VerifiedAddition && !accepts {
-					continue
-				}
-				if !decision.hookInputs[delta.subject].Equal(proposed.Inputs) {
-					delta.kind, delta.reason = AggregateRecord, ReasonStateStale
-					if p.kind == AggregateNoOp {
-						p.kind, p.reason = AggregateRecord, ReasonStateStale
-					}
-					if decision.kind == AggregateNoOp {
-						decision.kind, decision.reason = AggregateRecord, ReasonStateStale
-					}
-				}
-			}
-			decision.hookInputs[delta.subject] = proposed.Inputs
-		}
-	}
-	return decision
-}
-
 func (decision AggregateDecision) HookInputs() map[topology.SubjectID]durable.HookInputs {
 	return maps.Clone(decision.hookInputs)
 }
@@ -198,15 +136,34 @@ func (decision AggregateDecision) HookInputs() map[topology.SubjectID]durable.Ho
 // NewAggregateDecision constructs and validates one immutable physical
 // aggregate decision from a builder-owned draft.
 func NewAggregateDecision(input AggregateDecisionInput) (AggregateDecision, error) {
+	var hooks map[topology.SubjectID]durable.HookInputs
 	projections := make([]AggregateProjectionDecision, 0, len(input.Projections))
 	for projectionIndex, projectionInput := range input.Projections {
 		projection, err := newAggregateProjectionDecision(projectionInput)
 		if err != nil {
 			return AggregateDecision{}, fmt.Errorf("projection[%d]: %w", projectionIndex, err)
 		}
+		if domain := input.CodecContractID.MCPNameDomain(); domain != aggregate.NoNameDomain && len(projection.deltas) == 1 {
+			if spelling, ok := topologymcp.ServerID(projection.deltas[0].subject); ok {
+				projection.serverName = domain.Name(spelling)
+			}
+		}
 		projections = append(projections, projection)
+		for _, delta := range projectionInput.Subjects {
+			if delta.HookInputs == nil || input.Kind == AggregateBlocked {
+				continue
+			}
+			if _, hook := aggregate.HookPlacementForCodec(input.CodecContractID); !hook {
+				return AggregateDecision{}, fmt.Errorf("only hook decisions can settle script inputs")
+			}
+			if hooks == nil {
+				hooks = make(map[topology.SubjectID]durable.HookInputs)
+			}
+			hooks[delta.Subject] = *delta.HookInputs
+		}
 	}
 	decision := AggregateDecision{
+		hookInputs:      hooks,
 		kind:            input.Kind,
 		reason:          input.Reason,
 		detail:          input.Detail,

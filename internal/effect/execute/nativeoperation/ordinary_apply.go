@@ -39,17 +39,13 @@ func nativeOrdinaryApplyFor(input NativeApplyInput, work nativeApplyWork, operat
 	if err != nil {
 		return nativeOrdinaryApply{}, err
 	}
-	managedOwnership, err := claimoperation.PlanManagedPaths(work.managed, input.Owner, input.Ownership, operationID)
+	ownershipState, err := claimoperation.ForEffects(work.managed, work.ordinaryAggregates, input.Owner, input.ClaimChecks, operationID)
 	if err != nil {
-		return nativeOrdinaryApply{}, err
-	}
-	aggregateOwnership, err := claimoperation.PlanAggregates(work.ordinaryAggregates, input.Owner, input.Ownership, operationID)
-	if err != nil {
-		return nativeOrdinaryApply{}, err
+		return nativeOrdinaryApply{}, fmt.Errorf("bind ordinary ownership claims: %w", err)
 	}
 	return nativeOrdinaryApply{
 		managedMutations: managed, aggregateMutations: aggregates, demands: demands,
-		managedSchedule: schedule, ownership: claimoperation.NewState(managedOwnership, aggregateOwnership),
+		managedSchedule: schedule, ownership: ownershipState,
 	}, nil
 }
 

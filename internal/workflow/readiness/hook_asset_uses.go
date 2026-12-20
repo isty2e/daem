@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -25,6 +27,7 @@ type recordedHookAsset struct {
 }
 
 type recordedHookPaths struct {
+	prepared map[realization.HookAssetAddress]bool
 	byScope  map[target.Scope]map[realization.HookAssetAddress]recordedHookAsset
 	roots    map[string]os.FileInfo
 	resolve  liveobserve.DestinationResolver
@@ -32,12 +35,15 @@ type recordedHookPaths struct {
 }
 
 func recordedHookAssets(states []durable.ManagedPathState, resolve liveobserve.DestinationResolver) (recordedHookPaths, error) {
-	assets := recordedHookPaths{byScope: make(map[target.Scope]map[realization.HookAssetAddress]recordedHookAsset), roots: make(map[string]os.FileInfo), resolve: resolve, commands: make(map[topology.SubjectID]string)}
+	assets := recordedHookPaths{prepared: make(map[realization.HookAssetAddress]bool), byScope: make(map[target.Scope]map[realization.HookAssetAddress]recordedHookAsset), roots: make(map[string]os.FileInfo), resolve: resolve, commands: make(map[topology.SubjectID]string)}
 	for _, state := range states {
 		if !state.IsHookAsset() {
 			continue
 		}
-		if err := assets.add(state.Scope(), realization.HookAssetAddress{Subject: state.Subject(), Destination: state.Destination()}); err != nil {
+		key := realization.HookAssetAddress{Subject: state.Subject(), Destination: state.Destination()}
+		work, _ := state.HookAssetWork()
+		assets.prepared[key] = len(work.Prepared()) != 0
+		if err := assets.add(state.Scope(), key); err != nil {
 			return recordedHookPaths{}, err
 		}
 	}
@@ -206,9 +212,9 @@ func (assets recordedHookPaths) installedUses(states []durable.ManagedAggregateS
 	return uses, nil
 }
 
-func (assets recordedHookPaths) proposedUses(plan managedAggregatePlanningInputs, codecs aggregate.CodecCatalog, addresses map[topology.SubjectID]realization.HookAssetAddress, selected reconcile.SelectedProjections) (reconcile.HookAssetUses, map[topology.SubjectID]reconcile.HookProposal, error) {
+func (assets recordedHookPaths) proposedUses(plan managedAggregatePlanningInputs, codecs aggregate.CodecCatalog, addresses map[topology.SubjectID]realization.HookAssetAddress, selected reconcile.SelectedProjections) (reconcile.HookAssetUses, setting.HookProposals, error) {
 	uses := make(reconcile.HookAssetUses)
-	proposals := make(map[topology.SubjectID]reconcile.HookProposal)
+	proposals := make(setting.HookProposals)
 	history := make(map[topology.SubjectID]durable.HookInputs)
 	var previous, desired []aggregate.SubjectContribution
 	for _, row := range plan.states {
@@ -256,7 +262,11 @@ items:
 		if err != nil {
 			return nil, nil, err
 		}
-		proposals[subject] = reconcile.HookProposal{Inputs: inputs, VerifiedAddition: continuing && prior.Complete() && !prior.Equal(inputs), Requests: requests}
+		pending := slices.ContainsFunc(requests, func(a realization.HookAssetAddress) bool {
+			prepared, installed := assets.prepared[a]
+			return !installed || prepared
+		})
+		proposals[subject] = setting.HookProposal{Inputs: inputs, VerifiedAddition: continuing && prior.Complete() && !prior.Equal(inputs), PendingAsset: pending}
 		assets.observe(uses, subject, c, cmd, inputs)
 	}
 	return uses, proposals, nil

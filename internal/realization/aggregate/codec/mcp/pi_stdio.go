@@ -126,7 +126,7 @@ func decodeDesiredPiEntry(canonical []byte, name string, spec mcpConfigSpec) (pi
 	return entry, nil
 }
 
-func foldPiMutations(content []byte, mutations []MCPProjectionMutation, spec mcpConfigSpec) ([]byte, error) {
+func foldPiMutations(content []byte, mutations []MCPProjectionMutation, spec mcpConfigSpec, domain aggregate.MCPNameDomain) ([]byte, error) {
 	config, err := decodeMCPConfig(content, spec)
 	if err != nil {
 		return nil, err
@@ -179,27 +179,25 @@ func foldPiMutations(content []byte, mutations []MCPProjectionMutation, spec mcp
 		}
 	}
 	if len(added) > 0 {
-		// Inspect the final map: a removal can free a namespace, and an
-		// existing collision is not a reason to block unrelated updates.
-		counts := make(map[string]int)
+		final := make([]aggregate.MCPName, 0, len(config.servers))
 		for name := range config.servers {
-			if key, err := aggregate.PiMCPNamespace(name); err == nil {
-				counts[key]++
-			}
+			final = append(final, domain.Name(name))
+		}
+		inserted := make([]aggregate.MCPName, 0, len(added))
+		for _, name := range added {
+			inserted = append(inserted, domain.Name(name))
+		}
+		conflicts, err := aggregate.MCPInsertionConflicts(final, inserted)
+		if err != nil {
+			return nil, err
 		}
 		var collisions []output.KeyPath
-		for _, name := range added {
-			key, err := aggregate.PiMCPNamespace(name)
+		for _, name := range conflicts {
+			path, err := output.NewKeyPath(mcpManagedServersField, name)
 			if err != nil {
 				return nil, err
 			}
-			if counts[key] > 1 {
-				path, err := output.NewKeyPath(mcpManagedServersField, name)
-				if err != nil {
-					return nil, err
-				}
-				collisions = append(collisions, path)
-			}
+			collisions = append(collisions, path)
 		}
 		if failure := aggregate.NewNameCollision(collisions); failure != nil {
 			return nil, failure
@@ -215,7 +213,7 @@ func newPiPlacementOperations(placement aggregate.MCPPlacement) (MCPPlacementOpe
 		placement: placement,
 		syntax:    spec.syntax,
 		foldMutations: func(content []byte, mutations []MCPProjectionMutation) ([]byte, error) {
-			return foldPiMutations(content, mutations, spec)
+			return foldPiMutations(content, mutations, spec, placement.CodecContractID().MCPNameDomain())
 		},
 		restoreMutations: func(content []byte, mutations []MCPProjectionMutation, parent bool) ([]byte, bool, error) {
 			return restoreMCPJSONServerMutations(content, mutations, parent, spec, decode)
@@ -231,7 +229,7 @@ func newPiPlacementOperations(placement aggregate.MCPPlacement) (MCPPlacementOpe
 			if err != nil {
 				return nil, err
 			}
-			return foldPiMutations(content, []MCPProjectionMutation{mutation}, spec)
+			return foldPiMutations(content, []MCPProjectionMutation{mutation}, spec, placement.CodecContractID().MCPNameDomain())
 		},
 		removeProjection: func(content []byte, name string) ([]byte, error) {
 			return removeMCPJSONServerProjection(content, name, spec, decode)

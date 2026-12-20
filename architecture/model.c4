@@ -202,7 +202,7 @@ model {
         link ../internal/workflow/nativeconfig 'Selected native inputs'
       }
       readiness = component 'Readiness and inventory' {
-        description 'Selects records and requests before observation. Inventory classifies settings from those observations. Full assessment checks release prerequisites and plans changes.'
+        description 'Selects the requests and live reads for each operation. Checks registration history across targets before classifying inventory or planning changes.'
         link ../internal/workflow/readiness/assessment.go 'Shared assessment'
         link ../internal/workflow/readiness/output_inventory.go 'Output inventory'
       }
@@ -302,6 +302,11 @@ model {
         MCP inventory, effective and runtime facts are separate views. The product catalog adds typed support and selected
         placement and route views for instructions, skills, hooks, hook assets and extensions. Several logical instruction, skill
         or hook-asset consumers can share a physical path without inheriting one another’s target support.
+        The compiler checks which ordinary outputs need the same selected home. A shared skill outside that home
+        has no such requirement, even when it has a consumer whose instructions use the home.
+        Carrier profiles specify which requests need declaration evidence, which claims require a home,
+        which loads can conflict on release and which inventory to read for refresh. Readers bind those facts
+        to the normalized relation. They do not persist them as part of a claim.
 
         Lookups return facts and stable references, not adapter objects, callbacks, mutable registrations or host behavior. A
         missing capability does not change product support. Catalog and owner-local consumers coexist during migration. Owner-local
@@ -313,6 +318,7 @@ model {
       link ../internal/hostsurface/catalog/managed_path.go 'Managed-path surfaces'
       link ../internal/hostsurface/catalog/hook.go 'Hooks and shared assets'
       link ../internal/hostsurface/catalog/extension.go 'Extension surfaces'
+      link ../internal/realization/profile/delegated_route_profile.go 'Carrier planning and operation profiles'
     }
 
     safety = component 'Operation-Safety compiler' {
@@ -374,6 +380,7 @@ model {
           manifest selector as authority.
         '''
         link ../internal/output/hostpath/codex 'Codex lookup policy'
+        link ../internal/workflow/readiness/codex_placement.go 'Compare the selected and recorded homes'
         link ../internal/assurance/observe/hostpath/codex.go 'Physical qualification for files and plugin operations'
         link ../internal/assurance/observe/codexplugin 'Config and cache observation'
       }
@@ -397,6 +404,7 @@ model {
       observe = component 'Live observation adapters' {
         description 'Qualify selected host and source evidence. Post-effect checks are sequenced by the owning workflow or invocation route, not a reverse import from Effect transitions.'
         link ../internal/assurance/observe/live 'Live output observation'
+        link ../internal/assurance/observe/ownership/registrations.go 'Compare reported claims with records across targets'
         link ../internal/assurance/observe/relation/host 'Relation and order observers'
         link ../internal/assurance/observe/mcp 'MCP projection and ownership evidence'
       }

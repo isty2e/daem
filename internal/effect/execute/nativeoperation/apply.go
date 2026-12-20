@@ -137,7 +137,7 @@ func nativeApplyWorkFor(input NativeApplyInput) (nativeApplyWork, error) {
 			return nativeApplyWork{}, err
 		}
 		work.edits = append(work.edits, edit)
-		rendered, failure := codec.Render(action.CurrentDocument(), plan)
+		rendered, failure := plan.Composition().Render(codec, action.CurrentDocument())
 		if failure != nil {
 			return nativeApplyWork{}, failure
 		}
@@ -326,12 +326,17 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 	if ctx == nil || input.Filesystem == nil || input.StateCodec == nil || input.OwnershipRegistryBinder == nil || options.AcceptVisibilityChanges == nil || options.ValidateBeforeEffects == nil && options.ValidatePhysicalAuthorityRequests == nil {
 		return ApplyResult{}, fmt.Errorf("native execution requires its containing authority, visibility callbacks and selected persistence ports")
 	}
-	if err := input.Documents.Evidence().ValidatePlanningContext(ctx, input.Owner, input.Registry, input.Budget); err != nil {
+	if err := input.Documents.Evidence().ValidateAssessmentContext(ctx, input.Owner, input.Registry, input.Budget); err != nil {
 		return ApplyResult{}, err
 	}
 	work, err := nativeApplyWorkFor(input)
 	if err != nil {
 		return ApplyResult{}, err
+	}
+	if work.changed {
+		if err := work.documents.Evidence().ValidateBefore(ctx); err != nil {
+			return ApplyResult{}, err
+		}
 	}
 	approval, err := input.Documents.Evidence().ApprovalEvidence()
 	if err != nil {
@@ -393,12 +398,24 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 	if same, err := registryScope.Matches(input.Registry, actualRegistry); err != nil || !same {
 		return ApplyResult{}, errors.Join(fmt.Errorf("native Registry scope changed before execution"), err)
 	}
+	if err := work.documents.ValidateRetainedMembers(ctx, actualRegistry); err != nil {
+		return ApplyResult{}, err
+	}
 	input.Registry = actualRegistry
 	for _, namespace := range work.documents.Evidence().Namespaces() {
 		for _, alias := range namespace.Aliases() {
 			request, err := alias.PhysicalAuthorityRequest()
 			if err != nil {
 				return ApplyResult{}, err
+			}
+			authority.physicalAuthorityRequests = append(authority.physicalAuthorityRequests, request)
+		}
+	}
+	for _, group := range work.documents.Evidence().UnavailableDocuments() {
+		for _, alias := range group.Addresses() {
+			request, ok := group.AuthorityRequest(alias)
+			if !ok {
+				return ApplyResult{}, fmt.Errorf("retained member requires its qualified route")
 			}
 			authority.physicalAuthorityRequests = append(authority.physicalAuthorityRequests, request)
 		}
@@ -479,7 +496,12 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 				ClaimTransitions: ordinary.ownership.Transitions(), ProvisionalAcquires: ordinary.ownership.Intents(), RemovalDemands: ordinary.demands,
 				Resolver: authority.destinations.JournalResolver(input.Resolver), RootedCapability: authority.destinations.JournalCapability,
 			}, ProjectCarrierCompletions: input.Preparation.ProjectCarrierCompletions(), SequenceEdits: input.Preparation.SequenceEdits(), WholeDocuments: work.wholeMutations, Payloads: input.Payloads,
-			ValidateBeforePublication: func(ctx context.Context) error { return admission.recheck(ctx, input.Budget) },
+			ValidateBeforePublication: func(ctx context.Context) error {
+				if err := work.documents.RecheckRetainedMembers(ctx, store); err != nil {
+					return err
+				}
+				return admission.recheck(ctx, input.Budget)
+			},
 		})
 		if err != nil {
 			return err
@@ -593,6 +615,9 @@ func ApplyNativeWithEffectPlan(ctx context.Context, input NativeApplyInput, plan
 		before, err := authority.projectStatefile.Read(ctx, input.StatefileCodec, input.Budget)
 		if err != nil || !before.Equal(input.CurrentState) {
 			return errors.Join(fmt.Errorf("native state changed before commit"), err)
+		}
+		if err := work.documents.RecheckRetainedMembers(ctx, store); err != nil {
+			return err
 		}
 		commit := authority.projectStatefile.Commit(ctx, stateContent, 0o600)
 		if !commit.Committed() {

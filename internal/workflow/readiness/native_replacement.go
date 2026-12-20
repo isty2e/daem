@@ -7,14 +7,15 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-// assessNativeReplacement assembles only the selected native-key operation.
+// assessNativeReplacement assembles only the selected key or file operation.
 // Its complete persistence epoch is preserved for execution and recovery.
 func assessNativeReplacement(ctx context.Context, input Input) (Assessment, error) {
 	selection := input.NativeReplacement
@@ -113,8 +114,18 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 			inputs.states = append(inputs.states, previous)
 		}
 	}
+	targets, err := reconciliationTargets(input.Selection)
+	if err != nil {
+		return Assessment{}, err
+	}
+	replacement, err := reconcileprojection.BindKeyReplacement(reconcileprojection.DocumentBinding{
+		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired, States: inputs.states, SelectedTargets: targets,
+	}, keySelection)
+	if err != nil {
+		return Assessment{}, err
+	}
 	facts := nativeAssessmentSources{input: input.Native, sources: []lockobserve.NativeSourceObservation{source}}
-	observations, err := observeAggregateDocuments(ctx, input.Resolver, inputs.desired, inputs.states, input.Selection, input.Codecs, nil, facts)
+	observations, err := observeAggregateSelections(ctx, input.Resolver, replacement.Reads(), input.Codecs, documentReads{purpose: configuration.RequiredRead, budget: budget}, facts)
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -122,26 +133,18 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	if err != nil {
 		return Assessment{}, err
 	}
-	var ownership []observe.OwnershipObservation
+	var units []observe.ControlUnit
 	for _, address := range inputs.ownershipProjections() {
-		if address.Document().Scope() != target.ScopeGlobal {
-			continue
-		}
-		observed, err := projection.Global(ctx, address.Document(), address.Footprint())
-		if err != nil {
-			return Assessment{}, err
-		}
-		ownership = append(ownership, observed)
+		units = append(units, observe.DocumentUnit(address.Document(), address.Footprint()))
 	}
-	targets, err := reconcile.NewSelectedTargets(input.Selection.Targets())
+	ownership, err := input.Native.SelectedOwnership(ctx, input.Paths, projection, units)
 	if err != nil {
 		return Assessment{}, err
 	}
-	decisions, err := reconcileprojection.BuildNativeReplacementDecisions(reconcileprojection.AggregateInput{
-		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired,
-		States: inputs.states, Evidence: observations.evidence, ObservationFailures: observations.failures,
-		SelectedTargets: targets, Owner: input.Native.Owner, Ownership: ownership, Codecs: input.Codecs,
-	}, keySelection)
+	decisions, err := replacement.Assess(reconcileprojection.DocumentEvidence{
+		Evidence: observations.evidence, Failures: observations.failures, Preconditions: observations.preconditions,
+		Settings: setting.NewControl(input.Native.Owner, ownership.ControlFacts), Codecs: input.Codecs,
+	})
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -156,9 +159,29 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	return Assessment{
 		StatePath: input.Paths.StatefilePath, CurrentState: before, GlobalCarrierClaims: claims,
 		Reconciliation: result, AggregateEvidence: observations.evidence,
-		Owner: input.Native.Owner, Ownership: ownership, SelectedTargets: targets,
-		OwnerReference: input.Native.OwnerReference,
-		NativeSources:  []lockobserve.NativeSourceObservation{source},
-		nativeRegistry: input.Native.Registry,
-	}, nil
+		Owner: input.Native.Owner, Ownership: ownership.Observations, SelectedTargets: targets,
+		OwnerReference:   input.Native.OwnerReference,
+		NativeSources:    []lockobserve.NativeSourceObservation{source},
+		ApprovalRegistry: ownership.ApprovalRegistry,
+	}.finishReplacement(ctx, input.Native, nil)
+}
+
+func (assessment Assessment) finishReplacement(ctx context.Context, native *NativeAssessmentInput, sources pathSources) (Assessment, error) {
+	configs, err := nativeConfigurations(assessment.NativeSources, nativeSourceInspection{})
+	if err != nil {
+		return Assessment{}, err
+	}
+	if err := assessment.bindNativeDocuments(ctx, native, configs); err != nil {
+		return Assessment{}, err
+	}
+	if err := assessment.bindNativeEvidence(native); err != nil {
+		return Assessment{}, err
+	}
+	if sources != nil {
+		assessment.Preview, err = assessment.copyPreviews(ctx, sources)
+		if err != nil {
+			return Assessment{}, err
+		}
+	}
+	return assessment, nil
 }

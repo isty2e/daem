@@ -3,6 +3,10 @@ package apply
 import (
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -11,11 +15,81 @@ import (
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
+
+func TestNativeInvocationProtectionFollowsSettledPrefix(t *testing.T) {
+	address := func(file durable.ManagedPathState) aggregate.DocumentAddress {
+		t.Helper()
+		doc, err := aggregate.NewDocumentAddress(file.ConsumerTargets()[0], file.Scope(), file.Destination())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	for _, fragment := range []string{`{}`, `{"a":2}`} {
+		t.Run(fragment, func(t *testing.T) {
+			input := nativeActionPreparationInput(t, configdocument.JSON, `{"a":1}`, `{"a":1}`, fragment, agentconfig.OwnershipKeys)
+			action, err := readiness.BuildNativeNarrowingAction(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, other := input.Baseline, nativePreparationOtherWholeState(t)
+			doc := address(file)
+			members := setting.InvocationMembers{
+				RecordedFiles: map[topology.SubjectID]durable.ManagedPathState{file.Subject(): file, other.Subject(): other},
+				Keys:          []setting.KeyRequest{{File: file.Subject(), Document: doc, Grammar: configuration.JSON, Values: action.DesiredContributions()}},
+			}
+			matching := map[topology.SubjectID]bool{file.Subject(): true, other.Subject(): true}
+			if members.RequireManagedState(matching) == nil {
+				t.Fatal("refresh treated a pending ownership change as settled")
+			}
+			alone := []aggregate.DocumentAddress{doc}
+			before, err := members.AfterPrefix(nil)
+			if err != nil || !before.Whole(alone) {
+				t.Fatal("the source alone displaced recorded whole-file protection", err)
+			}
+			after, err := members.AfterPrefix([]reconcile.NativeNarrowingAction{action})
+			if err != nil || after.Whole(alone) != (fragment == `{}`) || len(after.Keys()) != len(action.DesiredContributions()) {
+				t.Fatal("wrong protection for the invocation window", err)
+			}
+			if !after.Whole([]aggregate.DocumentAddress{doc, address(other)}) {
+				t.Fatal("narrowing displaced another whole-file member through an alias")
+			}
+		})
+	}
+}
+
+func TestNativeInvocationGrammarCoversEveryReader(t *testing.T) {
+	file := nativePreparationOtherWholeState(t)
+	doc, err := aggregate.NewDocumentAddress(file.ConsumerTargets()[0], file.Scope(), file.Destination())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]configuration.Grammar{{configuration.JSONC, configuration.JSON}, {configuration.JSON, configuration.JSONC}, {configuration.JSON, configuration.TOML}} {
+		members := setting.InvocationMembers{Keys: []setting.KeyRequest{
+			{Document: doc, Grammar: pair[0]}, {Document: doc, Grammar: pair[1]},
+		}}
+		plan, err := members.AfterPrefix(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grammar, err := plan.Grammar([]aggregate.DocumentAddress{doc})
+		if pair[1] == configuration.TOML {
+			if err == nil {
+				t.Fatal("incompatible readers shared one parser")
+			}
+		} else if err != nil || grammar != configuration.JSON {
+			t.Fatalf("readers %v selected %s: %v", pair, grammar, err)
+		}
+	}
+}
 
 func TestNativeNarrowingPhaseSplitRequiresTheExactPositiveTransition(t *testing.T) {
 	for _, fragment := range []string{`{}`, `{"a":2}`} {
@@ -97,7 +171,7 @@ func TestPositiveNativePrefixPreparesOnlyItsActualStateProgress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decisions, err := projectionbuild.BuildAggregateDecisions(input)
+			decisions, err := input.Assess()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,11 +257,15 @@ func TestPositiveNativePrefixAndFreshSuffixPreserveDistinctRetirements(t *testin
 		}
 		items = append(items, item)
 	}
-	input := projectionbuild.AggregateInput{
-		Locked: desired.file.Locked, Expected: desired.observed.Projections(), Desired: items,
-		States: states, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
+	input := aggregatefixture.Plan{
+		DocumentBinding: projectionbuild.DocumentBinding{
+			Locked: desired.file.Locked, Expected: desired.observed.Projections(), Desired: items,
+			States: states, SelectedTargets: selected, Codecs: catalog,
+			Settings: ownershiptest.Unclaimed(evidence),
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
 	}
-	complete, err := projectionbuild.BuildAggregateDecisions(input)
+	complete, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +321,7 @@ func TestPositiveNativePrefixAndFreshSuffixPreserveDistinctRetirements(t *testin
 		t.Fatal(err)
 	}
 	input.States, input.Evidence = afterPrefix.ManagedAggregates(), []observe.AggregateEvidence{evidence}
-	suffix, err := projectionbuild.BuildAggregateDecisions(input)
+	suffix, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}

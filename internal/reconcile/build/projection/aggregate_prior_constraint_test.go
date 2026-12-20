@@ -3,6 +3,8 @@ package projection
 import (
 	"testing"
 
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -22,11 +24,11 @@ func TestAggregatePriorOnlyConstraintBlocksWithoutDesiredOrRetirement(t *testing
 	}
 	input.Evidence = []observe.AggregateEvidence{aggregateEvidence(t, item.Contribution().Contract(), onlyAggregateDecision(t, created).Rendered().Document())}
 	input.States, input.Expected, input.Desired, input.Locked = []durable.ManagedAggregateState{prior}, nil, nil, aggregateLockedSection(t)
-	constraint, err := NewAggregateSubjectConstraint(prior.Subject(), reconcile.ReasonOwnershipConflict, "another selected transition is blocked")
+	constraint, err := setting.NewConstraint(prior.Subject(), reconcile.ReasonOwnershipConflict, "another selected transition is blocked")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.Constraints = []AggregateSubjectConstraint{constraint}
+	input.Constraints = []setting.Constraint{constraint}
 	decisions, err := buildAggregateDecisionsForTest(input)
 	if err != nil {
 		t.Fatal("actual selected prior-only subject could not be denied", err)
@@ -43,7 +45,7 @@ func TestAggregatePriorOnlyConstraintBlocksWithoutDesiredOrRetirement(t *testing
 	for _, fault := range []string{"duplicate", "unselected", "unknown"} {
 		t.Run(fault, func(t *testing.T) {
 			candidate := input
-			candidate.Constraints = []AggregateSubjectConstraint{constraint}
+			candidate.Constraints = []setting.Constraint{constraint}
 			switch fault {
 			case "duplicate":
 				candidate.Constraints = append(candidate.Constraints, constraint)

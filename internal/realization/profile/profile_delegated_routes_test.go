@@ -6,6 +6,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired/entity"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -145,6 +146,21 @@ func TestAntigravityRemovalProfileAdmitsOnlyExactMarketplaceSelectorClass(t *tes
 				t.Fatalf("Antigravity removal dossier = %#v", dossier)
 			}
 		})
+	}
+}
+
+func TestCarrierProfileRejectsIncompletePlanning(t *testing.T) {
+	for _, bad := range []CarrierPlanning{
+		{RefreshInventory: RelatedInventory},
+		{Intent: LockedIntent},
+		{Intent: LockedIntent, RefreshInventory: RelatedInventory, Home: output.RootPiAgent},
+		{Intent: LockedIntent, RefreshInventory: RelatedInventory, ReleaseLoad: "unresolved"},
+	} {
+		route := delegatedRouteProfiles[0]
+		route.planning = bad
+		if err := route.Validate(); err == nil {
+			t.Errorf("incomplete planning was admitted: %+v", bad)
+		}
 	}
 }
 

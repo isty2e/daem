@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -198,6 +199,40 @@ func (failures *protectionFailures) result() error {
 func (failures *protectionFailures) Error() string   { return failures.causes[0].Error() }
 func (failures *protectionFailures) Unwrap() []error { return slices.Clone(failures.causes) }
 
+// InspectionFailure accepts only failures attributable to a placement. A
+// shared allocation or missing required selector stops the whole operation,
+// even when another selector in the same batch failed locally.
+func InspectionFailure(err error) observe.DocumentReadUnavailable {
+	switch failure := err.(type) {
+	case *ProtectionError:
+		if errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded) {
+			return ""
+		}
+		if failure.Kind() == ProtectionReserved {
+			return observe.DocumentLocationProtected
+		}
+		if failure.Kind() == ProtectionUnverified {
+			switch failure.Uncertainty() {
+			case ProtectionLocationUnavailable, ProtectionEndpointUnavailable, ProtectionDocumentUnavailable, ProtectionDocumentIndeterminate, ProtectionRegionIndeterminate:
+				return observe.DocumentProtectionUnknown
+			}
+		}
+	case *protectionFailures:
+		var reason observe.DocumentReadUnavailable
+		for _, cause := range failure.causes {
+			current := InspectionFailure(cause)
+			if current == "" {
+				return ""
+			}
+			if reason != observe.DocumentLocationProtected {
+				reason = current
+			}
+		}
+		return reason
+	}
+	return ""
+}
+
 type protectionAlias struct {
 	address     aggregate.DocumentAddress
 	route       string
@@ -241,6 +276,9 @@ func (observer *physicalObserver) requireUnreserved(ctx context.Context, aliases
 				}
 				var failure *ProtectionError
 				if errors.As(err, &failure) && failure.kind == ProtectionReserved {
+					if prior := unverified.result(); prior != nil && InspectionFailure(prior) == "" {
+						return errors.Join(err, prior)
+					}
 					return err
 				}
 				unverified.add(err)

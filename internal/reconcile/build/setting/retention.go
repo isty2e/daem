@@ -1,12 +1,65 @@
-package projection
+package setting
 
 import (
-	"fmt"
-
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/topology"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
+
+func relocatingAggregateSubjects(
+	desired []aggregate.SubjectContribution,
+	previous []durable.ManagedAggregateState,
+) map[topology.SubjectID]struct{} {
+	installed := make(map[topology.SubjectID]aggregate.ProjectionAddress, len(previous))
+	for _, state := range previous {
+		installed[state.Subject()] = state.Contribution().Address()
+	}
+	kept := make(map[topology.SubjectID]struct{})
+	newPlacements := make(map[aggregateDeclarationKey]struct{})
+	relocating := make(map[topology.SubjectID]struct{})
+	for _, item := range desired {
+		subject := item.SubjectID()
+		if prior, present := installed[subject]; present {
+			if prior == item.Contribution().Address() {
+				kept[subject] = struct{}{}
+				continue
+			}
+			relocating[subject] = struct{}{}
+		}
+		if declaration, ok := ordinaryAggregateDeclaration(subject); ok {
+			newPlacements[declaration] = struct{}{}
+		}
+	}
+	for subject := range installed {
+		if _, retained := kept[subject]; retained {
+			continue
+		}
+		if declaration, ok := ordinaryAggregateDeclaration(subject); ok {
+			if _, relocated := newPlacements[declaration]; relocated {
+				relocating[subject] = struct{}{}
+			}
+		}
+	}
+	return relocating
+}
+
+type aggregateDeclarationKey struct {
+	name string
+	mcp  bool
+}
+
+func ordinaryAggregateDeclaration(subject topology.SubjectID) (aggregateDeclarationKey, bool) {
+	if name, ok := topologymcp.ServerID(subject); ok {
+		return aggregateDeclarationKey{name: name, mcp: true}, true
+	}
+	if id, ok := topologyprojection.EntityID(subject); ok {
+		return aggregateDeclarationKey{name: id.String()}, true
+	}
+	return aggregateDeclarationKey{}, false
+}
 
 // PiMCPRetentions selects the physical read and capture contract. An upgrade
 // normally uses the new format. A retiring legacy sibling requires one removal
@@ -39,11 +92,11 @@ func PiMCPRetentions(desired []aggregate.SubjectContribution, states []durable.M
 	return retained
 }
 
-func piMCPCompositionFailures(groups map[aggregate.ProjectionAddress]*aggregateGroupInput) map[aggregate.DocumentAddress]string {
+func piMCPCompositionFailures(groups map[aggregate.ProjectionAddress]*Group) map[aggregate.DocumentAddress]string {
 	legacy := make(map[aggregate.DocumentAddress]aggregate.CodecContractID)
 	blocked := make(map[aggregate.DocumentAddress]string)
 	for address, group := range groups {
-		for _, state := range group.previous {
+		for _, state := range group.Previous {
 			codec := state.Contribution().CodecContractID()
 			if !codec.IsLegacyPiMCP() {
 				continue
@@ -56,11 +109,11 @@ func piMCPCompositionFailures(groups map[aggregate.ProjectionAddress]*aggregateG
 	}
 	for address, group := range groups {
 		doc := address.Document()
-		if _, ok := legacy[doc]; !ok || blocked[doc] != "" || group.contract.CodecContractID() != aggregate.MCPCodecPiStdio {
+		if _, ok := legacy[doc]; !ok || blocked[doc] != "" || group.Contract.CodecContractID() != aggregate.MCPCodecPiStdio {
 			continue
 		}
-		if len(group.previous) == 1 && len(group.desired) == 1 {
-			prior, next := group.previous[0].Contribution(), group.desired[0].Contribution()
+		if len(group.Previous) == 1 && len(group.Desired) == 1 {
+			prior, next := group.Previous[0].Contribution(), group.Desired[0].Contribution()
 			if prior.Equal(next) || aggregate.IsPiMCPUpgrade(prior.Contract(), next.Contract()) {
 				continue
 			}
@@ -68,48 +121,4 @@ func piMCPCompositionFailures(groups map[aggregate.ProjectionAddress]*aggregateG
 		blocked[doc] = "finish upgrading or retiring the existing Pi MCP entries first; keep retained commands unchanged, then relock and apply other changes separately"
 	}
 	return blocked
-}
-
-func hasPiMCPUpgrade(projection aggregateProjectionDecision) bool {
-	return len(projection.previous) == 1 && projection.desired != nil &&
-		aggregate.IsPiMCPUpgrade(projection.previous[0].Contribution().Contract(), projection.desired.Contract())
-}
-
-func checkPiMCPUpgrade(
-	projection aggregateProjectionDecision, document aggregate.Document, codecs aggregate.CodecCatalog,
-) (reconcile.ActionReason, string, error) {
-	previous := projection.previous[0]
-	desired := projection.desired.Contributions()
-	if len(desired) != 1 || desired[0].SubjectID() != previous.Subject() {
-		return "", "", fmt.Errorf("Pi MCP upgrade must retain the managed subject")
-	}
-	prior, next := previous.Contribution(), desired[0].Contribution()
-	other := prior.Contract()
-	recorded := projection.contract.Equal(other)
-	if recorded {
-		other = next.Contract()
-	}
-	codec, ok := codecs.Lookup(other.CodecContractID())
-	if !ok {
-		return "", "", fmt.Errorf("Pi MCP codec %q is not admitted", other.CodecContractID())
-	}
-	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{other})
-	if err != nil {
-		return "", "", err
-	}
-	view, failure := codec.Read(document, selection)
-	if failure != nil {
-		return reconcile.ReasonDriftedOutput, "cannot verify this entry in both Pi MCP formats; restore its previous value: " + failure.Error(), nil
-	}
-	old, current := view.States()[0], projection.before
-	if recorded {
-		old, current = current, old
-	}
-	if !old.Present() || old.CanonicalProjection() != prior.CanonicalContribution() {
-		return reconcile.ReasonDriftedOutput, "existing Pi MCP entry differs from the prior management record; restore the previously managed entry before upgrading", nil
-	}
-	if !current.Present() || current.DeclaredProjection() != next.CanonicalContribution() {
-		return reconcile.ReasonInvalidDesiredState, "keep the previous Pi MCP command, args and environment references; update them separately after the management upgrade", nil
-	}
-	return "", "", nil
 }

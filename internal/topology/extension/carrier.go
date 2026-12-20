@@ -11,8 +11,9 @@ import (
 // Carrier is one canonical provider/carrier subject. Declaration-local host
 // relations may share it when all structural identity facts are equal.
 type Carrier struct {
-	key     desiredextension.CarrierKey
-	subject topology.SubjectID
+	key      desiredextension.CarrierKey
+	subject  topology.SubjectID
+	checkout desiredextension.GitCheckout
 }
 
 type carrierIdentityPayload struct {
@@ -40,7 +41,11 @@ func NewCarrier(key desiredextension.CarrierKey) (Carrier, error) {
 	if err != nil {
 		return Carrier{}, fmt.Errorf("carrier topology subject: %w", err)
 	}
-	return Carrier{key: key, subject: subject}, nil
+	carrier := Carrier{key: key, subject: subject}
+	if key.Carrier() == desiredextension.CarrierPiPackage {
+		carrier.checkout = desiredextension.ParseGitCheckout(key.Source().Ref())
+	}
+	return carrier, nil
 }
 
 func carrierFor(value desiredextension.Extension) (Carrier, error) {
@@ -56,7 +61,7 @@ func (carrier Carrier) Validate() error {
 	if err != nil {
 		return err
 	}
-	if carrier.subject != expected.subject {
+	if carrier != expected {
 		return fmt.Errorf("carrier topology subject %q does not match canonical identity %q", carrier.subject, expected.subject)
 	}
 	return nil

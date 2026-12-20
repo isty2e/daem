@@ -11,7 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -58,13 +58,10 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 			return Assessment{}, fmt.Errorf("selected document has another stored participant")
 		}
 	}
-	var observations []observe.OwnershipObservation
-	if desired.Scope() == target.ScopeGlobal {
-		claim, err := claims.Global(ctx, alias.Address(), output.WholePathFootprint())
-		if err != nil {
-			return Assessment{}, err
-		}
-		observations = append(observations, claim)
+	unit := observe.DocumentUnit(alias.Address(), output.WholePathFootprint())
+	observations, err := input.Native.SelectedOwnership(ctx, input.Paths, claims, []observe.ControlUnit{unit})
+	if err != nil {
+		return Assessment{}, err
 	}
 	live, err := nativeWholePathEvidence(ctx, desired.Subject(), alias.Address(), batch)
 	if err != nil {
@@ -82,9 +79,10 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 	if err != nil {
 		return Assessment{}, err
 	}
+	observed := supplies.ExactSupplies()
 	paths, err := reconcileprojection.BuildSelectedFileReplacementDecisions(reconcileprojection.ManagedPathInput{
 		Locked: input.Lockfile.Locked, Expectations: []reconcileprojection.ManagedPathExpectation{expected}, SelectedTargets: targets,
-		States: before.ManagedPaths(), SupplyObservations: supplies.ExactSupplies(), Evidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, Ownership: observations,
+		States: before.ManagedPaths(), SupplyObservations: observed, Evidence: []observe.ManagedPathEvidence{live}, Settings: setting.NewControl(input.Native.Owner, observations.ControlFacts),
 	}, selection)
 	if err != nil {
 		return Assessment{}, err
@@ -99,6 +97,6 @@ func assessNativeFileReplacement(ctx context.Context, input Input, before durabl
 	}
 	return Assessment{
 		StatePath: input.Paths.StatefilePath, CurrentState: before, GlobalCarrierClaims: carriers,
-		Reconciliation: result, ManagedPathEvidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Ownership: observations, SelectedTargets: targets, NativeSources: []lockobserve.NativeSourceObservation{source}, nativeRegistry: input.Native.Registry,
-	}, nil
+		Reconciliation: result, ManagedPathEvidence: []observe.ManagedPathEvidence{live}, Owner: input.Native.Owner, OwnerReference: input.Native.OwnerReference, Ownership: observations.Observations, SelectedTargets: targets, NativeSources: []lockobserve.NativeSourceObservation{source}, ApprovalRegistry: observations.ApprovalRegistry,
+	}.finishReplacement(ctx, input.Native, normalizedPathSources(input.Lockfile.Locked, input.SourceEpoch, observed))
 }

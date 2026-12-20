@@ -2,19 +2,37 @@ package extension
 
 import "strings"
 
-// GitCommitPinChange reports a ref-only change between full commit pins. The
-// exact locator spelling is preserved; native repository identity is not
-// authority to change transports, ports, credentials, or repository addresses.
-func GitCommitPinChange(before, after string) bool {
-	oldSource, oldOK := ParseGitSource(before)
-	newSource, newOK := ParseGitSource(after)
-	if !oldOK || !newOK || !oldSource.CredentialFree() || !newSource.CredentialFree() ||
-		!fullCommitPin(oldSource.ref) || !fullCommitPin(newSource.ref) || oldSource.ref == newSource.ref {
-		return false
+// GitCheckout separates the repository a host can touch from the exact
+// locator and commit needed to authorize a pin change.
+type GitCheckout struct {
+	repository string
+	locator    string
+	commit     string
+}
+
+func ParseGitCheckout(spelling string) GitCheckout {
+	source, ok := ParseGitSource(spelling)
+	if !ok {
+		return GitCheckout{}
 	}
-	oldLocator, oldSuffix := strings.CutSuffix(before, oldSource.ref)
-	newLocator, newSuffix := strings.CutSuffix(after, newSource.ref)
-	return oldSuffix && newSuffix && oldLocator == newLocator
+	checkout := GitCheckout{repository: source.Identity()}
+	if source.CredentialFree() && fullCommitPin(source.ref) {
+		if locator, exact := strings.CutSuffix(spelling, source.ref); exact {
+			checkout.locator, checkout.commit = locator, source.ref
+		}
+	}
+	return checkout
+}
+
+func (checkout GitCheckout) Repository() (string, bool) {
+	return checkout.repository, checkout.repository != ""
+}
+
+// ChangesPinTo requires two full pins and the same exact locator. Aliased
+// repositories can conflict without allowing a change of transport or address.
+func (checkout GitCheckout) ChangesPinTo(next GitCheckout) bool {
+	return checkout.commit != "" && next.commit != "" && checkout.commit != next.commit &&
+		checkout.locator == next.locator
 }
 
 func fullCommitPin(value string) bool {

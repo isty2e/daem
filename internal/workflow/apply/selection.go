@@ -11,16 +11,15 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	"github.com/isty2e/daem/internal/desired"
-	"github.com/isty2e/daem/internal/desired/agentconfig"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
-	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -111,14 +110,18 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	matches := make(map[entity.ID]int, len(request.resources))
 	destinations := make(map[entity.ID][]string)
 	matchedKeys := make(map[output.KeyPath]struct{}, len(request.keys))
-	placements := make(map[entity.ID]configuration.Placement)
+	placements := make(map[entity.ID]setting.ModeRequest)
 	for _, contract := range locked.Subjects() {
 		id := contract.EntityID()
 		if !request.includesResource(id) {
 			continue
 		}
 		if placement, present := contract.AgentConfigPlacement(); present && targets.Includes(placement.Target()) {
-			placements[id] = placement
+			mode, err := readiness.ConfigurationMode(contract)
+			if err != nil {
+				return reconcile.SelectedProjections{}, err
+			}
+			placements[id] = mode
 		}
 		if !selectableProjection(contract, targets) {
 			continue
@@ -186,7 +189,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 	}
 	for _, id := range request.resources {
 		placement, native := placements[id]
-		keySelection := native && placement.Ownership() == agentconfig.OwnershipKeys
+		keySelection := native && !placement.Whole
 		if matches[id] == 0 && !keySelection && !exact[id] {
 			return reconcile.SelectedProjections{}, namedSelectionRefusal("--only does not match a managed output in the selected lock and targets")
 		}
@@ -203,7 +206,7 @@ func (request NamedSelection) resolve(locked lock.LockedSection, targets targets
 }
 
 func (request NamedSelection) includeRecordedConfigWork(
-	placements map[entity.ID]configuration.Placement,
+	placements map[entity.ID]setting.ModeRequest,
 	before durable.Snapshot,
 	policy desired.UnmanagedSet,
 	subjects map[topology.SubjectID]struct{},
@@ -222,11 +225,11 @@ func (request NamedSelection) includeRecordedConfigWork(
 			continue
 		}
 		document := state.Contribution().Address().Document()
-		if document.Target() != placement.Target() || document.Scope() != placement.Scope() {
+		if document.Target() != placement.Document.Target() || document.Scope() != placement.Document.Scope() {
 			return namedSelectionRefusal("--only cannot move a configuration without its previous placement; preview a full apply")
 		}
-		if placement.Ownership() != agentconfig.OwnershipKeys {
-			return namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		if placement.Changes(state.Subject()) {
+			return namedSelectionRefusal(setting.ErrSelectedOwnershipTransition.Error())
 		}
 		if len(request.keys) == 0 {
 			subjects[state.Subject()] = struct{}{}
@@ -245,11 +248,11 @@ func (request NamedSelection) includeRecordedConfigWork(
 		if !selected {
 			continue
 		}
-		if state.Scope() != placement.Scope() || !slices.Contains(state.ConsumerTargets(), placement.Target()) {
+		if state.Scope() != placement.Document.Scope() || !slices.Contains(state.ConsumerTargets(), placement.Document.Target()) {
 			return namedSelectionRefusal("--only cannot move a configuration without its previous placement; preview a full apply")
 		}
-		if placement.Ownership() != agentconfig.OwnershipDocument {
-			return namedSelectionRefusal(readiness.ErrSelectedOwnershipTransition.Error())
+		if placement.Changes(state.Subject()) {
+			return namedSelectionRefusal(setting.ErrSelectedOwnershipTransition.Error())
 		}
 	}
 	return nil

@@ -57,6 +57,7 @@ func runNativeWithOptions(ctx context.Context, paths daempaths.Paths, environmen
 			return runResult{ActionCount: applied.ActionCount, State: applied.State, StatePath: applied.StatePath, GlobalCarrierClaims: assessment.GlobalCarrierClaims}, err
 		}
 		assessment = refreshed
+		options.orderWork = refreshed.Orders
 		applied.State = refreshed.CurrentState
 		options.currentContinuation = continuation
 		if err := bindApplyContinuationPlans(assessment.Reconciliation, options.preparedContinuation, continuation); err != nil {
@@ -82,7 +83,7 @@ func executeNativeOrderedSegment(ctx context.Context, paths daempaths.Paths, env
 		return segment, err
 	}
 	options.nativeInput = &input
-	segment.orders, err = prepareNativeOrderConvergence(ctx, paths, locked, reconciliation, orders, options)
+	segment.orders, err = prepareNativeOrderConvergence(ctx, reconciliation, orders, options)
 	if err != nil {
 		return segment, err
 	}

@@ -78,7 +78,7 @@ func (codec documentCodec) Render(document aggregate.Document, input aggregate.P
 	if failure != nil {
 		return aggregate.RenderedDocument{}, failure
 	}
-	rendered, err := aggregate.NewRenderedDocument(nativeDocument(parsed), plan, expected)
+	rendered, err := input.RenderedFrom(document, nativeDocument(parsed), expected)
 	if err != nil {
 		return aggregate.RenderedDocument{}, nativeFailure(aggregate.CodecFailurePreservationUndefined, output.KeyPath{})
 	}

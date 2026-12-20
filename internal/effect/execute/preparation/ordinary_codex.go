@@ -6,6 +6,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -28,13 +29,13 @@ func RecordOrdinaryCodexHome(
 }
 
 func affectsOrdinaryCodexPath(effect ManagedPathEffect) bool {
-	if effect.Scope() == target.ScopeGlobal && effect.Destination().IsOrdinaryCodexOutput() {
+	if effect.Scope() == target.ScopeGlobal && effect.Destination().OrdinaryHome() == output.RootCodexHome {
 		return true
 	}
 	previous, present := effect.PreviousState()
-	return present && previous.Scope() == target.ScopeGlobal && previous.Destination().IsOrdinaryCodexOutput()
+	return present && previous.Scope() == target.ScopeGlobal && previous.Destination().OrdinaryHome() == output.RootCodexHome
 }
 
 func affectsOrdinaryCodexAggregate(effect AggregateEffect) bool {
-	return effect.Scope() == target.ScopeGlobal && effect.Destination().IsOrdinaryCodexOutput()
+	return effect.Scope() == target.ScopeGlobal && effect.Destination().OrdinaryHome() == output.RootCodexHome
 }

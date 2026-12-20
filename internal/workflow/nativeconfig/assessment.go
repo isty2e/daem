@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
@@ -27,7 +28,11 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 		input.SourceEpoch = &epoch
 	}
 	operation.documents = &DocumentObservation{}
-	input.Native, err = observeRetainedDocumentInputs(ctx, input, input.NativeReplacement == nil, operation.documents)
+	purpose := readiness.AssessmentReadPurpose(input.Context)
+	if input.NativeReplacement != nil {
+		purpose = configuration.RequiredRead
+	}
+	input.Native, err = observeRetainedDocumentInputs(ctx, input, purpose, operation.documents)
 	if err != nil {
 		return readiness.Assessment{}, readiness.ExplainOrdinaryCodexPlacementFailure(ctx, input, err)
 	}
@@ -35,8 +40,5 @@ func assessRetainedInputs(ctx context.Context, input readiness.Input, operation 
 	if err != nil {
 		return readiness.Assessment{}, readiness.ExplainOrdinaryCodexPlacementFailure(ctx, input, err)
 	}
-	if input.Native != nil {
-		result.NativeApproval, err = input.Native.Documents.Evidence().ApprovalEvidence()
-	}
-	return result, err
+	return result, nil
 }

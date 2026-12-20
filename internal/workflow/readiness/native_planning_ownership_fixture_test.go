@@ -24,9 +24,16 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
+	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 var narrowingLimits = configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
@@ -51,6 +58,94 @@ func (reader *nativePlanningRegistryReader) LoadForDocuments(ctx context.Context
 	return reader.RegistryReader.(ownershipmutation.DocumentRegistryReader).LoadForDocuments(ctx, owner, missing, removals, depth, budget)
 }
 
+type modeResult struct {
+	sources       []lockobserve.NativeSourceObservation
+	narrowings    []reconcile.NativeNarrowingAction
+	control       setting.Control
+	file          reconcile.ManagedPathDecision
+	remainingKeys []durable.ManagedAggregateState
+}
+
+func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent bool) (modeResult, error) {
+	input := fixture.input
+	batch := input.Documents.Evidence()
+	claims, err := batch.InspectOwnership(ctx)
+	if err != nil {
+		return modeResult{}, err
+	}
+	sources, err := input.SourceEpoch.NativeSources(ctx, input.Environment.ManagedAgentConfigs(), input.Selection)
+	if err != nil {
+		return modeResult{}, err
+	}
+	configs, err := nativeConfigurations(sources, nativeSourceInspection{})
+	if err != nil {
+		return modeResult{}, err
+	}
+	facts := nativeAssessmentSources{input: &NativeAssessmentInput{Documents: &input.Documents}, ownership: claims, configurations: configs}
+
+	live := make(map[pathRequestKey]observe.ManagedPathEvidence)
+	for _, config := range configs {
+		if whole, ok := config.source.WholeProjection(); ok {
+			current, err := nativeWholePathEvidence(ctx, whole.SubjectID(), config.request.Document, batch)
+			if err != nil {
+				return modeResult{}, err
+			}
+			live[pathRequestKey{whole.SubjectID(), config.request.Document.AggregateRoot()}] = current
+		}
+	}
+	facts.requests, err = modeRequests(input.Environment.ManagedAgentConfigs(), configs)
+	if err != nil {
+		return modeResult{}, err
+	}
+	targets, err := reconciliationTargets(input.Selection)
+	if err != nil {
+		return modeResult{}, err
+	}
+	modes, err := facts.observeModes(ctx, batch.BeforeState(), targets, reconcile.SelectedProjections{}, live, input.Codecs)
+	if err != nil {
+		return modeResult{}, err
+	}
+	var registry ownershipobserve.Result
+	for _, change := range modes.plan.Conversions {
+		if err := collectNativeOwnership(ctx, claims, change.Document, output.WholePathFootprint(), &registry); err != nil {
+			return modeResult{}, err
+		}
+		for _, member := range change.Keys {
+			_, key, _ := topologyprojection.AgentConfigKeyIdentity(member.Subject)
+			unit, _ := output.NewKeyFootprint(key)
+			if err := collectNativeOwnership(ctx, claims, member.Document, unit, &registry); err != nil {
+				return modeResult{}, err
+			}
+		}
+	}
+	control, err := setting.NewControl(fixture.observation.Owner, registry.ControlFacts).ResolveModes(modes.plan, consent)
+	if err != nil {
+		return modeResult{}, err
+	}
+	actions, err := modes.renderNarrowings(ctx, control)
+	if err != nil {
+		return modeResult{}, err
+	}
+	_, remaining := control.IndependentContributions(nil, batch.BeforeState().ManagedAggregates())
+	result := modeResult{sources: sources, narrowings: actions, control: control, remainingKeys: remaining}
+	for _, change := range modes.plan.Conversions {
+		if !change.Widening || change.Desired.Subject.IsZero() {
+			continue
+		}
+		rows, err := control.Files([]setting.File{{Origin: setting.DeclaredFile, Installation: installation.Copy{Facts: change.Desired, Current: change.Current, ManageExisting: consent}}})
+		if err != nil {
+			return modeResult{}, err
+		}
+		if len(rows) == 1 {
+			result.file, err = reconcile.NewManagedPathDecision(rows[0])
+			if err != nil {
+				return modeResult{}, err
+			}
+		}
+	}
+	return result, nil
+}
+
 type nativePlanningFixture struct {
 	nativePreparationFixture
 	reader *nativePlanningRegistryReader
@@ -59,11 +154,11 @@ type nativePlanningFixture struct {
 func newNativePlanningFixture(t *testing.T, scope target.Scope, path string) nativePlanningFixture {
 	t.Helper()
 	base := newNativePreparationFixtureAt(t, scope, `{"a":1}`, path)
-	narrowing, err := PrepareNativeSources(t.Context(), base.input)
+	narrowing, err := base.assessModes(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: base.observation.Before, Narrowings: narrowing.Narrowings(), StateCodec: base.codec})
+	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: base.observation.Before, Narrowings: narrowing.narrowings, StateCodec: base.codec})
 	if err != nil || len(state.AfterState().ManagedAggregates()) != 1 {
 		t.Fatal("key baseline was not produced by actual narrowing preparation", err)
 	}
@@ -160,13 +255,20 @@ func (fixture *nativePlanningFixture) observe(t *testing.T) {
 	}
 }
 
-func (fixture nativePlanningFixture) adoption(t *testing.T, consent bool) NativeWholeAdoptionInput {
+func (fixture nativePlanningFixture) adoption(t *testing.T, consent bool) modeResult {
 	t.Helper()
-	source, err := fixture.input.SourceEpoch.NativeSource(t.Context(), fixture.config)
-	if err != nil {
-		t.Fatal(err)
+	result, err := fixture.assessModes(t.Context(), consent)
+	if err != nil || len(result.sources) != 1 {
+		t.Fatal("expected an assessed whole-file adoption", err)
 	}
-	return NativeWholeAdoptionInput{Source: source, Documents: fixture.input.Documents, ManageUnmanagedMatches: consent}
+	file, ok := result.sources[0].WholeProjection()
+	if !ok {
+		t.Fatal("fixture does not request whole-file ownership")
+	}
+	if result.file.Subject() != file.SubjectID() {
+		t.Fatal("no ownership decision for requested file")
+	}
+	return result
 }
 
 func (fixture nativePlanningFixture) foreignClaim(t *testing.T, reserved bool) ownership.Claim {

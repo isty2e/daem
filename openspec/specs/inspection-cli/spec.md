@@ -161,6 +161,107 @@ For MCP entries, hook handlers and individual configuration keys, `list outputs`
 - **THEN** the first hook can still show an ownership conflict, but its unexpanded command cannot establish occupancy
 - **AND** the missing path does not prevent classification of the second hook
 
+### Requirement: Check overlapping ownership without transferring scope
+
+For selected direct settings, `list outputs` and `status` SHALL account for relevant local records and overlapping claims in the selected shared registry by actual location and footprint. Inspecting project settings neither requires a global claim of their own nor transfers authority from one.
+
+#### Scenario: Another workspace owns a matching entry
+
+- **WHEN** a project request for an MCP entry matches live content and another workspace holds an overlapping global claim
+- **THEN** report `ownership_conflict` in `blocked`, not `unmanaged`. Keep any selected local record in `managed`. A different global root selected by the caller does not hide a claim at this address
+- **AND** an active global claim of this same workspace also conflicts with an overlapping project request. A reservation held by this workspace blocks it as `ownership_reserved`. A project record needs no global claim; its absence is not `ownership_claim_missing`
+
+#### Scenario: The selected global root does not overlap the project
+
+- **WHEN** another workspace holds a global claim at the requested project entry, the caller's own placement checks pass and the entry is locked or recorded
+- **THEN** `status` reports `ownership_conflict`, not an ordinary live conflict, even for an exact match or an existing project record. The corresponding apply preview cannot offer adoption or an update under the [single-owner rule](../shared-ownership/spec.md)
+
+#### Scenario: The location is known but the contents are unreadable
+
+- **WHEN** a locked project key and another workspace's active claim overlap at a qualified entry and only the document read fails
+- **THEN** `status` and `list outputs` still report `ownership_conflict` for the key, never `unmanaged`. The collision cannot be deferred to run independent work with `apply --ignore`
+- **AND** if the only claim covers a disjoint key and other checks pass, retain the ordinary live failure in status. Inventory cannot infer a match. Independent results survive in either case
+- **AND** when the same unreadable document also has a disjoint key, keep both reasons. The ownership blocker takes precedence over the live failure in the document summary regardless of key order
+
+#### Scenario: A dedicated file cannot be read
+
+- **WHEN** the qualified destination of a requested or previously managed dedicated file is unreadable or has the wrong type
+- **THEN** report an established ownership blocker even without live content. Otherwise, if all earlier checks pass, report `missing_live_observation` in status and omit any unproved occupancy in inventory. Do not infer retirement or allow deferral from this missing evidence
+
+#### Scenario: An old global home becomes a project location
+
+- **WHEN** the selected global Codex home changes and a project key shares the old document but not the recorded global MCP entry's footprint
+- **THEN** inspect both selected subjects even if the MCP recipe has gone. Preserve the global ownership failure for the changed home and the managed record. Evaluate the key independently without reporting a competing claim solely because it shares that document
+- **AND** if the old claim cannot be reconciled with the document membership required to change the key, `status` and apply preview report `ownership_state_conflict` for that transition, even for a named apply. This does not put the disjoint key in the inventory's `blocked` list
+- **AND** a current key can stay current, but an apply that needs the same document for successor publication still cannot proceed on an inconsistent baseline. Deferring a read failure cannot remove this membership requirement
+
+#### Scenario: A change of ownership mode lacks the file image
+
+- **WHEN** a locked declaration switches between a dedicated file and keys at the same placement but the file cannot be read
+- **THEN** status blocks the transition together with its prior records. Preserve the applicable ownership reason or use `missing_live_observation` if only the read failed. Do not offer removals, additions or deferral of individual keys
+- **AND** inventory still describes the recorded units and independently established blockers, not the proposed conversion
+
+#### Scenario: A registered project record loses its active claim
+
+- **WHEN** inspection can proceed and the claim for a recorded project `agent_config` unit has been replaced by this owner's reservation or another owner's active claim
+- **THEN** report `ownership_reserved` or `ownership_conflict` respectively on that unit. Keep the managed record visible, including when the installed file is absent
+- **AND** report `ownership_claim_missing` only for an established absence of a required registration, never for lack of a global claim on a project setting. A pending operation that prevents inspection still takes precedence
+- **AND** if the expected active claim remains but its required document binding is missing or disagrees with the recorded placement, report `ownership_state_conflict` on the record, not a competing owner
+
+#### Scenario: A whole document spans several claims
+
+- **WHEN** a project request covers both a key reserved by this workspace globally and a key owned by another workspace
+- **THEN** report the conflict regardless of claim order. A request for a disjoint key does not inherit it
+
+#### Scenario: A write restriction remains after the global claim is released
+
+- **WHEN** a project Pi entry still fails the two-way separation rule, but its own admitted inspection confirms the locked match, no local management and no overlapping claim
+- **THEN** show it in `unmanaged` even though adoption remains forbidden. This is an observation, not an offer of adoption
+- **AND** if its own read is not qualified or cannot confirm the match, omit the unmanaged row even if a sibling read the same bytes. Missing required ownership evidence yields `ownership_observation_missing` in `blocked`. Preserve independent results. Selecting an independent `agent_config` alongside the Pi entry leaves these findings unchanged.
+
+### Requirement: Attribute an exact global claim before diagnosing a missing record
+
+For an exact active claim by this workspace at a requested global unit, `list outputs` and `status` SHALL distinguish an incompatible recorded participant, a proved lack of backing records and insufficient evidence. Target selection limits the report, not the records considered.
+
+#### Scenario: An unselected participant accounts for the claim
+
+- **WHEN** a global Pi MCP record accounts for the active claim on `/mcpServers/demo` in `mcp.json` and a global OpenCode configuration requests that key through an alias
+- **THEN** report `ownership_conflict` on the request whether selecting OpenCode alone or both targets. Do not report the Pi record as missing or the key as unowned
+
+#### Scenario: The previous location cannot be established
+
+- **WHEN** a Pi record for the same key has no retained file address and its current location differs from the claim, with no other evidence to confirm or exclude the match
+- **THEN** report insufficient ownership evidence on the request unless a stronger blocker applies. This holds even if the operator never moved the Pi root. Do not assert that the root changed or that the record was lost
+- **AND** a recorded Codex home alone cannot rule out a file reached through an earlier symbolic link. An unrelated key does not explain the claim
+
+#### Scenario: The current path no longer names the recorded file
+
+- **WHEN** a recorded configuration now resolves to X, its required binding identifies a distinct historical entry Y, and this workspace has an active claim at X for the same unit
+- **THEN** retain the binding conflict on the record. Account for present overlap at X without treating that record as the historical backing for X. Check the other records before diagnosing an unexplained claim. Do not infer which file moved or which record was damaged
+- **AND** an absent file with exact comparison evidence follows the same rule. Neither history nor the current path authorizes a write on its own
+
+#### Scenario: No local record can explain the claim
+
+- **WHEN** an exact active claim by this workspace covers the requested global unit and complete local history rules out every candidate
+- **THEN** report `ownership_state_conflict` for the missing record unless independent competition takes precedence. If the State file itself is confirmed missing, inventory identifies the missing file where inspection can proceed. Keep command refusals where State is required
+- **AND** at an absent entry require an exact historical match for either diagnosis. An overlap with a provisional ancestor alone is insufficient
+
+### Requirement: Count existing coverage before reporting unowned configuration
+
+`list outputs` SHALL compare a configuration request to existing management of that same ID, target, scope and qualified destination. Self-overlap alone establishes neither fresh unowned occupancy nor a competing owner. Inventory neither authorizes a transition nor reads new source values to predict one.
+
+#### Scenario: A whole file still covers the requested keys
+
+- **WHEN** the workspace manages a whole file, relocks the same configuration as two keys there and has not yet applied the change
+- **THEN** in both scopes show the managed file once, without unmanaged keys or self-conflicts. After successful narrowing show the retained key records instead
+- **AND** if inspection can proceed but the recorded global file's own claim is missing or reserved, report `ownership_claim_missing` or `ownership_reserved` once on the file, not once per covered key. Preserve independently established blockers on the units they affect
+
+#### Scenario: Coverage is partial
+
+- **WHEN** the request instead selects the whole file over its recorded keys, or an atomic key replaces its ancestor or descendants
+- **THEN** show the existing records without declaring the replacement unit unowned or already managed. A disjoint requested key can still qualify independently
+- **AND** a different participant, changed binding or foreign claim is not self-coverage. Widening still needs the exact file, consent and absence of other participants required by the transition rules
+
 ### Requirement: Distinguish unowned handlers from changes to recorded hooks
 
 `list outputs` SHALL account for exact matches to recorded handlers first within each physical `/hooks` location. Match the event, matcher and full handler including options, with multiplicity. A requested handler may qualify as `unmanaged` only if its occurrence is unique, no other active request matches it and it is outside management under every remaining interpretation. Declaration names and execution order do not identify installed occurrences.
@@ -250,6 +351,65 @@ When a selected hook lacks a matching locked asset path, `list outputs` SHALL st
 - **WHEN** a selected hook references a declared asset for which no locked path is available
 - **THEN** the human inventory reports the known outputs and directs the user to run `daem lock` for the selected manifest
 
+### Requirement: Isolate configuration placement failures during inspection
+
+When a valid workspace assessment can identify the affected configuration, daem SHALL keep its placement failure local to dependent results. A known prohibition differs from a missing observation. Invalid workspace inputs and failed command-wide prerequisites still prevent assessment.
+
+#### Scenario: A project and agent root name the same Pi MCP file
+
+- **WHEN** a selected locked or recorded Pi entry fails the physical separation check and an independent OpenCode entry can be assessed
+- **THEN** ordinary `status` shows the blocked Pi entry and the OpenCode result and exits 0. `status --check` exits 1 with the same findings. Both JSON forms return the ordinary plan with `check_clean: false`, not `cli_error`
+- **AND** the same applies to either Pi scope selected alone. Selecting only OpenCode does not add a Pi blocker. A diff request neither changes the decision nor grants access to unqualified content
+
+#### Scenario: A required check fails
+
+- **WHEN** the selected placement violates scope protection, a physical document rule, required separation or a prohibition on scope transfer
+- **THEN** report `destination_conflict` for the affected work, with bounded detail distinguishing the cause. Use `missing_live_observation` instead when required location evidence cannot be obtained. Retain distinct lock and ownership reasons for failures of those checks
+- **AND** neither placement outcome is an ordinary output conflict. Neither `--ignore` nor consent can make refused work executable
+
+#### Scenario: Two settings need the same unavailable evidence
+
+- **WHEN** the required location cannot be qualified for two selected settings but an independent skill can be assessed
+- **THEN** report both dependent checks as unavailable and the skill on its own evidence. Do not invent a locked action for an addition outside the assessed lock and records
+
+#### Scenario: A key change has no joint operation
+
+- **WHEN** a selected declaration would exchange a managed atomic parent for a child or vice versa in one document, or would move the same key between two files without an admitted joint operation
+- **THEN** show both affected locations or units as blocked. Report `destination_conflict` for the incompatible change. Keep any direct lock mismatch or independently established ownership failure on its own side. Distinguish a required source that could not be verified from a change to its locked value
+- **AND** do not report a competing owner from self-overlap alone, suggest relocking a verified replacement, or offer removal of the old key. Preserve independent inspection results. Even if the live value has drifted, the incompatible change is a placement failure, not an ordinary conflict under the [apply deferral rule](../effect-commands/spec.md#requirement-defer-ordinary-output-conflicts-for-an-apply-invocation)
+
+### Requirement: Inspect a change of ownership mode as one transition
+
+`status` SHALL assess a [change between whole-file and key management](../native-document-lifecycle/spec.md#requirement-transition-key-and-whole-document-ownership-explicitly) when either side is selected. Selecting neither adds no finding. Target selection cannot authorize removal, release or installation. An explicit [exclusion](../manifest/spec.md) applies only to the units it covers.
+
+#### Scenario: The configuration also moves
+
+- **WHEN** the change of mode also changes target, scope or destination without an explicit handoff and at least one side is selected
+- **THEN** block the conversion in either direction. Report the selected units at their own destinations. Preserve specific lock, ownership and placement failures. Otherwise report `destination_conflict` for the incompatible placement. Keep independent results
+- **AND** selecting only the former target does not offer deletion or retirement, even if the old file is absent. Selecting only the new target does not offer installation
+
+#### Scenario: The selected side has no unit to display
+
+- **WHEN** the recorded file belongs to Codex and a blocked change to OpenCode keys has no selected file or key row because only OpenCode is selected and there are no locked keys
+- **THEN** report the selected configuration and cause in human output and JSON `diagnostics`. Distinguish a verified empty set at an incompatible placement from a failed placement check, a stale lock or unavailable verification. Do not infer emptiness from failure
+- **AND** the error sets `has_errors: true`. The selected blocker makes `check_clean: false` without adding to `action_count` or inventing a narrowing. Ordinary `status` exits 0 and `status --check` exits 1 when assessment succeeds. A command-wide input failure still prevents assessment
+- **AND** a verified empty set at the original placement can qualify for in-place narrowing. A locked source alone is not a request
+
+#### Scenario: The former target is explicitly excluded
+
+- **WHEN** the workspace explicitly excludes the whole recorded Codex configuration and requests the same ID as keys at a separate OpenCode destination
+- **THEN** selecting only Codex shows a qualified management release, not deletion. Selecting only OpenCode leaves the conversion blocked. With both selected show the release and any independently qualified conditional work separately. Do not classify active OpenCode keys as residual lock entries
+
+#### Scenario: The declaration was removed after locking the new placement
+
+- **WHEN** the manifest no longer declares the configuration or an exclusion, but the lock still projects a key for OpenCode and the recorded Codex file is at a separate location
+- **THEN** selecting OpenCode reports the undeclared locked key and blocks any combined plan. Selecting only Codex assesses the recorded file for ordinary removal. The unrelated projection alone neither authorizes nor blocks deletion
+
+#### Scenario: Only the new target is excluded after locking
+
+- **WHEN** the workspace excludes the entire new OpenCode placement before relocking, with a residual locked key there and no request or exclusion at the separate recorded Codex placement
+- **THEN** there is no active conversion. The residual key blocks a plan that selects OpenCode. Selecting only Codex still assesses ordinary removal, not release. The exclusion does not transfer to Codex
+
 ### Requirement: Report status and check cleanliness independently
 
 A valid `status` report SHALL succeed even when its rows report blockers. `--check` succeeds only for a present lock, known-clear owner permission protection, no pending or blocked output, no pending native narrowing, exact extension order, and no blocked relation, adoption or extension-removal action. Merely selected missing relations and observe-only relations do not fail the check. Error-grade diagnostics contribute to `has_errors` but do not independently determine `check_clean`. Human and JSON use the same check predicate. Both status JSON forms carry `check_clean`; apply preview omits it. A clean status is not runtime readiness, permission to apply or a prediction that a process will succeed.
@@ -258,7 +418,11 @@ Status does not mutate managed settings or state. For Pi MCP entries, report the
 
 If the selected Codex plugin home cannot be verified, or its inventory cannot be read or interpreted, report the affected plugin observations as unavailable and preserve independent results. An unchanged acquisition may retain its existing management without verifying the plugin at the selected home. Retention alone does not fail the check; unavailable evidence needed to check a selected plugin does.
 
-When selected Codex work shares a configuration document that cannot be read or parsed, report its dependent checks as unavailable, not absent. Preserve independently observed rows; an unavailable check on selected work makes `--check` nonclean.
+If the selected home for global Codex instructions, MCP servers or hooks cannot be verified or differs from the recorded home, `status` and `list outputs` SHALL report the home conflict on the affected outputs. A missing file location does not hide the failed home check. A copied skill outside that home does not inherit the conflict.
+
+For every supported host, `status` and `list outputs` SHALL keep a denied open of the identified configuration file or a confirmed wrong entry type local to that document. Report dependent checks as unavailable rather than treating a missing image as proof of absence. Preserve independent results and apply each reader's access rules and limits even when readers share an image. Cancellation, exhausted limits and changes during a read remain command failures.
+
+When selected Codex work shares a configuration document that cannot be read or parsed, the same rule applies to all dependent checks. An unavailable check on selected work makes `--check` nonclean.
 
 If a required configuration source cannot be acquired, status SHALL report the affected locked or previously managed outputs as blocked and preserve independent results. A failed check does not establish that a key is absent. Distinguish an unavailable source (`missing_live_observation`) from a confirmed lock mismatch (`stale_lock`), including when the previous installation is pending removal.
 
@@ -465,3 +629,25 @@ Body disclosure SHALL be opt-in and limited to the qualified subject and bounded
 - **WHEN** the project instruction recipe is gone, only Pi is excluded and both Codex and Pi are still recorded at `AGENTS.md`
 - **THEN** `status --check` reports a [hold](../managed-output/spec.md#requirement-decide-the-last-use-of-a-shared-output), names the conflicting uses and explains how to request release
 - **AND** it does not report a pending deletion or a completed handoff
+
+### Requirement: Check ordinary managed paths against visible claims in both scopes
+
+For instructions, copied skills and other ordinary managed paths, `list outputs` and `status` SHALL check overlapping claims in the selected registry at the actual installation, including project destinations. Distinguish a local record from exclusive control. An ordinary project installation requires no registration. Check both active and reserved claims, including those for `agent_config` in either scope.
+
+#### Scenario: A second workspace manages the project instruction file globally
+
+- **WHEN** a project has a record for `AGENTS.md` and a second workspace has an active global claim on the same file through its Codex home
+- **THEN** keep the project record visible in `managed` and report the conflict in `blocked`, not `unmanaged`. Status reports the conflict whether the bytes match the installed baseline, differ or match the new desired file. Neither adoption nor update is available
+- **AND** `status --diff` withholds the file comparison. An independently qualified comparison remains available
+- **AND** if the project later excludes the entire installation, `status` can show a qualified release of the local record alone. This does not authorize removal or affect the other workspace’s claim
+
+#### Scenario: A copied skill lacks evidence of control
+
+- **WHEN** inspection can proceed and either another owner claims the skill tree or a required overlap check for that tree is unavailable
+- **THEN** distinguish the conflict from missing evidence. Withhold member details and do not offer replacement or removal. An unrelated claim does not by itself prevent comparison
+- **AND** if a missing tree could contain a registered path but the intersection cannot be proved, report insufficient evidence rather than naming a competitor on that basis alone
+
+#### Scenario: The registration no longer overlaps
+
+- **WHEN** the other workspace has released its claim and a fresh check establishes no interference
+- **THEN** assess the project record against its own baseline. Neither require a global claim nor infer that the live output still matches

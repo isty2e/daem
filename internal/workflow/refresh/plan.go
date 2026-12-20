@@ -26,7 +26,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lockfile"
 	"github.com/isty2e/daem/internal/recoverygate"
-	"github.com/isty2e/daem/internal/target"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 )
@@ -365,9 +364,11 @@ func planAtPathsWithBarrier(
 		ObservationPosture:     posture,
 	}
 
-	pinClaimRegistry, err := requireNoPendingPinRefresh(ctx, paths, currentState, contract)
-	if err != nil {
-		return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
+	_, pinClaimRegistry := identity.Carrier().PiGitIdentity()
+	if pinClaimRegistry {
+		if err := requireNoPendingPinRefresh(ctx, paths, currentState.ManagedCarrierClaims(), identity); err != nil {
+			return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
+		}
 	}
 
 	var codexHome pathauthority.Reference
@@ -388,7 +389,7 @@ func planAtPathsWithBarrier(
 			return refusedPlan(result, ReasonObservationUnavailable, fmt.Errorf("required current relation evidence is unavailable"), "run daem status and restore passive host inventory access")
 		}
 		observed := observation.Result
-		if identity.Target() == target.TargetCodex {
+		if identity.Planning().Home != "" {
 			codexHome = observed.Namespace()
 		}
 		authorityPaths, err = canonicalObservationAuthorityPaths(observation.AuthorityPaths)
@@ -407,7 +408,7 @@ func planAtPathsWithBarrier(
 		}
 	}
 
-	if identity.Target() == target.TargetCodex {
+	if identity.Planning().Home != "" {
 		if hint, err := qualifyCodexRefresh(ctx, paths, currentState, identity, codexHome); err != nil {
 			return refusedPlan(result, ReasonMutationAuthority, err, hint)
 		}
@@ -436,13 +437,17 @@ func planAtPathsWithBarrier(
 		return refusedPlan(result, ReasonNativeSettings, err, "check the home directory for the installed Claude hooks")
 	}
 	paths.ClaudeHookSettings = hooks.Path()
+	settingsBinding, err := settingsProfile.Resolve(paths, physicalwork.NewCaptureBudget(nil))
+	if err != nil {
+		return refusedPlan(result, ReasonNativeSettings, err, "check the plugin host's configuration roots before refresh")
+	}
 	planned := plan{
 		result:             result,
 		paths:              paths,
 		lockfile:           locked,
 		subject:            subject,
 		contract:           contract,
-		settingsProfile:    settingsProfile,
+		settingsBinding:    settingsBinding,
 		routeRequest:       routeRequest,
 		operationContract:  operationContract,
 		command:            command,
@@ -454,7 +459,7 @@ func planAtPathsWithBarrier(
 		missingState:       missing,
 		timeout:            timeout,
 	}
-	planned.native, err = planNativeRefresh(ctx, paths, environment, locked, currentState, settingsProfile)
+	planned.native, err = planNativeRefresh(ctx, paths, environment, locked, currentState, settingsBinding)
 	if err != nil {
 		var mismatch *nativeconfig.ClaudeHookProfileMismatch
 		if errors.As(err, &mismatch) {
@@ -465,7 +470,7 @@ func planAtPathsWithBarrier(
 		}
 		return refusedPlan(result, ReasonNativeSettings, err, "run daem status and daem recover --dry-run; apply selected settings before refresh; resolve drifted settings with daem replace agent-config")
 	}
-	planned.protectionFence, err = observeRefreshProtectionFence(ctx, paths, settingsProfile)
+	planned.protectionFence, err = observeRefreshProtectionFence(ctx, paths, settingsBinding)
 	if err != nil {
 		return refusedPlan(result, ReasonNativeSettings, err, "run daem recover --dry-run before another refresh; changing declarations does not clear pending permission protection")
 	}

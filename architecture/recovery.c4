@@ -34,6 +34,24 @@ views {
       An ordinary active Apply journal whose guarded changes can be rolled back. When host and state have committed,
       Recover can instead finalize the prepared claims without replaying host writes. Native Apply has its own document
       recovery path under active journal authority. Current desired content does not substitute for a recorded backup.
+      For rollback, each ordinary claim must match its recorded before or prepared state. Claims for one
+      configuration document must match a complete phase, even if only one key needs restoration.
+      An intent does not reserve a location. A reservation must name this operation. An ordinary project
+      path has no claim of its own. An extra claim or an unresolved overlap can stop restoration even
+      when the same workspace owns the claim. For ordinary rollback, planning and the final registry
+      read use the same exception for paths that became provisional after deletion: the exact claim
+      must match a recorded release or acquisition rollback.
+      On macOS, distinguishing a sibling of a removed entry requires a matching active claim under
+      the observed parent. A reservation cannot serve that purpose. Recover can distinguish a visible
+      branch or names whose leading ASCII characters differ under the directory case rules.
+      The same owner\'s journal can also show that the removed entry was present before Apply and
+      another name in that directory was absent. A missing descendant says nothing about its parent.
+      For two present paths, Recover checks their recorded physical keys for overlap. This relies on
+      macOS reporting the same stored spelling for aliases at every existing component: a child
+      reached through an alias still has the removed directory as its recorded ancestor.
+      Apply and Recover read paths in sequence. Both rely on a stable namespace during those reads.
+      If none of these checks rules out an alias, Recover stops before writing.
+      When restoration is blocked, the active journal remains available for recovery.
       A separate continuing file-set fence can remain; invalid file-set evidence or unprovable StateDir blocks active recovery.
       Permission protection outside the selected effects remains pending for a separate invocation.
     '''
@@ -41,6 +59,13 @@ views {
     link ../internal/workflow/recover/authority.go 'Active identities and domain projection'
     link ../internal/workflow/recover/journal_protection.go 'Compare the selected effects with pending protection'
     link ../internal/effect/execute/recovery.go 'Ordinary effect and claim settlement'
+    link ../internal/effect/journal/qualification/restoration_exclusion.go 'Bind affected paths and documents to the recorded claim phases'
+    link ../internal/effect/journal/record/ownership.go 'Match claims to path observations before the operation'
+    link ../openspec/specs/host-mutation/spec.md 'Stored spelling and namespace stability'
+    link ../internal/effect/execute/recovery_intent_guard.go 'Read current ownership with the recorded removal candidates'
+    link ../internal/effect/execute/claimoperation/restoration_guard.go 'Recheck ordinary writes at the point of restoration'
+    link ../internal/assurance/pathauthority/provisional.go 'Check for possible aliases below the observed parent'
+    link ../internal/output/ownership/registry_overlap.go 'Check value, existence and mode effects against all overlapping claims'
     link ../internal/effect/execute/nativeoperation/recovery.go 'Native Apply recovery variant'
     link ../internal/workflow/recover/execute_test.go 'Qualified rollback, stale rejection and retirement'
 
@@ -57,6 +82,7 @@ views {
     daem.commands.recover -> files.registries 'Recheck disjointness under the recovery leases'
     daem.commands.recover -> daem.owners.effect 'Execute qualified rollback'
     daem.owners.effect -> files.state 'Bind and verify the recorded baseline against current State'
+    daem.owners.effect -> files.registries 'Check the recorded coverage of each restore before writing'
     daem.owners.effect -> daem.io.storage 'Verify before-images and restore only what the operation owns'
     daem.owners.effect -> files.registries 'Roll back applicable claim transitions'
     daem.owners.effect -> daem.io.journal 'Requalify the resulting state and removal intents before retirement'

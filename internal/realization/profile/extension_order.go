@@ -218,8 +218,11 @@ func (capability ExtensionOrderCapability) RuntimeMeaning() hostrelation.Runtime
 
 // ExtensionOrderAdmission binds one target to an owner-local order capability.
 type ExtensionOrderAdmission struct {
-	target     target.Target
-	capability ExtensionOrderCapability
+	useSettingsImage   bool
+	composeOrder       bool
+	retireWithoutOrder bool
+	target             target.Target
+	capability         ExtensionOrderCapability
 }
 
 func (admission ExtensionOrderAdmission) Target() target.Target { return admission.target }
@@ -229,14 +232,25 @@ func (admission ExtensionOrderAdmission) Capability() ExtensionOrderCapability {
 	return capability
 }
 
-type extensionOrderCapabilityRow struct {
-	target     target.Target
-	capability ExtensionOrderCapability
+// UsesSettingsImage lets the observer consume the selected settings layer
+// directly. Other observers must first discover which documents the host loads.
+func (admission ExtensionOrderAdmission) UsesSettingsImage() bool { return admission.useSettingsImage }
+
+// ComposesOrder admits a direct order edit on the same qualified image as
+// other document members. It does not authorize host commands or removals.
+func (admission ExtensionOrderAdmission) ComposesOrder() bool { return admission.composeOrder }
+
+// RetiresWithoutOrder admits a retained membership edit even when there is
+// no desired order constraint for this surface.
+func (admission ExtensionOrderAdmission) RetiresWithoutOrder() bool {
+	return admission.retireWithoutOrder
 }
 
-var extensionOrderCapabilityCatalog = []extensionOrderCapabilityRow{
+var extensionOrderCapabilityCatalog = []ExtensionOrderAdmission{
 	{
-		target: target.TargetOpenCode,
+		target:             target.TargetOpenCode,
+		retireWithoutOrder: true,
+		composeOrder:       true,
 		capability: mustExtensionOrderCapability(ExtensionOrderCapabilityInput{
 			Carrier:                desiredextension.CarrierOpenCodePlugin,
 			Scope:                  target.ScopeProject,
@@ -253,7 +267,9 @@ var extensionOrderCapabilityCatalog = []extensionOrderCapabilityRow{
 		}),
 	},
 	{
-		target: target.TargetOpenCode,
+		target:             target.TargetOpenCode,
+		retireWithoutOrder: true,
+		composeOrder:       true,
 		capability: mustExtensionOrderCapability(ExtensionOrderCapabilityInput{
 			Carrier:                desiredextension.CarrierOpenCodePlugin,
 			Scope:                  target.ScopeGlobal,
@@ -270,7 +286,9 @@ var extensionOrderCapabilityCatalog = []extensionOrderCapabilityRow{
 		}),
 	},
 	{
-		target: target.TargetPi,
+		target:           target.TargetPi,
+		useSettingsImage: true,
+		composeOrder:     true,
 		capability: mustExtensionOrderCapability(ExtensionOrderCapabilityInput{
 			Carrier:                desiredextension.CarrierPiPackage,
 			Scope:                  target.ScopeProject,
@@ -284,7 +302,9 @@ var extensionOrderCapabilityCatalog = []extensionOrderCapabilityRow{
 		}),
 	},
 	{
-		target: target.TargetPi,
+		target:           target.TargetPi,
+		useSettingsImage: true,
+		composeOrder:     true,
 		capability: mustExtensionOrderCapability(ExtensionOrderCapabilityInput{
 			Carrier:                desiredextension.CarrierPiPackage,
 			Scope:                  target.ScopeGlobal,
@@ -302,14 +322,7 @@ var extensionOrderCapabilityCatalog = []extensionOrderCapabilityRow{
 // ExtensionOrderAdmissions returns the complete target-owned order catalog in
 // stable owner order with independently owned sequence slices.
 func ExtensionOrderAdmissions() []ExtensionOrderAdmission {
-	result := make([]ExtensionOrderAdmission, 0, len(extensionOrderCapabilityCatalog))
-	for _, row := range extensionOrderCapabilityCatalog {
-		result = append(result, ExtensionOrderAdmission{
-			target:     row.target,
-			capability: row.capability,
-		})
-	}
-	return result
+	return slices.Clone(extensionOrderCapabilityCatalog)
 }
 
 func mustExtensionOrderCapability(
@@ -351,7 +364,7 @@ func profileExtensionOrderCapabilities(
 }
 
 func validateExtensionOrderCapabilityCatalog(
-	catalog []extensionOrderCapabilityRow,
+	catalog []ExtensionOrderAdmission,
 ) error {
 	type admissionKey struct {
 		target  target.Target

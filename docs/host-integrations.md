@@ -430,11 +430,12 @@ its selected source-kind effects do not grant prune. Explicit refresh remains
 separate from selecting a new Pi Git pin in apply. No per-contribution disable is
 supported.
 
-OpenCode installation, explicit refresh, direct removal and order updates can
-accompany managed `agent_config` keys, including OpenCode's own root settings,
-when its four plugin candidates are physically separate from those managed files.
-Missing alternatives remain absent;
-an unverified removal stays pending. See
+OpenCode can reorder plugins in a file that also holds managed `agent_config`
+keys or a retained MCP entry. Daem combines edits to the same file and updates
+each other plugin file separately. Installation, explicit refresh and direct
+removal require all four plugin candidates to be physically separate from the
+managed settings files. Missing alternatives remain absent, and an unverified
+removal stays pending. See
 [agent configuration](manifest.md#agent-configuration) for sequencing and recovery.
 
 ### Managed Pi Git Pins

@@ -5,9 +5,12 @@ import (
 	"io"
 	"strings"
 
+	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	statusworkflow "github.com/isty2e/daem/internal/workflow/status"
 )
 
 type resourcePlanKey struct {
@@ -16,8 +19,8 @@ type resourcePlanKey struct {
 	scope   string
 }
 
-func (input HumanPlanInput) printComparison(out io.Writer, subject topology.SubjectID) {
-	c, ok := input.Comparisons[subject]
+func (input HumanPlanInput) printComparison(out io.Writer, subject topology.SubjectID, destination output.Destination) {
+	c, ok := input.Comparisons[statusworkflow.Endpoint{Subject: subject, Destination: destination}]
 	if !ok {
 		return
 	}
@@ -58,7 +61,7 @@ type configurationBlock struct {
 type resourcePlanFacts struct {
 	statuses map[resourcePlanKey][]MCPStatus
 	plans    map[resourcePlanKey][]reconcile.DelegateAction
-	blocks   map[topology.SubjectID]configurationBlock
+	blocks   map[aggregate.DocumentCodecKey]configurationBlock
 }
 
 func PrintActionPlanWithOptions(output io.Writer, label string, input HumanPlanInput, options HumanOptions) {
@@ -127,21 +130,21 @@ func printActionPlan(output io.Writer, label string, input HumanPlanInput, optio
 			}
 			if !managed.IsNoOp() || options.Verbose || len(managed.Uses()) > 1 {
 				printManagedResourceDecision(output, managed, options, phase, ambiguous[managed.Subject()])
-				input.printComparison(output, managed.Subject())
+				input.printComparison(output, managed.Subject(), managed.Destination())
 			}
 			continue
 		}
 		aggregate, _ := decision.Aggregate()
 		key := resourcePlanKeyFrom(aggregate.Subject(), aggregate.Target(), aggregate.Scope())
 		matched[key] = true
-		block, documentBlocked := facts.blocks[aggregate.Subject()]
+		block, documentBlocked := facts.blocks[aggregate.Contract().DocumentCodecKey()]
 		statuses, plans := facts.statuses[key], facts.plans[key]
 		if aggregate.IsNoOp() && !options.Verbose && !documentBlocked && len(plans) == 0 && !hasVisibleMCPStatuses(statuses, options) {
 			continue
 		}
 
 		printAggregateResourcePlan(output, aggregate, options, phase, ambiguous[aggregate.Subject()])
-		input.printComparison(output, aggregate.Subject())
+		input.printComparison(output, aggregate.Subject(), aggregate.Destination())
 		if path := input.ClaudeHookSettings.PathFor(aggregate.Contract().CodecContractID()); options.Verbose && path != "" {
 			fmt.Fprintf(output, "    resolved_path=%s\n", Quote(path))
 		}
@@ -178,7 +181,7 @@ func resourcePlanFactsFrom(input HumanPlanInput) resourcePlanFacts {
 	facts := resourcePlanFacts{
 		statuses: make(map[resourcePlanKey][]MCPStatus),
 		plans:    make(map[resourcePlanKey][]reconcile.DelegateAction),
-		blocks:   make(map[topology.SubjectID]configurationBlock),
+		blocks:   make(map[aggregate.DocumentCodecKey]configurationBlock),
 	}
 	for _, status := range input.MCPStatuses {
 		key := resourcePlanKey{subject: status.Subject, target: status.Target, scope: status.Scope}
@@ -200,8 +203,8 @@ func resourcePlanFactsFrom(input HumanPlanInput) resourcePlanFacts {
 				}
 			}
 		}
-		for _, subject := range document.BlockedSubjects() {
-			facts.blocks[subject] = block
+		for _, projection := range document.Projections() {
+			facts.blocks[projection.Contract().DocumentCodecKey()] = block
 		}
 	}
 	return facts

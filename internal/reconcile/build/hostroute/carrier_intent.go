@@ -3,101 +3,133 @@ package hostroute
 import (
 	"fmt"
 
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	lock "github.com/isty2e/daem/internal/realization/lock"
+	"github.com/isty2e/daem/internal/realization/profile"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 )
 
-// CarrierIntents separates the current Codex declaration from the lock proof
-// needed to act on it. Other carrier families retain their lock-based planning.
+// CarrierIntents holds desired relations separately from the evidence to act.
 type CarrierIntents struct {
 	records []carrierRelationRecord
 }
 
-// NewCarrierIntents uses normalized Codex declarations, not old lock rows, as
-// desired work. A declaration with missing or stale lock evidence stays visible
-// but cannot admit a route.
-func NewCarrierIntents(locked lock.File, codex []lock.LockedSubjectContract) (CarrierIntents, error) {
-	var intents CarrierIntents
-	for _, contract := range locked.Locked.Subjects() {
+// BindCarrierDeclarations captures the proof for each exact request. The lock
+// cannot introduce another request or substitute an older version of one.
+func BindCarrierDeclarations(locked lock.File, expected []lock.LockedSubjectContract) (CarrierDeclarations, error) {
+	var declarations CarrierDeclarations
+	for _, contract := range expected {
 		record, ok, err := newCarrierRelationRecord(contract)
 		if err != nil {
-			return CarrierIntents{}, err
+			return CarrierDeclarations{}, err
 		}
 		if !ok {
-			continue
+			return CarrierDeclarations{}, fmt.Errorf("extension %q has no carrier relation", contract.EntityID())
 		}
-		if record.relation.Target() != target.TargetCodex {
-			intents.records = append(intents.records, record)
-		}
-	}
-	for _, expected := range codex {
-		record, ok, err := newCarrierRelationRecord(expected)
-		if err != nil {
-			return CarrierIntents{}, err
-		}
-		if !ok || record.relation.Target() != target.TargetCodex {
-			return CarrierIntents{}, fmt.Errorf("Codex carrier intent requires a normalized Codex relation")
-		}
-		contract, present := locked.Locked.Subject(expected.SubjectID())
+		current, present := locked.Locked.Subject(contract.SubjectID())
 		switch {
 		case !present:
 			record.lockBlock = reconciliation.ReasonCarrierLockMissing
-		case !contract.Equal(expected):
+		case !current.Equal(contract):
 			record.lockBlock = reconciliation.ReasonCarrierLockStale
 		}
-		intents.records = append(intents.records, record)
+		declarations.records = append(declarations.records, carrierDeclaration{intent: record, contract: contract})
 	}
-	return intents, nil
+	return declarations, nil
 }
 
-func NewAdoptionIntents(locked lock.File, expected []lock.LockedSubjectContract) (CarrierIntents, error) {
+type CarrierDeclarations struct {
+	records []carrierDeclaration
+}
+
+type carrierDeclaration struct {
+	intent   carrierRelationRecord
+	contract lock.LockedSubjectContract
+}
+
+// NewCarrierIntents returns the planning facts and, separately, the contracts
+// the host adapter can observe. A missing or stale proof blocks the declaration
+// without hiding it or requesting an observation for it.
+func NewCarrierIntents(locked []lock.LockedSubjectContract, declarations CarrierDeclarations) (CarrierIntents, []lock.LockedSubjectContract, error) {
 	var intents CarrierIntents
-	for _, contract := range expected {
-		current, present := locked.Locked.Subject(contract.SubjectID())
-		if !present || !current.Equal(contract) {
-			return CarrierIntents{}, fmt.Errorf("extension %q requires a current lock; run daem lock", contract.EntityID())
-		}
-		record, ok, err := newCarrierRelationRecord(current)
+	var observable []lock.LockedSubjectContract
+	for _, contract := range locked {
+		record, ok, err := newCarrierRelationRecord(contract)
 		if err != nil {
-			return CarrierIntents{}, err
+			return CarrierIntents{}, nil, err
 		}
-		if !ok {
-			return CarrierIntents{}, fmt.Errorf("extension %q has no carrier relation", contract.EntityID())
+		if ok && record.Identity().Planning().Intent == profile.LockedIntent {
+			intents.records = append(intents.records, record)
+			observable = append(observable, contract)
+		}
+	}
+	for _, declaration := range declarations.records {
+		record := declaration.intent
+		if record.Identity().Planning().Intent != profile.DeclaredIntent {
+			return CarrierIntents{}, nil, fmt.Errorf("expected a declaration-driven carrier relation")
 		}
 		intents.records = append(intents.records, record)
+		if record.lockBlock == reconciliation.ReasonNone {
+			observable = append(observable, declaration.contract)
+		}
+	}
+	return intents, observable, nil
+}
+
+// Adoption requires a current proof for every requested observation, even
+// for normally lock-driven carriers.
+func (declarations CarrierDeclarations) Adoption() (CarrierIntents, error) {
+	var intents CarrierIntents
+	for _, declaration := range declarations.records {
+		if declaration.intent.lockBlock != reconciliation.ReasonNone {
+			return CarrierIntents{}, fmt.Errorf("extension %q requires a current lock; run daem lock", declaration.contract.EntityID())
+		}
+		intents.records = append(intents.records, declaration.intent)
 	}
 	return intents, nil
 }
 
 func newCarrierRelationRecord(contract lock.LockedSubjectContract) (carrierRelationRecord, bool, error) {
-	_, ok, err := lock.DelegatedRelationCarrier(contract)
+	install, ok, err := durablecarrier.BindInstall(contract)
 	if err != nil || !ok {
 		return carrierRelationRecord{}, false, err
 	}
-	realization, _ := contract.Realization()
-	relation, _ := realization.DelegatedRelation()
-	return carrierRelationRecord{contract: contract, relation: relation}, true, nil
+	observe, hasObserve := contract.OperationContract(lock.OperationObserve)
+	policy, err := carrierRelationObservationPolicy(install.Operation(), observe, hasObserve)
+	if err != nil {
+		return carrierRelationRecord{}, false, err
+	}
+	return carrierRelationRecord{InstallBinding: install, observationPolicy: policy}, true, nil
 }
 
 func (intents CarrierIntents) selected(targets reconciliation.SelectedTargets) []carrierRelationRecord {
 	var records []carrierRelationRecord
 	for _, record := range intents.records {
-		if targets.Contains(record.relation.Target()) {
+		if targets.Contains(record.Identity().Target()) {
 			records = append(records, record)
 		}
 	}
 	return records
 }
 
-// ObservableContracts returns the current declarations with usable lock proofs.
-// Retained claims are separate observation inputs.
-func (intents CarrierIntents) ObservableContracts() []lock.LockedSubjectContract {
-	var contracts []lock.LockedSubjectContract
-	for _, record := range intents.records {
-		if record.lockBlock == reconciliation.ReasonNone {
-			contracts = append(contracts, record.contract)
-		}
+func carrierRelationObservationPolicy(
+	install lock.OperationContract,
+	observe lock.OperationContract,
+	hasObserve bool,
+) (reconciliation.RelationObservationPolicy, error) {
+	switch {
+	case hasObserve &&
+		observe.Verification() == lock.VerificationHostRelation &&
+		install.Verification() == lock.VerificationHostRelation:
+		return reconciliation.ObservationRequireCurrent, nil
+	case !hasObserve && install.Verification() == lock.VerificationInsufficient:
+		return reconciliation.ObservationAttemptWhenUnsupported, nil
+	default:
+		return "", fmt.Errorf(
+			"carrier relation install/observe contract shape is unsupported: has_observe=%t observe_verification=%q install_verification=%q",
+			hasObserve,
+			observe.Verification(),
+			install.Verification(),
+		)
 	}
-	return contracts
 }

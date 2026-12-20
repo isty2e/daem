@@ -108,25 +108,10 @@ func MaximumForwardEffectValidationCount(input ApplyInput) (int, error) {
 		}
 	}
 	operationID := journalpublication.PlanningOperationID()
-	managedOwnership, err := claimoperation.PlanManagedPaths(
-		input.ManagedPathEffects,
-		input.Owner,
-		input.Ownership,
-		operationID,
-	)
+	ownershipState, err := claimoperation.ForEffects(input.ManagedPathEffects, input.AggregateEffects, input.Owner, input.ClaimChecks, operationID)
 	if err != nil {
-		return 0, fmt.Errorf("derive managed path ownership validation plan: %w", err)
+		return 0, fmt.Errorf("bind ordinary ownership claims: %w", err)
 	}
-	aggregateOwnership, err := claimoperation.PlanAggregates(
-		input.AggregateEffects,
-		input.Owner,
-		input.Ownership,
-		operationID,
-	)
-	if err != nil {
-		return 0, fmt.Errorf("derive managed aggregate ownership validation plan: %w", err)
-	}
-	ownershipState := claimoperation.NewState(managedOwnership, aggregateOwnership)
 	count := 3 // journal publication, statefile publication, and journal retirement
 	count, err = applyprogram.AddValidationCount(count, managedMutations)
 	if err != nil {

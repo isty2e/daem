@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	durableattempt "github.com/isty2e/daem/internal/assurance/durable/attempt"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -68,16 +67,9 @@ func TestClassifyLockedProjectionsUsesFreshEvidenceInsteadOfAttemptHistory(t *te
 	contract := claudeMCPRecord(t)
 	evidence, preconditions := freshMissingProjectionEvidence(t, contract)
 	attempt := successfulAttemptForContract(t, contract)
-	currentState, err := durable.NewSnapshot(durable.SnapshotInput{
-		DelegateAttempts: []durableattempt.DelegateAttempt{attempt},
-	})
-	if err != nil {
-		t.Fatalf("durable.NewSnapshot returned error: %v", err)
-	}
-
 	observations, err := ClassifyLockedProjections(LockedProjectionBatchInput{
 		Contracts:     []lock.LockedSubjectContract{contract},
-		CurrentState:  currentState,
+		Attempts:      []durableattempt.DelegateAttempt{attempt},
 		Evidence:      []observe.AggregateEvidence{evidence},
 		Preconditions: preconditions,
 	})

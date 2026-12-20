@@ -8,7 +8,9 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
+	"github.com/isty2e/daem/internal/output/ownership"
 )
 
 // NativeDocumentObservationBatch pairs evidence with the operation's borrowed
@@ -54,6 +56,21 @@ func (batch NativeDocumentObservationBatch) captureMembers(ctx context.Context, 
 
 func (batch NativeDocumentObservationBatch) prepareOwnership(ctx context.Context, after durable.Snapshot, operationID string) ([]journalobservation.CaptureInput, error) {
 	return batch.evidence.PrepareOwnership(ctx, batch.roots, after, operationID)
+}
+
+func (batch NativeDocumentObservationBatch) ValidateRetainedMembers(ctx context.Context, registry ownership.Registry) error {
+	return batch.evidence.ValidateRetainedMembers(ctx, batch.roots, registry)
+}
+
+func (batch NativeDocumentObservationBatch) RecheckRetainedMembers(ctx context.Context, reader ownershipmutation.RegistryReader) error {
+	if len(batch.evidence.UnavailableDocuments()) == 0 {
+		return ctx.Err()
+	}
+	registry, err := batch.evidence.ReadRegistry(ctx, reader)
+	if err != nil {
+		return err
+	}
+	return batch.ValidateRetainedMembers(ctx, registry)
 }
 
 func (batch NativeDocumentObservationBatch) validateOriginals(ctx context.Context) error {

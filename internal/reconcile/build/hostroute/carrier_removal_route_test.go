@@ -226,7 +226,6 @@ func TestBuildCarrierAbsenceActionsUsesCurrentPiRemovalRoute(t *testing.T) {
 		Observations:    observations,
 		CurrentOwner:    claim.Owner(),
 		AllClaims:       []durablecarrier.ManagedCarrierClaim{claim},
-		ResolveRoute:    ResolveCurrentCarrierRemovalRoute,
 	})
 	if err != nil {
 		t.Fatalf("BuildCarrierAbsenceActions returned error: %v", err)

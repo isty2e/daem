@@ -5,28 +5,45 @@ views {
       Ordinary direct work with a current plan and no cleanup or metadata conversion.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
       A named preview binds the selected effects, write authority and all users sharing each selected path.
-      A blocked named preview reports the conflict without issuing approval.
-      An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
+      Apply checks whether the proposed operations can share a document, including after an ordinary deferral.
+      A blocked preview reports the plan and cause without preparing effects, collecting a diff or issuing approval.
+      Confirmed Apply refuses that plan before a consent prompt. Ignore cannot bypass a document conflict.
       Rechecking may narrow the unstarted work; the retained writes and authority still match.
+      For ordinary project-only changes, a shared Registry lease protects the ownership comparison even when no
+      registry file existed at preview. A new claim at the installation can stop an approved update or
+      retirement before effects. A comparison alone does not add the location to the write set.
+      For each candidate, include every document with a recorded or newly admitted member when publishing State.
+      Unchanged and deferred records retain their registration checks. A deferred first installation adds none.
+      Reject a prepared successor whose participating documents differ from the assessment.
+      If only the location is needed, Apply checks the entry and referent under lease without requesting a write.
       Deferring a hook can withhold a script retirement. In a Pi MCP file, each newly present key must fit the
       surviving namespace. Deferring a removal also defers any insertion that needs it. Check the resulting map
       again after deferral or a fresh sibling merge, before publication.
+      Effect preparation binds each ordinary global change to the full claim check for that entry.
+      Replanning uses the new checks, never the single claim used for approval fingerprinting.
       When an exact previously provisional output is qualified, its promotion updates the journal before the registry.
+      Recovery checks reservations against that operation, not just the workspace that owns them.
       Failure before commit may require compensation; a committed or uncertain result is not permission to replay the write.
     '''
     link ../internal/cli/apply.go 'Write planning, disclosure and authorization'
     link ../internal/workflow/apply/named_approval.go 'Named preview approval evidence'
     link ../internal/workflow/apply/managed_path_authority.go 'Path users and linked moves in the approval'
     link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
+    link ../internal/reconcile/build/setting/membership.go 'Select publication groups independently of write access'
+    link ../internal/workflow/apply/authority.go 'Bind writable and retained locations to the plan'
+    link ../internal/output/ownership/document_scope.go 'Project the registry onto the affected locations'
+    link ../internal/effect/execute/nativeoperation/whole_document_work.go 'Check the proposal and the actual document operations'
     link ../internal/reconcile/output_conflicts.go 'Conflicting and dependent outputs'
     link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
     link ../internal/effect/execute/apply.go 'Ordinary journal and effect commit'
+    link ../internal/effect/execute/claimoperation/plan.go 'Bind ordinary claims to approved effects and checked locations'
     link ../internal/effect/execute/ordinary_claim_promotion.go 'Journal-first provisional claim promotion'
+    link ../internal/effect/journal/record/claim_coverage.go 'Bind global outputs to recorded claims or pending acquisitions'
 
     daem.cli.run -> daem.commands.apply 'Prepare the selected write plan and retain root authority'
     daem.commands.apply -> daem.barrier 'Capture journal and file-set authority'
-    daem.commands.apply -> daem.services.native 'Assess current inputs and qualify work'
+    daem.commands.apply -> daem.services.native 'Assess the proposal and qualify only unblocked work'
     daem.commands.apply -> daem.safety 'Bind the operation and authority identities'
     daem.commands.apply -> daem.cli.run 'Return the prepared plan for disclosure'
     operator -> daem.cli.run 'Confirm selected effects'
@@ -54,6 +71,8 @@ views {
       Both reject a mixed plan before approval and recheck the direction and selection under leases.
       Standalone skill release checks group patterns without listing sources. It warns about possible
       new users but stops if release depends on membership or could split a move.
+      Reconciliation identifies the departing uses and the surviving script installations. Readiness
+      projects those changes together onto State, leaving other resources and pending work intact.
       In a mixed Apply plan, an approved edit to a sibling can still change the shared file.
       Check that edit against the projected State and claims, then recheck after release.
       A hook release keeps its handler in the file. It also leaves any recorded script the
@@ -63,6 +82,7 @@ views {
     link ../internal/cli/management.go 'Policy edits and approval of local changes'
     link ../internal/desired/managed_recipes.go 'Select each MCP binding independently of packages'
     link ../internal/workflow/readiness/managed_path_release.go 'Check the full placement and use the reduced snapshot for the remaining assessment'
+    link ../internal/reconcile/build/projection/managed_path_release.go 'Distinguish departing consumers from retained scripts'
     link ../internal/workflow/readiness/setting_release.go 'Select settings and partition claims by document'
     link ../internal/workflow/apply/hook_release_test.go 'Release handlers and preserve shared scripts across recovery and replacement'
     link ../internal/workflow/apply/skill_release.go 'Separate possible group users from confirmed requests and bind them to approval'
@@ -101,11 +121,17 @@ views {
       The ordinary schedule after core work, with phases shown only when selected. Host command attempts, verified
       relation changes and terminal adoption are different outcomes. A newly observed order risk can stop the remaining
       work without reversing completed effects or extending a previous approval.
+      Apply reserves the candidate paths from assessment, including missing OpenCode alternatives.
+      The ordinary order step skips sequences already settled or deferred with their settings file.
+      A different file in the same order class can still require its own write.
       MCP config is published with references only. An absent source can fail the later executable delegate without
       launching it or undoing committed config.
     '''
     link ../internal/workflow/apply/apply.go 'Ordinary continuation and delegated work'
     link ../internal/workflow/apply/effect_schedule_components.go 'Conditional schedule and terminal adoption'
+    link ../internal/workflow/apply/authority.go 'Reserve the complete set of candidates'
+    link ../internal/workflow/apply/relation_order.go 'Recheck order after carrier changes'
+    link ../internal/workflow/apply/native_order.go 'Match shared writes to the reserved sequences'
 
     daem.commands.apply -> daem.owners.effect 'Complete selected direct core work'
     daem.commands.apply -> files.registries 'Retire qualified global claims'
@@ -113,7 +139,7 @@ views {
     daem.commands.apply -> daem.io.subprocess 'Run admitted final host routes'
     daem.io.subprocess -> host 'Invoke the selected locked route'
     daem.commands.apply -> daem.io.observe 'Qualify resulting relations where the route has an observer'
-    daem.commands.apply -> daem.io.observe 'Reobserve relations before order'
+    daem.commands.apply -> daem.io.observe 'Recheck the bound order classes against fresh settings'
     daem.commands.apply -> daem.owners.effect 'Converge admitted order; require fresh consent for new precedence risk'
     daem.commands.apply -> daem.io.subprocess 'Resolve environment references for the admitted executable delegate'
     daem.io.subprocess -> server 'Launch the locked Claude Code project MCP command if its sources are present'
@@ -128,7 +154,7 @@ views {
       this document together. Insertion, adoption or content updates in the same file require a later plan.
       With no actual deletion, preserve the file, its mode and identity. No step selects a reader or package.
     '''
-    link ../internal/reconcile/build/projection/pi_mcp_transition.go 'Compare the recorded and current projections'
+    link ../internal/reconcile/build/setting/intent.go 'Compare the recorded and current projections'
     link ../internal/effect/execute/preparation/aggregate.go 'Prepare one document change'
     link ../internal/effect/journal/publication/native_capture_coverage.go 'Coverage alongside native work'
 
@@ -175,23 +201,30 @@ views {
       A split native plan with an already installed Pi package sequence sharing a settings layer with managed keys,
       and a scheduled Claude Code project MCP delegate. Host routes and carrier work run here only when selected.
       A source handoff, when selected, runs after the native prefix and before this continuation.
-      The delegate\'s ordinary and MCP prerequisites settle before invocation; native retirement, ownership transitions and
-      coupled Pi order wait until afterward. A failed delegate leaves that deferred work pending. A declined new precedence
+      Only scheduled writes require a host namespace check. A carrier command uses the assessed exceptions for its
+      exact relation and operation. Direct removal does not grant an exception to a host command.
+      The delegate\'s ordinary and MCP prerequisites settle before invocation. A conversion from a file to a nonempty
+      key set settles in the prefix. Apply checks that settlement before relying on key protection. An empty conversion
+      keeps the whole image protected until retirement. Whole-file publication and coupled Pi order also wait until
+      after the delegate. A failed delegate leaves deferred work pending. A declined new precedence
       risk leaves the coupled change unwritten and does not undo the already invoked delegate.
       An independent conflict in the unstarted suffix may be deferred. The remaining actors and program must fit the
       reserved suffix; already settled host work and the held protection stay in place.
     '''
     link ../internal/workflow/apply/execute_command.go 'Native prefix and after-delegates replan'
+    link ../internal/reconcile/build/setting/preservation.go 'Whole images, document grammars and protected values'
+    link ../internal/reconcile/build/setting/carrier.go 'Distinguish scheduled writes from settled relations'
+    link ../internal/workflow/nativeconfig/opaque_namespaces.go 'Check private paths and whole-file protection'
     link ../internal/workflow/apply/native_invocation.go 'Prepared protection for the exact delegate'
     link ../internal/effect/execute/nativeoperation/apply_shape.go 'Split native effect shape'
     link ../internal/workflow/apply/continuation_conflicts.go 'Invocation-wide conflict decisions at phase checkpoints'
     link ../test/cli/lifecycle/nativeextension/settlement/native_order_delegate_test.go 'Delegate sees the pre-order settings'
 
     daem.commands.apply -> daem.owners.effect 'Settle selected native settings prefix'
-    daem.commands.apply -> daem.services.native 'Replan and match the reserved remaining work under the held leases'
+    daem.commands.apply -> daem.services.native 'Verify prefix settlement and replan under the held leases'
     daem.commands.apply -> files.registries 'Retire selected global claims'
     daem.commands.apply -> daem.owners.effect 'Settle selected carrier removals'
-    daem.commands.apply -> daem.io.subprocess 'Attempt admitted final host routes before the native suffix'
+    daem.commands.apply -> daem.io.subprocess 'Attempt the bound host routes before the native suffix'
     daem.commands.apply -> daem.owners.effect 'Publish ordinary and MCP prerequisites for the delegate'
     daem.commands.apply -> daem.services.invocation 'Invoke the delegate through its prepared native route'
     daem.services.invocation -> daem.services.protection 'Use the containing plan’s authority for the selected documents'

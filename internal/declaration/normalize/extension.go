@@ -53,11 +53,11 @@ func normalizeExtension(
 		return desiredextension.Extension{}, fmt.Errorf("%s.targets: extension declaration supports exactly one target, got [%s]", context, targetList(targets))
 	}
 
-	scope, err := scopeWithDefault(raw.Scope, defaults.Scope(), context+".scope")
+	resolved, err := resolveScope(raw.Scope, defaults.Scope(), context+".scope")
 	if err != nil {
 		return desiredextension.Extension{}, err
 	}
-	if scope == target.ScopeGlobal && raw.Scope == "" {
+	if resolved.requiresExplicitGlobal() {
 		return desiredextension.Extension{}, fmt.Errorf("%s.scope: extension carrier %q requires explicit scope = %q; defaults.scope does not authorize this host mutation", context, carrier, target.ScopeGlobal)
 	}
 
@@ -67,7 +67,7 @@ func normalizeExtension(
 	}
 
 	extension, err := desiredextension.New(desiredextension.Spec{
-		Name: id, Carrier: carrier, Target: targets[0], Scope: scope,
+		Name: id, Carrier: carrier, Target: targets[0], Scope: resolved.effective,
 		Source: sourceRef,
 	})
 	if err != nil {

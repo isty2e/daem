@@ -31,6 +31,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func TestSharedInstructionRelease(t *testing.T) {
@@ -94,14 +95,15 @@ func TestSharedInstructionRelease(t *testing.T) {
 
 	env := desiredtest.Environment(t, pathReleaseSpec(t, shared, consumers...))
 	input := releaseInput(t, before, consumers)
-	if paths, _, err := buildProjectionDecisions(projectionPlanningInput{
-		currentState: before, managedPathStates: before.ManagedPaths(), environment: env, selectedTargets: input.SelectedTargets,
-	}); err == nil || len(paths) != 0 {
+	if paths, err := planInstallations(assessmentPlanInput{
+		currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, environment: env, selectedTargets: input.SelectedTargets,
+	}, nil); err == nil || len(paths) != 0 {
 		t.Fatalf("pending handoff reached ordinary planning: %v, %v", paths, err)
 	}
+	seen := recordedEvidence(t, shared, true)
 	inventory, err := planOutputInventory(outputInventoryPlanInput{
 		currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, environment: env, selectedTargets: input.SelectedTargets,
-		managedEvidence: recordedEvidence(t, shared, true),
+		managedEvidence: seen, settings: ownershiptest.UnclaimedPaths(seen...),
 	})
 	if err != nil || !inventory.CurrentState.Equal(before) || len(inventory.ManagedPaths) != 1 || !inventory.ManagedPaths[0].IsBlocked() {
 		t.Fatalf("inventory must retain the recorded path without planning its removal: %v, %v", inventory.ManagedPaths, err)
@@ -197,10 +199,10 @@ func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, se
 		t.Fatalf("hold must retain management: %#v, %v", plan, err)
 	}
 	current := recordedEvidence(t, before.ManagedPaths()[0], true)
-	paths, _, err := buildProjectionDecisions(projectionPlanningInput{
-		environment: env, currentState: before, managedPathStates: before.ManagedPaths(), managedPathEvidence: current,
+	paths, err := planInstallations(assessmentPlanInput{
+		environment: env, currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
 		selectedTargets: input.SelectedTargets,
-	})
+	}, nil)
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("expected a blocked path: %v, %v", paths, err)
 	}
@@ -213,11 +215,12 @@ func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, se
 
 func assertOrdinaryRemoval(t *testing.T, before durable.Snapshot, spec desired.Spec, selected []target.Target) {
 	t.Helper()
-	paths, _, err := buildProjectionDecisions(projectionPlanningInput{
-		environment: desiredtest.Environment(t, spec), currentState: before, managedPathStates: before.ManagedPaths(),
-		managedPathEvidence: recordedEvidence(t, before.ManagedPaths()[0], true),
-		selectedTargets:     releaseInput(t, before, selected).SelectedTargets,
-	})
+	current := recordedEvidence(t, before.ManagedPaths()[0], true)
+	paths, err := planInstallations(assessmentPlanInput{
+		environment: desiredtest.Environment(t, spec), currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()},
+		managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
+		selectedTargets: releaseInput(t, before, selected).SelectedTargets,
+	}, nil)
 	if err != nil || len(paths) != 1 || paths[0].Kind() != reconcile.ManagedPathRemove {
 		t.Fatalf("unrelated exclusion blocked ordinary removal: %v, %v", paths, err)
 	}
@@ -236,10 +239,11 @@ func TestInstructionLastUse(t *testing.T) {
 
 	env := desiredtest.Environment(t, spec)
 	for _, present := range []bool{true, false} {
+		current := recordedEvidence(t, codexOnly.ManagedPaths()[0], present)
 		inventory, err := planOutputInventory(outputInventoryPlanInput{
 			currentState: codexOnly, managedInputs: managedPathPlanningInputs{states: codexOnly.ManagedPaths()},
 			environment: env, selectedTargets: releaseInput(t, codexOnly, both).SelectedTargets,
-			managedEvidence: recordedEvidence(t, codexOnly.ManagedPaths()[0], present),
+			managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
 		})
 		want := reconcile.ManagedPathRetireAbsent
 		if present {
@@ -308,7 +312,7 @@ func TestInstructionLastUseAfterChangeOfAddress(t *testing.T) {
 	}
 }
 
-func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) projectionPlanningInput {
+func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) assessmentPlanInput {
 	t.Helper()
 	env := desiredtest.Environment(t, spec)
 	spec.Unmanaged = desired.UnmanagedSet{}
@@ -334,9 +338,9 @@ func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return projectionPlanningInput{
+	return assessmentPlanInput{
 		environment:        env,
-		locked:             contracted.Locked,
+		locked:             contracted,
 		supplyObservations: []observe.ExactSupplyObservation{observed},
 	}
 }
@@ -378,10 +382,11 @@ func TestSharedInstructionOrdinaryAdoption(t *testing.T) {
 			input := instructionPlan(t, spec, placement.ContentHash())
 			input.selectedProjections = selected
 			input.selectedTargets = releaseInput(t, input.currentState, []target.Target{codex}).SelectedTargets
-			input.managedPathEvidence = recordedEvidence(t, placement, test.present)
+			input.managedEvidence = recordedEvidence(t, placement, test.present)
+			input.settings = ownershiptest.UnclaimedPaths(input.managedEvidence...)
 			input.manageUnmanagedMatches = true
 
-			paths, _, err := buildProjectionDecisions(input)
+			paths, err := planInstallations(input, nil)
 			if err != nil || len(paths) != 1 {
 				t.Fatalf("want one path, got %d, %v", len(paths), err)
 			}
@@ -413,10 +418,11 @@ func TestSharedInstructionStaysManaged(t *testing.T) {
 		t.Helper()
 		input := base
 		input.currentState = current
-		input.managedPathStates = current.ManagedPaths()
-		input.managedPathEvidence = recordedEvidence(t, input.managedPathStates[0], true)
+		input.managedInputs.states = current.ManagedPaths()
+		input.managedEvidence = recordedEvidence(t, input.managedInputs.states[0], true)
+		input.settings = ownershiptest.UnclaimedPaths(input.managedEvidence...)
 		input.selectedTargets = releaseInput(t, current, selected).SelectedTargets
-		paths, _, err := buildProjectionDecisions(input)
+		paths, err := planInstallations(input, nil)
 		if err != nil || len(paths) != 1 || paths[0].Kind() != want || !slices.Equal(paths[0].ConsumerTargets(), recorded) {
 			t.Fatalf("selection %v: want %s for %v, got %v, %v", selected, want, recorded, paths, err)
 		}
@@ -462,7 +468,6 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 	}
 	env := desiredtest.Environment(t, pathReleaseSpec(t, state, target.TargetCodex))
 	input := releaseInput(t, before, consumers)
-	input.Owner = owner
 
 	address, err := ownership.NewManagedAddress(pathtest.Exact(filepath.Join(root, "skills", "oracle")), output.WholePathFootprint())
 	if err != nil {
@@ -484,29 +489,34 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 	for _, test := range []struct {
 		owner        stateauthority.Authority
 		observations []observe.OwnershipObservation
+		homeFailure  string
 	}{
-		{owner, nil},
-		{other, []observe.OwnershipObservation{observation}},
-		{owner, []observe.OwnershipObservation{observation.WithPlacementFailure("unconfirmed root")}},
+		{owner, nil, ""},
+		{other, []observe.OwnershipObservation{observation}, ""},
+		{owner, []observe.OwnershipObservation{observation}, "unconfirmed root"},
 	} {
 		unqualified := input
-		unqualified.Owner, unqualified.Ownership = test.owner, test.observations
+		settings := ownershiptest.Paths(test.owner, test.observations)
+		if test.homeFailure != "" {
+			settings.Physical.Facts.BlockPlacement(state.Destination(), test.homeFailure)
+		}
+		unqualified.Control = settings.Physical
 		plan, err := planPathReleaseForTest(t, env, unqualified)
 		if err == nil || len(plan.Retiring) != 0 || plan.Outputs != nil {
 			t.Fatalf("unqualified release: %#v, %v", plan, err)
 		}
 
-		paths, _, err := buildProjectionDecisions(projectionPlanningInput{
+		paths, err := planInstallations(assessmentPlanInput{
 			operationContext: reconcile.ContextInspect, environment: env, currentState: before,
-			managedPathStates: before.ManagedPaths(), selectedTargets: input.SelectedTargets,
-			owner: test.owner, ownership: test.observations,
-		})
+			managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, selectedTargets: input.SelectedTargets,
+			settings: settings,
+		}, nil)
 		if err != nil || len(paths) != 1 || !paths[0].Reason().IsOwnershipBlock() {
 			t.Fatalf("inspection should show the held path: %+v, %v", paths, err)
 		}
 	}
 
-	input.Ownership = []observe.OwnershipObservation{observation}
+	input.Control = ownershiptest.Paths(owner, []observe.OwnershipObservation{observation}).Physical
 	plan, err := planPathReleaseForTest(t, env, input)
 	if err != nil || plan.Outputs == nil || len(plan.After.ManagedPaths()) != 0 {
 		t.Fatalf("qualified release: %#v, %v", plan, err)
@@ -536,20 +546,34 @@ func pathReleaseSpec(t *testing.T, state durable.ManagedPathState, consumers ...
 	}
 }
 
-func releaseInput(t *testing.T, before durable.Snapshot, targets []target.Target) reconcileprojection.ManagedPathReleaseInput {
+type releaseFixture struct {
+	reconcileprojection.ManagedPathReleaseInput
+	Before durable.Snapshot
+}
+
+func releaseInput(t *testing.T, before durable.Snapshot, targets []target.Target) releaseFixture {
 	t.Helper()
 	selected, err := reconcile.NewSelectedTargets(targets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return reconcileprojection.ManagedPathReleaseInput{Before: before, SelectedTargets: selected}
+	return releaseFixture{Before: before, ManagedPathReleaseInput: reconcileprojection.ManagedPathReleaseInput{SelectedTargets: selected}}
 }
 
-func planPathReleaseForTest(t *testing.T, env desired.Environment, input reconcileprojection.ManagedPathReleaseInput) (reconcileprojection.ManagedPathRelease, error) {
+func planPathReleaseForTest(t *testing.T, env desired.Environment, input releaseFixture) (PathRelease, error) {
 	t.Helper()
 	expected, err := managedPathExpectations(env, lock.LockedSection{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return planPathRelease(env, lock.LockedSection{}, input, expected)
+	input.Paths = input.Before.ManagedPaths()
+	plan, err := planPathRelease(env, lock.LockedSection{}, input.ManagedPathReleaseInput, expected)
+	if err != nil {
+		return PathRelease{}, err
+	}
+	release := PathRelease{ManagedPathRelease: plan}
+	if err := release.project(input.Before, nil); err != nil {
+		return PathRelease{}, err
+	}
+	return release, nil
 }

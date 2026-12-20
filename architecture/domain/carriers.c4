@@ -3,13 +3,15 @@ model {
     mcpServer = domainObject 'MCP server' 'One authored name with one or more target/scope bindings.' {
       description '''
         `mcp.Server` owns its entity ID and a nonempty list of `mcp.Binding` values with distinct target/scope pairs.
-        One recipe selects one target. Each binding owns its transport and absence policy. A stdio transport selects
+        One recipe selects one target. A global binding needs an explicit scope on that recipe. An inherited
+        default alone cannot authorize it. Each binding owns its transport and absence policy. A stdio transport selects
         a command, ordered arguments and host environment names mapped to child slots. The values are not in Desired
         or in the lock. Active Pi names are checked across both scopes after exclusions. Replacing hyphens with
         underscores detects collisions, never changes the subject ID, and does not apply to unrelated targets.
       '''
       link ../../internal/desired/mcp/model.go 'Family and binding identity'
       link ../../internal/topology/mcp/lower.go 'Binding-local topology'
+      link ../../internal/declaration/normalize/mcp_server.go 'Check scope authority before creating a binding'
       link ../../internal/realization/lock/refine/environment.go 'Active recipes after exclusions'
     }
     extension = domainObject 'Extension declaration' 'One named host-managed relation and a structural carrier selection.' {
@@ -123,6 +125,16 @@ model {
       link ../../internal/assurance/observe/relation/model.go 'Canonical rows and correlation outcomes'
       link ../../internal/assurance/observe/relation/occurrence.go 'Physical occurrence facts'
     }
+    orderBinding = domainObject 'Order binding' 'One host surface, its candidate paths and the relations to match.' {
+      description '''
+        Readiness binds the host scope and candidate paths before observing the loaded files. The binding keeps
+        the full order even when a file loads only some members. A retained OpenCode removal can require
+        observations without any desired order. Its binding still covers all four candidate paths.
+        Apply reserves these paths and uses the binding again to check fresh content.
+      '''
+      link ../../internal/assurance/observe/relation/host/order.go 'Bind selectors and correlations before reading a sequence'
+      link ../../internal/assurance/observe/relation/host/selected_document.go 'Protect surviving relations during removal'
+    }
     sequenceObservation = domainObject 'Observed relation sequence' 'One OrderClassID plus an independent PhysicalSequenceID.' {
       description '''
         A sequence identifies the observed settings source and its ordered occurrences, including entries outside
@@ -200,7 +212,8 @@ model {
   daem.owners.assurance.attemptHistory .domainRelation daem.owners.realization.executablePlan 'Matches a delegate attempt by plan identity'
   daem.owners.realization.lockSnapshot .domainRelation daem.owners.realization.relationOrder 'Keeps ordered members separately from subject rows'
   daem.owners.realization.relationOrder .domainRelation daem.owners.topology.hostRelation 'Members pair relation subjects with host load IDs'
-  daem.owners.assurance.sequenceObservation .domainRelation daem.owners.realization.relationOrder 'Compares each physical sequence within its class'
+  daem.owners.assurance.orderBinding .domainRelation daem.owners.realization.relationOrder 'Retains the full class when present'
+  daem.owners.assurance.orderBinding .domainRelation daem.owners.assurance.sequenceObservation 'Observes each selected file separately'
 }
 
 views 'Domain model' {
@@ -208,7 +221,10 @@ views 'Domain model' {
     title 'MCP bindings, file contracts, and launch identity'
     order 6
     description '''
-      Each binding locks one aggregate contribution. A launcher dependency does not provision the executable.
+      Each binding locks one aggregate contribution. The file contract supplies any extra name comparison rule.
+      Pi checks active names across scopes. Each insertion also checks the names that will remain in that file,
+      including entries whose removal was deferred. A legacy adapter name can still be read under its old contract.
+      A launcher dependency does not provision the executable.
       Only an admitted delegated route adds an executable plan. A Pi package has its own relation and claims;
       a package reference in an earlier lock is evidence for reading that lock, not a desired edge.
     '''
@@ -259,6 +275,7 @@ views 'Domain model' {
       daem.owners.realization.lockSnapshot,
       daem.owners.realization.relationOrder,
       daem.owners.topology.hostRelation,
+      daem.owners.assurance.orderBinding,
       daem.owners.assurance.sequenceObservation
     exclude * -> * where kind is not domainRelation
   }

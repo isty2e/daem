@@ -428,7 +428,7 @@ func TestNativeProtectionMissingSelectorsAndCancellationDoNotRead(t *testing.T) 
 	alias := nativeNamespaceAddress(t, target.TargetPi, target.ScopeProject, ".pi/extra.json")
 	roots := fixtureNativeRoots(t, map[output.RootRole]RootSelection{output.RootProject: manifest})
 	reader := &nativeNamespaceReader{RootedReader: journalTestFilesystem()}
-	_, err := Observe(t.Context(), []aggregate.DocumentAddress{alias}, roots, ReservationSelectors{}, reader, imageBudget(t))
+	_, err := ObserveCurrent(t.Context(), []aggregate.DocumentAddress{alias}, roots, ReservationSelectors{}, reader, imageBudget(t), true)
 	var failure *ProtectionError
 	if !errors.As(err, &failure) || failure.Kind() != ProtectionUnverified || failure.Uncertainty() != ProtectionSelectorMissing || errors.Is(err, configuration.ErrReserved) || len(reader.capabilities) != 0 {
 		t.Fatal("missing protection input became checked-empty protection or a file read", err)
@@ -464,6 +464,10 @@ func TestNativeProtectionAllocationFailureIsNotAnUnavailableHostLocation(t *test
 	var failure *ProtectionError
 	if !errors.As(err, &failure) || failure.Kind() != ProtectionUnverified || failure.Uncertainty() != ProtectionWorkLimit || !errors.Is(err, quota) || errors.Is(err, configuration.ErrReserved) {
 		t.Fatal("allocation failure lost its cause or became a reserved hit", err)
+	}
+	mixed := &protectionFailures{causes: []error{&ProtectionError{kind: ProtectionUnverified, uncertainty: ProtectionLocationUnavailable}, err}}
+	if InspectionFailure(mixed) != "" {
+		t.Fatal("a placement failure hid a shared work limit")
 	}
 	if !strings.Contains(failure.Error(), "filesystem-work limit") || strings.Contains(failure.Error(), "removal") || strings.Contains(failure.Error(), "could not be checked") {
 		t.Fatal("allocation failure was presented as an inaccessible location", failure.Error())

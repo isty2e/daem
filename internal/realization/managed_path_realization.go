@@ -19,6 +19,16 @@ func HasDirectPathUses(id entity.ID) bool {
 	return id.Kind() == entity.KindInstructions || id.Kind() == entity.KindSkill
 }
 
+// SkillName returns the declaration name, which can differ from the
+// directory selected for this installation.
+func SkillName(subject topology.SubjectID) (string, bool) {
+	id, ok := topologyprojection.EntityID(subject)
+	if !ok || id.Kind() != entity.KindSkill {
+		return "", false
+	}
+	return id.Name(), true
+}
+
 // IsHookAssetSubject identifies a script projection independently of its users.
 func IsHookAssetSubject(subject topology.SubjectID) bool {
 	id, ok := topologyprojection.EntityID(subject)

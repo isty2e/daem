@@ -109,6 +109,22 @@ func (authority Exact) Contains(other Exact) bool {
 		(relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
 }
 
+// ConfirmsContainment requires agreement on how the shared components
+// were resolved. The child may cross a filesystem boundary below them.
+func (authority Exact) ConfirmsContainment(other Exact) bool {
+	if authority.IsZero() || other.IsZero() || !authority.Contains(other) {
+		return false
+	}
+	return compatiblePrefix(authority.witness, other.witness)
+}
+
+func compatiblePrefix(parent, child string) bool {
+	if isDarwinWitness(parent) && isDarwinWitness(child) {
+		return strings.HasPrefix(darwinFilesystemModes(child), darwinFilesystemModes(parent))
+	}
+	return parent == child
+}
+
 // ImmediateChildName projects a candidate spelling from canonical path keys.
 // It does not prove matching filesystem semantics or grant entry authority.
 func (authority Exact) ImmediateChildName(other Exact) (string, bool) {

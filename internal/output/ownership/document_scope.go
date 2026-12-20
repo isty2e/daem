@@ -36,6 +36,24 @@ func NewDocumentScope(exact []pathauthority.Exact, missing []pathauthority.Provi
 	}, nil
 }
 
+// Including adds checked locations without granting a right to write them.
+func (scope DocumentScope) Including(placements ...Placement) (DocumentScope, error) {
+	if !scope.initialized {
+		return DocumentScope{}, fmt.Errorf("qualified document scope is required")
+	}
+	exact, missing := slices.Clip(scope.exact), slices.Clip(scope.missing)
+	for _, placement := range placements {
+		if address, ok := placement.ExactAddress(); ok {
+			exact = append(exact, address.PathAuthority())
+		} else if provisional, ok := placement.Provisional(); ok {
+			missing = append(missing, provisional)
+		} else {
+			return DocumentScope{}, fmt.Errorf("missing physical placement for registry comparison")
+		}
+	}
+	return NewDocumentScope(exact, missing)
+}
+
 func compareMissingScope(left, right pathauthority.Provisional) int {
 	return cmp.Or(cmp.Compare(left.CandidateKey(), right.CandidateKey()), cmp.Compare(left.CandidateWitness(), right.CandidateWitness()), left.Namespace().Compare(right.Namespace()))
 }

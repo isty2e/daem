@@ -13,6 +13,7 @@ import (
 	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/target"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
@@ -28,15 +29,11 @@ func BuildAddMCPServerChange(document ManifestDocument, request AddMCPServerRequ
 	if err != nil {
 		return Change{}, err
 	}
-	name, err := CleanMCPServerName(request.Name)
+	addition, err := MCPServerFromAddRequest(request, header, document.Paths.ManifestOrigin)
 	if err != nil {
 		return Change{}, err
 	}
-	request.Name = name
-	server, err := MCPServerFromAddRequest(request, header, document.Paths.ManifestOrigin)
-	if err != nil {
-		return Change{}, err
-	}
+	server := addition.MCPServer
 	content, changeKind, err := ApplyAddMCPServerToManifest(document.Content, server, header)
 	if err != nil {
 		return Change{}, err
@@ -45,18 +42,14 @@ func BuildAddMCPServerChange(document ManifestDocument, request AddMCPServerRequ
 	if err != nil {
 		return Change{}, fmt.Errorf("resulting manifest is invalid: %w", err)
 	}
-	if server.Targets[0] == string(target.TargetPi) {
+	if addition.domain != aggregate.NoNameDomain {
 		servers, err := environment.ManagedMCPServers()
 		if err != nil {
 			return Change{}, err
 		}
-		if err := refine.ValidatePiMCPNames(servers); err != nil {
+		if err := refine.ValidateMCPNames(servers); err != nil {
 			return Change{}, err
 		}
-	}
-	warnings, err := mcpServerAuthoringWarnings(server)
-	if err != nil {
-		return Change{}, err
 	}
 	var manifestBlock string
 	if !bytes.Equal(content, document.Content) {
@@ -67,10 +60,10 @@ func BuildAddMCPServerChange(document ManifestDocument, request AddMCPServerRequ
 		ManifestPath:  document.Path,
 		Original:      document.Content,
 		Content:       content,
-		ResourceID:    name,
+		ResourceID:    server.Name,
 		ChangeKind:    changeKind,
 		ManifestBlock: manifestBlock,
-		Warnings:      warnings,
+		Warnings:      addition.warnings,
 	}, nil
 }
 
@@ -100,31 +93,31 @@ func BuildRemoveMCPServerChange(document ManifestDocument, request RemoveMCPServ
 	}, nil
 }
 
-func MCPServerFromAddRequest(request AddMCPServerRequest, header declaration.ManifestHeader, origin daempaths.ManifestOrigin) (declarationcodec.MCPServer, error) {
+func MCPServerFromAddRequest(request AddMCPServerRequest, header declaration.ManifestHeader, origin daempaths.ManifestOrigin) (MCPServerAddition, error) {
 	name, err := CleanMCPServerName(request.Name)
 	if err != nil {
-		return declarationcodec.MCPServer{}, err
+		return MCPServerAddition{}, err
 	}
 	command := request.Command
 	if strings.TrimSpace(command) == "" {
-		return declarationcodec.MCPServer{}, fmt.Errorf("mcp-server command is required")
+		return MCPServerAddition{}, fmt.Errorf("mcp-server command is required")
 	}
 	if command != strings.TrimSpace(command) {
-		return declarationcodec.MCPServer{}, fmt.Errorf("mcp-server command must not contain leading or trailing whitespace")
+		return MCPServerAddition{}, fmt.Errorf("mcp-server command must not contain leading or trailing whitespace")
 	}
 	if err := validatePortableMCPCommand(command); err != nil {
-		return declarationcodec.MCPServer{}, err
+		return MCPServerAddition{}, err
 	}
 	targets, scope, err := addMCPAuthoringTargetScope(request.Targets, request.Scope, header, origin)
 	if err != nil {
-		return declarationcodec.MCPServer{}, err
+		return MCPServerAddition{}, err
 	}
 	if err := validateAddMCPAuthoringShape(targets[0], scope, request); err != nil {
-		return declarationcodec.MCPServer{}, err
+		return MCPServerAddition{}, err
 	}
 	env, err := mcpServerEnvReferences(request.Env)
 	if err != nil {
-		return declarationcodec.MCPServer{}, err
+		return MCPServerAddition{}, err
 	}
 
 	server := declarationcodec.MCPServer{
@@ -136,10 +129,7 @@ func MCPServerFromAddRequest(request AddMCPServerRequest, header declaration.Man
 		Args:      append([]string(nil), request.Args...),
 		Env:       env,
 	}
-	if err := validateCanonicalMCPServerAuthoring(server); err != nil {
-		return declarationcodec.MCPServer{}, err
-	}
-	return server, nil
+	return canonicalMCPServerAuthoring(server)
 }
 
 func ApplyAddMCPServerToManifest(original []byte, server declarationcodec.MCPServer, header declaration.ManifestHeader) ([]byte, string, error) {

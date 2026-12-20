@@ -9,11 +9,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/encoding/toml"
 	"github.com/isty2e/daem/internal/filesnapshot"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/test/outputtest"
 )
+
+func TestConfigurationReadRequiresAnIsolatedFailure(t *testing.T) {
+	for _, cause := range []error{filesnapshot.ErrNotRegular, observe.DocumentReadPermission} {
+		if ConfigurationReadUnavailable(cause) == "" {
+			t.Fatalf("lost local failure: %v", cause)
+		}
+		for _, other := range []error{context.Canceled, filesnapshot.ErrLimitExceeded, filesnapshot.ErrChanged} {
+			if reason := ConfigurationReadUnavailable(errors.Join(cause, other)); reason != "" {
+				t.Fatalf("lost %v behind %v", other, reason)
+			}
+		}
+	}
+}
 
 func TestRejectCodexInlineHooksConflictIsScopedToCodexHookDestinations(t *testing.T) {
 	err := ValidateAggregateReadPreconditions(context.Background(), outputtest.Parse(t, ".claude/settings.json"), func(destination output.Destination) (string, error) {
@@ -34,6 +48,7 @@ func TestRejectCodexInlineHooksConflictChecksPairedConfigOnly(t *testing.T) {
 		configDestination string
 		configContent     string
 		wantError         string
+		malformed         bool
 	}{
 		{
 			name:              "project inline hooks conflict",
@@ -65,7 +80,7 @@ func TestRejectCodexInlineHooksConflictChecksPairedConfigOnly(t *testing.T) {
 			hookDestination:   outputtest.Parse(t, ".codex/hooks.json"),
 			configDestination: ".codex/config.toml",
 			configContent:     "[hooks\n",
-			wantError:         `parse ".codex/config.toml" for Codex inline hooks`,
+			malformed:         true,
 		},
 	}
 
@@ -77,6 +92,12 @@ func TestRejectCodexInlineHooksConflictChecksPairedConfigOnly(t *testing.T) {
 			}
 
 			err := ValidateAggregateReadPreconditions(context.Background(), test.hookDestination, testDestinationResolver(caseDir), nil)
+			if test.malformed {
+				if err != (observe.UnavailableDocumentPrerequisite{Destination: outputtest.Parse(t, test.configDestination), Reason: observe.DocumentReadMalformed}) {
+					t.Fatalf("malformed prerequisite = %v", err)
+				}
+				return
+			}
 			if test.wantError == "" {
 				if err != nil {
 					t.Fatalf("rejectCodexInlineHooksConflict returned error: %v", err)

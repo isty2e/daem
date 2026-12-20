@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -259,7 +260,85 @@ source = %q
 	testkit.AssertFileContent(t, filepath.Join(pi, "AGENTS.md"), baseline)
 }
 
-func TestCodexHomeMismatchExplainsStrictNativeClaimRefusal(t *testing.T) {
+func TestUnavailableOrdinaryHomeKeepsIndependentResults(t *testing.T) {
+	root := t.TempDir()
+	testkit.SetDefaultRootEnv(t, root)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(root, "home"))
+	t.Setenv("CODEX_HOME", filepath.Join(root, "blocked"))
+	testkit.WriteFile(t, root, "blocked", "not a directory")
+	testkit.WriteFile(t, root, "guide.md", "# Guide\n")
+	testkit.WriteFile(t, root, "skill/SKILL.md", "---\nname: shared\ndescription: Shared skill\n---\n")
+	testkit.WriteFile(t, root, "daem.toml", fmt.Sprintf(`version=1
+targets=["codex","opencode"]
+[instructions.global]
+targets=["codex"]
+source=%q
+
+[[mcp_server]]
+name="search"
+scope="global"
+targets=["codex"]
+transport="stdio"
+command="node"
+
+[[mcp_server]]
+name="other"
+scope="project"
+targets=["opencode"]
+transport="stdio"
+command="node"
+
+[[skill]]
+name="shared"
+source={path=%q, mode="vendor"}
+scope="global"
+targets=["codex"]
+`, filepath.Join(root, "guide.md"), filepath.Join(root, "skill")))
+	run := func(want int, args ...string) string {
+		t.Helper()
+		code, out, stderr := testkit.RunCapturedCLI(append(args, "--manifest", filepath.Join(root, "daem.toml"))...)
+		if code != want {
+			t.Fatalf("%v: exit=%d: %s %s", args, code, out, stderr)
+		}
+		return out
+	}
+	run(0, "lock")
+	plan := clijson.DecodePlan(t, []byte(run(1, "status", "--check", "--json")))
+	blocked, independent := 0, 0
+	for _, action := range plan.Actions {
+		switch action.Reason {
+		case "ownership_conflict":
+			if strings.Contains(action.Detail, "Codex home") {
+				blocked++
+			}
+		case "missing_output":
+			independent++
+		}
+	}
+	if blocked != 2 || independent != 2 {
+		t.Fatalf("home failure must cover just the two global members: %+v", plan.Actions)
+	}
+	var inventory struct {
+		Blocked []struct{ Path, Reason string }
+	}
+	if err := json.Unmarshal([]byte(run(0, "list", "outputs", "--json")), &inventory); err != nil {
+		t.Fatal(err)
+	}
+	if len(inventory.Blocked) != 2 {
+		t.Fatalf("inventory conflicts: %+v", inventory.Blocked)
+	}
+	for _, row := range inventory.Blocked {
+		if row.Reason != "ownership_conflict" || (row.Path != "~/.codex/AGENTS.md" && row.Path != "~/.codex/config.toml") {
+			t.Fatalf("unexpected home conflict: %+v", row)
+		}
+	}
+	run(1, "apply", "--yes", "--ignore", "--json")
+	testkit.AssertPathMissing(t, filepath.Join(root, "opencode.json"))
+	testkit.AssertFileContent(t, filepath.Join(root, "blocked"), "not a directory")
+}
+
+func TestCodexHomeMismatchKeepsIndependentResults(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -314,9 +393,20 @@ source = %q
 	before := testkit.ReadFile(t, config)
 
 	testkit.WriteFile(t, workspace, "daem.toml", fmt.Sprintf(body, selected, source))
-	failure := clijson.DecodeFailure(t, run(1, "status", "--check", "--json"), "status", "operation")
-	if !strings.Contains(failure.Error.Message, recorded) || !strings.Contains(failure.Error.Message, selected) {
-		t.Fatalf("strict claim refusal did not identify both homes: %s", failure.Error.Message)
+	plan := clijson.DecodePlan(t, []byte(run(1, "status", "--check", "--json")))
+	var explained, independent, bindingConflict bool
+	for _, action := range plan.Actions {
+		switch action.Reason {
+		case "ownership_conflict":
+			explained = strings.Contains(action.Detail, recorded) && strings.Contains(action.Detail, selected)
+		case "already_current":
+			independent = action.Resource.Kind == "instruction"
+		case "ownership_state_conflict":
+			bindingConflict = action.Resource.Kind == "agent-config"
+		}
+	}
+	if !explained || !independent || !bindingConflict {
+		t.Fatalf("incomplete home mismatch: %+v", plan.Actions)
 	}
 	run(0, "status", "--check", "--target", "claude-code")
 	testkit.AssertFileContent(t, config, string(before))

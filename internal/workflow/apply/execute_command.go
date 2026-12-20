@@ -632,7 +632,7 @@ func executeWithDependencies(
 		}
 		phase, phaseErr := runCarrierHandoffPrerequisite(ctx, applyRequalificationInput{
 			request: currentInput, operationContext: execution.operationContext,
-			current: current, currentAuthority: currentAuthority, originalOwnership: planned.assessment.Ownership,
+			current: current, currentAuthority: currentAuthority,
 			schedule: stateDirPlan.schedule, guard: executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
 			conflicts: continuationConflicts,
 		}, stateDirPlan, phaseOptions)
@@ -671,13 +671,12 @@ func executeWithDependencies(
 			executionOptions.nativeOrderChecks = current.nativePlan.orders
 		}
 		if current.nativePlan.opaque {
-			originalOwnership := current.assessment.Ownership
 			requalificationInput := func() applyRequalificationInput {
 				return applyRequalificationInput{
 					request: replanInput, operationContext: execution.operationContext,
 					current: current, currentAuthority: currentAuthority,
-					originalOwnership: originalOwnership, schedule: stateDirPlan.schedule,
-					guard: executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
+					schedule: stateDirPlan.schedule,
+					guard:    executionGuard, leases: leases, validateBarrier: forwardAuthority.Validate,
 					stateDirBoundaryValidated: stateDirBoundaryValidated,
 				}
 			}
@@ -791,7 +790,9 @@ func executeWithDependencies(
 					if nativeDelegatesScheduled(reconciliation.Delegates()) {
 						orders = nil
 					}
-					segment, err := executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, plan, orders, executionOptions)
+					phaseOptions := executionOptions
+					phaseOptions.orderWork = current.assessment.Orders
+					segment, err := executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, plan, orders, phaseOptions)
 					if err == nil && segment.applied.ExecutionAttempted {
 						settled, present := segment.applied.NativeSettlement()
 						if !present {
@@ -839,6 +840,7 @@ func executeWithDependencies(
 						input.Filesystem = options.NativeFilesystem
 					}
 					phaseOptions := executionOptions
+					phaseOptions.orderWork = current.assessment.Orders
 					phaseOptions.deferredNativeOrders = nil
 					return executeNativeOrderedSegment(ctx, current.context.Paths, current.context.RuntimeEnvironment, current.context.Lockfile, current.context.Selection, reconciliation, input, remainder.plan, current.nativePlan.orders, phaseOptions)
 				}

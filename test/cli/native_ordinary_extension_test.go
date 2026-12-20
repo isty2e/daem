@@ -125,8 +125,8 @@ func testNativeOrdinaryApplyWithCurrentExtensions(t *testing.T, sources []string
 		if code == 0 || routes != len(sources) {
 			t.Fatalf("overlapping positive/retiring key cycle escaped its pre-effect refusal: %d %s %s routes=%d", code, stdout, stderr, routes)
 		}
-		if mode == "--dry-run" && (!strings.Contains(stdout, "not executable") || !strings.Contains(stderr, "apply preview failed:")) {
-			t.Fatalf("refused preview lost its phase or affected plan: %s %s", stdout, stderr)
+		if mode == "--dry-run" && (!strings.Contains(stdout, "dry-run:") || !strings.Contains(stdout, "destination_conflict") || !strings.Contains(stdout, "apply will be refused") || !strings.Contains(stdout, "AGENTS.md")) {
+			t.Fatalf("blocked preview lost the conflict or independent work: %s %s", stdout, stderr)
 		}
 		if !reflect.DeepEqual(before, nativefixture.SnapshotRecoveryPaths(t, fixture.Destination, filepath.Join(workspace, "AGENTS.md"), filepath.Join(workspace, ".daem"))) {
 			t.Fatal("unsupported-route refusal changed the direct operation")

@@ -94,6 +94,10 @@ func (journal Native) ClaimTransitions() ([]ownershipmutation.ClaimTransition, e
 	return canonicalClaimTransitions(journal.record.ClaimTransitions)
 }
 
+func (journal Native) CapturedOrdinaryClaims(transitions []ownershipmutation.ClaimTransition) ([]ownership.CapturedEntry, error) {
+	return capturedOrdinaryClaims(journal.record.Entries, transitions)
+}
+
 func (journal Native) ProvisionalAcquires() ([]ownership.ProvisionalAcquireIntent, error) {
 	if err := journal.requireNativeValue(); err != nil {
 		return nil, err

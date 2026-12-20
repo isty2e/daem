@@ -360,7 +360,7 @@ func buildAgentConfigCapturePlan(ctx context.Context, input AgentConfigUpdateInp
 			return plan, err
 		}
 	}
-	plan.narrowing, err = nativeconfig.QualifyCaptureOwnership(ctx, facts, plan.config, placement, footprints)
+	plan.narrowing, err = nativeconfig.QualifyCaptureOwnership(ctx, input.Paths, facts, plan.config, placement, footprints)
 	if err != nil {
 		return plan, err
 	}

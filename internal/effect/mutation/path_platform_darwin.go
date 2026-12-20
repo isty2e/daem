@@ -181,6 +181,7 @@ func canonicalDarwinPath(
 	if err != nil {
 		return canonicalPath{}, err
 	}
+	identity.existingDepth = len(existingNames)
 
 	normalizationSensitiveMissing := containsNonASCIIPathComponent(missing)
 	normalizationSensitiveExistingEntry := effect == PathEffectDirectoryEntry &&
@@ -282,6 +283,9 @@ func darwinDirectoryCaseSemantics(path string) (pathCaseSemantics, error) {
 }
 
 // Namespace identity needs stored spelling, not permission to read the payload.
+// Exact comparisons rely on ATTR_CMN_FULLPATH reporting one stored name
+// for alternate spellings of each existing component. A filesystem that
+// echoes the requested alias instead cannot establish that identity.
 func darwinStoredPath(path string, noFollow bool) (string, error) {
 	name, err := unix.BytePtrFromString(path)
 	if err != nil {

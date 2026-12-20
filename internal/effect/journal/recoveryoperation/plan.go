@@ -532,7 +532,7 @@ func loadActivePlanFromInventory(
 		}
 		registry, err = options.OwnershipRegistry.LoadForClaimRemovals(
 			ctx,
-			recoveryClaimRemovalCandidates(claimTransitions),
+			ClaimRemovalCandidates(claimTransitions),
 			physicalwork.MaximumPhysicalPathDepth,
 			planningBudget,
 		)
@@ -622,8 +622,10 @@ func loadActivePlanFromInventory(
 		if err != nil {
 			return recovery.Plan{}, err
 		}
+		registry = registry.WithCapturedEntries(plan.CapturedEntries())
 		assessmentErr := journalqualification.RequireOrdinaryRestorationWriteExclusion(ctx, plan.Actions(), owner, registry, journalqualification.OrdinaryRestorationReadOptions{
-			Manifest: manifestAuthority, Capabilities: options.RootedCapability, Resolver: resolver,
+			Transitions: claimTransitions,
+			Manifest:    manifestAuthority, Capabilities: options.RootedCapability, Resolver: resolver,
 			Artifacts: artifacts, Active: inventory.Active().PhysicalAuthority(), Filesystem: options.Filesystem,
 			Codecs: options.Codecs, Budget: planningBudget,
 		})
@@ -639,7 +641,10 @@ func loadActivePlanFromInventory(
 	return journalqualification.AssessRemovalCleanupPlan(ctx, plan, journalqualification.RemovalReadOptions{Filesystem: options.Filesystem, Resolver: options.Resolver}, planningBudget)
 }
 
-func recoveryClaimRemovalCandidates(transitions []ownershipmutation.ClaimTransition) []ownership.Claim {
+// ClaimRemovalCandidates selects the exact prepared claims that can lose their
+// entry during release or acquisition rollback. Both planning and the last
+// registry read may admit these rows; the write still needs phase and exclusion checks.
+func ClaimRemovalCandidates(transitions []ownershipmutation.ClaimTransition) []ownership.Claim {
 	claims := make([]ownership.Claim, 0, len(transitions))
 	for _, transition := range transitions {
 		if transition.Kind() != ownershipmutation.TransitionRelease &&

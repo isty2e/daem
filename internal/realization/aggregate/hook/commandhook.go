@@ -10,7 +10,7 @@ import (
 
 var (
 	codexProjectHookConfig = mustHookConfigDestination(".codex/config.toml")
-	codexGlobalHookConfig  = mustHookConfigDestination("~/.codex/config.toml")
+	codexGlobalHookConfig  = mustHookConfigDestination(output.CodexConfigurationPath)
 )
 
 var codexSupportedHookEvents = map[string]struct{}{

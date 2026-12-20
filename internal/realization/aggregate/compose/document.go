@@ -47,7 +47,7 @@ func Render(ctx context.Context, document aggregate.Document, limits configdocum
 		if !before.Equal(edit.plan.Before()) {
 			return DocumentCandidate{}, fmt.Errorf("projection before state changed")
 		}
-		rendered, failure := edit.projection.codec.Render(document, edit.plan)
+		rendered, failure := edit.plan.Composition().Render(edit.projection.codec, document)
 		if failure != nil {
 			return DocumentCandidate{}, failure
 		}

@@ -67,7 +67,7 @@ func (result Result) WithCarrierHandoff(expectation CarrierHandoffExpectation) (
 	}
 	return NewResult(ResultInput{
 		Context: result.context, ManagedPaths: result.ManagedPaths(), Aggregates: result.Aggregates(),
-		NativeNarrowings: result.NativeNarrowings(), Relations: result.Relations(), RelationOrders: result.RelationOrders(),
+		ConversionMoves: result.ConversionMoves(), NativeNarrowings: result.NativeNarrowings(), Relations: result.Relations(), RelationOrders: result.RelationOrders(),
 		CarrierAdoptions: result.CarrierAdoptions(), CarrierAbsences: result.CarrierAbsences(), Delegates: result.Delegates(),
 		CarrierHandoff: &expectation,
 	})

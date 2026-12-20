@@ -5,11 +5,64 @@ views {
       The Status path illustrates the shared Native configuration → Readiness assessment. Apply preview also uses it,
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
       List outputs follows the separate output inventory flow.
+      For Codex plugins, a declaration requests work and the lock must confirm it. Other carriers
+      take their requested work from the lock. Adoption requires both to agree. Readiness keeps the
+      contracts needed for host queries and passes the bound installation, proof status and observation
+      policy to Reconciliation. Adoption and ordinary planning compare claims with the same request.
+      An unavailable home can leave a settled claim in place, but cannot complete an attempt. Before a combined release
+      and apply, Readiness checks whether Pi would load the same package under a new ID in that scope.
+      Only a retirement with a matching live installation requests a removal route. Reconciliation
+      checks that admission against the claim, other users and any pending attempt. An observed
+      absence can settle a pending removal without asking for another host command.
+      Readiness binds each order class before projecting it onto the files the host loads. Pi can reuse
+      the selected settings image. OpenCode loads server and TUI files separately. For Apply, Reconciliation
+      checks which sequences share a document with managed entries, including entries that stay unchanged.
+      A shared order check does not always require a write.
+      For a setting release, Readiness supplies the observed bindings and claims. Reconciliation groups
+      departures by physical file and retains each binding while its logical destination still needs it.
+      Releasing a native key uses the recorded location, even if the selected home has changed.
+      Readiness checks the selected home for the ordinary outputs that depend on it. A failed check
+      blocks those outputs even when their individual files cannot be located.
+      For ordinary installations and settings, Readiness observes the physical placement and all overlapping
+      claims. For an exact active claim by this workspace, Readiness also checks records for that unit
+      across all targets. It can resolve another target’s path without reading the file’s contents.
+      Reconciliation checks current interference separately from the binding that explains an earlier
+      registration. When neither a match nor a missing record can be established, it reports insufficient
+      evidence. Ordinary paths and configuration files use the same physical comparison.
+      The settings assessment checks control at both ends of a move. An ownership conflict
+      withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
+      Readiness requests each document once for the selected operation. Codecs can share the image,
+      but each read still needs its own authority and byte limit. An explicit replacement needs a fresh image.
+      A failed content read can leave the address and its claims known. Reconciliation checks ownership
+      per file or key before classifying the read failure. Changing a document also requires its full baseline.
+      Readiness observes the configured roles, including any required peer outside the selection.
+      Reconciliation distinguishes a forbidden placement from an unresolved address. Status reports
+      each veto on the affected settings. Inventory can still show an independently readable entry.
+      For changes between file and key ownership, Readiness keeps the active placement even when a
+      target filter omits its source and live image. Reconciliation joins it to the prior records by
+      configuration ID. A move blocks the entire conversion. Status and Apply report only selected
+      endpoints, using a diagnostic when there is no file or key row. A qualified release changes the
+      records for the conditional plan. Only an approved conversion replaces ordinary file and key work.
+      Reconciliation groups the requested keys, MCP entries and handlers with their recorded contributions.
+      Each group determines which entries need a host read. A stale lock can block a member without
+      erasing it, and an unexpected lock entry alone cannot request a read. The settings assessment proposes
+      edits for the complete group. The document adapter renders against the retained image and returns
+      the resulting values and handler matches. Only a reply for that proposal can settle an edit.
+      A smaller render can explain a conflict, but cannot authorize a partial write. Deferral starts a
+      new assessment of the remaining work. Readiness plans script retirements against the handlers
+      that survive the deletion checks. A script acceptance can change only State.
+      A move has one blocked subject but two destinations for comparisons.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
       result to distinguish the failed check from other entries blocked by the shared document.
-      With `status --diff`, Status compares independently qualified entries against the lock and installed baseline,
-      even when Apply is blocked.
+      For a skill, it checks which consumers moved and which could still share the directory.
+      Readiness lists only roots that can supply a departing use. An unavailable source cannot prove
+      absence. The current plan and its projected carrier handoff share these output decisions.
+      Readiness binds each comparison to the observed destination and verified source. Status can
+      compare a managed entry even when a sibling blocks Apply. It uses only shipped members for skills.
+      Apply previews only executable copies after deferrals. An in-place replacement must still point
+      to the same entry. A move previews a new file at the vacant destination. Both readers verify the
+      bytes they disclose.
       This assessment cannot authorize host writes. For Pi MCP it observes the selected file and ownership,
       not a reader or version. Readiness groups requests by physical file. Reconciliation checks retained older
       entries against both their recorded baseline and the new lock on one observation. An unsupported combination
@@ -17,11 +70,48 @@ views {
     '''
     link ../internal/workflow/status/command.go 'Status inputs and assessment'
     link ../internal/workflow/readiness/managed_path_release.go 'Shared path release planning'
-    link ../internal/workflow/status/comparison.go 'Status owns the per-output comparison'
+    link ../internal/workflow/readiness/comparison.go 'Qualify inspection and preview requests'
+    link ../internal/assurance/observe/live/readback.go 'Recheck the observed file before reading it'
+    link ../internal/workflow/status/comparison.go 'Compare managed entries independently'
+    link ../internal/workflow/apply/diff.go 'Recheck and compare planned copies'
     link ../internal/assurance/observe/lock/native_document.go 'Compare selected values to the lock'
-    link ../internal/workflow/readiness/key_removal.go 'Check returning keys at the affected document'
-    link ../internal/reconcile/build/projection/managed_aggregate_block.go 'Document refusal and per-entry causes'
+    link ../internal/reconcile/build/setting/removal.go 'Request key checks across moves and physical aliases'
+    link ../internal/reconcile/build/installation/removal.go 'Identify the remaining uses of a departing skill'
+    link ../internal/workflow/readiness/key_removal.go 'Observe the requested key memberships'
+    link ../internal/workflow/readiness/skill_removal.go 'List candidate local roots once per assessment'
+    link ../internal/workflow/readiness/plan_handoff.go 'Reuse output decisions across carrier plans'
+    link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
+    link ../internal/assurance/observe/ownership/setting.go 'Observe competing claims and retained locations'
+    link ../internal/assurance/observe/ownership/registrations.go 'Find records for an active claim across targets'
+    link ../internal/reconcile/build/control/checks.go 'Compare physical control for installations and settings'
+    link ../internal/reconcile/build/projection/path_binding.go 'Join file declarations, locked placements and evidence'
+    link ../internal/reconcile/build/projection/ownership.go 'Check ordinary installations and prior locations'
+    link ../internal/reconcile/build/setting/file.go 'Assess configuration files for inventory, planning and replacement'
+    link ../internal/reconcile/build/setting/control.go 'Assess file and key coverage'
+    link ../internal/reconcile/build/setting/placement.go 'Check role, scope and separation for each requested setting'
+    link ../internal/reconcile/build/setting/mode.go 'Assess both sides of one ownership change'
+    link ../internal/reconcile/build/setting/release.go 'Settle shared claims and bindings without editing the host file'
+    link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
+    link ../internal/reconcile/build/setting/groups.go 'Group retained and selected contributions'
+    link ../internal/reconcile/build/setting/coverage.go 'Bind reads to document membership'
+    link ../internal/reconcile/build/setting/refusal.go 'Distinguish failed reads from blocked participants'
+    link ../internal/workflow/readiness/projection.go 'Plan installations against the remaining handlers'
+    link ../internal/reconcile/build/setting/candidate.go 'Accept results for the current proposal'
+    link ../internal/reconcile/build/documenttransition/composition.go 'Interpret retained entries and render against one image'
+    link ../internal/reconcile/build/setting/document.go 'Check every participant before allowing a write'
+    link ../internal/workflow/readiness/managed_aggregate_observe.go 'Qualify and reuse configuration reads'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
+    link ../internal/reconcile/build/hostroute/carrier_intent.go 'Join extension requests with lock evidence'
+    link ../internal/assurance/durable/carrier/managed_carrier.go 'Bind the intended relation to the exact install request'
+    link ../internal/reconcile/carrieradoption/lifecycle.go 'Check future removal and claim storage before adoption'
+    link ../internal/reconcile/build/hostroute/relation.go 'Check the recorded home and pending work'
+    link ../internal/reconcile/build/hostroute/carrier_absence.go 'Identify retirements that need an admitted route'
+    link ../internal/reconcile/build/hostroute/carrier_removal_route.go 'Bind the operation to the recorded acquisition'
+    link ../internal/assurance/observe/mcp/projection_batch.go 'Join MCP evidence to ownership and separate attempt history'
+    link ../internal/assurance/observe/mcp/observe.go 'Classify an entry at its recorded address'
+    link ../internal/workflow/readiness/carrier_release.go 'Compare surviving package loads with releases'
+    link ../internal/workflow/readiness/extension_order.go 'Select order observations and retained removals'
+    link ../internal/reconcile/build/setting/sequence.go 'Separate joint order edits from independent work'
     link ../internal/workflow/apply/command.go 'Apply preview'
     link ../internal/workflow/nativeconfig/assessment.go 'Shared assessment composition'
 
@@ -32,8 +122,9 @@ views {
     daem.commands.status -> daem.services.native 'Assess the remaining selection'
     daem.services.native -> daem.services.readiness 'Pass current state, locked facts and qualified native inputs'
     daem.services.readiness -> daem.io.observe 'Observe selected supply, outputs and relations'
-    daem.services.readiness -> daem.owners.reconcile 'Build decisions from locked and qualified current facts'
+    daem.services.readiness -> daem.owners.reconcile 'Check control and assess changes at old and requested locations'
     daem.services.readiness -> daem.io.observe 'Check any key or skill whose removal depends on its absence'
+    daem.services.readiness -> daem.commands.status 'Return assessed entries and qualified comparison inputs'
     daem.commands.status -> daem.cli.run 'Return status facts and, for --diff, per-output comparisons'
     daem.cli.run -> daem.cli.present 'Render the status report, masking or omitting sensitive content'
   }
@@ -43,13 +134,17 @@ views {
     description '''
       List reports the original records, not the remainder that Status or Apply would assess after release.
       An exclusion removes a request, not a record. A locked setting alone cannot select a document.
-      Reconciliation checks ownership by address and presence per contribution, without planning aggregate writes.
+      A recorded project path can appear in both managed and blocked. A competing registration prevents
+      adoption even when the content matches. Reconciliation checks each contribution without planning writes.
+      It checks existing coverage before counting a requested key as unowned, even when the lock has changed.
+      Target filters narrow the report, not the records that can account for a registration.
       For hooks, exact matches account for recorded handlers first. An unmatched record could explain any
       remaining handler at that location, so none can be identified as unowned.
     '''
     link ../internal/workflow/list/output.go 'List outputs'
     link ../internal/workflow/readiness/inventory_selection.go 'Select requests and records before reading documents'
-    link ../internal/reconcile/build/projection/aggregate_inventory.go 'Classify settings independently of write decisions'
+    link ../internal/reconcile/build/control/checks.go 'Distinguish a checked absence from missing evidence'
+    link ../internal/reconcile/build/setting/inventory.go 'Check existing control and identify candidates for occupancy checks'
     link ../internal/realization/aggregate/codec/hook/codec.go 'Attribute installed handlers'
 
     daem.cli.run -> daem.commands.list 'List selected outputs'
@@ -59,7 +154,7 @@ views {
     daem.commands.list -> daem.services.readiness 'Select recorded uses and active requests'
     daem.commands.list -> daem.services.native 'Observe required native documents and check aliases'
     daem.commands.list -> daem.services.readiness 'Assess the same selection'
-    daem.services.readiness -> daem.io.observe 'Read paths, settings and ownership claims'
+    daem.services.readiness -> daem.io.observe 'Read selected outputs and check claims across targets'
     daem.services.readiness -> daem.owners.reconcile 'Classify unowned matches and ownership conflicts'
     daem.commands.list -> daem.cli.run 'Combine findings with the original management records'
     daem.cli.run -> daem.cli.present 'Render managed, unmanaged and blocked rows'
@@ -118,16 +213,19 @@ views {
   dynamic view nativeCapture {
     title 'Plan-bound capture of native values'
     description '''
-      Native config capture records selected values in a declaration source, not in the host document. Its confirmation
-      identity belongs to the capture plan. An interrupted capture can instead disclose a new, separately approved
-      recovery plan for its recorded file-set; that approval does not capture new values.
+      Capture writes selected values to a declaration source. Readiness checks both the requested keys
+      and any recorded file that covers them. A competing record prevents approval even if the values match.
+      After an interruption, a separate recovery plan covers the recorded file set without capturing new values.
     '''
+    link ../internal/workflow/nativeconfig/capture_ownership.go 'Compare selected reads with the recorded ownership units'
     link ../internal/workflow/configcapture/disclosure.go 'Capture approval identity'
     link ../internal/workflow/configcapture/execute.go 'Capture publication'
     link ../internal/workflow/configcapture/recovery.go 'File-set recovery approval and execution'
 
     daem.cli.run -> daem.commands.capture 'Select native capture and qualify its source destination'
     daem.commands.capture -> daem.services.native 'Read selected native values and ownership context'
+    daem.services.native -> daem.services.readiness 'Check selected units against records across targets'
+    daem.services.native -> daem.owners.reconcile 'Check control of each retained file or key'
     daem.commands.capture -> daem.cli.run 'Return plan and capture-specific approval identity'
     operator -> daem.cli.run 'Authorize that disclosed plan'
     daem.cli.run -> daem.commands.capture 'Execute the exact approved capture'
@@ -143,13 +241,15 @@ views {
       The presenter uses per-key blockers from Reconciliation to offer a preview with explicit selectors. A key-mode
       `replace agent-config` without `--key` still selects the declared set. With `--whole-document`, Readiness
       requires a dedicated file still owned exclusively by the named declaration. Neither mode changes ownership mode.
-      Both use Apply to plan, acquire leases, replan and journal the approved change. Human confirmation binds the
+      Both modes check for competing records across targets before offering a plan, even for unchanged values.
+      Apply plans the change, acquires leases, replans and journals the approved change. Human confirmation binds the
       disclosed plan; non-interactive writes require `--yes --expect-plan`. The fingerprint binds more than the masked preview.
     '''
     link ../internal/cli/replace.go 'Preview and exact approval token'
     link ../internal/cli/present/agent_config_guidance.go 'Selects keys for the suggested preview'
     link ../internal/workflow/apply/native_replacement.go 'Replacement planning and execution'
     link ../internal/workflow/readiness/native_file_replacement.go 'Exclusive ownership and whole-file assessment'
+    link ../internal/workflow/readiness/native_assessment.go 'Shared registration checks for capture and replacement'
     link ../test/cli/lifecycle/hostconfig/native_key_replace_recovery_test.go 'Recovery after a key or whole-document replacement'
 
     daem.cli.run -> daem.commands.apply 'Plan replacement for the named declaration and selection'

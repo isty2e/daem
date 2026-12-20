@@ -31,34 +31,14 @@ func PrepareApplyEffectPlan(input ApplyInput) (applyprogram.Plan, error) {
 		return applyprogram.Plan{}, err
 	}
 	operationID := journalpublication.PlanningOperationID()
-	managedOwnership, err := claimoperation.PlanManagedPaths(
-		input.ManagedPathEffects,
-		input.Owner,
-		input.Ownership,
-		operationID,
-	)
+	ownershipState, err := claimoperation.ForEffects(input.ManagedPathEffects, input.AggregateEffects, input.Owner, input.ClaimChecks, operationID)
 	if err != nil {
-		return applyprogram.Plan{}, fmt.Errorf(
-			"derive managed path ownership effect schedule: %w",
-			err,
-		)
-	}
-	aggregateOwnership, err := claimoperation.PlanAggregates(
-		input.AggregateEffects,
-		input.Owner,
-		input.Ownership,
-		operationID,
-	)
-	if err != nil {
-		return applyprogram.Plan{}, fmt.Errorf(
-			"derive managed aggregate ownership effect schedule: %w",
-			err,
-		)
+		return applyprogram.Plan{}, fmt.Errorf("bind ordinary ownership claims: %w", err)
 	}
 	return compileApplyEffectPlan(
 		transition,
 		managedSchedule,
-		claimoperation.NewState(managedOwnership, aggregateOwnership),
+		ownershipState,
 		input.AggregateEffects,
 	)
 }

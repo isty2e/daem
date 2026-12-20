@@ -209,6 +209,15 @@ homes for this workspace, see
 If another manifest owns the output or an overlapping config projection,
 matching content does not permit co-ownership.
 
+For example, if another workspace uses your project directory as its Codex
+home, its global `AGENTS.md` can occupy your project instruction path.
+`daem list outputs` keeps your local record under `managed` and shows the
+conflict under `blocked`. `daem status --diff` skips that file. To leave
+the other workspace’s file in place and give up only your project record,
+[exclude and release the instruction](cli.md#release) in your workspace.
+
+To regain control of the path:
+
 1. Run `daem list outputs --verbose` and identify the owning manifest and
    destination.
 2. If the existing owner is correct, edit or remove the declaration from that

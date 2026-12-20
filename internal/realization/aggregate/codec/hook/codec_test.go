@@ -628,3 +628,54 @@ func renderHookSet(
 	}
 	return rendered.Document()
 }
+
+type substitutedRender struct {
+	aggregate.Codec
+	source aggregate.Document
+	replay *aggregate.RenderedDocument
+}
+
+func (s substitutedRender) Render(_ aggregate.Document, plan aggregate.Plan) (aggregate.RenderedDocument, *aggregate.CodecFailure) {
+	if s.replay != nil {
+		return *s.replay, nil
+	}
+	return s.Codec.Render(s.source, plan)
+}
+
+func TestCompositionRequiresItsOwnRenderOnTheSuppliedImage(t *testing.T) {
+	placement, codec, selection := hookCodecFixture(t)
+	handlers := hookContributionSet(t, placement, hookContributionSpec{name: "alpha", event: "Stop", command: "alpha"})
+	before := renderHookSet(t, codec, selection, aggregate.AbsentDocument(), handlers)
+	snapshot, failure := codec.Read(before, selection)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	remove, err := aggregate.NewProjectionIntent(snapshot.States()[0], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := aggregate.NewPlan(snapshot, []aggregate.ProjectionIntent{remove})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := plan.Composition()
+	reply, failure := first.Render(codec, before)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	if expected, ok := first.Expected(reply.Result()); !ok || expected.States()[0].Present() {
+		t.Fatal("removal lost its own resulting state")
+	}
+	next := plan.Composition()
+	if _, ok := next.Expected(reply.Result()); ok {
+		t.Fatal("an earlier assessment authorized a new one")
+	}
+	if _, failure := next.Render(substitutedRender{Codec: codec, replay: &reply}, before); failure == nil {
+		t.Fatal("accepted a replay instead of the new codec result")
+	}
+	other := aggregate.ExistingDocument(append(before.Content(), ' '))
+	if _, failure := next.Render(substitutedRender{Codec: codec, source: other}, before); failure == nil {
+		t.Fatal("accepted a different image with the same handlers")
+	}
+}

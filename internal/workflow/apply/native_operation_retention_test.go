@@ -12,7 +12,6 @@ import (
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
-	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
 )
 
 func TestNativeOperationPreparationRetainsNoOpAdmission(t *testing.T) {
@@ -28,7 +27,7 @@ func TestNativeOperationPreparationRetainsNoOpAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := projectionbuild.BuildAggregateDecisions(planning)
+	decisions, err := planning.Assess()
 	if err != nil || len(decisions) != 1 || decisions[0].Kind() != reconcile.AggregateNoOp {
 		t.Fatal("fixture did not produce the actual no-op", err)
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/isty2e/daem/internal/operationplan"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
 
@@ -306,7 +305,7 @@ type globalCarrierBatchSettlementCallbacks struct {
 func requireCodexClaimHomes(ctx context.Context, paths daempaths.Paths, claims []durablecarrier.ManagedCarrierClaim) error {
 	var selected pathauthority.Reference
 	for _, claim := range claims {
-		if claim.Identity().Target() != target.TargetCodex {
+		if claim.Identity().Planning().Home == "" {
 			continue
 		}
 		recorded := claim.CodexHome()

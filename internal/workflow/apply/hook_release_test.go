@@ -10,6 +10,7 @@ import (
 
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/hostpath"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -341,7 +342,7 @@ command='other'
 `
 	first := strings.Replace(hookA, "echo A", "sh {hook_file:guard} first", 1)
 	second := strings.Replace(hookB, "echo B", "sh {hook_file:guard} second", 1)
-	for _, last := range []string{"release both", "remove", "upgrade"} {
+	for _, last := range []string{"release both", "remove", "upgrade", "blocked departure"} {
 		t.Run(last, func(t *testing.T) {
 			paths := documentProtectionCommandFixture(t, false)
 			source := filepath.Join(paths.ManifestRoot, "guard.sh")
@@ -384,6 +385,29 @@ command='other'
 					t.Fatal("shared script moved during release")
 				}
 				requireHookClaims(t, paths, 3)
+				if last == "blocked departure" {
+					writeApplyFile(t, paths.ManifestPath, hookHeader+other+asset+first)
+					input := releaseSettings(t, paths, alpha)
+					registerProjectInterference(t, paths, old, output.WholePathFootprint(), false)
+					state := keepSettingFile(t, paths.StatefilePath)
+					registry := keepSettingFile(t, paths.OwnershipRegistryPath)
+					plan, err := PlanDryRun(t.Context(), input)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer plan.Close()
+					if rows := plan.Reconciliation.ManagedPaths(); len(rows) != 1 || rows[0].Reason() != reconcile.ReasonOwnershipConflict || rows[0].MutatesState() {
+						t.Fatalf("unqualified script handoff: %+v", rows)
+					}
+					if _, err := PlanWrite(t.Context(), input); err == nil {
+						t.Fatal("accepted a script departure after a competing registration")
+					}
+					unchanged()
+					checkOld()
+					registry()
+					state()
+					return
+				}
 				if last == "upgrade" {
 					writeApplyFile(t, source, "echo updated\n")
 					applyPaths(t, releaseSettings(t, paths, alpha))

@@ -23,6 +23,7 @@ var limits = configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
 func TestComposedCodexMCPAndNativeValuesFromAbsentAndExistingDocuments(t *testing.T) {
 	for _, original := range []aggregate.Document{
 		aggregate.AbsentDocument(),
+		aggregate.ExistingDocument(nil),
 		aggregate.ExistingDocument([]byte("# keep root\nmodel='old'\nunmanaged=2026-10-23\n[mcp_servers.foreign]\n# keep server\ncommand='keep'\nargs=[]\n")),
 	} {
 		native := nativePort(t)
@@ -64,7 +65,7 @@ func TestComposedCodexMCPAndNativeValuesFromAbsentAndExistingDocuments(t *testin
 					t.Fatal("group expected state was not re-observed from final bytes")
 				}
 			}
-			if original.Exists() {
+			if original.ContentSize() != 0 {
 				for _, key := range []output.KeyPath{path(t, "unmanaged"), path(t, "mcp_servers", "foreign")} {
 					if !nativeValue(t, original, key).Equal(nativeValue(t, candidate.Document(), key)) {
 						t.Fatal("composition changed an unmanaged native value")
@@ -84,10 +85,11 @@ func TestComposedCodexMCPAndNativeValuesFromAbsentAndExistingDocuments(t *testin
 				!observe(t, mcp, restored.Document(), selectSets(t, server)).Equal(serverBefore) {
 				t.Fatal("group recovery did not restore both actual semantic baselines")
 			}
+			if restored.Document().Exists() != original.Exists() {
+				t.Fatal("combined recovery changed document presence")
+			}
 			if original.Exists() {
 				assertComments(t, original, restored.Document())
-			} else if restored.Document().Exists() {
-				t.Fatal("combined recovery retained a completely empty originally absent document")
 			}
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	daempaths "github.com/isty2e/daem/internal/paths"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/reconcile"
-	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -20,7 +19,7 @@ import (
 func nativeProjectCompletionFixture(t *testing.T, kind reconcile.AggregateDecisionKind, fresh bool) (readiness.Assessment, durablecarrier.PendingCarrierInstall) {
 	t.Helper()
 	input, baseline := nativeAggregatePlanningInput(t, kind)
-	decisions, err := projectionbuild.BuildAggregateDecisions(input)
+	decisions, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}

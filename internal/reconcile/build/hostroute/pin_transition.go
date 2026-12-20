@@ -2,7 +2,6 @@ package hostroute
 
 import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
-	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 )
 
@@ -11,20 +10,16 @@ func pinTransitionRelationAction(input RelationInput, item carrierRelationRecord
 		if !claim.Owner().Equal(input.CurrentOwner) || claim.Identity().RelationSubject() != ordinary.Subject() {
 			continue
 		}
-		transition, err := claim.PinTransitionTo(item.contract)
+		transition, err := claim.PinTransitionFor(item.Identity(), item.Request())
 		if err != nil {
 			if claim.RequireStable() != nil {
 				return ordinary.BlockForPinTransition(), nil
 			}
 			continue
 		}
-		key, err := relationobserve.NewCorrelationKey(claim.Identity().RelationSubject(), claim.Identity().ExpectedRelation())
+		before, err := carrierRelationCorrelation(claim.Identity(), input.Observations, reconciliation.ObservationRequireCurrent)
 		if err != nil {
 			return reconciliation.RelationAction{}, err
-		}
-		before, found := input.Observations.Correlation(key)
-		if !found {
-			before = relationobserve.Correlate(claim.Identity().ExpectedRelation(), relationobserve.UnsupportedInventory())
 		}
 		after, _ := ordinary.Correlation()
 		return reconciliation.NewPinTransitionAction(reconciliation.PinTransitionActionInput{
@@ -59,11 +54,10 @@ func pinTransitionExclusive(input RelationInput, records []carrierRelationRecord
 		}
 	}
 	for _, item := range records {
-		if item.contract.SubjectID() == before.Identity().RelationSubject() {
+		if item.Identity().RelationSubject() == before.Identity().RelationSubject() {
 			continue
 		}
-		identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(item.contract)
-		if err != nil || !admitted || durablecarrier.SharesPiGitFootprint(identity, transition.Identity()) {
+		if durablecarrier.SharesPiGitFootprint(item.Identity(), transition.Identity()) {
 			return false
 		}
 	}

@@ -21,7 +21,7 @@ import (
 // HumanPlanInput carries plan facts without execution or result-history authority.
 type HumanPlanInput struct {
 	comparisonBudget   *dryRunDiffCellBudget
-	Comparisons        map[topology.SubjectID]statusworkflow.Comparison
+	Comparisons        map[statusworkflow.Endpoint]statusworkflow.Comparison
 	ClaudeHookSettings durable.ClaudeHookSettings
 	Reconciliation     reconcile.Result
 	ScriptChanges      []reconcile.HookAssetChange
@@ -59,6 +59,7 @@ type PlanJSONInput struct {
 	CarrierReleases      []durablecarrier.ManagedCarrierIdentity
 	PathExclusions       []desired.ManagementUnit
 	HostRouteAttempts    []durableattempt.HostRouteAttempt
+	Guidance             []Guidance
 	Diagnostics          []findings.Diagnostic
 	MCPStatuses          []MCPStatus
 }
@@ -87,6 +88,7 @@ type planJSONOutput struct {
 	CarrierAbsences      []carrierAbsenceActionJSON  `json:"carrier_absence_actions,omitempty"`
 	CarrierHandoffs      *carrierHandoffsJSON        `json:"carrier_handoffs,omitempty"`
 	HostRouteAttempts    []hostRouteAttemptJSON      `json:"host_route_attempts,omitempty"`
+	Guidance             []jsonGuidance              `json:"guidance,omitempty"`
 	Diagnostics          []planJSONDiagnostic        `json:"diagnostics"`
 	MCPStatuses          []MCPStatus                 `json:"mcp_statuses,omitempty"`
 	PermissionProtection *permissionProtectionJSON   `json:"permission_protection,omitempty"`
@@ -249,6 +251,7 @@ func PrintPlanJSON(output io.Writer, input PlanJSONInput) error {
 		CarrierAbsences:   carrierAbsenceJSONActions(reconciliation.CarrierAbsences()),
 		CarrierHandoffs:   carrierHandoffsJSONFor(reconciliation, nil, carrierAdoptionPlanned, nil),
 		HostRouteAttempts: hostRouteAttempts,
+		Guidance:          guidanceJSON(input.Guidance),
 		Diagnostics:       planJSONDiagnostics(input.Diagnostics),
 		MCPStatuses:       input.MCPStatuses,
 	}

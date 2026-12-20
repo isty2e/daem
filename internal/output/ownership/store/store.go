@@ -154,7 +154,7 @@ func (store Store) newPathAuthorityObservationSession() (*pathAuthorityObservati
 // LoadForClaimRemovals reads the registry while admitting a missing path only
 // for an exact expected claim that durable recovery is authorized to remove.
 // Every registry and claim-authority traversal consumes the caller's recovery
-// planning budget before filesystem observation begins.
+// phase budget before filesystem observation begins.
 func (store Store) LoadForClaimRemovals(
 	ctx context.Context,
 	expected []ownership.Claim,
@@ -220,6 +220,11 @@ func decodePersistedRegistryForClaimRemovals(
 	document, err := decodePersistedDocument(ctx, content, expected, observations)
 	if err != nil {
 		return ownership.Registry{}, err
+	}
+	if len(expected) != 0 || len(observations.missingDocuments) != 0 {
+		return document.registry.WithObservedClaimPrefixes(func(path pathauthority.Exact) int {
+			return observations.byPath[document.locator(path)].ExistingPrefixDepth()
+		}), nil
 	}
 	return document.registry, nil
 }

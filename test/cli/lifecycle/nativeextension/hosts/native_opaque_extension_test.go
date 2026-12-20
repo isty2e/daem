@@ -5,6 +5,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	applyworkflow "github.com/isty2e/daem/internal/workflow/apply"
 	"github.com/isty2e/daem/test/testkit"
+	"github.com/isty2e/daem/test/testkit/clijson"
 	"github.com/isty2e/daem/test/testkit/nativefixture"
 )
 
@@ -308,6 +310,31 @@ func TestNativeOpaqueNamespaceAliasRefusesBeforePrefix(t *testing.T) {
 	}
 	testkit.AssertFileContent(t, fixture.keyFile, "foreign=true\n# retained native note\n")
 	testkit.AssertFileContent(t, fixture.calls, "install\n")
+}
+
+func TestNativeOpaqueCommandCannotUseDeferredUnreadableSettings(t *testing.T) {
+	fixture := newNativeOpaqueFixture(t, nativeOpaqueHosts[1], target.ScopeGlobal)
+	if err := os.Chmod(fixture.keyFile, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(fixture.keyFile); !errors.Is(err, os.ErrPermission) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Skip("test user can read mode 000 files")
+	}
+	code, stdout, stderr := fixture.run("apply", "--ignore", "--yes", "--json")
+	result := clijson.DecodeApplyResult(t, []byte(stdout))
+	if code == 0 || !result.HasErrors || len(result.DeferredOutputs) != 1 || len(result.HostRouteAttempts) != 0 {
+		t.Fatalf("expected deferral and refusal before the plugin command: %d %s %s", code, stdout, stderr)
+	}
+	testkit.AssertFileContent(t, fixture.calls, "install\n")
+	if err := os.Chmod(fixture.keyFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testkit.AssertFileContent(t, fixture.keyFile, "foreign=true\n# retained native note\n")
+	fixture.require(t, "apply", "--ignore", "--yes")
+	testkit.AssertFileContent(t, fixture.calls, "install\ninstall\n")
 }
 
 func TestNativeOpaqueInterruptedCommandsRecoverWithoutReplay(t *testing.T) {

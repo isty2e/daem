@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired/entity"
@@ -57,17 +58,23 @@ func TestBuildCanonicalizesAliasesAndFindsOverlappingClaim(t *testing.T) {
 		t.Fatalf("ProjectionContract returned error: %v", err)
 	}
 
+	project := outputtest.Parse(t, ".codex/config.toml")
 	result, err := Build(Input{
 		Paths: paths,
 		Resolver: func(output.Destination) (string, error) {
 			return filepath.Join(aliasHome, ".codex", "config.toml"), nil
 		},
-		Aggregates: []aggregate.ProjectionAddress{contract.Address()},
-		Selection:  selection,
-		Registry:   registry,
+		ManagedPaths: []ManagedPathInput{{Scope: target.ScopeProject, Destination: project, ConsumerTargets: []target.Target{target.TargetCodex}}},
+		Aggregates:   []aggregate.ProjectionAddress{contract.Address()},
+		Selection:    selection,
+		Registry:     registry,
 	})
 	if err != nil {
 		t.Fatalf("Build returned error: %v", err)
+	}
+	check, ok := result.ControlFacts.CheckFor(observe.PathUnit(project))
+	if !ok || len(check.Claims.Confirmed) != 1 || !check.Claims.Confirmed[0].Equal(claim) {
+		t.Fatalf("project path missed the key claim through a directory alias: %+v", check)
 	}
 	if len(result.Observations) != 1 {
 		t.Fatalf("observation count = %d, want 1", len(result.Observations))
@@ -150,8 +157,11 @@ func TestBuildDeduplicatesManagedPathAndStateAndFiltersSelection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build returned error: %v", err)
 	}
-	if len(result.Observations) != 1 || resolverCalls != 1 {
-		t.Fatalf("observations=%d resolverCalls=%d, want 1/1", len(result.Observations), resolverCalls)
+	if _, checked := result.ControlFacts.CheckFor(observe.PathUnit(outputtest.Parse(t, "project"))); !checked {
+		t.Fatal("selected project installation was not checked")
+	}
+	if len(result.Observations) != 1 || resolverCalls != 2 {
+		t.Fatalf("observations=%d resolverCalls=%d, want 1 global registration check and 2 locations", len(result.Observations), resolverCalls)
 	}
 }
 
@@ -185,6 +195,49 @@ func testManagedPathState(
 		t.Fatal(err)
 	}
 	return state
+}
+
+func TestBuildSkipsOnlyDocumentsUnderAnUnavailableHome(t *testing.T) {
+	root := canonicalRoot(t)
+	selection, err := targetselection.ForDiagnostics([]string{"codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := func(id aggregate.MCPPlacementID) aggregate.ProjectionAddress {
+		t.Helper()
+		placement, ok := aggregate.MCPPlacementForID(id)
+		if !ok {
+			t.Fatalf("unknown placement %q", id)
+		}
+		contract, err := placement.ProjectionContract("search")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return contract.Address()
+	}
+	project := address(aggregate.MCPPlacementCodexProject)
+	global := address(aggregate.MCPPlacementCodexGlobal)
+	result, err := Build(Input{
+		Paths: testPaths(root), Selection: selection, Registry: outputownership.EmptyRegistry(),
+		ReportLocationFailures: true, UnavailableHome: output.RootCodexHome,
+		Aggregates:         []aggregate.ProjectionAddress{project},
+		RecordedAggregates: []aggregate.ProjectionAddress{global},
+		Resolver: func(destination output.Destination) (string, error) {
+			if destination != project.Document().AggregateRoot() {
+				t.Fatalf("unexpected lookup under unavailable home: %q", destination)
+			}
+			return filepath.Join(root, ".codex", "config.toml"), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.ControlFacts.Unlocated(global.Document()) {
+		t.Fatal("recorded global document must be marked unavailable to readers")
+	}
+	if _, checked := result.ControlFacts.CheckFor(observe.DocumentUnit(project.Document(), project.Footprint())); !checked {
+		t.Fatal("project document was not checked")
+	}
 }
 
 func TestBuildObservesSelectedGlobalAggregateProjectionAtExactContentPath(t *testing.T) {

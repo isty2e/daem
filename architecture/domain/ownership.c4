@@ -18,11 +18,13 @@ model {
       description '''
         `ownership.ManagedAddress` combines `pathauthority.Exact` with a whole-path or key footprint. Exact equality
         compares path identity and footprint. An overlap can also follow from path ancestry or intersecting key scopes.
-        `MayOverlap` conservatively excludes possible conflicts with legacy namespace evidence; it proves neither
-        equality nor containment. A provisional path is likewise not an exact address. `ownership.LogicalKey`
+        `ownership.Placement` also represents missing entries whose exact address is not yet known. The comparison
+        separates confirmed intersections from possible ones, including a claim below a missing tree. Even when
+        two paths share a prefix, incompatible filesystem semantics leave the overlap uncertain. `ownership.LogicalKey`
         (portable destination and footprint) identifies an operation row, not a physical write capability.
       '''
-      link ../../internal/output/ownership/address.go 'Exact and possible overlap'
+      link ../../internal/output/ownership/address.go 'Address and footprint'
+      link ../../internal/output/ownership/intersection.go 'Compare exact and provisional placements'
       link ../../internal/output/ownership/legacy_native_overlap_test.go 'Uncertain overlap is not equality'
       link ../../internal/output/ownership/logical_key.go 'Logical operation key'
     }
@@ -31,11 +33,16 @@ model {
         `ownership.Registry` tracks output facts. It admits disjoint key claims on one physical document but
         rejects overlapping addresses, including whole path versus any key. Ordinary output claims are planned
         for global placements; native document selection also covers project-scope claimed documents and keys.
-        Project work has its own project-root evidence and can still be fenced by Registry facts. Host carrier
-        claims are kept in a distinct registry, not this one.
+        An ordinary project installation claims nothing. It still needs a clear check against active claims and
+        reservations, even those held by its own workspace. Host carrier claims use a separate registry.
+        An exact key can include missing names. During recovery on macOS the reader tracks how much of
+        each claim path still exists. Rollback uses this information and the journal to tell sibling paths
+        apart. The registry stores neither the observed depths nor the journal evidence.
       '''
       link ../../internal/output/ownership/registry.go 'Registry fact families and validation'
-      link ../../internal/effect/execute/claimoperation/plan.go 'Ordinary claim planning'
+      link ../../internal/output/ownership/store/store.go 'Qualify claim paths against the current filesystem'
+      link ../../internal/reconcile/build/control/checks.go 'Check interference in both scopes'
+      link ../../internal/effect/execute/claimoperation/plan.go 'Plan ordinary global claim changes'
       link ../../internal/effect/journal/document/selection.go 'Native claim selection'
       link ../../internal/workflow/apply/authority.go 'Project-root authority and Registry exclusions'
     }
@@ -43,17 +50,21 @@ model {
       description '''
         `ownership.Claim` is reserved or active. A reserved claim excludes competitors and carries exactly one
         operation ID. An active claim has no operation ID and supplies settled ownership for update or removal,
-        subject to the effect's other checks. Equal live data, a document binding, a source lock, or a conditional
-        acquire intent cannot stand in for this durable fact.
+        subject to the effect\'s other checks. Equal live data, a document binding, a source lock, or a conditional
+        acquire intent cannot stand in for this durable fact. A claim names no declaration or target. Several
+        compatible hook handlers can share one claim. Readiness matches the owner, entry and footprint
+        against records from every target, including those outside the report.
       '''
       link ../../internal/output/ownership/claim.go 'Claim identity and state-dependent fields'
+      link ../../internal/assurance/observe/ownership/registrations.go 'Current placements and retained bindings by footprint'
       link ../../internal/output/ownership/registry_test.go 'Disjoint keys versus overlapping claims'
     }
     documentBinding = domainObject 'Native document binding' 'One exact physical namespace per owner and destination.' {
       description '''
         `ownership.DocumentBinding` records the selected physical namespace for an owner and portable destination.
-        A physical document can have several bindings. A binding grants neither exclusive ownership nor permission
-        to write. Before/after membership determines whether a binding is retained, created, or retired. Changing
+        A physical document can have several bindings. If a path now leads to a different file, its binding
+        still identifies the recorded location. It cannot authorize a write at either location on its own.
+        Membership before and after the operation determines which bindings to keep, add or retire. Changing
         the exact target of an existing binding requires explicit transfer rather than accepting an alias retarget.
       '''
       link ../../internal/output/ownership/document_binding.go 'Binding identity and target'
@@ -87,7 +98,7 @@ model {
   daem.owners.outputIdentity.claim .domainRelation daem.owners.outputIdentity.managedAddress 'Claims exactly one address'
   daem.owners.outputIdentity.claim .domainRelation daem.owners.assurance.stateAuthority 'Belongs to one State owner'
   daem.owners.outputIdentity.documentBinding .domainRelation daem.owners.assurance.stateAuthority 'Keyed by this owner and a destination'
-  daem.owners.outputIdentity.documentBinding .domainRelation daem.owners.assurance.physicalPath 'Binds to a verified physical document'
+  daem.owners.outputIdentity.documentBinding .domainRelation daem.owners.assurance.physicalPath 'Records the physical entry at registration'
   daem.owners.outputIdentity.permissionProtection .domainRelation daem.owners.assurance.stateAuthority 'Records the invocation owner'
   daem.owners.outputIdentity.permissionProtection .domainRelation daem.owners.outputIdentity.documentBinding 'Captures each protected document’s binding cohort'
   daem.owners.assurance.carrierClaim .domainRelation daem.owners.assurance.stateAuthority 'Uses the same State owner key, not an output claim'
@@ -100,13 +111,20 @@ views 'Domain model' {
     description '''
       Two State owners can hold disjoint key footprints in one physical document. A whole-file claim overlaps
       all of them. Separately, a pending invocation protects the entire document even if the Registry has no
-      claims. A binding tells daem where the logical document is; it cannot authorize a write to it.
+      claims. A binding records where a document was managed. Its current route can compete at a different
+      file without moving the binding or the claim.
     '''
     link ../../internal/output/ownership/registry_test.go 'Overlapping and disjoint claims'
     link ../../internal/output/ownership/protection_test.go 'Protection fences with zero claims'
-    include daem.owners.assurance.stateAuthority, daem.owners.assurance.physicalPath, daem.owners.outputIdentity.footprint,
-      daem.owners.outputIdentity.managedAddress, daem.owners.outputIdentity.registry, daem.owners.outputIdentity.claim,
-      daem.owners.outputIdentity.documentBinding, daem.owners.outputIdentity.permissionProtection
+    include
+      daem.owners.assurance.stateAuthority,
+      daem.owners.assurance.physicalPath,
+      daem.owners.outputIdentity.footprint,
+      daem.owners.outputIdentity.managedAddress,
+      daem.owners.outputIdentity.registry,
+      daem.owners.outputIdentity.claim,
+      daem.owners.outputIdentity.documentBinding,
+      daem.owners.outputIdentity.permissionProtection
     exclude * -> * where kind is not domainRelation
   }
 }

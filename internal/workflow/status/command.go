@@ -32,7 +32,6 @@ import (
 	"github.com/isty2e/daem/internal/supply/artifact"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
-	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -46,7 +45,7 @@ type CommandInput struct {
 }
 
 type CommandResult struct {
-	Comparisons             map[topology.SubjectID]Comparison
+	Comparisons             map[Endpoint]Comparison
 	ClaudeHookSettings      durable.ClaudeHookSettings
 	PermissionProtection    ownershipobserve.ProtectionObservation
 	ManifestPath            string
@@ -75,6 +74,7 @@ func (result CommandResult) CheckClean() bool {
 		len(result.Reconciliation.PendingManagedPaths()) == 0 &&
 		len(result.Reconciliation.PendingAggregates()) == 0 &&
 		len(result.Reconciliation.NativeNarrowings()) == 0 &&
+		len(result.Reconciliation.ConversionMoves()) == 0 &&
 		result.Reconciliation.RelationsCheckClean() &&
 		!result.Reconciliation.HasNonExactRelationOrders() &&
 		!result.Reconciliation.HasBlockedCarrierAdoptions() &&
@@ -98,17 +98,17 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 		return result, err
 	}
 
+	resolver := destinationResolver(loaded.Paths).ForBudget(budget)
 	var readbacks *liveobserve.Readbacks
 	if input.ShowDiff {
 		members := artifact.NewMemberDigests(16 << 20)
-		readbacks = &liveobserve.Readbacks{MemberDigests: members}
+		readbacks = &liveobserve.Readbacks{Resolver: resolver, MemberDigests: members}
 		loaded.SourceEpoch.MemberDigests = members
 	}
-	resolver := liveobserve.DestinationResolver(destinationResolver(loaded.Paths).ForBudget(budget).Resolve)
 	assessmentInput := readiness.Input{
 		Context:                 reconcile.ContextInspect,
 		Paths:                   loaded.Paths,
-		Resolver:                resolver,
+		Resolver:                resolver.Resolve,
 		Readbacks:               readbacks,
 		Environment:             loaded.RuntimeEnvironment,
 		Lockfile:                loaded.Lockfile,
@@ -147,8 +147,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	result.Reconciliation = assessment.Reconciliation
 	result.ScriptChanges = append(result.ScriptChanges, assessment.ScriptChanges(false)...)
 	if input.ShowDiff {
-		native, _ := operation.NativeInput()
-		result.Comparisons, err = comparisons(ctx, assessment, loaded, readbacks, resolver, &native)
+		result.Comparisons, err = comparisons(ctx, assessment.Inspection)
 	}
 	if err = errors.Join(err, operation.Close()); err != nil {
 		return result, err
@@ -167,6 +166,7 @@ func Run(ctx context.Context, input CommandInput) (_ CommandResult, returnErr er
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	result.Diagnostics = append(result.Diagnostics, diagnose.ConversionDiagnostics(result.Reconciliation)...)
 	result.LockOnly = readiness.SelectedUnsupportedProjections(
 		loaded.RuntimeEnvironment,
 		loaded.Selection,

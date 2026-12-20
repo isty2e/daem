@@ -9,7 +9,6 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
-	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -28,6 +27,9 @@ func (result Result) OutputConflicts(
 	approved HookAssetSettlements,
 	paths []observe.ManagedPathEvidence,
 ) []OutputConflict {
+	if len(result.conversionMoves) != 0 {
+		return nil
+	}
 	decisions := result.Decisions()
 	if !approved.Empty() {
 		decisions = withPendingHookAssetDecisions(decisions, approved, paths)
@@ -148,9 +150,7 @@ func (result Result) conflictDependencies(
 	}
 
 	for _, document := range result.aggregates {
-		if document.CodecContractID().IsPiMCP() {
-			document.piMCPDependencies(couple, link)
-		}
+		document.mcpDependencies(couple, link)
 		_, native := aggregate.AgentConfigSyntaxForCodec(document.CodecContractID())
 		var byKey map[output.KeyPath]topology.SubjectID
 		if native {
@@ -227,11 +227,11 @@ func (result Result) conflictDependencies(
 
 // A retained legacy entry cannot be upgraded separately from a sibling
 // retirement. By contrast, only an insertion depends on freeing a name.
-func (document AggregateDecision) piMCPDependencies(couple func([]topology.SubjectID), link func(topology.SubjectID, topology.SubjectID)) {
+func (document AggregateDecision) mcpDependencies(couple func([]topology.SubjectID), link func(topology.SubjectID, topology.SubjectID)) {
 	var legacy []topology.SubjectID
 	upgrading := false
-	drops := make(map[string][]topology.SubjectID)
-	adds := make(map[string]topology.SubjectID)
+	drops := make(map[aggregate.MCPNameToken][]topology.SubjectID)
+	adds := make(map[aggregate.MCPNameToken]topology.SubjectID)
 	for _, projection := range document.projections {
 		for _, state := range projection.previous {
 			if state.Contribution().CodecContractID().IsLegacyPiMCP() {
@@ -243,12 +243,8 @@ func (document AggregateDecision) piMCPDependencies(couple func([]topology.Subje
 			continue
 		}
 		subject := projection.deltas[0].subject
-		name, ok := topologymcp.ServerID(subject)
+		key, ok := projection.serverName.Token()
 		if !ok {
-			continue
-		}
-		key, err := aggregate.PiMCPNamespace(name)
-		if err != nil {
 			continue
 		}
 		switch {
@@ -294,7 +290,7 @@ func (decision Decision) configurationPlacement() (string, configurationPlacemen
 	return "", configurationPlacement{}, false
 }
 
-func ordinaryObservationConflict(failure observe.AggregateObservationFailure) bool {
+func ordinaryObservationConflict(failure observe.AggregateReadFailure) bool {
 	switch failure.Reason() {
 	case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey,
 		aggregate.CodecFailureSelectedShapeUnsupported, aggregate.CodecFailurePreservationUndefined:

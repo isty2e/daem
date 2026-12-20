@@ -157,8 +157,12 @@ func classifyClaimTransitions(
 	before, prepared, after, rollbackEligible, finalizeEligible = true, true, true, true, true
 	for _, transition := range transitions {
 		actual := ownership.NoClaim()
-		if claim, present := registry.Conflict(transition.Address()); present {
-			actual, _ = ownership.PresentClaim(claim)
+		hits, err := registry.CompareClaims(transition.Address().Placement())
+		if err != nil || len(hits.Possible) != 0 || len(hits.Confirmed) > 1 {
+			return false, false, false, false, false
+		}
+		if len(hits.Confirmed) == 1 {
+			actual, _ = ownership.PresentClaim(hits.Confirmed[0])
 		}
 		matchesBefore := actual.Equal(transition.Before())
 		matchesPrepared := actual.Equal(transition.Prepared())

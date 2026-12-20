@@ -42,10 +42,21 @@ func TestLegacyNativeNamespaceConflictIsNotExactOwnership(t *testing.T) {
 		if conflict, present := registry.Conflict(pair[1]); !present || !conflict.Equal(claim) {
 			t.Fatal("foreign legacy/native collision was invisible")
 		}
-		err = registry.RequireWriteExclusion(foreign.Key(), []ManagedAddress{pair[1]}, nil, nil, nil)
+		clear, err := NewClaimConvergence(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = registry.RequireWriteExclusion(foreign.Key(), clear, []ManagedAddress{pair[1]}, nil, nil, nil)
 		var conflict *ForeignClaimError
 		if !errors.As(err, &conflict) {
 			t.Fatal("possible legacy/native collision did not exclude foreign writes", err)
+		}
+		retained, err := NewClaimConvergence([]ClaimChange{retainForWriteTest(t, claim)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := registry.RequireWriteExclusion(owner.Key(), retained, []ManagedAddress{pair[1]}, nil, nil, nil); err == nil {
+			t.Fatal("possible overlap with a recorded claim was treated as exact coverage")
 		}
 	}
 }

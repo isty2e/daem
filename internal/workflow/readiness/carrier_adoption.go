@@ -45,7 +45,11 @@ func AssessCarrierAdoption(ctx context.Context, input Input, request desired.Man
 	if err != nil {
 		return Assessment{}, err
 	}
-	intents, err := reconcilehostroute.NewAdoptionIntents(input.Lockfile, contracts)
+	declared, err := reconcilehostroute.BindCarrierDeclarations(input.Lockfile, contracts)
+	if err != nil {
+		return Assessment{}, err
+	}
+	intents, err := declared.Adoption()
 	if err != nil {
 		return Assessment{}, err
 	}
@@ -90,7 +94,7 @@ func AssessCarrierAdoption(ctx context.Context, input Input, request desired.Man
 		return Assessment{}, err
 	}
 	observations, err := resolveCarrierObservations(ctx, relationhost.Input{
-		Paths: input.Paths, Contracts: intents.ObservableContracts(), Selection: input.Selection, PathBudget: budget,
+		Paths: input.Paths, Contracts: contracts, Selection: input.Selection, PathBudget: budget,
 	}, input.RelationObservations)
 	if err != nil {
 		return Assessment{}, err
@@ -123,5 +127,9 @@ func AssessCarrierAdoption(ctx context.Context, input Input, request desired.Man
 	if result.HasErrors() {
 		return Assessment{}, fmt.Errorf("cannot adopt the selected extension relations")
 	}
-	return Assessment{StatePath: input.Paths.StatefilePath, CurrentState: state, GlobalCarrierClaims: global, Owner: own.Owner, OwnerReference: own.OwnerReference, SelectedTargets: targets, RelationObservations: observations, Reconciliation: result}, nil
+	assessment := Assessment{StatePath: input.Paths.StatefilePath, CurrentState: state, GlobalCarrierClaims: global, Owner: own.Owner, OwnerReference: own.OwnerReference, SelectedTargets: targets, RelationObservations: observations, Reconciliation: result}
+	if err := assessment.bindNativeDocuments(ctx, input.Native, nil); err != nil {
+		return Assessment{}, err
+	}
+	return assessment, nil
 }

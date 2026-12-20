@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
@@ -501,18 +503,21 @@ func TestApplyRollsBackMixedAggregateProjectionRowsAfterStatefileFailure(t *test
 
 	desiredItems := managedAggregateItems(t, alphaAfter, gamma, adopt)
 	previousItems := managedAggregateItems(t, alphaBefore, beta, gamma)
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Locked:                 managedLockedSection(t, alphaAfter, gamma, adopt),
-		Expected:               []lock.LockedSubjectContract{alphaAfter, gamma, adopt},
-		Desired:                desiredItems,
-		States:                 managedAggregateStates(t, previousItems),
-		Evidence:               []observe.AggregateEvidence{managedAggregateEvidence(t, beforeItems, before)},
-		SelectedTargets:        testSelectedTargets(t, target.TargetClaudeCode),
-		ManageUnmanagedMatches: true,
-		Codecs:                 testAggregateCodecs(),
-	})
+	evidence := managedAggregateEvidence(t, beforeItems, before)
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: reconcileprojection.DocumentBinding{
+			Settings:        ownershiptest.Unclaimed(evidence),
+			Locked:          managedLockedSection(t, alphaAfter, gamma, adopt),
+			Expected:        []lock.LockedSubjectContract{alphaAfter, gamma, adopt},
+			Desired:         desiredItems,
+			States:          managedAggregateStates(t, previousItems),
+			SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
+			Codecs:          testAggregateCodecs(),
+		},
+		Evidence: []observe.AggregateEvidence{evidence}, ManageUnmanagedMatches: true,
+	}).Assess()
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assess document: %v", err)
 	}
 	effects, err := effectpreparation.AggregateEffects(decisions)
 	if err != nil {

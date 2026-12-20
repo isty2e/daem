@@ -13,6 +13,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/pathauthority/pathtest"
@@ -43,6 +44,7 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/ownershiptest"
 )
 
 func TestOrdinaryApplyReservesRegistryOnlyForMissingState(t *testing.T) {
@@ -777,7 +779,8 @@ func applyAuthorityTestPlan(t *testing.T) commandPlan {
 			),
 		},
 		assessment: readiness.Assessment{
-			StatePath: paths.StatefilePath,
+			ApprovalRegistry: ownershipobserve.ForApproval(ownership.EmptyRegistry()),
+			StatePath:        paths.StatefilePath,
 		},
 		context: commandContext{
 			Paths:              paths,
@@ -893,8 +896,7 @@ func applyAuthorityManagedPathPlan(
 		SelectedTargets:    selectedTargets,
 		SupplyObservations: []observe.ExactSupplyObservation{supplyObservation},
 		Evidence:           []observe.ManagedPathEvidence{pathEvidence},
-		Owner:              owner,
-		Ownership:          ownershipEvidence,
+		Settings:           ownershiptest.Paths(owner, ownershipEvidence, pathEvidence),
 	})
 	if err != nil {
 		t.Fatal(err)

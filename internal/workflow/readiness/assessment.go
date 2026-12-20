@@ -14,11 +14,11 @@ import (
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -28,10 +28,11 @@ import (
 	commandhook "github.com/isty2e/daem/internal/realization/aggregate/hook"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
+	"github.com/isty2e/daem/internal/realization/profile"
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
-	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
@@ -39,6 +40,8 @@ import (
 )
 
 type Assessment struct {
+	Inspection             InspectionComparisons
+	Preview                CopyPreviews
 	StatePath              string
 	CurrentState           durable.Snapshot
 	GlobalCarrierClaims    durablecarrier.GlobalCarrierClaims
@@ -48,27 +51,64 @@ type Assessment struct {
 	MCPProjections         []mcpobserve.LockedProjectionObservation
 	Reconciliation         reconcile.Result
 	RelationObservations   relationobserve.Batch
-	SequenceEdits          []selecteddoc.SelectedDocumentEdit
+	Orders                 []OrderWork
 	Owner                  stateauthority.Authority
 	OwnerReference         pathauthority.Reference
 	Ownership              []observe.OwnershipObservation
+	Settings               setting.Control
 	OrdinaryCodexHome      pathauthority.Reference
 	SelectedTargets        reconcile.SelectedTargets
 	NativeSources          []lockobserve.NativeSourceObservation
+	WholeSources           []lock.LockedSubjectContract
+	Documents              setting.DocumentCohort
+	Sequences              DocumentSequences
+	Preservation           setting.Preservation
 	NativeApproval         []journalobservation.ApprovalEvidence
+	NativeUnavailable      []*journalnamespace.UnavailableDocument
+	nativeFailures         map[aggregate.DocumentAddress]error
 	removalSources         keyMemberships
-	nativeRegistry         ownership.Registry
+	ApprovalRegistry       ownershipobserve.RegistryEvidence
 	hooks                  topologyhook.Model
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
 }
 
+// OrdinaryClaimChecks supplies registration prerequisites from the same
+// assessment as the prepared effects. Ownership is the approval encoding.
+func (assessment Assessment) OrdinaryClaimChecks() observe.ClaimChecks {
+	return assessment.Settings.Physical.Facts.ClaimChecks
+}
+
+func (assessment Assessment) RequireNativeBaseline(documents []aggregate.DocumentAddress) error {
+	for _, alias := range documents {
+		if err := assessment.nativeFailures[alias]; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scriptInventory(state durable.Snapshot) reconcile.ScriptInventory {
+	var inventory reconcile.ScriptInventory
+	for _, path := range state.ManagedPaths() {
+		if path.IsHookAsset() {
+			inventory.Files = append(inventory.Files, path)
+		}
+	}
+	for _, row := range state.ManagedAggregates() {
+		if _, hook := aggregate.HookPlacementForCodec(row.Contribution().CodecContractID()); hook {
+			inventory.Handlers = append(inventory.Handlers, row.Subject())
+		}
+	}
+	return inventory
+}
+
 func (assessment Assessment) ScriptChanges(allowDeferral bool) []reconcile.HookAssetChange {
-	return assessment.Reconciliation.ScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, allowDeferral)
+	return assessment.Reconciliation.ScriptChanges(scriptInventory(assessment.CurrentState), assessment.installedHookUses, assessment.desiredHookUses, allowDeferral)
 }
 
 func (assessment Assessment) RemainingScriptChanges(selection reconcile.SelectedProjections) []reconcile.HookAssetChange {
-	return assessment.Reconciliation.RemainingScriptChanges(assessment.CurrentState, assessment.installedHookUses, assessment.desiredHookUses, true, selection)
+	return assessment.Reconciliation.RemainingScriptChanges(scriptInventory(assessment.CurrentState), assessment.installedHookUses, assessment.desiredHookUses, true, selection)
 }
 
 func (assessment Assessment) HookAssetSettlements() reconcile.HookAssetSettlements {
@@ -83,12 +123,6 @@ func (assessment Assessment) OutputConflicts(
 	return assessment.Reconciliation.OutputConflicts(
 		assessment.hooks, assessment.installedHookUses, pending, assessment.ManagedPathEvidence,
 	)
-}
-
-// NativeObservedDocuments exposes only comparison facts from the already
-// qualified native read, not closed roots or a publishable Registry candidate.
-func (assessment Assessment) NativeObservedDocuments(scope ownership.DocumentScope) (ownership.DocumentRegistryView, error) {
-	return assessment.nativeRegistry.Documents(scope)
 }
 
 // Input contains canonical inputs for shared non-mutating apply/status
@@ -206,7 +240,7 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 	if err != nil {
 		return Assessment{}, err
 	}
-	if _, err := prepareNativeAssessmentSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
+	if _, err := verifyNativeSources(ctx, input, currentState, *sourceEpoch, inspection); err != nil {
 		return Assessment{}, NativeAssessmentError(err)
 	}
 	if native.removals != nil {
@@ -217,7 +251,68 @@ func Assess(ctx context.Context, input Input) (Assessment, error) {
 			}
 		}
 	}
+	if input.Native != nil && input.Context != reconcile.ContextInspect {
+		if err := assessment.bindNativeDocuments(ctx, input.Native, native.configurations); err != nil {
+			return Assessment{}, NativeAssessmentError(err)
+		}
+	}
+	if err := assessment.bindNativeEvidence(input.Native); err != nil {
+		return Assessment{}, err
+	}
+	switch {
+	case input.Context == reconcile.ContextInspect && input.Readbacks != nil:
+		sources := normalizedPathSources(input.Lockfile.Locked, sourceEpoch, supplies)
+		assessment.Inspection, err = assessment.inspectionComparisons(ctx, sources, input.Native, input.Readbacks)
+	case input.Context == reconcile.ContextDryRun && !assessment.Reconciliation.HasErrors():
+		sources := normalizedPathSources(input.Lockfile.Locked, sourceEpoch, supplies)
+		assessment.Preview, err = assessment.copyPreviews(ctx, sources)
+	}
+	if err != nil {
+		return Assessment{}, err
+	}
 	return assessment, nil
+}
+
+// Bind read adapters only to the observations from this source epoch. Skill
+// verification can replay a materialization that is already closed here.
+func normalizedPathSources(locked lock.LockedSection, epoch *lockobserve.SourceEpoch, supplies []observe.ExactSupplyObservation) pathSources {
+	sources := make(pathSources)
+	for _, supply := range supplies {
+		if supply.Stale() {
+			continue
+		}
+		contract, found := locked.Subject(supply.Subject())
+		if !found {
+			continue
+		}
+		id := contract.EntityID()
+		if members := supply.TreeMembers(); members.Known() {
+			files, omitted := epoch.MemberDigests.Files(supply.Subject().String())
+			sources[id] = pathSource{tree: &MemberEvidence{Members: members, Files: files, Omitted: omitted}}
+			continue
+		}
+		if placement, native := contract.AgentConfigPlacement(); native && placement.UsesKeyOwnership() {
+			continue
+		}
+		identity, exact := contract.ExactSupply()
+		resolution, err := epoch.FileResolution(id)
+		if exact && err == nil && identity.Equal(resolution.Identity()) {
+			sources[id] = pathSource{file: &verifiedFile{view: resolution.View(), identity: identity}}
+		}
+	}
+	return sources
+}
+
+// AssessmentReadPurpose is shared by the native and ordinary readers.
+func AssessmentReadPurpose(operation reconcile.OperationContext) configuration.ReadPurpose {
+	switch operation {
+	case reconcile.ContextInspect:
+		return configuration.InspectOutputs
+	case reconcile.ContextDryRun, reconcile.ContextApply:
+		return configuration.AssessApply
+	default:
+		return configuration.RequiredRead
+	}
 }
 
 func buildAssessment(
@@ -248,22 +343,7 @@ func buildAssessment(
 		globalCarrierClaims.Claims()...,
 	)
 
-	if projections.Restricted() && len(native) != 0 && native[0].preparation != nil {
-		if err := rejectSelectedOwnershipTransitions(projections, *native[0].preparation); err != nil {
-			return Assessment{}, err
-		}
-		native = append([]nativeAssessmentSources(nil), native...)
-		native[0].preparation = nil
-	}
-
 	states := currentState.ManagedPaths()
-	var narrowings []reconcile.NativeNarrowingAction
-	var wholeAdoptions []reconcileprojection.NativeWholeAdoptionPlan
-	if len(native) != 0 && native[0].preparation != nil {
-		states = native[0].preparation.RemainingManagedPaths()
-		narrowings = native[0].preparation.Narrowings()
-		wholeAdoptions = native[0].preparation.WholeAdoptions()
-	}
 	knownAssets, err := recordedHookAssets(states, resolver)
 	if err != nil {
 		return Assessment{}, err
@@ -295,8 +375,73 @@ func buildAssessment(
 			}
 		}
 	}
-	if err := aggregateInputs.observeForPlanning(ctx, resolver, selection, codecs, physicalBudget, projections, native...); err != nil {
+	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
+	pathReads, err := preparePathObservations(ctx, managedInputs.requests, native...)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
+	}
+	var placementBudget rootedpath.PhysicalTraversalBudget
+	if physicalBudget != nil {
+		placementBudget = physicalBudget
+	}
+	home, unavailableHome, err := inspectOrdinaryHome(ctx, paths, currentState, placementBudget, &pathReads, aggregateInputs, selection, operationContext == reconcile.ContextInspect)
+	if err != nil {
 		return Assessment{}, err
+	}
+	placements := make(setting.Placements)
+	var ownershipResult ownershipobserve.Result
+	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
+		if err := native[0].checkPlacements(aggregateInputs.desired, currentState, operationContext == reconcile.ContextInspect, placements); err != nil {
+			return Assessment{}, err
+		}
+		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0], operationContext == reconcile.ContextInspect, unavailableHome)
+	} else {
+		ownershipResult, err = buildOwnershipObservations(
+			ctx,
+			paths,
+			liveDestinationResolver(resolver),
+			managedInputs.ownership,
+			aggregateInputs.ownershipProjections(),
+			currentState,
+			selection,
+			releasing, operationContext == reconcile.ContextInspect, unavailableHome,
+		)
+	}
+	if err != nil {
+		return Assessment{}, err
+	}
+	if err := ownershipResult.ObserveRegistrations(ctx, paths, currentState, physicalBudget); err != nil {
+		return Assessment{}, err
+	}
+	home.apply(&ownershipResult.ControlFacts)
+	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
+	settings.Placements = placements
+	if err := aggregateInputs.checkSeparation(ctx, paths, resolver, selectedTargets, projections, settings, operationContext == reconcile.ContextInspect); err != nil {
+		return Assessment{}, err
+	}
+	var narrowings []reconcile.NativeNarrowingAction
+	if len(native) != 0 && currentState.ContainsAgentConfig() {
+		modes, err := native[0].observeModes(ctx, currentState, selectedTargets, projections, pathReads.retained, codecs)
+		if err != nil {
+			return Assessment{}, err
+		}
+		settings, err = settings.ResolveModes(modes.plan, manageUnmanagedMatches)
+		if err != nil {
+			return Assessment{}, err
+		}
+		narrowings, err = modes.renderNarrowings(ctx, settings)
+		if err != nil {
+			return Assessment{}, err
+		}
+		ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
+	}
+
+	if err := aggregateInputs.observeForPlanning(ctx, resolver, locked.Locked, selectedTargets, codecs, physicalBudget, AssessmentReadPurpose(operationContext), projections, settings, native...); err != nil {
+		return Assessment{}, err
+	}
+	managedEvidence, err := pathReads.observe(ctx, ownershipResult.ResolvedPath, operationContext == reconcile.ContextInspect)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
 	desiredUses, proposals, err := knownAssets.proposedUses(aggregateInputs, codecs, addresses, projections)
 	aggregateInputs.hookProposals = proposals
@@ -319,41 +464,9 @@ func buildAssessment(
 	if projections.Restricted() && len(mcpContracts) != len(selectedMCPContracts) {
 		return Assessment{}, fmt.Errorf("selected MCP setting lacks matching observation evidence")
 	}
-	managedInputs.attachVerifiedTreeEvidence(locked, supplyObservations)
-	managedEvidence, err := observeManagedPaths(ctx, resolver, managedInputs.requests, operationContext == reconcile.ContextInspect, native...)
-	if err != nil {
-		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
-	}
-	var ownershipResult ownershipobserve.Result
-	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0].input)
-	} else {
-		ownershipResult, err = buildOwnershipObservations(
-			ctx,
-			paths,
-			liveDestinationResolver(resolver),
-			managedInputs.ownership,
-			aggregateInputs.ownershipProjections(),
-			currentState,
-			selection,
-			releasing,
-		)
-	}
-	if err != nil {
-		return Assessment{}, err
-	}
-	var placementBudget rootedpath.PhysicalTraversalBudget
-	if physicalBudget != nil {
-		placementBudget = physicalBudget
-	}
-	qualifiedOwnership, ordinaryCodexHome, err := qualifyOrdinaryCodexPlacement(ctx, paths, currentState, ownershipResult.Observations, placementBudget)
-	if err != nil {
-		return Assessment{}, err
-	}
-	ownershipResult.Observations = qualifiedOwnership
 
 	planInput := assessmentPlanInput{
-		paths: paths, environment: environment, locked: locked, selection: selection,
+		paths: paths, environment: environment, locked: locked,
 		selectedTargets: selectedTargets, selectedProjections: projections,
 		supplyObservations: supplyObservations, currentState: currentState,
 		globalCarrierClaims: globalCarrierClaims, allCarrierClaims: allCarrierClaims,
@@ -363,42 +476,56 @@ func buildAssessment(
 		installedHookUses: installedUses, desiredHookUses: desiredUses,
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
-		nativeNarrowings:      narrowings, nativeWholeAdoptions: wholeAdoptions,
+		settings:              settings,
+		nativeNarrowings:      narrowings,
 	}
 	if len(native) != 0 {
 		planInput.nativeSources = native[0].sources
 		planInput.keyRemovals = native[0].removals
 	}
-	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
+	configReader, err := assessmentConfigReader(native, aggregateInputs.sharedReads)
 	if err != nil {
 		return Assessment{}, err
 	}
-	if err := validatePiMCPDestinations(paths.ManifestRoot, resolver, planInput); err != nil {
-		return Assessment{}, err
+	attachObservations := func(assessment *Assessment) {
+		assessment.OrdinaryCodexHome = home.qualified
+		assessment.Settings = settings
+		assessment.ApprovalRegistry = ownershipResult.ApprovalRegistry
+		if len(native) != 0 {
+			assessment.nativeFailures = native[0].ownership.BaselineFailures()
+		}
 	}
 	if projections.Restricted() {
 		assessment, err := assembleAssessment(ctx, planInput)
 		if err != nil {
 			return Assessment{}, err
 		}
-		assessment.OrdinaryCodexHome = ordinaryCodexHome
-		if len(native) != 0 && native[0].input != nil {
-			assessment.nativeRegistry = native[0].input.Registry
-		}
+		attachObservations(&assessment)
 		return assessment, nil
 	}
 
-	var declaredCodex []desiredextension.Extension
+	var declared []desiredextension.Extension
 	for _, declaration := range environment.ManagedExtensions() {
-		if declaration.Target() == target.TargetCodex && selection.Includes(target.TargetCodex) {
-			declaredCodex = append(declaredCodex, declaration)
+		if !selection.Includes(declaration.Target()) {
+			continue
+		}
+		planning, err := profile.CarrierPlanningFor(declaration.CarrierKey())
+		if err != nil {
+			return Assessment{}, err
+		}
+		if planning.Intent == profile.DeclaredIntent {
+			declared = append(declared, declaration)
 		}
 	}
-	codexContracts, err := lockrefine.Extensions(declaredCodex)
+	expected, err := lockrefine.Extensions(declared)
 	if err != nil {
-		return Assessment{}, fmt.Errorf("normalize declared Codex extensions: %w", err)
+		return Assessment{}, fmt.Errorf("normalize declared extensions: %w", err)
 	}
-	carrierIntents, err := reconcilehostroute.NewCarrierIntents(locked, codexContracts)
+	declarations, err := reconcilehostroute.BindCarrierDeclarations(locked, expected)
+	if err != nil {
+		return Assessment{}, err
+	}
+	carrierIntents, observable, err := reconcilehostroute.NewCarrierIntents(locked.Locked.Subjects(), declarations)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("plan current carrier intent: %w", err)
 	}
@@ -407,7 +534,7 @@ func buildAssessment(
 	carrierObservation := relationhost.Input{
 		Paths:                paths,
 		ManagedCarrierClaims: observedClaims,
-		Contracts:            carrierIntents.ObservableContracts(),
+		Contracts:            observable,
 		Selection:            selection,
 		ReadFile:             configReader,
 	}
@@ -432,12 +559,11 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	assessment.OrdinaryCodexHome = ordinaryCodexHome
+	attachObservations(&assessment)
 	var retiring []durablecarrier.ManagedCarrierClaim
 	handoff, hasHandoff := assessment.Reconciliation.CarrierHandoff()
 	var handoffs reconcile.CarrierHandoffs
 	if len(native) != 0 && native[0].input != nil {
-		assessment.nativeRegistry = native[0].input.Registry
 		retiring = assessment.Reconciliation.CarrierRetirementClaims()
 	}
 	if hasHandoff {
@@ -457,14 +583,14 @@ func buildAssessment(
 			if err != nil {
 				return Assessment{}, err
 			}
-			assessment.SequenceEdits = append(assessment.SequenceEdits, edits...)
+			assessment.Orders = append(assessment.Orders, OrderWork{Binding: fact.binding, Edits: edits})
 		}
 	}
-	edits, err := observeClasslessRetirementEdits(paths, locked, retiring, handoffs)
+	retirements, err := observeClasslessRetirements(paths, locked, retiring, handoffs)
 	if err != nil {
 		return Assessment{}, err
 	}
-	assessment.SequenceEdits = append(assessment.SequenceEdits, edits...)
+	assessment.Orders = append(assessment.Orders, retirements...)
 	return assessment, nil
 }
 

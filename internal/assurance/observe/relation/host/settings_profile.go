@@ -13,125 +13,152 @@ import (
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
-	managedhostpath "github.com/isty2e/daem/internal/output/hostpath/managed"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
+	routeprofile "github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/target"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
 type NativeSettingsProfile struct {
 	key       desiredextension.CarrierKey
-	operation lock.OperationKind
+	write     routeprofile.SettingsWrite
+	actuation lock.ActuationKind
 }
 
 func NativeSettingsProfileFor(key desiredextension.CarrierKey, operation lock.OperationKind) (NativeSettingsProfile, error) {
-	if err := key.Validate(); err != nil {
+	write, actuation, err := lock.DelegatedSettings(key, operation)
+	if err != nil {
 		return NativeSettingsProfile{}, err
 	}
-	if operation != lock.OperationInstall && operation != lock.OperationRemove && operation != lock.OperationRefresh {
-		return NativeSettingsProfile{}, fmt.Errorf("native settings operation is unsupported")
-	}
-	admitted := false
-	switch key.Carrier() {
-	case desiredextension.CarrierPiPackage:
-		admitted = key.Target() == target.TargetPi
-	case desiredextension.CarrierCodexPlugin:
-		admitted = key.Target() == target.TargetCodex && key.Scope() == target.ScopeGlobal
-	case desiredextension.CarrierClaudeCodePlugin:
-		admitted = key.Target() == target.TargetClaudeCode
-	case desiredextension.CarrierAntigravityCLIPlugin:
-		admitted = key.Target() == target.TargetAntigravityCLI && key.Scope() == target.ScopeGlobal
-	case desiredextension.CarrierOpenCodePlugin:
-		admitted = key.Target() == target.TargetOpenCode
-	}
-	if !admitted {
-		return NativeSettingsProfile{}, fmt.Errorf("native settings profile is unsupported")
-	}
-	return NativeSettingsProfile{key: key, operation: operation}, nil
-}
-
-func (profile NativeSettingsProfile) validate() error {
-	_, err := NativeSettingsProfileFor(profile.key, profile.operation)
-	return err
+	return NativeSettingsProfile{key: key, write: write, actuation: actuation}, nil
 }
 
 func (profile NativeSettingsProfile) RequireActuation(actual lock.ActuationKind) error {
-	if err := profile.validate(); err != nil {
-		return err
-	}
-	wanted := lock.ActuationDelegatedHostRoute
-	if profile.key.Carrier() == desiredextension.CarrierOpenCodePlugin && profile.operation == lock.OperationRemove {
-		wanted = lock.ActuationDirectProjection
-	}
-	if wanted != actual {
+	if profile.actuation == "" || profile.actuation != actual {
 		return fmt.Errorf("native settings profile does not admit the actual operation actuation")
 	}
 	return nil
 }
 
-func (profile NativeSettingsProfile) ExclusionPaths(paths daempaths.Paths) ([]relationobserve.AuthorityPath, error) {
-	if err := profile.validate(); err != nil {
-		return nil, err
-	}
-	values, _, err := opaquePluginNamespaces(paths, profile.key.Target(), profile.key.Scope())
-	return values, err
+// SettingsBinding pins the private namespaces and each permitted rewrite
+// to the same resolved files used for the lease and the refresh fence.
+type SettingsBinding struct {
+	actuation  lock.ActuationKind
+	private    []relationobserve.AuthorityPath
+	candidates []rewriteCandidate
 }
 
-func (profile NativeSettingsProfile) FencePaths(paths daempaths.Paths, budget rootedpath.PhysicalTraversalBudget) ([]relationobserve.AuthorityPath, error) {
-	if profile.operation != lock.OperationRefresh {
-		return nil, fmt.Errorf("native refresh fence requires its refresh profile")
-	}
-	result, err := profile.ExclusionPaths(paths)
-	if err != nil {
-		return nil, err
-	}
-	rewrite, err := profile.RewritePaths(paths, budget)
-	if err != nil {
-		return nil, err
-	}
-	return append(result, rewrite...), nil
+type rewriteCandidate struct {
+	address       aggregate.DocumentAddress
+	path          relationobserve.AuthorityPath
+	perAlias      bool
+	comparisonErr error
+	preserve      func(context.Context, configdocument.Document, configdocument.Document) (bool, error)
 }
 
-func (profile NativeSettingsProfile) RewritePaths(paths daempaths.Paths, budget rootedpath.PhysicalTraversalBudget) ([]relationobserve.AuthorityPath, error) {
-	if err := profile.validate(); err != nil {
-		return nil, err
+func (b SettingsBinding) PrivatePaths() []relationobserve.AuthorityPath {
+	return slices.Clone(b.private)
+}
+
+func (b SettingsBinding) RewritePaths() []relationobserve.AuthorityPath {
+	var paths []relationobserve.AuthorityPath
+	for _, row := range b.candidates {
+		paths = append(paths, row.path)
 	}
-	var result []relationobserve.AuthorityPath
-	var addresses []aggregate.DocumentAddress
-	switch profile.key.Carrier() {
-	case desiredextension.CarrierPiPackage:
-		scopes := []target.Scope{profile.key.Scope()}
-		if profile.operation == lock.OperationRefresh {
+	return paths
+}
+
+func (b SettingsBinding) FencePaths() []relationobserve.AuthorityPath {
+	return slices.Concat(b.private, b.RewritePaths())
+}
+
+func (profile NativeSettingsProfile) Resolve(paths daempaths.Paths, budget rootedpath.PhysicalTraversalBudget) (SettingsBinding, error) {
+	private, err := profile.ExclusionPaths(paths)
+	if err != nil {
+		return SettingsBinding{}, err
+	}
+	bound := SettingsBinding{actuation: profile.actuation, private: private}
+	resolve := func(address aggregate.DocumentAddress) (relationobserve.AuthorityPath, error) {
+		path, err := physicalhostpath.NewResolver(paths).Resolve(address.AggregateRoot(), budget)
+		if err != nil {
+			return relationobserve.AuthorityPath{}, err
+		}
+		return relationobserve.NewAuthorityPath(path, address.Target(), address.Scope())
+	}
+	key := profile.key
+	switch profile.write {
+	case routeprofile.PackageInSelectedScope, routeprofile.PackagesInBothScopes:
+		// The registry fence also covers refresh without managed settings.
+		// Only comparing a selected package file needs a local source base.
+		home, sourceErr := paths.UserHomeDir()
+		var source string
+		if sourceErr == nil {
+			source, sourceErr = packageSource(key, paths.ManifestRoot, home)
+		}
+		scopes := []target.Scope{key.Scope()}
+		both := profile.write == routeprofile.PackagesInBothScopes
+		if both {
 			scopes = []target.Scope{target.ScopeProject, target.ScopeGlobal}
 		}
 		for _, scope := range scopes {
 			address, err := pipackage.SettingsDocumentAddress(scope)
 			if err != nil {
-				return nil, err
+				return SettingsBinding{}, err
 			}
-			addresses = append(addresses, address)
+			path, err := resolve(address)
+			if err != nil {
+				return SettingsBinding{}, err
+			}
+			row := rewriteCandidate{address: address, path: path, perAlias: both, comparisonErr: sourceErr}
+			if sourceErr == nil {
+				base, err := extensiontopology.NewLocalSourceContext(filepath.Dir(path.Path()), home)
+				row.comparisonErr = err
+				row.preserve = func(ctx context.Context, before, after configdocument.Document) (bool, error) {
+					return pipackage.PreservesOutsidePackageRewrite(ctx, before, after, source, scope, base)
+				}
+			}
+			bound.candidates = append(bound.candidates, row)
 		}
-	case desiredextension.CarrierCodexPlugin:
+	case routeprofile.PluginRegistration, routeprofile.MarketplaceRegistration:
 		address, err := codexplugin.ConfigDocumentAddress()
 		if err != nil {
-			return nil, err
+			return SettingsBinding{}, err
 		}
-		addresses = append(addresses, address)
-	}
-	for _, address := range addresses {
-		path, err := physicalhostpath.NewResolver(paths).Resolve(address.AggregateRoot(), budget)
+		path, err := resolve(address)
 		if err != nil {
-			return nil, err
+			return SettingsBinding{}, err
 		}
-		value, err := relationobserve.NewAuthorityPath(path, address.Target(), address.Scope())
-		if err != nil {
-			return nil, err
+		compare := codexplugin.PreservesOutsidePluginRewrite
+		if profile.write == routeprofile.MarketplaceRegistration {
+			compare = codexplugin.PreservesOutsideMarketplaceRewrite
 		}
-		result = append(result, value)
+		preserve := func(ctx context.Context, before, after configdocument.Document) (bool, error) {
+			return compare(ctx, before, after, key.Source())
+		}
+		bound.candidates = append(bound.candidates, rewriteCandidate{address: address, path: path, preserve: preserve})
 	}
-	return result, nil
+	return bound, nil
+}
+
+func packageSource(key desiredextension.CarrierKey, root, home string) (string, error) {
+	source, err := extensiontopology.InterpretCarrierSource(key)
+	if err != nil {
+		return "", err
+	}
+	if source.Class() != extensiontopology.CarrierSourceLocal {
+		return key.Source().Ref(), nil
+	}
+	base, err := extensiontopology.NewLocalSourceContext(root, home)
+	if err != nil {
+		return "", err
+	}
+	absolute, err := source.ResolveLocal(base)
+	if err != nil {
+		return "", err
+	}
+	return absolute.Path(), nil
 }
 
 type settingsRewrite struct {
@@ -152,101 +179,27 @@ func (rewrites NativeSettingsRewrites) PreservesOutside(ctx context.Context, add
 	return before.PreservesOutside(ctx, after, nil, nil)
 }
 
-func (profile NativeSettingsProfile) BindInvocationRewrites(paths daempaths.Paths, groups [][]aggregate.DocumentAddress) (NativeSettingsRewrites, error) {
-	if err := profile.RequireActuation(lock.ActuationDelegatedHostRoute); err != nil {
-		return NativeSettingsRewrites{}, err
-	}
-	key := profile.key
-	if key.Carrier() == desiredextension.CarrierCodexPlugin {
-		wanted, err := codexplugin.ConfigDocumentAddress()
-		if err != nil {
-			return NativeSettingsRewrites{}, err
-		}
-		for _, aliases := range groups {
-			if !slices.Contains(aliases, wanted) {
-				continue
-			}
-			preserve := func(ctx context.Context, before, after configdocument.Document) (bool, error) {
-				if profile.operation == lock.OperationRefresh {
-					return codexplugin.PreservesOutsideMarketplaceRewrite(ctx, before, after, key.Source())
-				}
-				return codexplugin.PreservesOutsidePluginRewrite(ctx, before, after, key.Source())
-			}
-			return NativeSettingsRewrites{rows: []settingsRewrite{{aliases: append([]aggregate.DocumentAddress(nil), aliases...), preserve: preserve}}}, nil
-		}
-		return NativeSettingsRewrites{}, nil
-	}
-	if key.Carrier() != desiredextension.CarrierPiPackage {
-		return NativeSettingsRewrites{}, nil
-	}
-	home, err := paths.UserHomeDir()
-	if err != nil {
-		return NativeSettingsRewrites{}, err
-	}
-	selectedSource := key.Source().Ref()
-	interpreted, err := extensiontopology.InterpretCarrierSource(key)
-	if err != nil {
-		return NativeSettingsRewrites{}, err
-	}
-	if interpreted.Class() == extensiontopology.CarrierSourceLocal {
-		commandContext, err := extensiontopology.NewLocalSourceContext(paths.ManifestRoot, home)
-		if err != nil {
-			return NativeSettingsRewrites{}, err
-		}
-		absolute, err := interpreted.ResolveLocal(commandContext)
-		if err != nil {
-			return NativeSettingsRewrites{}, err
-		}
-		selectedSource = absolute.Path()
-	}
-	bind := func(address aggregate.DocumentAddress, aliases []aggregate.DocumentAddress) (settingsRewrite, error) {
-		path, err := managedhostpath.Resolver(paths, nil).Resolve(address.AggregateRoot())
-		if err != nil {
-			return settingsRewrite{}, err
-		}
-		sourceContext, err := extensiontopology.NewLocalSourceContext(filepath.Dir(path), home)
-		if err != nil {
-			return settingsRewrite{}, err
-		}
-		return settingsRewrite{aliases: append([]aggregate.DocumentAddress(nil), aliases...), preserve: func(ctx context.Context, before, after configdocument.Document) (bool, error) {
-			return pipackage.PreservesOutsidePackageRewrite(ctx, before, after, selectedSource, address.Scope(), sourceContext)
-		}}, nil
-	}
-	if profile.operation != lock.OperationRefresh {
-		wanted, err := pipackage.SettingsDocumentAddress(key.Scope())
-		if err != nil {
-			return NativeSettingsRewrites{}, err
-		}
-		row, err := bind(wanted, nil)
-		if err != nil {
-			return NativeSettingsRewrites{}, err
-		}
-		for _, aliases := range groups {
-			if slices.Contains(aliases, wanted) {
-				row.aliases = append([]aggregate.DocumentAddress(nil), aliases...)
-				return NativeSettingsRewrites{rows: []settingsRewrite{row}}, nil
-			}
-		}
-		return NativeSettingsRewrites{}, nil
+// BindInvocationRewrites joins this observation's aliases, not the alias
+// groups from a previous assessment. When each scope can be rewritten, its
+// relative package sources must be interpreted against its own settings file.
+func (b SettingsBinding) BindInvocationRewrites(groups [][]aggregate.DocumentAddress) (NativeSettingsRewrites, error) {
+	if b.actuation != lock.ActuationDelegatedHostRoute {
+		return NativeSettingsRewrites{}, fmt.Errorf("settings binding does not admit a host command")
 	}
 	var result NativeSettingsRewrites
-	for _, aliases := range groups {
-		for _, address := range aliases {
-			if address.Target() != target.TargetPi {
+	for _, candidate := range b.candidates {
+		for _, aliases := range groups {
+			if !slices.Contains(aliases, candidate.address) {
 				continue
 			}
-			wanted, err := pipackage.SettingsDocumentAddress(address.Scope())
-			if err != nil {
-				return NativeSettingsRewrites{}, err
+			if candidate.comparisonErr != nil {
+				return NativeSettingsRewrites{}, candidate.comparisonErr
 			}
-			if address != wanted {
-				continue
+			if candidate.perAlias {
+				aliases = []aggregate.DocumentAddress{candidate.address}
 			}
-			row, err := bind(address, []aggregate.DocumentAddress{address})
-			if err != nil {
-				return NativeSettingsRewrites{}, err
-			}
-			result.rows = append(result.rows, row)
+			result.rows = append(result.rows, settingsRewrite{aliases: slices.Clone(aliases), preserve: candidate.preserve})
+			break
 		}
 	}
 	return result, nil

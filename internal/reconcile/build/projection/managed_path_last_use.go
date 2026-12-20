@@ -9,8 +9,10 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 // ManagedPathConstraints keeps exclusions outside the selected targets visible
@@ -42,16 +44,21 @@ type pathHold struct {
 	excluded    []target.Target
 }
 
-func (hold pathHold) block(facts reconcile.ManagedPathDecisionInput) managedPathDecision {
+func (hold pathHold) block(facts reconcile.ManagedPathDecisionInput) reconcile.ManagedPathDecisionInput {
+	finding := hold.finding()
+	return newManagedPathBlocked(facts, finding.Reason, finding.Detail)
+}
+
+func (hold pathHold) finding() control.Finding {
 	if hold.reason != "" {
-		return newManagedPathBlocked(facts, hold.reason, hold.detail)
+		return control.Finding{Reason: hold.reason, Detail: hold.detail}
 	}
 	if hold.detail != "" {
-		return newManagedPathBlocked(facts, reconcile.ReasonDestinationConflict, hold.detail)
+		return control.Finding{Reason: reconcile.ReasonDestinationConflict, Detail: hold.detail}
 	}
-	return newManagedPathBlocked(facts, reconcile.ReasonDestinationConflict, fmt.Sprintf(
+	return control.Finding{Reason: reconcile.ReasonDestinationConflict, Detail: fmt.Sprintf(
 		"cannot vacate %q: excluded %v; exclude every recorded user here or provide an excluded recipe covering this destination to release it", hold.destination, hold.excluded,
-	))
+	)}
 }
 
 type pathExclusions struct {
@@ -163,16 +170,15 @@ type activePathUses struct {
 	byUse     map[pathUse]topology.SubjectID
 }
 
-func indexActivePathUses(expectations []ManagedPathExpectation) activePathUses {
+func indexActivePathUses(expectations []reconcile.ManagedPathDecisionInput) activePathUses {
 	active := activePathUses{
 		bySubject: make(map[topology.SubjectID]reconcile.ManagedPathDecisionInput),
 		byUse:     make(map[pathUse]topology.SubjectID),
 	}
-	for _, expectation := range expectations {
-		if !realization.HasDirectPathUses(expectation.contract.EntityID()) {
+	for _, facts := range expectations {
+		if id, ok := topologyprojection.EntityID(facts.Subject); !ok || !realization.HasDirectPathUses(id) {
 			continue
 		}
-		facts := expectation.decisionInput()
 		active.bySubject[facts.Subject] = facts
 		for _, consumer := range facts.ConsumerTargets {
 			active.byUse[pathUse{facts.Subject.Key(), consumer}] = facts.Subject

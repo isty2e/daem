@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -256,7 +258,8 @@ func nativeProjectWholeDecisions(t *testing.T, fixture nativeProjectSourceFixtur
 		t.Fatal(err)
 	}
 	decisions, err := projectionbuild.BuildManagedPathDecisions(projectionbuild.ManagedPathInput{
-		Locked: fixture.file.Locked, Expectations: []projectionbuild.ManagedPathExpectation{expectation}, SelectedTargets: selected,
+		Settings: ownershiptest.UnclaimedFile(placement.Target(), placement.Destination()),
+		Locked:   fixture.file.Locked, Expectations: []projectionbuild.ManagedPathExpectation{expectation}, SelectedTargets: selected,
 		SupplyObservations: observations.ExactSupplies(), States: before.ManagedPaths(), Evidence: evidence, ManageUnmanagedMatches: manageExisting,
 	})
 	if err != nil {

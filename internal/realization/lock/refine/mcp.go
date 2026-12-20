@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/delegate"
 	mcpdelegate "github.com/isty2e/daem/internal/realization/delegate/mcp"
 	"github.com/isty2e/daem/internal/realization/lock"
-	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
@@ -34,7 +33,7 @@ func MCPSubjects(
 		return nil, fmt.Errorf("MCP contribution encoder is required")
 	}
 
-	if err := ValidatePiMCPNames(servers); err != nil {
+	if err := ValidateMCPNames(servers); err != nil {
 		return nil, err
 	}
 	graph, err := topologymcp.Servers(servers)
@@ -127,19 +126,24 @@ func mcpLockedSubjectContract(
 	})
 }
 
-// ValidatePiMCPNames checks one active set across both scopes. Server identity
-// remains the authored spelling, including when exclusions keep only other targets.
-func ValidatePiMCPNames(servers []desiredmcp.Server) error {
-	var names []string
+// ValidateMCPNames checks the active membership passed by the caller.
+// Multiple bindings can expose the same spelling in a shared domain.
+func ValidateMCPNames(servers []desiredmcp.Server) error {
+	var names []aggregate.MCPName
 	for _, server := range servers {
 		for _, binding := range server.Bindings() {
-			if binding.Target() == target.TargetPi {
-				names = append(names, server.ID().Name())
-				break
+			placement, ok := aggregate.ImplementedMCPPlacement(binding.Target(), binding.Scope())
+			if !ok {
+				// Placement admission is separate from checking names in a shared domain.
+				continue
+			}
+			domain := placement.CodecContractID().MCPNameDomain()
+			if domain != aggregate.NoNameDomain {
+				names = append(names, domain.Name(server.ID().Name()))
 			}
 		}
 	}
-	return aggregate.AdmitPiMCPNamespaces(names)
+	return aggregate.AdmitMCPNames(names)
 }
 
 func mcpCredentialReferences(values map[string]desiredmcp.EnvReference) ([]string, error) {

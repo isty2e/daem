@@ -3,6 +3,10 @@ package clipresent
 import (
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
+	"github.com/isty2e/daem/test/ownershiptest"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
@@ -58,16 +62,19 @@ func mcpProjectionPlan(t *testing.T) reconcile.Result {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Locked:          snapshottest.Section(t, contract),
-		Expected:        []lock.LockedSubjectContract{contract},
-		Desired:         []aggregate.SubjectContribution{contribution},
-		Evidence:        []observe.AggregateEvidence{evidence},
-		SelectedTargets: selectedTargets,
-		Codecs:          aggregatecodec.Catalog(),
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: reconcileprojection.DocumentBinding{
+			Locked:          snapshottest.Section(t, contract),
+			Expected:        []lock.LockedSubjectContract{contract},
+			Desired:         []aggregate.SubjectContribution{contribution},
+			Settings:        ownershiptest.Unclaimed(evidence),
+			SelectedTargets: selectedTargets,
+			Codecs:          aggregatecodec.Catalog(),
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
+	}).Assess()
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assess document: %v", err)
 	}
 	return mustReconciliationPlan(t, nil, decisions)
 }

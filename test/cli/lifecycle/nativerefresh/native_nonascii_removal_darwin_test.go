@@ -157,3 +157,48 @@ source=%q
 		})
 	}
 }
+
+func TestRecoverTwoRemovedNativeDocuments(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativefixture.SetRecoveryEnvironment(t, root)
+	workspace := filepath.Join(root, "workspace")
+	manifest := filepath.Join(workspace, "daem.toml")
+	directory := filepath.Join(workspace, ".codex")
+	const header = "version=1\ntargets=['codex']\n"
+	document := func(id, name string) string {
+		t.Helper()
+		content := fmt.Sprintf("model=%q\n", id)
+		testkit.WriteFile(t, directory, name, content)
+		testkit.WriteFile(t, workspace, id+".toml", content)
+		return fmt.Sprintf("[[agent_config]]\nid=%q\npath=%q\nscope='project'\nownership='document'\nsource=%q\n", id, name, id+".toml")
+	}
+	const first, second = "config-ß.toml", "config-ss-other.toml"
+	testkit.WriteFile(t, workspace, "daem.toml", header+document("first", first)+document("second", second))
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manage-existing", "--manifest", manifest)
+
+	testkit.WriteFile(t, workspace, "daem.toml", header)
+	nativefixture.RunLifecycleCommand(t, "lock", "--manifest", manifest)
+	paths, err := daempaths.Resolve(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(directory, first), filepath.Join(directory, second)
+	fixture := nativefixture.RecoveryFixture{Manifest: manifest, Destination: b, Paths: paths}
+	before := nativefixture.SnapshotRecoveryPaths(t, a, b, paths.StatefilePath, paths.OwnershipRegistryPath)
+	code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "before-state", "apply", "--yes")
+	if code != nativefixture.RecoveryExit {
+		t.Fatalf("apply did not reach the pre-State interruption: %d %s %s", code, stdout, stderr)
+	}
+	testkit.AssertPathMissing(t, a)
+	testkit.AssertPathMissing(t, b)
+	nativefixture.RequireRecoveryDryRun(t, fixture, "needs_rollback")
+	nativefixture.RunRecoveryCommand(t, fixture, "none", "recover", "--yes")
+	if !maps.Equal(before, nativefixture.SnapshotRecoveryPaths(t, a, b, paths.StatefilePath, paths.OwnershipRegistryPath)) {
+		t.Fatal("rollback did not restore both documents, State and ownership")
+	}
+	testkit.AssertNoRecoveryArtifacts(t, workspace)
+}

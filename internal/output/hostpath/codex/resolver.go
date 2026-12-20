@@ -133,7 +133,7 @@ func SelectedHome(paths daempaths.Paths) (Home, error) {
 // ManagedCoordinate returns the forward Codex coordinate of a built-in
 // global output. The original destination remains the lock and State key.
 func ManagedCoordinate(destination output.Destination) (output.Destination, bool) {
-	if !destination.IsOrdinaryCodexOutput() {
+	if destination.OrdinaryHome() != output.RootCodexHome {
 		return destination, false
 	}
 	child := strings.TrimPrefix(destination.RelativePath(), ".codex/")
@@ -150,7 +150,7 @@ func DestinationOverride(selectHome func() (Home, error), resolveRoot func(strin
 		}
 		home, err := selectHome()
 		if err != nil {
-			return "", true, err
+			return "", true, fmt.Errorf("%w: %w", hostpath.ErrSelectedRoot, err)
 		}
 		root := home.Locator()
 		for component := range strings.SplitSeq(filepath.ToSlash(root), "/") {

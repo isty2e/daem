@@ -21,9 +21,13 @@ type AggregateEvidence struct {
 type DocumentReadUnavailable string
 
 const (
-	DocumentReadWrongType  DocumentReadUnavailable = "expected a regular configuration file"
-	DocumentReadPermission DocumentReadUnavailable = "cannot open the configuration file for reading"
-	DocumentReadMalformed  DocumentReadUnavailable = "expected valid TOML configuration"
+	DocumentAddressUnavailable DocumentReadUnavailable = "cannot establish the configuration document address"
+	DocumentOutsideAuthority   DocumentReadUnavailable = "the configuration document is outside the permitted roots"
+	DocumentLocationProtected  DocumentReadUnavailable = "the configuration document overlaps reserved host data"
+	DocumentProtectionUnknown  DocumentReadUnavailable = "cannot verify the configuration document is outside reserved host data"
+	DocumentReadWrongType      DocumentReadUnavailable = "expected a regular configuration file"
+	DocumentReadPermission     DocumentReadUnavailable = "cannot open the configuration file for reading"
+	DocumentReadMalformed      DocumentReadUnavailable = "expected valid TOML configuration"
 )
 
 func (reason DocumentReadUnavailable) Error() string { return string(reason) }
@@ -47,6 +51,27 @@ type AggregateObservationFailure struct {
 	unavailable  DocumentReadUnavailable
 	prerequisite output.Destination
 }
+
+// AggregateReadFailure keeps the reason and document identity needed for
+// reconciliation without exposing the host image or the decoder.
+type AggregateReadFailure struct {
+	key         aggregate.DocumentCodecKey
+	cause       aggregate.CodecFailureReason
+	unavailable bool
+	existing    bool
+}
+
+func (failure AggregateObservationFailure) ReadFailure() AggregateReadFailure {
+	return AggregateReadFailure{
+		key: failure.DocumentCodecKey(), cause: failure.Reason(), unavailable: failure.ReadUnavailable(),
+		existing: failure.codecFailure != nil && failure.document.Exists(),
+	}
+}
+
+func (f AggregateReadFailure) DocumentCodecKey() aggregate.DocumentCodecKey { return f.key }
+func (f AggregateReadFailure) Reason() aggregate.CodecFailureReason         { return f.cause }
+func (f AggregateReadFailure) ReadUnavailable() bool                        { return f.unavailable }
+func (f AggregateReadFailure) ObservedExisting() bool                       { return f.existing }
 
 // AggregateDocumentTypeError identifies an ordinary output whose final entry
 // is not a regular file, without exposing the resolved host path.
@@ -143,7 +168,7 @@ func NewAggregateObservationFailure(
 // NewUnavailableAggregateObservation records a failed read without inventing a file image.
 func NewUnavailableAggregateObservation(selection aggregate.Selection, reason DocumentReadUnavailable) (AggregateObservationFailure, error) {
 	switch reason {
-	case DocumentReadWrongType, DocumentReadPermission, DocumentReadMalformed:
+	case DocumentReadWrongType, DocumentReadPermission, DocumentReadMalformed, DocumentAddressUnavailable, DocumentLocationProtected, DocumentOutsideAuthority, DocumentProtectionUnknown:
 	default:
 		return AggregateObservationFailure{}, fmt.Errorf("unsupported document read failure")
 	}

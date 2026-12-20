@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
-	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -74,14 +72,4 @@ func (batch Batch) ApprovalEvidence() ([]ApprovalEvidence, error) {
 		})
 	}
 	return result, nil
-}
-
-// HasMembers identifies documents retained by the complete Before/After state.
-// An empty declaration alone is not a document actor.
-func (evidence ApprovalEvidence) HasMembers(ctx context.Context, before, after durable.Snapshot) (bool, error) {
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, before, after, journaldocument.NativeClaims)
-	if err != nil {
-		return false, err
-	}
-	return indexes.HasMembers(ctx, evidence.Aliases)
 }

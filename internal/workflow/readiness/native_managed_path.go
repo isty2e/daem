@@ -11,6 +11,7 @@ import (
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -19,51 +20,57 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-// Native whole-file aliases use their containing observation, never a second
-// expansion of the legacy HOME spelling into a different physical document.
-func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationResolver, requests []liveobserve.ManagedPathRequest, inspect bool, native ...nativeAssessmentSources) ([]observe.ManagedPathEvidence, error) {
-	var ordinary []liveobserve.ManagedPathRequest
-	var projected []observe.ManagedPathEvidence
-	type requestKey struct {
-		subject     topology.SubjectID
-		destination output.Destination
-	}
-	seen := make(map[requestKey]struct{})
+type pathRequestKey struct {
+	subject     topology.SubjectID
+	destination output.Destination
+}
+
+type pathObservations struct {
+	ordinary []liveobserve.ManagedPathRequest
+	retained map[pathRequestKey]observe.ManagedPathEvidence
+}
+
+// Native files come from the retained document batch. Reuse that evidence
+// for mode changes and path planning without resolving HOME a second time.
+func preparePathObservations(ctx context.Context, requests []liveobserve.ManagedPathRequest, native ...nativeAssessmentSources) (pathObservations, error) {
+	paths := pathObservations{retained: make(map[pathRequestKey]observe.ManagedPathEvidence)}
 	for _, request := range requests {
 		if !aggregate.IsAgentConfigDocumentSubject(request.Subject) {
-			ordinary = append(ordinary, request)
+			paths.ordinary = append(paths.ordinary, request)
 			continue
 		}
 		if request.ContentKind != realization.PathProjectionFile || len(native) == 0 || native[0].input == nil || native[0].input.Documents == nil {
-			return nil, fmt.Errorf("native whole-file observation requires its selected document batch")
+			return pathObservations{}, fmt.Errorf("native whole-file observation requires its selected document batch")
 		}
-		if native[0].input.wholeFileUnavailable(request.Subject, request.Destination) {
+		key := pathRequestKey{request.Subject, request.Destination}
+		if _, duplicate := paths.retained[key]; duplicate || native[0].input.wholeFileUnavailable(request.Subject, request.Destination) {
 			continue
 		}
 		selected, err := native[0].input.wholeFileAlias(request.Subject, request.Destination)
 		if err != nil {
-			return nil, err
+			return pathObservations{}, err
 		}
-		key := requestKey{subject: request.Subject, destination: request.Destination}
-		if _, duplicate := seen[key]; duplicate {
-			continue
-		}
-		seen[key] = struct{}{}
 		evidence, err := nativeWholePathEvidence(ctx, request.Subject, selected.Address(), native[0].input.Documents.Evidence())
 		if err != nil {
-			return nil, err
+			return pathObservations{}, err
 		}
-		projected = append(projected, evidence)
+		paths.retained[key] = evidence
 	}
+	return paths, nil
+}
+
+func (paths pathObservations) observe(ctx context.Context, resolver liveobserve.DestinationResolver, inspect bool) ([]observe.ManagedPathEvidence, error) {
 	read := liveobserve.ManagedPathEvidence
 	if inspect {
 		read = liveobserve.InspectManagedPathEvidence
 	}
-	result, err := read(ctx, resolver, ordinary)
+	result, err := read(ctx, resolver, paths.ordinary)
 	if err != nil {
 		return nil, err
 	}
-	result = append(result, projected...)
+	for _, item := range paths.retained {
+		result = append(result, item)
+	}
 	slices.SortFunc(result, func(left, right observe.ManagedPathEvidence) int {
 		if order := topology.CompareSubjectID(left.Subject(), right.Subject()); order != 0 {
 			return order
@@ -73,21 +80,34 @@ func observeManagedPaths(ctx context.Context, resolver liveobserve.DestinationRe
 	return result, nil
 }
 
-// wholeFileUnavailable prevents a failed read from becoming a missing file.
-func (input *NativeAssessmentInput) wholeFileUnavailable(subject topology.SubjectID, destination output.Destination) bool {
+func (input *NativeAssessmentInput) wholeFileAddress(subject topology.SubjectID, destination output.Destination) (aggregate.DocumentAddress, error) {
 	identity, native := topologyprojection.EntityID(subject)
-	if !native || input == nil || input.Documents == nil {
-		return false
-	}
-	for _, document := range input.Documents.Evidence().UnavailableDocuments() {
-		for _, address := range document.Addresses() {
+	if native && input != nil && input.Documents != nil {
+		for _, address := range input.Documents.Evidence().UnlocatedAddresses() {
 			expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
 			if err == nil && expected == subject && address.AggregateRoot() == destination {
-				return true
+				return address, nil
+			}
+		}
+		for _, location := range input.Documents.Evidence().Locations() {
+			for _, address := range location.Addresses() {
+				expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
+				if err == nil && expected == subject && address.AggregateRoot() == destination {
+					return address, nil
+				}
 			}
 		}
 	}
-	return false
+	return aggregate.DocumentAddress{}, fmt.Errorf("native whole-file request has no selected location")
+}
+
+func (input *NativeAssessmentInput) wholeFileUnavailable(subject topology.SubjectID, destination output.Destination) bool {
+	address, err := input.wholeFileAddress(subject, destination)
+	if err != nil {
+		return false
+	}
+	_, unavailable := input.Documents.Evidence().UnavailableDocument(address)
+	return unavailable || input.Documents.Evidence().Unlocated(address)
 }
 
 // wholeFileAlias returns the selected lookup route for one native whole-file
@@ -139,4 +159,37 @@ func nativeWholePathEvidence(ctx context.Context, subject topology.SubjectID, al
 		hash = artifact.HashFileContent(document.Content())
 	}
 	return observe.NewManagedPathEvidence(subject, alias.AggregateRoot(), document.Exists(), hash, fileMode)
+}
+
+func (assessment Assessment) WholeFileAuthority(subject topology.SubjectID, destination output.Destination) (mutation.PhysicalAuthorityRequest, mutation.DirectoryEntryAuthorityObservation, error) {
+	identity, native := topologyprojection.EntityID(subject)
+	if !native || !aggregate.IsAgentConfigDocumentSubject(subject) {
+		return mutation.PhysicalAuthorityRequest{}, mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native whole-file authority requires its native subject")
+	}
+	for _, group := range assessment.NativeApproval {
+		for _, alias := range group.Aliases {
+			expected, err := aggregate.AgentConfigDocumentSubject(identity, alias.Target(), alias.Scope())
+			if err == nil && expected == subject && alias.AggregateRoot() == destination {
+				request, err := group.AuthorityRequest(alias)
+				return request, group.Authority, err
+			}
+		}
+	}
+	return mutation.PhysicalAuthorityRequest{}, mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native whole-file authority has no selected namespace")
+}
+
+// Bind the route and entry from the same document batch before qualifying
+// comparisons, including when a replacement bypasses ordinary planning.
+func (assessment *Assessment) bindNativeEvidence(native *NativeAssessmentInput) error {
+	if native == nil {
+		return nil
+	}
+	batch := native.Documents.Evidence()
+	approval, err := batch.ApprovalEvidence()
+	if err != nil {
+		return err
+	}
+	assessment.NativeApproval = approval
+	assessment.NativeUnavailable = batch.UnavailableDocuments()
+	return nil
 }

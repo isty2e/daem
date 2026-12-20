@@ -26,7 +26,7 @@ type DelegateBlockedDependency struct {
 
 // DelegateInput contains normalized lock and policy facts for delegated routes.
 type DelegateInput struct {
-	Locked              lock.File
+	Contracts           []lock.LockedSubjectContract
 	SelectedTargets     reconciliation.SelectedTargets
 	SelectedProjections reconciliation.SelectedProjections
 	Context             reconciliation.OperationContext
@@ -53,7 +53,7 @@ func BuildDelegateActions(input DelegateInput) ([]reconciliation.DelegateAction,
 	}
 
 	actions := make([]reconciliation.DelegateAction, 0)
-	for _, contract := range input.Locked.Locked.Subjects() {
+	for _, contract := range input.Contracts {
 		delegatePlan, ok := contract.DelegatePlan()
 		if !ok {
 			continue

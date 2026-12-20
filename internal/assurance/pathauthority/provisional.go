@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Provisional records a normalization-sensitive future path and the exact
@@ -133,6 +134,12 @@ func (provisional Provisional) CouldEqual(exact Exact) bool {
 		}
 	}
 	return true
+}
+
+// ConfirmedWithin requires compatible filesystem evidence as well as a
+// stable prefix. ConfinedWithin alone is a namespace check.
+func (provisional Provisional) ConfirmedWithin(root Exact) bool {
+	return compatiblePrefix(root.Witness(), provisional.candidateWitness) && provisional.ConfinedWithin(root)
 }
 
 // ConfinedWithin proves region membership from an existing namespace or a
@@ -265,6 +272,61 @@ func (provisional Provisional) MatchesMissingExact(exact Exact) bool {
 		strings.HasPrefix(provisional.candidateWitness, darwinNativeWitnessPrefix) &&
 		darwinFilesystemModes(provisional.candidateWitness) == darwinFilesystemModes(exact.Witness()) &&
 		darwinLegacyComparisonKey(provisional.candidateKey, provisional.candidateWitness) == exact.Key()
+}
+
+// SiblingEvidence separates current visibility from the journal observation.
+// ObservedTogether means that before any writes, one journal recorded
+// the entry to restore as present and the other path as present or absent.
+// These observations require a stable namespace; capture is not atomic.
+type SiblingEvidence struct {
+	OtherExistingDepth int
+	ObservedTogether   bool
+	OtherExisted       bool
+}
+
+// DistinguishesSibling requires a separate branch below the removed entry's
+// observed parent. Different recorded spellings alone do not rule out an alias.
+func (provisional Provisional) DistinguishesSibling(previous, other Exact, evidence SiblingEvidence) bool {
+	if !provisional.MatchesMissingExact(previous) || other.Validate() != nil || previous.MayOverlap(other) {
+		return false
+	}
+	_, direct := provisional.namespace.ImmediateChildName(previous)
+	if !direct || !provisional.namespace.ConfirmsContainment(other) || !compatiblePrefix(previous.Witness(), other.Witness()) {
+		return false
+	}
+
+	modes := darwinFilesystemModes(previous.Witness())
+	depth := len(modes)
+	if evidence.ObservedTogether {
+		// Two present paths have keys derived from stored names. Even
+		// through an alias, a child keeps its parent's prefix, so the
+		// MayOverlap guard above already ruled out that case.
+		if evidence.OtherExisted {
+			return true
+		}
+		// A missing name beside a visible entry cannot name that entry.
+		// A missing descendant says nothing about its first component.
+		if _, sibling := provisional.namespace.ImmediateChildName(other); sibling {
+			return true
+		}
+	}
+	if evidence.OtherExistingDepth >= depth && evidence.OtherExistingDepth <= len(darwinWitnessModes(other.Witness())) {
+		// This entry is missing, but the other branch is visible.
+		return true
+	}
+
+	// Compare only leading ASCII bytes, before either spelling can depend
+	// on Unicode normalization or case folding by the filesystem.
+	left := filepath.Base(provisional.candidateKey)
+	right := rootedComponents(other.Key())[depth-1]
+	end := 0
+	for end < min(len(left), len(right)) && left[end] < utf8.RuneSelf && right[end] < utf8.RuneSelf {
+		end++
+	}
+	if modes[depth-1] == 'i' {
+		return !strings.EqualFold(left[:end], right[:end])
+	}
+	return left[:end] != right[:end]
 }
 
 // LegacyComparisonKey indexes recorded comparison history, not an access path.

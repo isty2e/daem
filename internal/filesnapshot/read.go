@@ -15,9 +15,6 @@ var (
 	ErrSymlink = errors.New("file must not be a symlink")
 	// ErrNotRegular reports a final path component that is not a regular file.
 	ErrNotRegular = errors.New("path must be a regular file")
-	// ErrOpenPermission reports that the inspected regular entry stayed
-	// unchanged but opening it for read was denied.
-	ErrOpenPermission = errors.New("permission to read the file was denied")
 	// ErrLimitExceeded reports content beyond the caller-owned byte budget.
 	ErrLimitExceeded = errors.New("file size limit exceeded")
 	// ErrChanged reports a path or referent that changed during observation.
@@ -446,6 +443,20 @@ func readBoundedRegularFile(
 	return content, attempted, nil
 }
 
+type openDenied struct{ cause error }
+
+func (e *openDenied) Error() string {
+	return "permission to read the file was denied: " + e.cause.Error()
+}
+func (e *openDenied) Unwrap() error { return e.cause }
+
+// IsOpenDenied reports an isolated permission failure opening a regular
+// entry whose identity did not change during the attempt.
+func IsOpenDenied(err error) bool {
+	_, denied := err.(*openDenied)
+	return denied
+}
+
 func classifyOpenFailure(
 	path string,
 	before os.FileInfo,
@@ -476,7 +487,7 @@ func classifyOpenFailure(
 		}
 	}
 	if errors.Is(openErr, os.ErrPermission) {
-		return fmt.Errorf("%w: %w", ErrOpenPermission, openErr)
+		return &openDenied{cause: openErr}
 	}
 	return openErr
 }

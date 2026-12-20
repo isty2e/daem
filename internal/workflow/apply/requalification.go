@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
 	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
@@ -46,7 +45,6 @@ type applyRequalificationInput struct {
 	operationContext          reconcile.OperationContext
 	current                   commandPlan
 	currentAuthority          applyAuthorityEvidence
-	originalOwnership         []observe.OwnershipObservation
 	schedule                  applyForwardEffectSchedule
 	guard                     applyExecutionGuard
 	leases                    *mutation.LeaseSet
@@ -152,9 +150,6 @@ func inspectApplyRemainder[T any](
 	fresh.preserved = input.current.preserved
 	fresh.projectRoot = input.current.projectRoot
 	fresh.handoffReservation = input.current.handoffReservation
-	if phase != requalificationAfterPathRelease && input.schedule.managedSuffix != nil {
-		fresh.assessment.Ownership = input.originalOwnership
-	}
 	if input.conflicts != nil && len(fresh.result.DeferredOutputs) > input.conflicts.initial &&
 		phase != requalificationAfterDelegates &&
 		!reflect.DeepEqual(delegateFingerprintRows(input.current.assessment.Reconciliation.Delegates()), delegateFingerprintRows(fresh.assessment.Reconciliation.Delegates())) {

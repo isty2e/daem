@@ -16,13 +16,15 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/target"
 )
 
 type nativePlanningOwnershipBaseline struct {
-	namespace  journalnamespace.DocumentNamespace
-	comparison pathauthority.Exact
-	claims     []ownership.Claim
+	namespace       journalnamespace.Location
+	comparison      pathauthority.Exact
+	claims          []ownership.Claim
+	required        map[output.Footprint]struct{}
+	bindingConflict bool
+	failure         error
 }
 
 // OwnershipProjection answers read-only questions about the batch's
@@ -35,9 +37,22 @@ type OwnershipProjection struct {
 	baselines   map[aggregate.DocumentAddress]nativePlanningOwnershipBaseline
 	budget      *physicalwork.Budget
 	initialized bool
+	failure     error
 }
 
 func (batch Batch) Ownership(ctx context.Context) (OwnershipProjection, error) {
+	projection, err := batch.InspectOwnership(ctx)
+	if err != nil {
+		return OwnershipProjection{}, err
+	}
+	if projection.failure != nil {
+		return OwnershipProjection{}, projection.failure
+	}
+	return projection, nil
+}
+
+// InspectOwnership retains inconsistent membership for diagnosis, not capture.
+func (batch Batch) InspectOwnership(ctx context.Context) (OwnershipProjection, error) {
 	if ctx == nil || !batch.initialized {
 		return OwnershipProjection{}, fmt.Errorf("native observation batch and context are required")
 	}
@@ -63,18 +78,20 @@ func (batch Batch) Ownership(ctx context.Context) (OwnershipProjection, error) {
 	}
 	baselines := make(map[aggregate.DocumentAddress]nativePlanningOwnershipBaseline)
 	input := nativeCaptureOwnershipInput{owner: batch.owner}
-	for _, namespace := range batch.namespaces {
+	var firstFailure error
+	for _, namespace := range batch.Locations() {
 		footprints, err := before.Footprints(ctx, namespace.Addresses())
 		if err != nil {
 			return OwnershipProjection{}, err
 		}
-		comparison, claims, err := nativeDocumentClaimBaseline(namespace, owned, footprints)
-		if err != nil {
-			return OwnershipProjection{}, err
+		comparison, claims, claimErr := nativeDocumentClaimBaseline(namespace, owned, footprints)
+		bindings, bindingErr := input.documentBindings(ctx, namespace, batch.registry, native, native)
+		failure := errors.Join(claimErr, bindingErr)
+		if firstFailure == nil {
+			firstFailure = failure
 		}
-		bindings, err := input.documentBindings(ctx, namespace, batch.registry, native, native)
-		if err != nil {
-			return OwnershipProjection{}, err
+		if claimErr != nil {
+			comparison, _ = namespace.Observation().Exact()
 		}
 		if comparison.IsZero() {
 			for _, binding := range bindings {
@@ -84,12 +101,21 @@ func (batch Batch) Ownership(ctx context.Context) (OwnershipProjection, error) {
 				}
 			}
 		}
-		baseline := nativePlanningOwnershipBaseline{namespace: namespace, comparison: comparison, claims: claims}
 		for _, alias := range namespace.Addresses() {
-			baselines[alias] = baseline
+			recorded, err := before.Footprints(ctx, []aggregate.DocumentAddress{alias})
+			if err != nil {
+				return OwnershipProjection{}, err
+			}
+			destination := alias.AggregateRoot()
+			_, required := native[destination]
+			binding, present := batch.registry.DocumentBinding(batch.owner.Key(), destination)
+			baselines[alias] = nativePlanningOwnershipBaseline{
+				namespace: namespace, comparison: comparison, claims: claims, required: recorded, failure: failure,
+				bindingConflict: required && (!present || !namespace.Observation().MatchesRetainedExact(binding.PathAuthority())),
+			}
 		}
 	}
-	projection := OwnershipProjection{owner: batch.owner, registry: batch.registry, before: before, baselines: baselines, budget: batch.budget, initialized: true}
+	projection := OwnershipProjection{owner: batch.owner, registry: batch.registry, before: before, baselines: baselines, budget: batch.budget, initialized: true, failure: firstFailure}
 	if err := projection.validate(ctx); err != nil {
 		return OwnershipProjection{}, err
 	}
@@ -103,44 +129,40 @@ func (projection OwnershipProjection) validate(ctx context.Context) error {
 	return errors.Join(ctx.Err(), projection.budget.RequireCapturePending())
 }
 
-func (projection OwnershipProjection) Global(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint) (observe.OwnershipObservation, error) {
+// BaselineFailures can outlive the borrowed observation roots. They can
+// refuse publication of a complete successor but cannot authorize a write.
+func (projection OwnershipProjection) BaselineFailures() map[aggregate.DocumentAddress]error {
+	failures := make(map[aggregate.DocumentAddress]error)
+	for alias, baseline := range projection.baselines {
+		if baseline.failure != nil {
+			failures[alias] = baseline.failure
+		}
+	}
+	return failures
+}
+
+func (projection OwnershipProjection) RequireBaseline(alias aggregate.DocumentAddress) error {
+	baseline, ok := projection.baselines[alias]
+	if !ok {
+		return fmt.Errorf("native baseline requires an observed alias")
+	}
+	return baseline.failure
+}
+
+func (projection OwnershipProjection) Setting(ctx context.Context, alias aggregate.DocumentAddress, footprint output.Footprint) (observe.SettingLookup, error) {
 	if err := projection.validate(ctx); err != nil {
-		return observe.OwnershipObservation{}, err
+		return observe.SettingLookup{}, err
 	}
 	baseline, present := projection.baselines[alias]
-	if !present || alias.Scope() != target.ScopeGlobal {
-		return observe.OwnershipObservation{}, fmt.Errorf("global ownership requires an observed global alias")
+	if !present {
+		return observe.SettingLookup{}, fmt.Errorf("setting ownership requires an observed alias")
 	}
-	if err := footprint.Validate(); err != nil {
-		return observe.OwnershipObservation{}, err
-	}
-	claimValue := ownership.NoClaim()
-	if !baseline.comparison.IsZero() {
-		address, err := ownership.NewManagedAddress(baseline.comparison, footprint)
-		if err != nil {
-			return observe.OwnershipObservation{}, err
-		}
-		if claim, found := projection.registry.Conflict(address); found {
-			claimValue, _ = ownership.PresentClaim(claim)
-		}
-	} else {
-		missing, _ := baseline.namespace.Observation().Provisional()
-		if claim, found := projection.registry.ProvisionalAncestorConflict(missing); found {
-			claimValue, _ = ownership.PresentClaim(claim)
-		}
-	}
-	if err := projection.validate(ctx); err != nil {
-		return observe.OwnershipObservation{}, err
-	}
-	if exact, current := baseline.namespace.Observation().Exact(); current {
-		address, err := ownership.NewManagedAddress(exact, footprint)
-		if err != nil {
-			return observe.OwnershipObservation{}, err
-		}
-		return observe.NewExactOwnershipObservation(alias.AggregateRoot(), footprint, address, claimValue)
-	}
-	missing, _ := baseline.namespace.Observation().Provisional()
-	return observe.NewProvisionalOwnershipObservation(alias.AggregateRoot(), footprint, missing, claimValue)
+	_, required := baseline.required[footprint]
+	return observe.SettingLookup{
+		Registry: projection.registry, Owner: projection.owner, Document: alias, Unit: footprint, Location: baseline.namespace.Observation(),
+		Declaration: projection.before.Configuration(alias, footprint), RegistrationRequired: required,
+		BindingConflict: baseline.bindingConflict, InvalidBaseline: baseline.failure != nil,
+	}, nil
 }
 
 func (projection OwnershipProjection) Participants(ctx context.Context, alias aggregate.DocumentAddress) (observe.NativeDocumentParticipants, error) {
@@ -185,6 +207,9 @@ func (projection OwnershipProjection) Document(ctx context.Context, alias aggreg
 		return observe.NativeDocumentClaimObservation{}, err
 	}
 	baseline, present := projection.baselines[alias]
+	if present && baseline.failure != nil {
+		return observe.NativeDocumentClaimObservation{}, baseline.failure
+	}
 	if !present || baseline.comparison.IsZero() {
 		return observe.NativeDocumentClaimObservation{}, fmt.Errorf("document claim projection requires an observed comparison namespace")
 	}

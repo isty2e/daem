@@ -213,7 +213,7 @@ func TestListOutputsSelectsOnlyActiveFrozenKeys(t *testing.T) {
 	}
 }
 
-func TestListOutputsSkipsUnusedNativeRoot(t *testing.T) {
+func TestListOutputsUsesOnlyActiveVerifiableNativeLocations(t *testing.T) {
 	p := newMCPCLIProject(t)
 	nativefixture.RecoveryEnvironment(t, t.TempDir(), true)
 	config := strings.NewReplacer("project", "global", "./prefs.json", filepath.Join(p.root, "prefs.json")).Replace(inventoryPrefs)
@@ -240,7 +240,9 @@ func TestListOutputsSkipsUnusedNativeRoot(t *testing.T) {
 	testkit.WriteFile(t, p.root, "daem.toml", manifest+exclude)
 	requireInventory(t, inventoryAt(t, p, nil), nil, nil, nil)
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
-	inspectOutputs(t, p, nil, 1, "--json")
+	// The previous root's claim does not describe the new location.
+	requireInventory(t, inventoryAt(t, p, nil), nil, nil, nil)
+	requirePlanReason(t, settingPlan(t, p, 1, "status", "--check"), "missing_live_observation")
 }
 
 func TestListOutputsWholeDocumentSelection(t *testing.T) {
@@ -269,7 +271,7 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 		requireInventory(t, inventoryAt(t, p, hosts), nil, unmanaged, nil)
 	}
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
-	inspectOutputs(t, p, hosts, 1, "--json")
+	requireInventory(t, inventoryAt(t, p, hosts), nil, []string{".pi/other:theme"}, nil)
 	if err := os.Remove(hosts[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -299,8 +301,7 @@ func TestListOutputsWholeDocumentSelection(t *testing.T) {
 	}
 	for _, next := range changes {
 		testkit.WriteFile(t, p.root, "daem.toml", inventoryHeader+next+other)
-		out := inspectOutputs(t, p, hosts, 1, "--json")
-		clijson.FailureText(t, out, "", "list outputs", "operation", true)
+		requireInventory(t, inventoryAt(t, p, hosts), []string{".pi/other:theme", "agent-config/prefs"}, nil, nil)
 	}
 }
 
@@ -400,7 +401,7 @@ func TestListOutputsLegacyPiReleasePreservesForeignClaim(t *testing.T) {
 	check()
 }
 
-func TestListOutputsSkipsOnlyUnneededAliases(t *testing.T) {
+func TestListOutputsPreservesIndependentSettingsAcrossAliasFailure(t *testing.T) {
 	p := newMCPCLIProject(t)
 	nativefixture.SetRecoveryEnvironment(t, t.TempDir())
 	const manifest = inventoryCodex + `
@@ -433,10 +434,16 @@ targets = ["codex"]
 	files := []string{filepath.Join(p.root, ".codex/prefs.toml")}
 	requireInventory(t, inventoryAt(t, p, files), nil, []string{".codex/prefs.toml:model"}, nil)
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
-	inspectOutputs(t, p, files, 1, "--json")
+	requireInventory(t, inventoryAt(t, p, files), nil, []string{".codex/prefs.toml:model"}, nil)
+	requirePlanReason(t, settingPlan(t, p, 1, "status", "--check"), "missing_live_observation")
 	if target, err := os.Readlink(link); err != nil || target != "config.toml" {
 		t.Fatalf("alias changed: %q, %v", target, err)
 	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, p.root, ".codex/config.toml", "[mcp_servers.search]\ncommand='echo'\n")
+	requireInventory(t, inventoryAt(t, p, append(files, link)), nil, []string{"projection/codex.project.mcp-server/search", ".codex/prefs.toml:model"}, nil)
 }
 
 func TestListOutputsEmptySelectionStillRequiresAdmission(t *testing.T) {

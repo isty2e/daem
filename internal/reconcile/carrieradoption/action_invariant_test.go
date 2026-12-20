@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
-	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
@@ -24,15 +23,15 @@ func TestActionValidateRejectsForgedDerivedState(t *testing.T) {
 		mutate func(*Action)
 	}{
 		{
-			name: "identity",
+			name: "missing install binding",
 			mutate: func(action *Action) {
-				action.identity = durablecarrier.ManagedCarrierIdentity{}
+				action.lifecycle.install = durablecarrier.InstallBinding{}
 			},
 		},
 		{
-			name: "acquisition request",
+			name: "contradictory route admission",
 			mutate: func(action *Action) {
-				action.acquisition = realizationdelegate.Request{}
+				action.lifecycle.installRoute = InstallRouteRefused
 			},
 		},
 		{
@@ -69,14 +68,11 @@ func invariantTestAction(t *testing.T) Action {
 	})
 	file, relation := snapshottest.ExtensionCarrierFile(t, desired)
 	locked := file.Locked.Subjects()[0]
-	identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(locked)
+	install, admitted, err := durablecarrier.BindInstall(locked)
 	if err != nil || !admitted {
-		t.Fatalf("ManagedCarrierIdentityFromLockedRecord = (%#v, %t, %v)", identity, admitted, err)
+		t.Fatalf("BindInstall: admitted=%t, err=%v", admitted, err)
 	}
-	installRequest, err := lock.DelegatedOperationRequest(locked, lock.OperationInstall)
-	if err != nil {
-		t.Fatalf("DelegatedOperationRequest: %v", err)
-	}
+	identity, installRequest := install.Identity(), install.Request()
 	root := t.TempDir()
 	owner, err := stateauthority.New(pathtest.Exact(
 		filepath.Join(root, ".daem", "state.json"),
@@ -116,7 +112,7 @@ func invariantTestAction(t *testing.T) Action {
 		t.Fatalf("NewRouteAdmission: %v", err)
 	}
 	lifecycle, err := NewLifecycle(LifecycleInput{
-		Locked:         locked,
+		Install:        install,
 		InstallRoute:   InstallRouteAdmitted,
 		RemovalRoute:   removal,
 		StoreAvailable: true,
@@ -142,7 +138,6 @@ func invariantTestAction(t *testing.T) Action {
 		t.Fatalf("NewInventory: %v", err)
 	}
 	action, err := NewAction(ActionInput{
-		Locked:       locked,
 		Observation:  observerelation.Correlate(expected, inventory),
 		CurrentOwner: owner,
 		Claims:       []durablecarrier.ManagedCarrierClaim{claim},

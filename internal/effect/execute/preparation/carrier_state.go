@@ -8,7 +8,6 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/target"
 )
 
 // MatchPendingCarrierInstall resolves one exact pending acquisition for an action.
@@ -40,7 +39,7 @@ func MatchPendingCarrierInstallCompletion(current durable.Snapshot, action recon
 	return pending, correlation, true
 }
 
-// ConvergeCommittedGlobalCarrierInstalls derives the same selected Codex
+// ConvergeCommittedGlobalCarrierInstalls derives the same selected home-bound
 // settlement facts for apply planning and statefile persistence.
 func ConvergeCommittedGlobalCarrierInstalls(
 	current durable.Snapshot,
@@ -49,7 +48,7 @@ func ConvergeCommittedGlobalCarrierInstalls(
 ) (durable.Snapshot, bool, error) {
 	var selected []durablecarrier.PendingCarrierInstall
 	for _, action := range actions {
-		if action.Target() != target.TargetCodex {
+		if action.CarrierIdentity().Planning().Home == "" {
 			continue
 		}
 		pending, _, matched := MatchPendingCarrierInstallCompletion(current, action)

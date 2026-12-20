@@ -504,6 +504,12 @@ Output inventory v9 separates [the five roles of a managed script](#list).
 Update readers of `targets`: an unresolved match can select a row without
 adding a confirmed user to it.
 
+In plan v28, a blocked `apply --dry-run --json` returns the plan and exits `1`
+if daem could assess the work. Check `diagnostics` as well as `actions`: two
+changes can conflict even when each would work alone. When `guidance` includes
+a command, its `argv` previews a repair for the affected settings. Review that
+preview before deciding whether to apply the repair.
+
 Consumers must first distinguish `result_type: "cli_error"` from the expected
 ordinary command envelope, inspect that family's `schema_version`, and reject
 unsupported versions before interpreting its other fields. A consumer must not
@@ -1330,7 +1336,7 @@ an earlier preview. Neither command accepts `--expect-plan`, `--only`,
 `--manage-existing` or `--ignore`. Daem rechecks the selection and the
 direction of the change under the write leases.
 
-JSON previews use reconciliation plan version `27` and writes use apply
+JSON previews use reconciliation plan version `28` and writes use apply
 result version `33`. The `command` field identifies the operation. The `handoff`
 object lists the requested `resources`, any `targets`, `scope` or `key` you
 specified, and `change_required`. An `adopt` preview reports the selected
@@ -1674,6 +1680,25 @@ handlers and individual configuration keys, read the three sections as follows:
   or conflict. A conflict can affect a recorded setting, so you may see it
   in both `managed` and `blocked`.
 
+`--target` limits the report. It does not hide a conflict with another
+target. For example, if Pi manages an MCP entry in a file that OpenCode
+also uses, `daem list outputs --target opencode` still reports a conflict
+on a request for the same key. If the claim remains but daem cannot tell
+whether the Pi record accounts for it, you may see
+`ownership_observation_missing`. Check the configured directories and
+symbolic links before assuming a record was lost.
+
+`unmanaged` tells you what daem found, not whether it can adopt the setting.
+For example, if `PI_CODING_AGENT_DIR` points to the project's `.pi` directory,
+a matching MCP server can appear here. To adopt it, daem requires separate
+project and global locations.
+
+If you switch the same `agent_config` at the same path from `document` to
+`keys` and run `daem lock`, the file stays in `managed` until you apply the
+change. Its keys are already covered. After a successful switch, the listing
+shows the managed keys instead. In the other direction, managing some keys
+does not mean daem manages the whole file.
+
 For example, in a project where daem manages the `context7` server from
 [the Pi example](../examples/pi-project-mcp-stdio.toml), these commands
 stop managing the entry but leave it in `.pi/mcp.json`. The `--yes` flag
@@ -1827,6 +1852,12 @@ show `output: pending (missing output)`. `apply` uses the same resource and
 location notation to show what it would do or what completed. `--check` changes
 the exit status, not the report. Use `--verbose` for per-subject evidence.
 
+If you change both the [ownership mode](manifest.md#whole-files-and-ownership-changes)
+and the location of a configuration, `status` reports the conflict even when
+you select only one target. An empty key set can leave no action to display.
+In that case, look in `diagnostics` for the selected configuration. The blocked
+change still makes `check_clean` false and `status --check` exits with code 1.
+
 If daem cannot read the source for a managed setting, `status` marks the
 setting as blocked and still reports independent work, such as the project
 instruction. This also applies to a setting you removed from the source and
@@ -1927,6 +1958,34 @@ its locked source, `status` can still show independent work. The affected
 path is blocked (`missing_live_observation`), not a missing output to create.
 `--check` exits 1. For example, if a locked Git commit is unavailable,
 daem cannot use the current branch tip in its place.
+
+Suppose you set `PI_CODING_AGENT_DIR` to the project's `.pi` directory.
+Pi's global and project MCP settings now point to the same `mcp.json`.
+If you manage a server in either scope, `daem status` reports the conflict
+and exits 0. It still shows independent work, such as an OpenCode server.
+`daem status --target pi --check` reports the conflict and exits 1.
+`daem status --target opencode` checks only OpenCode.
+
+Use `status --verbose` or `status --json` to see why daem blocked a setting.
+`destination_conflict` means the destination violates a rule, such as the
+separation of Pi's two scopes. `missing_live_observation` means daem could
+not verify the location or another required fact. Neither `--ignore` nor
+`--manage-existing` overrides these checks. A matching Pi entry can still
+appear in `list outputs` as unmanaged: reading it does not require permission
+to adopt it.
+
+If a configuration file cannot be opened for reading or a directory takes
+its place, `status` reports which settings it could not check. Other targets
+still get their own results. `list outputs` omits matches it cannot verify.
+Both commands still report a conflicting claim on the file or key.
+For example, a claim on `model`
+blocks another workspace's request for `model`, even with `apply --ignore`.
+A request for `timeout` in the same file can have a separate read error.
+Use `status --check` in scripts to catch either problem.
+
+If `.pi/mcp.json` is a directory, you can still inspect an
+independent OpenCode setting. Applying both targets fails before writing,
+even with `--ignore`. Select OpenCode alone to apply just its settings.
 
 If the selected Codex home or plugin configuration cannot be inspected, status
 can still report other targets. A retained plugin claim means daem kept its
@@ -2058,6 +2117,20 @@ daem has not started.
 `--yes` on its own keeps strict apply behavior. A successful run can have
 zero changes and deferred outputs; use `status --check` to check whether
 everything is current.
+
+Daem can no longer defer a switch between an atomic key such as `/tree`
+and a nested key such as `/tree/child`. In either direction, `apply`
+refuses the entire request before making changes, even with `--ignore`.
+To apply an independent instruction first, select it separately with
+`daem apply --only instruction/project` if its name is `project`.
+
+To switch keys by deleting the old value, omit both keys from the source,
+run `daem lock`, then review and apply the removal without `--key`.
+Check the file before adding the new key: removing the last child can
+leave an empty table that still occupies the parent. Once the destination
+is free, add the new key, lock again and apply. Use the same two steps
+to move a managed key to another file. `status --diff` shows both files
+if you request the move in one step.
 
 For Pi MCP, deferring a removal also defers any insertion that needs it to
 [avoid a name collision](host-integrations.md#what-changes-in-the-file).

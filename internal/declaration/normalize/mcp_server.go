@@ -3,7 +3,6 @@ package normalize
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/isty2e/daem/internal/declaration"
 	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
@@ -96,13 +95,14 @@ func normalizeMCPServers(rawServers []declaration.MCPServer, defaultTargets []ta
 		}
 		serverTarget := serverTargets[0]
 
-		scope, err := scopeWithDefault(raw.Scope, defaults.Scope(), context+".scope")
+		resolved, err := resolveScope(raw.Scope, defaults.Scope(), context+".scope")
 		if err != nil {
 			return nil, err
 		}
-		if err := validateExplicitMCPGlobalScope(scope, raw.Scope, context); err != nil {
-			return nil, err
+		if resolved.requiresExplicitGlobal() {
+			return nil, fmt.Errorf("%s.scope: global MCP projection requires explicit scope = %q on the [[mcp_server]] block; defaults.scope = %q does not authorize global MCP config mutation", context, target.ScopeGlobal, target.ScopeGlobal)
 		}
+		scope := resolved.effective
 
 		transportKind, err := requiredExactString(raw.Transport, context+".transport")
 		if err != nil {
@@ -158,17 +158,6 @@ func normalizeMCPCommand(raw declaration.MCPCommand) (desiredmcp.Command, error)
 	default:
 		return desiredmcp.Command{}, fmt.Errorf("command is required")
 	}
-}
-
-func validateExplicitMCPGlobalScope(scope target.Scope, rawScope string, context string) error {
-	if scope != target.ScopeGlobal {
-		return nil
-	}
-	if strings.TrimSpace(rawScope) != "" {
-		return nil
-	}
-
-	return fmt.Errorf("%s.scope: global MCP projection requires explicit scope = %q on the [[mcp_server]] block; defaults.scope = %q does not authorize global MCP config mutation", context, target.ScopeGlobal, target.ScopeGlobal)
 }
 
 func normalizeMCPEnv(raw map[string]declaration.MCPEnvReference, context string) (map[string]desiredmcp.EnvReference, error) {

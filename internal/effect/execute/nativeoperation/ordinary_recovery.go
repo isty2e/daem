@@ -61,12 +61,21 @@ func (stage nativeOrdinaryRecoveryStage) execute(ctx context.Context, authority 
 		return err
 	}
 	defer releaseCheck()
+	transitions, err := operation.Plan().OrdinaryClaimTransitions()
+	if err != nil {
+		return err
+	}
 	intents, err := operation.Plan().OrdinaryProvisionalAcquires()
 	if err != nil {
 		return err
 	}
 	reader := func(ctx context.Context) (ownership.Registry, error) {
-		return registrysettlement.Read(ctx, operation, operation.InitialAssessment(), store)
+		initial := operation.InitialAssessment()
+		registry, err := registrysettlement.Read(ctx, operation, initial, store)
+		if err != nil {
+			return ownership.Registry{}, err
+		}
+		return initial.RestorationRegistry(registry), nil
 	}
 	visit := 0
 	beforeAction := func(index int) error {
@@ -76,7 +85,7 @@ func (stage nativeOrdinaryRecoveryStage) execute(ctx context.Context, authority 
 		visit++
 		return semanticGuard(ctx)
 	}
-	err = stage.restoration.Execute(ctx, authority.generalExecutionWorkBudget, beforeAction, claimoperation.RestorationGuard(operation.Owner().Key(), intents, reader, authority.generalTraversalPhase), gate)
+	err = stage.restoration.Execute(ctx, authority.generalExecutionWorkBudget, beforeAction, claimoperation.RestorationGuard(operation.Owner().Key(), transitions, intents, reader, authority.generalTraversalPhase), gate)
 	if err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ type HookPlacement struct {
 
 var implementedHookPlacements = []HookPlacement{
 	mustHookPlacement(HookPlacementCodexProject, target.TargetCodex, target.ScopeProject, ".codex/hooks.json", HookCodecCodexProject),
-	mustHookPlacement(HookPlacementCodexGlobal, target.TargetCodex, target.ScopeGlobal, "~/.codex/hooks.json", HookCodecCodexGlobal),
+	mustHookPlacement(HookPlacementCodexGlobal, target.TargetCodex, target.ScopeGlobal, output.CodexHooksPath, HookCodecCodexGlobal),
 	mustHookPlacement(HookPlacementClaudeProject, target.TargetClaudeCode, target.ScopeProject, ".claude/settings.json", HookCodecClaudeProject),
 	mustHookPlacement(HookPlacementClaudeGlobal, target.TargetClaudeCode, target.ScopeGlobal, ClaudeGlobalHookConfigPath, HookCodecClaudeGlobal),
 }

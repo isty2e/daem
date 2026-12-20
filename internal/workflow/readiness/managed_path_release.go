@@ -7,16 +7,21 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/desired/skill"
+	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/control"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -26,6 +31,8 @@ import (
 // ordinary assessment sees the projected epoch; the writer needs the original.
 type PathRelease struct {
 	reconcileprojection.ManagedPathRelease
+	After           durable.Snapshot
+	ScriptChanges   []reconcile.HookAssetChange
 	Owner           stateauthority.Authority
 	Carriers        []durablecarrier.ManagedCarrierIdentity
 	GlobalClaims    *durablecarrier.OwnRelease
@@ -79,7 +86,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 		return nil, err
 	}
 	paths := slices.DeleteFunc(before.ManagedPaths(), func(row durable.ManagedPathState) bool {
-		return aggregate.IsAgentConfigDocumentSubject(row.Subject())
+		return aggregate.IsAgentConfigDocumentSubject(row.Subject()) || row.Scope() == target.ScopeProject && !row.IsHookAsset()
 	})
 	if local && kind != entity.KindHook {
 		paths = slices.DeleteFunc(paths, func(row durable.ManagedPathState) bool { return !input.SelectedProjections.Includes(row.Subject()) })
@@ -90,13 +97,13 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	ordinary := slices.DeleteFunc(before.ManagedAggregates(), func(row durable.ManagedAggregateState) bool {
-		_, _, native := topologyprojection.AgentConfigKeyIdentity(row.Subject())
-		return native || local && !input.SelectedProjections.Includes(row.Subject())
-	})
+	settings, err := selectSettingReleases(ctx, input, before, targets, local)
+	if err != nil {
+		return nil, err
+	}
 	own, err := ownershipobserve.Build(ownershipobserve.Input{
 		Paths: input.Paths, Resolver: ownershipobserve.DestinationResolver(input.Resolver),
-		StatePaths: paths, StateAggregates: ordinary,
+		StatePaths: paths, RecordedAggregates: settings.ordinary,
 		Selection: input.Selection, Registry: registry,
 	})
 	if err != nil {
@@ -106,15 +113,25 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	if err != nil {
 		return nil, err
 	}
-	observations, _, err := qualifyOrdinaryCodexPlacement(ctx, input.Paths, before, own.Observations, budget)
-	if err != nil {
+	if err := own.ObserveRegistrations(ctx, input.Paths, before, budget); err != nil {
 		return nil, err
+	}
+	for _, item := range own.Observations {
+		if item.Destination().OrdinaryHome() != output.RootCodexHome {
+			continue
+		}
+		home, err := assessOrdinaryCodexHome(ctx, input.Paths, before, budget)
+		if err != nil {
+			return nil, err
+		}
+		home.apply(&own.ControlFacts)
+		break
 	}
 	selected := reconcileprojection.ManagedPathReleaseInput{
 		Context: input.Context,
-		Before:  before, SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Owner: own.Owner, Ownership: observations,
+		Paths:   before.ManagedPaths(), SelectedTargets: targets, SelectedProjections: input.SelectedProjections, Control: control.Checks{Owner: own.Owner, Facts: own.ControlFacts},
 	}
-	plan := reconcileprojection.ManagedPathRelease{After: before}
+	var plan reconcileprojection.ManagedPathRelease
 	if !local || kind == entity.KindInstructions || kind == entity.KindSkill {
 		expectations, err := managedPathExpectations(input.Environment, input.Lockfile.Locked)
 		if err != nil {
@@ -137,10 +154,20 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 			}
 		}
 	}
-	if err := includeSettingReleases(ctx, input, selected, registry, &plan); err != nil {
+	var evidence observe.SettingRelease
+	for _, member := range settings.members {
+		if !member.Selected || member.Authority == setting.RecordOnly {
+			continue
+		}
+		if err := own.ObserveRelease(&evidence, registry, member.Document, member.Unit); err != nil {
+			return nil, err
+		}
+	}
+	if err := settings.include(ctx, own.Owner, own.ControlFacts, evidence, &plan); err != nil {
 		return nil, err
 	}
-	if err := includeHookAssetReleases(input, selected, &plan); err != nil {
+	installed, err := includeHookAssetReleases(input, before.ManagedAggregates(), selected, &plan)
+	if err != nil {
 		return nil, err
 	}
 	if plan.Outputs != nil {
@@ -149,6 +176,9 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 		}
 	}
 	release := &PathRelease{ManagedPathRelease: plan, Owner: own.Owner}
+	if err := release.project(before, installed); err != nil {
+		return nil, err
+	}
 	if local || !input.SelectedProjections.Restricted() {
 		units := input.Environment.Unmanaged()
 		if local {
@@ -167,7 +197,7 @@ func planRelease(ctx context.Context, input Input, localUnits desired.UnmanagedS
 	return release, nil
 }
 
-func includeHookAssetReleases(input Input, selected reconcileprojection.ManagedPathReleaseInput, plan *reconcileprojection.ManagedPathRelease) error {
+func includeHookAssetReleases(input Input, records []durable.ManagedAggregateState, selected reconcileprojection.ManagedPathReleaseInput, plan *reconcileprojection.ManagedPathRelease) (reconcile.HookAssetUses, error) {
 	excluded := make(map[topology.SubjectID]bool)
 	for _, unit := range input.Environment.Unmanaged().Units() {
 		if unit.Resource().Kind() != entity.KindHookAsset {
@@ -175,7 +205,7 @@ func includeHookAssetReleases(input Input, selected reconcileprojection.ManagedP
 		}
 		subject, err := topologyhook.AssetSubjectID(unit.Resource(), unit.Scope())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		excluded[subject] = true
 	}
@@ -183,18 +213,54 @@ func includeHookAssetReleases(input Input, selected reconcileprojection.ManagedP
 		id, _ := topologyprojection.EntityID(row.Subject())
 		return id.Kind() == entity.KindHook
 	}) {
-		return nil
+		return nil, nil
 	}
 
-	assets, err := recordedHookAssets(selected.Before.ManagedPaths(), input.Resolver)
+	assets, err := recordedHookAssets(selected.Paths, input.Resolver)
+	if err != nil {
+		return nil, err
+	}
+	installed, err := assets.installedUses(records, input.Codecs)
+	if err != nil {
+		return nil, err
+	}
+	return installed, plan.IncludeHookAssetReleases(selected, excluded, installed)
+}
+
+// Project all approved departures together. Rights and last-use decisions
+// have already been made; only this adapter needs the complete State.
+func (release *PathRelease) project(before durable.Snapshot, installed reconcile.HookAssetUses) error {
+	subjects := make([]topology.SubjectID, len(release.Retiring))
+	for i, row := range release.Retiring {
+		subjects[i] = row.Subject()
+	}
+	after, err := before.WithoutManagedProjections(subjects)
 	if err != nil {
 		return err
 	}
-	installed, err := assets.installedUses(selected.Before.ManagedAggregates(), input.Codecs)
-	if err != nil {
-		return err
+	if len(release.RetainedScripts) != 0 {
+		paths := after.ManagedPaths()
+		positions := make(map[topology.SubjectID]int, len(paths))
+		for i, path := range paths {
+			positions[path.Subject()] = i
+		}
+		for _, update := range release.RetainedScripts {
+			i, ok := positions[update.Subject()]
+			if !ok || paths[i].Destination() != update.Destination() {
+				return fmt.Errorf("missing installation for retained script %q", update.Subject())
+			}
+			paths[i] = update
+		}
+		after, err = after.WithManagedPaths(paths)
+		if err != nil {
+			return err
+		}
 	}
-	return plan.IncludeHookAssetReleases(selected, excluded, installed)
+	release.After = after
+	if len(installed) != 0 {
+		release.ScriptChanges = reconcile.ReleasedScripts(scriptInventory(before), scriptInventory(after), installed, release.Retiring)
+	}
+	return nil
 }
 
 func (release PathRelease) RemainingInput(input Input) Input {
@@ -243,7 +309,7 @@ func planPathRelease(
 	if err != nil {
 		return reconcileprojection.ManagedPathRelease{}, err
 	}
-	for _, state := range input.Before.ManagedPaths() {
+	for _, state := range input.Paths {
 		id, _ := topologyprojection.EntityID(state.Subject())
 		if id.Kind() == entity.KindSkill && len(excluded[state.Subject()]) != 0 {
 			if err := requireExpandedSkills(environment, locked); err != nil {

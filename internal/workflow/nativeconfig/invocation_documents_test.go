@@ -104,7 +104,11 @@ func TestInvocationDocumentsUseOnlyTheirProfileRewriteArea(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rewrite, err := profile.BindInvocationRewrites(paths, [][]aggregate.DocumentAddress{{alias}, {other}})
+	binding, err := profile.Resolve(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite, err := binding.BindInvocationRewrites([][]aggregate.DocumentAddress{{alias}, {other}})
 	if err != nil {
 		t.Fatal(err)
 	}

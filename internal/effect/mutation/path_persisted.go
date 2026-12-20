@@ -16,9 +16,17 @@ type PersistedDirectoryEntryAuthority struct {
 // DirectoryEntryAuthorityObservation is exactly one current path-authority
 // state: exact authority or normalization-sensitive provisional intent.
 type DirectoryEntryAuthorityObservation struct {
-	exact       pathauthority.Exact
-	provisional pathauthority.Provisional
-	locator     string
+	exact         pathauthority.Exact
+	provisional   pathauthority.Provisional
+	locator       string
+	existingDepth int
+}
+
+// ExistingPrefixDepth counts components observed on disk under Darwin path
+// semantics. Zero provides no evidence below the root. Even an exact key can
+// include missing ASCII components.
+func (observation DirectoryEntryAuthorityObservation) ExistingPrefixDepth() int {
+	return observation.existingDepth
 }
 
 // Validate rejects zero, ambiguous, or invalid directory-entry authority.
@@ -72,7 +80,7 @@ func directoryEntryAuthorityObservation(
 	identity canonicalPath,
 ) (DirectoryEntryAuthorityObservation, error) {
 	if !identity.provisional.IsZero() {
-		observation := DirectoryEntryAuthorityObservation{provisional: identity.provisional}
+		observation := DirectoryEntryAuthorityObservation{provisional: identity.provisional, existingDepth: identity.existingDepth}
 		if err := observation.Validate(); err != nil {
 			return DirectoryEntryAuthorityObservation{}, err
 		}
@@ -82,7 +90,7 @@ func directoryEntryAuthorityObservation(
 	if err != nil {
 		return DirectoryEntryAuthorityObservation{}, fmt.Errorf("construct exact path authority: %w", err)
 	}
-	observation := DirectoryEntryAuthorityObservation{exact: exact, locator: identity.accessPath}
+	observation := DirectoryEntryAuthorityObservation{exact: exact, locator: identity.accessPath, existingDepth: identity.existingDepth}
 	if err := observation.Validate(); err != nil {
 		return DirectoryEntryAuthorityObservation{}, err
 	}
@@ -140,7 +148,7 @@ func (observation DirectoryEntryAuthorityObservation) Provisional() (pathauthori
 	return observation.provisional, !observation.provisional.IsZero()
 }
 
-// Equal compares exact and provisional states without promoting either.
+// Equal compares path authority, independent of how much of the path exists.
 func (observation DirectoryEntryAuthorityObservation) Equal(other DirectoryEntryAuthorityObservation) bool {
 	if observation.Validate() != nil || other.Validate() != nil {
 		return false

@@ -1,35 +1,19 @@
-// Package host checks Pi file locations and observes reader settings for diagnostics.
+// Package host observes MCP role addresses and reader settings for diagnostics.
 package host
 
 import (
-	"fmt"
-	"path/filepath"
-
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	pihostpath "github.com/isty2e/daem/internal/output/hostpath/pi"
-	"github.com/isty2e/daem/internal/target"
 )
 
-// ValidatePiMCPDestination checks both physical addresses without reading the other file.
-func ValidatePiMCPDestination(scope target.Scope, workDir, selectedPath string) error {
-	agentRoot, err := pihostpath.ResolveAgentRoot(pihostpath.AgentRootInput{WorkDir: workDir})
+// ObserveEntry compares by directory entry, not by the inode currently installed there.
+func ObserveEntry(path string, err error) observe.RoleEntry {
 	if err != nil {
-		return fmt.Errorf("resolve Pi agent root: %w", err)
+		return observe.RoleEntry{}
 	}
-	global, project := filepath.Join(agentRoot, "mcp.json"), filepath.Join(workDir, ".pi", "mcp.json")
-	if !(scope == target.ScopeProject && selectedPath == project || scope == target.ScopeGlobal && selectedPath == global) {
-		return fmt.Errorf("managed Pi MCP path differs from its recorded scope's agent/project root")
-	}
-	globalKey, err := mutation.CanonicalDirectoryEntryKey(global)
+	key, err := mutation.CanonicalDirectoryEntryKey(path)
 	if err != nil {
-		return fmt.Errorf("Pi global config address cannot be observed: %w", err)
+		return observe.RoleEntry{Path: path}
 	}
-	projectKey, err := mutation.CanonicalDirectoryEntryKey(project)
-	if err != nil {
-		return fmt.Errorf("Pi project config address cannot be observed: %w", err)
-	}
-	if globalKey == projectKey {
-		return fmt.Errorf("Pi global and project config paths must be distinct")
-	}
-	return nil
+	return observe.RoleEntry{Path: path, Key: key}
 }

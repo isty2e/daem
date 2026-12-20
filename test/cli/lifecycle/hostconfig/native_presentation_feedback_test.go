@@ -78,7 +78,7 @@ func TestNativeReplacementGuidanceSelectsOnlyBlockedKeys(t *testing.T) {
 			if code != 1 || stderr != "" {
 				t.Fatalf("expected a structured refusal: %d\n%s%s", code, stdout, stderr)
 			}
-			refused := clijson.DecodeFailure(t, stdout, "apply", "operation")
+			refused := clijson.DecodePlan(t, []byte(stdout))
 			var preview []string
 			for _, advice := range refused.Guidance {
 				if len(advice.Argv) < 3 || advice.Argv[1] != "replace" || advice.Argv[2] != "agent-config" {
@@ -152,9 +152,9 @@ func TestNativeRemovedDeclarationOffersManagementRelease(t *testing.T) {
 	if code != 1 || stderr != "" {
 		t.Fatalf("want a structured refusal: %d\n%s%s", code, stdout, stderr)
 	}
-	failure := clijson.DecodeFailure(t, stdout, "apply", "operation")
+	plan := clijson.DecodePlan(t, []byte(stdout))
 	var preview, release []string
-	for _, guidance := range failure.Guidance {
+	for _, guidance := range plan.Guidance {
 		if len(guidance.Argv) < 3 || guidance.Argv[2] != "agent-config" {
 			continue
 		}

@@ -38,7 +38,7 @@ func replacementFileOutputs(planned commandPlan) ([]ReplacementOutput, error) {
 		default:
 			return nil, fmt.Errorf("unsupported selected file action")
 		}
-		request, auth, err := nativeWholeAuthorityRequestFor(planned.assessment.NativeApproval, row.Subject(), row.Destination())
+		request, auth, err := planned.assessment.WholeFileAuthority(row.Subject(), row.Destination())
 		if err != nil {
 			return nil, err
 		}

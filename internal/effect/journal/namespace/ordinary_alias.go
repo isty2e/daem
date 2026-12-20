@@ -2,7 +2,9 @@ package namespace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -89,6 +91,23 @@ func observeDocumentAliasCandidates(
 		return nil, unresolved
 	}
 	return observations, nil
+}
+
+// AddressUnavailable recognizes failures of a selected address, never a
+// missing capability, a shared allocation failure or a changed root grant.
+func AddressUnavailable(err error) bool {
+	var allocation *physicalBudgetRefusal
+	if errors.As(err, &allocation) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if failure, ok := err.(*rootedpath.Failure); ok {
+		switch failure.Kind() {
+		case rootedpath.FailureRootUnavailable, rootedpath.FailureAncestorNotDirectory, rootedpath.FailureSymlinkCycle, rootedpath.FailureDanglingAncestorSymlink, rootedpath.FailureAncestorSymlink, rootedpath.FailureFinalSymlink:
+			return true
+		}
+	}
+	path, ok := err.(*fs.PathError)
+	return ok && errors.Is(path, fs.ErrPermission)
 }
 
 // ProvesUnreachableReferent excludes traversal that completed with proof of

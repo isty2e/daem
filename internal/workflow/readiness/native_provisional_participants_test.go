@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
+	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -103,10 +104,11 @@ func TestFirstMissingNativeDocumentKeepsParticipantFactsWithoutExactClaims(t *te
 					t.Fatal("participant aliases were externally mutable")
 				}
 				if scope == target.ScopeGlobal {
-					observed, err := projection.Global(t.Context(), alias, output.WholePathFootprint())
-					if err != nil {
+					var facts ownershipobserve.Result
+					if err := collectNativeOwnership(t.Context(), projection, alias, output.WholePathFootprint(), &facts); err != nil {
 						t.Fatal(err)
 					}
+					observed := facts.Observations[0]
 					if _, provisional := observed.ProvisionalPath(); provisional {
 						if _, exact := observed.ExactAddress(); exact {
 							t.Fatal("participant metadata minted current exact claim authority")

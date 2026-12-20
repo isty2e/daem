@@ -12,6 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
+	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/effect/workmeasure"
@@ -23,6 +24,7 @@ import (
 )
 
 type OrdinaryRestorationReadOptions struct {
+	Transitions  []ownershipmutation.ClaimTransition
 	Manifest     *journalnamespace.ManifestAuthority
 	Capabilities journalnamespace.CapabilityResolver
 	Resolver     func(output.Destination) (string, error)
@@ -77,9 +79,6 @@ func RequireOrdinaryRestorationWriteExclusion(ctx context.Context, actions []rec
 	if len(order) == 0 {
 		return nil
 	}
-	if err := registry.RequireWriteExclusion(owner, nil, nil, nil, nil); err != nil {
-		return err
-	}
 	if err := journalinventory.ValidateActiveJournalRoot(ctx, options.Filesystem, options.Artifacts, options.Budget, options.Active); err != nil {
 		return err
 	}
@@ -95,7 +94,13 @@ func RequireOrdinaryRestorationWriteExclusion(ctx context.Context, actions []rec
 		if err != nil {
 			return err
 		}
-		if err := RequireRestorationEffectsWriteExclusion(owner, registry, observed, effects); err != nil {
+		scope := groups[path][0].Scope
+		for _, action := range groups[path][1:] {
+			if action.Scope != scope {
+				return fmt.Errorf("ordinary restoration combines different scopes")
+			}
+		}
+		if err := RequireRestorationEffectsWriteExclusion(owner, registry, observed, effects, scope, options.Transitions); err != nil {
 			return fmt.Errorf("ordinary restoration ownership at %q: %w", path, err)
 		}
 	}

@@ -54,6 +54,7 @@ type runResult struct {
 }
 
 type runOptions struct {
+	orderWork                         []readiness.OrderWork
 	ExecuteEvents                     executionevent.Sink
 	HostRouteExecutor                 subprocess.CommandExecutor
 	HostRouteObserver                 HostRouteObserver
@@ -125,6 +126,7 @@ func runWithOptions(
 	assessment readiness.Assessment,
 	options runOptions,
 ) (result runResult, resultErr error) {
+	options.orderWork = assessment.Orders
 	if assessment.Reconciliation.IsProspective() {
 		return runResult{State: assessment.CurrentState, GlobalCarrierClaims: assessment.GlobalCarrierClaims},
 			errProspectiveCarrierHandoff
@@ -143,8 +145,8 @@ func runWithOptions(
 	if err := execute.RejectUnsupportedActions(assessment.Reconciliation); err != nil {
 		return runResult{}, err
 	}
-	if assessment.CurrentState.ContainsAgentConfig() {
-		return runResult{}, effectpreparation.ErrNativeOperationRequired
+	if err := execute.RequireOrdinarySnapshot(assessment.CurrentState); err != nil {
+		return runResult{}, err
 	}
 
 	managedPathEffects, err := effectpreparation.ManagedPathEffects(assessment.Reconciliation.ManagedPaths())
@@ -224,7 +226,7 @@ func runWithOptions(
 			ConfirmedRelationActions:    assessment.Reconciliation.Relations(),
 			Owner:                       assessment.Owner,
 			OwnerReference:              assessment.OwnerReference,
-			Ownership:                   assessment.Ownership,
+			ClaimChecks:                 assessment.OrdinaryClaimChecks(),
 			ProjectRoot:                 options.projectRoot,
 			Codecs:                      aggregatecodec.Catalog(),
 			OwnershipRegistryBinder:     ownershipstore.BindRooted,
@@ -297,7 +299,7 @@ func runWithOptions(
 		ConfirmedRelationActions:    assessment.Reconciliation.Relations(),
 		Owner:                       assessment.Owner,
 		OwnerReference:              assessment.OwnerReference,
-		Ownership:                   assessment.Ownership,
+		ClaimChecks:                 assessment.OrdinaryClaimChecks(),
 		ProjectRoot:                 options.projectRoot,
 		Codecs:                      aggregatecodec.Catalog(),
 		OwnershipRegistryBinder:     ownershipstore.BindRooted,
@@ -431,7 +433,6 @@ func runHostRoutesOrderDelegatesAndPersistAttemptRecords(
 	orderResult, orderErr := runRelationOrderConvergence(
 		ctx,
 		paths,
-		locked,
 		reconciliation,
 		options,
 	)

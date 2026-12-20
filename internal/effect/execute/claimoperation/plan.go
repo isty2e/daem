@@ -12,97 +12,43 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-type Plan struct {
-	transitions []ownershipmutation.ClaimTransition
-	intents     []ownership.ProvisionalAcquireIntent
-}
-
-func PlanManagedPaths(
-	effects []effectpreparation.ManagedPathEffect,
+// ForEffects binds ordinary global registrations to the assessed changes.
+// Project effects still require interference checks at admission, but never
+// create registry entries. Native documents have their own joint transition.
+func ForEffects(
+	paths []effectpreparation.ManagedPathEffect,
+	aggregates []effectpreparation.AggregateEffect,
 	owner stateauthority.Authority,
-	observations []observe.OwnershipObservation,
+	checks observe.ClaimChecks,
 	operationID string,
-) (Plan, error) {
-	byOutput, err := ownershipObservationsByOutput(observations)
-	if err != nil {
-		return Plan{}, err
+) (State, error) {
+	var state claimState
+	bind := func(unit observe.ControlUnit, kind ownershipmutation.TransitionKind) error {
+		check, ok := checks.CheckFor(unit)
+		if !ok {
+			return fmt.Errorf("missing ownership check for %q", unit.Destination())
+		}
+		if err := state.bind(unit.Destination(), kind, check, owner, operationID); err != nil {
+			return fmt.Errorf("%s ownership at %q: %w", kind, unit.Destination(), err)
+		}
+		return nil
 	}
-	plan := Plan{
-		transitions: make([]ownershipmutation.ClaimTransition, 0, len(effects)+1),
-		intents:     make([]ownership.ProvisionalAcquireIntent, 0),
-	}
-	for _, effect := range effects {
-		previous, hasPrevious := effect.PreviousState()
-		if hasPrevious && (previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination()) {
-			if previous.Scope() == target.ScopeGlobal {
-				old, present := byOutput[ownership.LogicalKey{Destination: previous.Destination(), Footprint: output.WholePathFootprint()}]
-				if !present {
-					return Plan{}, fmt.Errorf("previous global managed path %q has no ownership observation", previous.Destination())
-				}
-				oldClaim, err := exactActiveOwnershipClaim(old, owner)
-				if err != nil {
-					return Plan{}, fmt.Errorf("previous global managed path %q: %w", previous.Destination(), err)
-				}
-				release, err := ownershipmutation.NewReleaseTransition(oldClaim)
-				if err != nil {
-					return Plan{}, err
-				}
-				plan.transitions = append(plan.transitions, release)
+	for _, effect := range paths {
+		previous, recorded := effect.PreviousState()
+		moving := recorded && (previous.Scope() != effect.Scope() || previous.Destination() != effect.Destination())
+		if moving && previous.Scope() == target.ScopeGlobal {
+			if err := bind(observe.PathUnit(previous.Destination()), ownershipmutation.TransitionRelease); err != nil {
+				return State{}, err
 			}
-			if effect.Scope() == target.ScopeGlobal {
-				current, present := byOutput[ownership.LogicalKey{Destination: effect.Destination(), Footprint: output.WholePathFootprint()}]
-				if !present {
-					return Plan{}, fmt.Errorf("new global managed path %q has no ownership observation", effect.Destination())
-				}
-				if err := appendOwnershipAcquire(&plan, current, owner, operationID); err != nil {
-					return Plan{}, fmt.Errorf("new global managed path %q: %w", effect.Destination(), err)
-				}
+		}
+		if effect.Scope() == target.ScopeGlobal {
+			kind := registrationChange(recorded && !moving, effect.DropsManagedState())
+			if err := bind(observe.PathUnit(effect.Destination()), kind); err != nil {
+				return State{}, err
 			}
-			continue
 		}
-		if effect.Scope() != target.ScopeGlobal {
-			continue
-		}
-		current, present := byOutput[ownership.LogicalKey{Destination: effect.Destination(), Footprint: output.WholePathFootprint()}]
-		if !present {
-			return Plan{}, fmt.Errorf("global managed path effect for %q has no ownership observation", effect.Destination())
-		}
-		if !hasPrevious {
-			if err := appendOwnershipAcquire(&plan, current, owner, operationID); err != nil {
-				return Plan{}, fmt.Errorf("new global managed path %q: %w", effect.Destination(), err)
-			}
-			continue
-		}
-		claim, err := exactActiveOwnershipClaim(current, owner)
-		if err != nil {
-			return Plan{}, fmt.Errorf("existing global managed path %q: %w", effect.Destination(), err)
-		}
-		var transition ownershipmutation.ClaimTransition
-		if effect.DropsManagedState() {
-			transition, err = ownershipmutation.NewReleaseTransition(claim)
-		} else {
-			transition, err = ownershipmutation.NewRetainTransition(claim)
-		}
-		if err != nil {
-			return Plan{}, err
-		}
-		plan.transitions = append(plan.transitions, transition)
 	}
-	return plan, nil
-}
-
-func PlanAggregates(
-	effects []effectpreparation.AggregateEffect,
-	owner stateauthority.Authority,
-	observations []observe.OwnershipObservation,
-	operationID string,
-) (Plan, error) {
-	byOutput, err := ownershipObservationsByOutput(observations)
-	if err != nil {
-		return Plan{}, err
-	}
-	plan := Plan{}
-	for _, effect := range effects {
+	for _, effect := range aggregates {
 		document := effect.DocumentAddress()
 		if document.Scope() != target.ScopeGlobal {
 			continue
@@ -111,87 +57,68 @@ func PlanAggregates(
 			if len(projection.Subjects()) == 0 {
 				continue
 			}
-			address := projection.Contract().Address()
-			key := ownership.LogicalKey{Destination: document.AggregateRoot(), Footprint: address.Footprint()}
-			observation, present := byOutput[key]
-			if !present {
-				return Plan{}, fmt.Errorf("global aggregate projection for %q footprint %s has no ownership observation", key.Destination, key.ScopeLabel())
+			unit := observe.DocumentUnit(document, projection.Contract().Address().Footprint())
+			kind := registrationChange(len(projection.PreviousStates()) != 0, projection.DropsManagement())
+			if err := bind(unit, kind); err != nil {
+				return State{}, err
 			}
-			if len(projection.PreviousStates()) == 0 {
-				if err := appendOwnershipAcquire(&plan, observation, owner, operationID); err != nil {
-					return Plan{}, fmt.Errorf("new global aggregate projection for %q footprint %s: %w", key.Destination, key.ScopeLabel(), err)
-				}
-				continue
-			}
-			claim, err := exactActiveOwnershipClaim(observation, owner)
-			if err != nil {
-				return Plan{}, fmt.Errorf("existing global aggregate projection for %q footprint %s: %w", key.Destination, key.ScopeLabel(), err)
-			}
-			var transition ownershipmutation.ClaimTransition
-			if projection.DropsManagement() {
-				transition, err = ownershipmutation.NewReleaseTransition(claim)
-			} else {
-				transition, err = ownershipmutation.NewRetainTransition(claim)
-			}
-			if err != nil {
-				return Plan{}, err
-			}
-			plan.transitions = append(plan.transitions, transition)
 		}
 	}
-	return plan, nil
+	return State{&state}, nil
 }
 
-func ownershipObservationsByOutput(observations []observe.OwnershipObservation) (map[ownership.LogicalKey]observe.OwnershipObservation, error) {
-	byOutput := make(map[ownership.LogicalKey]observe.OwnershipObservation, len(observations))
-	for index, observation := range observations {
-		if err := observation.Validate(); err != nil {
-			return nil, fmt.Errorf("execution ownership observation[%d]: %w", index, err)
-		}
-		key := ownership.LogicalKey{Destination: observation.Destination(), Footprint: observation.Footprint()}
-		if _, exists := byOutput[key]; exists {
-			return nil, fmt.Errorf("duplicate execution ownership observation for %q footprint %s", key.Destination, key.ScopeLabel())
-		}
-		byOutput[key] = observation
+func registrationChange(recorded, dropping bool) ownershipmutation.TransitionKind {
+	switch {
+	case dropping:
+		return ownershipmutation.TransitionRelease
+	case recorded:
+		return ownershipmutation.TransitionRetain
+	default:
+		return ownershipmutation.TransitionAcquire
 	}
-	return byOutput, nil
 }
 
-func appendOwnershipAcquire(plan *Plan, observation observe.OwnershipObservation, owner stateauthority.Authority, operationID string) error {
-	if plan == nil {
-		return fmt.Errorf("ownership mutation plan is required")
+func (state *claimState) bind(destination output.Destination, kind ownershipmutation.TransitionKind, check observe.ClaimCheck, owner stateauthority.Authority, operationID string) error {
+	if len(check.Claims.Possible) != 0 {
+		return fmt.Errorf("unresolved ownership intersection")
 	}
-	if _, claimed := observation.Claim().Get(); claimed {
-		return fmt.Errorf("new global output unexpectedly has an ownership claim")
-	}
-	if address, exact := observation.ExactAddress(); exact {
-		transition, err := ownershipmutation.NewAcquireTransition(address, owner, operationID)
-		if err != nil {
-			return err
+	address, exact := check.Placement.ExactAddress()
+	claims := check.Claims.Confirmed
+	var transition ownershipmutation.ClaimTransition
+	var err error
+	switch kind {
+	case ownershipmutation.TransitionAcquire:
+		if len(claims) != 0 {
+			return fmt.Errorf("new global output already has an ownership claim")
 		}
-		plan.transitions = append(plan.transitions, transition)
-		return nil
+		if !exact {
+			missing, ok := check.Placement.Provisional()
+			if !ok {
+				return fmt.Errorf("new global output lacks physical authority")
+			}
+			intent, err := ownership.NewProvisionalAcquireIntent(destination, check.Placement.Unit(), missing, owner, operationID)
+			if err != nil {
+				return err
+			}
+			state.provisional = append(state.provisional, intent)
+			return nil
+		}
+		transition, err = ownershipmutation.NewAcquireTransition(address, owner, operationID)
+	case ownershipmutation.TransitionRelease, ownershipmutation.TransitionRetain:
+		if !exact || len(claims) != 1 || !claims[0].Address().Equal(address) || !claims[0].OwnedBy(owner) || claims[0].State() != ownership.ClaimActive {
+			return fmt.Errorf("existing global output requires its exact active ownership claim")
+		}
+		if kind == ownershipmutation.TransitionRelease {
+			transition, err = ownershipmutation.NewReleaseTransition(claims[0])
+		} else {
+			transition, err = ownershipmutation.NewRetainTransition(claims[0])
+		}
+	default:
+		return fmt.Errorf("unknown ownership change %q", kind)
 	}
-	provisional, present := observation.ProvisionalPath()
-	if !present {
-		return fmt.Errorf("new global output has neither exact nor provisional authority")
-	}
-	intent, err := ownership.NewProvisionalAcquireIntent(observation.Destination(), observation.Footprint(), provisional, owner, operationID)
 	if err != nil {
 		return err
 	}
-	plan.intents = append(plan.intents, intent)
+	state.transitions = append(state.transitions, transition)
 	return nil
-}
-
-func exactActiveOwnershipClaim(observation observe.OwnershipObservation, owner stateauthority.Authority) (ownership.Claim, error) {
-	address, exact := observation.ExactAddress()
-	if !exact {
-		return ownership.Claim{}, fmt.Errorf("lacks exact path authority")
-	}
-	claim, claimed := observation.Claim().Get()
-	if !claimed || !claim.Address().Equal(address) || !claim.OwnedBy(owner) || claim.State() != ownership.ClaimActive {
-		return ownership.Claim{}, fmt.Errorf("lacks its exact active ownership claim")
-	}
-	return claim, nil
 }

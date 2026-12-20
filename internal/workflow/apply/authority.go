@@ -5,16 +5,13 @@ import (
 	"fmt"
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
-	relationhost "github.com/isty2e/daem/internal/assurance/observe/relation/host"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	hostsurfacecatalog "github.com/isty2e/daem/internal/hostsurface/catalog"
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/target"
@@ -51,10 +48,22 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	builder := operationplan.NewBuilder(operationplan.RevisionsFirstEffect, declarations, 0)
 	physicalOccupancies := make(physicalOccupancyIndex)
 	nativeActors := make(map[aggregate.DocumentAddress]aggregate.DocumentAddress)
+	retainedRoutes := make(map[aggregate.DocumentAddress]mutation.PhysicalAuthorityRequest)
 	if planned.nativePlan != nil {
 		for _, group := range planned.assessment.NativeApproval {
 			for _, alias := range group.Aliases {
 				nativeActors[alias] = group.Aliases[0]
+			}
+		}
+		for _, document := range planned.assessment.NativeUnavailable {
+			aliases := document.Addresses()
+			for _, alias := range aliases {
+				nativeActors[alias] = aliases[0]
+				request, ok := document.AuthorityRequest(alias)
+				if !ok {
+					return applyAuthorityEvidence{}, fmt.Errorf("missing physical route for a retained document")
+				}
+				retainedRoutes[alias] = request
 			}
 		}
 	}
@@ -134,34 +143,9 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			return applyAuthorityEvidence{}, err
 		}
 	}
-	addOpaqueNamespaces := func(key desiredextension.CarrierKey, operation lock.OperationKind) error {
-		profile, err := relationhost.NativeSettingsProfileFor(key, operation)
-		if err != nil {
-			return err
-		}
-		paths, err := profile.ExclusionPaths(planned.context.Paths)
-		if err != nil {
-			return err
-		}
-		for _, path := range paths {
-			if err := builder.AddDocumentWritePair(path.Path(), string(path.Target()), string(path.Scope())); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for _, action := range planned.assessment.ReservationReconciliation().Relations() {
-		if action.InvokesHostRoute() {
-			if err := addOpaqueNamespaces(action.CarrierIdentity().Carrier().Key(), lock.OperationInstall); err != nil {
-				return applyAuthorityEvidence{}, err
-			}
-		}
-	}
-	for _, action := range planned.assessment.Reconciliation.CarrierAbsences() {
-		if action.InvokesHostRoute() {
-			if err := addOpaqueNamespaces(action.Claim().Identity().Carrier().Key(), lock.OperationRemove); err != nil {
-				return applyAuthorityEvidence{}, err
-			}
+	for _, path := range planned.hostSettings.private {
+		if err := builder.AddDocumentWritePair(path.Path(), string(path.Target()), string(path.Scope())); err != nil {
+			return applyAuthorityEvidence{}, err
 		}
 	}
 	for _, authority := range relationAuthorityPathFacts(
@@ -177,24 +161,10 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 			return applyAuthorityEvidence{}, err
 		}
 	}
-	for _, constraint := range planned.context.Lockfile.Locked.OrderConstraints() {
-		selectedTarget, _, admitted := hostsurfacecatalog.Product().ExtensionOrderCapabilityForClass(
-			constraint.ClassID(),
-		)
-		if !admitted || !planned.assessment.SelectedTargets.Contains(selectedTarget) {
-			continue
-		}
-		authorities, err := relationhost.OrderAuthorityPaths(relationhost.OrderInput{
-			Paths:      planned.context.Paths,
-			Lockfile:   planned.context.Lockfile,
-			Constraint: constraint,
-		})
-		if err != nil {
-			return applyAuthorityEvidence{}, fmt.Errorf(
-				"derive extension order authority for class %q: %w",
-				constraint.ClassID(),
-				err,
-			)
+	for _, work := range planned.assessment.Orders {
+		authorities := work.Binding.AuthorityPaths()
+		if len(authorities) == 0 {
+			return applyAuthorityEvidence{}, fmt.Errorf("extension order has no assessed authority")
 		}
 		for _, authority := range authorities {
 			if err := builder.AddPhysicalPair(
@@ -274,6 +244,18 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	}
 
 	addNativeDocument := func(document aggregate.DocumentAddress, write bool) error {
+		if request, ok := retainedRoutes[document]; ok {
+			if write {
+				return fmt.Errorf("unavailable document cannot supply a writer")
+			}
+			actor := nativeActors[document]
+			if err := physicalOccupancies.register(request.Path, physicalOccupancy{
+				scope: actor.Scope(), destination: actor.AggregateRoot(), kind: physicalOccupancyAggregate, target: actor.Target(),
+			}); err != nil {
+				return err
+			}
+			return builder.AddLocationPair(request.Path, request.Target, request.Scope)
+		}
 		request, err := nativeAuthorityRequestFor(planned, document)
 		if err != nil {
 			return err
@@ -281,8 +263,18 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		return addResolvedPath(request.Path, document.Scope(), document.AggregateRoot(), []target.Target{document.Target()}, physicalOccupancyAggregate, document.Target(), write)
 	}
 
+	var projectEffect bool
+	var nonWriters []ownership.Placement
 	addWholePath := func(scope target.Scope, destination output.Destination, consumers []target.Target, native, write bool) error {
 		if !native {
+			projectEffect = projectEffect || scope == target.ScopeProject
+			if !write {
+				check, ok := planned.assessment.Settings.Physical.Facts.CheckFor(observe.PathUnit(destination))
+				if !ok {
+					return fmt.Errorf("no approved ownership check for %q", destination)
+				}
+				nonWriters = append(nonWriters, check.Placement)
+			}
 			return addManagedPath(scope, destination, consumers, physicalOccupancyWholePath, "", write)
 		}
 		if len(consumers) != 1 {
@@ -331,6 +323,7 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 		if !decision.MutatesHost() && !decision.MutatesState() {
 			continue
 		}
+		projectEffect = projectEffect || document.Scope() == target.ScopeProject
 		if native || nativeCodec {
 			if err := addNativeDocument(document, true); err != nil {
 				return applyAuthorityEvidence{}, err
@@ -458,15 +451,31 @@ func buildApplyAuthorityEvidence(ctx context.Context, planned commandPlan) (appl
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
+	if len(nonWriters) != 0 {
+		scope, err = scope.Including(nonWriters...)
+		if err != nil {
+			return applyAuthorityEvidence{}, err
+		}
+		requiresRegistry = true
+	}
 	view, err := ownership.EmptyRegistry().Documents(scope)
 	if err != nil {
 		return applyAuthorityEvidence{}, err
 	}
 	if requiresRegistry || len(requests) != 0 {
 		if planned.nativePlan != nil {
-			view, err = planned.assessment.NativeObservedDocuments(scope)
+			view, err = planned.assessment.ApprovalRegistry.Documents(scope)
 		} else {
 			view, err = planned.context.PersistenceEpoch.ObserveDocuments(ctx, planned.context.Paths, scope)
+			if err == nil && projectEffect {
+				observed, err := planned.assessment.ApprovalRegistry.Documents(scope)
+				if err != nil {
+					return applyAuthorityEvidence{}, err
+				}
+				if !observed.Equal(view) {
+					return applyAuthorityEvidence{}, fmt.Errorf("project output ownership changed during planning")
+				}
+			}
 		}
 		if err != nil {
 			return applyAuthorityEvidence{}, err

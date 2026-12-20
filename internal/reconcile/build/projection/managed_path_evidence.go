@@ -6,12 +6,8 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization"
-	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -52,8 +48,8 @@ func managedPathStateIndex(values []durable.ManagedPathState) (map[topology.Subj
 }
 
 func managedPathRelocationStates(
-	expectations []ManagedPathExpectation,
-	expectationIndex map[topology.SubjectID]ManagedPathExpectation,
+	expectations []reconcile.ManagedPathDecisionInput,
+	expectationIndex map[topology.SubjectID]pathProof,
 	states map[topology.SubjectID]durable.ManagedPathState,
 	selection map[target.Target]struct{},
 	purpose managedPathDecisionPurpose,
@@ -66,8 +62,7 @@ func managedPathRelocationStates(
 ) {
 	relocations := make(map[topology.SubjectID]durable.ManagedPathState)
 	consumed := make(map[topology.SubjectID]struct{})
-	for _, expectation := range expectations {
-		facts := expectation.decisionInput()
+	for _, facts := range expectations {
 		if _, exact := states[facts.Subject]; exact {
 			continue
 		}
@@ -131,7 +126,7 @@ func managedPathRelocationStates(
 }
 
 func managedPathAddressConflicts(
-	expectations []ManagedPathExpectation,
+	expectations []reconcile.ManagedPathDecisionInput,
 	states []durable.ManagedPathState,
 ) map[managedPathAddressKey]struct{} {
 	owners := make(map[managedPathAddressKey]topology.SubjectID, len(expectations)+len(states))
@@ -143,29 +138,13 @@ func managedPathAddressConflicts(
 		}
 		owners[key] = subject
 	}
-	for _, expectation := range expectations {
-		input := expectation.decisionInput()
+	for _, input := range expectations {
 		add(managedPathAddressKey{scope: input.Scope, destination: input.Destination}, input.Subject)
 	}
 	for _, state := range states {
 		add(managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}, state.Subject())
 	}
 	return conflicts
-}
-
-func (input ManagedPathInput) checkPathSupply(supply lock.LockedSubjectContract, evidence map[topology.SubjectID]observe.ExactSupplyObservation) (observe.ExactSupplyObservation, pathHold) {
-	observation, present := evidence[supply.SubjectID()]
-	if !present {
-		_, native := supply.AgentConfigPlacement()
-		if input.Context == reconcile.ContextInspect && (native || realization.HasDirectPathUses(supply.EntityID())) {
-			return observation, pathHold{reason: reconcile.ReasonMissingLiveObservation, detail: "cannot verify the locked source"}
-		}
-		return observation, pathHold{reason: reconcile.ReasonMissingLock, detail: "fresh exact-Supply lock observation is required"}
-	}
-	if observation.Stale() {
-		return observation, pathHold{reason: reconcile.ReasonStaleLock, detail: "exact-Supply lock observation is stale"}
-	}
-	return observation, pathHold{}
 }
 
 func managedPathSupplyObservationIndex(values []observe.ExactSupplyObservation) (map[topology.SubjectID]observe.ExactSupplyObservation, error) {
@@ -235,145 +214,4 @@ func sameManagedPathConsumers(left []target.Target, right []target.Target) bool 
 		}
 	}
 	return true
-}
-
-func enforceManagedPathOwnership(
-	decision managedPathDecision,
-	hasState bool,
-	owner stateauthority.Authority,
-	observations map[ownershipObservationKey]observe.OwnershipObservation,
-	conflicts map[ownershipObservationKey]struct{},
-) managedPathDecision {
-	preblocked := decision.IsBlocked()
-	input := decision.input
-	relocating := input.Previous != nil &&
-		(input.Previous.Scope() != input.Scope || input.Previous.Destination() != input.Destination)
-	if !relocating {
-		address := managedPathAddressKey{scope: input.Scope, destination: input.Destination}
-		reason, detail := managedPathPlacementOwnershipBlock(address, input.Subject, hasState, owner, observations, conflicts)
-		if reason == "" || reason == reconcile.ReasonOwnershipObservationMissing && preblocked {
-			return decision
-		}
-		return newManagedPathBlocked(input, reason, detail)
-	}
-
-	previousGlobal := input.Previous.Scope() == target.ScopeGlobal
-	currentGlobal := input.Scope == target.ScopeGlobal
-	if !previousGlobal && !currentGlobal {
-		return decision
-	}
-	if owner.IsZero() {
-		if preblocked {
-			return decision
-		}
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipObservationMissing, "durable ownership owner authority is required for a global output")
-	}
-	if previousGlobal {
-		previousKey := ownershipObservationKey{destination: input.Previous.Destination(), footprint: output.WholePathFootprint()}
-		previousObservation, present := observations[previousKey]
-		if !present {
-			if preblocked {
-				return decision
-			}
-			return newManagedPathBlocked(input, reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for the previous global output")
-		}
-		if _, conflicted := conflicts[previousKey]; conflicted {
-			return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "previous global output overlaps another managed address")
-		}
-		if reason, detail, blocked := managedPathActiveClaimBlock(previousObservation, owner, input.Previous.Subject()); blocked {
-			return newManagedPathBlocked(input, reason, detail)
-		}
-	}
-	if !currentGlobal {
-		return decision
-	}
-	key := ownershipObservationKey{destination: input.Destination, footprint: output.WholePathFootprint()}
-	observation, present := observations[key]
-	if !present {
-		if preblocked {
-			return decision
-		}
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for the new global output")
-	}
-	if _, conflicted := conflicts[key]; conflicted {
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, "new global output overlaps another managed address")
-	}
-	if detail := observation.PlacementFailure(); detail != "" {
-		return newManagedPathBlocked(input, reconcile.ReasonOwnershipConflict, detail)
-	}
-	if claim, claimed := observation.Claim().Get(); claimed {
-		return newManagedPathBlocked(
-			input,
-			reconcile.ReasonOwnershipConflict,
-			fmt.Sprintf("replacement address is claimed by manifest %q", claim.Owner().ManifestPath()),
-		)
-	}
-	return decision
-}
-
-func managedPathPlacementOwnershipBlock(
-	placement managedPathAddressKey,
-	subject topology.SubjectID,
-	hasState bool,
-	owner stateauthority.Authority,
-	observations map[ownershipObservationKey]observe.OwnershipObservation,
-	conflicts map[ownershipObservationKey]struct{},
-) (reconcile.ActionReason, string) {
-	if placement.scope != target.ScopeGlobal {
-		return "", ""
-	}
-	if owner.IsZero() {
-		return reconcile.ReasonOwnershipObservationMissing, "durable ownership owner authority is required for a global output"
-	}
-	key := ownershipObservationKey{destination: placement.destination, footprint: output.WholePathFootprint()}
-	observation, present := observations[key]
-	if !present {
-		return reconcile.ReasonOwnershipObservationMissing, "durable ownership observation is required for a global output"
-	}
-	if _, conflicted := conflicts[key]; conflicted {
-		return reconcile.ReasonOwnershipConflict, "multiple outputs resolve to overlapping canonical managed addresses"
-	}
-	if detail := observation.PlacementFailure(); detail != "" {
-		return reconcile.ReasonOwnershipConflict, detail
-	}
-	_, claimed := observation.Claim().Get()
-	if !claimed {
-		if hasState {
-			return reconcile.ReasonOwnershipClaimMissing, "managed global state has no durable ownership claim"
-		}
-		return "", ""
-	}
-	if reason, detail, blocked := managedPathActiveClaimBlock(observation, owner, subject); blocked {
-		return reason, detail
-	}
-	if !hasState {
-		return reconcile.ReasonOwnershipStateConflict, "active durable claim has no matching local managed state"
-	}
-	return "", ""
-}
-
-func managedPathActiveClaimBlock(
-	observation observe.OwnershipObservation,
-	owner stateauthority.Authority,
-	subject topology.SubjectID,
-) (reconcile.ActionReason, string, bool) {
-	if detail := observation.PlacementFailure(); detail != "" {
-		return reconcile.ReasonOwnershipConflict, detail, true
-	}
-	claim, claimed := observation.Claim().Get()
-	if !claimed {
-		return reconcile.ReasonOwnershipClaimMissing, "managed global state has no durable ownership claim", true
-	}
-	address, exact := observation.ExactAddress()
-	matches := exact && claim.Address().Equal(address)
-	if aggregate.IsAgentConfigDocumentSubject(subject) {
-		matches = observation.CorrelatesClaimAddress()
-	}
-	if !matches || !claim.OwnedBy(owner) {
-		return reconcile.ReasonOwnershipConflict, fmt.Sprintf("managed address is claimed by manifest %q", claim.Owner().ManifestPath()), true
-	}
-	if claim.State() == ownership.ClaimReserved {
-		return reconcile.ReasonOwnershipReserved, fmt.Sprintf("managed address is reserved by interrupted operation %q", claim.OperationID()), true
-	}
-	return "", "", false
 }

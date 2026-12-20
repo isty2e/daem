@@ -149,12 +149,21 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 	foreignKey := mustAddress(t, physical, "/z")
 	whole := mustAddress(t, physical, "")
 	ancestor := mustAddress(t, root, "")
-	exact := whole.PathAuthority()
+	// The retained key and missing candidate need the same spelling rules.
+	exact := pathtest.DarwinCaseSensitive(physical)
+	ownKey.path, foreignKey.path, whole.path = exact, exact, exact
+	ancestor.path = pathtest.DarwinCaseSensitive(root)
 	clearValue := mustAddress(t, filepath.Join(root, "clear-value.json"), "/value")
 	clearExistence := mustAddress(t, filepath.Join(root, "clear-existence.json"), "").PathAuthority()
 	clearMode := mustAddress(t, filepath.Join(root, "clear-mode.json"), "").PathAuthority()
-	clearPath := filepath.Join(root, "Clearé.json")
-	clearCandidate, err := pathauthority.NewProvisional(clearPath, pathtest.DarwinCaseSensitive(clearPath).Witness(), root, pathtest.DarwinCaseSensitive(root).Witness())
+	unresolvedPath := filepath.Join(root, "Clearé.json")
+	unresolved, err := pathauthority.NewProvisional(unresolvedPath, pathtest.DarwinCaseSensitive(unresolvedPath).Witness(), root, pathtest.DarwinCaseSensitive(root).Witness())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clearParent := filepath.Join(root, "other")
+	clearPath := filepath.Join(clearParent, "Clearé.json")
+	clearCandidate, err := pathauthority.NewProvisional(clearPath, pathtest.DarwinCaseSensitive(clearPath).Witness(), clearParent, pathtest.DarwinCaseSensitive(clearParent).Witness())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +215,46 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	siblingAt := func(path pathauthority.Exact) Claim {
+		t.Helper()
+		a, err := NewManagedAddressFromLegacy(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := NewActiveClaim(a, foreign)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claim
+	}
+	sibling := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "other.json")))
+	nestedSibling := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "dir", "other.json")))
+	alternate := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "Cafe\u0301.json")))
+	alternateChild := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "Cafe\u0301.json", "child")))
+	similar := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "Cafe.json")))
+	ownSimilar, err := NewActiveClaim(similar.Address(), own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	similarChild := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "Cafe.json", "child")))
+	ownNested, err := NewActiveClaim(similarChild.Address(), own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservedSimilar, err := NewReservedClaim(similar.Address(), own, "acquire")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknownSibling := siblingAt(clearExistence)
+	reservation, err := NewReservedClaim(ownKey, own, "pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Dir(root)
+	missingParent, err := pathauthority.NewProvisional(physical, exact.Witness(), parent, pathtest.DarwinCaseSensitive(parent).Witness())
+	if err != nil {
+		t.Fatal(err)
+	}
 	shared := []Claim{foreignClaim, ownClaim}
 
 	for _, test := range []struct {
@@ -216,28 +265,48 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 		modes     []pathauthority.Exact
 		missing   []pathauthority.Provisional
 		conflict  Claim
+		stale     bool
+		recorded  Claim
+		captured  []CapturedEntry
 	}{
-		{name: "own key", claims: shared, values: []ManagedAddress{ownKey}},
-		{name: "foreign key and mode", claims: shared, values: []ManagedAddress{foreignKey}, modes: []pathauthority.Exact{exact}, conflict: foreignClaim},
-		{name: "whole value", claims: shared, values: []ManagedAddress{whole}, conflict: foreignClaim},
-		{name: "creation or deletion", claims: shared, existence: []pathauthority.Exact{exact}, conflict: foreignClaim},
-		{name: "mode with disjoint keys", claims: shared, modes: []pathauthority.Exact{exact}},
-		{name: "own key and mode", claims: shared, values: []ManagedAddress{ownKey}, modes: []pathauthority.Exact{exact}},
-		{name: "own whole and mode", claims: []Claim{ownWhole}, modes: []pathauthority.Exact{exact}},
-		{name: "own ancestor and mode", claims: []Claim{ownAncestor}, modes: []pathauthority.Exact{exact}},
+		{name: "own key", claims: shared, recorded: ownClaim, values: []ManagedAddress{ownKey}},
+		{name: "foreign key and mode", claims: shared, recorded: ownClaim, values: []ManagedAddress{foreignKey}, modes: []pathauthority.Exact{exact}, conflict: foreignClaim},
+		{name: "whole value", claims: shared, recorded: ownClaim, values: []ManagedAddress{whole}, conflict: foreignClaim},
+		{name: "creation or deletion", claims: shared, recorded: ownClaim, existence: []pathauthority.Exact{exact}, conflict: foreignClaim},
+		{name: "mode with disjoint keys", claims: shared, recorded: ownClaim, modes: []pathauthority.Exact{exact}},
+		{name: "own key and mode", claims: shared, recorded: ownClaim, values: []ManagedAddress{ownKey}, modes: []pathauthority.Exact{exact}},
+		{name: "own whole and mode", claims: []Claim{ownWhole}, recorded: ownWhole, modes: []pathauthority.Exact{exact}},
+		{name: "own ancestor and mode", stale: true, claims: []Claim{ownAncestor}, modes: []pathauthority.Exact{exact}},
 		{name: "mode with foreign whole", claims: []Claim{foreignWhole}, modes: []pathauthority.Exact{exact}, conflict: foreignWhole},
 		{name: "mode with reserved foreign whole", claims: []Claim{reservedWhole}, modes: []pathauthority.Exact{exact}, conflict: reservedWhole},
 		{name: "mode with foreign ancestor", claims: []Claim{foreignAncestor}, modes: []pathauthority.Exact{exact}, conflict: foreignAncestor},
 		{name: "mode with descendant-only whole", claims: []Claim{descendant}, modes: []pathauthority.Exact{exact}},
-		{name: "provisional later foreign claim", claims: shared, missing: []pathauthority.Provisional{candidate}, conflict: foreignClaim},
+		{name: "retained entry distinguishes sibling", claims: []Claim{ownClaim, sibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
+		{name: "retained entry distinguishes sibling subtree", claims: []Claim{ownClaim, nestedSibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
+		{name: "separate entries in one before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, true}}},
+		{name: "sibling missing beside visible entry", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, false}}},
+		{name: "present child under a distinct stored parent", claims: []Claim{ownClaim, ownNested}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownNested, true}}},
+		{name: "missing descendant does not distinguish its parent", claims: []Claim{ownClaim, ownNested}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownNested, false}}, stale: true},
+		{name: "both missing in before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, false}, {ownSimilar, false}}, stale: true},
+		{name: "same owner without joint observation", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, stale: true},
+		{name: "different owner now", claims: []Claim{ownClaim, similar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, true}}, conflict: similar},
+		{name: "reserved sibling", claims: []Claim{ownClaim, reservedSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {reservedSimilar, true}}, stale: true},
+		{name: "unresolved name", claims: []Claim{ownClaim, alternate}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: alternate},
+		{name: "unresolved subtree", claims: []Claim{ownClaim, alternateChild}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: alternateChild},
+		{name: "reservation cannot identify removed name", claims: []Claim{reservation, sibling}, recorded: reservation, missing: []pathauthority.Provisional{candidate}, conflict: sibling},
+		{name: "parent no longer observed", claims: []Claim{ownClaim, sibling}, recorded: ownClaim, missing: []pathauthority.Provisional{missingParent}, conflict: sibling},
+		{name: "no retained entry", claims: []Claim{sibling}, missing: []pathauthority.Provisional{candidate}, conflict: sibling},
+		{name: "incompatible sibling evidence", claims: []Claim{ownClaim, unknownSibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: unknownSibling},
+		{name: "another unresolved spelling", claims: []Claim{ownClaim}, recorded: ownClaim, missing: []pathauthority.Provisional{unresolved}, stale: true},
+		{name: "provisional later foreign claim", claims: shared, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: foreignClaim},
 		{name: "provisional foreign ancestor", claims: []Claim{foreignAncestor}, missing: []pathauthority.Provisional{candidate}, conflict: foreignAncestor},
-		{name: "later value request", claims: shared, values: []ManagedAddress{clearValue, foreignKey}, conflict: foreignClaim},
-		{name: "later existence request", claims: shared, existence: []pathauthority.Exact{clearExistence, exact}, conflict: foreignClaim},
+		{name: "later value request", claims: shared, recorded: ownClaim, values: []ManagedAddress{clearValue, foreignKey}, conflict: foreignClaim},
+		{name: "later existence request", claims: shared, recorded: ownClaim, existence: []pathauthority.Exact{clearExistence, exact}, conflict: foreignClaim},
 		{name: "later mode request", claims: []Claim{foreignWhole}, modes: []pathauthority.Exact{clearMode, exact}, conflict: foreignWhole},
-		{name: "later provisional request", claims: shared, missing: []pathauthority.Provisional{clearCandidate, candidate}, conflict: foreignClaim},
+		{name: "later provisional request", claims: shared, recorded: ownClaim, missing: []pathauthority.Provisional{clearCandidate, candidate}, conflict: foreignClaim},
 		{name: "clean value then blocked mode", claims: []Claim{foreignWhole}, values: []ManagedAddress{clearValue}, modes: []pathauthority.Exact{exact}, conflict: foreignWhole},
-		{name: "clean exact effects then blocked provisional", claims: shared, values: []ManagedAddress{clearValue}, existence: []pathauthority.Exact{clearExistence}, modes: []pathauthority.Exact{clearMode}, missing: []pathauthority.Provisional{candidate}, conflict: foreignClaim},
-		{name: "same state key different provenance", claims: []Claim{ownWithChangedProvenance}, values: []ManagedAddress{ownKey}, existence: []pathauthority.Exact{exact}, modes: []pathauthority.Exact{exact}, missing: []pathauthority.Provisional{candidate}},
+		{name: "clean exact effects then blocked provisional", claims: shared, recorded: ownClaim, values: []ManagedAddress{clearValue}, existence: []pathauthority.Exact{clearExistence}, modes: []pathauthority.Exact{clearMode}, missing: []pathauthority.Provisional{candidate}, conflict: foreignClaim},
+		{name: "same state key different provenance", stale: true, claims: []Claim{ownWithChangedProvenance}, recorded: ownWhole, values: []ManagedAddress{ownKey}, existence: []pathauthority.Exact{exact}, modes: []pathauthority.Exact{exact}, missing: []pathauthority.Provisional{candidate}},
 		{name: "different state key same provenance value", claims: []Claim{foreignWithSameProvenance}, values: []ManagedAddress{ownKey}, conflict: foreignWithSameProvenance},
 		{name: "clean value then same-provenance foreign existence", claims: []Claim{foreignWithSameProvenance}, values: []ManagedAddress{clearValue}, existence: []pathauthority.Exact{exact}, conflict: foreignWithSameProvenance},
 		{name: "existence with foreign ancestor", claims: []Claim{foreignAncestor}, existence: []pathauthority.Exact{exact}, conflict: foreignAncestor},
@@ -255,8 +324,22 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = registry.RequireWriteExclusion(own.Key(), test.values, test.existence, test.modes, test.missing)
-			if test.conflict.Validate() != nil {
+			var changes []ClaimChange
+			if test.recorded.Validate() == nil {
+				changes = append(changes, retainForWriteTest(t, test.recorded))
+			}
+			recorded, err := NewClaimConvergence(changes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry = registry.WithCapturedEntries(NewCapturedEntries(test.captured))
+			err = registry.RequireWriteExclusion(own.Key(), recorded, test.values, test.existence, test.modes, test.missing)
+			if test.stale {
+				var stale *StaleClaimError
+				if !errors.As(err, &stale) {
+					t.Fatalf("unrecorded claim did not block the write: %v", err)
+				}
+			} else if test.conflict.Validate() != nil {
 				if err != nil {
 					t.Fatal("noninterfering write was refused", err)
 				}
@@ -273,7 +356,24 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 	}
 }
 
+func retainForWriteTest(t *testing.T, claim Claim) ClaimChange {
+	t.Helper()
+	value, err := PresentClaim(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := NewClaimChange(claim.Address(), value, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return change
+}
+
 func TestRegistryWriteExclusionRefusesIncompleteEvidence(t *testing.T) {
+	clear, err := NewClaimConvergence(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	owner := mustAuthority(t, filepath.Join(root, "state"), filepath.Join(root, "daem.toml"))
 	for _, test := range []struct {
@@ -293,7 +393,7 @@ func TestRegistryWriteExclusionRefusesIncompleteEvidence(t *testing.T) {
 		{name: "invalid provisional", registry: EmptyRegistry(), owner: owner, missing: []pathauthority.Provisional{{}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := test.registry.RequireWriteExclusion(test.owner.Key(), test.values, test.existence, test.modes, test.missing); err == nil {
+			if err := test.registry.RequireWriteExclusion(test.owner.Key(), clear, test.values, test.existence, test.modes, test.missing); err == nil {
 				t.Fatal("incomplete comparison facts granted claim exclusion")
 			}
 		})
