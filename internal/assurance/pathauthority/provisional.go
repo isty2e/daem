@@ -273,6 +273,18 @@ func (provisional Provisional) MatchesMissingExact(exact Exact) bool {
 		darwinLegacyComparisonKey(provisional.candidateKey, provisional.candidateWitness) == exact.Key()
 }
 
+// DistinguishesSibling uses a removed entry's recorded name to rule out a
+// different branch below its still-observed parent. It does not promote the
+// missing entry or authorize a write.
+func (provisional Provisional) DistinguishesSibling(previous, other Exact) bool {
+	if !provisional.MatchesMissingExact(previous) || previous.MayOverlap(other) {
+		return false
+	}
+	_, direct := provisional.namespace.ImmediateChildName(previous)
+	return direct && provisional.namespace.ConfirmsContainment(other) &&
+		compatiblePrefix(previous.Witness(), other.Witness())
+}
+
 // LegacyComparisonKey indexes recorded comparison history, not an access path.
 func (provisional Provisional) LegacyComparisonKey() (string, bool) {
 	if strings.HasPrefix(provisional.candidateWitness, darwinCaseWitnessPrefix) {

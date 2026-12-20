@@ -215,6 +215,30 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	siblingAt := func(path pathauthority.Exact) Claim {
+		t.Helper()
+		a, err := NewManagedAddressFromLegacy(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := NewActiveClaim(a, foreign)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claim
+	}
+	sibling := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "other.json")))
+	nestedSibling := siblingAt(pathtest.DarwinCaseSensitive(filepath.Join(root, "dir", "other.json")))
+	unknownSibling := siblingAt(clearExistence)
+	reservation, err := NewReservedClaim(ownKey, own, "pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Dir(root)
+	missingParent, err := pathauthority.NewProvisional(physical, exact.Witness(), parent, pathtest.DarwinCaseSensitive(parent).Witness())
+	if err != nil {
+		t.Fatal(err)
+	}
 	shared := []Claim{foreignClaim, ownClaim}
 
 	for _, test := range []struct {
@@ -240,6 +264,12 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 		{name: "mode with reserved foreign whole", claims: []Claim{reservedWhole}, modes: []pathauthority.Exact{exact}, conflict: reservedWhole},
 		{name: "mode with foreign ancestor", claims: []Claim{foreignAncestor}, modes: []pathauthority.Exact{exact}, conflict: foreignAncestor},
 		{name: "mode with descendant-only whole", claims: []Claim{descendant}, modes: []pathauthority.Exact{exact}},
+		{name: "retained entry distinguishes sibling", claims: []Claim{ownClaim, sibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
+		{name: "retained entry distinguishes sibling subtree", claims: []Claim{ownClaim, nestedSibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
+		{name: "reservation cannot identify removed name", claims: []Claim{reservation, sibling}, recorded: reservation, missing: []pathauthority.Provisional{candidate}, conflict: sibling},
+		{name: "parent no longer observed", claims: []Claim{ownClaim, sibling}, recorded: ownClaim, missing: []pathauthority.Provisional{missingParent}, conflict: sibling},
+		{name: "no retained entry", claims: []Claim{sibling}, missing: []pathauthority.Provisional{candidate}, conflict: sibling},
+		{name: "incompatible sibling evidence", claims: []Claim{ownClaim, unknownSibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: unknownSibling},
 		{name: "another unresolved spelling", claims: []Claim{ownClaim}, recorded: ownClaim, missing: []pathauthority.Provisional{unresolved}, stale: true},
 		{name: "provisional later foreign claim", claims: shared, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: foreignClaim},
 		{name: "provisional foreign ancestor", claims: []Claim{foreignAncestor}, missing: []pathauthority.Provisional{candidate}, conflict: foreignAncestor},

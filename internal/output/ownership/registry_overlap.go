@@ -115,6 +115,7 @@ func (registry Registry) RequireWriteExclusion(owner stateauthority.Key, recorde
 }
 
 func (hits Intersections) checkWrite(owner stateauthority.Key, allowed map[ManagedAddress]struct{}, p Placement, modeOnly bool) error {
+	var retained pathauthority.Exact
 	for _, class := range []struct {
 		claims  []Claim
 		certain bool
@@ -124,10 +125,18 @@ func (hits Intersections) checkWrite(owner stateauthority.Key, allowed map[Manag
 			if modeOnly && (!address.WholePath() || !address.PathAuthority().MayContain(p.exact)) {
 				continue
 			}
+			if !class.certain && !retained.IsZero() && p.missing.DistinguishesSibling(retained, address.PathAuthority()) {
+				continue
+			}
 			if claim.Owner().Key() != owner {
 				return &ForeignClaimError{Existing: claim}
 			}
 			if _, ok := allowed[address]; ok && class.certain && p.MatchesLocation(address) {
+				// Only an active claim in the checked journal phase witnesses
+				// an existing name before removal. A reservation cannot.
+				if !p.missing.IsZero() && claim.State() == ClaimActive {
+					retained = address.PathAuthority()
+				}
 				continue
 			}
 			actual, _ := PresentClaim(claim)
