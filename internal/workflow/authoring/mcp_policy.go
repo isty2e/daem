@@ -7,32 +7,37 @@ import (
 	"github.com/isty2e/daem/internal/declaration"
 	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
 	declarationnormalize "github.com/isty2e/daem/internal/declaration/normalize"
-	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/hostsurface/catalog"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 )
 
-func canonicalMCPServerAuthoring(server declarationcodec.MCPServer) (desiredmcp.Server, desiredmcp.Binding, error) {
-	canonical, binding, err := declarationnormalize.ExplicitMCPServer(server)
-	if err != nil {
-		return desiredmcp.Server{}, desiredmcp.Binding{}, err
-	}
-	if _, err := aggregate.MCPPlacementForBinding(binding); err != nil {
-		return desiredmcp.Server{}, desiredmcp.Binding{}, fmt.Errorf("mcp-server: %w", err)
-	}
-	if binding.Target() == target.TargetPi {
-		if _, err := aggregate.PiMCPNamespace(canonical.ID().Name()); err != nil {
-			return desiredmcp.Server{}, desiredmcp.Binding{}, err
-		}
-	}
-	return canonical, binding, nil
+// MCPServerAddition keeps the row for rendering and the facts used to
+// check the resulting manifest and report the selected launcher.
+type MCPServerAddition struct {
+	declarationcodec.MCPServer
+	domain   aggregate.MCPNameDomain
+	warnings []Warning
 }
 
-func validateCanonicalMCPServerAuthoring(server declarationcodec.MCPServer) error {
-	_, _, err := canonicalMCPServerAuthoring(server)
-	return err
+func canonicalMCPServerAuthoring(server declarationcodec.MCPServer) (MCPServerAddition, error) {
+	canonical, binding, err := declarationnormalize.ExplicitMCPServer(server)
+	if err != nil {
+		return MCPServerAddition{}, err
+	}
+	placement, err := aggregate.MCPPlacementForBinding(binding)
+	if err != nil {
+		return MCPServerAddition{}, fmt.Errorf("mcp-server: %w", err)
+	}
+	domain := placement.CodecContractID().MCPNameDomain()
+	if err := domain.Name(canonical.ID().Name()).Validate(); err != nil {
+		return MCPServerAddition{}, err
+	}
+	return MCPServerAddition{
+		MCPServer: server, domain: domain,
+		warnings: mcpServerAuthoringWarnings(canonical.ID(), binding),
+	}, nil
 }
 
 func addMCPAuthoringTargetScope(rawTargets []string, rawScope string, header declaration.ManifestHeader, origin daempaths.ManifestOrigin) ([]string, string, error) {

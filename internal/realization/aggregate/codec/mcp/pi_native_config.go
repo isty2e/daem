@@ -20,7 +20,7 @@ type piNativeServerEntry struct {
 }
 
 func decodePiNativeServerEntry(raw json.RawMessage, serverID string) (piNativeServerEntry, error) {
-	if _, err := aggregate.PiMCPNamespace(serverID); err != nil {
+	if err := aggregate.PiBuiltinTools.Name(serverID).Validate(); err != nil {
 		return piNativeServerEntry{}, fmt.Errorf("native Pi MCP server name must contain only letters, digits, underscores and hyphens")
 	}
 	var fields map[string]json.RawMessage

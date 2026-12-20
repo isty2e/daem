@@ -64,7 +64,7 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 	mcpProviderContracts := make([]LockedSubjectContract, 0)
 	var piMCPCodec aggregate.CodecContractID
 
-	piMCPNames := make([]string, 0)
+	var names []aggregate.MCPName
 
 	for _, subject := range subjects {
 		if existing, duplicate := seenSubjects[subject.SubjectID()]; duplicate {
@@ -113,9 +113,9 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 					return lockedCollectionIndex{}, fmt.Errorf("mixed Pi MCP configuration forms are unsupported in a lock")
 				}
 				piMCPCodec = codec
-				if codec != aggregate.MCPCodecPiAdapterStdio {
-					piMCPNames = append(piMCPNames, subject.EntityID().Name())
-				}
+			}
+			if domain := contribution.CodecContractID().MCPNameDomain(); domain != aggregate.NoNameDomain {
+				names = append(names, domain.Name(subject.EntityID().Name()))
 			}
 			key := managedAggregateOccupancy{
 				scope:         contribution.Scope(),
@@ -167,7 +167,7 @@ func validateLockedCollection(subjects []LockedSubjectContract) (lockedCollectio
 			}
 		}
 	}
-	if err := aggregate.AdmitPiMCPNamespaces(piMCPNames); err != nil {
+	if err := aggregate.AdmitMCPNames(names); err != nil {
 		return lockedCollectionIndex{}, err
 	}
 

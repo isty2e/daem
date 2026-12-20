@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/topology"
+	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
 
 // AggregateDecisionKind is the closed reconciliation result for one physical
@@ -97,6 +98,7 @@ type AggregateDecision struct {
 // AggregateProjectionDecision owns one semantic projection transition inside
 // an enclosing physical document decision.
 type AggregateProjectionDecision struct {
+	serverName         aggregate.MCPName
 	kind               AggregateDecisionKind
 	reason             ActionReason
 	detail             string
@@ -140,6 +142,11 @@ func NewAggregateDecision(input AggregateDecisionInput) (AggregateDecision, erro
 		projection, err := newAggregateProjectionDecision(projectionInput)
 		if err != nil {
 			return AggregateDecision{}, fmt.Errorf("projection[%d]: %w", projectionIndex, err)
+		}
+		if domain := input.CodecContractID.MCPNameDomain(); domain != aggregate.NoNameDomain && len(projection.deltas) == 1 {
+			if spelling, ok := topologymcp.ServerID(projection.deltas[0].subject); ok {
+				projection.serverName = domain.Name(spelling)
+			}
 		}
 		projections = append(projections, projection)
 		for _, delta := range projectionInput.Subjects {

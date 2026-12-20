@@ -7,6 +7,7 @@ import (
 
 	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
 	"github.com/isty2e/daem/internal/desired/entity"
+	desiredmcp "github.com/isty2e/daem/internal/desired/mcp"
 	"github.com/isty2e/daem/internal/realization/delegate"
 	mcpdelegate "github.com/isty2e/daem/internal/realization/delegate/mcp"
 )
@@ -72,20 +73,16 @@ func instructionWarnings(instruction declarationcodec.Instruction, manifestRoot 
 	return []string{fmt.Sprintf("local instruction source %q does not exist yet; lock validates instruction source files", instruction.Source.Path)}
 }
 
-func mcpServerAuthoringWarnings(server declarationcodec.MCPServer) ([]Warning, error) {
-	canonical, binding, err := canonicalMCPServerAuthoring(server)
-	if err != nil {
-		return nil, err
-	}
+func mcpServerAuthoringWarnings(id entity.ID, binding desiredmcp.Binding) []Warning {
 	stdio, ok := binding.Transport().Stdio()
 	if !ok {
-		return nil, nil
+		return nil
 	}
 	plan, err := mcpdelegate.MCPStdioDelegatePlan(stdio)
 	if err != nil || plan.PinPolicy() != delegate.PinFloating {
-		return nil, nil
+		return nil
 	}
-	return []Warning{{Resource: canonical.ID(), Detail: floatingMCPServerDelegateWarning(plan)}}, nil
+	return []Warning{{Resource: id, Detail: floatingMCPServerDelegateWarning(plan)}}
 }
 
 func floatingMCPServerDelegateWarning(plan delegate.DelegatePlan) string {

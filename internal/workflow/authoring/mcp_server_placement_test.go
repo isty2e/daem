@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/declaration"
-	declarationcodec "github.com/isty2e/daem/internal/declaration/codec"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 )
@@ -90,7 +89,7 @@ func TestMCPServerFromAddRequestRejectsUnsupportedFirstSliceValues(t *testing.T)
 			if err == nil {
 				t.Fatal("unsupported declaration was admitted")
 			}
-			if !reflect.DeepEqual(server, declarationcodec.MCPServer{}) {
+			if !reflect.DeepEqual(server, MCPServerAddition{}) {
 				t.Fatal("refusal returned a partially admitted declaration")
 			}
 		})

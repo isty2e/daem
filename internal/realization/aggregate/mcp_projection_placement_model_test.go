@@ -215,6 +215,24 @@ func TestImplementedMCPPlacementIncludesPiStdioRows(t *testing.T) {
 	}
 }
 
+func TestToolNamespaceDoesNotReplaceTheBindingName(t *testing.T) {
+	active := aggregate.MCPCodecPiStdio.MCPNameDomain()
+	legacy := aggregate.MCPCodecPiAdapterStdio.MCPNameDomain()
+	dash, underscore := active.Name("a-b"), active.Name("a_b")
+	if err := aggregate.AdmitMCPNames([]aggregate.MCPName{dash, underscore}); err == nil {
+		t.Fatal("distinct spellings sharing one tool namespace were admitted")
+	}
+	if err := aggregate.AdmitMCPNames([]aggregate.MCPName{dash, dash, legacy.Name("a_b"), legacy.Name("old.name")}); err != nil {
+		t.Fatalf("an exact override or another contract occupied the tool namespace: %v", err)
+	}
+	if err := active.Name("old.name").Validate(); err == nil {
+		t.Fatal("legacy spelling admitted for a new tool")
+	}
+	if got, err := aggregate.MCPInsertionConflicts([]aggregate.MCPName{dash, underscore}, []aggregate.MCPName{dash}); err != nil || len(got) != 1 || got[0] != "a-b" {
+		t.Fatalf("collision must identify the inserted spelling, got %v, %v", got, err)
+	}
+}
+
 func TestPiMCPRecordedPlacementRequiresExactCodec(t *testing.T) {
 	for _, id := range []aggregate.MCPPlacementID{aggregate.MCPPlacementPiProject, aggregate.MCPPlacementPiGlobal} {
 		current, ok := aggregate.MCPPlacementForID(id)
