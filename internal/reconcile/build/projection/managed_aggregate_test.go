@@ -389,6 +389,57 @@ func TestAggregatePlannerClassifiesFailedUnmanagedObservationByAdoptionPolicy(t 
 	}
 }
 
+func TestHookAdoptionNeedsBothHandlerAndPlacementEvidence(t *testing.T) {
+	for _, fixture := range []struct{ name, document string }{
+		{"guard", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo ok"}]}]}}`},
+		{"renamed", `{"hooks": {"Stop": [{"hooks": [{"command":"echo ok", "type":"command"}]}]}}`},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			items := aggregateItems(t, aggregateHookContract(t, fixture.name, "echo ok"))
+			desired, err := aggregate.NewContributionSet(items)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contract := desired.Contract()
+			live := aggregateEvidence(t, contract, aggregate.ExistingDocument([]byte(fixture.document)))
+			want := aggregateEvidence(t, contract, aggregateDocumentFor(t, contract, items))
+			group := setting.Group{Contract: contract, Desired: items}
+			proposal := group.InitialProjection(&desired, live.Snapshot().States()[0])
+			proposal.Expected = want.Snapshot().States()[0]
+			request := proposal.Entering(false)
+			if request == nil || !request.Equal(desired) {
+				t.Fatal("occupancy must be checked for the requested handler")
+			}
+			present, err := aggregate.NewUniformContributionOccupancySet(*request, aggregate.ContributionPresent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked := ownershiptest.Unclaimed(live)
+			for _, tc := range []struct {
+				adopt     bool
+				control   setting.Control
+				occupancy aggregate.ContributionOccupancySet
+				kind      reconcile.AggregateDecisionKind
+				reason    reconcile.ActionReason
+			}{
+				{true, checked, present, reconcile.AggregateRecord, reconcile.ReasonManagedExisting},
+				{false, checked, present, reconcile.AggregateBlocked, reconcile.ReasonUnmanagedOutputExists},
+				{true, checked, aggregate.ContributionOccupancySet{}, reconcile.AggregateBlocked, reconcile.ReasonInvalidDesiredState},
+				{true, setting.Control{}, present, reconcile.AggregateBlocked, reconcile.ReasonOwnershipObservationMissing},
+			} {
+				rows := []setting.Projection{proposal.Assess(tc.adopt, false, tc.occupancy)}
+				kind, reason, _ := tc.control.Settle(rows, nil, reconcile.SelectedProjections{}, true, true)
+				if kind != tc.kind || reason != tc.reason || rows[0].MutatesState() != (kind == reconcile.AggregateRecord) {
+					t.Fatalf("got %s/%s, state change=%t; want %s/%s", kind, reason, rows[0].MutatesState(), tc.kind, tc.reason)
+				}
+				if subjects := rows[0].Subjects; len(subjects) != 1 || subjects[0].Subject != items[0].SubjectID() || subjects[0].MutatesHost {
+					t.Fatalf("adoption must preserve the selected handler without editing the file: %+v", subjects)
+				}
+			}
+		})
+	}
+}
+
 func TestAggregatePlannerRecordsAdoptedHookWithoutRewritingSharedFile(t *testing.T) {
 	guard := aggregateHookContract(t, "guard", "echo guard")
 	desired := aggregateItems(t, guard)
