@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -318,4 +320,15 @@ func (c Control) checkParticipants(input ModeEvidence) Finding {
 func (c Control) Incorporated(subject topology.SubjectID) bool {
 	change := c.changes[subject]
 	return change != nil && change.block.Reason == "" && (subject != change.file || change.adoption == nil)
+}
+
+// IndependentContributions leaves both histories intact. Only participants
+// already accounted for by a conversion leave ordinary document planning.
+func (c Control) IndependentContributions(desired []aggregate.SubjectContribution, previous []durable.ManagedAggregateState) ([]aggregate.SubjectContribution, []durable.ManagedAggregateState) {
+	if len(c.changes) == 0 {
+		return desired, previous
+	}
+	requests := slices.DeleteFunc(slices.Clone(desired), func(item aggregate.SubjectContribution) bool { return c.Incorporated(item.SubjectID()) })
+	records := slices.DeleteFunc(slices.Clone(previous), func(row durable.ManagedAggregateState) bool { return c.Incorporated(row.Subject()) })
+	return requests, records
 }

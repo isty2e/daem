@@ -14,6 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -155,17 +156,17 @@ func (input OutputInventoryInput) selectInventoryAggregates(paths inventoryPaths
 		return !input.Selection.Includes(row.Contribution().Target())
 	})
 
-	supply := make(map[topology.SubjectID]projection.InventorySupply)
+	supply := make(map[topology.SubjectID]setting.InventorySupply)
 	for _, key := range keys {
-		supply[key.SubjectID()] = projection.InventorySupplied
+		supply[key.SubjectID()] = setting.InventorySupplied
 	}
 	for _, wanted := range uses.expected {
 		if actual, ok := input.Lockfile.Locked.Subject(wanted.SubjectID()); ok && actual.Equal(wanted) {
-			supply[wanted.SubjectID()] = projection.InventorySupplied
+			supply[wanted.SubjectID()] = setting.InventorySupplied
 		}
 	}
 	for _, constraint := range uses.hookAssetConstraints {
-		supply[constraint.Subject()] = projection.InventoryUnexpanded
+		supply[constraint.Subject()] = setting.InventoryUnexpanded
 	}
 
 	plan.inventory, err = projection.NewAggregateInventory(uses.desired, uses.states, supply)

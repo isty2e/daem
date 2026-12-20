@@ -115,7 +115,12 @@ model {
     aggregateDecision = domainObject 'Aggregate decision' 'One document decision, distinct projections, and member deltas.' {
       description '''
         An `AggregateDecision` retains target/scope, document/codec, and one or more projection decisions.
-        The projection decisions keep observed/expected evidence and subject-specific membership changes. For
+        The settings assessment joins recorded and requested contributions by address. It compares observed
+        values with the managed baseline, then checks control for every proposed change. Accepting a prepared
+        script for an unchanged command can update one handler’s record without rewriting its siblings.
+        A blocked document grants no host edits, even when a codec could render a subset for diagnosis.
+
+        The projection decisions keep observed and expected values and each subject’s membership changes. For
         example, a known absent hook member can retire from State without editing the document. Other members
         keep their ownership, and an empty Hooks container is preserved. Distinct codec decisions can be composed
         after physical placement is qualified. A shared claim on /hooks survives until its last managed
@@ -125,6 +130,8 @@ model {
         in that file uses the recorded codec to remove a sibling or prove it absent. Retaining a present entry
         is neither a deletion nor an absent retirement. The current contribution is not an old-format upsert.
       '''
+      link ../../internal/reconcile/build/setting/contribution.go 'Assess live membership and baseline changes'
+      link ../../internal/reconcile/build/setting/hook_inputs.go 'Bind script evidence to its handler'
       link ../../internal/reconcile/managed_aggregate.go 'Aggregate decision and subject deltas'
       link ../../internal/realization/aggregate/compose/document.go 'Shared document composition'
     }

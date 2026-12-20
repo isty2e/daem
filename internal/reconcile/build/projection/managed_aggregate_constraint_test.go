@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -16,15 +18,15 @@ import (
 func TestAggregateSubjectConstraintBlocksAnOtherwiseWritableProjection(t *testing.T) {
 	input := aggregateConstraintTestInput(t)
 	subject := input.Expected[0].SubjectID()
-	constraint, err := NewAggregateSubjectConstraint(
+	constraint, err := setting.NewConstraint(
 		subject,
 		reconcile.ReasonOwnershipConflict,
 		"another owner controls the projection",
 	)
 	if err != nil {
-		t.Fatalf("NewAggregateSubjectConstraint returned error: %v", err)
+		t.Fatalf("setting.NewConstraint returned error: %v", err)
 	}
-	input.Constraints = []AggregateSubjectConstraint{constraint}
+	input.Constraints = []setting.Constraint{constraint}
 
 	decisions, err := buildAggregateDecisionsForTest(input)
 	if err != nil {
@@ -47,7 +49,7 @@ func TestAggregateSubjectConstraintPreservesNonLockCauseWithinProjection(t *test
 	guard := aggregateHookContract(t, "guard", "echo guard")
 	audit := aggregateHookContract(t, "audit", "echo audit")
 	items := aggregateItems(t, guard, audit)
-	constraint, err := NewAggregateSubjectConstraint(
+	constraint, err := setting.NewConstraint(
 		guard.SubjectID(),
 		reconcile.ReasonOwnershipObservationMissing,
 		"ownership was not observed",
@@ -61,7 +63,7 @@ func TestAggregateSubjectConstraintPreservesNonLockCauseWithinProjection(t *test
 		Expected:        []lock.LockedSubjectContract{guard, audit},
 		Desired:         items,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, items[0].Contribution().Contract(), aggregate.AbsentDocument())},
-		Constraints:     []AggregateSubjectConstraint{constraint},
+		Constraints:     []setting.Constraint{constraint},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 	})
 	if err != nil {
@@ -83,7 +85,7 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnObservationFailure(
 	context7 := aggregateMCPContract(t, "context7", "npx", []string{"-y", "@upstash/context7-mcp"})
 	filesystem := aggregateMCPContract(t, "filesystem", "npx", []string{"-y", "@modelcontextprotocol/server-filesystem", "."})
 	items := aggregateItems(t, context7, filesystem)
-	constraint, err := NewAggregateSubjectConstraint(
+	constraint, err := setting.NewConstraint(
 		context7.SubjectID(),
 		reconcile.ReasonDestinationConflict,
 		"destination is occupied",
@@ -102,7 +104,7 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnObservationFailure(
 		Expected:            []lock.LockedSubjectContract{context7, filesystem},
 		Desired:             items,
 		ObservationFailures: []observe.AggregateObservationFailure{failure},
-		Constraints:         []AggregateSubjectConstraint{constraint},
+		Constraints:         []setting.Constraint{constraint},
 		SelectedTargets:     planSelectedTargets(t, target.TargetCodex),
 	})
 	if err != nil {
@@ -149,7 +151,7 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 	if err != nil {
 		t.Fatal(err)
 	}
-	constraint, err := NewAggregateSubjectConstraint(
+	constraint, err := setting.NewConstraint(
 		context7.SubjectID(),
 		reconcile.ReasonOwnershipConflict,
 		"ownership conflicts",
@@ -164,7 +166,7 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 		Desired:              items,
 		Evidence:             []observe.AggregateEvidence{aggregateEvidenceForContracts(t, contracts, aggregate.AbsentDocument())},
 		PreconditionEvidence: []observe.AggregatePreconditionEvidence{preconditionEvidence},
-		Constraints:          []AggregateSubjectConstraint{constraint},
+		Constraints:          []setting.Constraint{constraint},
 		SelectedTargets:      planSelectedTargets(t, target.TargetOpenCode),
 	})
 	if err != nil {
@@ -206,7 +208,7 @@ func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
 			expected = []lock.LockedSubjectContract{unaffected, constrained}
 		}
 		desired := aggregateItems(t, expected...)
-		constraint, err := NewAggregateSubjectConstraint(
+		constraint, err := setting.NewConstraint(
 			constrained.SubjectID(),
 			reconcile.ReasonDestinationConflict,
 			"destination is occupied",
@@ -220,7 +222,7 @@ func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
 			Expected:        expected,
 			Desired:         desired,
 			Evidence:        []observe.AggregateEvidence{aggregateEvidenceForContracts(t, aggregateContractsFromItems(desired), aggregate.AbsentDocument())},
-			Constraints:     []AggregateSubjectConstraint{constraint},
+			Constraints:     []setting.Constraint{constraint},
 			SelectedTargets: planSelectedTargets(t, target.TargetCodex),
 		})
 		if err != nil {
@@ -250,7 +252,7 @@ func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
 func TestAggregateSubjectConstraintRejectsUnknownOrDuplicateSubjects(t *testing.T) {
 	input := aggregateConstraintTestInput(t)
 	subject := input.Expected[0].SubjectID()
-	first, err := NewAggregateSubjectConstraint(
+	first, err := setting.NewConstraint(
 		subject,
 		reconcile.ReasonOwnershipObservationMissing,
 		"ownership is unknown",
@@ -258,14 +260,14 @@ func TestAggregateSubjectConstraintRejectsUnknownOrDuplicateSubjects(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.Constraints = []AggregateSubjectConstraint{first, first}
+	input.Constraints = []setting.Constraint{first, first}
 	_, err = buildAggregateDecisionsForTest(input)
 	if err == nil || !strings.Contains(err.Error(), "duplicate aggregate constraint") {
 		t.Fatalf("duplicate constraint error = %v", err)
 	}
 
 	foreign := syntheticManagedFileSubject(t, "foreign")
-	unknown, err := NewAggregateSubjectConstraint(
+	unknown, err := setting.NewConstraint(
 		foreign,
 		reconcile.ReasonOwnershipConflict,
 		"foreign constraint",
@@ -273,7 +275,7 @@ func TestAggregateSubjectConstraintRejectsUnknownOrDuplicateSubjects(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.Constraints = []AggregateSubjectConstraint{unknown}
+	input.Constraints = []setting.Constraint{unknown}
 	_, err = buildAggregateDecisionsForTest(input)
 	if err == nil || !strings.Contains(err.Error(), "has no selected expectation") {
 		t.Fatalf("foreign constraint error = %v", err)

@@ -22,7 +22,7 @@ func TestGlobalAggregateControl(t *testing.T) {
 	owner := aggregateOwnershipAuthority(t, root, "requester")
 	other := aggregateOwnershipAuthority(t, root, "other")
 	projection, state := aggregateOwnershipProjection(t)
-	address := projection.contract.Address()
+	address := projection.Contract.Address()
 	doc, unit := address.Document(), address.Footprint()
 	location := projectLocation{exact: pathtest.Exact(filepath.Join(root, ".claude.json"))}
 	managed, err := ownership.NewManagedAddress(location.exact, unit)
@@ -70,7 +70,7 @@ func TestGlobalAggregateControl(t *testing.T) {
 				}
 			}
 			if tc.recorded {
-				row.previous = []durable.ManagedAggregateState{state}
+				row.Previous = []durable.ManagedAggregateState{state}
 				history := observe.SettingHistory{RegistrationRequired: true}
 				if tc.name == "owned" {
 					history.Registration = active.Address()
@@ -82,9 +82,9 @@ func TestGlobalAggregateControl(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got := enforceAggregateProjectionOwnership(row, setting.NewControl(owner, facts))
-			if got.Reason() != tc.reason || (got.Kind() == reconcile.AggregateCreate) != (tc.reason == reconcile.ReasonMissingOutput) {
-				t.Fatalf("global setting: %s/%s, want %s", got.Kind(), got.Reason(), tc.reason)
+			got := setting.NewControl(owner, facts).CheckProjection(row)
+			if got.Reason != tc.reason || (got.Kind == reconcile.AggregateCreate) != (tc.reason == reconcile.ReasonMissingOutput) {
+				t.Fatalf("global setting: %s/%s, want %s", got.Kind, got.Reason, tc.reason)
 			}
 		})
 	}
@@ -92,7 +92,7 @@ func TestGlobalAggregateControl(t *testing.T) {
 
 func aggregateOwnershipProjection(
 	t *testing.T,
-) (aggregateProjectionDecision, durable.ManagedAggregateState) {
+) (setting.Projection, durable.ManagedAggregateState) {
 	t.Helper()
 	canonical := `{"args":[],"command":"npx","type":"stdio"}`
 	locked := snapshottest.MCPProjection(t, snapshottest.MCPProjectionInput{
@@ -109,12 +109,10 @@ func aggregateOwnershipProjection(
 	if err != nil {
 		t.Fatalf("NewManagedAggregateState returned error: %v", err)
 	}
-	return aggregateProjectionDecision{
-		kind:     reconcile.AggregateCreate,
-		reason:   reconcile.ReasonMissingOutput,
-		contract: item.Contribution().Contract(),
-		desired:  aggregateContributionSetForTest(t, item),
-	}, state
+	return setting.Projection{AggregateProjectionDecisionInput: reconcile.AggregateProjectionDecisionInput{
+		Kind: reconcile.AggregateCreate, Reason: reconcile.ReasonMissingOutput, Contract: item.Contribution().Contract(),
+		Desired: aggregateContributionSetForTest(t, item),
+	}}, state
 }
 
 func aggregateContributionSetForTest(

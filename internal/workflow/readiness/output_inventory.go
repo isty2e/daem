@@ -14,7 +14,6 @@ import (
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	lockrefine "github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -41,7 +40,7 @@ type OutputInventoryAssessment struct {
 	CurrentState          durable.Snapshot
 	Selection             targetselection.Selection
 	ManagedPaths          []reconcile.ManagedPathDecision
-	Aggregates            []projection.AggregateFinding
+	Aggregates            []setting.AggregateFinding
 	HookAssetLockRequired bool
 
 	installedHookUses reconcile.HookAssetUses

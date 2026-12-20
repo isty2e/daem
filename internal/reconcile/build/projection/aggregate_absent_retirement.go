@@ -1,64 +1,9 @@
 package projection
 
 import (
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/topology"
-	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
-
-func relocatingAggregateSubjects(
-	desired []aggregate.SubjectContribution,
-	previous []durable.ManagedAggregateState,
-) map[topology.SubjectID]struct{} {
-	installed := make(map[topology.SubjectID]aggregate.ProjectionAddress, len(previous))
-	for _, state := range previous {
-		installed[state.Subject()] = state.Contribution().Address()
-	}
-	kept := make(map[topology.SubjectID]struct{})
-	newPlacements := make(map[aggregateDeclarationKey]struct{})
-	relocating := make(map[topology.SubjectID]struct{})
-	for _, item := range desired {
-		subject := item.SubjectID()
-		if prior, present := installed[subject]; present {
-			if prior == item.Contribution().Address() {
-				kept[subject] = struct{}{}
-				continue
-			}
-			relocating[subject] = struct{}{}
-		}
-		if declaration, ok := ordinaryAggregateDeclaration(subject); ok {
-			newPlacements[declaration] = struct{}{}
-		}
-	}
-	for subject := range installed {
-		if _, retained := kept[subject]; retained {
-			continue
-		}
-		if declaration, ok := ordinaryAggregateDeclaration(subject); ok {
-			if _, relocated := newPlacements[declaration]; relocated {
-				relocating[subject] = struct{}{}
-			}
-		}
-	}
-	return relocating
-}
-
-type aggregateDeclarationKey struct {
-	name string
-	mcp  bool
-}
-
-func ordinaryAggregateDeclaration(subject topology.SubjectID) (aggregateDeclarationKey, bool) {
-	if name, ok := topologymcp.ServerID(subject); ok {
-		return aggregateDeclarationKey{name: name, mcp: true}, true
-	}
-	if id, ok := topologyprojection.EntityID(subject); ok {
-		return aggregateDeclarationKey{name: id.String()}, true
-	}
-	return aggregateDeclarationKey{}, false
-}
 
 // qualifiedAggregateAbsences distinguishes deletion from edits to an owned
 // shared value. Every present occurrence must be explained by prior state.

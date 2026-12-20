@@ -126,9 +126,8 @@ func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent
 	if err != nil {
 		return modeResult{}, err
 	}
-	aggregates := managedAggregatePlanningInputs{states: batch.BeforeState().ManagedAggregates()}
-	aggregates.projectModes(control)
-	result := modeResult{sources: sources, narrowings: actions, control: control, remainingKeys: aggregates.states}
+	_, remaining := control.IndependentContributions(nil, batch.BeforeState().ManagedAggregates())
+	result := modeResult{sources: sources, narrowings: actions, control: control, remainingKeys: remaining}
 	for _, change := range modes.plan.Conversions {
 		if !change.Widening || change.Desired.Subject.IsZero() {
 			continue

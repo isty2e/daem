@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+
 	physicalhostpath "github.com/isty2e/daem/internal/assurance/observe/hostpath"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
@@ -17,7 +19,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -40,7 +41,7 @@ type departingKey struct {
 	exactOnly bool
 }
 
-func (checks *keyRemovalChecks) constraints(ctx context.Context, input assessmentPlanInput, aggregates []reconcile.AggregateDecision) ([]projection.AggregateSubjectConstraint, error) {
+func (checks *keyRemovalChecks) constraints(ctx context.Context, input assessmentPlanInput, aggregates []reconcile.AggregateDecision) ([]setting.Constraint, error) {
 	if checks == nil {
 		return nil, nil
 	}
@@ -99,7 +100,7 @@ func (checks *keyRemovalChecks) constraints(ctx context.Context, input assessmen
 			}
 		}
 	}
-	var constraints []projection.AggregateSubjectConstraint
+	var constraints []setting.Constraint
 	for _, item := range pending {
 		reason := failures[item.subject]
 		if reason == "" {
@@ -109,7 +110,7 @@ func (checks *keyRemovalChecks) constraints(ctx context.Context, input assessmen
 		if reason == reconcile.ReasonStaleLock {
 			detail = "configuration source no longer confirms removal of this key; run daem lock"
 		}
-		constraint, err := projection.NewAggregateSubjectConstraint(item.subject, reason, detail)
+		constraint, err := setting.NewConstraint(item.subject, reason, detail)
 		if err != nil {
 			return nil, err
 		}

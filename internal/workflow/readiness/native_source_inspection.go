@@ -13,7 +13,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -24,7 +23,7 @@ import (
 type nativeSourceInspection struct {
 	blocked     map[entity.ID]bool
 	failed      []nativeConfiguration
-	constraints []projection.AggregateSubjectConstraint
+	constraints []setting.Constraint
 }
 
 func (inspection nativeSourceInspection) verifiable(configs []agentconfig.Config) []agentconfig.Config {
@@ -108,7 +107,7 @@ func inspectNativeSources(ctx context.Context, input Input, epoch lockobserve.So
 			continue
 		}
 		failure := sourceFailure(failures[id])
-		constraint, err := projection.NewAggregateSubjectConstraint(subject, failure.Reason, failure.Detail)
+		constraint, err := setting.NewConstraint(subject, failure.Reason, failure.Detail)
 		if err != nil {
 			return nativeSourceInspection{}, err
 		}

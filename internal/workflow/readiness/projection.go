@@ -18,7 +18,7 @@ import (
 )
 
 type projectionPlanningInput struct {
-	hookProposals          map[topology.SubjectID]reconcile.HookProposal
+	hookProposals          setting.HookProposals
 	hooks                  topologyhook.Model
 	operationContext       reconcile.OperationContext
 	environment            desired.Environment
@@ -31,13 +31,8 @@ type projectionPlanningInput struct {
 	managedPathEvidence    []observe.ManagedPathEvidence
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
-	aggregateExpected      []lock.LockedSubjectContract
-	aggregateDesired       []aggregate.SubjectContribution
-	aggregateConstraints   []reconcileprojection.AggregateSubjectConstraint
-	aggregateStates        []durable.ManagedAggregateState
-	aggregateEvidence      []observe.AggregateEvidence
-	aggregateFailures      []observe.AggregateObservationFailure
-	aggregatePreconditions []observe.AggregatePreconditionEvidence
+	documents              setting.Documents
+	observations           aggregateDocumentObservations
 	manageUnmanagedMatches bool
 	settings               setting.Control
 	codecs                 aggregate.CodecCatalog
@@ -94,23 +89,15 @@ func excludedScripts(environment desired.Environment) map[topology.SubjectID]boo
 }
 
 func buildAggregateProjectionDecisions(input projectionPlanningInput) ([]reconcile.AggregateDecision, error) {
-	aggregates, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Locked: input.locked, Expected: input.aggregateExpected, Desired: input.aggregateDesired,
-		Constraints: input.aggregateConstraints,
-		States:      input.aggregateStates, Evidence: input.aggregateEvidence,
-		ObservationFailures:    input.aggregateFailures,
-		PreconditionEvidence:   input.aggregatePreconditions,
-		SelectedTargets:        input.selectedTargets,
-		SelectedProjections:    input.selectedProjections,
-		ManageUnmanagedMatches: input.manageUnmanagedMatches,
-		Settings:               input.settings,
-		Codecs:                 input.codecs,
-	})
+	facts := reconcileprojection.DocumentEvidence{
+		Evidence:      input.observations.evidence,
+		Failures:      input.observations.failures,
+		Preconditions: input.observations.preconditions,
+		Settings:      input.settings, Codecs: input.codecs,
+	}
+	aggregates, err := facts.Assess(input.documents, input.manageUnmanagedMatches, input.hookProposals)
 	if err != nil {
 		return nil, fmt.Errorf("build managed aggregate decisions: %w", err)
-	}
-	for i := range aggregates {
-		aggregates[i] = aggregates[i].SettleHookInputs(input.hookProposals, input.currentState, input.selectedProjections)
 	}
 	return aggregates, nil
 }

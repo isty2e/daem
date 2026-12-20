@@ -30,14 +30,15 @@ import (
 )
 
 type managedAggregatePlanningInputs struct {
+	documents               setting.Documents
 	resolvedAssets          map[topology.SubjectID]string
-	hookProposals           map[topology.SubjectID]reconcile.HookProposal
+	hookProposals           setting.HookProposals
 	expected                []lock.LockedSubjectContract
 	desired                 []aggregate.SubjectContribution
 	states                  []durable.ManagedAggregateState
 	hooks                   topologyhook.Model
-	hookAssetConstraints    []reconcileprojection.AggregateSubjectConstraint
-	nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
+	hookAssetConstraints    []setting.Constraint
+	nativeSourceConstraints []setting.Constraint
 	aggregateDocumentObservations
 }
 
@@ -126,7 +127,7 @@ func lowerManagedAggregates(
 		return managedAggregatePlanningInputs{}, fmt.Errorf("refine desired MCP contributions: %w", err)
 	}
 	desiredContributions = append(desiredContributions, mcpDesired...)
-	var nativeSourceConstraints []reconcileprojection.AggregateSubjectConstraint
+	var nativeSourceConstraints []setting.Constraint
 	if len(native) != 0 {
 		nativeSourceConstraints = native[0].inspection.constraints
 		for _, config := range native[0].configurations {
@@ -141,55 +142,30 @@ func lowerManagedAggregates(
 	}, nil
 }
 
-func (inputs *managedAggregatePlanningInputs) projectModes(settings setting.Control) {
-	inputs.states = slices.DeleteFunc(inputs.states, func(state durable.ManagedAggregateState) bool {
-		return settings.Incorporated(state.Subject())
-	})
-	inputs.desired = slices.DeleteFunc(inputs.desired, func(item aggregate.SubjectContribution) bool {
-		return settings.Incorporated(item.SubjectID())
-	})
-	inputs.expected = slices.DeleteFunc(inputs.expected, func(item lock.LockedSubjectContract) bool {
-		return settings.Incorporated(item.SubjectID())
-	})
-}
-
 func (inputs *managedAggregatePlanningInputs) observeForPlanning(
-	ctx context.Context, resolver liveobserve.DestinationResolver, selection targetselection.Selection,
-	codecs aggregate.CodecCatalog, physicalBudget *physicalwork.Budget, projections reconcile.SelectedProjections,
+	ctx context.Context, resolver liveobserve.DestinationResolver, locked lock.LockedSection, targets reconcile.SelectedTargets,
+	codecs aggregate.CodecCatalog, physicalBudget *physicalwork.Budget, projections reconcile.SelectedProjections, control setting.Control,
 	native ...nativeAssessmentSources,
 ) error {
-	var pathBudget rootedpath.PhysicalTraversalBudget
-	if physicalBudget != nil {
-		pathBudget = physicalBudget
+	source := reconcileprojection.AggregateInput{
+		Locked: locked, Expected: inputs.expected, Desired: inputs.desired, States: inputs.states,
+		Constraints:     slices.Concat(inputs.hookAssetConstraints, inputs.nativeSourceConstraints),
+		SelectedTargets: targets, SelectedProjections: projections, Settings: control, Codecs: codecs,
 	}
-	observedDesired, observedStates := inputs.desired, inputs.states
-	if projections.LimitsEffects() {
-		observedDesired = nil
-		for _, item := range inputs.desired {
-			if projections.Includes(item.SubjectID()) {
-				observedDesired = append(observedDesired, item)
-			}
-		}
-		observedStates = nil
-		for _, state := range inputs.states {
-			if projections.Includes(state.Subject()) {
-				observedStates = append(observedStates, state)
-			}
-		}
-	}
-	observations, err := observeAggregateDocuments(
-		ctx,
-		resolver,
-		observedDesired,
-		observedStates,
-		selection,
-		codecs,
-		pathBudget,
-		native...,
-	)
+	layout, err := source.Bind()
 	if err != nil {
 		return err
 	}
+	var budget rootedpath.PhysicalTraversalBudget
+	if physicalBudget != nil {
+		budget = physicalBudget
+	}
+	observations, err := observeAggregateSelections(ctx, resolver, layout.Reads(), codecs, budget, native...)
+	if err != nil {
+		return err
+	}
+	inputs.documents = layout
+	observations.retainedPiMCP = layout.RetainedPiMCP
 	inputs.aggregateDocumentObservations = observations
 	return nil
 }
@@ -263,11 +239,11 @@ func (paths hookAssetPathSelection) constraints(
 	lowered topologyhook.Model,
 	selection targetselection.Selection,
 	projections reconcile.SelectedProjections,
-) ([]reconcileprojection.AggregateSubjectConstraint, error) {
+) ([]setting.Constraint, error) {
 	if len(paths.blocked) == 0 {
 		return nil, nil
 	}
-	var constraints []reconcileprojection.AggregateSubjectConstraint
+	var constraints []setting.Constraint
 	for _, hook := range lowered.Projections() {
 		if !selection.Includes(hook.Target()) || !projections.Includes(hook.SubjectID()) {
 			continue
@@ -277,7 +253,7 @@ func (paths hookAssetPathSelection) constraints(
 			if !blocked {
 				continue
 			}
-			constraint, err := reconcileprojection.NewAggregateSubjectConstraint(
+			constraint, err := setting.NewConstraint(
 				hook.SubjectID(), reason, fmt.Sprintf("hook asset path for %q needs a matching lock", asset.Key()),
 			)
 			if err != nil {
@@ -302,7 +278,7 @@ func observeAggregateDocuments(
 ) (aggregateDocumentObservations, error) {
 	contractsByDocument := make(map[aggregate.DocumentCodecKey]map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
 	contractsByAddress := make(map[aggregate.ProjectionAddress]aggregate.ProjectionContract)
-	retained := reconcileprojection.PiMCPRetentions(desiredContributions, states, reconcile.SelectedProjections{})
+	retained := setting.PiMCPRetentions(desiredContributions, states, reconcile.SelectedProjections{})
 	addContract := func(contract aggregate.ProjectionContract) error {
 		address := contract.Address()
 		if !selection.Includes(address.Document().Target()) {

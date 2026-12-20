@@ -11,6 +11,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/desired/hook"
 	desiredtest "github.com/isty2e/daem/internal/desired/testfixture"
+	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/codec"
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
@@ -19,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
@@ -57,6 +59,49 @@ func TestAggregatePlannerCreatesAndThenConvergesSharedHookSet(t *testing.T) {
 	}
 	if decision := onlyAggregateDecision(t, converged); decision.Kind() != reconcile.AggregateNoOp || decision.Reason() != reconcile.ReasonAlreadyCurrent {
 		t.Fatalf("converged decision = kind %q reason %q", decision.Kind(), decision.Reason())
+	}
+}
+
+func TestHookInputOnlyChangeRequiresCompleteDocumentControl(t *testing.T) {
+	_, _, script, path, _ := managedHookAssetPathLock(t)
+	requests := []realization.HookAssetAddress{{Subject: script.SubjectID(), Destination: path}}
+	verified, err := (durable.HookInputs{}).Settle(requests, requests, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := aggregateHookContract(t, "guard", "sh "+path.RelativePath())
+	audit := aggregateHookContract(t, "audit", "echo audit")
+	items := aggregateItems(t, guard, audit)
+	contract := items[0].Contribution().Contract()
+	address := contract.Address()
+	evidence := []observe.AggregateEvidence{aggregateEvidence(t, contract, aggregateDocumentFor(t, contract, items))}
+	input := AggregateInput{
+		Locked: aggregateLockedSection(t, guard, audit), Expected: []lock.LockedSubjectContract{guard, audit},
+		States: aggregateStates(t, items...), Desired: items, Evidence: evidence,
+		SelectedTargets: planSelectedTargets(t, target.TargetCodex), Codecs: aggregatecodec.Catalog(),
+		Settings: ownershiptest.ProjectSettings(evidence, nil),
+	}
+	assess := func() reconcile.AggregateDecision {
+		t.Helper()
+		planned, err := BuildAggregateDecisions(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return onlyAggregateDecision(t, planned)
+	}
+	input.Settings.Physical.Facts.Record(address.Document(), address.Footprint(), observe.SettingHistory{InvalidBaseline: true})
+	if current := assess(); current.Kind() != reconcile.AggregateNoOp {
+		t.Fatalf("unchanged handler: %s", current.Reason())
+	}
+	input.Hooks = setting.HookProposals{guard.SubjectID(): {Inputs: verified, PendingAsset: true}}
+	if refused := assess(); !refused.IsBlocked() || refused.Reason() != reconcile.ReasonOwnershipStateConflict || len(refused.HookInputs()) != 0 {
+		t.Fatalf("accepted script against inconsistent membership: %s/%s", refused.Kind(), refused.Reason())
+	}
+	input.Settings = ownershiptest.ProjectSettings(evidence, nil)
+	accepted := assess()
+	changing := accepted.MutatingSubjects()
+	if accepted.Kind() != reconcile.AggregateRecord || accepted.MutatesHost() || len(changing) != 1 || changing[0] != guard.SubjectID() || !accepted.HookInputs()[guard.SubjectID()].Equal(verified) {
+		t.Fatalf("script acceptance changed the wrong handler or document: %s, %v", accepted.Kind(), changing)
 	}
 }
 
@@ -176,16 +221,16 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 	contract := requests[0].Contribution().Contract()
 	live := aggregateDocumentFor(t, contract, requests[:1])
 	liveEvidence := aggregateEvidence(t, contract, live)
-	facts := InventoryEvidence{
+	facts := DocumentEvidence{
 		Evidence: []observe.AggregateEvidence{liveEvidence},
 		Settings: ownershiptest.Unclaimed(liveEvidence),
 		Codecs:   aggregatecodec.Catalog(),
 	}
 
 	// The same command bytes may represent a rendered handler or an unresolved template.
-	for _, supply := range []InventorySupply{InventoryUnexpanded, InventoryUnconfirmed} {
-		inventory, err := NewAggregateInventory(requests, nil, map[topology.SubjectID]InventorySupply{
-			guard.SubjectID(): InventorySupplied, other.SubjectID(): supply,
+	for _, supply := range []setting.InventorySupply{setting.InventoryUnexpanded, setting.InventoryUnconfirmed} {
+		inventory, err := NewAggregateInventory(requests, nil, map[topology.SubjectID]setting.InventorySupply{
+			guard.SubjectID(): setting.InventorySupplied, other.SubjectID(): supply,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -194,7 +239,7 @@ func TestInventoryCountsOnlyConcreteHookContenders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if supply == InventoryUnexpanded {
+		if supply == setting.InventoryUnexpanded {
 			if len(found) != 1 || found[0].Subject != guard.SubjectID() || found[0].Reason != reconcile.ReasonUnmanagedOutputExists {
 				t.Fatalf("unexpanded command suppressed a confirmed sibling: %+v", found)
 			}

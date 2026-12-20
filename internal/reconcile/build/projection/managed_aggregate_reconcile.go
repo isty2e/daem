@@ -3,44 +3,38 @@ package projection
 import (
 	"fmt"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/aggregate/hook"
+
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
+
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-func reconcileAggregateDocument(
-	groups []aggregateGroupInput,
-	evidenceByDocument map[aggregate.DocumentCodecKey]observe.AggregateEvidence,
-	failuresByDocument map[aggregate.DocumentCodecKey]observe.AggregateObservationFailure,
-	preconditionsByDocument map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,
-	manageUnmanagedMatches bool,
-	replacement *topologyprojection.AgentConfigKeySelection,
-	checks setting.Control,
-	codecs aggregate.CodecCatalog,
-) (aggregateDecision, error) {
-	decision, err := reconcileAggregateDocumentSemantics(
-		groups,
-		evidenceByDocument,
-		failuresByDocument,
-		preconditionsByDocument,
-		manageUnmanagedMatches,
-		replacement,
-		codecs,
-	)
-	if err != nil {
-		return aggregateDecision{}, err
+// settle attaches a codec result to the decision for this set of participants.
+// A record or no-op keeps the observed image, not the encoder's proposal.
+func (decision *aggregateDecision) settle(checks setting.Control, hooks setting.HookProposals, selected reconcile.SelectedProjections) error {
+	decision.kind, decision.reason, decision.detail = checks.Settle(decision.projections, hooks, selected, decision.document.Exists(), decision.rendered.Document().Exists())
+	if decision.kind != reconcile.AggregateRecord && decision.kind != reconcile.AggregateNoOp {
+		return nil
 	}
-	return enforceAggregateDecisionOwnership(decision, checks), nil
+	retained, err := aggregate.NewRenderedDocument(decision.document, decision.codecPlan, decision.snapshot)
+	if err != nil {
+		return fmt.Errorf("retain aggregate document for state-only decision: %w", err)
+	}
+	decision.rendered = retained
+	for i := range decision.projections {
+		decision.projections[i].Expected = decision.projections[i].Before
+	}
+	return nil
 }
 
-func reconcileAggregateDocumentSemantics(
-	groups []aggregateGroupInput,
+func prepareAggregateDocument(
+	batch setting.Batch,
 	evidenceByDocument map[aggregate.DocumentCodecKey]observe.AggregateEvidence,
 	failuresByDocument map[aggregate.DocumentCodecKey]observe.AggregateObservationFailure,
 	preconditionsByDocument map[aggregate.DocumentCodecKey][]observe.AggregatePreconditionEvidence,
@@ -48,12 +42,13 @@ func reconcileAggregateDocumentSemantics(
 	replacement *topologyprojection.AgentConfigKeySelection,
 	codecs aggregate.CodecCatalog,
 ) (aggregateDecision, error) {
-	coverage, err := newAggregateDocumentCoverage(groups)
-	if err != nil {
-		return aggregateDecision{}, err
+	groups := batch.Groups
+	decisionSelection := batch.Decision
+	observationRequired := batch.Observation != nil
+	var observationSelection aggregate.Selection
+	if observationRequired {
+		observationSelection = *batch.Observation
 	}
-	decisionSelection := coverage.DecisionSelection()
-	observationSelection, observationRequired := coverage.ObservationSelection()
 	documentAddress := decisionSelection.DocumentAddress()
 	documentKey := decisionSelection.DocumentCodecKey()
 	if failure, failed := failuresByDocument[documentKey]; failed {
@@ -101,6 +96,7 @@ func reconcileAggregateDocumentSemantics(
 	if err := validateAggregateEvidenceSelection(evidence, observationSelection); err != nil {
 		return aggregateDecision{}, err
 	}
+	var err error
 	var nativeOperation *profile.NativeAggregateOperationContract
 	var operationPreconditions []aggregate.OperationPrecondition
 	if _, native := aggregate.AgentConfigSyntaxForCodec(decisionSelection.CodecContractID()); native {
@@ -149,24 +145,24 @@ func reconcileAggregateDocumentSemantics(
 	if nativeOperation != nil {
 		retiringKeys = make(map[output.KeyPath]struct{})
 		for _, group := range groups {
-			if len(group.desired) == 0 && len(group.previous) != 0 && len(group.blocked) == 0 {
-				retiringKeys[group.contract.Address().KeyPath()] = struct{}{}
+			if len(group.Desired) == 0 && len(group.Previous) != 0 && len(group.Blocked) == 0 {
+				retiringKeys[group.Contract.Address().KeyPath()] = struct{}{}
 			}
 		}
 	}
 
-	projections := make([]aggregateProjectionDecision, 0, len(groups))
+	projections := make([]setting.Projection, 0, len(groups))
 	intents := make([]aggregate.ProjectionIntent, 0, len(groups))
 	preBlocked := false
 
 	for _, group := range groups {
-		current := currentByAddress[group.contract.Address()]
+		current := currentByAddress[group.Contract.Address()]
 		projection, intent, err := prepareAggregateProjection(codec, group, current, retiringKeys, replacement, evidence.Document(), codecs)
 		if err != nil {
 			return aggregateDecision{}, err
 		}
 		projections = append(projections, projection)
-		if projection.kind == reconcile.AggregateBlocked {
+		if projection.Kind == reconcile.AggregateBlocked {
 			preBlocked = true
 			continue
 		}
@@ -178,7 +174,7 @@ func reconcileAggregateDocumentSemantics(
 	}
 	before := evidence.Snapshot()
 	if preBlocked {
-		if _, _, lockBlocked := firstAggregateProjectionLockFailure(projections); lockBlocked || len(intents) == 0 {
+		if _, _, lockBlocked := setting.LockFailure(projections); lockBlocked || len(intents) == 0 {
 			return blockedDocument(), nil
 		}
 		// Classify the other intents against the same live document. This
@@ -196,8 +192,8 @@ func reconcileAggregateDocumentSemantics(
 	if failure != nil && failure.Reason() == aggregate.CodecFailureNameCollision {
 		var remaining []aggregate.ProjectionIntent
 		for i, projection := range projections {
-			if failure.ConflictsAt(projection.contract.Address().KeyPath()) {
-				projections[i] = blockAggregateProjection(projection, reconcile.ReasonUnmanagedOutputExists,
+			if failure.ConflictsAt(projection.Contract.Address().KeyPath()) {
+				projections[i] = setting.Block(projection, reconcile.ReasonUnmanagedOutputExists,
 					"another Pi server in this file would use the same tool namespace; remove it or choose a different name")
 			}
 		}
@@ -226,7 +222,7 @@ func reconcileAggregateDocumentSemantics(
 			return blockedDocument(), nil
 		}
 		for index := range projections {
-			projections[index] = blockAggregateProjection(
+			projections[index] = setting.Block(
 				projections[index],
 				reconcile.ReasonInvalidDesiredState,
 				failure.Error(),
@@ -239,24 +235,21 @@ func reconcileAggregateDocumentSemantics(
 	for _, state := range rendered.Expected().States() {
 		expectedByAddress[state.Contract().Address()] = state
 	}
-	blocked := false
 	for index := range projections {
 		projection := projections[index]
-		if projection.kind == reconcile.AggregateBlocked {
+		if projection.Kind == reconcile.AggregateBlocked {
 			continue
 		}
-		projection.expected = expectedByAddress[projection.contract.Address()]
-		projection, err = classifyAggregateProjection(
-			codec,
-			projection,
-			manageUnmanagedMatches,
-			replacement,
-		)
-		if err != nil {
-			return aggregateDecision{}, err
+		projection.Expected = expectedByAddress[projection.Contract.Address()]
+		var occupancy aggregate.ContributionOccupancySet
+		if candidates := projection.Entering(replacement != nil); candidates != nil {
+			occupancy, err = codec.ClassifyContributionOccupancy(projection.Before, *candidates)
+			if err != nil {
+				return aggregateDecision{}, fmt.Errorf("observe aggregate subject occupancy: %w", err)
+			}
 		}
-		conflict := projection.kind == reconcile.AggregateBlocked
-		blocked = blocked || conflict
+		projection = projection.Assess(manageUnmanagedMatches, replacement != nil, occupancy)
+		conflict := projection.Kind == reconcile.AggregateBlocked
 		if conflict || !preBlocked {
 			projections[index] = projection
 		}
@@ -276,36 +269,6 @@ func reconcileAggregateDocumentSemantics(
 		preconditions:   operationPreconditions,
 		nativeOperation: nativeOperation,
 	}
-	if blocked {
-		decision.kind = reconcile.AggregateBlocked
-		decision.reason, decision.detail = firstAggregateProjectionFailure(projections)
-		decision.disableHostMutation()
-		return decision, nil
-	}
-	decision.kind, decision.reason = classifyAggregateDocument(
-		evidence.Document(),
-		rendered.Document(),
-		projections,
-	)
-	if decision.kind == reconcile.AggregateRecord || decision.kind == reconcile.AggregateNoOp {
-		rendered, err = aggregate.NewRenderedDocument(
-			evidence.Document(),
-			codecPlan,
-			evidence.Snapshot(),
-		)
-		if err != nil {
-			return aggregateDecision{}, fmt.Errorf(
-				"retain aggregate document for state-only decision: %w",
-				err,
-			)
-		}
-		decision.rendered = rendered
-		for index := range decision.projections {
-			projection := &decision.projections[index]
-			projection.expected = projection.before
-		}
-	}
-	decision.enableHostMutation()
 	return decision, nil
 }
 
@@ -324,19 +287,10 @@ func aggregateIntentSnapshot(exists bool, intents []aggregate.ProjectionIntent) 
 	return aggregate.NewSnapshot(exists, selection, states)
 }
 
-func aggregateGroupsHaveAnyBlockedSubjects(groups []aggregateGroupInput) bool {
+func aggregateGroupsHaveLockReadinessBlocker(groups []setting.Group) bool {
 	for _, group := range groups {
-		if len(group.blocked) != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func aggregateGroupsHaveLockReadinessBlocker(groups []aggregateGroupInput) bool {
-	for _, group := range groups {
-		for _, fact := range group.blocked {
-			if fact.reason.IsLockReadinessError() {
+		for _, fact := range group.Blocked {
+			if fact.Reason.IsLockReadinessError() {
 				return true
 			}
 		}
@@ -344,159 +298,108 @@ func aggregateGroupsHaveLockReadinessBlocker(groups []aggregateGroupInput) bool 
 	return false
 }
 
-func aggregateGroupsHavePreviousState(groups []aggregateGroupInput) bool {
+func aggregateGroupsHavePreviousState(groups []setting.Group) bool {
 	for _, group := range groups {
-		if len(group.previous) != 0 {
+		if len(group.Previous) != 0 {
 			return true
 		}
 	}
 	return false
 }
 
-func (group aggregateGroupInput) initialProjection(desired *aggregate.ContributionSet, current aggregate.ProjectionState) aggregateProjectionDecision {
-	projection := aggregateProjectionDecision{
-		contract: group.contract,
-		desired:  cloneContributionSetPointer(desired),
-		previous: append([]durable.ManagedAggregateState(nil), group.previous...),
-		before:   current,
-	}
-	if len(group.blocked) != 0 {
-		return blockAggregateProjectionFromFacts(projection, group)
-	}
-
-	// Validate the rendered declarations even when the host file cannot be read.
-	if _, hook := aggregate.HookPlacementForCodec(group.contract.CodecContractID()); hook &&
-		len(group.desired) > 1 && !commandhook.DistinctHandlers(group.desired) &&
-		(len(group.previous) == 0 || aggregateProjectionOwnershipChanged(projection)) {
-		return blockAggregateProjection(projection, reconcile.ReasonInvalidDesiredState,
-			"hooks in the same file must differ in event, matcher, command or handler options")
-	}
-	return projection
-}
-
 func prepareAggregateProjection(
 	codec aggregate.Codec,
-	group aggregateGroupInput,
+	group setting.Group,
 	current aggregate.ProjectionState,
 	retiringKeys map[output.KeyPath]struct{},
 	replacement *topologyprojection.AgentConfigKeySelection,
 	document aggregate.Document,
 	codecs aggregate.CodecCatalog,
-) (aggregateProjectionDecision, aggregate.ProjectionIntent, error) {
-	desired, err := aggregateContributionSet(group.desired)
+) (setting.Projection, aggregate.ProjectionIntent, error) {
+	desired, err := setting.Contributions(group.Desired)
 	if err != nil {
-		return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+		return setting.Projection{}, aggregate.ProjectionIntent{}, err
 	}
-	projection := group.initialProjection(desired, current)
-	if projection.kind == reconcile.AggregateBlocked {
+	projection := group.InitialProjection(desired, current)
+	if projection.Kind == reconcile.AggregateBlocked {
 		return projection, aggregate.ProjectionIntent{}, nil
 	}
 
 	if ancestor, obstructed := current.BlockedBy(); obstructed {
 		if _, retiring := retiringKeys[ancestor]; !retiring {
 			reason := reconcile.ReasonUnmanagedOutputExists
-			if len(group.previous) != 0 {
+			if len(group.Previous) != 0 {
 				reason = reconcile.ReasonDriftedOutput
 			}
 			detail := fmt.Sprintf("native key is obstructed by occupied ancestor %q", ancestor)
-			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
+			return setting.Block(projection, reason, detail), aggregate.ProjectionIntent{}, nil
 		}
 	}
 	if hasPiMCPUpgrade(projection) {
 		reason, detail, err := checkPiMCPUpgrade(projection, document, codecs)
 		if err != nil {
-			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+			return setting.Projection{}, aggregate.ProjectionIntent{}, err
 		}
 		if reason != "" {
-			return blockAggregateProjection(projection, reason, detail), aggregate.ProjectionIntent{}, nil
+			return setting.Block(projection, reason, detail), aggregate.ProjectionIntent{}, nil
 		}
 		intent, err := aggregate.NewPiMCPRetention(current)
 		return projection, intent, err
 	}
-	if len(group.previous) != 0 {
-		previous, err := aggregateStateContributionSet(group.previous)
+	if len(group.Previous) != 0 {
+		previous, err := setting.PreviousContributions(group.Previous)
 		if err != nil {
-			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+			return setting.Projection{}, aggregate.ProjectionIntent{}, err
 		}
 		previousProjection, err := codec.CanonicalProjection(*previous)
 		if err != nil {
-			return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+			return setting.Projection{}, aggregate.ProjectionIntent{}, err
 		}
-		projection.managedBaseline = previousProjection
-		projection.hasManagedBaseline = true
-		_, native := aggregate.AgentConfigSyntaxForCodec(group.contract.CodecContractID())
-		absentRetirement := len(group.relocating) == 0 && desired == nil && (current.Absent() || current.EmptyHookContainer())
+		projection.ManagedBaseline = previousProjection
+		projection.HasManagedBaseline = true
+		_, native := aggregate.AgentConfigSyntaxForCodec(group.Contract.CodecContractID())
+		absentRetirement := len(group.Relocating) == 0 && desired == nil && (current.Absent() || current.EmptyHookContainer())
 		if replacement == nil && !current.Present() && (!native || desired != nil) && !absentRetirement {
-			return blockAggregateProjection(
+			return setting.Block(
 				projection,
 				reconcile.ReasonMissingOutput,
 				"managed aggregate projection is missing",
 			), aggregate.ProjectionIntent{}, nil
 		}
 		if replacement == nil && current.DeclaredProjection() != previousProjection {
-			projection.absentSubjects, err = qualifiedAggregateAbsences(codec, current, *previous, desired, group.relocating)
+			projection.AbsentSubjects, err = qualifiedAggregateAbsences(codec, current, *previous, desired, group.Relocating)
 			if err != nil {
-				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+				return setting.Projection{}, aggregate.ProjectionIntent{}, err
 			}
 		}
 		if replacement == nil && absentRetirement && !native {
 			intent, err := aggregate.NewAbsentProjectionRetirement(current)
 			return projection, intent, err
 		}
-		if _, hook := aggregate.HookPlacementForCodec(group.contract.CodecContractID()); hook && len(projection.absentSubjects) == 0 {
+		if _, hook := aggregate.HookPlacementForCodec(group.Contract.CodecContractID()); hook && len(projection.AbsentSubjects) == 0 {
 			merger, ok := codec.(interface {
 				MergeHandlers(aggregate.ProjectionIntent, aggregate.ContributionSet) (aggregate.ProjectionIntent, *aggregate.ContributionSet, error)
 			})
 			if !ok {
-				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, fmt.Errorf("hook codec cannot reconcile handlers")
+				return setting.Projection{}, aggregate.ProjectionIntent{}, fmt.Errorf("hook codec cannot reconcile handlers")
 			}
 			intent, err := aggregate.NewProjectionIntent(current, desired)
 			if err != nil {
-				return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+				return setting.Projection{}, aggregate.ProjectionIntent{}, err
 			}
-			intent, projection.unowned, err = merger.MergeHandlers(intent, *previous)
+			intent, projection.Unowned, err = merger.MergeHandlers(intent, *previous)
 			if err != nil {
-				return blockAggregateProjection(projection, reconcile.ReasonDriftedOutput, "managed hook cannot be independently identified"), aggregate.ProjectionIntent{}, nil
+				return setting.Block(projection, reconcile.ReasonDriftedOutput, "managed hook cannot be independently identified"), aggregate.ProjectionIntent{}, nil
 			}
-			projection.handlersQualified = true
+			projection.HandlersQualified = true
 			return projection, intent, nil
 		}
 	}
 	intent, err := aggregate.NewProjectionIntent(current, desired)
 	if err != nil {
-		return aggregateProjectionDecision{}, aggregate.ProjectionIntent{}, err
+		return setting.Projection{}, aggregate.ProjectionIntent{}, err
 	}
 	return projection, intent, nil
-}
-
-func aggregateContributionSet(
-	items []aggregate.SubjectContribution,
-) (*aggregate.ContributionSet, error) {
-	if len(items) == 0 {
-		return nil, nil
-	}
-	set, err := aggregate.NewContributionSet(items)
-	if err != nil {
-		return nil, err
-	}
-	return &set, nil
-}
-
-func aggregateStateContributionSet(
-	states []durable.ManagedAggregateState,
-) (*aggregate.ContributionSet, error) {
-	if len(states) == 0 {
-		return nil, nil
-	}
-	items := make([]aggregate.SubjectContribution, 0, len(states))
-	for _, state := range states {
-		item, err := aggregate.NewSubjectContribution(state.Subject(), state.Contribution())
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return aggregateContributionSet(items)
 }
 
 func validateAggregateEvidenceSelection(

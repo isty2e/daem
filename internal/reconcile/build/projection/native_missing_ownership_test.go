@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
+
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	"github.com/isty2e/daem/internal/reconcile/build/control"
 
@@ -41,23 +43,23 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := aggregateGroupInput{contract: set.Contract(), desired: set.Contributions(), previous: []durable.ManagedAggregateState{row}}
+	group := setting.Group{Contract: set.Contract(), Desired: set.Contributions(), Previous: []durable.ManagedAggregateState{row}}
 	blocked, _, err := prepareAggregateProjection(codec, group, current, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
-	if err != nil || blocked.Kind() != reconcile.AggregateBlocked || blocked.Reason() != reconcile.ReasonMissingOutput {
+	if err != nil || blocked.Kind != reconcile.AggregateBlocked || blocked.Reason != reconcile.ReasonMissingOutput {
 		t.Fatal("ordinary native planning recreated a missing desired owned key", err)
 	}
-	group.desired = nil
+	group.Desired = nil
 	retiring, intent, err := prepareAggregateProjection(codec, group, current, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
-	if err != nil || retiring.Kind() == reconcile.AggregateBlocked || intent.Before().Present() {
+	if err != nil || retiring.Kind == reconcile.AggregateBlocked || intent.Before().Present() {
 		t.Fatal("native absent retirement manufactured present before evidence", err)
 	}
-	retiring.expected, err = aggregate.NewProjectionState(set.Contract(), true, false, "")
+	retiring.Expected, err = aggregate.NewProjectionState(set.Contract(), true, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	retiring, err = classifyAggregateProjection(codec, retiring, false, nil)
-	if err != nil || retiring.Kind() != reconcile.AggregateRecord || len(retiring.deltas) != 1 || retiring.deltas[0].kind != reconcile.AggregateRemove {
-		t.Fatal("a new parent document changed the absent key retirement", err, retiring.Kind(), retiring.Reason())
+	retiring = retiring.Assess(false, false, aggregate.ContributionOccupancySet{})
+	if retiring.Kind != reconcile.AggregateRecord || len(retiring.Subjects) != 1 || retiring.Subjects[0].Kind != reconcile.AggregateRemove {
+		t.Fatal("a new parent document changed the absent key retirement", err, retiring.Kind, retiring.Reason)
 	}
 
 	ordinary, ordinaryRow := aggregateOwnershipProjection(t)
@@ -68,7 +70,7 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	contribution, err := aggregate.NewManagedContribution(ordinary.contract, string(canonical))
+	contribution, err := aggregate.NewManagedContribution(ordinary.Contract, string(canonical))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,20 +78,20 @@ func TestAbsentAggregateRetirementDoesNotAdmitDesiredRecreationOrRelocation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordinaryCurrent, err := aggregate.NewProjectionState(ordinary.contract, false, false, "")
+	ordinaryCurrent, err := aggregate.NewProjectionState(ordinary.Contract, false, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordinaryCodec, present := aggregatecodec.Catalog().Lookup(ordinary.contract.CodecContractID())
+	ordinaryCodec, present := aggregatecodec.Catalog().Lookup(ordinary.Contract.CodecContractID())
 	if !present {
 		t.Fatal("ordinary fixture codec is missing")
 	}
-	prior := aggregateGroupInput{
-		contract: ordinary.contract, previous: []durable.ManagedAggregateState{ordinaryRow},
-		relocating: map[topology.SubjectID]struct{}{ordinaryRow.Subject(): {}},
+	prior := setting.Group{
+		Contract: ordinary.Contract, Previous: []durable.ManagedAggregateState{ordinaryRow},
+		Relocating: map[topology.SubjectID]struct{}{ordinaryRow.Subject(): {}},
 	}
 	refused, _, err := prepareAggregateProjection(ordinaryCodec, prior, ordinaryCurrent, nil, nil, aggregate.AbsentDocument(), aggregatecodec.Catalog())
-	if err != nil || refused.Kind() != reconcile.AggregateBlocked || refused.Reason() != reconcile.ReasonMissingOutput {
+	if err != nil || refused.Kind != reconcile.AggregateBlocked || refused.Reason != reconcile.ReasonMissingOutput {
 		t.Fatal("absent retirement accepted an ordinary relocation with no prior live baseline", err)
 	}
 	if _, err := aggregate.NewProjectionIntent(ordinaryCurrent, nil); err == nil {

@@ -3,7 +3,6 @@ package readiness
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
@@ -58,7 +57,6 @@ type assessmentPlanInput struct {
 }
 
 func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, removals skillRemovalChecks, carrier carrierPlanningFacts, relationOrderDecisions []reconcile.RelationOrderDecision) (assessmentDecisionPlan, error) {
-	aggregateConstraints := slices.Concat(input.aggregateInputs.hookAssetConstraints, input.aggregateInputs.nativeSourceConstraints)
 	projections := projectionPlanningInput{
 		hookProposals: input.aggregateInputs.hookProposals, hooks: input.aggregateInputs.hooks,
 		operationContext:       input.operationContext,
@@ -72,13 +70,8 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		managedPathEvidence:    input.managedEvidence,
 		installedHookUses:      input.installedHookUses,
 		desiredHookUses:        input.desiredHookUses,
-		aggregateExpected:      input.aggregateInputs.expected,
-		aggregateDesired:       input.aggregateInputs.desired,
-		aggregateConstraints:   aggregateConstraints,
-		aggregateStates:        input.aggregateInputs.states,
-		aggregateEvidence:      input.aggregateInputs.evidence,
-		aggregateFailures:      input.aggregateInputs.failures,
-		aggregatePreconditions: input.aggregateInputs.preconditions,
+		documents:              input.aggregateInputs.documents,
+		observations:           input.aggregateInputs.aggregateDocumentObservations,
 		manageUnmanagedMatches: input.manageUnmanagedMatches,
 		settings:               input.settings,
 		codecs:                 input.codecs,
@@ -92,7 +85,10 @@ func planAssessmentDecisions(ctx context.Context, input assessmentPlanInput, rem
 		return assessmentDecisionPlan{}, err
 	}
 	if len(blocked) != 0 {
-		projections.aggregateConstraints = append(projections.aggregateConstraints, blocked...)
+		projections.documents, err = projections.documents.WithConstraints(blocked)
+		if err != nil {
+			return assessmentDecisionPlan{}, err
+		}
 		managedPaths, aggregates, err = buildProjectionDecisions(projections)
 		if err != nil {
 			return assessmentDecisionPlan{}, err
@@ -183,7 +179,7 @@ func planOutputInventory(input outputInventoryPlanInput) (OutputInventoryAssessm
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("classify output inventory paths: %w", err)
 	}
-	aggregates, err := input.inventory.Classify(reconcileprojection.InventoryEvidence{
+	aggregates, err := input.inventory.Classify(reconcileprojection.DocumentEvidence{
 		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures,
 		Preconditions: input.aggregateInputs.preconditions,
 		Codecs:        input.codecs,

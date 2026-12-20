@@ -138,6 +138,74 @@ ownership = "keys"
 	}
 }
 
+func TestDeferredMCPPreservesItsBaselineWhenSiblingKeyChanges(t *testing.T) {
+	project := newMCPCLIProject(t)
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	live := filepath.Join(home, "config.toml")
+	paths, err := daempaths.Resolve(project.manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(model, server string) {
+		t.Helper()
+		manifest := codexProjectHeader + codexSettings("global", "config.toml", "keys", filepath.Join(project.root, "prefs.toml"))
+		if server != "" {
+			manifest += fmt.Sprintf("[[mcp_server]]\nname='search'\nscope='global'\ntransport='stdio'\ncommand=%q\n", server)
+		}
+		testkit.WriteFile(t, project.root, "daem.toml", manifest)
+		testkit.WriteFile(t, project.root, "prefs.toml", fmt.Sprintf("model=%q\n", model))
+		runMCPLock(t, project)
+	}
+	apply := func(args ...string) {
+		t.Helper()
+		runMCPCLIExpect(t, 0, "settle shared settings", append([]string{"apply", "--manifest", project.manifestPath, "--yes"}, args...)...)
+	}
+	write("first", "")
+	apply()
+	keysOnly := testkit.ReadFile(t, paths.OwnershipRegistryPath)
+	write("first", "old-server")
+	apply()
+	registered := testkit.ReadFile(t, paths.OwnershipRegistryPath)
+	before := testkit.ReadFile(t, paths.StatefilePath)
+	drift := bytes.Replace(testkit.ReadFile(t, live), []byte("old-server"), []byte("local-server"), 1)
+	testkit.WriteFile(t, home, "config.toml", string(drift))
+	write("second", "next-server")
+
+	// The key still has its registration. Publishing the shared document
+	// would also need the registration for the deferred server.
+	if err := os.WriteFile(paths.OwnershipRegistryPath, keysOnly, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := runMCPCLIExpect(t, 1, "missing server registration", "apply", "--manifest", project.manifestPath, "--ignore", "--yes", "--json")
+	blocked := clijson.DecodeApplyResult(t, []byte(out))
+	conflict := false
+	for _, action := range blocked.Actions {
+		conflict = conflict || action.Reason == "ownership_state_conflict"
+	}
+	if !conflict {
+		t.Fatalf("expected a membership conflict: %s", out)
+	}
+	for file, want := range map[string][]byte{live: drift, paths.StatefilePath: before, paths.OwnershipRegistryPath: keysOnly} {
+		if !bytes.Equal(testkit.ReadFile(t, file), want) {
+			t.Fatalf("incomplete registration changed %s", file)
+		}
+	}
+
+	if err := os.WriteFile(paths.OwnershipRegistryPath, registered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	apply("--ignore")
+	edited := testkit.ReadFile(t, live)
+	nativefixture.RequireSharedValues(t, configdocument.TOML, edited, "model='second'\n[mcp_servers.search]\ncommand='local-server'\n", true)
+	// Restoring just the prior server must suffice. The deferred request
+	// neither adopted the local value nor retired the recorded contribution.
+	testkit.WriteFile(t, home, "config.toml", strings.Replace(string(edited), "local-server", "old-server", 1))
+	apply()
+	nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, live), "model='second'\n[mcp_servers.search]\ncommand='next-server'\n", true)
+	nativefixture.RequireLifecycleClean(t, nativefixture.RunLifecycleCommand(t, "status", "--manifest", project.manifestPath, "--check", "--json"))
+}
+
 func TestNativeKeyAndIndependentGlobalOpenCodeMCPApply(t *testing.T) {
 	for _, name := range []string{"alternate absent", "alternate present"} {
 		t.Run(name, func(t *testing.T) {

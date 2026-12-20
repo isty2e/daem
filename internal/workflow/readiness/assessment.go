@@ -391,11 +391,10 @@ func buildAssessment(
 		if err != nil {
 			return Assessment{}, err
 		}
-		aggregateInputs.projectModes(settings)
 		ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
 	}
 
-	if err := aggregateInputs.observeForPlanning(ctx, resolver, selection, codecs, physicalBudget, projections, native...); err != nil {
+	if err := aggregateInputs.observeForPlanning(ctx, resolver, locked.Locked, selectedTargets, codecs, physicalBudget, projections, settings, native...); err != nil {
 		return Assessment{}, err
 	}
 	managedEvidence, err := pathReads.observe(ctx, ownershipResult.ResolvedPath, operationContext == reconcile.ContextInspect)

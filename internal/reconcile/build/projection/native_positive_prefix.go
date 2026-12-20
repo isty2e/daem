@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 )
 
 // BuildPositiveNativePrefix retains selected native keys and every overlapping
@@ -122,7 +123,7 @@ func nativeDocumentSubset(source reconcile.AggregateDecision, selected []reconci
 		return reconcile.AggregateDecision{}, failure
 	}
 
-	projections := make([]aggregateProjectionDecision, 0, len(selected))
+	projections := make([]setting.Projection, 0, len(selected))
 	intents := make([]aggregate.ProjectionIntent, 0, len(selected))
 	for _, original := range selected {
 		var desired *aggregate.ContributionSet
@@ -130,21 +131,20 @@ func nativeDocumentSubset(source reconcile.AggregateDecision, selected []reconci
 			desired = &set
 		}
 		current, _ := snapshot.State(original.Contract())
-		projection := aggregateProjectionDecision{
-			kind: original.Kind(), reason: original.Reason(), detail: original.Detail(),
-			contract: original.Contract(), desired: desired,
-			previous: original.PreviousStates(), before: current,
-		}
-		previous, err := aggregateStateContributionSet(projection.previous)
+		projection := setting.Projection{AggregateProjectionDecisionInput: reconcile.AggregateProjectionDecisionInput{
+			Kind: original.Kind(), Reason: original.Reason(), Detail: original.Detail(),
+			Contract: original.Contract(), Desired: desired, Previous: original.PreviousStates(), Before: current,
+		}}
+		previous, err := setting.PreviousContributions(projection.Previous)
 		if err != nil {
 			return reconcile.AggregateDecision{}, err
 		}
 		if previous != nil {
-			projection.managedBaseline, err = codec.CanonicalProjection(*previous)
+			projection.ManagedBaseline, err = codec.CanonicalProjection(*previous)
 			if err != nil {
 				return reconcile.AggregateDecision{}, err
 			}
-			projection.hasManagedBaseline = true
+			projection.HasManagedBaseline = true
 		}
 		intent, err := aggregate.NewProjectionIntent(current, desired)
 		if err != nil {
@@ -153,12 +153,14 @@ func nativeDocumentSubset(source reconcile.AggregateDecision, selected []reconci
 		for _, subject := range original.SubjectDecisions() {
 			previous, hasPrevious := subject.PreviousContribution()
 			occupancy, _ := subject.ContributionOccupancy()
-			projection.deltas = append(projection.deltas, aggregateSubjectDelta{
-				subject: subject.Subject(), contract: subject.Contract(),
-				previous: previous, hasPrevious: hasPrevious, occupancy: occupancy,
-				kind: subject.Kind(), reason: subject.Reason(), detail: subject.Detail(),
-				mutatesHost: subject.MutatesHost(),
-			})
+			delta := reconcile.AggregateSubjectDecisionInput{
+				Subject: subject.Subject(), Contract: subject.Contract(), Occupancy: occupancy,
+				Kind: subject.Kind(), Reason: subject.Reason(), Detail: subject.Detail(), MutatesHost: subject.MutatesHost(), RetiresAbsent: subject.RetiresAbsentOutput(),
+			}
+			if hasPrevious {
+				delta.Previous = &previous
+			}
+			projection.Subjects = append(projection.Subjects, delta)
 		}
 		projections = append(projections, projection)
 		intents = append(intents, intent)
@@ -172,13 +174,13 @@ func nativeDocumentSubset(source reconcile.AggregateDecision, selected []reconci
 		return reconcile.AggregateDecision{}, failure
 	}
 	for index := range projections {
-		projections[index].expected, _ = rendered.Expected().State(projections[index].contract)
+		projections[index].Expected, _ = rendered.Expected().State(projections[index].Contract)
 	}
 	evidence, err := observe.NewAggregateEvidence(before, snapshot, source.Evidence().FileMode())
 	if err != nil {
 		return reconcile.AggregateDecision{}, err
 	}
-	kind, reason := classifyAggregateDocument(before, rendered.Document(), projections)
+	kind, reason := setting.DocumentChange(before.Exists(), rendered.Document().Exists(), projections)
 	if kind == reconcile.AggregateNoOp || kind == reconcile.AggregateRecord {
 		rendered, err = aggregate.NewRenderedDocument(before, plan, rendered.Expected())
 		if err != nil {
