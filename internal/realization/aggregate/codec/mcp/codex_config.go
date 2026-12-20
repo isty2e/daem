@@ -513,7 +513,9 @@ func decodeCodexProjectMCPConfigContext(ctx context.Context, content []byte) (co
 		servers:        make(map[string]any),
 		changedServers: make(map[string]struct{}),
 	}
-	if content == nil {
+	// Recovery can rebuild a zero-byte file as a non-nil slice. The document
+	// snapshot, not the slice, records whether the file existed.
+	if len(content) == 0 {
 		return config, nil
 	}
 	trimmed := bytes.TrimSpace(content)
