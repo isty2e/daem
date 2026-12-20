@@ -124,9 +124,11 @@ func (registry Registry) checkWrite(owner stateauthority.Key, allowed map[Manage
 			}
 			if !class.certain && retained.State() == ClaimActive {
 				other := address.PathAuthority()
+				existed, captured := registry.captured.pathExisted[claim]
 				evidence := pathauthority.SiblingEvidence{
 					OtherExistingDepth: registry.existingDepths[other],
-					ObservedTogether:   claim.Owner().Key() == owner && registry.captured.active[retained] && registry.captured.active[claim],
+					ObservedTogether:   claim.Owner().Key() == owner && registry.captured.pathExisted[retained] && captured,
+					OtherExisted:       existed,
 				}
 				if p.missing.DistinguishesSibling(retained.Address().PathAuthority(), other, evidence) {
 					continue

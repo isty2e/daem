@@ -522,7 +522,7 @@ func TestScriptNarrowDepartureWaitsForRetirement(t *testing.T) {
 }
 
 func TestScriptNonDeletingDeparture(t *testing.T) {
-	for _, mode := range []string{"retained", "retained move", "absent move"} {
+	for _, mode := range []string{"retained", "retained with settings", "retained move", "absent move"} {
 		t.Run(mode, func(t *testing.T) {
 			a, b := projectHook("a", "codex", "sh {hook_file:guard}"), projectHook("b", "claude-code", "sh {hook_file:guard}")
 			paths, file := scriptProject(t, a+b)
@@ -543,6 +543,8 @@ func TestScriptNonDeletingDeparture(t *testing.T) {
 				manifest = scriptHeader + scriptRecipe + a + exclusion
 				if mode == "retained move" {
 					manifest += b
+				} else if mode == "retained with settings" {
+					manifest += "\n[[agent_config]]\nid='prefs'\ntargets=['codex']\npath='settings.toml'\nsource='preferences.toml'\nownership='keys'\n"
 				}
 			}
 			writeApplyFile(t, filepath.Join(paths.ManifestRoot, "guard.sh"), "echo new\n")
@@ -555,7 +557,13 @@ func TestScriptNonDeletingDeparture(t *testing.T) {
 			} else if _, err := os.Stat(file); !os.IsNotExist(err) {
 				t.Fatal("recreated old file")
 			}
-			if mode == "retained" {
+			if mode == "retained with settings" {
+				rows := state.ManagedAggregates()
+				if len(rows) != 1 || rows[0].Contribution().AggregateRoot().RelativePath() != ".codex/settings.toml" {
+					t.Fatal("new settings were not managed")
+				}
+			}
+			if mode == "retained" || mode == "retained with settings" {
 				if len(state.ManagedPaths()) != 0 {
 					t.Fatal("left script managed")
 				}

@@ -236,6 +236,10 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ownNested, err := NewActiveClaim(alternateChild.Address(), own)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reservedSimilar, err := NewReservedClaim(similar.Address(), own, "acquire")
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +266,7 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 		conflict  Claim
 		stale     bool
 		recorded  Claim
-		captured  []Claim
+		captured  []CapturedEntry
 	}{
 		{name: "own key", claims: shared, recorded: ownClaim, values: []ManagedAddress{ownKey}},
 		{name: "foreign key and mode", claims: shared, recorded: ownClaim, values: []ManagedAddress{foreignKey}, modes: []pathauthority.Exact{exact}, conflict: foreignClaim},
@@ -278,10 +282,13 @@ func TestRegistryWriteExclusionUsesActualEffectSemantics(t *testing.T) {
 		{name: "mode with descendant-only whole", claims: []Claim{descendant}, modes: []pathauthority.Exact{exact}},
 		{name: "retained entry distinguishes sibling", claims: []Claim{ownClaim, sibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
 		{name: "retained entry distinguishes sibling subtree", claims: []Claim{ownClaim, nestedSibling}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}},
-		{name: "separate entries in one before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []Claim{ownClaim, ownSimilar}},
+		{name: "separate entries in one before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, true}}},
+		{name: "sibling missing beside visible entry", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, false}}},
+		{name: "missing descendant does not distinguish its parent", claims: []Claim{ownClaim, ownNested}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownNested, false}}, stale: true},
+		{name: "both missing in before image", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, false}, {ownSimilar, false}}, stale: true},
 		{name: "same owner without joint observation", claims: []Claim{ownClaim, ownSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, stale: true},
-		{name: "different owner now", claims: []Claim{ownClaim, similar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []Claim{ownClaim, ownSimilar}, conflict: similar},
-		{name: "reserved sibling", claims: []Claim{ownClaim, reservedSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []Claim{ownClaim, reservedSimilar}, stale: true},
+		{name: "different owner now", claims: []Claim{ownClaim, similar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {ownSimilar, true}}, conflict: similar},
+		{name: "reserved sibling", claims: []Claim{ownClaim, reservedSimilar}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, captured: []CapturedEntry{{ownClaim, true}, {reservedSimilar, true}}, stale: true},
 		{name: "unresolved name", claims: []Claim{ownClaim, alternate}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: alternate},
 		{name: "unresolved subtree", claims: []Claim{ownClaim, alternateChild}, recorded: ownClaim, missing: []pathauthority.Provisional{candidate}, conflict: alternateChild},
 		{name: "reservation cannot identify removed name", claims: []Claim{reservation, sibling}, recorded: reservation, missing: []pathauthority.Provisional{candidate}, conflict: sibling},

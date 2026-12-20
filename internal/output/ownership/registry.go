@@ -81,20 +81,27 @@ func (registry Registry) WithObservedClaimPrefixes(depth func(pathauthority.Exac
 	return registry
 }
 
-// CapturedEntries indexes active claims whose physical entries existed in a
-// single journal's before image. Neither a claim nor a release implies existence.
-type CapturedEntries struct {
-	active map[Claim]bool
+// CapturedEntry pairs a claim with the physical before image of its path.
+// A release alone does not establish that the path existed.
+type CapturedEntry struct {
+	Claim       Claim
+	PathExisted bool
 }
 
-func NewCapturedEntries(present []Claim) CapturedEntries {
-	if len(present) < 2 {
+// CapturedEntries compares pairs of active claims from one journal. Only
+// an observed path can supply evidence of presence or absence.
+type CapturedEntries struct {
+	pathExisted map[Claim]bool
+}
+
+func NewCapturedEntries(captured []CapturedEntry) CapturedEntries {
+	if len(captured) < 2 {
 		return CapturedEntries{}
 	}
-	entries := CapturedEntries{active: make(map[Claim]bool, len(present))}
-	for _, claim := range present {
-		if claim.State() == ClaimActive {
-			entries.active[claim] = true
+	entries := CapturedEntries{pathExisted: make(map[Claim]bool, len(captured))}
+	for _, entry := range captured {
+		if entry.Claim.State() == ClaimActive {
+			entries.pathExisted[entry.Claim] = entry.PathExisted
 		}
 	}
 	return entries

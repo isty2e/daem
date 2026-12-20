@@ -310,13 +310,20 @@ func documentIntents(preparation effectpreparation.NativeApplyStatePreparation, 
 		return nil, err
 	}
 	for _, mutation := range slices.Concat(ordinary, whole.mutations) {
-		if mutation.Kind() == journalrecord.CaptureRecord {
+		var member documentMember
+		switch mutation.Kind() {
+		case journalrecord.CaptureRecord, journalrecord.CaptureRetireAbsent, journalrecord.CaptureHandoff:
 			continue
-		}
-		member := members.after[mutation.Subject()]
-		if mutation.Kind() == journalrecord.CaptureRemove {
+		case journalrecord.CaptureCreate, journalrecord.CaptureReplace:
+			member = members.after[mutation.Subject()]
+		case journalrecord.CaptureRemove:
 			member = members.before[mutation.Subject()]
 			member.removing = true
+		default:
+			return nil, fmt.Errorf("unsupported managed path capture %q at %q", mutation.Kind(), mutation.Destination())
+		}
+		if member.route.path != mutation.Destination() || member.scope != mutation.Scope() {
+			return nil, fmt.Errorf("managed path write at %q has no matching document member", mutation.Destination())
 		}
 		intents = append(intents, documentIntent{member: member, write: true})
 	}

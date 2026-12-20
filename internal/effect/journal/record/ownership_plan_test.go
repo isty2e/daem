@@ -455,7 +455,7 @@ func TestBuildRecoveryPlanClassifiesReleaseFinalization(t *testing.T) {
 	requireOnlyAction(t, plan, recovery.ActionKindFinalizeClaims, string(recovery.ClassificationNeedsFinalize))
 }
 
-func TestCapturedOrdinaryClaimsRequirePhysicalPresenceBeforeRelease(t *testing.T) {
+func TestCapturedOrdinaryClaimsPreservePathPresenceBeforeRelease(t *testing.T) {
 	entry := globalReleaseRecoveryEntry(t)
 	_, _, active := testAcquireTransition(t, entry)
 	entry.OwnershipPathAuthority = persistedPathAuthority(active.Address().PathAuthority())
@@ -469,6 +469,7 @@ func TestCapturedOrdinaryClaimsRequirePhysicalPresenceBeforeRelease(t *testing.T
 		present bool
 	}{
 		{"removed by operation", entry.Before, true},
+		{"missing key in existing file", recoveryBeforePathDTO{PathExisted: true}, true},
 		{"already missing", recoveryBeforePathDTO{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -478,14 +479,13 @@ func TestCapturedOrdinaryClaimsRequirePhysicalPresenceBeforeRelease(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if test.present {
-				if len(claims) != 1 || !claims[0].Equal(active) {
-					t.Fatal("missing captured claim", claims)
-				}
-			} else if len(claims) != 0 {
-				t.Fatal("a release alone was taken as evidence of an existing path", claims)
+			if len(claims) != 1 || !claims[0].Claim.Equal(active) || claims[0].PathExisted != test.present {
+				t.Fatalf("captured claims = %+v, want one with path existence %t", claims, test.present)
 			}
 		})
+	}
+	if claims, err := capturedOrdinaryClaims(nil, []ownershipmutation.ClaimTransition{release}); err != nil || len(claims) != 0 {
+		t.Fatalf("a release without a path observation supplied evidence: %+v, %v", claims, err)
 	}
 }
 

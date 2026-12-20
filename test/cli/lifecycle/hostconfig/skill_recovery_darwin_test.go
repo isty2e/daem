@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/paths"
@@ -17,13 +18,15 @@ import (
 
 func TestRecoverRemovedGlobalSkill(t *testing.T) {
 	for _, test := range []struct {
-		name, removed, sibling, alias string
-		joint, removeBoth             bool
+		name, removed, sibling, alias     string
+		joint, removeBoth, missingSibling bool
 	}{
 		{name: "ordinary", removed: "café"},
 		{name: "visible sibling", removed: "café", sibling: "cafe"},
 		{name: "ordinary pair", removed: "café", sibling: "cafe", removeBoth: true},
 		{name: "joint pair", removed: "config-ß", sibling: "config-ss-other", removeBoth: true, joint: true},
+		{name: "ordinary missing sibling", removed: "café", sibling: "cafe", removeBoth: true, missingSibling: true},
+		{name: "joint missing sibling", removed: "café", sibling: "cafe", removeBoth: true, missingSibling: true, joint: true},
 		{name: "ordinary with competing claim", removed: "config-ß", alias: "config-ss"},
 		{name: "joint with competing claim", removed: "config-ß", alias: "config-ss", joint: true},
 	} {
@@ -59,6 +62,12 @@ func TestRecoverRemovedGlobalSkill(t *testing.T) {
 			if test.sibling != "" {
 				sibling := declare(test.sibling)
 				install(original + sibling)
+				if test.missingSibling {
+					testkit.AssertDirectoryEntryExistsExact(t, skills, test.sibling)
+					if err := os.RemoveAll(filepath.Join(skills, test.sibling)); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if !test.removeBoth {
 					next += sibling
 				}
@@ -124,6 +133,18 @@ func TestRecoverRemovedGlobalSkill(t *testing.T) {
 			nativefixture.RunRecoveryCommand(t, fixture, "none", "recover", "--yes")
 			if !maps.Equal(before, nativefixture.SnapshotRecoveryPaths(t, host...)) {
 				t.Fatal("recovery did not restore the original skills, configuration, State and ownership")
+			}
+			if test.missingSibling {
+				nativefixture.RunRecoveryCommand(t, fixture, "none", "apply", "--yes")
+				testkit.AssertPathMissing(t, fixture.Destination)
+				testkit.AssertPathMissing(t, filepath.Join(skills, test.sibling))
+				if test.joint {
+					nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, settings), "model='selected'\n", true)
+					testkit.AssertOwnershipClaimCount(t, fixture.Manifest, 1)
+					nativefixture.RequireLifecycleMetadata(t, fixture.Manifest, true)
+				} else {
+					testkit.AssertOwnershipClaimCount(t, fixture.Manifest, 0)
+				}
 			}
 			testkit.AssertNoRecoveryArtifacts(t, workspace)
 		})

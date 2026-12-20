@@ -293,8 +293,9 @@ func AssessNativeDocuments(journal journalrecord.Native, ctx context.Context, op
 		}
 		for index := range qualified.Len() {
 			loaded, _ := qualified.DocumentAt(index)
-			if loaded.Images().Original().Document().Exists() {
-				captured = append(captured, loaded.Claims().Before()...)
+			existed := loaded.Images().Original().Document().Exists()
+			for _, claim := range loaded.Claims().Before() {
+				captured = append(captured, ownership.CapturedEntry{Claim: claim, PathExisted: existed})
 			}
 		}
 		result.captured = ownership.NewCapturedEntries(captured)

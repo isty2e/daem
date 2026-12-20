@@ -42,9 +42,11 @@ views {
       read use the same exception for paths that became provisional after deletion: the exact claim
       must match a recorded release or acquisition rollback.
       On macOS, distinguishing a sibling of a removed entry requires a matching active claim under
-      the observed parent. A reservation cannot serve that purpose. Recover checks whether the other
-      branch is visible, whether the journal recorded both entries on disk under the same owner before
-      the operation, or whether their leading ASCII characters differ under the directory case rules.
+      the observed parent. A reservation cannot serve that purpose. Recover can distinguish a visible
+      branch or names whose leading ASCII characters differ under the directory case rules. It can also
+      use the same owner\'s journal if it saw the removed entry on disk and recorded the other path as
+      present or as an absent name in that same directory. A missing descendant alone cannot distinguish
+      the branches: its parent could still be an alias of the removed entry.
       If none of these checks rules out an alias, Recover stops before writing.
       When restoration is blocked, the active journal remains available for recovery.
       A separate continuing file-set fence can remain; invalid file-set evidence or unprovable StateDir blocks active recovery.

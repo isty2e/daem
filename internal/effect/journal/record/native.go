@@ -94,7 +94,7 @@ func (journal Native) ClaimTransitions() ([]ownershipmutation.ClaimTransition, e
 	return canonicalClaimTransitions(journal.record.ClaimTransitions)
 }
 
-func (journal Native) CapturedOrdinaryClaims(transitions []ownershipmutation.ClaimTransition) ([]ownership.Claim, error) {
+func (journal Native) CapturedOrdinaryClaims(transitions []ownershipmutation.ClaimTransition) ([]ownership.CapturedEntry, error) {
 	return capturedOrdinaryClaims(journal.record.Entries, transitions)
 }
 
