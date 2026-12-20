@@ -29,7 +29,7 @@ func (r KeyReplacement) Assess(evidence DocumentEvidence) ([]reconcile.Aggregate
 	return evidence.assess(r.documents, false, nil, &r.selection)
 }
 
-func BindKeyReplacement(input AggregateInput, selection topologyprojection.AgentConfigKeySelection) (KeyReplacement, error) {
+func BindKeyReplacement(input DocumentBinding, selection topologyprojection.AgentConfigKeySelection) (KeyReplacement, error) {
 	if err := selection.Validate(); err != nil {
 		return KeyReplacement{}, err
 	}

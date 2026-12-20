@@ -12,14 +12,13 @@ import (
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/reconcile"
-	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
 
 func TestNativeSupportUsesActualExtensionExecution(t *testing.T) {
 	input, before := nativeAggregatePlanningInput(t, reconcile.AggregateCreate)
-	decisions, err := projectionbuild.BuildAggregateDecisions(input)
+	decisions, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +83,7 @@ func TestNativeSupportFailureRetainsClosedSafeFacts(t *testing.T) {
 
 func TestNativeSupportPreservesAnIndependentlyBlockedRelation(t *testing.T) {
 	input, before := nativeAggregatePlanningInput(t, reconcile.AggregateCreate)
-	decisions, err := projectionbuild.BuildAggregateDecisions(input)
+	decisions, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -159,7 +159,7 @@ func (inputs *managedAggregatePlanningInputs) observeForPlanning(
 	codecs aggregate.CodecCatalog, physicalBudget *physicalwork.Budget, purpose configuration.ReadPurpose, projections reconcile.SelectedProjections, control setting.Control,
 	native ...nativeAssessmentSources,
 ) error {
-	source := reconcileprojection.AggregateInput{
+	source := reconcileprojection.DocumentBinding{
 		Locked: locked, Expected: inputs.expected, Desired: inputs.desired, States: inputs.states,
 		Constraints:     slices.Concat(inputs.hookAssetConstraints, inputs.nativeSourceConstraints),
 		SelectedTargets: targets, SelectedProjections: projections, Settings: control, Codecs: codecs,

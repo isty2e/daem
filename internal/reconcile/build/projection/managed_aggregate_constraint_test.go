@@ -30,7 +30,7 @@ func TestAggregateSubjectConstraintBlocksAnOtherwiseWritableProjection(t *testin
 
 	decisions, err := buildAggregateDecisionsForTest(input)
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assessFixture returned error: %v", err)
 	}
 	decision := onlyAggregateDecision(t, decisions)
 	if !decision.IsBlocked() ||
@@ -58,7 +58,7 @@ func TestAggregateSubjectConstraintPreservesNonLockCauseWithinProjection(t *test
 		t.Fatal(err)
 	}
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked:          aggregateLockedSection(t, guard, audit),
 		Expected:        []lock.LockedSubjectContract{guard, audit},
 		Desired:         items,
@@ -99,7 +99,7 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnObservationFailure(
 		aggregate.ExistingDocument([]byte(`{"mcpServers":null}`)),
 	)
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked:              aggregateLockedSection(t, context7, filesystem),
 		Expected:            []lock.LockedSubjectContract{context7, filesystem},
 		Desired:             items,
@@ -160,7 +160,7 @@ func TestAggregateSubjectConstraintDoesNotBecomeLockBlockerOnPreconditionFailure
 		t.Fatal(err)
 	}
 
-	decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+	decisions, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked:               aggregateLockedSection(t, context7, filesystem),
 		Expected:             []lock.LockedSubjectContract{context7, filesystem},
 		Desired:              items,
@@ -197,7 +197,7 @@ func TestBlockedContributionCannotPublishADiagnosticSubset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := AggregateInput{
+	input := documentFixture{
 		Locked: aggregateLockedSection(t, withheld, ready), Expected: []lock.LockedSubjectContract{withheld, ready}, Desired: items,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidenceForContracts(t, aggregateContractsFromItems(items), aggregate.AbsentDocument())},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -252,7 +252,7 @@ func TestAggregateMixedBlockersUseLockCauseForUnaffectedSibling(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		decisions, err := buildAggregateDecisionsForTest(AggregateInput{
+		decisions, err := buildAggregateDecisionsForTest(documentFixture{
 			Locked:          aggregateLockedSection(t, lockedOrder...),
 			Expected:        expected,
 			Desired:         desired,
@@ -317,12 +317,12 @@ func TestAggregateSubjectConstraintRejectsUnknownOrDuplicateSubjects(t *testing.
 	}
 }
 
-func aggregateConstraintTestInput(t *testing.T) AggregateInput {
+func aggregateConstraintTestInput(t *testing.T) documentFixture {
 	t.Helper()
 	contract := aggregateHookContract(t, "guard", "echo guard")
 	desired := aggregateItems(t, contract)
 	projection := desired[0].Contribution().Contract()
-	return AggregateInput{
+	return documentFixture{
 		Locked:          aggregateLockedSection(t, contract),
 		Expected:        []lock.LockedSubjectContract{contract},
 		Desired:         desired,

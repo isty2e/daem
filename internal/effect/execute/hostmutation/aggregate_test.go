@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
 	"github.com/isty2e/daem/test/ownershiptest"
 
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
@@ -201,15 +203,17 @@ func hookAggregateInsertionEffect(t *testing.T, before aggregate.Document) effec
 	if err != nil {
 		t.Fatalf("NewAggregateEvidence returned error: %v", err)
 	}
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Locked: locked, Expected: []lock.LockedSubjectContract{lockedContract},
-		Desired: []aggregate.SubjectContribution{item}, Evidence: []observe.AggregateEvidence{evidence},
-		Settings:        ownershiptest.Unclaimed(evidence),
-		SelectedTargets: testSelectedTargets(t, target.TargetCodex),
-		Codecs:          testAggregateCodecs(),
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: reconcileprojection.DocumentBinding{
+			Locked: locked, Expected: []lock.LockedSubjectContract{lockedContract},
+			Desired: []aggregate.SubjectContribution{item}, Settings: ownershiptest.Unclaimed(evidence),
+			SelectedTargets: testSelectedTargets(t, target.TargetCodex),
+			Codecs:          testAggregateCodecs(),
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
+	}).Assess()
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assess document: %v", err)
 	}
 	effects, err := effectpreparation.AggregateEffects(decisions)
 	if err != nil {

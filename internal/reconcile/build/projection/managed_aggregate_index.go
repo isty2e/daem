@@ -5,14 +5,7 @@ import (
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 )
-
-func aggregateContributionFromLocked(
-	contract lock.LockedSubjectContract,
-) (aggregate.SubjectContribution, bool, error) {
-	return contract.ManagedAggregateContribution()
-}
 
 func aggregateEvidenceIndex(values []observe.AggregateEvidence) (map[aggregate.DocumentCodecKey]observe.AggregateEvidence, error) {
 	result := make(map[aggregate.DocumentCodecKey]observe.AggregateEvidence, len(values))

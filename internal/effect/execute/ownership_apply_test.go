@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
@@ -799,18 +801,20 @@ func globalAggregateOwnershipInputAtHome(
 		t.Fatal(err)
 	}
 	ownershipEvidence := []observe.OwnershipObservation{ownershipObservation}
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Locked:          locked,
-		Expected:        expected,
-		Desired:         desired,
-		States:          states,
-		Evidence:        []observe.AggregateEvidence{evidence},
-		SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
-		Settings:        setting.NewControl(owner, settings),
-		Codecs:          testAggregateCodecs(),
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: reconcileprojection.DocumentBinding{
+			Locked:          locked,
+			Expected:        expected,
+			Desired:         desired,
+			States:          states,
+			SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
+			Settings:        setting.NewControl(owner, settings),
+			Codecs:          testAggregateCodecs(),
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
+	}).Assess()
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assess document: %v", err)
 	}
 	effects, err := effectpreparation.AggregateEffects(decisions)
 	if err != nil {

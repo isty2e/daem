@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
@@ -53,10 +55,12 @@ func TestNativeMissingHistoryRetiresThroughActualGlobalPlanner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
-		States: fixture.observation.Before.ManagedAggregates(), Evidence: []observe.AggregateEvidence{evidence},
-		SelectedTargets: selected, Settings: setting.NewControl(fixture.observation.Owner, facts.ControlFacts), Codecs: catalog,
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: projection.DocumentBinding{
+			States: fixture.observation.Before.ManagedAggregates(), SelectedTargets: selected, Settings: setting.NewControl(fixture.observation.Owner, facts.ControlFacts), Codecs: catalog,
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
+	}).Assess()
 	if err != nil || len(decisions) != 1 || decisions[0].Kind() != reconcile.AggregateRecord {
 		t.Fatal("actual retained missing ownership was rejected by native planning", err)
 	}

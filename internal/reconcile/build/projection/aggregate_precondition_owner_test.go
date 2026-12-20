@@ -21,7 +21,7 @@ func TestAggregatePreconditionRequiresItsSelectedCodecOwner(t *testing.T) {
 	if err != nil || !admitted || len(preconditions) != 1 {
 		t.Fatal("fixture lacks an actual fixed codec precondition", err)
 	}
-	input := AggregateInput{
+	input := documentFixture{
 		Locked: aggregateLockedSection(t, locked), Expected: []lock.LockedSubjectContract{locked}, Desired: items,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidenceForContracts(t, contracts, aggregate.AbsentDocument())},
 		SelectedTargets: planSelectedTargets(t, target.TargetOpenCode),

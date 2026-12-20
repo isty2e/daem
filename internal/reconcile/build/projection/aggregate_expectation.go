@@ -9,7 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
-func (input AggregateInput) expectedAggregateSubjects(
+func (input DocumentBinding) expectedAggregateSubjects(
 	selection reconcile.SelectedTargets,
 ) (map[topology.SubjectID]aggregate.SubjectContribution, []setting.Withheld, error) {
 	values, locked := input.Expected, input.Locked
@@ -20,7 +20,7 @@ func (input AggregateInput) expectedAggregateSubjects(
 		if !projections.Includes(contract.SubjectID()) || input.Settings.Incorporated(contract.SubjectID()) {
 			continue
 		}
-		contribution, ok, err := aggregateContributionFromLocked(contract)
+		contribution, ok, err := contract.ManagedAggregateContribution()
 		if err != nil {
 			return nil, nil, fmt.Errorf("expected aggregate[%d]: %w", index, err)
 		}
@@ -58,7 +58,7 @@ func (input AggregateInput) expectedAggregateSubjects(
 		if !projections.Includes(contract.SubjectID()) || input.Settings.Incorporated(contract.SubjectID()) {
 			continue
 		}
-		contribution, ok, err := aggregateContributionFromLocked(contract)
+		contribution, ok, err := contract.ManagedAggregateContribution()
 		if err != nil {
 			return nil, nil, err
 		}

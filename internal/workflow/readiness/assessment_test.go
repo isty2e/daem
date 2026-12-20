@@ -462,10 +462,10 @@ source = "instructions/project.md"
 targets = ["codex"]
 `)
 	selection := testSelection(t, environment, "codex")
-	managedPaths, _, err := buildProjectionDecisions(projectionPlanningInput{
+	managedPaths, err := planInstallations(assessmentPlanInput{
 		environment:     environment,
 		selectedTargets: testSelectedTargets(t, selection),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("BuildProjectionDecisions returned error: %v", err)
 	}

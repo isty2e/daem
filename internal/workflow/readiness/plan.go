@@ -57,42 +57,33 @@ type assessmentPlanInput struct {
 // A carrier handoff changes relations, not file inputs. Both plans must
 // use the same decisions, including any return checks for a deletion.
 func planOutputs(ctx context.Context, input assessmentPlanInput) (reconcile.ResultInput, error) {
-	projections := projectionPlanningInput{
-		hookProposals: input.aggregateInputs.hookProposals, hooks: input.aggregateInputs.hooks,
-		operationContext:       input.operationContext,
-		environment:            input.environment,
-		locked:                 input.locked.Locked,
-		selectedTargets:        input.selectedTargets,
-		selectedProjections:    input.selectedProjections,
-		supplyObservations:     input.supplyObservations,
-		currentState:           input.currentState,
-		managedPathStates:      input.managedInputs.states,
-		managedPathEvidence:    input.managedEvidence,
-		installedHookUses:      input.installedHookUses,
-		desiredHookUses:        input.desiredHookUses,
-		documents:              input.aggregateInputs.documents,
-		observations:           input.aggregateInputs.aggregateDocumentObservations,
-		manageUnmanagedMatches: input.manageUnmanagedMatches,
-		settings:               input.settings,
-		codecs:                 input.codecs,
+	layout := input.aggregateInputs.documents
+	reads := reconcileprojection.DocumentEvidence{
+		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures, Preconditions: input.aggregateInputs.preconditions,
+		Settings: input.settings, Codecs: input.codecs,
 	}
-	managedPaths, aggregates, err := buildProjectionDecisions(projections)
+	aggregates, err := reads.Assess(layout, input.manageUnmanagedMatches, input.aggregateInputs.hookProposals)
 	if err != nil {
-		return reconcile.ResultInput{}, err
+		return reconcile.ResultInput{}, fmt.Errorf("build managed aggregate decisions: %w", err)
 	}
 	blocked, err := input.keyRemovals.constraints(ctx, input.paths, aggregates)
 	if err != nil {
 		return reconcile.ResultInput{}, err
 	}
 	if len(blocked) != 0 {
-		projections.documents, err = projections.documents.WithConstraints(blocked)
+		layout, err = layout.WithConstraints(blocked)
 		if err != nil {
 			return reconcile.ResultInput{}, err
 		}
-		managedPaths, aggregates, err = buildProjectionDecisions(projections)
+		aggregates, err = reads.Assess(layout, input.manageUnmanagedMatches, input.aggregateInputs.hookProposals)
 		if err != nil {
-			return reconcile.ResultInput{}, err
+			return reconcile.ResultInput{}, fmt.Errorf("build managed aggregate decisions: %w", err)
 		}
+	}
+	// A script can be retired only after the remaining handlers are known.
+	managedPaths, err := planInstallations(input, aggregates)
+	if err != nil {
+		return reconcile.ResultInput{}, err
 	}
 	if err := qualifySkillRemovals(ctx, input.paths, input.environment.SkillSets(), input.environment.Unmanaged(), managedPaths); err != nil {
 		return reconcile.ResultInput{}, err

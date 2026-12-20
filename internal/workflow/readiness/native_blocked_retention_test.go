@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
 	"github.com/isty2e/daem/internal/assurance/observe"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -54,11 +56,14 @@ func TestBlockedNativeWholeAdoptionRetainsPriorKeysAsBlockedNotRemoval(t *testin
 		t.Fatal(err)
 	}
 	reads, budget := fixture.reader.reads, fixture.observation.Budget.RemainingBytes()
-	decisions, err := projection.BuildAggregateDecisions(projection.AggregateInput{
-		Settings: whole.control,
-		Locked:   locked, States: whole.remainingKeys,
-		Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: projection.DocumentBinding{
+			Settings: whole.control,
+			Locked:   locked, States: whole.remainingKeys,
+			SelectedTargets: selected, Codecs: catalog,
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
+	}).Assess()
 	if err != nil || len(decisions) != 1 || !decisions[0].IsBlocked() || decisions[0].MutatesHost() || decisions[0].MutatesState() {
 		t.Fatal("blocked whole adoption could not preserve its prior-only key as a denial", err)
 	}

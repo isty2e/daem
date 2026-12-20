@@ -3,6 +3,8 @@ package apply
 import (
 	"testing"
 
+	"github.com/isty2e/daem/test/testkit/aggregatefixture"
+
 	"github.com/isty2e/daem/test/ownershiptest"
 
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
@@ -169,7 +171,7 @@ func TestPositiveNativePrefixPreparesOnlyItsActualStateProgress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decisions, err := projectionbuild.BuildAggregateDecisions(input)
+			decisions, err := input.Assess()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -255,12 +257,15 @@ func TestPositiveNativePrefixAndFreshSuffixPreserveDistinctRetirements(t *testin
 		}
 		items = append(items, item)
 	}
-	input := projectionbuild.AggregateInput{
-		Locked: desired.file.Locked, Expected: desired.observed.Projections(), Desired: items,
-		States: states, Evidence: []observe.AggregateEvidence{evidence}, SelectedTargets: selected, Codecs: catalog,
-		Settings: ownershiptest.Unclaimed(evidence),
+	input := aggregatefixture.Plan{
+		DocumentBinding: projectionbuild.DocumentBinding{
+			Locked: desired.file.Locked, Expected: desired.observed.Projections(), Desired: items,
+			States: states, SelectedTargets: selected, Codecs: catalog,
+			Settings: ownershiptest.Unclaimed(evidence),
+		},
+		Evidence: []observe.AggregateEvidence{evidence},
 	}
-	complete, err := projectionbuild.BuildAggregateDecisions(input)
+	complete, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +321,7 @@ func TestPositiveNativePrefixAndFreshSuffixPreserveDistinctRetirements(t *testin
 		t.Fatal(err)
 	}
 	input.States, input.Evidence = afterPrefix.ManagedAggregates(), []observe.AggregateEvidence{evidence}
-	suffix, err := projectionbuild.BuildAggregateDecisions(input)
+	suffix, err := input.Assess()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -290,7 +290,7 @@ func (decision Decision) configurationPlacement() (string, configurationPlacemen
 	return "", configurationPlacement{}, false
 }
 
-func ordinaryObservationConflict(failure observe.AggregateObservationFailure) bool {
+func ordinaryObservationConflict(failure observe.AggregateReadFailure) bool {
 	switch failure.Reason() {
 	case aggregate.CodecFailureDocumentMalformed, aggregate.CodecFailureDuplicateKey,
 		aggregate.CodecFailureSelectedShapeUnsupported, aggregate.CodecFailurePreservationUndefined:

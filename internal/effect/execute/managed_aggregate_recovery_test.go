@@ -504,19 +504,20 @@ func TestApplyRollsBackMixedAggregateProjectionRowsAfterStatefileFailure(t *test
 	desiredItems := managedAggregateItems(t, alphaAfter, gamma, adopt)
 	previousItems := managedAggregateItems(t, alphaBefore, beta, gamma)
 	evidence := managedAggregateEvidence(t, beforeItems, before)
-	decisions, err := reconcileprojection.BuildAggregateDecisions(reconcileprojection.AggregateInput{
-		Settings:               ownershiptest.Unclaimed(evidence),
-		Locked:                 managedLockedSection(t, alphaAfter, gamma, adopt),
-		Expected:               []lock.LockedSubjectContract{alphaAfter, gamma, adopt},
-		Desired:                desiredItems,
-		States:                 managedAggregateStates(t, previousItems),
-		Evidence:               []observe.AggregateEvidence{evidence},
-		SelectedTargets:        testSelectedTargets(t, target.TargetClaudeCode),
-		ManageUnmanagedMatches: true,
-		Codecs:                 testAggregateCodecs(),
-	})
+	decisions, err := (aggregatefixture.Plan{
+		DocumentBinding: reconcileprojection.DocumentBinding{
+			Settings:        ownershiptest.Unclaimed(evidence),
+			Locked:          managedLockedSection(t, alphaAfter, gamma, adopt),
+			Expected:        []lock.LockedSubjectContract{alphaAfter, gamma, adopt},
+			Desired:         desiredItems,
+			States:          managedAggregateStates(t, previousItems),
+			SelectedTargets: testSelectedTargets(t, target.TargetClaudeCode),
+			Codecs:          testAggregateCodecs(),
+		},
+		Evidence: []observe.AggregateEvidence{evidence}, ManageUnmanagedMatches: true,
+	}).Assess()
 	if err != nil {
-		t.Fatalf("BuildAggregateDecisions returned error: %v", err)
+		t.Fatalf("assess document: %v", err)
 	}
 	effects, err := effectpreparation.AggregateEffects(decisions)
 	if err != nil {

@@ -86,7 +86,7 @@ func TestPositiveNativePrefixLeavesRetirementForTheSuffix(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			input := nativePrefixInput(t, test.before, test.previous, test.desired)
 			input.ManageUnmanagedMatches = test.adopt
-			decisions, err := BuildAggregateDecisions(input)
+			decisions, err := assessFixture(input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestPositiveNativePrefixRetainsExplicitReplacementAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacement, err := BindKeyReplacement(input, selection)
+	replacement, err := BindKeyReplacement(input.binding(), selection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestPositiveNativePrefixRetainsExplicitReplacementAdmission(t *testing.T) {
 
 func TestPositiveNativePrefixDoesNotTurnBlockedOrUnselectedWorkIntoEffects(t *testing.T) {
 	input := nativePrefixInput(t, `{"a":9}`, []nativePrefixKey{{"settings", "a", "1"}}, []nativePrefixKey{{"settings", "a", "2"}})
-	blocked, err := BuildAggregateDecisions(input)
+	blocked, err := assessFixture(input)
 	if err != nil || !onlyAggregateDecision(t, blocked).IsBlocked() {
 		t.Fatal("fixture did not establish drift", err)
 	}
@@ -167,18 +167,18 @@ func TestPositiveNativePrefixDoesNotTurnBlockedOrUnselectedWorkIntoEffects(t *te
 	}
 
 	input = nativePrefixInput(t, `{"z":1}`, []nativePrefixKey{{"settings", "z", "1"}}, nil)
-	retirement, err := BuildAggregateDecisions(input)
+	retirement, err := assessFixture(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ordinaryInput := mixedDocumentCodecsInput(t)
-	ordinary, err := BuildAggregateDecisions(ordinaryInput)
+	ordinary, err := assessFixture(ordinaryInput)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hook := aggregateHookContract(t, "guard", "echo guard")
 	items := aggregateItems(t, hook)
-	createdHook, err := buildAggregateDecisionsForTest(AggregateInput{
+	createdHook, err := buildAggregateDecisionsForTest(documentFixture{
 		Locked: aggregateLockedSection(t, hook), Expected: []lock.LockedSubjectContract{hook}, Desired: items,
 		Evidence:        []observe.AggregateEvidence{aggregateEvidence(t, items[0].Contribution().Contract(), aggregate.AbsentDocument())},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex),
@@ -213,7 +213,7 @@ func TestNativeManagedBaselineFitsTheActualCompactDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	input.Codecs = catalog
-	decisions, err := BuildAggregateDecisions(input)
+	decisions, err := assessFixture(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestNativeManagedBaselineFitsTheActualCompactDocument(t *testing.T) {
 
 type nativePrefixKey struct{ owner, name, value string }
 
-func nativePrefixInput(t *testing.T, current string, previous, desired []nativePrefixKey) AggregateInput {
+func nativePrefixInput(t *testing.T, current string, previous, desired []nativePrefixKey) documentFixture {
 	t.Helper()
 	codecID, _ := aggregate.AgentConfigCodecForSyntax("json")
 	limits := configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
@@ -233,7 +233,7 @@ func nativePrefixInput(t *testing.T, current string, previous, desired []nativeP
 		t.Fatal(err)
 	}
 	codec, _ := catalog.Lookup(codecID)
-	input := AggregateInput{Codecs: catalog, SelectedTargets: planSelectedTargets(t, target.TargetPi)}
+	input := documentFixture{Codecs: catalog, SelectedTargets: planSelectedTargets(t, target.TargetPi)}
 	var locked []lock.LockedSubjectContract
 	contracts := make(map[string]aggregate.ProjectionContract)
 	for group, keys := range [][]nativePrefixKey{previous, desired} {

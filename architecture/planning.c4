@@ -44,7 +44,8 @@ views {
       edits for the complete group. The document adapter renders against the retained image and returns
       the resulting values and handler matches. Only a reply for that proposal can settle an edit.
       A smaller render can explain a conflict, but cannot authorize a partial write. Deferral starts a
-      new assessment of the remaining work. A script acceptance can change only State.
+      new assessment of the remaining work. Readiness plans script retirements against the handlers
+      that survive the deletion checks. A script acceptance can change only State.
       A move has one blocked subject but two destinations for comparisons.
       For a working configuration, Readiness checks the required locked values. A proposed deletion can
       require another source read, even from a declaration with no locked keys. Reconciliation uses the
@@ -85,6 +86,8 @@ views {
     link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'
     link ../internal/reconcile/build/setting/groups.go 'Group retained and selected contributions'
     link ../internal/reconcile/build/setting/coverage.go 'Bind reads to document membership'
+    link ../internal/reconcile/build/setting/refusal.go 'Distinguish failed reads from blocked participants'
+    link ../internal/workflow/readiness/projection.go 'Plan installations against the remaining handlers'
     link ../internal/reconcile/build/setting/candidate.go 'Accept results for the current proposal'
     link ../internal/reconcile/build/documenttransition/composition.go 'Interpret retained entries and render against one image'
     link ../internal/reconcile/build/setting/document.go 'Check every participant before allowing a write'

@@ -52,6 +52,27 @@ type AggregateObservationFailure struct {
 	prerequisite output.Destination
 }
 
+// AggregateReadFailure keeps the reason and document identity needed for
+// reconciliation without exposing the host image or the decoder.
+type AggregateReadFailure struct {
+	key         aggregate.DocumentCodecKey
+	cause       aggregate.CodecFailureReason
+	unavailable bool
+	existing    bool
+}
+
+func (failure AggregateObservationFailure) ReadFailure() AggregateReadFailure {
+	return AggregateReadFailure{
+		key: failure.DocumentCodecKey(), cause: failure.Reason(), unavailable: failure.ReadUnavailable(),
+		existing: failure.codecFailure != nil && failure.document.Exists(),
+	}
+}
+
+func (f AggregateReadFailure) DocumentCodecKey() aggregate.DocumentCodecKey { return f.key }
+func (f AggregateReadFailure) Reason() aggregate.CodecFailureReason         { return f.cause }
+func (f AggregateReadFailure) ReadUnavailable() bool                        { return f.unavailable }
+func (f AggregateReadFailure) ObservedExisting() bool                       { return f.existing }
+
 // AggregateDocumentTypeError identifies an ordinary output whose final entry
 // is not a regular file, without exposing the resolved host path.
 type AggregateDocumentTypeError struct {

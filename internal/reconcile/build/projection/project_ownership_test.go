@@ -38,12 +38,12 @@ func TestProjectHookRequiresOwnershipCheckBeforeOfferingAdoption(t *testing.T) {
 	desired := aggregateItems(t, guard)
 	contract := desired[0].Contribution().Contract()
 	live := aggregateDocumentFor(t, contract, desired)
-	input := AggregateInput{
+	input := documentFixture{
 		Locked: aggregateLockedSection(t, guard), Expected: []lock.LockedSubjectContract{guard},
 		Desired: desired, Evidence: []observe.AggregateEvidence{aggregateEvidence(t, contract, live)},
 		SelectedTargets: planSelectedTargets(t, target.TargetCodex), Codecs: aggregatecodec.Catalog(),
 	}
-	decisions, err := BuildAggregateDecisions(input)
+	decisions, err := assessFixture(input)
 	if err != nil {
 		t.Fatal(err)
 	}

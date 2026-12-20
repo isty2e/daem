@@ -118,7 +118,7 @@ func assessNativeReplacement(ctx context.Context, input Input) (Assessment, erro
 	if err != nil {
 		return Assessment{}, err
 	}
-	replacement, err := reconcileprojection.BindKeyReplacement(reconcileprojection.AggregateInput{
+	replacement, err := reconcileprojection.BindKeyReplacement(reconcileprojection.DocumentBinding{
 		Locked: input.Lockfile.Locked, Expected: inputs.expected, Desired: inputs.desired, States: inputs.states, SelectedTargets: targets,
 	}, keySelection)
 	if err != nil {

@@ -27,7 +27,7 @@ func TestNativeSuffixCompletesPositivePrefixFromFreshValues(t *testing.T) {
 		{"escaped ancestor", `{"a/b":{},"z":1}`, []nativePrefixKey{{"settings", "a/b", "{}"}, {"settings", "z", "1"}}, []nativePrefixKey{{"settings", "/a~1b/c", "true"}}, "exchange"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			decisions, err := BuildAggregateDecisions(nativePrefixInput(t, test.before, test.previous, test.desired))
+			decisions, err := assessFixture(nativePrefixInput(t, test.before, test.previous, test.desired))
 			if err != nil {
 				t.Fatal(err)
 			}

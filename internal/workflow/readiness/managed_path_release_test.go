@@ -95,9 +95,9 @@ func TestSharedInstructionRelease(t *testing.T) {
 
 	env := desiredtest.Environment(t, pathReleaseSpec(t, shared, consumers...))
 	input := releaseInput(t, before, consumers)
-	if paths, _, err := buildProjectionDecisions(projectionPlanningInput{
-		currentState: before, managedPathStates: before.ManagedPaths(), environment: env, selectedTargets: input.SelectedTargets,
-	}); err == nil || len(paths) != 0 {
+	if paths, err := planInstallations(assessmentPlanInput{
+		currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, environment: env, selectedTargets: input.SelectedTargets,
+	}, nil); err == nil || len(paths) != 0 {
 		t.Fatalf("pending handoff reached ordinary planning: %v, %v", paths, err)
 	}
 	seen := recordedEvidence(t, shared, true)
@@ -199,10 +199,10 @@ func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, se
 		t.Fatalf("hold must retain management: %#v, %v", plan, err)
 	}
 	current := recordedEvidence(t, before.ManagedPaths()[0], true)
-	paths, _, err := buildProjectionDecisions(projectionPlanningInput{
-		environment: env, currentState: before, managedPathStates: before.ManagedPaths(), managedPathEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
+	paths, err := planInstallations(assessmentPlanInput{
+		environment: env, currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
 		selectedTargets: input.SelectedTargets,
-	})
+	}, nil)
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("expected a blocked path: %v, %v", paths, err)
 	}
@@ -216,11 +216,11 @@ func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, se
 func assertOrdinaryRemoval(t *testing.T, before durable.Snapshot, spec desired.Spec, selected []target.Target) {
 	t.Helper()
 	current := recordedEvidence(t, before.ManagedPaths()[0], true)
-	paths, _, err := buildProjectionDecisions(projectionPlanningInput{
-		environment: desiredtest.Environment(t, spec), currentState: before, managedPathStates: before.ManagedPaths(),
-		managedPathEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
+	paths, err := planInstallations(assessmentPlanInput{
+		environment: desiredtest.Environment(t, spec), currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()},
+		managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
 		selectedTargets: releaseInput(t, before, selected).SelectedTargets,
-	})
+	}, nil)
 	if err != nil || len(paths) != 1 || paths[0].Kind() != reconcile.ManagedPathRemove {
 		t.Fatalf("unrelated exclusion blocked ordinary removal: %v, %v", paths, err)
 	}
@@ -312,7 +312,7 @@ func TestInstructionLastUseAfterChangeOfAddress(t *testing.T) {
 	}
 }
 
-func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) projectionPlanningInput {
+func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) assessmentPlanInput {
 	t.Helper()
 	env := desiredtest.Environment(t, spec)
 	spec.Unmanaged = desired.UnmanagedSet{}
@@ -338,9 +338,9 @@ func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return projectionPlanningInput{
+	return assessmentPlanInput{
 		environment:        env,
-		locked:             contracted.Locked,
+		locked:             contracted,
 		supplyObservations: []observe.ExactSupplyObservation{observed},
 	}
 }
@@ -382,11 +382,11 @@ func TestSharedInstructionOrdinaryAdoption(t *testing.T) {
 			input := instructionPlan(t, spec, placement.ContentHash())
 			input.selectedProjections = selected
 			input.selectedTargets = releaseInput(t, input.currentState, []target.Target{codex}).SelectedTargets
-			input.managedPathEvidence = recordedEvidence(t, placement, test.present)
-			input.settings = ownershiptest.UnclaimedPaths(input.managedPathEvidence...)
+			input.managedEvidence = recordedEvidence(t, placement, test.present)
+			input.settings = ownershiptest.UnclaimedPaths(input.managedEvidence...)
 			input.manageUnmanagedMatches = true
 
-			paths, _, err := buildProjectionDecisions(input)
+			paths, err := planInstallations(input, nil)
 			if err != nil || len(paths) != 1 {
 				t.Fatalf("want one path, got %d, %v", len(paths), err)
 			}
@@ -418,11 +418,11 @@ func TestSharedInstructionStaysManaged(t *testing.T) {
 		t.Helper()
 		input := base
 		input.currentState = current
-		input.managedPathStates = current.ManagedPaths()
-		input.managedPathEvidence = recordedEvidence(t, input.managedPathStates[0], true)
-		input.settings = ownershiptest.UnclaimedPaths(input.managedPathEvidence...)
+		input.managedInputs.states = current.ManagedPaths()
+		input.managedEvidence = recordedEvidence(t, input.managedInputs.states[0], true)
+		input.settings = ownershiptest.UnclaimedPaths(input.managedEvidence...)
 		input.selectedTargets = releaseInput(t, current, selected).SelectedTargets
-		paths, _, err := buildProjectionDecisions(input)
+		paths, err := planInstallations(input, nil)
 		if err != nil || len(paths) != 1 || paths[0].Kind() != want || !slices.Equal(paths[0].ConsumerTargets(), recorded) {
 			t.Fatalf("selection %v: want %s for %v, got %v, %v", selected, want, recorded, paths, err)
 		}
@@ -506,11 +506,11 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 			t.Fatalf("unqualified release: %#v, %v", plan, err)
 		}
 
-		paths, _, err := buildProjectionDecisions(projectionPlanningInput{
+		paths, err := planInstallations(assessmentPlanInput{
 			operationContext: reconcile.ContextInspect, environment: env, currentState: before,
-			managedPathStates: before.ManagedPaths(), selectedTargets: input.SelectedTargets,
+			managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, selectedTargets: input.SelectedTargets,
 			settings: settings,
-		})
+		}, nil)
 		if err != nil || len(paths) != 1 || !paths[0].Reason().IsOwnershipBlock() {
 			t.Fatalf("inspection should show the held path: %+v, %v", paths, err)
 		}

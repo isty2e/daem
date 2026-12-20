@@ -22,7 +22,7 @@ import (
 
 func TestMixedDocumentCodecsKeepIndependentSelectedEvidence(t *testing.T) {
 	input := mixedDocumentCodecsInput(t)
-	decisions, err := BuildAggregateDecisions(input)
+	decisions, err := assessFixture(input)
 	if err != nil || len(decisions) != 2 {
 		t.Fatal("one logical document lost a native or MCP codec selection", err)
 	}
@@ -37,7 +37,7 @@ func TestMixedDocumentCodecsKeepIndependentSelectedEvidence(t *testing.T) {
 		t.Fatal("fixture did not exercise distinct codecs at one logical document")
 	}
 	input.Evidence = append(input.Evidence, input.Evidence[0])
-	if result, err := BuildAggregateDecisions(input); err == nil || len(result) != 0 {
+	if result, err := assessFixture(input); err == nil || len(result) != 0 {
 		t.Fatal("duplicate evidence for one codec yielded usable decisions")
 	}
 }
@@ -72,7 +72,7 @@ func TestMixedDocumentCodecFailureDoesNotEraseOtherCodecEvidence(t *testing.T) {
 		t.Fatal("fixture did not isolate one real codec failure")
 	}
 	input.Evidence, input.ObservationFailures = successes, failures
-	decisions, err := BuildAggregateDecisions(input)
+	decisions, err := assessFixture(input)
 	if err != nil || len(decisions) != 2 {
 		t.Fatal("one codec's failure erased another codec's valid observation", err)
 	}
@@ -86,7 +86,7 @@ func TestMixedDocumentCodecFailureDoesNotEraseOtherCodecEvidence(t *testing.T) {
 		}
 	}
 	input.ObservationFailures = append(input.ObservationFailures, input.ObservationFailures[0])
-	if result, err := BuildAggregateDecisions(input); err == nil || len(result) != 0 {
+	if result, err := assessFixture(input); err == nil || len(result) != 0 {
 		t.Fatal("duplicate failed codec observation yielded usable decisions")
 	}
 }
@@ -119,12 +119,12 @@ func TestMixedDocumentCodecsRejectUnselectedCodecAtKnownDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	input.Evidence = append(input.Evidence, foreign)
-	if result, err := BuildAggregateDecisions(input); err == nil || len(result) != 0 {
+	if result, err := assessFixture(input); err == nil || len(result) != 0 {
 		t.Fatal("known document silently admitted an unselected codec observation")
 	}
 }
 
-func mixedDocumentCodecsInput(t *testing.T) AggregateInput {
+func mixedDocumentCodecsInput(t *testing.T) documentFixture {
 	t.Helper()
 	nativeID, _ := aggregate.AgentConfigCodecForSyntax("toml")
 	limits := configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
@@ -162,7 +162,7 @@ func mixedDocumentCodecsInput(t *testing.T) AggregateInput {
 		t.Fatal("fixture has no admitted MCP contribution", err)
 	}
 	document := aggregate.ExistingDocument([]byte("theme = 'dark'\n[mcp_servers.peer]\ncommand = 'npx'\nargs = []\n"))
-	input := AggregateInput{SelectedTargets: planSelectedTargets(t, target.TargetCodex), Codecs: catalog}
+	input := documentFixture{SelectedTargets: planSelectedTargets(t, target.TargetCodex), Codecs: catalog}
 	for _, item := range []struct {
 		contract aggregate.ProjectionContract
 		native   bool

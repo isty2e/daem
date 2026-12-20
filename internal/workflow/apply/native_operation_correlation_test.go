@@ -6,7 +6,6 @@ import (
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
-	projectionbuild "github.com/isty2e/daem/internal/reconcile/build/projection"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -53,7 +52,7 @@ func TestNativeOperationDecisionBindsExactContributionSubjects(t *testing.T) {
 	} {
 		t.Run(string(kind), func(t *testing.T) {
 			planning, _ := nativeAggregatePlanningInput(t, kind)
-			decisions, err := projectionbuild.BuildAggregateDecisions(planning)
+			decisions, err := planning.Assess()
 			if err != nil || len(decisions) != 1 {
 				t.Fatal(err)
 			}

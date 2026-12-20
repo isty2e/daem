@@ -29,7 +29,14 @@ type Documents struct {
 	participants        Participants
 	Batches             map[aggregate.DocumentCodecKey]Batch
 	RetainedPiMCP       map[aggregate.ProjectionAddress]aggregate.ProjectionContract
-	CompositionFailures map[aggregate.DocumentAddress]string
+	compositionFailures map[aggregate.DocumentAddress]string
+}
+
+func (d Documents) CompositionFailure(key aggregate.DocumentCodecKey) string {
+	if !key.CodecContractID().IsPiMCP() {
+		return ""
+	}
+	return d.compositionFailures[key.DocumentAddress()]
 }
 
 // GroupDocuments retains unselected baselines needed for composition and move
@@ -169,7 +176,7 @@ func (input Participants) GroupDocuments() (Documents, error) {
 		return Documents{}, err
 	}
 
-	return Documents{participants: input, Batches: documents, RetainedPiMCP: retained, CompositionFailures: piMCPCompositionFailures(groups)}, nil
+	return Documents{participants: input, Batches: documents, RetainedPiMCP: retained, compositionFailures: piMCPCompositionFailures(groups)}, nil
 }
 
 func aggregateGroup(

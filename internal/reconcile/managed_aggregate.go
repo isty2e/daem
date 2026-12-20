@@ -35,7 +35,7 @@ type AggregateSubjectDecisionInput struct {
 	Kind          AggregateDecisionKind
 	Reason        ActionReason
 	Detail        string
-	LiveFailure   *observe.AggregateObservationFailure
+	LiveFailure   *observe.AggregateReadFailure
 	MutatesHost   bool
 	RetiresAbsent bool
 	HookInputs    *durable.HookInputs

@@ -42,7 +42,6 @@ func prepareAggregateDocument(
 	replacement *topologyprojection.AgentConfigKeySelection,
 	codecs aggregate.CodecCatalog,
 ) (aggregateDecision, error) {
-	groups := batch.Groups
 	decisionSelection := batch.Decision
 	observationRequired := batch.Observation != nil
 	var observationSelection aggregate.Selection
@@ -60,33 +59,12 @@ func prepareAggregateDocument(
 		if err := validateAggregateSelection(failure.Selection(), observationSelection); err != nil {
 			return aggregateDecision{}, fmt.Errorf("aggregate failed observation: %w", err)
 		}
-		reason := reconcile.ReasonInvalidDesiredState
-		document, readable := failure.Document()
-		if failure.ReadUnavailable() {
-			reason = reconcile.ReasonMissingLiveObservation
-		} else if manageUnmanagedMatches && readable && document.Exists() && !aggregateGroupsHavePreviousState(groups) {
-			reason = reconcile.ReasonUnmanagedOutputExists
-		}
-		decision := blockedAggregateDocument(
-			groups,
-			documentAddress,
-			decisionSelection.CodecContractID(),
-			reason,
-			failure.Error(),
-			&failure,
-		)
-		return decision, nil
+		projections := batch.FailedRead(failure.ReadFailure(), failure.Error(), manageUnmanagedMatches)
+		return blockedAggregateDocument(batch, projections), nil
 	}
 	evidence, observed := evidenceByDocument[documentKey]
 	if !observed {
-		return blockedAggregateDocument(
-			groups,
-			documentAddress,
-			decisionSelection.CodecContractID(),
-			reconcile.ReasonMissingLiveObservation,
-			"fresh aggregate evidence is required",
-			nil,
-		), nil
+		return blockedAggregateDocument(batch, batch.Blocked(reconcile.ReasonMissingLiveObservation, "fresh aggregate evidence is required")), nil
 	}
 	if !observationRequired {
 		return aggregateDecision{}, fmt.Errorf(
@@ -119,14 +97,7 @@ func prepareAggregateDocument(
 			return aggregateDecision{}, err
 		}
 		if blockReason != "" {
-			return blockedAggregateDocument(
-				groups,
-				documentAddress,
-				decisionSelection.CodecContractID(),
-				blockReason,
-				blockDetail,
-				nil,
-			), nil
+			return blockedAggregateDocument(batch, batch.Blocked(blockReason, blockDetail)), nil
 		}
 	}
 	composition, err := documenttransition.Compose(batch, evidence, codecs, manageUnmanagedMatches, replacement != nil)
@@ -148,24 +119,12 @@ func prepareAggregateDocument(
 	return decision, nil
 }
 
-func aggregateGroupsHaveLockReadinessBlocker(groups []setting.Group) bool {
-	for _, group := range groups {
-		for _, fact := range group.Blocked {
-			if fact.Reason.IsLockReadinessError() {
-				return true
-			}
-		}
+func blockedAggregateDocument(batch setting.Batch, projections []setting.Projection) aggregateDecision {
+	return aggregateDecision{
+		documentAddress: batch.Decision.DocumentAddress(),
+		codecContractID: batch.Decision.CodecContractID(),
+		projections:     projections,
 	}
-	return false
-}
-
-func aggregateGroupsHavePreviousState(groups []setting.Group) bool {
-	for _, group := range groups {
-		if len(group.Previous) != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func validateAggregateEvidenceSelection(
@@ -221,32 +180,5 @@ func reconcileAggregatePreconditions(
 			selection.CodecContractID(),
 		)
 	}
-	if len(evidence) != len(expected) {
-		return nil, reconcile.ReasonMissingLiveObservation,
-			fmt.Sprintf(
-				"aggregate operation precondition evidence count = %d, want %d",
-				len(evidence),
-				len(expected),
-			), nil
-	}
-	byPrecondition := make(map[aggregate.OperationPrecondition]observe.AggregatePreconditionEvidence, len(evidence))
-	for _, item := range evidence {
-		precondition := item.Precondition()
-		if _, duplicate := byPrecondition[precondition]; duplicate {
-			return nil, "", "", fmt.Errorf("duplicate aggregate operation precondition evidence")
-		}
-		byPrecondition[precondition] = item
-	}
-	for _, precondition := range expected {
-		item, present := byPrecondition[precondition]
-		if !present {
-			return nil, reconcile.ReasonMissingLiveObservation,
-				"fresh aggregate operation precondition evidence is required", nil
-		}
-		if !item.Satisfied() {
-			return nil, reconcile.ReasonInvalidDesiredState,
-				precondition.UnsatisfiedDetail(), nil
-		}
-	}
-	return expected, "", "", nil
+	return setting.CheckPreconditions(expected, evidence)
 }
