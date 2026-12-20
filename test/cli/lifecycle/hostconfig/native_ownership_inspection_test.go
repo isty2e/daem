@@ -62,6 +62,162 @@ func requirePlanReason(t *testing.T, plan clijson.Plan, reason string) {
 	t.Fatalf("no %s action: %+v", reason, plan.Actions)
 }
 
+func TestPhysicalRoleBlocksOnlyItsReservedKey(t *testing.T) {
+	p := newMCPCLIProject(t)
+	root := filepath.Join(p.root, "shared")
+	t.Setenv("CODEX_HOME", root)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	body := `{"extensions":["fixture"],"theme":"dark"}`
+	testkit.WriteFile(t, p.root, "extra.json", body)
+	testkit.WriteFile(t, root, "extra.json", body)
+	if err := os.Symlink("extra.json", filepath.Join(root, "settings.json")); err != nil {
+		t.Skip(err)
+	}
+	testkit.WriteFile(t, p.root, "daem.toml", codexProjectHeader+codexSettings("global", "extra.json", "keys", filepath.Join(p.root, "extra.json"))+"syntax='json'\n")
+	runMCPLock(t, p)
+	plan := settingPlan(t, p, 1, "status", "--check")
+	want := map[string]string{"extensions": "destination_conflict", "theme": "unmanaged_output_exists"}
+	for _, action := range plan.Actions {
+		key := strings.Join(action.KeyPath, "/")
+		if expected, ok := want[key]; !ok || expected != action.Reason {
+			t.Fatalf("unexpected assessment: %+v", action)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing checks: %v", want)
+	}
+	host := filepath.Join(root, "extra.json")
+	report := inventoryAt(t, p, []string{host})
+	if len(report.Blocked) != 0 || len(report.Unmanaged) != 2 {
+		t.Fatalf("physical write restriction leaked into inventory: %+v", report)
+	}
+	if rc, _, _ := runMCPCLI(t, "apply", "--manifest", p.manifestPath, "--manage-existing", "--yes", "--ignore"); rc != 1 {
+		t.Fatal("adoption and deferral overrode a physical role")
+	}
+	testkit.AssertFileContent(t, host, body)
+}
+
+func TestUntrustedDocumentReferentIsNotReadOrAdopted(t *testing.T) {
+	p := newMCPCLIProject(t)
+	outside := t.TempDir()
+	const body = "model='outside'\n"
+	testkit.WriteFile(t, outside, "prefs.toml", body)
+	testkit.WriteFile(t, p.root, "prefs.toml", body)
+	testkit.WriteFile(t, p.root, "guide.md", "independent\n")
+	testkit.WriteFile(t, p.root, "daem.toml", codexProjectHeader+codexProjectGuide+codexSettings("project", "prefs.toml", "keys", "prefs.toml"))
+	runMCPLock(t, p)
+	if err := os.MkdirAll(filepath.Join(p.root, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	host := filepath.Join(outside, "prefs.toml")
+	if err := os.Symlink(host, filepath.Join(p.root, ".codex", "prefs.toml")); err != nil {
+		t.Skip(err)
+	}
+	plan := settingPlan(t, p, 0, "status")
+	requirePlanReason(t, plan, "destination_conflict")
+	requirePlanReason(t, plan, "missing_output")
+	requireInventory(t, inventoryAt(t, p, []string{host}), nil, nil, nil)
+	runMCPCLIExpect(t, 1, "refuse outside document", "apply", "--manifest", p.manifestPath, "--manage-existing", "--yes", "--json")
+	testkit.AssertPathMissing(t, filepath.Join(p.root, "AGENTS.md"))
+}
+
+func TestProtectedFileCannotSupplyDiffOrOccupancy(t *testing.T) {
+	p := newMCPCLIProject(t)
+	root := filepath.Join(p.root, ".codex")
+	t.Setenv("CODEX_HOME", root)
+	testkit.WriteFile(t, p.root, "extra.json", `{"account":"requested"}`)
+	testkit.WriteFile(t, root, "auth.json", `{"account":"private-live-value"}`)
+	testkit.WriteFile(t, p.root, "daem.toml", codexProjectHeader+codexSettings("project", "auth.json", "keys", "extra.json")+"syntax='json'\n")
+	runMCPLock(t, p)
+	requirePlanReason(t, settingPlan(t, p, 0, "status"), "destination_conflict")
+	out := runMCPCLIExpect(t, 0, "protected diff", "status", "--diff", "--manifest", p.manifestPath)
+	if strings.Contains(out, "private-live-value") {
+		t.Fatal("disclosed protected content")
+	}
+	testkit.WriteFile(t, p.root, "extra.json", `{"account":"private-live-value"}`)
+	runMCPLock(t, p)
+	requireInventory(t, inventoryAt(t, p, []string{filepath.Join(root, "auth.json")}), nil, nil, nil)
+}
+
+func TestAliasedScopeChangeIsNotACompetingOwner(t *testing.T) {
+	p := newMCPCLIProject(t)
+	selected := filepath.Join(p.root, ".pi", "agent")
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(p.root, "other"))
+	testkit.WriteFile(t, p.root, "extra.json", `{"theme":"dark"}`)
+	lock := func(scope, path, source string) {
+		t.Helper()
+		testkit.WriteFile(t, p.root, "daem.toml", "version=1\ntargets=['pi']\n"+codexSettings(scope, path, "keys", source))
+		runMCPLock(t, p)
+	}
+	lock("project", "agent/settings.json", "extra.json")
+	runMCPCLIExpect(t, 0, "install project setting", "apply", "--manifest", p.manifestPath, "--yes")
+	t.Setenv("PI_CODING_AGENT_DIR", selected)
+	lock("global", "settings.json", filepath.Join(p.root, "extra.json"))
+	plan := settingPlan(t, p, 1, "status", "--check")
+	if len(plan.Actions) != 2 {
+		t.Fatalf("missing transfer endpoints: %+v", plan.Actions)
+	}
+	for _, action := range plan.Actions {
+		if action.Reason != "destination_conflict" {
+			t.Fatalf("reported a different owner or permitted transfer at %s: %s (%s)", action.Scope, action.Reason, action.Detail)
+		}
+	}
+}
+
+func TestUnavailableConfigurationAddressIsLocal(t *testing.T) {
+	for _, scope := range []string{"project", "global"} {
+		for _, mode := range []string{"keys", "document"} {
+			t.Run(scope+"/"+mode, func(t *testing.T) {
+				p := newMCPCLIProject(t)
+				config := "prefs.toml"
+				if mode == "keys" {
+					config = "config.toml"
+				}
+				source := filepath.Join(p.root, "prefs.toml")
+				testkit.WriteFile(t, p.root, "prefs.toml", "model='local'\napproval_policy='never'\n")
+				manifest := "version=1\ntargets=['codex','opencode']\n[[mcp_server]]\nname='other'\ntargets=['opencode']\nscope='project'\ntransport='stdio'\ncommand='node'\n" + codexSettings(scope, config, mode, source) + "targets=['codex']\n"
+				testkit.WriteFile(t, p.root, "daem.toml", manifest)
+				runMCPLock(t, p)
+				link := filepath.Join(p.root, ".codex")
+				if scope == "global" {
+					link = filepath.Join(p.root, "bad-root")
+					t.Setenv("CODEX_HOME", link)
+				}
+				if err := os.Symlink(filepath.Base(link), link); err != nil {
+					t.Skip(err)
+				}
+				plan := settingPlan(t, p, 0, "status")
+				want := 1
+				if mode == "keys" {
+					want = 2
+				}
+				other := false
+				for _, action := range plan.Actions {
+					switch {
+					case action.ResourceID == "agent-config/prefs" && action.Reason == "missing_live_observation":
+						want--
+					case action.Target == "opencode" && action.Reason == "missing_output":
+						other = true
+					default:
+						t.Fatalf("unexpected action: %+v", action)
+					}
+				}
+				if !other || want != 0 {
+					t.Fatalf("incomplete assessment: %+v", plan.Actions)
+				}
+				report := inventoryAt(t, p, nil)
+				if len(report.Blocked)+len(report.Unmanaged) != 0 {
+					t.Fatalf("unproved occupancy: %+v", report)
+				}
+				if rc, _, _ := runMCPCLI(t, "apply", "--manifest", p.manifestPath, "--dry-run", "--ignore"); rc == 0 {
+					t.Fatal("unavailable setting was authorized")
+				}
+			})
+		}
+	}
+}
+
 func TestUnreadableProjectSettingStillChecksOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, owned, requested, mode string

@@ -31,6 +31,7 @@ func buildOwnershipObservations(
 	currentState durable.Snapshot,
 	selection targetselection.Selection,
 	releasing *ownership.OwnOutputRelease,
+	inspect bool,
 ) (ownershipobserve.Result, error) {
 	registry, err := loadOutputRegistry(ctx, paths)
 	if err != nil {
@@ -45,14 +46,15 @@ func buildOwnershipObservations(
 		recorded = append(recorded, state.Contribution().Address())
 	}
 	return ownershipobserve.Build(ownershipobserve.Input{
-		Paths:              paths,
-		Resolver:           ownershipobserve.DestinationResolver(resolver),
-		ManagedPaths:       managedPaths,
-		Aggregates:         aggregateProjections,
-		StatePaths:         currentState.ManagedPaths(),
-		RecordedAggregates: recorded,
-		Selection:          selection,
-		Registry:           registry,
+		ReportLocationFailures: inspect,
+		Paths:                  paths,
+		Resolver:               ownershipobserve.DestinationResolver(resolver),
+		ManagedPaths:           managedPaths,
+		Aggregates:             aggregateProjections,
+		StatePaths:             currentState.ManagedPaths(),
+		RecordedAggregates:     recorded,
+		Selection:              selection,
+		Registry:               registry,
 	})
 }
 

@@ -40,7 +40,9 @@ type Input struct {
 	Limits          configdocument.Limits
 	Budget          *physicalwork.Budget
 	// A shared read can fail locally only if every alias permits it.
-	ReportReadFailures map[aggregate.DocumentAddress]bool
+	ReportReadFailures      map[aggregate.DocumentAddress]bool
+	ReportPlacementFailures bool
+	UnresolvedRoots         []aggregate.DocumentAddress
 }
 
 type nativeDocumentOriginal struct {
@@ -56,6 +58,8 @@ type Batch struct {
 	before         durable.Snapshot
 	namespaces     []journalnamespace.DocumentNamespace
 	unavailable    []*journalnamespace.UnavailableDocument
+	unlocated      map[aggregate.DocumentAddress]bool
+	inspectionOnly bool
 	missingHistory []pathauthority.Provisional
 	registry       ownership.Registry
 	originals      []nativeDocumentOriginal
@@ -82,6 +86,14 @@ func (batch Batch) Locations() []journalnamespace.Location {
 // Namespaces returns readable groups with borrowed roots.
 func (batch Batch) Namespaces() []journalnamespace.DocumentNamespace {
 	return slices.Clone(batch.namespaces)
+}
+
+// Unlocated addresses have no physical identity. They cannot participate in
+// registry comparisons or supply an image through an ordinary alias.
+func (batch Batch) Unlocated(address aggregate.DocumentAddress) bool { return batch.unlocated[address] }
+
+func (batch Batch) UnlocatedAddresses() []aggregate.DocumentAddress {
+	return slices.SortedFunc(maps.Keys(batch.unlocated), journaldocument.CompareAliases)
 }
 
 func (batch Batch) UnavailableDocuments() []*journalnamespace.UnavailableDocument {
@@ -113,8 +125,10 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 	if err := requireManifest(ctx, input.Roots, input.Budget); err != nil {
 		return Batch{}, err
 	}
+	var selected map[aggregate.DocumentAddress]struct{}
 	if len(input.Aliases) != 0 {
-		if _, err := journaldocument.AliasSet(ctx, input.Aliases); err != nil {
+		var err error
+		if selected, err = journaldocument.AliasSet(ctx, input.Aliases); err != nil {
 			return Batch{}, err
 		}
 	}
@@ -126,7 +140,14 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 	if err != nil {
 		return Batch{}, err
 	}
-	namespaces, unavailable, err := observeNativeDocumentGroups(ctx, input)
+	unlocated := make(map[aggregate.DocumentAddress]bool)
+	for _, alias := range input.UnresolvedRoots {
+		if _, ok := selected[alias]; !input.ReportPlacementFailures || !input.ReportReadFailures[alias] || !ok {
+			return Batch{}, fmt.Errorf("unresolved root must belong to a selected inspection address")
+		}
+		unlocated[alias] = true
+	}
+	namespaces, unavailable, err := observeNativeDocumentGroups(ctx, input, selected, unlocated)
 	if err != nil {
 		return Batch{}, err
 	}
@@ -174,22 +195,27 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 		return Batch{}, err
 	}
 	return Batch{
-		owner: input.Owner, before: input.Before, namespaces: readable, registry: current, missingHistory: missing, unavailable: unavailable,
+		owner: input.Owner, before: input.Before, namespaces: readable, registry: current, missingHistory: missing, unavailable: unavailable, unlocated: unlocated, inspectionOnly: input.ReportPlacementFailures,
 		originals: originals, limits: input.Limits, budget: input.Budget, initialized: true,
 	}, nil
 }
 
-func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnamespace.DocumentNamespace, []*journalnamespace.UnavailableDocument, error) {
+func observeNativeDocumentGroups(ctx context.Context, input Input, selected map[aggregate.DocumentAddress]struct{}, unlocated map[aggregate.DocumentAddress]bool) ([]journalnamespace.DocumentNamespace, []*journalnamespace.UnavailableDocument, error) {
 	aliases := slices.Clone(input.Aliases)
 	slices.SortFunc(aliases, journaldocument.CompareAliases)
 	indices := make(map[string]int)
-	selected := make(map[aggregate.DocumentAddress]struct{}, len(aliases))
 	var representatives []mutation.DirectoryEntryAuthorityObservation
 	var groups [][]aggregate.DocumentAddress
 	for _, alias := range aliases {
-		selected[alias] = struct{}{}
+		if unlocated[alias] {
+			continue
+		}
 		observation, err := journalnamespace.ObserveAlias(ctx, alias, input.Roots, input.Budget)
 		if err != nil {
+			if input.ReportPlacementFailures && input.ReportReadFailures[alias] && ctx.Err() == nil && journalnamespace.AddressUnavailable(err) {
+				unlocated[alias] = true
+				continue
+			}
 			return nil, nil, err
 		}
 		key := nativeDocumentGroupKey(observation)
@@ -240,7 +266,7 @@ func observeNativeDocumentGroups(ctx context.Context, input Input) ([]journalnam
 	var unavailable []*journalnamespace.UnavailableDocument
 	for index, aliases := range groups {
 		slices.SortFunc(aliases, journaldocument.CompareAliases)
-		namespace, err := journalnamespace.Observe(ctx, aliases, input.Roots, input.Protection, input.Filesystem, input.Budget)
+		namespace, err := journalnamespace.ObserveCurrent(ctx, aliases, input.Roots, input.Protection, input.Filesystem, input.Budget, input.ReportPlacementFailures)
 		if err != nil {
 			if document := scopedReadFailure(ctx, input, err); document != nil && representatives[index].Equal(document.Observation()) {
 				unavailable = append(unavailable, document)

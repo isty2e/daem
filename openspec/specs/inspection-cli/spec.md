@@ -324,6 +324,33 @@ When a selected hook lacks a matching locked asset path, `list outputs` SHALL st
 - **WHEN** a selected hook references a declared asset for which no locked path is available
 - **THEN** the human inventory reports the known outputs and directs the user to run `daem lock` for the selected manifest
 
+### Requirement: Isolate configuration placement failures during inspection
+
+When a valid workspace assessment can identify the affected configuration, daem SHALL keep its placement failure local to dependent results. A known prohibition differs from a missing observation. Invalid workspace inputs and failed command-wide prerequisites still prevent assessment.
+
+#### Scenario: A project and agent root name the same Pi MCP file
+
+- **WHEN** a selected locked or recorded Pi entry fails the physical separation check and an independent OpenCode entry can be assessed
+- **THEN** ordinary `status` shows the blocked Pi entry and the OpenCode result and exits 0. `status --check` exits 1 with the same findings. Both JSON forms return the ordinary plan with `check_clean: false`, not `cli_error`
+- **AND** the same applies to either Pi scope selected alone. Selecting only OpenCode does not add a Pi blocker. A diff request neither changes the decision nor grants access to unqualified content
+
+#### Scenario: A required check fails
+
+- **WHEN** the selected placement violates scope protection, a physical document rule, required separation or a prohibition on scope transfer
+- **THEN** report `destination_conflict` for the affected work, with bounded detail distinguishing the cause. Use `missing_live_observation` instead when required location evidence cannot be obtained. Retain distinct lock and ownership reasons for failures of those checks
+- **AND** neither placement outcome is an ordinary output conflict. Neither `--ignore` nor consent can make refused work executable
+
+#### Scenario: Two settings need the same unavailable evidence
+
+- **WHEN** the required location cannot be qualified for two selected settings but an independent skill can be assessed
+- **THEN** report both dependent checks as unavailable and the skill on its own evidence. Do not invent a locked action for an addition outside the assessed lock and records
+
+#### Scenario: A key change has no joint operation
+
+- **WHEN** a selected declaration would exchange a managed atomic parent for a child or vice versa in one document, or would move the same key between two files without an admitted joint operation
+- **THEN** show both affected locations or units as blocked. Report `destination_conflict` for the incompatible change. Keep any direct lock mismatch or independently established ownership failure on its own side. Distinguish a required source that could not be verified from a change to its locked value
+- **AND** do not report a competing owner from self-overlap alone, suggest relocking a verified replacement, or offer removal of the old key. Preserve independent inspection results. Even if the live value has drifted, the incompatible change is a placement failure, not an ordinary conflict under the [apply deferral rule](../effect-commands/spec.md#requirement-defer-ordinary-output-conflicts-for-an-apply-invocation)
+
 ### Requirement: Inspect a change of ownership mode as one transition
 
 `status` SHALL assess a [change between whole-file and key management](../native-document-lifecycle/spec.md#requirement-transition-key-and-whole-document-ownership-explicitly) when either side is selected. Selecting neither adds no finding. Target selection cannot authorize removal, release or installation. An explicit [exclusion](../manifest/spec.md) applies only to the units it covers.

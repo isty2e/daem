@@ -128,10 +128,6 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 		native = []nativeAssessmentSources{{input: observed, ownership: projection}}
 	}
 
-	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, budget, native...)
-	if err != nil {
-		return OutputInventoryAssessment{}, err
-	}
 	paths, err := preparePathObservations(ctx, plan.managedInputs.requests, native...)
 	if err != nil {
 		return OutputInventoryAssessment{}, err
@@ -139,7 +135,7 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 
 	var ownershipResult ownershipobserve.Result
 	if observed != nil {
-		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0])
+		ownershipResult, err = nativeOwnershipObservations(ctx, input.Paths, liveDestinationResolver(input.Resolver), plan.managedInputs, plan.aggregateInputs, plan.currentState, plan.selection, native[0], true)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
@@ -149,13 +145,17 @@ func (selected OutputInventorySelection) Assess(ctx context.Context, observed *N
 			plan.aggregateInputs.ownershipProjections(),
 			plan.currentState,
 			plan.selection,
-			nil,
+			nil, true,
 		)
 	}
 	if err != nil {
 		return OutputInventoryAssessment{}, err
 	}
 
+	plan.aggregateInputs.aggregateDocumentObservations, err = observeAggregateSelections(ctx, input.Resolver, plan.inventory.Selections(), input.Codecs, budget, ownershipResult.ControlFacts, native...)
+	if err != nil {
+		return OutputInventoryAssessment{}, err
+	}
 	managedEvidence, err := paths.observe(ctx, ownershipResult.ResolvedPath, false)
 	if err != nil {
 		return OutputInventoryAssessment{}, fmt.Errorf("observe output inventory paths: %w", err)

@@ -185,11 +185,12 @@ func modeChange(records []ModeUnit, request ModeRequest, targets reconcile.Selec
 
 type ModeEvidence struct {
 	ModeChange
-	Unavailable   bool
-	SourceFailure Finding
-	Participants  observe.NativeDocumentParticipants
-	Desired       reconcile.ManagedPathDecisionInput
-	Current       observe.ManagedPathEvidence
+	RequestedGlobal []output.RootReference
+	Unavailable     bool
+	SourceFailure   Finding
+	Participants    observe.NativeDocumentParticipants
+	Desired         reconcile.ManagedPathDecisionInput
+	Current         observe.ManagedPathEvidence
 }
 
 type modeDecision struct {
@@ -216,6 +217,23 @@ func (c Control) ResolveModes(plan ModePlan, consent bool) (Control, error) {
 		if input.Move != nil {
 			move := *input.Move
 			move.Verification = input.SourceFailure.Reason
+			if move.NoUnits {
+				// No key row can carry the destination check. A failed source
+				// check still leaves the selected location independently known.
+				block := c.Placements.check(move.Placement, move.Document)
+				rules := ClaimRules{Address: move.Document, Global: input.RequestedGlobal}
+				id, _ := topologyprojection.EntityID(move.Placement)
+				switch {
+				case block.Reason != "":
+					move.PlacementDetail = block.Detail
+				case c.Physical.Facts.Unlocated(move.Document):
+					move.PlacementDetail = observe.DocumentAddressUnavailable.Error()
+				default:
+					if denial := rules.CheckScope(id.String()); denial != nil {
+						move.PlacementDetail = denial.Error()
+					}
+				}
+			}
 			c.moves = append(c.moves, move)
 			decision.block = Finding{Reason: reconcile.ReasonDestinationConflict, Detail: move.Detail()}
 			continue
@@ -265,6 +283,9 @@ func (c Control) checkMode(input ModeEvidence) Finding {
 		}
 		unit, _ := output.NewKeyFootprint(path)
 		if finding := c.Plan(key.Subject, key.Document, unit, true); finding.Reason != "" {
+			if finding.Reason == reconcile.ReasonDestinationConflict || finding.Reason == reconcile.ReasonMissingLiveObservation {
+				return finding
+			}
 			return Finding{Reason: reconcile.ReasonOwnershipStateConflict, Detail: "ownership change requires control of every participating key"}
 		}
 	}

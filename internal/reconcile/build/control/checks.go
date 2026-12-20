@@ -4,6 +4,7 @@ package control
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -56,6 +57,7 @@ type participant struct {
 	requiresClaim bool
 	declaration   topology.SubjectID
 	inventory     bool
+	linked        []observe.ControlUnit
 }
 
 // Path checks a whole installation. A project record has a baseline but
@@ -74,6 +76,20 @@ func (c Checks) Setting(document aggregate.DocumentAddress, unit output.Footprin
 		requiresClaim: history.RegistrationRequired, declaration: declaration, inventory: inventory,
 	})
 	return finding
+}
+
+// RefusedTransfer explains a placement refusal without treating its two
+// endpoints as competitors. It can refine a refusal, never authorize work.
+func (c Checks) RefusedTransfer(document aggregate.DocumentAddress, unit output.Footprint, declaration topology.SubjectID, linked []observe.ControlUnit, detail string) Finding {
+	history := c.Facts.History(document, unit)
+	finding, _ := c.assess(participant{
+		unit: observe.DocumentUnit(document, unit), global: document.Scope() == target.ScopeGlobal,
+		requiresClaim: history.RegistrationRequired, declaration: declaration, linked: linked,
+	})
+	if finding.Reason != "" && finding.Reason != reconcile.ReasonOwnershipObservationMissing {
+		return finding
+	}
+	return Finding{reconcile.ReasonDestinationConflict, detail}
 }
 
 // A missing document with no proposed installation can only give up a
@@ -124,6 +140,12 @@ func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 				}
 				continue
 			}
+			if slices.ContainsFunc(p.linked, func(other observe.ControlUnit) bool {
+				prior := c.Facts.History(other.Document(), other.Footprint())
+				return prior.Registration == address && !prior.BindingConflict
+			}) {
+				continue
+			}
 			if check.Placement.Matches(address) {
 				if p.requiresClaim && (p.ordinary || history.Registration == address) {
 					if _, exact := check.Placement.ExactAddress(); p.ordinary && !exact {
@@ -151,6 +173,9 @@ func (c Checks) assess(p participant) (Finding, ownership.Claim) {
 		return Finding{reconcile.ReasonOwnershipConflict, fmt.Sprintf("output overlaps a claim by manifest %q", claim.Owner().ManifestPath())}, ownership.Claim{}
 	}
 	for peer, relation := range c.Facts.Peers(p.unit) {
+		if slices.Contains(p.linked, peer) {
+			continue
+		}
 		// A configuration can change its units. The mode assessment
 		// separately checks which contributions may be replaced.
 		if !p.declaration.IsZero() && peer.Document() == doc {

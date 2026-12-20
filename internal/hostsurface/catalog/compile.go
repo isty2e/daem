@@ -101,13 +101,18 @@ func Compile(seed Seed) (Catalog, error) {
 			)
 		}
 
+		peer := placements[placement.SeparateFrom()]
+		if placement.SeparateFrom() != "" && (peer.SeparateFrom() != placement.ID() || peer.Target() != placement.Target() || peer.Scope() == placement.Scope()) {
+			return Catalog{}, fmt.Errorf("host-surface catalog: placement %q requires a reciprocal separation peer at the other scope, got %q", placement.ID(), placement.SeparateFrom())
+		}
 		view := SurfaceView{
-			id:            id,
-			key:           binding.Key,
-			placement:     placement,
-			namespace:     namespace,
-			writeRouteID:  routes.Write,
-			removeRouteID: routes.Remove,
+			separationPeer: peer,
+			id:             id,
+			key:            binding.Key,
+			placement:      placement,
+			namespace:      namespace,
+			writeRouteID:   routes.Write,
+			removeRouteID:  routes.Remove,
 		}
 		views = append(views, view)
 		referencedPlacements[binding.PlacementID] = struct{}{}

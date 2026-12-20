@@ -160,7 +160,7 @@ func (inputs *managedAggregatePlanningInputs) observeForPlanning(
 	if physicalBudget != nil {
 		budget = physicalBudget
 	}
-	observations, err := observeAggregateSelections(ctx, resolver, layout.Reads(), codecs, budget, native...)
+	observations, err := observeAggregateSelections(ctx, resolver, layout.Reads(), codecs, budget, control.Physical.Facts, native...)
 	if err != nil {
 		return err
 	}
@@ -348,7 +348,7 @@ func observeAggregateDocuments(
 		}
 		selections = append(selections, selected)
 	}
-	result, err := observeAggregateSelections(ctx, resolver, selections, codecs, codexPathBudget, native...)
+	result, err := observeAggregateSelections(ctx, resolver, selections, codecs, codexPathBudget, observe.ControlFacts{}, native...)
 	result.retainedPiMCP = retained
 	return result, err
 }
@@ -359,6 +359,7 @@ func observeAggregateSelections(
 	selections []aggregate.Selection,
 	codecs aggregate.CodecCatalog,
 	codexPathBudget rootedpath.PhysicalTraversalBudget,
+	facts observe.ControlFacts,
 	native ...nativeAssessmentSources,
 ) (aggregateDocumentObservations, error) {
 	result := aggregateDocumentObservations{
@@ -373,6 +374,14 @@ func observeAggregateSelections(
 observeSelection:
 	for _, selected := range selections {
 		address := selected.DocumentCodecKey()
+		if facts.Unlocated(address.DocumentAddress()) {
+			failed, err := observe.NewUnavailableAggregateObservation(selected, observe.DocumentAddressUnavailable)
+			if err != nil {
+				return aggregateDocumentObservations{}, err
+			}
+			result.failures = append(result.failures, failed)
+			continue
+		}
 		retained, retainedMode, hasRetained := retainedNativeDocument(native, address.DocumentAddress())
 		if len(native) != 0 {
 			if unavailable, present := nativeDocumentUnavailable(native[0].input, address.DocumentAddress()); present {
@@ -476,7 +485,10 @@ observeSelection:
 		} else {
 			read, present := reads[address.DocumentAddress()]
 			if !present {
-				physical, err := resolver(logical)
+				physical := facts.Entries[address.DocumentAddress()].Path
+				if physical == "" {
+					physical, err = resolver(logical)
+				}
 				if err != nil {
 					return aggregateDocumentObservations{}, fmt.Errorf("resolve aggregate document %q: %w", logical, err)
 				}

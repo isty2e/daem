@@ -35,6 +35,9 @@ func (member Member) RegistryScope() ownership.DocumentScope { return member.sco
 func (member Member) RequiresPromotion() bool { return member.promoting }
 
 func (batch Batch) SelectCaptureMembers(ctx context.Context, after durable.Snapshot, orders ...selecteddoc.SelectedDocumentEdit) (Batch, error) {
+	if batch.inspectionOnly {
+		return Batch{}, fmt.Errorf("inspection cannot supply native capture members")
+	}
 	if err := batch.Validate(); err != nil {
 		return Batch{}, err
 	}

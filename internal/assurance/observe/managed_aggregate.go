@@ -21,9 +21,13 @@ type AggregateEvidence struct {
 type DocumentReadUnavailable string
 
 const (
-	DocumentReadWrongType  DocumentReadUnavailable = "expected a regular configuration file"
-	DocumentReadPermission DocumentReadUnavailable = "cannot open the configuration file for reading"
-	DocumentReadMalformed  DocumentReadUnavailable = "expected valid TOML configuration"
+	DocumentAddressUnavailable DocumentReadUnavailable = "cannot establish the configuration document address"
+	DocumentOutsideAuthority   DocumentReadUnavailable = "the configuration document is outside the permitted roots"
+	DocumentLocationProtected  DocumentReadUnavailable = "the configuration document overlaps reserved host data"
+	DocumentProtectionUnknown  DocumentReadUnavailable = "cannot verify the configuration document is outside reserved host data"
+	DocumentReadWrongType      DocumentReadUnavailable = "expected a regular configuration file"
+	DocumentReadPermission     DocumentReadUnavailable = "cannot open the configuration file for reading"
+	DocumentReadMalformed      DocumentReadUnavailable = "expected valid TOML configuration"
 )
 
 func (reason DocumentReadUnavailable) Error() string { return string(reason) }
@@ -143,7 +147,7 @@ func NewAggregateObservationFailure(
 // NewUnavailableAggregateObservation records a failed read without inventing a file image.
 func NewUnavailableAggregateObservation(selection aggregate.Selection, reason DocumentReadUnavailable) (AggregateObservationFailure, error) {
 	switch reason {
-	case DocumentReadWrongType, DocumentReadPermission, DocumentReadMalformed:
+	case DocumentReadWrongType, DocumentReadPermission, DocumentReadMalformed, DocumentAddressUnavailable, DocumentLocationProtected, DocumentOutsideAuthority, DocumentProtectionUnknown:
 	default:
 		return AggregateObservationFailure{}, fmt.Errorf("unsupported document read failure")
 	}

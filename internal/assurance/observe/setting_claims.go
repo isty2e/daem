@@ -13,6 +13,13 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
+// RoleEntry retains the route to a host role and its canonical directory
+// entry. A route can be known even when its comparison key is unavailable.
+type RoleEntry struct {
+	Path string
+	Key  string
+}
+
 // SettingRelease contains the logical bindings and complete own claim sets
 // observed for a handoff. An absent map entry means the lookup was not made.
 type SettingRelease struct {
@@ -28,11 +35,17 @@ type settingFootprint struct {
 // ControlFacts retains competing claims, not grants. An observed empty set
 // differs from a placement whose physical address could not be determined.
 type ControlFacts struct {
+	Entries           map[aggregate.DocumentAddress]RoleEntry
 	checked           map[ControlUnit]ClaimCheck
 	history           map[settingFootprint]SettingHistory
 	records           map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
 	placementFailures map[output.Destination]string
 	StateMissing      bool
+}
+
+func (facts ControlFacts) Unlocated(document aggregate.DocumentAddress) bool {
+	entry, attempted := facts.Entries[document]
+	return attempted && entry.Key == ""
 }
 
 // SettingHistory separates one record's claim from the location binding and

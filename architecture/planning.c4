@@ -19,6 +19,9 @@ views {
       withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
+      Readiness observes the configured roles, including any required peer outside the selection.
+      Reconciliation distinguishes a forbidden placement from an unresolved address. Status reports
+      each veto on the affected settings. Inventory can still show an independently readable entry.
       For changes between file and key ownership, Readiness keeps the active placement even when a
       target filter omits its source and live image. Reconciliation joins it to the prior records by
       configuration ID. A move blocks the entire conversion. Status and Apply report only selected
@@ -56,6 +59,7 @@ views {
     link ../internal/reconcile/build/projection/ownership.go 'Check ordinary installations and prior locations'
     link ../internal/reconcile/build/setting/file.go 'Assess configuration files for inventory, planning and replacement'
     link ../internal/reconcile/build/setting/control.go 'Assess file and key coverage'
+    link ../internal/reconcile/build/setting/placement.go 'Check role, scope and separation for each requested setting'
     link ../internal/reconcile/build/setting/mode.go 'Assess both sides of one ownership change'
     link ../internal/reconcile/build/setting/release.go 'Settle shared claims and bindings without editing the host file'
     link ../internal/reconcile/build/setting/key.go 'Match keys across changes of file or key path'

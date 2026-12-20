@@ -124,6 +124,23 @@ func TestProductCatalogMatchesOwnerMCPRows(t *testing.T) {
 	}
 }
 
+func TestCompileRequiresBothRolesForSeparation(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
+		view, ok := Product().LookupMCP(target.TargetPi, scope)
+		peer, required := view.SeparationPeer()
+		if !ok || !required || peer.Scope() == scope || peer.Target() != target.TargetPi {
+			t.Fatalf("missing counterpart for %s", scope)
+		}
+		seed := productSeed()
+		seed.Placements = slices.DeleteFunc(seed.Placements, func(p aggregate.MCPPlacement) bool { return p.ID() == peer.ID() })
+		delete(seed.Routes, peer.ID())
+		if _, err := Compile(seed); err == nil {
+			t.Fatalf("%s role compiled without its peer", scope)
+		}
+	}
+}
+
 func TestCompileRejectsDuplicateSurfaceKey(t *testing.T) {
 	t.Parallel()
 

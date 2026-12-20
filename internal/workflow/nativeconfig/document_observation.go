@@ -237,12 +237,18 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 	if err != nil {
 		return nil, err
 	}
+	missingRoots := make(map[output.RootReference]bool)
+	var unlocated []aggregate.DocumentAddress
 	for _, alias := range addresses {
 		binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: alias.Target(), Scope: alias.Scope(), Destination: alias.AggregateRoot()})
 		if err != nil {
 			return nil, err
 		}
 		reference := binding.RootReference()
+		if missingRoots[reference] {
+			unlocated = append(unlocated, alias)
+			continue
+		}
 		if _, supplied := roots.Selection(reference); supplied {
 			continue
 		}
@@ -260,11 +266,21 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 		} else {
 			location, locationErr := locations.Resolve(reference)
 			if locationErr != nil {
+				if purpose == inspectOutputs && location.Source() != "" {
+					missingRoots[reference] = true
+					unlocated = append(unlocated, alias)
+					continue
+				}
 				return nil, locationErr
 			}
 			selection, err = journalnamespace.CaptureRootSelector(ctx, location.Path(), budget)
 		}
 		if err != nil {
+			if purpose == inspectOutputs && ctx.Err() == nil && journalnamespace.AddressUnavailable(err) {
+				missingRoots[reference] = true
+				unlocated = append(unlocated, alias)
+				continue
+			}
 			return nil, fmt.Errorf("observe selected native root %q without creating it: %w", reference.Identity(), err)
 		}
 		retained = append(retained, selection)
@@ -306,7 +322,9 @@ func observeDocumentAddresses(ctx context.Context, paths daempaths.Paths, epoch 
 		Owner: owner, Before: before, Aliases: addresses, OrdinaryAliases: ordinaryAliases, Roots: roots,
 		Protection: protection,
 		Filesystem: storagecommit.Adapter{}, Registry: registry, Limits: DocumentLimits(), Budget: budget,
-		ReportReadFailures: local,
+		ReportReadFailures:      local,
+		ReportPlacementFailures: purpose == inspectOutputs,
+		UnresolvedRoots:         unlocated,
 	})
 	if err != nil {
 		return nil, err

@@ -83,6 +83,12 @@ func (paths pathObservations) observe(ctx context.Context, resolver liveobserve.
 func (input *NativeAssessmentInput) wholeFileAddress(subject topology.SubjectID, destination output.Destination) (aggregate.DocumentAddress, error) {
 	identity, native := topologyprojection.EntityID(subject)
 	if native && input != nil && input.Documents != nil {
+		for _, address := range input.Documents.Evidence().UnlocatedAddresses() {
+			expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
+			if err == nil && expected == subject && address.AggregateRoot() == destination {
+				return address, nil
+			}
+		}
 		for _, location := range input.Documents.Evidence().Locations() {
 			for _, address := range location.Addresses() {
 				expected, err := aggregate.AgentConfigDocumentSubject(identity, address.Target(), address.Scope())
@@ -101,7 +107,7 @@ func (input *NativeAssessmentInput) wholeFileUnavailable(subject topology.Subjec
 		return false
 	}
 	_, unavailable := input.Documents.Evidence().UnavailableDocument(address)
-	return unavailable
+	return unavailable || input.Documents.Evidence().Unlocated(address)
 }
 
 // wholeFileAlias returns the selected lookup route for one native whole-file

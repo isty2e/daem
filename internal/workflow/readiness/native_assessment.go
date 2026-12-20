@@ -119,8 +119,10 @@ func verifyNativeSources(ctx context.Context, input Input, before durable.Snapsh
 		}
 		return nil, nil
 	}
-	if err := requireNativeSourcePermissions(sources, input.Native.Documents, before); err != nil {
-		return nil, err
+	if input.Context != reconcile.ContextInspect {
+		if err := requireNativeSourcePermissions(sources, input.Native.Documents, before); err != nil {
+			return nil, err
+		}
 	}
 	if err := input.Native.validatePersistenceEpoch(ctx, input.PersistenceEpoch, before); err != nil {
 		return nil, err
@@ -142,7 +144,7 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	}
 
 	requireDocument := func(address aggregate.DocumentAddress) error {
-		if _, unavailable := nativeDocumentUnavailable(facts.input, address); unavailable {
+		if _, unavailable := nativeDocumentUnavailable(facts.input, address); unavailable || facts.input != nil && facts.input.Documents != nil && facts.input.Documents.Evidence().Unlocated(address) {
 			return nil
 		}
 		if _, _, present := retainedNativeDocument([]nativeAssessmentSources{facts}, address); !present {
@@ -185,12 +187,13 @@ func prepareNativeAssessmentSources(ctx context.Context, input Input, before dur
 	return facts, nil
 }
 
-func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, facts nativeAssessmentSources) (ownershipobserve.Result, error) {
+func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, resolver liveDestinationResolver, managed managedPathPlanningInputs, aggregates managedAggregatePlanningInputs, before durable.Snapshot, selection targetselection.Selection, facts nativeAssessmentSources, inspect bool) (ownershipobserve.Result, error) {
 	native, projection := facts.input, facts.ownership
+	batch := native.Documents.Evidence()
 	var ordinaryProjections []aggregate.ProjectionAddress
 	var nativeProjections []aggregate.ProjectionAddress
 	for _, address := range aggregates.ownershipProjections() {
-		if !selection.Includes(address.Document().Target()) {
+		if !selection.Includes(address.Document().Target()) || batch.Unlocated(address.Document()) {
 			continue
 		}
 		_, unavailable := nativeDocumentUnavailable(native, address.Document())
@@ -205,6 +208,9 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	for _, state := range before.ManagedAggregates() {
 		key := state.Contribution().Address()
 		address := key.Document()
+		if batch.Unlocated(address) {
+			continue
+		}
 		_, unavailable := nativeDocumentUnavailable(native, address)
 		if _, _, retained := native.Documents.Evidence().Document(address); !retained && !unavailable {
 			ordinaryStates = append(ordinaryStates, key)
@@ -224,7 +230,7 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 		if err != nil {
 			return ownershipobserve.Result{}, err
 		}
-		if !slices.Contains(nativePaths, alias) {
+		if !batch.Unlocated(alias) && !slices.Contains(nativePaths, alias) {
 			nativePaths = append(nativePaths, alias)
 		}
 	}
@@ -234,7 +240,8 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 		}
 	}
 	ordinary, err := ownershipobserve.Build(ownershipobserve.Input{
-		Paths: paths, Resolver: ownershipobserve.DestinationResolver(resolver),
+		ReportLocationFailures: inspect,
+		Paths:                  paths, Resolver: ownershipobserve.DestinationResolver(resolver),
 		ManagedPaths: ordinaryPaths, Aggregates: ordinaryProjections,
 		StatePaths: ordinaryPathStates, RecordedAggregates: ordinaryStates,
 		Selection: selection, Registry: native.Registry,
@@ -244,6 +251,9 @@ func nativeOwnershipObservations(ctx context.Context, paths daempaths.Paths, res
 	}
 	if !ordinary.Owner.Equal(native.Owner) {
 		return ownershipobserve.Result{}, fmt.Errorf("state authority changed during native assessment")
+	}
+	for _, address := range batch.UnlocatedAddresses() {
+		ordinary.ControlFacts.Entries[address] = observe.RoleEntry{}
 	}
 	for _, alias := range nativePaths {
 		if err := collectNativeOwnership(ctx, projection, alias, output.WholePathFootprint(), &ordinary); err != nil {

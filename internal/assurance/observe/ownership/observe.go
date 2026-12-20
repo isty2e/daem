@@ -2,6 +2,7 @@
 package ownership
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -12,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/output"
+	"github.com/isty2e/daem/internal/output/hostpath"
 	outputownership "github.com/isty2e/daem/internal/output/ownership"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -24,14 +26,15 @@ type DestinationResolver func(output.Destination) (string, error)
 
 // Input contains normalized output/state facts and one already-loaded registry snapshot.
 type Input struct {
-	Paths              daempaths.Paths
-	Resolver           DestinationResolver
-	ManagedPaths       []ManagedPathInput
-	Aggregates         []aggregate.ProjectionAddress
-	StatePaths         []durable.ManagedPathState
-	RecordedAggregates []aggregate.ProjectionAddress
-	Selection          targetselection.Selection
-	Registry           outputownership.Registry
+	ReportLocationFailures bool
+	Paths                  daempaths.Paths
+	Resolver               DestinationResolver
+	ManagedPaths           []ManagedPathInput
+	Aggregates             []aggregate.ProjectionAddress
+	StatePaths             []durable.ManagedPathState
+	RecordedAggregates     []aggregate.ProjectionAddress
+	Selection              targetselection.Selection
+	Registry               outputownership.Registry
 }
 
 // ManagedPathInput is the address-only boundary view required for ownership
@@ -100,6 +103,8 @@ func Build(input Input) (Result, error) {
 			required[address] = true
 		}
 	}
+	locations := make(map[aggregate.DocumentAddress]mutation.DirectoryEntryAuthorityObservation)
+	settings.Entries = make(map[aggregate.DocumentAddress]observe.RoleEntry)
 	addProjection := func(address aggregate.ProjectionAddress) error {
 		document := address.Document()
 		if !input.Selection.Includes(document.Target()) {
@@ -108,21 +113,37 @@ func Build(input Input) (Result, error) {
 		if _, checked := settings.CheckFor(observe.DocumentUnit(document, address.Footprint())); checked {
 			return nil
 		}
-		// An unresolved placement has no observation. Keep other subjects inspectable.
-		resolved, err := input.Resolver(document.AggregateRoot())
-		if err != nil {
-			if document.Scope() == target.ScopeGlobal {
-				return fmt.Errorf("resolve ownership destination %q: %w", document.AggregateRoot(), err)
+		entry, located := settings.Entries[document]
+		if !located {
+			resolved, err := input.Resolver(document.AggregateRoot())
+			if err != nil {
+				if input.ReportLocationFailures && errors.Is(err, hostpath.ErrSelectedRoot) {
+					settings.Entries[document] = observe.RoleEntry{}
+					return nil
+				}
+				if document.Scope() == target.ScopeGlobal {
+					return fmt.Errorf("resolve ownership destination %q: %w", document.AggregateRoot(), err)
+				}
+				return nil
 			}
+			location, err := mutation.ObserveDirectoryEntryAuthority(resolved)
+			if err != nil {
+				if !input.ReportLocationFailures && document.Scope() == target.ScopeGlobal {
+					return fmt.Errorf("canonicalize ownership destination %q: %w", document.AggregateRoot(), err)
+				}
+				if input.ReportLocationFailures {
+					settings.Entries[document] = observe.RoleEntry{Path: resolved}
+				}
+				return nil
+			}
+			locations[document] = location
+			entry = observe.RoleEntry{Path: resolved, Key: location.NamespaceKey()}
+			settings.Entries[document] = entry
+		}
+		if entry.Key == "" {
 			return nil
 		}
-		location, err := mutation.ObserveDirectoryEntryAuthority(resolved)
-		if err != nil {
-			if document.Scope() == target.ScopeGlobal {
-				return fmt.Errorf("canonicalize ownership destination %q: %w", document.AggregateRoot(), err)
-			}
-			return nil
-		}
+		location := locations[document]
 		observed, err := ObserveSetting(&settings, observe.SettingLookup{Owner: owner, Registry: input.Registry, Document: document, Unit: address.Footprint(), Location: location, RegistrationRequired: required[address]})
 		if err != nil {
 			return err

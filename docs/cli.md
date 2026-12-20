@@ -1951,6 +1951,21 @@ path is blocked (`missing_live_observation`), not a missing output to create.
 `--check` exits 1. For example, if a locked Git commit is unavailable,
 daem cannot use the current branch tip in its place.
 
+Suppose you set `PI_CODING_AGENT_DIR` to the project's `.pi` directory.
+Pi's global and project MCP settings now point to the same `mcp.json`.
+If you manage a server in either scope, `daem status` reports the conflict
+and exits 0. It still shows independent work, such as an OpenCode server.
+`daem status --target pi --check` reports the conflict and exits 1.
+`daem status --target opencode` checks only OpenCode.
+
+Use `status --verbose` or `status --json` to see why daem blocked a setting.
+`destination_conflict` means the destination violates a rule, such as the
+separation of Pi's two scopes. `missing_live_observation` means daem could
+not verify the location or another required fact. Neither `--ignore` nor
+`--manage-existing` overrides these checks. A matching Pi entry can still
+appear in `list outputs` as unmanaged: reading it does not require permission
+to adopt it.
+
 If daem can identify a configuration file but cannot read it, `status` and
 `list outputs` can now return reports instead of failing the command.
 `list outputs` omits matches it cannot verify. Both commands still report

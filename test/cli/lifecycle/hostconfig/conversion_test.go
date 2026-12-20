@@ -117,6 +117,28 @@ func TestOwnershipConversionPreservesUnselectedEndpoints(t *testing.T) {
 	}
 }
 
+func TestEmptyConversionExplainsProhibitedDestination(t *testing.T) {
+	p, _ := relockConversion(t, "document", "keys", "")
+	report := func() string {
+		t.Helper()
+		plan := settingPlan(t, p, 1, "status", "--target", "opencode", "--check")
+		return clijson.FindPlanDiagnostic(t, plan, "destination_conflict", "error", "agent-config/prefs", "opencode").Detail
+	}
+	regular := report()
+	dst := filepath.Join(p.root, ".opencode")
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	testkit.WriteFile(t, other, "move.toml", "private=true\n")
+	if err := os.Symlink(filepath.Join(other, "move.toml"), filepath.Join(dst, "move.toml")); err != nil {
+		t.Skip(err)
+	}
+	if refused := report(); refused == regular || strings.Contains(refused, other) {
+		t.Fatalf("missing or unbounded placement detail: %q", refused)
+	}
+}
+
 func TestConversionAfterManifestWithdrawal(t *testing.T) {
 	project, next := relockConversion(t, "document", "keys", "model='selected'\n")
 	write := func(body string) { t.Helper(); testkit.WriteFile(t, project.root, "daem.toml", conversionHeader+body) }

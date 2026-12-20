@@ -155,8 +155,17 @@ func (facts nativeAssessmentSources) observeModes(ctx context.Context, before du
 	for _, config := range facts.configurations {
 		sources[config.request.File] = config.source
 	}
+	var locations map[aggregate.DocumentAddress]nativeClaimNamespace
 	for i := range plan.Conversions {
 		item := &plan.Conversions[i]
+		if item.Move != nil && item.Move.NoUnits {
+			if locations == nil {
+				locations = nativeClaimNamespaces(facts.input.Documents)
+			}
+			if ns := locations[item.Move.Document]; ns != nil {
+				item.RequestedGlobal = ns.GlobalLocations()
+			}
+		}
 		if item.Move != nil || item.SourceFailure.Reason != "" {
 			continue
 		}
@@ -166,7 +175,7 @@ func (facts nativeAssessmentSources) observeModes(ctx context.Context, before du
 		}
 		doc := item.Document
 		batch := facts.input.Documents.Evidence()
-		if _, unavailable := batch.UnavailableDocument(doc); unavailable {
+		if _, unavailable := batch.UnavailableDocument(doc); unavailable || batch.Unlocated(doc) {
 			item.Unavailable = true
 			continue
 		}

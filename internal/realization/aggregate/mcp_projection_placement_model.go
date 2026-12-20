@@ -88,6 +88,7 @@ type MCPPlacementInput struct {
 	ConfigLayer            MCPConfigLayer
 	ConfigPath             string
 	ConflictingConfigPath  string
+	SeparateFrom           MCPPlacementID
 	MergeUnit              MCPMergeUnit
 	ContentPathPrefix      MCPContentPathPrefix
 	SiblingRetention       MCPSiblingRetentionPolicy
@@ -105,6 +106,7 @@ type MCPPlacement struct {
 	scope                 target.Scope
 	configLayer           MCPConfigLayer
 	aggregateSpec         MCPConfigAggregateSpec
+	separateFrom          MCPPlacementID
 	conflictingConfigPath output.Destination
 	hasConflictingPath    bool
 	codecContractID       CodecContractID
@@ -149,6 +151,7 @@ func NewMCPPlacement(input MCPPlacementInput) (MCPPlacement, error) {
 		scope:                 input.Scope,
 		configLayer:           input.ConfigLayer,
 		aggregateSpec:         aggregateSpec,
+		separateFrom:          input.SeparateFrom,
 		conflictingConfigPath: conflictingConfigPath,
 		hasConflictingPath:    hasConflictingPath,
 		codecContractID:       input.CodecContractID,
@@ -180,6 +183,12 @@ func (placement MCPPlacement) Scope() target.Scope {
 // ConfigPath returns the host config path role for this placement row.
 func (placement MCPPlacement) ConfigPath() output.Destination {
 	return placement.aggregateSpec.Root()
+}
+
+// SeparateFrom identifies a placement that must use a different directory
+// entry, even when the other scope has no selected server.
+func (placement MCPPlacement) SeparateFrom() MCPPlacementID {
+	return placement.separateFrom
 }
 
 // ConflictingConfigPath returns an alternate host config whose presence makes

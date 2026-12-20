@@ -61,14 +61,14 @@ func DestinationOverride(workDir string) hostpath.DestinationOverrideResolver {
 		if destination.RootRole() == output.RootPiAgent {
 			root, err := ResolveAgentRoot(AgentRootInput{WorkDir: workDir})
 			if err != nil {
-				return "", true, err
+				return "", true, fmt.Errorf("%w: %w", hostpath.ErrSelectedRoot, err)
 			}
 			return filepath.Join(root, filepath.FromSlash(destination.RelativePath())), true, nil
 		}
 		if destination == globalMCPLogicalDestination {
 			root, err := ResolveAgentRoot(AgentRootInput{WorkDir: workDir})
 			if err != nil {
-				return "", true, err
+				return "", true, fmt.Errorf("%w: %w", hostpath.ErrSelectedRoot, err)
 			}
 			return filepath.Join(root, "mcp.json"), true, nil
 		}

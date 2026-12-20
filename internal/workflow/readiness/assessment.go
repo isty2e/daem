@@ -346,12 +346,13 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, fmt.Errorf("observe managed paths: %w", err)
 	}
+	placements := make(setting.Placements)
 	var ownershipResult ownershipobserve.Result
 	if len(native) != 0 && native[0].input != nil && native[0].input.Documents != nil {
-		if err := requireNativeAggregatePermissions(aggregateInputs.desired, native[0].input.Documents); err != nil {
+		if err := native[0].checkPlacements(aggregateInputs.desired, currentState, operationContext == reconcile.ContextInspect, placements); err != nil {
 			return Assessment{}, err
 		}
-		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0])
+		ownershipResult, err = nativeOwnershipObservations(ctx, paths, liveDestinationResolver(resolver), managedInputs, aggregateInputs, currentState, selection, native[0], operationContext == reconcile.ContextInspect)
 	} else {
 		ownershipResult, err = buildOwnershipObservations(
 			ctx,
@@ -361,7 +362,7 @@ func buildAssessment(
 			aggregateInputs.ownershipProjections(),
 			currentState,
 			selection,
-			releasing,
+			releasing, operationContext == reconcile.ContextInspect,
 		)
 	}
 	if err != nil {
@@ -377,6 +378,10 @@ func buildAssessment(
 	}
 	ownershipResult.Observations = qualifiedOwnership
 	settings := setting.NewControl(ownershipResult.Owner, ownershipResult.ControlFacts)
+	settings.Placements = placements
+	if err := aggregateInputs.checkSeparation(ctx, paths, resolver, selectedTargets, projections, settings, operationContext == reconcile.ContextInspect); err != nil {
+		return Assessment{}, err
+	}
 	var narrowings []reconcile.NativeNarrowingAction
 	if len(native) != 0 && currentState.ContainsAgentConfig() {
 		modes, err := native[0].observeModes(ctx, currentState, selectedTargets, projections, pathReads.retained, codecs)
@@ -443,9 +448,6 @@ func buildAssessment(
 	}
 	configReader, err := assessmentConfigReader(native, aggregateInputs.codexReads)
 	if err != nil {
-		return Assessment{}, err
-	}
-	if err := validatePiMCPDestinations(paths.ManifestRoot, resolver, planInput); err != nil {
 		return Assessment{}, err
 	}
 	attachObservations := func(assessment *Assessment) {

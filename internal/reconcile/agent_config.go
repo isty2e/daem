@@ -14,14 +14,19 @@ import (
 // endpoint has no output units. A failed source check is an additional
 // finding, not evidence that the configuration is empty.
 type ConversionMove struct {
-	Placement    topology.SubjectID
-	Document     aggregate.DocumentAddress
-	NoUnits      bool
-	Verification ActionReason
+	Placement       topology.SubjectID
+	Document        aggregate.DocumentAddress
+	NoUnits         bool
+	PlacementDetail string
+	Verification    ActionReason
 }
 
-func (ConversionMove) Detail() string {
-	return "cannot change ownership mode and move a configuration at the same time"
+func (move ConversionMove) Detail() string {
+	const conflict = "cannot change ownership mode and move a configuration at the same time"
+	if move.PlacementDetail != "" {
+		return conflict + "; " + move.PlacementDetail
+	}
+	return conflict
 }
 
 func (ConversionMove) NextStep() string {
@@ -39,7 +44,7 @@ func canonicalConversionMoves(input []ConversionMove) ([]ConversionMove, error) 
 		id, ok := topologyprojection.EntityID(move.Placement)
 		doc := move.Document
 		subject, err := aggregate.AgentConfigDocumentSubject(id, doc.Target(), doc.Scope())
-		if !ok || err != nil || subject != move.Placement || doc.Validate() != nil ||
+		if !ok || err != nil || !move.NoUnits && move.PlacementDetail != "" || subject != move.Placement || doc.Validate() != nil ||
 			(i > 0 && moves[i-1].Placement == move.Placement) ||
 			(move.Verification != "" && move.Verification != ReasonStaleLock && move.Verification != ReasonMissingLiveObservation) {
 			return nil, fmt.Errorf("invalid or duplicate configuration conversion at %q", move.Placement)

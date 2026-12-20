@@ -16,6 +16,8 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/target"
 	workflowlock "github.com/isty2e/daem/internal/workflow/lock"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
@@ -74,16 +76,24 @@ command='fixture'
 			if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: manifest}); err != nil {
 				t.Fatal(err)
 			}
-			_, statusErr := workflowstatus.Run(t.Context(), workflowstatus.CommandInput{ManifestPath: manifest})
+			status, statusErr := workflowstatus.Run(t.Context(), workflowstatus.CommandInput{ManifestPath: manifest})
 			planned, applyErr := PlanWrite(t.Context(), CommandInput{ManifestPath: manifest})
 			if planned != nil {
 				defer planned.Close()
 			}
-			for operation, err := range map[string]error{"status": statusErr, "apply": applyErr} {
-				var refusal *readiness.NativeClaimRefusal
-				if !errors.As(err, &refusal) || refusal.Kind() != readiness.NativeClaimProjectGlobal {
-					t.Errorf("%s did not reject the project claim on global configuration: %v", operation, err)
-				}
+			if statusErr != nil || status.CheckClean() {
+				t.Fatalf("expected an assessed, blocked status: %v", statusErr)
+			}
+			reasons := make(map[target.Target]reconcile.ActionReason)
+			for _, decision := range status.Reconciliation.Aggregates() {
+				reasons[decision.DocumentAddress().Target()] = decision.Reason()
+			}
+			if reasons[target.TargetCodex] != reconcile.ReasonDestinationConflict || reasons[target.TargetClaudeCode] != reconcile.ReasonMissingOutput {
+				t.Fatalf("placement failure changed independent work: %v", reasons)
+			}
+			var refusal *readiness.NativeClaimRefusal
+			if !errors.As(applyErr, &refusal) || refusal.Kind() != readiness.NativeClaimProjectGlobal {
+				t.Errorf("apply did not reject the project claim on global configuration: %v", applyErr)
 			}
 		})
 	}

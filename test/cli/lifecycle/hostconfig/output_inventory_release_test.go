@@ -213,7 +213,7 @@ func TestListOutputsSelectsOnlyActiveFrozenKeys(t *testing.T) {
 	}
 }
 
-func TestListOutputsSkipsUnusedNativeRoot(t *testing.T) {
+func TestListOutputsUsesOnlyActiveVerifiableNativeLocations(t *testing.T) {
 	p := newMCPCLIProject(t)
 	nativefixture.RecoveryEnvironment(t, t.TempDir(), true)
 	config := strings.NewReplacer("project", "global", "./prefs.json", filepath.Join(p.root, "prefs.json")).Replace(inventoryPrefs)
@@ -240,7 +240,9 @@ func TestListOutputsSkipsUnusedNativeRoot(t *testing.T) {
 	testkit.WriteFile(t, p.root, "daem.toml", manifest+exclude)
 	requireInventory(t, inventoryAt(t, p, nil), nil, nil, nil)
 	testkit.WriteFile(t, p.root, "daem.toml", manifest)
-	inspectOutputs(t, p, nil, 1, "--json")
+	// The previous root's claim does not describe the new location.
+	requireInventory(t, inventoryAt(t, p, nil), nil, nil, nil)
+	requirePlanReason(t, settingPlan(t, p, 1, "status", "--check"), "missing_live_observation")
 }
 
 func TestListOutputsWholeDocumentSelection(t *testing.T) {
