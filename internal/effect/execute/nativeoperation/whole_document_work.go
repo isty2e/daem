@@ -1,11 +1,13 @@
 package nativeoperation
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/internal/topology"
 
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
@@ -46,6 +48,7 @@ func (action wholeDocumentAction) writesFile() bool {
 }
 
 type wholeDocumentGroup struct {
+	subject topology.SubjectID
 	index   int
 	address aggregate.DocumentAddress
 	action  wholeDocumentAction
@@ -59,13 +62,13 @@ type wholeDocumentWork struct {
 }
 
 type documentComposition struct {
-	wholeGroups  map[int]wholeDocumentAction
+	wholeIndex   map[int]int
 	groups       []wholeDocumentGroup
 	indexByAlias map[aggregate.DocumentAddress]int
 }
 
 func newDocumentComposition(aliases [][]aggregate.DocumentAddress) documentComposition {
-	work := documentComposition{wholeGroups: make(map[int]wholeDocumentAction), indexByAlias: make(map[aggregate.DocumentAddress]int)}
+	work := documentComposition{wholeIndex: make(map[int]int), indexByAlias: make(map[aggregate.DocumentAddress]int)}
 	for index, group := range aliases {
 		for _, address := range group {
 			work.indexByAlias[address] = index
@@ -74,16 +77,16 @@ func newDocumentComposition(aliases [][]aggregate.DocumentAddress) documentCompo
 	return work
 }
 
-func (work *documentComposition) registerWhole(address aggregate.DocumentAddress, action wholeDocumentAction) error {
+func (work *documentComposition) registerWhole(subject topology.SubjectID, address aggregate.DocumentAddress, action wholeDocumentAction) error {
 	index, observed := work.indexByAlias[address]
 	if !observed {
 		return fmt.Errorf("native whole effect has no retained namespace")
 	}
-	if _, duplicate := work.wholeGroups[index]; duplicate {
+	if _, duplicate := work.wholeIndex[index]; duplicate {
 		return &WholeDocumentConflict{Kind: DuplicateWholeDocumentWork, address: address}
 	}
-	work.wholeGroups[index] = action
-	work.groups = append(work.groups, wholeDocumentGroup{index: index, address: address, action: action})
+	work.wholeIndex[index] = len(work.groups)
+	work.groups = append(work.groups, wholeDocumentGroup{subject: subject, index: index, address: address, action: action})
 	return nil
 }
 
@@ -93,10 +96,18 @@ func (work documentComposition) sameDocument(first, second aggregate.DocumentAdd
 	return ok && found && left == right
 }
 
-// CheckDocumentProposal rejects incompatible operations even when ownership
+// DocumentProposalConflict attributes a refused combination to the affected
+// configuration, even if none of its operations can be prepared.
+type DocumentProposalConflict struct {
+	Subject  topology.SubjectID
+	Document aggregate.DocumentAddress
+	Cause    error
+}
+
+// CheckDocumentProposal identifies incompatible operations even when ownership
 // has already blocked one side and no executable preparation can be built.
 // It never grants permission: dispatch checks the actual work and all peers.
-func CheckDocumentProposal(result reconcile.Result, aliases [][]aggregate.DocumentAddress) error {
+func CheckDocumentProposal(result reconcile.Result, aliases [][]aggregate.DocumentAddress) (*DocumentProposalConflict, error) {
 	work := newDocumentComposition(aliases)
 	var removals []documentIntent
 	for _, path := range result.ManagedPaths() {
@@ -109,15 +120,15 @@ func CheckDocumentProposal(result reconcile.Result, aliases [][]aggregate.Docume
 		}
 		old, err := managedRoute(previous.Subject(), previous.Destination(), previous.Scope(), previous.ConsumerTargets())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if path.Destination() != previous.Destination() || path.Scope() != previous.Scope() {
 			next, err := managedRoute(path.Subject(), path.Destination(), path.Scope(), path.ConsumerTargets())
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if work.sameDocument(old.alias, next.alias) {
-				return &WholeDocumentConflict{Kind: WholeMoveToSameDocument, address: next.alias}
+				return &DocumentProposalConflict{Subject: path.Subject(), Document: next.alias, Cause: &WholeDocumentConflict{Kind: WholeMoveToSameDocument, address: next.alias}}, nil
 			}
 		}
 		if _, observed := work.indexByAlias[old.alias]; !observed {
@@ -133,8 +144,12 @@ func CheckDocumentProposal(result reconcile.Result, aliases [][]aggregate.Docume
 		default:
 			continue
 		}
-		if err := work.registerWhole(old.alias, action); err != nil {
-			return err
+		if err := work.registerWhole(previous.Subject(), old.alias, action); err != nil {
+			var conflict *WholeDocumentConflict
+			if !errors.As(err, &conflict) {
+				return nil, err
+			}
+			return &DocumentProposalConflict{Subject: previous.Subject(), Document: old.alias, Cause: conflict}, nil
 		}
 	}
 
@@ -153,8 +168,8 @@ func CheckDocumentProposal(result reconcile.Result, aliases [][]aggregate.Docume
 			desired, requested := projection.Desired()
 			prior := projection.PreviousStates()
 			if requested && len(prior) == 0 {
-				if err := work.checkSelected(address, route.native); err != nil {
-					return err
+				if conflict := work.checkSelected(address, route.native); conflict != nil {
+					return conflict, nil
 				}
 			}
 			for _, record := range prior {
@@ -177,11 +192,14 @@ func CheckDocumentProposal(result reconcile.Result, aliases [][]aggregate.Docume
 				continue
 			}
 			if peer, blocked := group.conflict(removal); blocked {
-				return &DocumentAdmissionError{writer: removal.member, peer: peer}
+				return &DocumentProposalConflict{
+					Subject: removal.member.subject, Document: removal.member.route.alias,
+					Cause: &DocumentAdmissionError{writer: removal.member, peer: peer},
+				}, nil
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func wholeDocumentWorkFor(preparation effectpreparation.NativeApplyStatePreparation, aliases [][]aggregate.DocumentAddress) (wholeDocumentWork, error) {
@@ -204,7 +222,7 @@ func wholeDocumentWorkFor(preparation effectpreparation.NativeApplyStatePreparat
 		if err != nil {
 			return wholeDocumentWork{}, err
 		}
-		if err := work.registerWhole(address, retireAbsentWholeDocument); err != nil {
+		if err := work.registerWhole(previous.Subject(), address, retireAbsentWholeDocument); err != nil {
 			return wholeDocumentWork{}, err
 		}
 		if movesFromAbsent {
@@ -243,15 +261,15 @@ func wholeDocumentWorkFor(preparation effectpreparation.NativeApplyStatePreparat
 		case journalrecord.CaptureRemove:
 			action = removeWholeDocument
 		}
-		if err := work.registerWhole(address, action); err != nil {
+		if err := work.registerWhole(mutation.Subject(), address, action); err != nil {
 			return wholeDocumentWork{}, err
 		}
 	}
 
 	for _, effect := range preparation.AggregateEffects() {
 		_, agentConfigKeys := aggregate.AgentConfigSyntaxForCodec(effect.CodecContractID())
-		if err := work.checkSelected(effect.DocumentAddress(), agentConfigKeys); err != nil {
-			return wholeDocumentWork{}, err
+		if conflict := work.checkSelected(effect.DocumentAddress(), agentConfigKeys); conflict != nil {
+			return wholeDocumentWork{}, conflict.Cause
 		}
 	}
 	for _, action := range preparation.Narrowings() {
@@ -262,34 +280,38 @@ func wholeDocumentWorkFor(preparation effectpreparation.NativeApplyStatePreparat
 		if err != nil {
 			return wholeDocumentWork{}, err
 		}
-		if err := work.checkSelected(address, false); err != nil {
-			return wholeDocumentWork{}, err
+		if conflict := work.checkSelected(address, false); conflict != nil {
+			return wholeDocumentWork{}, conflict.Cause
 		}
 	}
 	for _, edit := range preparation.SequenceEdits() {
-		if err := work.checkSelected(edit.DocumentAddress(), false); err != nil {
-			return wholeDocumentWork{}, err
+		if conflict := work.checkSelected(edit.DocumentAddress(), false); conflict != nil {
+			return wholeDocumentWork{}, conflict.Cause
 		}
 	}
 	return work, nil
 }
 
-func (work documentComposition) checkSelected(address aggregate.DocumentAddress, agentConfigKeys bool) error {
+func (work documentComposition) checkSelected(address aggregate.DocumentAddress, agentConfigKeys bool) *DocumentProposalConflict {
 	index, observed := work.indexByAlias[address]
-	action, whole := work.wholeGroups[index]
+	position, whole := work.wholeIndex[index]
 	if !observed || !whole {
 		return nil
 	}
+	group := work.groups[position]
 	kind := OverlappingWholeDocumentWork
 	if agentConfigKeys {
-		switch action {
+		switch group.action {
 		case retireAbsentWholeDocument:
 			kind = AbsentWholeRetirementAndKeys
 		case removeWholeDocument:
 			kind = WholeDocumentRemovalAndKeys
 		}
 	}
-	return &WholeDocumentConflict{Kind: kind, address: address}
+	return &DocumentProposalConflict{
+		Subject: group.subject, Document: group.address,
+		Cause: &WholeDocumentConflict{Kind: kind, address: address},
+	}
 }
 
 func narrowingDocumentAddress(action reconcile.NativeNarrowingAction) (aggregate.DocumentAddress, error) {

@@ -22,7 +22,7 @@ func printApplyPreviewPlan(output io.Writer, planning applyworkflow.CommandResul
 		PathReleases:       planning.PathReleases, CarrierReleases: planning.CarrierReleases,
 		MCPStatuses: mcpStatuses,
 	}
-	if !options.Verbose && !planning.Reconciliation.HasErrors() {
+	if !options.Verbose && !planning.Blocked() {
 		clipresent.PrintLockOnlyResourceSummary(output, clipresent.LockOnlyResourcesFrom(planning.LockOnly))
 		clipresent.PrintApplyChangesWithOptions(output, input, options)
 		return

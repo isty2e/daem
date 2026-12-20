@@ -5,8 +5,9 @@ views {
       Ordinary direct work with a current plan and no cleanup or metadata conversion.
       Preview stops at observation and disclosure. A no-effect plan does not create StateDir to represent a plan.
       A named preview binds the selected effects, write authority and all users sharing each selected path.
-      A blocked named preview reports the conflict without issuing approval.
-      An interactive or explicit ignore policy can defer ordinary output conflicts before the first host effect.
+      Apply checks whether the proposed operations can share a document, including after an ordinary deferral.
+      A blocked preview reports the plan and cause without preparing effects, collecting a diff or issuing approval.
+      Confirmed Apply refuses that plan before a consent prompt. Ignore cannot bypass a document conflict.
       Rechecking may narrow the unstarted work; the retained writes and authority still match.
       For ordinary project-only changes, a shared Registry lease protects the ownership comparison even when no
       registry file existed at preview. A new claim at the installation can stop an approved update or
@@ -25,6 +26,7 @@ views {
     link ../internal/workflow/apply/initial_recheck.go 'Recheck ready work and confirm new conflicts'
     link ../internal/workflow/apply/authority.go 'Bind writable and retained locations to the plan'
     link ../internal/output/ownership/document_scope.go 'Project the registry onto the affected locations'
+    link ../internal/effect/execute/nativeoperation/whole_document_work.go 'Check the proposal and the actual document operations'
     link ../internal/reconcile/output_conflicts.go 'Conflicting and dependent outputs'
     link ../internal/reconcile/hook_asset_settlements.go 'Retain the dependencies of approved asset effects'
     link ../internal/workflow/apply/execute_command.go 'Execution replan and allocation'
@@ -33,7 +35,7 @@ views {
 
     daem.cli.run -> daem.commands.apply 'Prepare the selected write plan and retain root authority'
     daem.commands.apply -> daem.barrier 'Capture journal and file-set authority'
-    daem.commands.apply -> daem.services.native 'Assess current inputs and qualify work'
+    daem.commands.apply -> daem.services.native 'Assess the proposal and qualify only unblocked work'
     daem.commands.apply -> daem.safety 'Bind the operation and authority identities'
     daem.commands.apply -> daem.cli.run 'Return the prepared plan for disclosure'
     operator -> daem.cli.run 'Confirm selected effects'

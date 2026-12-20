@@ -63,6 +63,9 @@ func planDryRunWithRecoveryCleanup(ctx context.Context, input CommandInput, path
 	if err != nil {
 		return newDryRunPlan(planned), pendingRecoveryInputError(fence, err)
 	}
+	if planned.result.Blocked() {
+		return newDryRunPlan(planned), nil
+	}
 	if err := rejectLocalSourceMutationOverlap(planned); err != nil {
 		return newDryRunPlan(planned), err
 	}
@@ -94,7 +97,7 @@ func planDryRunWithRecoveryCleanup(ctx context.Context, input CommandInput, path
 }
 
 func sealRecoveryCleanup(ctx context.Context, planned *commandPlan, pending *workspacecleanup.Pending, authority applyAuthorityEvidence) error {
-	if planned.result.Reconciliation.HasErrors() || planned.result.Reconciliation.IsProspective() {
+	if planned.result.Blocked() || planned.result.Reconciliation.IsProspective() {
 		return fmt.Errorf("recovery cleanup requires an executable apply plan")
 	}
 	paths := planned.context.Paths

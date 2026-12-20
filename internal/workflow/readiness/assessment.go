@@ -67,10 +67,6 @@ type Assessment struct {
 	desiredHookUses        reconcile.HookAssetUses
 }
 
-func (assessment Assessment) HasInvalidNativeMembership() bool {
-	return len(assessment.nativeFailures) != 0
-}
-
 func (assessment Assessment) RequireNativeBaseline(documents []aggregate.DocumentAddress) error {
 	for _, alias := range documents {
 		if err := assessment.nativeFailures[alias]; err != nil {

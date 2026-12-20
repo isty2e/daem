@@ -84,23 +84,26 @@ source='source.toml'
 			fixture := nativefixture.RecoveryFixture{Manifest: manifest, Paths: paths, Destination: alias}
 			if mode != "disjoint keys" {
 				before := nativefixture.SnapshotRecoveryEvidence(t, fixture)
-				for _, action := range []string{"--dry-run", "--yes"} {
-					code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "none", "apply", action, "--json")
+				for _, action := range [][]string{{"--dry-run"}, {"--dry-run", "--ignore"}, {"--yes"}, {"--yes", "--ignore"}} {
+					args := append([]string{"apply", "--json"}, action...)
+					code, stdout, stderr := nativefixture.InvokeRecoveryCommand(t, fixture, "none", args...)
 					if code != 1 {
 						t.Fatalf("overlapping removal %s was not refused: %d %s %s", action, code, stdout, stderr)
 					}
 					var message string
-					if action == "--dry-run" {
-						failure := clijson.DecodeFailure(t, stdout, "apply", "operation")
-						message = failure.Error.Message
-						if !slices.ContainsFunc(failure.Guidance, func(guidance clijson.FailureGuidance) bool {
-							return strings.Contains(guidance.Message, "unmanage") && strings.Contains(guidance.Message, "release")
-						}) {
+					if action[0] == "--dry-run" {
+						plan := clijson.DecodePlan(t, []byte(stdout))
+						if !plan.HasErrors || plan.Fingerprint != "" || len(plan.DeferredOutputs) != 0 {
+							t.Fatalf("overlap was approved or deferred: %s", stdout)
+						}
+						conflict := clijson.FindPlanDiagnostic(t, plan, "destination_conflict", "error", "agent-config/preferences", "codex")
+						message = conflict.Detail
+						if !strings.Contains(conflict.NextStep, "unmanage") || !strings.Contains(conflict.NextStep, "release") {
 							t.Fatal("refusal did not explain how to preserve the shared file")
 						}
 					} else {
 						plan := clijson.DecodeApplyResult(t, []byte(stdout))
-						if !plan.HasErrors || len(plan.Errors) != 1 || plan.Errors[0].Code != "apply_refused" {
+						if !plan.HasErrors || plan.ActionCount != 0 || len(plan.Errors) != 1 || plan.Errors[0].Code != "apply_refused" {
 							t.Fatalf("overlapping removal did not refuse before effects: %v", plan.Errors)
 						}
 						message = plan.Errors[0].Message

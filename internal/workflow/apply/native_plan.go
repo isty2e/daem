@@ -22,6 +22,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/findings"
 	"github.com/isty2e/daem/internal/operationplan"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -32,6 +33,7 @@ import (
 	"github.com/isty2e/daem/internal/recoverygate"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/topology"
+	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/workflow/nativeconfig"
 	"github.com/isty2e/daem/internal/workflow/readiness"
 )
@@ -81,10 +83,7 @@ func prepareCommandApplyEffectPlan(current commandPlan, ordinary execute.ApplyIn
 	return nativeoperation.PrepareNativeApplyEffectPlan(input)
 }
 
-func checkDocumentProposal(assessment readiness.Assessment) error {
-	if !assessment.Reconciliation.HasErrors() {
-		return nil
-	}
+func checkDocumentProposal(assessment readiness.Assessment) (*nativeoperation.DocumentProposalConflict, error) {
 	var groups [][]aggregate.DocumentAddress
 	for _, evidence := range assessment.NativeApproval {
 		groups = append(groups, evidence.Aliases)
@@ -93,9 +92,34 @@ func checkDocumentProposal(assessment readiness.Assessment) error {
 		groups = append(groups, unavailable.Addresses())
 	}
 	if len(groups) == 0 {
-		return nil
+		return nil, nil
 	}
-	return documentSupportError(nativeoperation.CheckDocumentProposal(assessment.Reconciliation, groups))
+	return nativeoperation.CheckDocumentProposal(assessment.Reconciliation, groups)
+}
+
+func documentConflictDiagnostic(conflict *nativeoperation.DocumentProposalConflict) (findings.Diagnostic, error) {
+	id, _, key := topologyprojection.AgentConfigKeyIdentity(conflict.Subject)
+	if !key {
+		var ok bool
+		id, ok = topologyprojection.EntityID(conflict.Subject)
+		if !ok {
+			return findings.Diagnostic{}, fmt.Errorf("document proposal conflict has no configuration identity")
+		}
+	}
+	next := "use separate paths or non-overlapping managed keys, or retire the previous management first"
+	switch cause := conflict.Cause.(type) {
+	case *nativeoperation.WholeDocumentConflict:
+		next = nativeDocumentConflictReason(cause.Kind).repairInstruction()
+	case *nativeoperation.DocumentAdmissionError:
+		if _, removing := cause.RemovedAgentConfig(); removing {
+			next = "to keep the file, use unmanage with the recorded target and scope, then preview release for the same configuration"
+		}
+	}
+	return findings.Diagnostic{
+		Severity: findings.SeverityError, Code: string(reconcile.ReasonDestinationConflict),
+		EntityID: id, Target: conflict.Document.Target(), Scope: conflict.Document.Scope(),
+		Detail: conflict.Cause.Error(), NextStep: next,
+	}, nil
 }
 
 func documentSupportError(err error) error {

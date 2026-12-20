@@ -277,7 +277,7 @@ func TestApplyIgnoreKeepsAbsentOldPlacementWhenNewTargetConflicts(t *testing.T) 
 	}
 }
 
-func TestApplyIgnoreReportsDeferralsWhenIndependentWorkIsRefused(t *testing.T) {
+func TestApplyReportsBlockedInstructionAlongsideNativeDrift(t *testing.T) {
 	fixture := nativefixture.NewPresentation(t, "a=1\n", "")
 	manifest := fixture.Manifest
 	workspace := filepath.Dir(manifest)
@@ -289,6 +289,32 @@ func TestApplyIgnoreReportsDeferralsWhenIndependentWorkIsRefused(t *testing.T) {
 
 	testkit.WriteFile(t, workspace, "guide.md", "# Changes after lock\n")
 	testkit.WriteFile(t, filepath.Dir(fixture.Destination), filepath.Base(fixture.Destination), "a=2\n")
+	for _, options := range [][]string{nil, {"--ignore"}} {
+		args := append([]string{"apply", "--dry-run", "--json", "--manifest", manifest}, options...)
+		code, stdout, stderr := testkit.RunCapturedCLI(args...)
+		if code != 1 {
+			t.Fatalf("%v: exit=%d %s %s", args, code, stdout, stderr)
+		}
+		plan := clijson.DecodePlan(t, []byte(stdout))
+		if !plan.HasErrors || plan.Fingerprint != "" {
+			t.Fatalf("blocked plan with approval: %s", stdout)
+		}
+		requirePlanReason(t, plan, "stale_lock")
+		if len(options) == 0 {
+			requirePlanReason(t, plan, "drifted_output")
+		}
+	}
+	var errorOutput bytes.Buffer
+	if code := clipkg.RunWithOptions([]string{"apply", "--manifest", manifest}, clipkg.RunOptions{
+		Context: t.Context(), Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &errorOutput,
+		StdinIsTerminal: true, StdoutIsTerminal: true, StderrIsTerminal: true,
+		ReadConfirmationLine: func(context.Context, io.Reader, int) (string, error) {
+			t.Fatal("offered consent with a stale instruction")
+			return "", nil
+		},
+	}); code != 1 {
+		t.Fatalf("interactive apply exit=%d: %s", code, errorOutput.String())
+	}
 	code, stdout, stderr := testkit.RunCapturedCLI("apply", "--ignore", "--yes", "--json", "--manifest", manifest)
 	if code != 1 {
 		t.Fatalf("stale instruction did not refuse apply: %d %s %s", code, stdout, stderr)

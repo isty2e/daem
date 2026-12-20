@@ -31,14 +31,15 @@ func rejectUnsupportedNativeInput(input ApplyInput) error {
 
 // RejectUnsupportedActions rejects planner errors and action shapes execution cannot commit.
 func RejectUnsupportedActions(planResult reconcile.Result) error {
-	if err := rejectPlanErrorActions(planResult); err != nil {
+	if err := RejectBlockedProjections(planResult); err != nil {
 		return err
 	}
 
 	return RejectUnsupportedExecutableActions(planResult)
 }
 
-func rejectPlanErrorActions(planResult reconcile.Result) error {
+// RejectBlockedProjections reports the first path or document refusal without preparing effects.
+func RejectBlockedProjections(planResult reconcile.Result) error {
 	for _, decision := range planResult.ManagedPaths() {
 		if !decision.IsBlocked() {
 			continue
