@@ -364,9 +364,11 @@ func planAtPathsWithBarrier(
 		ObservationPosture:     posture,
 	}
 
-	pinClaimRegistry, err := requireNoPendingPinRefresh(ctx, paths, currentState, contract)
-	if err != nil {
-		return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
+	_, pinClaimRegistry := identity.Carrier().PiGitIdentity()
+	if pinClaimRegistry {
+		if err := requireNoPendingPinRefresh(ctx, paths, currentState.ManagedCarrierClaims(), identity); err != nil {
+			return refusedPlan(result, ReasonMutationAuthority, err, "restore managed-state evidence; resume a pending pin change only through a newly authorized apply")
+		}
 	}
 
 	var codexHome pathauthority.Reference

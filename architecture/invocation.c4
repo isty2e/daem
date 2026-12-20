@@ -4,6 +4,9 @@ views {
     description '''
       Refresh compares the requested keys and files with recorded membership and checks the current values.
       A request to manage zero keys still requires Apply if the file is under whole-file management.
+      The profile determines which relations to observe. A Pi repository refresh checks pending pin
+      changes in both scopes. A marketplace refresh checks the selected plugin’s recorded home and
+      unfinished removals from that marketplace at that home.
       Refresh resolves the host’s private paths and possible rewrites once per plan. The registry fence includes
       both, even without a native declaration. The current aliases determine which entries can change: a Pi refresh
       interprets each settings layer separately, while a Codex refresh can update a marketplace, not its plugins.
@@ -11,6 +14,8 @@ views {
       command or roll back its host effects.
     '''
     link ../internal/workflow/refresh/plan.go 'Locked route and disclosure'
+    link ../internal/workflow/refresh/pin_transition.go 'Compare project and global checkout claims'
+    link ../internal/workflow/refresh/codex_claims.go 'Check acquisition and marketplace scope'
     link ../internal/assurance/observe/relation/host/settings_profile.go 'Resolved settings files and per-operation rewrite rules'
     link ../internal/workflow/refresh/protection_fence.go 'Fence the same files even without native declarations'
     link ../internal/workflow/readiness/preservation.go 'Verified requests, recorded members and observed file hashes'
