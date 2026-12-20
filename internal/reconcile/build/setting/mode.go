@@ -10,6 +10,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/topology/resource"
@@ -115,13 +116,6 @@ func (h ModeHistory) Plan(requests []ModeRequest, targets reconcile.SelectedTarg
 	return plan, nil
 }
 
-// FileDeparture returns the reason that permits retiring a missing file and
-// any source failure that prevents the departure, even if the file exists.
-func (c Control) FileDeparture(file topology.SubjectID) (reconcile.ActionReason, Finding) {
-	departure := c.departures[file]
-	return departure.retirement, departure.block
-}
-
 func modeChange(records []ModeUnit, request ModeRequest, targets reconcile.SelectedTargets, selected reconcile.SelectedProjections) (ModeChange, bool, error) {
 	var previous []ModeUnit
 	for _, record := range records {
@@ -199,7 +193,7 @@ type ModeEvidence struct {
 type modeDecision struct {
 	file     topology.SubjectID
 	block    Finding
-	adoption *reconcile.ManagedPathDecision
+	adoption *reconcile.ManagedPathDecisionInput
 }
 
 // ResolveModes uses the same claim set as ordinary planning. Only a complete
@@ -234,23 +228,22 @@ func (c Control) ResolveModes(plan ModePlan, consent bool) (Control, error) {
 			return Control{}, fmt.Errorf("whole adoption requires correlated source and current document")
 		}
 		facts.LiveHash, facts.LiveFileMode = input.Current.ContentHash(), input.Current.FileMode()
-		if decision.block.Reason == "" {
-			switch {
-			case !input.Current.Exists():
-				decision.block = Finding{Reason: reconcile.ReasonDriftedOutput, Detail: "native whole adoption requires an existing document; it cannot create a replacement"}
-			case !consent || !input.Current.Matches(facts.DesiredHash):
-				decision.block = Finding{Reason: reconcile.ReasonUnmanagedOutputExists, Detail: "destination exists but is not recorded as managed"}
+		if decision.block.Reason == "" && !input.Current.Exists() {
+			decision.block = Finding{Reason: reconcile.ReasonDriftedOutput, Detail: "native whole adoption requires an existing document; it cannot create a replacement"}
+		}
+		if decision.block.Reason != "" {
+			facts = installation.Decide(facts, reconcile.ManagedPathBlocked, decision.block.Reason, decision.block.Detail)
+		} else {
+			facts = (installation.Copy{Facts: facts, Current: input.Current, ManageExisting: consent}).Assess()
+			switch facts.Kind {
+			case reconcile.ManagedPathBlocked:
+				decision.block = Finding{Reason: facts.Reason, Detail: facts.Detail}
+			case reconcile.ManagedPathRecord:
+			default:
+				return Control{}, fmt.Errorf("whole adoption can only record existing content")
 			}
 		}
-		facts.Kind, facts.Reason = reconcile.ManagedPathRecord, reconcile.ReasonManagedExisting
-		if decision.block.Reason != "" {
-			facts.Kind, facts.Reason, facts.Detail = reconcile.ManagedPathBlocked, decision.block.Reason, decision.block.Detail
-		}
-		file, err := reconcile.NewManagedPathDecision(facts)
-		if err != nil {
-			return Control{}, err
-		}
-		decision.adoption = &file
+		decision.adoption = &facts
 	}
 	c.changes = changes
 	return c, nil
@@ -325,12 +318,4 @@ func (c Control) checkParticipants(input ModeEvidence) Finding {
 func (c Control) Incorporated(subject topology.SubjectID) bool {
 	change := c.changes[subject]
 	return change != nil && change.block.Reason == "" && (subject != change.file || change.adoption == nil)
-}
-
-func (c Control) Adoption(file topology.SubjectID) (reconcile.ManagedPathDecision, bool) {
-	change := c.changes[file]
-	if change == nil || change.file != file || change.adoption == nil {
-		return reconcile.ManagedPathDecision{}, false
-	}
-	return *change.adoption, true
 }

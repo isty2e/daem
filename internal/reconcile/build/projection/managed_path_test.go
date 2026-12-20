@@ -13,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	topologyhook "github.com/isty2e/daem/internal/topology/hook"
@@ -156,7 +157,7 @@ func TestManagedPathDraftReclassificationReplacesPriorSemantics(t *testing.T) {
 	input.Reason = reconcile.ReasonUnmanagedOutputExists
 	input.Detail = "stale detail"
 
-	decision, err := newManagedPathCreate(input, reconcile.ReasonMissingOutput).canonical()
+	decision, err := reconcile.NewManagedPathDecision(installation.Decide(input, reconcile.ManagedPathCreate, reconcile.ReasonMissingOutput, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,9 +404,10 @@ func TestReconcileManagedPathDesiredKeepsUnsupportedPlacementModePending(t *test
 		PlacementMode: realization.PathProjectionSymlink,
 	}
 
-	decision := reconcileManagedPathDesired(facts, current, state, nil)
-	if decision.Kind() != reconcile.ManagedPathReplace || decision.Reason() != reconcile.ReasonContentChanged ||
-		decision.Detail() != "current path kind cannot satisfy the desired placement mode" {
+	facts.Previous = &state
+	decision := (installation.Copy{Facts: facts, Current: current}).Assess()
+	if decision.Kind != reconcile.ManagedPathReplace || decision.Reason != reconcile.ReasonContentChanged ||
+		decision.Detail != "current path kind cannot satisfy the desired placement mode" {
 		t.Fatalf("decision = %#v, want pending replacement for unsupported placement mode", decision)
 	}
 }
@@ -417,7 +419,10 @@ func TestManagedPathDecisionInvolvesCurrentAndPreviousScopes(t *testing.T) {
 		Subject: projection.SubjectID(), ConsumerTargets: []target.Target{target.TargetCodex},
 		Scope: target.ScopeGlobal, Destination: outputtest.Parse(t, "~/.agents/skills/oracle"), Previous: &previous,
 	}
-	decision := newManagedPathReplace(facts, reconcile.ReasonContentChanged, "managed destination changed")
+	decision, err := reconcile.NewManagedPathDecision(installation.Decide(facts, reconcile.ManagedPathReplace, reconcile.ReasonContentChanged, "managed destination changed"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if !decision.InvolvesScope(target.ScopeProject) || !decision.InvolvesScope(target.ScopeGlobal) {
 		t.Fatalf("relocation scopes: project=%t global=%t", decision.InvolvesScope(target.ScopeProject), decision.InvolvesScope(target.ScopeGlobal))

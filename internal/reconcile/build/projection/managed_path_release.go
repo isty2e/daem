@@ -122,9 +122,10 @@ func PlanManagedPathRelease(
 		return ManagedPathRelease{After: input.Before}, nil
 	}
 
-	active := indexActivePathUses(expectations)
+	placements := pathPlacements(expectations)
+	active := indexActivePathUses(placements)
 	states := input.Before.ManagedPaths()
-	conflicts := managedPathAddressConflicts(expectations, states)
+	conflicts := managedPathAddressConflicts(placements, states)
 	holds := make(map[topology.SubjectID]pathHold)
 
 	var candidates []reconcile.PathRelease

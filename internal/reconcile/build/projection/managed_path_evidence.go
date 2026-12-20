@@ -8,7 +8,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -49,8 +48,8 @@ func managedPathStateIndex(values []durable.ManagedPathState) (map[topology.Subj
 }
 
 func managedPathRelocationStates(
-	expectations []ManagedPathExpectation,
-	expectationIndex map[topology.SubjectID]ManagedPathExpectation,
+	expectations []reconcile.ManagedPathDecisionInput,
+	expectationIndex map[topology.SubjectID]pathProof,
 	states map[topology.SubjectID]durable.ManagedPathState,
 	selection map[target.Target]struct{},
 	purpose managedPathDecisionPurpose,
@@ -63,8 +62,7 @@ func managedPathRelocationStates(
 ) {
 	relocations := make(map[topology.SubjectID]durable.ManagedPathState)
 	consumed := make(map[topology.SubjectID]struct{})
-	for _, expectation := range expectations {
-		facts := expectation.decisionInput()
+	for _, facts := range expectations {
 		if _, exact := states[facts.Subject]; exact {
 			continue
 		}
@@ -128,7 +126,7 @@ func managedPathRelocationStates(
 }
 
 func managedPathAddressConflicts(
-	expectations []ManagedPathExpectation,
+	expectations []reconcile.ManagedPathDecisionInput,
 	states []durable.ManagedPathState,
 ) map[managedPathAddressKey]struct{} {
 	owners := make(map[managedPathAddressKey]topology.SubjectID, len(expectations)+len(states))
@@ -140,29 +138,13 @@ func managedPathAddressConflicts(
 		}
 		owners[key] = subject
 	}
-	for _, expectation := range expectations {
-		input := expectation.decisionInput()
+	for _, input := range expectations {
 		add(managedPathAddressKey{scope: input.Scope, destination: input.Destination}, input.Subject)
 	}
 	for _, state := range states {
 		add(managedPathAddressKey{scope: state.Scope(), destination: state.Destination()}, state.Subject())
 	}
 	return conflicts
-}
-
-func (input ManagedPathInput) checkPathSupply(supply lock.LockedSubjectContract, evidence map[topology.SubjectID]observe.ExactSupplyObservation) (observe.ExactSupplyObservation, pathHold) {
-	observation, present := evidence[supply.SubjectID()]
-	if !present {
-		_, native := supply.AgentConfigPlacement()
-		if input.Context == reconcile.ContextInspect && (native || realization.HasDirectPathUses(supply.EntityID())) {
-			return observation, pathHold{reason: reconcile.ReasonMissingLiveObservation, detail: "cannot verify the locked source"}
-		}
-		return observation, pathHold{reason: reconcile.ReasonMissingLock, detail: "fresh exact-Supply lock observation is required"}
-	}
-	if observation.Stale() {
-		return observation, pathHold{reason: reconcile.ReasonStaleLock, detail: "exact-Supply lock observation is stale"}
-	}
-	return observation, pathHold{}
 }
 
 func managedPathSupplyObservationIndex(values []observe.ExactSupplyObservation) (map[topology.SubjectID]observe.ExactSupplyObservation, error) {

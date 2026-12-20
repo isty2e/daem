@@ -30,6 +30,7 @@ import (
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -128,6 +129,21 @@ func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent
 	aggregates := managedAggregatePlanningInputs{states: batch.BeforeState().ManagedAggregates()}
 	aggregates.projectModes(control)
 	result := modeResult{sources: sources, narrowings: actions, control: control, remainingKeys: aggregates.states}
+	for _, change := range modes.plan.Conversions {
+		if !change.Widening || change.Desired.Subject.IsZero() {
+			continue
+		}
+		rows, err := control.Files([]setting.File{{Origin: setting.DeclaredFile, Installation: installation.Copy{Facts: change.Desired, Current: change.Current, ManageExisting: consent}}})
+		if err != nil {
+			return modeResult{}, err
+		}
+		if len(rows) == 1 {
+			result.file, err = reconcile.NewManagedPathDecision(rows[0])
+			if err != nil {
+				return modeResult{}, err
+			}
+		}
+	}
 	return result, nil
 }
 
@@ -250,8 +266,7 @@ func (fixture nativePlanningFixture) adoption(t *testing.T, consent bool) modeRe
 	if !ok {
 		t.Fatal("fixture does not request whole-file ownership")
 	}
-	result.file, ok = result.control.Adoption(file.SubjectID())
-	if !ok {
+	if result.file.Subject() != file.SubjectID() {
 		t.Fatal("no ownership decision for requested file")
 	}
 	return result

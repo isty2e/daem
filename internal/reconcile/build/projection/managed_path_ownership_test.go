@@ -13,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 	"github.com/isty2e/daem/test/outputtest"
@@ -50,8 +51,8 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 		}, reconcile.ReasonDestinationConflict, "an existing user is excluded")
 		states := map[topology.SubjectID]durable.ManagedPathState{globalState.Subject(): globalState}
 		settings := ownershiptest.Paths(owner, []observe.OwnershipObservation{oldGlobal})
-		if got := enforceManagedPathOwnership(held, settings, states); got.Reason() != reconcile.ReasonDestinationConflict {
-			t.Fatalf("hold on a registered installation: %s", got.Reason())
+		if got := enforceManagedPathOwnership(held, settings.Physical, states); got.Reason != reconcile.ReasonDestinationConflict {
+			t.Fatalf("hold on a registered installation: %s", got.Reason)
 		}
 	})
 
@@ -112,11 +113,11 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			previous := test.previous
-			decision := newManagedPathReplace(reconcile.ManagedPathDecisionInput{
+			decision := installation.Decide(reconcile.ManagedPathDecisionInput{
 				Subject: previous.Subject(), ConsumerTargets: previous.ConsumerTargets(),
 				Scope: test.scope, Destination: test.destination,
 				DesiredHash: "sha256:new", ContentKind: previous.ContentKind(), Previous: &previous,
-			}, reconcile.ReasonContentChanged, "managed destination changed")
+			}, reconcile.ManagedPathReplace, reconcile.ReasonContentChanged, "managed destination changed")
 			settings := ownershiptest.Paths(owner, test.observations)
 			for _, dest := range []output.Destination{previous.Destination(), test.destination} {
 				if dest.RootRole() == output.RootProject {
@@ -143,9 +144,9 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 					}
 				}
 			}
-			got := enforceManagedPathOwnership(decision, settings, nil)
-			if got.Kind() != test.wantKind || got.Reason() != test.wantReason {
-				t.Fatalf("decision = %s/%s, want %s/%s", got.Kind(), got.Reason(), test.wantKind, test.wantReason)
+			got := enforceManagedPathOwnership(decision, settings.Physical, nil)
+			if got.Kind != test.wantKind || got.Reason != test.wantReason {
+				t.Fatalf("decision = %s/%s, want %s/%s", got.Kind, got.Reason, test.wantKind, test.wantReason)
 			}
 		})
 	}
@@ -193,10 +194,10 @@ func TestManagedPathOwnershipForeignClaimOverridesPreliminaryUnmanagedBlock(t *t
 		Scope: target.ScopeGlobal, Destination: destination,
 	}, reconcile.ReasonUnmanagedOutputExists, "destination exists but is not recorded as managed")
 
-	got := enforceManagedPathOwnership(decision, settings, nil)
-	if got.Kind() != reconcile.ManagedPathBlocked || got.Reason() != reconcile.ReasonOwnershipConflict ||
-		!strings.Contains(got.Detail(), foreign.ManifestPath()) {
-		t.Fatalf("decision = %s/%s %q, want foreign ownership conflict", got.Kind(), got.Reason(), got.Detail())
+	got := enforceManagedPathOwnership(decision, settings.Physical, nil)
+	if got.Kind != reconcile.ManagedPathBlocked || got.Reason != reconcile.ReasonOwnershipConflict ||
+		!strings.Contains(got.Detail, foreign.ManifestPath()) {
+		t.Fatalf("decision = %s/%s %q, want foreign ownership conflict", got.Kind, got.Reason, got.Detail)
 	}
 }
 

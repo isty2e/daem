@@ -9,6 +9,7 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -52,9 +53,9 @@ func TestNativeDocumentWideningReusesExactExplicitRecordOnlyAdoption(t *testing.
 				DesiredHash: artifact.HashFileContent([]byte(test.desired)), ContentKind: realization.PathProjectionFile,
 				PlacementMode: realization.PathProjectionCopy, PermissionPolicy: realization.PathPermissionsExact, DesiredFileMode: 0o600,
 			}
-			decision := reconcileUnmanagedPath(facts, current, test.approval, nil)
-			if decision.Kind() != test.want {
-				t.Fatalf("whole-file adoption = %s, want %s", decision.Kind(), test.want)
+			decision := (installation.Copy{Facts: facts, Current: current, ManageExisting: test.approval}).Assess()
+			if decision.Kind != test.want {
+				t.Fatalf("whole-file adoption = %s, want %s", decision.Kind, test.want)
 			}
 		})
 	}

@@ -131,6 +131,17 @@ func TestNativeDocumentRealSourceObservationPreparesWholeFileEffect(t *testing.T
 			}
 			decisionInput := projectionbuild.ManagedPathInput{Locked: locked.Locked, Expectations: []projectionbuild.ManagedPathExpectation{expectation}, SelectedTargets: selectedTargets, States: current.ManagedPaths(), Evidence: live}
 			decisionInput.Settings = ownershiptest.UnclaimedFile(selected, placement.Destination())
+			unverified, err := projectionbuild.BuildManagedPathDecisions(decisionInput)
+			if err != nil || len(unverified) != 1 || unverified[0].Reason() != reconcile.ReasonMissingLiveObservation || !unverified[0].IsBlocked() {
+				t.Fatalf("a lock alone must not authorize the file: %v, %v", unverified, err)
+			}
+			inventory, err := projectionbuild.BuildManagedPathInventoryDecisions(projectionbuild.ManagedPathInventoryInput{
+				Locked: decisionInput.Locked, Expectations: decisionInput.Expectations, SelectedTargets: selectedTargets,
+				States: decisionInput.States, Evidence: live, Settings: decisionInput.Settings,
+			})
+			if err != nil || len(inventory) != 1 || inventory[0].Reason() != reconcile.ReasonMissingOutput {
+				t.Fatalf("inventory could not describe the unoccupied site without reopening the source: %v, %v", inventory, err)
+			}
 			observeDecisions := func() []reconcile.ManagedPathDecision {
 				t.Helper()
 				epoch, err := lockobserve.ResolveNativeDocumentSourceEpoch(t.Context(), paths, environment, locked, selection, configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64})

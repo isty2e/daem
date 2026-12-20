@@ -391,14 +391,6 @@ func buildAssessment(
 		if err != nil {
 			return Assessment{}, err
 		}
-		managedInputs.states = slices.DeleteFunc(managedInputs.states, func(state durable.ManagedPathState) bool {
-			return settings.Incorporated(state.Subject())
-		})
-		for key := range pathReads.retained {
-			if settings.Incorporated(key.subject) {
-				delete(pathReads.retained, key)
-			}
-		}
 		aggregateInputs.projectModes(settings)
 		ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
 	}

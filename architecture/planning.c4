@@ -13,7 +13,9 @@ views {
       departures by physical file and retains each binding while its logical destination still needs it.
       Releasing a native key uses the recorded location, even if the selected home has changed.
       For ordinary installations and settings, Readiness observes the physical placement and all overlapping
-      claims. Reconciliation checks control at both ends of a move. An ownership conflict
+      claims. Reconciliation matches declared and locked sites and checks collisions across the full set
+      before separating ordinary paths from configuration files. Both use the same installation rules.
+      The settings assessment checks control at both ends of a move. An ownership conflict
       withholds that file’s contents. Drift alone can still qualify for a diagnostic comparison.
       A failed content read can leave the address and its claims known. Reconciliation checks ownership
       per file or key before classifying the read failure. Changing a document also requires its full baseline.
@@ -46,7 +48,9 @@ views {
     link ../internal/effect/journal/observation/ownership.go 'Compare claims before qualifying document membership'
     link ../internal/assurance/observe/ownership/setting.go 'Observe competing claims and retained locations'
     link ../internal/reconcile/build/control/checks.go 'Compare physical control for installations and settings'
-    link ../internal/reconcile/build/projection/ownership.go 'Check the new installation and prior locations'
+    link ../internal/reconcile/build/projection/path_binding.go 'Join file declarations, locked placements and evidence'
+    link ../internal/reconcile/build/projection/ownership.go 'Check ordinary installations and prior locations'
+    link ../internal/reconcile/build/setting/file.go 'Assess configuration files for inventory, planning and replacement'
     link ../internal/reconcile/build/setting/control.go 'Assess file and key coverage'
     link ../internal/reconcile/build/setting/mode.go 'Assess both sides of one ownership change'
     link ../internal/reconcile/build/setting/release.go 'Settle shared claims and bindings without editing the host file'

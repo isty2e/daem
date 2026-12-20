@@ -2,7 +2,6 @@ package projection
 
 import (
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -14,6 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
@@ -156,9 +156,10 @@ func TestManagedPathKeepsItsCreationModeWithoutRepairingChmod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := reconcileManagedPathDesired(facts, current, state, nil)
-	if decision.Kind() != reconcile.ManagedPathNoOp || decision.DesiredFileMode() != 0o640 {
-		t.Fatalf("chmod triggered %s or changed creation mode to %04o", decision.Kind(), decision.DesiredFileMode())
+	facts.Previous = &state
+	decision := (installation.Copy{Facts: facts, Current: current}).Assess()
+	if decision.Kind != reconcile.ManagedPathNoOp || decision.DesiredFileMode != 0o640 {
+		t.Fatalf("chmod triggered %s or changed creation mode to %04o", decision.Kind, decision.DesiredFileMode)
 	}
 }
 
@@ -221,14 +222,16 @@ func TestReconcileManagedPathDesiredExecutableClassIgnoresReadWriteBits(t *testi
 		PermissionPolicy: realization.PathPermissionsExecutableClass, DesiredFileMode: 0o600,
 	}
 
-	decision := reconcileManagedPathDesired(facts, current, state, nil)
-	if decision.Kind() != reconcile.ManagedPathNoOp || decision.Reason() != reconcile.ReasonAlreadyCurrent {
+	facts.Previous = &state
+	decision := (installation.Copy{Facts: facts, Current: current}).Assess()
+	if decision.Kind != reconcile.ManagedPathNoOp || decision.Reason != reconcile.ReasonAlreadyCurrent {
 		t.Fatalf("decision = %#v, want executable-class no-op", decision)
 	}
 
-	decision = reconcileUnmanagedPath(facts, current, false, nil)
-	if strings.Contains(decision.Detail(), "different file mode") {
-		t.Fatalf("compatible executable-class mode produced exact-mode diagnostic: %q", decision.Detail())
+	facts.Previous = nil
+	decision = (installation.Copy{Facts: facts, Current: current}).Assess()
+	if decision.Kind != reconcile.ManagedPathBlocked || decision.Reason != reconcile.ReasonUnmanagedOutputExists {
+		t.Fatalf("permissions alone allowed adoption: %s/%s", decision.Kind, decision.Reason)
 	}
 }
 
@@ -273,10 +276,11 @@ func TestReconcileManagedPathPermissionPolicyTransitionsAreStateOnly(t *testing.
 				PermissionPolicy: test.desiredPolicy, DesiredFileMode: test.desiredMode, LiveFileMode: test.liveMode,
 			}
 
-			decision := reconcileManagedPathDesired(facts, current, state, nil)
-			if decision.Kind() != reconcile.ManagedPathRecord ||
-				decision.Reason() != reconcile.ReasonStateStale ||
-				decision.Kind().MutatesHost() {
+			facts.Previous = &state
+			decision := (installation.Copy{Facts: facts, Current: current}).Assess()
+			if decision.Kind != reconcile.ManagedPathRecord ||
+				decision.Reason != reconcile.ReasonStateStale ||
+				decision.Kind.MutatesHost() {
 				t.Fatalf("decision = %#v, want state-only policy transition", decision)
 			}
 		})
