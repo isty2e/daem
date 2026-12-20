@@ -168,6 +168,49 @@ func ManagedCarrierIdentityFromLockedRecord(
 	return identity, true, nil
 }
 
+// InstallBinding keeps the exact request, its operation and the intended
+// relation together. Whether the current lock confirms that intent is separate.
+type InstallBinding struct {
+	identity  ManagedCarrierIdentity
+	request   realizationdelegate.Request
+	operation lock.OperationContract
+}
+
+// BindInstall recognizes an admitted carrier contract. Other kinds of subjects
+// have no binding; a malformed carrier is an error.
+func BindInstall(locked lock.LockedSubjectContract) (InstallBinding, bool, error) {
+	identity, admitted, err := ManagedCarrierIdentityFromLockedRecord(locked)
+	if err != nil || !admitted {
+		return InstallBinding{}, false, err
+	}
+	request, err := lock.DelegatedOperationRequest(locked, lock.OperationInstall)
+	if err != nil {
+		return InstallBinding{}, false, err
+	}
+	operation, _ := locked.OperationContract(lock.OperationInstall)
+	return InstallBinding{identity: identity, request: request, operation: operation}, true, nil
+}
+
+func (binding InstallBinding) Identity() ManagedCarrierIdentity     { return binding.identity }
+func (binding InstallBinding) Request() realizationdelegate.Request { return binding.request }
+func (binding InstallBinding) Operation() lock.OperationContract    { return binding.operation }
+
+// Validate rejects an unbound installation. Only BindInstall can set the
+// operation after validating the contract and its request together.
+func (binding InstallBinding) Validate() error {
+	if binding.operation.Operation() != lock.OperationInstall {
+		return fmt.Errorf("expected a bound carrier installation")
+	}
+	return nil
+}
+
+// Matches compares a validated claim with the installation, independent of
+// ownership and home qualification.
+func (binding InstallBinding) Matches(claim ManagedCarrierClaim) bool {
+	return binding.Validate() == nil && claim.RequireStable() == nil && binding.identity.ExactEqual(claim.Identity()) &&
+		binding.request.Equal(claim.InstallRequest())
+}
+
 // MatchesLockedRecord checks the full structural relation and install-request identity.
 func (identity ManagedCarrierIdentity) MatchesLockedRecord(
 	locked lock.LockedSubjectContract,
@@ -176,12 +219,8 @@ func (identity ManagedCarrierIdentity) MatchesLockedRecord(
 	if identity.Validate() != nil || install.Validate() != nil {
 		return false
 	}
-	lockedIdentity, admitted, err := ManagedCarrierIdentityFromLockedRecord(locked)
-	if err != nil || !admitted || !identity.ExactEqual(lockedIdentity) {
-		return false
-	}
-	request, err := lock.DelegatedOperationRequest(locked, lock.OperationInstall)
-	return err == nil && request.Equal(install)
+	binding, admitted, err := BindInstall(locked)
+	return err == nil && admitted && identity.ExactEqual(binding.Identity()) && install.Equal(binding.Request())
 }
 
 // carrierAcquisition holds the recorded identity shared by a pending install

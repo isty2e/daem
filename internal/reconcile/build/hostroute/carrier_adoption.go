@@ -7,8 +7,6 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	relationobserve "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	"github.com/isty2e/daem/internal/realization"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 	"github.com/isty2e/daem/internal/topology"
@@ -48,7 +46,9 @@ func BuildCarrierAdoptionActions(
 		withoutAdoption[action.Subject()] = action.AcquisitionLocationRestricted()
 	}
 	for _, item := range records {
-		if item.lockBlock != reconcile.ReasonNone || withoutAdoption[item.contract.SubjectID()] {
+		identity := item.Identity()
+		subject := identity.RelationSubject()
+		if item.lockBlock != reconcile.ReasonNone || withoutAdoption[subject] {
 			continue
 		}
 		retainedPinChange := false
@@ -56,7 +56,7 @@ func BuildCarrierAdoptionActions(
 			if !claim.Owner().Equal(input.CurrentOwner) {
 				continue
 			}
-			if _, err := claim.PinTransitionFor(item.identity, item.relation.RouteRequest()); err == nil {
+			if _, err := claim.PinTransitionFor(identity, item.Request()); err == nil {
 				retainedPinChange = true
 				break
 			}
@@ -65,23 +65,19 @@ func BuildCarrierAdoptionActions(
 			continue
 		}
 
-		correlation, err := carrierAdoptionCorrelation(
-			item.contract,
-			item.relation,
-			input.Observations,
-		)
+		correlation, err := carrierRelationCorrelation(identity, input.Observations, reconcile.ObservationRequireCurrent)
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q observation: %w",
-				item.contract.SubjectID().Key(),
+				subject.Key(),
 				err,
 			)
 		}
-		removal, err := resolveCurrentCarrierRemovalRoute(item.identity, item.relation.RouteRequest())
+		removal, err := resolveCurrentCarrierRemovalRoute(identity, item.Request())
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q removal lifecycle: %w",
-				item.contract.SubjectID().Key(),
+				subject.Key(),
 				err,
 			)
 		}
@@ -89,7 +85,7 @@ func BuildCarrierAdoptionActions(
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q install admission: %w",
-				item.contract.SubjectID().Key(),
+				subject.Key(),
 				err,
 			)
 		}
@@ -98,7 +94,7 @@ func BuildCarrierAdoptionActions(
 			installRoute = carrieradoption.InstallRouteAdmitted
 		}
 		lifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-			Locked:         item.contract,
+			Install:        item.InstallBinding,
 			InstallRoute:   installRoute,
 			RemovalRoute:   removal,
 			StoreAvailable: input.StoreAvailable,
@@ -106,12 +102,11 @@ func BuildCarrierAdoptionActions(
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q lifecycle: %w",
-				item.contract.SubjectID().Key(),
+				subject.Key(),
 				err,
 			)
 		}
 		action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-			Locked:         item.contract,
 			Observation:    correlation,
 			CurrentOwner:   input.CurrentOwner,
 			Claims:         input.AllClaims,
@@ -121,7 +116,7 @@ func BuildCarrierAdoptionActions(
 		if err != nil {
 			return nil, fmt.Errorf(
 				"plan carrier adoption %q: %w",
-				item.contract.SubjectID().Key(),
+				subject.Key(),
 				err,
 			)
 		}
@@ -131,25 +126,4 @@ func BuildCarrierAdoptionActions(
 		return actions[left].Compare(actions[right]) < 0
 	})
 	return actions, nil
-}
-
-func carrierAdoptionCorrelation(
-	locked lock.LockedSubjectContract,
-	relation realization.DelegatedRelation,
-	observations relationobserve.Batch,
-) (relationobserve.CorrelationResult, error) {
-	key, err := relationobserve.NewCorrelationKey(
-		locked.SubjectID(),
-		relation.ExpectedRelation(),
-	)
-	if err != nil {
-		return relationobserve.CorrelationResult{}, err
-	}
-	if correlation, present := observations.Correlation(key); present {
-		return correlation, nil
-	}
-	return relationobserve.Correlate(
-		relation.ExpectedRelation(),
-		relationobserve.UnsupportedInventory(),
-	), nil
 }

@@ -6,8 +6,10 @@ views {
       with its own selection and preview checks. Both assess remaining work after projecting any path release.
       List outputs follows the separate output inventory flow.
       For Codex plugins, a declaration requests work and the lock must confirm it. Other carriers
-      take their requested work from the lock. Adoption requires both to agree. An unavailable home
-      can leave a settled claim in place, but cannot complete an attempt. Before a combined release
+      take their requested work from the lock. Adoption requires both to agree. Readiness keeps the
+      contracts needed for host queries and passes the bound installation, proof status and observation
+      policy to Reconciliation. Adoption and ordinary planning compare claims with the same request.
+      An unavailable home can leave a settled claim in place, but cannot complete an attempt. Before a combined release
       and apply, Readiness checks whether Pi would load the same package under a new ID in that scope.
       Only a retirement with a matching live installation requests a removal route. Reconciliation
       checks that admission against the claim, other users and any pending attempt. An observed
@@ -96,6 +98,8 @@ views {
     link ../internal/workflow/readiness/managed_aggregate_observe.go 'Qualify and reuse configuration reads'
     link ../internal/workflow/readiness/managed_aggregate.go 'Selected document work'
     link ../internal/reconcile/build/hostroute/carrier_intent.go 'Join extension requests with lock evidence'
+    link ../internal/assurance/durable/carrier/managed_carrier.go 'Bind the intended relation to the exact install request'
+    link ../internal/reconcile/carrieradoption/lifecycle.go 'Check future removal and claim storage before adoption'
     link ../internal/reconcile/build/hostroute/relation.go 'Check the recorded home and pending work'
     link ../internal/reconcile/build/hostroute/carrier_absence.go 'Identify retirements that need an admitted route'
     link ../internal/reconcile/build/hostroute/carrier_removal_route.go 'Bind the operation to the recorded acquisition'

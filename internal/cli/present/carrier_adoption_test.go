@@ -309,7 +309,7 @@ func TestPresentUnclaimedRelationSummaryReportsFactInsteadOfGenericBlock(t *test
 
 func TestCarrierAdoptionHumanOutputDistinguishesEveryNonEligibleOutcome(t *testing.T) {
 	fixture := newPresentCarrierAdoptionFixture(t)
-	identity := presentManagedCarrierIdentity(t, fixture.contract)
+	identity := fixture.install.Identity()
 	expected := identity.ExpectedRelation()
 	unkeyedRow, err := observerelation.NewRow(observerelation.RowSpec{
 		SubjectKey: string(expected.SubjectKey()),

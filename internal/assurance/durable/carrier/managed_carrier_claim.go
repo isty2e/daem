@@ -111,23 +111,16 @@ func ClaimAfterObservedInstall(
 // fresh source-exact external relation already declared by the current lock.
 func ClaimFromObservedAdoption(
 	owner stateauthority.Authority,
-	locked lock.LockedSubjectContract,
+	install InstallBinding,
 	observation observerelation.CorrelationResult,
 ) (ManagedCarrierClaim, error) {
 	if err := owner.Validate(); err != nil {
 		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption owner: %w", err)
 	}
-	identity, admitted, err := ManagedCarrierIdentityFromLockedRecord(locked)
-	if err != nil {
-		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption identity: %w", err)
+	if err := install.Validate(); err != nil {
+		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption: %w", err)
 	}
-	if !admitted {
-		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption requires a locked carrier relation")
-	}
-	installRequest, err := lock.DelegatedOperationRequest(locked, lock.OperationInstall)
-	if err != nil {
-		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption acquisition request: %w", err)
-	}
+	identity := install.Identity()
 	evidenceClass, err := identity.Carrier().RelationEvidence()
 	if err != nil {
 		return ManagedCarrierClaim{}, fmt.Errorf("managed carrier adoption relation evidence: %w", err)
@@ -144,7 +137,7 @@ func ClaimFromObservedAdoption(
 	claim, err := NewManagedCarrierClaim(
 		owner,
 		identity,
-		installRequest,
+		install.Request(),
 		ClaimProvenanceExplicitlyAdoptedObserved,
 	)
 	if err != nil {

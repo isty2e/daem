@@ -6,7 +6,6 @@ import (
 
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -40,10 +39,10 @@ type claimAssessment struct {
 
 func assessClaims(
 	owner stateauthority.Authority,
-	identity durablecarrier.ManagedCarrierIdentity,
-	locked lock.LockedSubjectContract,
+	install durablecarrier.InstallBinding,
 	claims []durablecarrier.ManagedCarrierClaim,
 ) claimAssessment {
+	identity := install.Identity()
 	assessment := claimAssessment{}
 	for _, claim := range claims {
 		claimIdentity := claim.Identity()
@@ -54,7 +53,7 @@ func assessClaims(
 		sameOwnerRelation := claim.Owner().Equal(owner) &&
 			claimIdentity.RelationSubject() == identity.RelationSubject()
 		if sameOwnerRelation {
-			if claim.MatchesLockedRecord(locked) {
+			if install.Matches(claim) {
 				assessment.current = claim
 				assessment.hasCurrent = true
 			} else {

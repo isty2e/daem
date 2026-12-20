@@ -61,7 +61,6 @@ func TestCarrierAdoptionDecisionOrderIsDisjointAndExhaustive(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-				Locked:         fixture.contract,
 				Observation:    test.observation,
 				CurrentOwner:   fixture.owner,
 				Claims:         test.claims,
@@ -114,7 +113,6 @@ func TestCarrierAdoptionAllowsCompatibleGlobalSharing(t *testing.T) {
 	foreign := fixture.claim(t, foreignOwner, durablecarrier.ClaimProvenanceInstalledObserved)
 
 	action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-		Locked:         fixture.contract,
 		Observation:    fixture.exact,
 		CurrentOwner:   fixture.owner,
 		Claims:         []durablecarrier.ManagedCarrierClaim{foreign},
@@ -170,7 +168,7 @@ func TestCarrierAdoptionPlanIdentityCoversIntentLifecycleAndClaimBasis(t *testin
 		t.Fatalf("NewRouteAdmission: %v", err)
 	}
 	changedLifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-		Locked:         fixture.contract,
+		Install:        fixture.install,
 		InstallRoute:   carrieradoption.InstallRouteAdmitted,
 		RemovalRoute:   changedRoute,
 		StoreAvailable: true,
@@ -180,7 +178,7 @@ func TestCarrierAdoptionPlanIdentityCoversIntentLifecycleAndClaimBasis(t *testin
 	}
 	routeDisclosure := fixture.action(t, nil, changedLifecycle, false)
 	refusedLifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-		Locked:         fixture.contract,
+		Install:        fixture.install,
 		InstallRoute:   carrieradoption.InstallRouteRefused,
 		RemovalRoute:   fixture.lifecycle.RemovalRoute(),
 		StoreAvailable: true,
@@ -231,7 +229,7 @@ func TestCarrierAdoptionPlanIdentityCoversIntentLifecycleAndClaimBasis(t *testin
 
 func TestCarrierAdoptionPlanIdentityIgnoresInventoryEnumerationOrder(t *testing.T) {
 	fixture := newAdoptionFixture(t, target.ScopeProject, "alpha@official")
-	identity, _, _ := durablecarrier.ManagedCarrierIdentityFromLockedRecord(fixture.contract)
+	identity := fixture.install.Identity()
 	expected := identity.ExpectedRelation()
 	row := func(managedKey string) observerelation.Row {
 		value, err := observerelation.NewRow(observerelation.RowSpec{
@@ -256,7 +254,6 @@ func TestCarrierAdoptionPlanIdentityIgnoresInventoryEnumerationOrder(t *testing.
 			t.Fatalf("NewInventory: %v", err)
 		}
 		action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-			Locked:         fixture.contract,
 			Observation:    observerelation.Correlate(expected, inventory),
 			CurrentOwner:   fixture.owner,
 			Lifecycle:      fixture.lifecycle,
@@ -302,7 +299,6 @@ func TestCarrierAdoptionRejectsMixedCorrelationAndDuplicateClaimBasis(t *testing
 	fixture := newAdoptionFixture(t, target.ScopeProject, "alpha@official")
 	other := newAdoptionFixture(t, target.ScopeProject, "beta@official")
 	if _, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-		Locked:       fixture.contract,
 		Observation:  other.exact,
 		CurrentOwner: fixture.owner,
 		Lifecycle:    fixture.lifecycle,
@@ -312,7 +308,6 @@ func TestCarrierAdoptionRejectsMixedCorrelationAndDuplicateClaimBasis(t *testing
 
 	claim := fixture.claim(t, fixture.owner, durablecarrier.ClaimProvenanceInstalledObserved)
 	if _, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-		Locked:       fixture.contract,
 		Observation:  fixture.exact,
 		CurrentOwner: fixture.owner,
 		Claims:       []durablecarrier.ManagedCarrierClaim{claim, claim},
@@ -336,10 +331,19 @@ const (
 )
 
 type adoptionFixture struct {
-	contract  lock.LockedSubjectContract
+	install   durablecarrier.InstallBinding
 	owner     stateauthority.Authority
 	exact     observerelation.CorrelationResult
 	lifecycle carrieradoption.Lifecycle
+}
+
+func adoptionInstall(t *testing.T, contract lock.LockedSubjectContract) durablecarrier.InstallBinding {
+	t.Helper()
+	install, admitted, err := durablecarrier.BindInstall(contract)
+	if err != nil || !admitted {
+		t.Fatalf("BindInstall: admitted=%t, err=%v", admitted, err)
+	}
+	return install
 }
 
 func newAdoptionFixture(t *testing.T, scope target.Scope, source string) adoptionFixture {
@@ -354,18 +358,11 @@ func newAdoptionFixture(t *testing.T, scope target.Scope, source string) adoptio
 	file, relation := snapshottest.ExtensionCarrierFile(t, desired)
 	contract := file.Locked.Subjects()[0]
 	owner := mustAuthority(t, filepath.Join(t.TempDir(), "selected"))
-	identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(contract)
-	if err != nil || !admitted {
-		t.Fatalf("ManagedCarrierIdentityFromLockedRecord = (%#v, %t, %v)", identity, admitted, err)
-	}
-	request, err := lock.DelegatedOperationRequest(contract, lock.OperationInstall)
-	if err != nil {
-		t.Fatalf("DelegatedOperationRequest: %v", err)
-	}
+	install := adoptionInstall(t, contract)
 	candidate, err := durablecarrier.NewManagedCarrierClaim(
 		owner,
-		identity,
-		request,
+		install.Identity(),
+		install.Request(),
 		durablecarrier.ClaimProvenanceExplicitlyAdoptedObserved,
 	)
 	if err != nil {
@@ -376,7 +373,7 @@ func newAdoptionFixture(t *testing.T, scope target.Scope, source string) adoptio
 		t.Fatalf("ResolveCurrentCarrierRemovalRoute: %v", err)
 	}
 	lifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-		Locked:         contract,
+		Install:        install,
 		InstallRoute:   carrieradoption.InstallRouteAdmitted,
 		RemovalRoute:   removal,
 		StoreAvailable: true,
@@ -402,7 +399,7 @@ func newAdoptionFixture(t *testing.T, scope target.Scope, source string) adoptio
 		t.Fatalf("NewInventory: %v", err)
 	}
 	return adoptionFixture{
-		contract:  contract,
+		install:   install,
 		owner:     owner,
 		exact:     observerelation.Correlate(expected, inventory),
 		lifecycle: lifecycle,
@@ -415,7 +412,7 @@ func (fixture adoptionFixture) lifecycleWithStoreAvailability(
 ) carrieradoption.Lifecycle {
 	t.Helper()
 	lifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-		Locked:         fixture.contract,
+		Install:        fixture.install,
 		InstallRoute:   carrieradoption.InstallRouteAdmitted,
 		RemovalRoute:   fixture.lifecycle.RemovalRoute(),
 		StoreAvailable: available,
@@ -432,15 +429,7 @@ func (fixture adoptionFixture) claim(
 	provenance durablecarrier.ClaimProvenance,
 ) durablecarrier.ManagedCarrierClaim {
 	t.Helper()
-	identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(fixture.contract)
-	if err != nil || !admitted {
-		t.Fatalf("ManagedCarrierIdentityFromLockedRecord = (%#v, %t, %v)", identity, admitted, err)
-	}
-	request, err := lock.DelegatedOperationRequest(fixture.contract, lock.OperationInstall)
-	if err != nil {
-		t.Fatalf("DelegatedOperationRequest: %v", err)
-	}
-	claim, err := durablecarrier.NewManagedCarrierClaim(owner, identity, request, provenance)
+	claim, err := durablecarrier.NewManagedCarrierClaim(owner, fixture.install.Identity(), fixture.install.Request(), provenance)
 	if err != nil {
 		t.Fatalf("NewManagedCarrierClaim: %v", err)
 	}
@@ -455,7 +444,6 @@ func (fixture adoptionFixture) action(
 ) carrieradoption.Action {
 	t.Helper()
 	action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-		Locked:         fixture.contract,
 		Observation:    fixture.exact,
 		CurrentOwner:   fixture.owner,
 		Claims:         claims,
@@ -473,7 +461,7 @@ func (fixture adoptionFixture) correlation(
 	testCase observationCase,
 ) observerelation.CorrelationResult {
 	t.Helper()
-	identity, _, _ := durablecarrier.ManagedCarrierIdentityFromLockedRecord(fixture.contract)
+	identity := fixture.install.Identity()
 	expected := identity.ExpectedRelation()
 	spec := observerelation.InventorySpec{
 		Availability: observerelation.InventorySupported,
@@ -544,7 +532,7 @@ func conflictingClaim(
 		),
 	})
 	file, _ := snapshottest.ExtensionCarrierFile(t, desired)
-	other := adoptionFixture{contract: file.Locked.Subjects()[0]}
+	other := adoptionFixture{install: adoptionInstall(t, file.Locked.Subjects()[0])}
 	return other.claim(t, fixture.owner, durablecarrier.ClaimProvenanceInstalledObserved)
 }
 
@@ -565,7 +553,7 @@ func unrelatedClaim(
 		),
 	})
 	file, _ := snapshottest.ExtensionCarrierFile(t, desired)
-	fixture := adoptionFixture{contract: file.Locked.Subjects()[0]}
+	fixture := adoptionFixture{install: adoptionInstall(t, file.Locked.Subjects()[0])}
 	return fixture.claim(t, owner, durablecarrier.ClaimProvenanceInstalledObserved)
 }
 

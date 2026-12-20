@@ -8,7 +8,6 @@ import (
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -33,7 +32,6 @@ type PlanIdentity string
 // ActionInput contains the canonical facts required to classify one selected
 // locked carrier relation.
 type ActionInput struct {
-	Locked         lock.LockedSubjectContract
 	Observation    observerelation.CorrelationResult
 	CurrentOwner   stateauthority.Authority
 	Claims         []durablecarrier.ManagedCarrierClaim
@@ -45,9 +43,6 @@ type ActionInput struct {
 // route execution and contains a proposed claim only for an eligible explicit
 // request.
 type Action struct {
-	locked            lock.LockedSubjectContract
-	identity          durablecarrier.ManagedCarrierIdentity
-	acquisition       realizationdelegate.Request
 	observation       observerelation.CorrelationResult
 	owner             stateauthority.Authority
 	claims            []durablecarrier.ManagedCarrierClaim
@@ -69,25 +64,13 @@ func NewAction(input ActionInput) (Action, error) {
 	if err := input.CurrentOwner.Validate(); err != nil {
 		return Action{}, fmt.Errorf("carrier adoption owner: %w", err)
 	}
-	identity, admitted, err := durablecarrier.ManagedCarrierIdentityFromLockedRecord(input.Locked)
-	if err != nil {
-		return Action{}, fmt.Errorf("carrier adoption identity: %w", err)
-	}
-	if !admitted {
-		return Action{}, fmt.Errorf("carrier adoption requires a locked carrier relation")
-	}
-	acquisition, err := lock.DelegatedOperationRequest(input.Locked, lock.OperationInstall)
-	if err != nil {
-		return Action{}, fmt.Errorf("carrier adoption acquisition request: %w", err)
-	}
-	if err := validateCorrelation(identity, input.Observation); err != nil {
-		return Action{}, fmt.Errorf("carrier adoption observation: %w", err)
-	}
 	if err := input.Lifecycle.Validate(); err != nil {
 		return Action{}, fmt.Errorf("carrier adoption lifecycle: %w", err)
 	}
-	if !lifecycleMatchesLocked(input.Lifecycle, input.Locked) {
-		return Action{}, fmt.Errorf("carrier adoption lifecycle belongs to another locked relation")
+	install := input.Lifecycle.install
+	identity := install.Identity()
+	if err := validateCorrelation(identity, input.Observation); err != nil {
+		return Action{}, fmt.Errorf("carrier adoption observation: %w", err)
 	}
 	claims, err := canonicalClaims(input.Claims)
 	if err != nil {
@@ -98,12 +81,9 @@ func NewAction(input ActionInput) (Action, error) {
 	if err != nil {
 		return Action{}, fmt.Errorf("carrier adoption occupancy: %w", err)
 	}
-	assessment := assessClaims(input.CurrentOwner, identity, input.Locked, relevantClaims)
+	assessment := assessClaims(input.CurrentOwner, install, relevantClaims)
 
 	action := Action{
-		locked:            input.Locked,
-		identity:          identity,
-		acquisition:       acquisition,
 		observation:       input.Observation,
 		owner:             input.CurrentOwner,
 		claims:            relevantClaims,
@@ -131,7 +111,7 @@ func NewAction(input ActionInput) (Action, error) {
 		default:
 			proposed, err := durablecarrier.ClaimFromObservedAdoption(
 				input.CurrentOwner,
-				input.Locked,
+				install,
 				input.Observation,
 			)
 			if err != nil {
@@ -153,7 +133,6 @@ func NewAction(input ActionInput) (Action, error) {
 // Validate rejects forged or non-canonical actions.
 func (action Action) Validate() error {
 	rebuilt, err := NewAction(ActionInput{
-		Locked:         action.locked,
 		Observation:    action.observation,
 		CurrentOwner:   action.owner,
 		Claims:         action.claims,
@@ -168,10 +147,6 @@ func (action Action) Validate() error {
 		action.hasProposedClaim != rebuilt.hasProposedClaim ||
 		action.planIdentity != rebuilt.planIdentity {
 		return fmt.Errorf("carrier adoption action does not match canonical classification")
-	}
-	if !action.identity.ExactEqual(rebuilt.identity) ||
-		!action.acquisition.Equal(rebuilt.acquisition) {
-		return fmt.Errorf("carrier adoption action identity is not canonical")
 	}
 	if !equalClaims(action.claims, rebuilt.claims) ||
 		!equalOccupancy(action.occupancy, rebuilt.occupancy) {
@@ -201,14 +176,14 @@ func (action Action) Compare(other Action) int {
 		return order
 	}
 	if order := cmp.Compare(
-		action.identity.ExpectedRelation().SubjectKey(),
-		other.identity.ExpectedRelation().SubjectKey(),
+		action.CarrierIdentity().ExpectedRelation().SubjectKey(),
+		other.CarrierIdentity().ExpectedRelation().SubjectKey(),
 	); order != 0 {
 		return order
 	}
 	return cmp.Compare(
-		action.identity.ExpectedRelation().ManagedInstanceKey(),
-		other.identity.ExpectedRelation().ManagedInstanceKey(),
+		action.CarrierIdentity().ExpectedRelation().ManagedInstanceKey(),
+		other.CarrierIdentity().ExpectedRelation().ManagedInstanceKey(),
 	)
 }
 
@@ -216,19 +191,23 @@ func (action Action) Compare(other Action) int {
 func (action Action) Result() Result { return action.result }
 
 // Subject returns the declaration-local host relation subject.
-func (action Action) Subject() topology.SubjectID { return action.identity.RelationSubject() }
+func (action Action) Subject() topology.SubjectID { return action.CarrierIdentity().RelationSubject() }
 
 // Target returns the selected host.
-func (action Action) Target() target.Target { return action.identity.Target() }
+func (action Action) Target() target.Target { return action.CarrierIdentity().Target() }
 
 // Scope returns the selected host locality.
-func (action Action) Scope() target.Scope { return action.identity.Scope() }
+func (action Action) Scope() target.Scope { return action.CarrierIdentity().Scope() }
 
 // CarrierIdentity returns the exact structural carrier and relation identity.
-func (action Action) CarrierIdentity() durablecarrier.ManagedCarrierIdentity { return action.identity }
+func (action Action) CarrierIdentity() durablecarrier.ManagedCarrierIdentity {
+	return action.lifecycle.install.Identity()
+}
 
 // AcquisitionRequest returns the locked install-request identity inherited by a claim.
-func (action Action) AcquisitionRequest() realizationdelegate.Request { return action.acquisition }
+func (action Action) AcquisitionRequest() realizationdelegate.Request {
+	return action.lifecycle.install.Request()
+}
 
 // Observation returns the unchanged passive correlation fact.
 func (action Action) Observation() observerelation.CorrelationResult { return action.observation }
@@ -280,8 +259,4 @@ func (action Action) BlocksOrdinaryApply() bool {
 	default:
 		return true
 	}
-}
-
-func lifecycleMatchesLocked(lifecycle Lifecycle, locked lock.LockedSubjectContract) bool {
-	return lifecycle.locked.Equal(locked)
 }

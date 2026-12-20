@@ -94,7 +94,7 @@ func AssessCarrierAdoption(ctx context.Context, input Input, request desired.Man
 		return Assessment{}, err
 	}
 	observations, err := resolveCarrierObservations(ctx, relationhost.Input{
-		Paths: input.Paths, Contracts: intents.ObservableContracts(), Selection: input.Selection, PathBudget: budget,
+		Paths: input.Paths, Contracts: contracts, Selection: input.Selection, PathBudget: budget,
 	}, input.RelationObservations)
 	if err != nil {
 		return Assessment{}, err

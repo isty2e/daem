@@ -522,7 +522,7 @@ func buildAssessment(
 	if err != nil {
 		return Assessment{}, err
 	}
-	carrierIntents, err := reconcilehostroute.NewCarrierIntents(locked.Locked.Subjects(), declarations)
+	carrierIntents, observable, err := reconcilehostroute.NewCarrierIntents(locked.Locked.Subjects(), declarations)
 	if err != nil {
 		return Assessment{}, fmt.Errorf("plan current carrier intent: %w", err)
 	}
@@ -531,7 +531,7 @@ func buildAssessment(
 	carrierObservation := relationhost.Input{
 		Paths:                paths,
 		ManagedCarrierClaims: observedClaims,
-		Contracts:            carrierIntents.ObservableContracts(),
+		Contracts:            observable,
 		Selection:            selection,
 		ReadFile:             configReader,
 	}

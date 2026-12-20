@@ -292,7 +292,7 @@ func carrierIntentsFromTestLock(t *testing.T, locked lock.File) CarrierIntents {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if admitted && relation.relation.Target() == target.TargetCodex {
+		if admitted && relation.Identity().Target() == target.TargetCodex {
 			codex = append(codex, contract)
 		}
 	}
@@ -300,7 +300,7 @@ func carrierIntentsFromTestLock(t *testing.T, locked lock.File) CarrierIntents {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intents, err := NewCarrierIntents(locked.Locked.Subjects(), declared)
+	intents, _, err := NewCarrierIntents(locked.Locked.Subjects(), declared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,6 +561,59 @@ func TestUnavailableNamespaceDistinguishesRetentionFromPendingWork(t *testing.T)
 	check(reconciliation.ActionRetain)
 	input.PendingInstalls = []durablecarrier.PendingCarrierInstall{pending}
 	check(reconciliation.ActionBlock)
+}
+
+func TestCarrierIntentKeepsUnverifiedRequestsOutOfHostObservations(t *testing.T) {
+	current, _ := statusCodexPluginExtensionLockfile(t, "current", "one@market")
+	old, _ := statusCodexPluginExtensionLockfile(t, "changed", "two@old")
+	changed, requested := statusCodexPluginExtensionLockfile(t, "changed", "two@new")
+	missing, _ := statusCodexPluginExtensionLockfile(t, "missing", "three@market")
+	confirmed := current.Locked.Subjects()[0]
+	locked := snapshottest.File(t, confirmed, old.Locked.Subjects()[0])
+	declarations, err := BindCarrierDeclarations(locked, []lock.LockedSubjectContract{
+		changed.Locked.Subjects()[0], confirmed, missing.Locked.Subjects()[0],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := declarations.Adoption(); err == nil {
+		t.Fatal("adoption accepted declarations without current proofs")
+	}
+	intents, observable, err := NewCarrierIntents(locked.Locked.Subjects(), declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(observable) != 1 || !observable[0].Equal(confirmed) {
+		t.Fatalf("host queries = %v, want only the current relation", observable)
+	}
+
+	actions, err := BuildRelationActions(RelationInput{
+		Intents: intents, CurrentOwner: relationTestOwner(t), SelectedTargets: statusClaudeSelection(t, "codex"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := map[string]reconciliation.RelationReasonCode{
+		"changed": reconciliation.ReasonCarrierLockStale,
+		"missing": reconciliation.ReasonCarrierLockMissing,
+	}
+	for _, action := range actions {
+		name := action.Subject().Key()
+		if reason, ok := blocked[name]; ok {
+			if action.Reason() != reason || action.InvokesHostRoute() {
+				t.Fatalf("%s: got %v, want blocked by %s", name, action, reason)
+			}
+			if name == "changed" && !action.RouteRequest().Equal(requested.RouteRequest()) {
+				t.Fatal("planning substituted the previously locked request")
+			}
+			delete(blocked, name)
+		} else if action.Subject() != confirmed.SubjectID() {
+			t.Fatalf("unexpected extra action for %q", name)
+		}
+	}
+	if len(actions) != 3 || len(blocked) != 0 {
+		t.Fatalf("actions = %v, missing refusals %v", actions, blocked)
+	}
 }
 
 func TestBuildCarrierRelationActionsUsesFreshCodexMissingObservation(t *testing.T) {

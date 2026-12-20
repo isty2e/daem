@@ -6,12 +6,11 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile/carrieradoption"
 )
 
 type presentCarrierAdoptionFixture struct {
-	contract  lock.LockedSubjectContract
+	install   durablecarrier.InstallBinding
 	owner     stateauthority.Authority
 	exact     observerelation.CorrelationResult
 	lifecycle carrieradoption.Lifecycle
@@ -42,7 +41,6 @@ func (fixture presentCarrierAdoptionFixture) actionWithObservation(
 ) carrieradoption.Action {
 	t.Helper()
 	action, err := carrieradoption.NewAction(carrieradoption.ActionInput{
-		Locked:         fixture.contract,
 		Observation:    observation,
 		CurrentOwner:   fixture.owner,
 		Claims:         claims,
@@ -61,12 +59,7 @@ func (fixture presentCarrierAdoptionFixture) claim(
 	provenance durablecarrier.ClaimProvenance,
 ) durablecarrier.ManagedCarrierClaim {
 	t.Helper()
-	identity := presentManagedCarrierIdentity(t, fixture.contract)
-	request, err := lock.DelegatedOperationRequest(fixture.contract, lock.OperationInstall)
-	if err != nil {
-		t.Fatalf("DelegatedOperationRequest: %v", err)
-	}
-	claim, err := durablecarrier.NewManagedCarrierClaim(owner, identity, request, provenance)
+	claim, err := durablecarrier.NewManagedCarrierClaim(owner, fixture.install.Identity(), fixture.install.Request(), provenance)
 	if err != nil {
 		t.Fatalf("NewManagedCarrierClaim: %v", err)
 	}
@@ -79,7 +72,7 @@ func (fixture presentCarrierAdoptionFixture) lifecycleWithStoreAvailability(
 ) carrieradoption.Lifecycle {
 	t.Helper()
 	lifecycle, err := carrieradoption.NewLifecycle(carrieradoption.LifecycleInput{
-		Locked:         fixture.contract,
+		Install:        fixture.install,
 		InstallRoute:   carrieradoption.InstallRouteAdmitted,
 		RemovalRoute:   fixture.lifecycle.RemovalRoute(),
 		StoreAvailable: available,

@@ -198,19 +198,19 @@ func desiredStateForClaim(
 	records []carrierRelationRecord,
 ) carrierabsence.DesiredRelationState {
 	for _, item := range records {
-		if item.matchesClaim(claim) {
+		if item.Matches(claim) {
 			return carrierabsence.DesiredRetained
 		}
 	}
 	for _, item := range records {
-		if item.contract.SubjectID() == claim.Identity().RelationSubject() {
+		if item.Identity().RelationSubject() == claim.Identity().RelationSubject() {
 			if item.lockBlock != reconcile.ReasonNone {
 				return carrierabsence.DesiredTransitionConflict
 			}
-			if _, err := claim.PinTransitionFor(item.identity, item.relation.RouteRequest()); err == nil {
+			if _, err := claim.PinTransitionFor(item.Identity(), item.Request()); err == nil {
 				return carrierabsence.DesiredRetained
 			}
-			if claim.Identity().SourceChangeTo(item.identity) {
+			if claim.Identity().SourceChangeTo(item.Identity()) {
 				return carrierabsence.DesiredReplaced
 			}
 			return carrierabsence.DesiredTransitionConflict
