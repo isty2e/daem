@@ -576,7 +576,7 @@ func compileApplyCarrierRemovalSchedule(
 				operationplan.EffectStepForwardEffect,
 			),
 			statefile.checkedEnsure(removal.ref+"/statefile"),
-			compileApplyCarrierRetirementSchedule(builder, statefile, removal, false),
+			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
 		)
 	case applyCarrierScheduleVerifyPending:
 		return operationplan.EffectSequence(
@@ -591,12 +591,7 @@ func compileApplyCarrierRemovalSchedule(
 				operationplan.EffectStepForwardEffect,
 			),
 			statefile.checkedEnsure(removal.ref+"/statefile"),
-			compileApplyCarrierRetirementSchedule(
-				builder,
-				statefile,
-				removal,
-				false,
-			),
+			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
 		)
 	case applyCarrierScheduleDirectProjection:
 		return operationplan.EffectSequence(
@@ -605,46 +600,41 @@ func compileApplyCarrierRemovalSchedule(
 				removal.ref+"/prepare-direct",
 				operationplan.EffectStepObservation,
 			),
-			compileApplyCheckedStepWithFailureCleanup(
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/bind-direct",
 				operationplan.EffectStepObservation,
 			),
-			compileApplyCheckedStepWithFailureCleanup(
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/forward",
 				operationplan.EffectStepForwardEffect,
 			),
-			statefile.checkedEnsureWithFailureCleanup(removal.ref+"/statefile"),
-			compileApplyCheckedStepWithFailureCleanup(
+			statefile.checkedEnsure(removal.ref+"/statefile"),
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/effect-baselines",
 				operationplan.EffectStepObservation,
 			),
-			statefile.checkedPublicationWithFailureCleanup(removal.ref+"/statefile/pending"),
-			statefile.checkedValidationWithFailureCleanup(removal.ref+"/statefile/pre-effect"),
-			compileApplyCheckedStepWithFailureCleanup(
+			statefile.checkedPublication(removal.ref+"/statefile/pending"),
+			statefile.checkedValidation(removal.ref+"/statefile/pre-effect"),
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/effect",
 				operationplan.EffectStepPersistence,
 			),
-			statefile.checkedValidationWithFailureCleanup(removal.ref+"/statefile/post-effect"),
-			compileApplyCheckedStepWithFailureCleanup(
+			statefile.checkedValidation(removal.ref+"/statefile/post-effect"),
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/retained-boundary",
 				operationplan.EffectStepObservation,
 			),
-			compileApplyCheckedStepWithFailureCleanup(
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/verify-current",
 				operationplan.EffectStepObservation,
 			),
-			compileApplyCarrierRetirementSchedule(
-				builder,
-				statefile,
-				removal,
-				true,
-			),
+			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
 			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/bound-close",
@@ -753,24 +743,24 @@ func compileApplyCarrierPreparedHostSchedule(
 ) operationplan.EffectNode {
 	ref := removal.ref + "/prepared"
 	return operationplan.EffectSequence(
-		compileApplyCheckedStepWithFailureCleanup(
+		compileApplyCheckedStep(
 			builder,
 			ref+"/baselines",
 			operationplan.EffectStepObservation,
 		),
-		compileApplyCheckedStepWithFailureCleanup(
+		compileApplyCheckedStep(
 			builder,
 			ref+"/forward",
 			operationplan.EffectStepForwardEffect,
 		),
-		statefile.checkedEnsureWithFailureCleanup(ref+"/statefile"),
-		statefile.checkedPublicationWithFailureCleanup(ref+"/statefile/pending"),
-		compileApplyCheckedStepWithFailureCleanup(
+		statefile.checkedEnsure(ref+"/statefile"),
+		statefile.checkedPublication(ref+"/statefile/pending"),
+		compileApplyCheckedStep(
 			builder,
 			ref+"/context-before-host",
 			operationplan.EffectStepObservation,
 		),
-		statefile.checkedValidationWithFailureCleanup(ref+"/statefile/pre-host"),
+		statefile.checkedValidation(ref+"/statefile/pre-host"),
 		builder.Step(ref+"/host", operationplan.EffectStepExternal),
 		builder.Step(ref+"/statefile/post-host/validate", operationplan.EffectStepValidateDescendant),
 		builder.Choice(
@@ -808,12 +798,7 @@ func compileApplyCarrierPreparedHostSchedule(
 		),
 		builder.Choice(
 			ref+"/attempt-outcome",
-			compileApplyCarrierRetirementSchedule(
-				builder,
-				statefile,
-				removal,
-				false,
-			),
+			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
 			builder.Step(
 				ref+"/attempt-failure",
 				operationplan.EffectStepTerminal,
@@ -838,27 +823,16 @@ func compileApplyCarrierRetirementSchedule(
 	builder *operationplan.EffectStructureBuilder,
 	statefile *applyStatefileSchedule,
 	removal applyCarrierScheduleFact,
-	cleanupOnFailure bool,
 ) operationplan.EffectNode {
-	checkedStep := compileApplyCheckedStep
-	if cleanupOnFailure {
-		checkedStep = compileApplyCheckedStepWithFailureCleanup
-	}
-	checkedValidation := statefile.checkedValidation
-	checkedPublication := statefile.checkedPublication
-	if cleanupOnFailure {
-		checkedValidation = statefile.checkedValidationWithFailureCleanup
-		checkedPublication = statefile.checkedPublicationWithFailureCleanup
-	}
 	nodes := []operationplan.EffectNode{
-		checkedValidation(removal.ref + "/statefile/pre-retirement"),
-		checkedPublication(removal.ref + "/statefile/retirement"),
-		checkedValidation(removal.ref + "/statefile/post-retirement"),
+		statefile.checkedValidation(removal.ref + "/statefile/pre-retirement"),
+		statefile.checkedPublication(removal.ref + "/statefile/retirement"),
+		statefile.checkedValidation(removal.ref + "/statefile/post-retirement"),
 	}
 	if removal.claimStore == durablecarrier.ClaimStoreGlobalRegistry {
 		nodes = append(
 			[]operationplan.EffectNode{
-				checkedStep(
+				compileApplyCheckedStep(
 					builder,
 					removal.ref+"/derive-global-retirement",
 					operationplan.EffectStepObservation,
@@ -868,12 +842,12 @@ func compileApplyCarrierRetirementSchedule(
 		)
 		nodes = append(
 			nodes,
-			checkedStep(
+			compileApplyCheckedStep(
 				builder,
 				removal.ref+"/global-registry-retirement",
 				operationplan.EffectStepPersistence,
 			),
-			checkedValidation(removal.ref+"/statefile/post-registry"),
+			statefile.checkedValidation(removal.ref+"/statefile/post-registry"),
 		)
 	}
 	return operationplan.EffectSequence(nodes...)
@@ -943,17 +917,6 @@ func compileApplyCheckedStep(
 	)
 }
 
-func compileApplyCheckedStepWithFailureCleanup(
-	builder *operationplan.EffectStructureBuilder,
-	ref string,
-	kind operationplan.EffectStepKind,
-) operationplan.EffectNode {
-	return operationplan.EffectSequence(
-		builder.Step(ref, kind),
-		compileApplyFailFastChoiceWithFailureCleanup(builder, ref+"/outcome"),
-	)
-}
-
 func compileApplyFailFastChoice(
 	builder *operationplan.EffectStructureBuilder,
 	ref string,
@@ -965,20 +928,6 @@ func compileApplyFailFastChoice(
 	)
 }
 
-func compileApplyFailFastChoiceWithFailureCleanup(
-	builder *operationplan.EffectStructureBuilder,
-	ref string,
-) operationplan.EffectNode {
-	return builder.Choice(
-		ref,
-		builder.Step(ref+"/success", operationplan.EffectStepNoOp),
-		operationplan.EffectSequence(
-			builder.Step(ref+"/failure-cleanup", operationplan.EffectStepCleanup),
-			builder.Step(ref+"/failure", operationplan.EffectStepTerminal),
-		),
-	)
-}
-
 type applyStatefileSchedule struct {
 	builder *operationplan.EffectStructureBuilder
 	bound   bool
@@ -986,48 +935,21 @@ type applyStatefileSchedule struct {
 }
 
 func (schedule *applyStatefileSchedule) checkedEnsure(prefix string) operationplan.EffectNode {
-	return schedule.checkedEnsureWithCleanup(prefix, false)
-}
-
-func (schedule *applyStatefileSchedule) checkedEnsureWithFailureCleanup(
-	prefix string,
-) operationplan.EffectNode {
-	return schedule.checkedEnsureWithCleanup(prefix, true)
-}
-
-func (schedule *applyStatefileSchedule) checkedEnsureWithCleanup(
-	prefix string,
-	cleanupOnFailure bool,
-) operationplan.EffectNode {
 	if schedule == nil || schedule.builder == nil {
 		return operationplan.EffectSequence()
 	}
-
-	authority := schedule.ensure(prefix)
-	outcome := compileApplyFailFastChoice(schedule.builder, prefix+"/ensure-outcome")
-	if cleanupOnFailure {
-		outcome = compileApplyFailFastChoiceWithFailureCleanup(
-			schedule.builder,
-			prefix+"/ensure-outcome",
-		)
-	}
-	return operationplan.EffectSequence(authority, outcome)
+	return operationplan.EffectSequence(
+		schedule.ensure(prefix),
+		compileApplyFailFastChoice(schedule.builder, prefix+"/ensure-outcome"),
+	)
 }
 
 func (schedule *applyStatefileSchedule) checkedValidation(prefix string) operationplan.EffectNode {
 	return compileApplyCheckedStep(schedule.builder, prefix+"/validate", operationplan.EffectStepValidateDescendant)
 }
 
-func (schedule *applyStatefileSchedule) checkedValidationWithFailureCleanup(prefix string) operationplan.EffectNode {
-	return compileApplyCheckedStepWithFailureCleanup(schedule.builder, prefix+"/validate", operationplan.EffectStepValidateDescendant)
-}
-
 func (schedule *applyStatefileSchedule) checkedPublication(prefix string) operationplan.EffectNode {
 	return compileApplyCheckedStep(schedule.builder, prefix+"/publish", operationplan.EffectStepPublishDescendant)
-}
-
-func (schedule *applyStatefileSchedule) checkedPublicationWithFailureCleanup(prefix string) operationplan.EffectNode {
-	return compileApplyCheckedStepWithFailureCleanup(schedule.builder, prefix+"/publish", operationplan.EffectStepPublishDescendant)
 }
 
 func (schedule *applyStatefileSchedule) ensure(prefix string) operationplan.EffectNode {

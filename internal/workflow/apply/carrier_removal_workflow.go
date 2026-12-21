@@ -280,28 +280,10 @@ func runOne(
 	ref string,
 ) (resultErr error) {
 	stateAuthority := input.StatefileAuthority
-	ensureStateAuthority := func(prefix string, failureCleanup func() error) error {
-		if stateAuthority == nil {
-			err := fmt.Errorf("carrier removal statefile authority is required")
-			if failureCleanup != nil {
-				return errors.Join(err, failureCleanup())
-			}
-			return err
-		}
-		return scheduledCarrierRemovalEnsure(
-			ctx,
-			execution,
-			prefix,
-			stateAuthority,
-			failureCleanup,
-		)
-	}
 
 	preflightRef := ref + "/preflight"
-	if execution != nil {
-		if err := execution.consume(preflightRef, operationplan.EffectStepObservation); err != nil {
-			return err
-		}
+	if err := execution.consume(preflightRef, operationplan.EffectStepObservation); err != nil {
+		return err
 	}
 	command, err := executehostroute.BuildRemovalCommand(executehostroute.RemovalBuildInput{
 		Action:  action,
@@ -309,78 +291,47 @@ func runOne(
 		Adapter: input.Adapter,
 	})
 	if err != nil {
-		if execution != nil {
-			if selectErr := execution.selectAlternative(ref+"/preflight-outcome", 0); selectErr != nil {
-				return errors.Join(err, selectErr)
-			}
+		if selectErr := execution.selectAlternative(ref+"/preflight-outcome", 0); selectErr != nil {
+			return errors.Join(err, selectErr)
 		}
 		rejectedRef := ref + "/preflight-rejected"
 		var record durableattempt.HostRouteAttempt
-		recordErr := scheduledContinuationCall(
-			execution,
-			rejectedRef+"/record",
-			operationplan.EffectStepObservation,
-			func() error {
-				var recordErr error
-				record, recordErr = preflightAttempt(action, err, now(input))
-				return recordErr
-			},
-		)
+		recordErr := execution.call(rejectedRef+"/record", operationplan.EffectStepObservation, func() error {
+			var recordErr error
+			record, recordErr = preflightAttempt(action, err, now(input))
+			return recordErr
+		})
 		if recordErr != nil {
 			return errors.Join(err, recordErr)
 		}
-		if validationErr := scheduledCarrierRemovalForward(
-			execution,
-			rejectedRef+"/forward",
-			func() error {
-				return validateBeforeRemovalEffects(
-					ctx,
-					input,
-					mutation.PhysicalAuthoritySet{},
-				)
-			},
-			nil,
-		); validationErr != nil {
-			return errors.Join(err, validationErr)
-		}
-		if authorityErr := ensureStateAuthority(
-			rejectedRef+"/statefile",
-			nil,
-		); authorityErr != nil {
-			return errors.Join(err, authorityErr)
+		if setupErr := execution.prepareRemovalEffects(ctx, rejectedRef, input, mutation.PhysicalAuthoritySet{}); setupErr != nil {
+			return errors.Join(err, setupErr)
 		}
 		if persistErr := persistAttempt(
 			ctx,
 			input,
-			stateAuthority,
 			result,
 			record,
 			execution,
 			rejectedRef+"/attempt",
-			nil,
 		); persistErr != nil {
 			return errors.Join(err, persistErr)
 		}
-		terminalErr := error(nil)
-		if execution != nil {
-			terminalErr = execution.consumeTerminal(rejectedRef + "/failure")
-		}
+		terminalErr := execution.consumeTerminal(rejectedRef + "/failure")
 		return errors.Join(
 			hostRouteFailuresError([]durableattempt.HostRouteAttempt{record}),
 			err,
 			terminalErr,
 		)
 	}
-	if execution != nil {
-		if err := execution.selectAlternative(ref+"/preflight-outcome", 1); err != nil {
-			return err
-		}
-		if err := execution.consume(
-			ref+"/binding",
-			operationplan.EffectStepObservation,
-		); err != nil {
-			return err
-		}
+	if err := execution.selectAlternative(ref+"/preflight-outcome", 1); err != nil {
+		return err
+	}
+	if err := execution.consume(
+		ref+"/binding",
+		operationplan.EffectStepObservation,
+	); err != nil {
+		return err
 	}
 	var binding rootedpath.WorkingDirectoryCapability
 	err = validateRetainedRemovalBoundary(ctx, input)
@@ -388,36 +339,18 @@ func runOne(
 		binding, err = input.ProjectRoot.AcquireSelectedWorkingDirectory(input.SelectedRoot)
 	}
 	if err != nil {
-		if execution != nil {
-			if selectErr := execution.selectAlternative(ref+"/binding-outcome", 0); selectErr != nil {
-				return errors.Join(err, selectErr)
-			}
+		if selectErr := execution.selectAlternative(ref+"/binding-outcome", 0); selectErr != nil {
+			return errors.Join(err, selectErr)
 		}
 		bindingRef := ref + "/binding-failed"
-		if validationErr := scheduledCarrierRemovalForward(
-			execution,
-			bindingRef+"/forward",
-			func() error {
-				return validateBeforeRemovalEffects(
-					ctx,
-					input,
-					mutation.PhysicalAuthoritySet{},
-				)
-			},
-			nil,
-		); validationErr != nil {
-			return errors.Join(err, validationErr)
+		if setupErr := execution.prepareRemovalEffects(ctx, bindingRef, input, mutation.PhysicalAuthoritySet{}); setupErr != nil {
+			return errors.Join(err, setupErr)
 		}
-		if authorityErr := ensureStateAuthority(bindingRef+"/statefile", nil); authorityErr != nil {
-			return errors.Join(err, authorityErr)
-		}
-		if execution != nil {
-			if consumeErr := execution.consume(
-				bindingRef+"/host",
-				operationplan.EffectStepExternal,
-			); consumeErr != nil {
-				return errors.Join(err, consumeErr)
-			}
+		if consumeErr := execution.consume(
+			bindingRef+"/host",
+			operationplan.EffectStepExternal,
+		); consumeErr != nil {
+			return errors.Join(err, consumeErr)
 		}
 		attempt := input.Executor.ExecuteInWorkingDirectory(
 			ctx,
@@ -425,56 +358,44 @@ func runOne(
 			func() (subprocess.WorkingDirectoryBinding, error) { return nil, err },
 		)
 		var record durableattempt.HostRouteAttempt
-		classifyErr := scheduledContinuationCall(
-			execution,
-			bindingRef+"/classify",
-			operationplan.EffectStepObservation,
-			func() error {
-				classified, classifyErr := classify(
-					command,
-					attempt,
-					assurancehostroute.ObservationUnavailable(
-						assurancehostroute.ResultReasonObservationUnavailable,
-					),
-					action.RouteAdmission().Operation().EffectPostconditions(),
-				)
-				if classifyErr != nil {
-					return classifyErr
-				}
-				var recordErr error
-				record, recordErr = durableAttempt(action, classified, true)
-				return recordErr
-			},
-		)
+		classifyErr := execution.call(bindingRef+"/classify", operationplan.EffectStepObservation, func() error {
+			classified, classifyErr := classify(
+				command,
+				attempt,
+				assurancehostroute.ObservationUnavailable(
+					assurancehostroute.ResultReasonObservationUnavailable,
+				),
+				action.RouteAdmission().Operation().EffectPostconditions(),
+			)
+			if classifyErr != nil {
+				return classifyErr
+			}
+			var recordErr error
+			record, recordErr = durableAttempt(action, classified, true)
+			return recordErr
+		})
 		if classifyErr != nil {
 			return errors.Join(err, classifyErr)
 		}
 		if persistErr := persistAttempt(
 			ctx,
 			input,
-			stateAuthority,
 			result,
 			record,
 			execution,
 			bindingRef+"/attempt",
-			nil,
 		); persistErr != nil {
 			return errors.Join(err, persistErr)
 		}
-		terminalErr := error(nil)
-		if execution != nil {
-			terminalErr = execution.consumeTerminal(bindingRef + "/failure")
-		}
+		terminalErr := execution.consumeTerminal(bindingRef + "/failure")
 		return errors.Join(
 			hostRouteFailuresError([]durableattempt.HostRouteAttempt{record}),
 			err,
 			terminalErr,
 		)
 	}
-	if execution != nil {
-		if err := execution.selectAlternative(ref+"/binding-outcome", 1); err != nil {
-			return errors.Join(err, binding.Close())
-		}
+	if err := execution.selectAlternative(ref+"/binding-outcome", 1); err != nil {
+		return errors.Join(err, binding.Close())
 	}
 
 	bindingOwned := true
@@ -490,40 +411,20 @@ func runOne(
 	}()
 	preparedRef := ref + "/prepared"
 	baselines := durablecarrier.EffectBaselineSet{}
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		preparedRef+"/baselines",
-		operationplan.EffectStepObservation,
-		func() error {
-			if input.BaselineObserver == nil {
-				return nil
-			}
-			var err error
-			baselines, err = input.BaselineObserver(ctx, action)
-			if err != nil {
-				return fmt.Errorf("capture carrier removal baselines: %w", err)
-			}
+	if err := execution.call(preparedRef+"/baselines", operationplan.EffectStepObservation, func() error {
+		if input.BaselineObserver == nil {
 			return nil
-		},
-		closeBinding,
-	); err != nil {
+		}
+		var err error
+		baselines, err = input.BaselineObserver(ctx, action)
+		if err != nil {
+			return fmt.Errorf("capture carrier removal baselines: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalForward(
-		execution,
-		preparedRef+"/forward",
-		func() error {
-			return validateBeforeRemovalEffects(
-				ctx,
-				input,
-				mutation.PhysicalAuthoritySet{},
-			)
-		},
-		closeBinding,
-	); err != nil {
-		return err
-	}
-	if err := ensureStateAuthority(preparedRef+"/statefile", closeBinding); err != nil {
+	if err := execution.prepareRemovalEffects(ctx, preparedRef, input, mutation.PhysicalAuthoritySet{}); err != nil {
 		return err
 	}
 	var pending durablecarrier.PendingCarrierRemoval
@@ -535,66 +436,47 @@ func runOne(
 	prepareCorrelation := func(ctx context.Context, budget *physicalwork.Budget) error {
 		if !home.IsZero() {
 			if _, err := codexhome.RequireCodexHome(ctx, input.Paths, home); err != nil {
-				return errors.Join(err, closeBinding())
+				return err
 			}
 		}
-		if err := scheduledCarrierRemovalStatefilePublication(
-			execution,
-			preparedRef+"/statefile/pending",
-			func() error {
-				entry, err := stateAuthority.EntryForCommit()
-				if err != nil {
-					return err
+		if err := execution.call(preparedRef+"/statefile/pending/publish", operationplan.EffectStepPublishDescendant, func() error {
+			entry, err := stateAuthority.EntryForCommit()
+			if err != nil {
+				return err
+			}
+			input.markAttempted()
+			commit := func(entry *rootedpath.EntryAuthority) (durable.Snapshot, error) {
+				next, nextPending, err := execute.CommitPendingCarrierRemoval(ctx, filesystem(input), entry, result.State, result.GlobalClaims, action, baselines, input.StatefileCodec)
+				if err == nil {
+					pending = nextPending
 				}
-				input.markAttempted()
-				commit := func(entry *rootedpath.EntryAuthority) (durable.Snapshot, error) {
-					next, nextPending, err := execute.CommitPendingCarrierRemoval(ctx, filesystem(input), entry, result.State, result.GlobalClaims, action, baselines, input.StatefileCodec)
-					if err == nil {
-						pending = nextPending
-					}
-					return next, err
-				}
-				var next durable.Snapshot
-				if budget == nil {
-					next, err = commit(entry)
-				} else {
-					next, err = input.NativeInvocations.commitCorrelation(ctx, budget, commit)
-				}
-				if err != nil {
-					return err
-				}
-				result.State = next
-				return nil
-			},
-			closeBinding,
-		); err != nil {
+				return next, err
+			}
+			var next durable.Snapshot
+			if budget == nil {
+				next, err = commit(entry)
+			} else {
+				next, err = input.NativeInvocations.commitCorrelation(ctx, budget, commit)
+			}
+			if err != nil {
+				return err
+			}
+			result.State = next
+			return nil
+		}); err != nil {
 			return err
 		}
-		if err := scheduledCarrierRemovalCallWithFailureCleanup(
-			execution,
-			preparedRef+"/context-before-host",
-			operationplan.EffectStepObservation,
-			ctx.Err,
-			closeBinding,
-		); err != nil {
+		if err := execution.call(preparedRef+"/context-before-host", operationplan.EffectStepObservation, ctx.Err); err != nil {
 			return err
 		}
-		if err := scheduledCarrierRemovalStatefileValidation(
-			ctx,
-			execution,
-			preparedRef+"/statefile/pre-host",
-			stateAuthority,
-			closeBinding,
-		); err != nil {
+		if err := execution.validateStatefile(ctx, preparedRef+"/statefile/pre-host", stateAuthority); err != nil {
 			return fmt.Errorf("validate StateDir before carrier removal command: %w", err)
 		}
-		if execution != nil {
-			if err := execution.consume(
-				preparedRef+"/host",
-				operationplan.EffectStepExternal,
-			); err != nil {
-				return errors.Join(err, closeBinding())
-			}
+		if err := execution.consume(
+			preparedRef+"/host",
+			operationplan.EffectStepExternal,
+		); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -612,51 +494,40 @@ func runOne(
 		if err := prepareCorrelation(ctx, nil); err != nil {
 			return err
 		}
-		transferred := false
 		attempt = executor.ExecuteInWorkingDirectory(ctx, command.AttemptRequest(), func() (subprocess.WorkingDirectoryBinding, error) {
-			transferred = true
 			bindingOwned = false
 			return binding, nil
 		})
-		if !transferred {
-			releaseErr = closeBinding()
-		}
+		releaseErr = closeBinding()
 	}
-	if execution != nil {
-		if err := execution.consume(
-			preparedRef+"/statefile/post-host/validate",
-			operationplan.EffectStepValidateDescendant,
-		); err != nil {
-			return errors.Join(err, releaseErr)
-		}
+	if err := execution.consume(
+		preparedRef+"/statefile/post-host/validate",
+		operationplan.EffectStepValidateDescendant,
+	); err != nil {
+		return errors.Join(err, releaseErr)
 	}
 	if authorityErr := stateAuthority.Validate(ctx); authorityErr != nil {
 		if errors.Is(authorityErr, context.Canceled) || errors.Is(authorityErr, context.DeadlineExceeded) {
-			terminalErr := error(nil)
-			if execution != nil {
-				if selectErr := execution.selectAlternative(
-					preparedRef+"/post-host-outcome",
-					2,
-				); selectErr != nil {
-					return errors.Join(authorityErr, releaseErr, selectErr)
-				}
-				terminalErr = execution.consumeTerminal(preparedRef + "/post-host-canceled")
-			}
-			return errors.Join(authorityErr, releaseErr, terminalErr)
-		}
-		if execution != nil {
 			if selectErr := execution.selectAlternative(
 				preparedRef+"/post-host-outcome",
-				1,
+				2,
 			); selectErr != nil {
 				return errors.Join(authorityErr, releaseErr, selectErr)
 			}
-			if consumeErr := execution.consume(
-				preparedRef+"/post-host-failure/classify",
-				operationplan.EffectStepObservation,
-			); consumeErr != nil {
-				return errors.Join(authorityErr, releaseErr, consumeErr)
-			}
+			terminalErr := execution.consumeTerminal(preparedRef + "/post-host-canceled")
+			return errors.Join(authorityErr, releaseErr, terminalErr)
+		}
+		if selectErr := execution.selectAlternative(
+			preparedRef+"/post-host-outcome",
+			1,
+		); selectErr != nil {
+			return errors.Join(authorityErr, releaseErr, selectErr)
+		}
+		if consumeErr := execution.consume(
+			preparedRef+"/post-host-failure/classify",
+			operationplan.EffectStepObservation,
+		); consumeErr != nil {
+			return errors.Join(authorityErr, releaseErr, consumeErr)
 		}
 		classified, classifyErr := classify(
 			command,
@@ -674,10 +545,7 @@ func runOne(
 				result.Attempts = append(result.Attempts, record)
 			}
 		}
-		terminalErr := error(nil)
-		if execution != nil {
-			terminalErr = execution.consumeTerminal(preparedRef + "/post-host-failure")
-		}
+		terminalErr := execution.consumeTerminal(preparedRef + "/post-host-failure")
 		failureErr := error(nil)
 		if recordErr == nil && classifyErr == nil {
 			failureErr = hostRouteFailuresError([]durableattempt.HostRouteAttempt{record})
@@ -691,22 +559,20 @@ func runOne(
 			terminalErr,
 		)
 	}
-	if execution != nil {
-		if err := execution.selectAlternative(preparedRef+"/post-host-outcome", 0); err != nil {
-			return errors.Join(err, releaseErr)
-		}
-		if err := execution.consume(
-			preparedRef+"/post-host-success",
-			operationplan.EffectStepNoOp,
-		); err != nil {
-			return errors.Join(err, releaseErr)
-		}
-		if err := execution.consume(
-			preparedRef+"/post-host-observation",
-			operationplan.EffectStepObservation,
-		); err != nil {
-			return errors.Join(err, releaseErr)
-		}
+	if err := execution.selectAlternative(preparedRef+"/post-host-outcome", 0); err != nil {
+		return errors.Join(err, releaseErr)
+	}
+	if err := execution.consume(
+		preparedRef+"/post-host-success",
+		operationplan.EffectStepNoOp,
+	); err != nil {
+		return errors.Join(err, releaseErr)
+	}
+	if err := execution.consume(
+		preparedRef+"/post-host-observation",
+		operationplan.EffectStepObservation,
+	); err != nil {
+		return errors.Join(err, releaseErr)
 	}
 	observation := assurancehostroute.ObservationUnavailable(
 		assurancehostroute.ResultReasonObservationUnavailable,
@@ -721,13 +587,11 @@ func runOne(
 			),
 		)
 	}
-	if execution != nil {
-		if err := execution.consume(
-			preparedRef+"/classify",
-			operationplan.EffectStepObservation,
-		); err != nil {
-			return errors.Join(err, releaseErr)
-		}
+	if err := execution.consume(
+		preparedRef+"/classify",
+		operationplan.EffectStepObservation,
+	); err != nil {
+		return errors.Join(err, releaseErr)
 	}
 	classified, classifyErr := classify(
 		command,
@@ -745,48 +609,38 @@ func runOne(
 			pending.EffectPostconditions(),
 		)
 		if err != nil {
-			terminalErr := error(nil)
-			if execution != nil {
-				if selectErr := execution.selectAlternative(
-					preparedRef+"/classify-outcome",
-					1,
-				); selectErr != nil {
-					return errors.Join(classifyErr, err, releaseErr, selectErr)
-				}
-				terminalErr = execution.consumeTerminal(preparedRef + "/classify-failure")
+			if selectErr := execution.selectAlternative(
+				preparedRef+"/classify-outcome",
+				1,
+			); selectErr != nil {
+				return errors.Join(classifyErr, err, releaseErr, selectErr)
 			}
+			terminalErr := execution.consumeTerminal(preparedRef + "/classify-failure")
 			return errors.Join(classifyErr, err, releaseErr, terminalErr)
 		}
 	}
-	if execution != nil {
-		if err := execution.selectAlternative(preparedRef+"/classify-outcome", 0); err != nil {
-			return errors.Join(classifyErr, releaseErr, err)
-		}
-		if err := execution.consume(
-			preparedRef+"/classify-usable",
-			operationplan.EffectStepNoOp,
-		); err != nil {
-			return errors.Join(classifyErr, releaseErr, err)
-		}
-		if err := execution.consume(
-			preparedRef+"/retained-boundary",
-			operationplan.EffectStepObservation,
-		); err != nil {
-			return errors.Join(classifyErr, releaseErr, err)
-		}
+	if err := execution.selectAlternative(preparedRef+"/classify-outcome", 0); err != nil {
+		return errors.Join(classifyErr, releaseErr, err)
+	}
+	if err := execution.consume(
+		preparedRef+"/classify-usable",
+		operationplan.EffectStepNoOp,
+	); err != nil {
+		return errors.Join(classifyErr, releaseErr, err)
+	}
+	if err := execution.consume(
+		preparedRef+"/retained-boundary",
+		operationplan.EffectStepObservation,
+	); err != nil {
+		return errors.Join(classifyErr, releaseErr, err)
 	}
 	boundaryErr := validateRetainedRemovalBoundary(ctx, input)
 	var record durableattempt.HostRouteAttempt
-	recordErr := scheduledContinuationCall(
-		execution,
-		preparedRef+"/attempt-record",
-		operationplan.EffectStepObservation,
-		func() error {
-			var recordErr error
-			record, recordErr = durableAttempt(action, classified, boundaryErr != nil)
-			return recordErr
-		},
-	)
+	recordErr := execution.call(preparedRef+"/attempt-record", operationplan.EffectStepObservation, func() error {
+		var recordErr error
+		record, recordErr = durableAttempt(action, classified, boundaryErr != nil)
+		return recordErr
+	})
 	if recordErr != nil {
 		return errors.Join(classifyErr, recordErr, boundaryErr, releaseErr)
 	}
@@ -797,44 +651,35 @@ func runOne(
 	if err := persistAttempt(
 		ctx,
 		input,
-		stateAuthority,
 		result,
 		record,
 		execution,
 		preparedRef+"/attempt",
-		nil,
 	); err != nil {
 		return errors.Join(attemptFailure, classifyErr, err, boundaryErr, releaseErr)
 	}
 	finalErr := errors.Join(attemptFailure, classifyErr, boundaryErr, releaseErr)
 	if finalErr != nil {
-		terminalErr := error(nil)
-		if execution != nil {
-			if selectErr := execution.selectAlternative(
-				preparedRef+"/attempt-outcome",
-				1,
-			); selectErr != nil {
-				return errors.Join(finalErr, selectErr)
-			}
-			terminalErr = execution.consumeTerminal(preparedRef + "/attempt-failure")
+		if selectErr := execution.selectAlternative(
+			preparedRef+"/attempt-outcome",
+			1,
+		); selectErr != nil {
+			return errors.Join(finalErr, selectErr)
 		}
+		terminalErr := execution.consumeTerminal(preparedRef + "/attempt-failure")
 		return errors.Join(finalErr, terminalErr)
 	}
-	if execution != nil {
-		if err := execution.selectAlternative(preparedRef+"/attempt-outcome", 0); err != nil {
-			return err
-		}
+	if err := execution.selectAlternative(preparedRef+"/attempt-outcome", 0); err != nil {
+		return err
 	}
 	return retireClaim(
 		ctx,
 		input,
 		action,
 		pending,
-		stateAuthority,
 		result,
 		execution,
 		ref,
-		nil,
 	)
 }
 
@@ -852,47 +697,18 @@ func settlePendingRemoval(
 	if !present {
 		return fmt.Errorf("pending-removal verification has no exact durable fact")
 	}
-	if err := scheduledContinuationCall(
-		execution,
-		ref+"/verify-current",
-		operationplan.EffectStepObservation,
-		func() error {
-			return verifyCurrentRemovalPostconditions(
-				ctx,
-				input,
-				action,
-				pending,
-				result,
-			)
-		},
-	); err != nil {
+	if err := execution.call(ref+"/verify-current", operationplan.EffectStepObservation, func() error {
+		return verifyCurrentRemovalPostconditions(
+			ctx,
+			input,
+			action,
+			pending,
+			result,
+		)
+	}); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalForward(
-		execution,
-		ref+"/forward",
-		func() error {
-			return validateBeforeRemovalEffects(
-				ctx,
-				input,
-				mutation.PhysicalAuthoritySet{},
-			)
-		},
-		nil,
-	); err != nil {
-		return err
-	}
-	stateAuthority := input.StatefileAuthority
-	if stateAuthority == nil {
-		return fmt.Errorf("carrier removal statefile authority is required")
-	}
-	if err := scheduledCarrierRemovalEnsure(
-		ctx,
-		execution,
-		ref+"/statefile",
-		stateAuthority,
-		nil,
-	); err != nil {
+	if err := execution.prepareRemovalEffects(ctx, ref, input, mutation.PhysicalAuthoritySet{}); err != nil {
 		return err
 	}
 	return retireClaim(
@@ -900,26 +716,30 @@ func settlePendingRemoval(
 		input,
 		action,
 		pending,
-		stateAuthority,
 		result,
 		execution,
 		ref,
-		nil,
 	)
 }
 
-func validateBeforeRemovalEffects(
+func (execution *applyContinuationExecution) prepareRemovalEffects(
 	ctx context.Context,
+	ref string,
 	input carrierRemovalInput,
 	authority mutation.PhysicalAuthoritySet,
 ) error {
-	if err := validateRetainedRemovalBoundary(ctx, input); err != nil {
+	if err := execution.call(ref+"/forward", operationplan.EffectStepForwardEffect, func() error {
+		if err := validateRetainedRemovalBoundary(ctx, input); err != nil {
+			return err
+		}
+		if input.ValidateBeforeEffects != nil {
+			return input.ValidateBeforeEffects(ctx, authority)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	if input.ValidateBeforeEffects != nil {
-		return input.ValidateBeforeEffects(ctx, authority)
-	}
-	return nil
+	return execution.ensureStatefile(ctx, ref+"/statefile", input.StatefileAuthority)
 }
 
 func validateRetainedRemovalBoundary(ctx context.Context, input carrierRemovalInput) error {
@@ -1008,57 +828,39 @@ func preflightAttempt(
 func persistAttempt(
 	ctx context.Context,
 	input carrierRemovalInput,
-	authority *statefileEffectAuthority,
 	result *carrierRemovalResult,
 	record durableattempt.HostRouteAttempt,
 	execution *applyContinuationExecution,
 	prefix string,
-	failureCleanup func() error,
 ) error {
-	if err := scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		prefix+"/pre-persistence",
-		authority,
-		failureCleanup,
-	); err != nil {
+	authority := input.StatefileAuthority
+	if err := execution.validateStatefile(ctx, prefix+"/pre-persistence", authority); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefilePublication(
-		execution,
-		prefix+"/persistence",
-		func() error {
-			entry, err := authority.EntryForCommit()
-			if err != nil {
-				return err
-			}
-			input.markAttempted()
-			next, err := execute.CommitHostRouteAttempts(
-				ctx,
-				filesystem(input),
-				entry,
-				result.State,
-				[]durableattempt.HostRouteAttempt{record},
-				input.StatefileCodec,
-			)
-			if err != nil {
-				return fmt.Errorf("persist carrier removal attempt: %w", err)
-			}
-			result.State = next
-			result.Attempts = append(result.Attempts, record)
-			return nil
-		},
-		failureCleanup,
-	); err != nil {
+	if err := execution.call(prefix+"/persistence/publish", operationplan.EffectStepPublishDescendant, func() error {
+		entry, err := authority.EntryForCommit()
+		if err != nil {
+			return err
+		}
+		input.markAttempted()
+		next, err := execute.CommitHostRouteAttempts(
+			ctx,
+			filesystem(input),
+			entry,
+			result.State,
+			[]durableattempt.HostRouteAttempt{record},
+			input.StatefileCodec,
+		)
+		if err != nil {
+			return fmt.Errorf("persist carrier removal attempt: %w", err)
+		}
+		result.State = next
+		result.Attempts = append(result.Attempts, record)
+		return nil
+	}); err != nil {
 		return err
 	}
-	return scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		prefix+"/post-persistence",
-		authority,
-		failureCleanup,
-	)
+	return execution.validateStatefile(ctx, prefix+"/post-persistence", authority)
 }
 
 func removalVerified(result assurancehostroute.Result) bool {

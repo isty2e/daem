@@ -71,183 +71,111 @@ func runDirectProjectionRemoval(
 ) (resultErr error) {
 	var removal executeconfigrelation.RemovalPlan
 	var physicalAuthority mutation.PhysicalAuthoritySet
-	if err := scheduledContinuationCall(
-		execution,
-		ref+"/prepare-direct",
-		operationplan.EffectStepObservation,
-		func() error {
-			var err error
-			removal, err = executeconfigrelation.NewRemovalPlan(
-				executeconfigrelation.RemovalInput{
-					Target:         action.Target(),
-					Scope:          action.Scope(),
-					Carrier:        action.Claim().Identity().Carrier().Family(),
-					Source:         string(action.Claim().Identity().ExpectedRelation().SubjectKey()),
-					AuthorityPaths: input.RelationAuthorityPaths,
-				},
-			)
-			if err != nil {
-				return err
-			}
-			physicalAuthority, err = removal.PhysicalAuthority()
+	if err := execution.call(ref+"/prepare-direct", operationplan.EffectStepObservation, func() error {
+		var err error
+		removal, err = executeconfigrelation.NewRemovalPlan(
+			executeconfigrelation.RemovalInput{
+				Target:         action.Target(),
+				Scope:          action.Scope(),
+				Carrier:        action.Claim().Identity().Carrier().Family(),
+				Source:         string(action.Claim().Identity().ExpectedRelation().SubjectKey()),
+				AuthorityPaths: input.RelationAuthorityPaths,
+			},
+		)
+		if err != nil {
 			return err
-		},
-	); err != nil {
+		}
+		physicalAuthority, err = removal.PhysicalAuthority()
+		return err
+	}); err != nil {
 		return err
 	}
 	var boundRemoval *executeconfigrelation.BoundRemoval
-	boundClosed := false
 	closeBound := func() error {
-		if boundClosed || boundRemoval == nil {
+		if boundRemoval == nil {
 			return nil
 		}
-		boundClosed = true
-		return input.closeBoundRemoval(boundRemoval)
-	}
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		ref+"/bind-direct",
-		operationplan.EffectStepObservation,
-		func() error {
-			var err error
-			boundRemoval, err = removal.Bind(input.ProjectRoot, input.SelectedRoot)
-			return err
-		},
-		closeBound,
-	); err != nil {
-		return err
+		held := boundRemoval
+		boundRemoval = nil
+		return input.closeBoundRemoval(held)
 	}
 	defer func() {
 		resultErr = errors.Join(resultErr, closeBound())
 	}()
-	if err := scheduledCarrierRemovalForward(
-		execution,
-		ref+"/forward",
-		func() error {
-			return validateBeforeRemovalEffects(ctx, input, physicalAuthority)
-		},
-		closeBound,
-	); err != nil {
+	if err := execution.call(ref+"/bind-direct", operationplan.EffectStepObservation, func() error {
+		var err error
+		boundRemoval, err = removal.Bind(input.ProjectRoot, input.SelectedRoot)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := execution.prepareRemovalEffects(ctx, ref, input, physicalAuthority); err != nil {
 		return err
 	}
 	stateAuthority := input.StatefileAuthority
-	if stateAuthority == nil {
-		return errors.Join(
-			fmt.Errorf("carrier removal statefile authority is required"),
-			closeBound(),
-		)
-	}
-	if err := scheduledCarrierRemovalEnsure(
-		ctx,
-		execution,
-		ref+"/statefile",
-		stateAuthority,
-		closeBound,
-	); err != nil {
-		return err
-	}
 	var baselines durablecarrier.EffectBaselineSet
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		ref+"/effect-baselines",
-		operationplan.EffectStepObservation,
-		func() error {
-			var err error
-			baselines, err = durablecarrier.NewEffectBaselineSet(nil)
-			return err
-		},
-		closeBound,
-	); err != nil {
+	if err := execution.call(ref+"/effect-baselines", operationplan.EffectStepObservation, func() error {
+		var err error
+		baselines, err = durablecarrier.NewEffectBaselineSet(nil)
+		return err
+	}); err != nil {
 		return err
 	}
 	var pending durablecarrier.PendingCarrierRemoval
-	if err := scheduledCarrierRemovalStatefilePublication(
-		execution,
-		ref+"/statefile/pending",
-		func() error {
-			entry, err := stateAuthority.EntryForCommit()
-			if err != nil {
-				return err
-			}
-			input.markAttempted()
-			next, nextPending, err := execute.CommitPendingCarrierRemoval(
-				ctx,
-				filesystem(input),
-				entry,
-				result.State,
-				result.GlobalClaims,
-				action,
-				baselines,
-				input.StatefileCodec,
-			)
-			if err != nil {
-				return err
-			}
-			result.State = next
-			pending = nextPending
-			return nil
-		},
-		closeBound,
-	); err != nil {
+	if err := execution.call(ref+"/statefile/pending/publish", operationplan.EffectStepPublishDescendant, func() error {
+		entry, err := stateAuthority.EntryForCommit()
+		if err != nil {
+			return err
+		}
+		input.markAttempted()
+		next, nextPending, err := execute.CommitPendingCarrierRemoval(
+			ctx,
+			filesystem(input),
+			entry,
+			result.State,
+			result.GlobalClaims,
+			action,
+			baselines,
+			input.StatefileCodec,
+		)
+		if err != nil {
+			return err
+		}
+		result.State = next
+		pending = nextPending
+		return nil
+	}); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		ref+"/statefile/pre-effect",
-		stateAuthority,
-		closeBound,
-	); err != nil {
+	if err := execution.validateStatefile(ctx, ref+"/statefile/pre-effect", stateAuthority); err != nil {
 		return fmt.Errorf("validate StateDir before direct carrier removal: %w", err)
 	}
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		ref+"/effect",
-		operationplan.EffectStepPersistence,
-		func() error {
-			_, err := boundRemoval.Execute(ctx, filesystem(input))
-			if err != nil {
-				return fmt.Errorf("execute direct config relation removal: %w", err)
-			}
-			return nil
-		},
-		closeBound,
-	); err != nil {
+	if err := execution.call(ref+"/effect", operationplan.EffectStepPersistence, func() error {
+		_, err := boundRemoval.Execute(ctx, filesystem(input))
+		if err != nil {
+			return fmt.Errorf("execute direct config relation removal: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		ref+"/statefile/post-effect",
-		stateAuthority,
-		closeBound,
-	); err != nil {
+	if err := execution.validateStatefile(ctx, ref+"/statefile/post-effect", stateAuthority); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		ref+"/retained-boundary",
-		operationplan.EffectStepObservation,
-		func() error { return validateRetainedRemovalBoundary(ctx, input) },
-		closeBound,
-	); err != nil {
+	if err := execution.call(ref+"/retained-boundary", operationplan.EffectStepObservation, func() error {
+		return validateRetainedRemovalBoundary(ctx, input)
+	}); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		ref+"/verify-current",
-		operationplan.EffectStepObservation,
-		func() error {
-			return verifyCurrentRemovalPostconditions(
-				ctx,
-				input,
-				action,
-				pending,
-				result,
-			)
-		},
-		closeBound,
-	); err != nil {
+	if err := execution.call(ref+"/verify-current", operationplan.EffectStepObservation, func() error {
+		return verifyCurrentRemovalPostconditions(
+			ctx,
+			input,
+			action,
+			pending,
+			result,
+		)
+	}); err != nil {
 		return err
 	}
 	if err := retireClaim(
@@ -255,20 +183,13 @@ func runDirectProjectionRemoval(
 		input,
 		action,
 		pending,
-		stateAuthority,
 		result,
 		execution,
 		ref,
-		closeBound,
 	); err != nil {
 		return err
 	}
-	return scheduledContinuationCall(
-		execution,
-		ref+"/bound-close",
-		operationplan.EffectStepCleanup,
-		closeBound,
-	)
+	return execution.call(ref+"/bound-close", operationplan.EffectStepCleanup, closeBound)
 }
 
 func verifyCurrentRemovalPostconditions(

@@ -141,24 +141,6 @@ func TestRunScheduledCarrierRemovalsRejectsUnavailableProjectRootBeforeBinding(
 	}
 }
 
-func TestScheduledCarrierRemovalCallReturnsCursorMismatchWithoutCleanup(
-	t *testing.T,
-) {
-	fixture := newWorkflowFixture(t, target.ScopeProject)
-	plan := scheduledCarrierRemovalTestPlan(t, fixture.input(t).Actions)
-	execution := &applyContinuationExecution{cursor: plan.carrierRemovalStructure.Begin()}
-	err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		"apply/carrier-removal/not-scheduled",
-		operationplan.EffectStepObservation,
-		func() error { return nil },
-		nil,
-	)
-	if err == nil {
-		t.Fatal("cursor mismatch returned nil error")
-	}
-}
-
 func TestRunScheduledCarrierRemovalsRejectsUnderConsumedPlan(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	input := fixture.input(t)
@@ -543,21 +525,20 @@ func TestRunRetainsPendingRemovalWithoutCurrentObserver(t *testing.T) {
 func TestRunGlobalRegistryFailureNeverRestoresOrReinvokesHost(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeGlobal)
 	input := fixture.input(t)
+	unavailable := errors.New("registry unavailable")
 	input.RemoveGlobalClaim = func(
 		context.Context,
 		durablecarrier.GlobalCarrierClaims,
 		durablecarrier.ManagedCarrierClaim,
 	) (durablecarrier.GlobalCarrierClaims, error) {
-		return durablecarrier.GlobalCarrierClaims{}, errors.New("registry unavailable")
+		return durablecarrier.GlobalCarrierClaims{}, unavailable
 	}
-	result, err := runCarrierRemovals(context.Background(), input)
-	if err == nil {
-		t.Fatal("Run returned nil error")
-	}
+	result, err := runCarrierRemovals(t.Context(), input)
+	assertOnlyRemovalFailure(t, err, unavailable)
 	if fixture.executorCalls != 1 {
 		t.Fatalf("executor calls = %d, want 1", fixture.executorCalls)
 	}
-	if len(result.GlobalClaims.Claims()) != 1 {
+	if !result.GlobalClaims.Equal(fixture.globalClaims) {
 		t.Fatalf("global claims = %#v, want retained exact claim", result.GlobalClaims.Claims())
 	}
 	if len(result.State.PendingCarrierRemovals()) != 0 {
@@ -631,6 +612,24 @@ func TestRunRetriesRetainedPendingRemovalOnlyAfterFreshReentry(t *testing.T) {
 		t.Fatalf("total executor calls = %d, want 2", fixture.executorCalls)
 	}
 	assertConvergedProjectRemoval(t, second.State, fixture.claim)
+}
+
+func assertOnlyRemovalFailure(t *testing.T, err, want error) {
+	t.Helper()
+	for cause := err; cause != want; {
+		if cause == nil {
+			t.Fatalf("lost %v: %v", want, err)
+		}
+		if joined, ok := cause.(interface{ Unwrap() []error }); ok {
+			causes := joined.Unwrap()
+			if len(causes) != 1 {
+				t.Fatalf("expected only %v: %v", want, err)
+			}
+			cause = causes[0]
+		} else {
+			cause = errors.Unwrap(cause)
+		}
+	}
 }
 
 func assertConvergedProjectRemoval(

@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -121,26 +122,18 @@ func (execution *applyContinuationExecution) consume(
 	return nil
 }
 
-func scheduledContinuationCall(
-	execution *applyContinuationExecution,
+func (execution *applyContinuationExecution) call(
 	ref string,
 	kind operationplan.EffectStepKind,
-	call func() error,
+	run func() error,
 ) error {
-	if execution == nil {
-		return call()
-	}
 	if err := execution.consume(ref, kind); err != nil {
 		return err
 	}
-	callErr := call()
-	return errors.Join(callErr, execution.settleFailFast(ref+"/outcome", callErr))
+	return execution.settle(ref+"/outcome", run())
 }
 
 func (execution *applyContinuationExecution) consumeTerminal(stepID string) error {
-	if execution == nil {
-		return nil
-	}
 	if err := execution.consume(stepID, operationplan.EffectStepTerminal); err != nil {
 		return err
 	}
@@ -148,28 +141,61 @@ func (execution *applyContinuationExecution) consumeTerminal(stepID string) erro
 	return nil
 }
 
-func (execution *applyContinuationExecution) settleFailFast(ref string, cause error) error {
-	if execution == nil {
-		return fmt.Errorf("apply continuation execution is unavailable")
-	}
-	alternative := 0
-	stepID := ref + "/success"
-	kind := operationplan.EffectStepNoOp
+func (execution *applyContinuationExecution) settle(ref string, cause error) error {
 	if cause != nil {
-		alternative = 1
-		stepID = ref + "/failure"
-		kind = operationplan.EffectStepTerminal
+		if err := execution.selectAlternative(ref, 1); err != nil {
+			return errors.Join(cause, err)
+		}
+		return errors.Join(cause, execution.consumeTerminal(ref+"/failure"))
 	}
-	if err := execution.selectAlternative(ref, alternative); err != nil {
+	if err := execution.selectAlternative(ref, 0); err != nil {
 		return err
+	}
+	return execution.consume(ref+"/success", operationplan.EffectStepNoOp)
+}
+
+func (execution *applyContinuationExecution) ensureStatefile(
+	ctx context.Context,
+	prefix string,
+	authority *statefileEffectAuthority,
+) error {
+	if authority == nil {
+		return fmt.Errorf("carrier removal statefile authority is required")
+	}
+	stepID := prefix + "/ensure-validate"
+	kind := operationplan.EffectStepValidateDescendant
+	ensure := authority.Validate
+	if !execution.statefileBound {
+		alternative := 1
+		stepID = prefix + "/validate-existing"
+		if !authority.isBound() {
+			alternative = 0
+			stepID = prefix + "/bind"
+			kind = operationplan.EffectStepBindDescendant
+			ensure = authority.Ensure
+		}
+		if err := execution.selectAlternative(prefix+"/initial-authority", alternative); err != nil {
+			return err
+		}
 	}
 	if err := execution.consume(stepID, kind); err != nil {
 		return err
 	}
-	if cause != nil {
-		execution.terminal = true
+	if err := execution.settle(prefix+"/ensure-outcome", ensure(ctx)); err != nil {
+		return err
 	}
+	execution.statefileBound = true
 	return nil
+}
+
+func (execution *applyContinuationExecution) validateStatefile(
+	ctx context.Context,
+	prefix string,
+	authority *statefileEffectAuthority,
+) error {
+	return execution.call(prefix+"/validate", operationplan.EffectStepValidateDescendant, func() error {
+		return authority.Validate(ctx)
+	})
 }
 
 func (execution *applyContinuationExecution) finish(resultErr error) error {

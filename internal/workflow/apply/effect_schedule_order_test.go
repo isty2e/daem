@@ -89,7 +89,7 @@ func TestScheduledContinuationRefusesWrongStepBeforeCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	execution := &applyContinuationExecution{cursor: structure.Begin()}
-	err = scheduledContinuationCall(execution, "expected-cleanup", operationplan.EffectStepCleanup, func() error {
+	err = execution.call("expected-cleanup", operationplan.EffectStepCleanup, func() error {
 		t.Fatal("cleanup ran for the wrong cursor step")
 		return nil
 	})

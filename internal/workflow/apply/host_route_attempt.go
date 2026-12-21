@@ -111,12 +111,9 @@ func runHostRoutesAndPersistAttemptRecords(
 		if stateAuthority == nil {
 			return current, globalCarrierClaims, records, fmt.Errorf("host routes require reserved statefile authority")
 		}
-		if err := scheduledContinuationCall(
-			prefixExecution,
-			"apply/final-routes/initial-project-root",
-			operationplan.EffectStepObservation,
-			func() error { return validateHostRouteProjectRoot(options, paths.ManifestRoot) },
-		); err != nil {
+		if err := prefixExecution.call("apply/final-routes/initial-project-root", operationplan.EffectStepObservation, func() error {
+			return validateHostRouteProjectRoot(options, paths.ManifestRoot)
+		}); err != nil {
 			return nextState, globalCarrierClaims, records, errors.Join(hostRouteFailuresError(failures), err)
 		}
 	}
@@ -127,26 +124,15 @@ func runHostRoutesAndPersistAttemptRecords(
 		return stateAuthority.Ensure(ctx)
 	}
 	if len(records) != 0 || hasPromotions {
-		if err := scheduledContinuationCall(
-			prefixExecution,
-			"apply/final-routes/preflight-state/forward",
-			operationplan.EffectStepForwardEffect,
-			func() error {
-				return options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
-			},
-		); err != nil {
+		if err := prefixExecution.call("apply/final-routes/preflight-state/forward", operationplan.EffectStepForwardEffect, func() error {
+			return options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
+		}); err != nil {
 			return current, globalCarrierClaims, records, fmt.Errorf(
 				"validate host-route preflight state effect: %w",
 				err,
 			)
 		}
-		if err := scheduledCarrierRemovalEnsure(
-			ctx,
-			prefixExecution,
-			"apply/final-routes/preflight-state/statefile",
-			stateAuthority,
-			nil,
-		); err != nil {
+		if err := prefixExecution.ensureStatefile(ctx, "apply/final-routes/preflight-state/statefile", stateAuthority); err != nil {
 			return current, globalCarrierClaims, records, fmt.Errorf(
 				"validate host-route preflight state effect: %w",
 				err,
@@ -170,47 +156,28 @@ func runHostRoutesAndPersistAttemptRecords(
 			)
 			return err
 		}
-		err = scheduledCarrierRemovalStatefilePublication(
-			prefixExecution,
-			"apply/final-routes/preflight-records",
-			persistRecords,
-			nil,
-		)
+		err = prefixExecution.call("apply/final-routes/preflight-records/publish", operationplan.EffectStepPublishDescendant, persistRecords)
 		if err != nil {
 			return nextState, globalCarrierClaims, records, fmt.Errorf("persist host route preflight record: %w", err)
 		}
-		err = scheduledCarrierRemovalStatefileValidation(
-			ctx,
-			prefixExecution,
-			"apply/final-routes/preflight-records",
-			stateAuthority,
-			nil,
-		)
+		err = prefixExecution.validateStatefile(ctx, "apply/final-routes/preflight-records", stateAuthority)
 		if err != nil {
 			return nextState, globalCarrierClaims, records, fmt.Errorf(
 				"validate StateDir after host route preflight persistence: %w",
 				err,
 			)
 		}
-		if err := scheduledContinuationCall(
-			prefixExecution,
-			"apply/final-routes/preflight-declarations",
-			operationplan.EffectStepObservation,
-			func() error {
-				return options.executionGuard.requireDeclarationsCurrent(
-					ctx,
-					"after host route preflight persistence",
-				)
-			},
-		); err != nil {
+		if err := prefixExecution.call("apply/final-routes/preflight-declarations", operationplan.EffectStepObservation, func() error {
+			return options.executionGuard.requireDeclarationsCurrent(
+				ctx,
+				"after host route preflight persistence",
+			)
+		}); err != nil {
 			return nextState, globalCarrierClaims, records, errors.Join(hostRouteFailuresError(failures), err)
 		}
-		if err := scheduledContinuationCall(
-			prefixExecution,
-			"apply/final-routes/preflight-project-root",
-			operationplan.EffectStepObservation,
-			func() error { return validateHostRouteProjectRoot(options, paths.ManifestRoot) },
-		); err != nil {
+		if err := prefixExecution.call("apply/final-routes/preflight-project-root", operationplan.EffectStepObservation, func() error {
+			return validateHostRouteProjectRoot(options, paths.ManifestRoot)
+		}); err != nil {
 			return nextState, globalCarrierClaims, records, errors.Join(hostRouteFailuresError(failures), err)
 		}
 	}

@@ -104,7 +104,10 @@ func (promotion *globalCarrierPromotion) commit(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return scheduledContinuationCall(execution, ref+suffix, kind, run)
+		if execution == nil {
+			return run()
+		}
+		return execution.call(ref+suffix, kind, run)
 	}
 	validateRoot := func() error { return validateHostRouteProjectRoot(options, paths.ManifestRoot) }
 	validateState := func() error { return options.statefileAuthority.Validate(ctx) }
