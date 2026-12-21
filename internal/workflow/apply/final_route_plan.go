@@ -114,7 +114,6 @@ type applyFinalRoutePlan struct {
 	phaseEstablished        bool
 	statefileInitiallyBound bool
 	routes                  []applyRouteScheduleFact
-	actionIndexes           map[mutation.OperationFingerprint][]int
 	fingerprint             mutation.OperationFingerprint
 	available               bool
 }
@@ -125,7 +124,6 @@ func compileApplyFinalRoutePlan(
 	statefileInitiallyBound bool,
 ) (applyFinalRoutePlan, error) {
 	retained := append([]applyRouteScheduleFact(nil), routes...)
-	actionIndexes := make(map[mutation.OperationFingerprint][]int, len(retained))
 	input := operationplan.FinalRoutePlanIdentityInput{
 		PhaseEstablished: phaseEstablished, StatefileInitiallyBound: statefileInitiallyBound,
 		Routes: make([]operationplan.FinalRouteIdentity, len(retained)),
@@ -139,8 +137,6 @@ func compileApplyFinalRoutePlan(
 				err,
 			)
 		}
-		key := mutation.NewOperationFingerprint(action)
-		actionIndexes[key] = append(actionIndexes[key], index)
 		input.Routes[index] = operationplan.FinalRouteIdentity{Reference: route.ref, Action: action, Work: route.work}
 	}
 
@@ -163,7 +159,6 @@ func compileApplyFinalRoutePlan(
 		phaseEstablished:        phaseEstablished,
 		statefileInitiallyBound: statefileInitiallyBound,
 		routes:                  retained,
-		actionIndexes:           actionIndexes,
 		fingerprint:             fingerprint,
 		available:               true,
 	}, nil
@@ -201,35 +196,6 @@ func bindApplyFinalRoutePlans(
 		return fmt.Errorf("prepared and current final host route plans differ")
 	}
 	return nil
-}
-
-func (plan applyFinalRoutePlan) routeFor(
-	action reconcile.RelationAction,
-) (applyRouteScheduleFact, error) {
-	if !plan.available {
-		return applyRouteScheduleFact{}, fmt.Errorf("final host route plan is unavailable")
-	}
-	canonical, err := marshalRelationActionIdentity(action)
-	if err != nil {
-		return applyRouteScheduleFact{}, fmt.Errorf("final host route action identity: %w", err)
-	}
-	indexes := plan.actionIndexes[mutation.NewOperationFingerprint(canonical)]
-	matched := -1
-	for _, index := range indexes {
-		if !applyRelationActionsEqual(plan.routes[index].action, action) {
-			continue
-		}
-		if matched >= 0 {
-			return applyRouteScheduleFact{}, fmt.Errorf(
-				"apply continuation final route action is ambiguous",
-			)
-		}
-		matched = index
-	}
-	if matched < 0 {
-		return applyRouteScheduleFact{}, fmt.Errorf("apply continuation final route is not scheduled")
-	}
-	return plan.routes[matched], nil
 }
 
 func applyRouteScheduleFactsEqual(left, right applyRouteScheduleFact) bool {

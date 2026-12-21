@@ -128,7 +128,7 @@ func TestApplyContinuationExecutionAcceptsEmptyContinuation(t *testing.T) {
 	}
 }
 
-func TestScheduledContinuationCleanupReportsWhetherCleanupRan(t *testing.T) {
+func TestScheduledContinuationRefusesWrongStepBeforeCleanup(t *testing.T) {
 	t.Parallel()
 
 	var builder operationplan.EffectStructureBuilder
@@ -141,16 +141,12 @@ func TestScheduledContinuationCleanupReportsWhetherCleanupRan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cleanupCalls := 0
-	attempted, err := scheduledContinuationCleanup(execution, "expected-cleanup", func() error {
-		cleanupCalls++
+	err = scheduledContinuationCall(execution, "expected-cleanup", operationplan.EffectStepCleanup, func() error {
+		t.Fatal("cleanup ran for the wrong cursor step")
 		return nil
 	})
 	if err == nil {
 		t.Fatal("scheduled cleanup accepted the wrong cursor step")
-	}
-	if attempted || cleanupCalls != 0 {
-		t.Fatalf("cleanup attempted/calls = %t/%d, want false/0", attempted, cleanupCalls)
 	}
 }
 

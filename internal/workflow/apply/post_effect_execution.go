@@ -209,24 +209,6 @@ func scheduledContinuationForwardCall(
 	return errors.Join(callErr, execution.settleFailFast(ref+"/outcome", callErr))
 }
 
-func scheduledContinuationCleanup(
-	execution *applyContinuationExecution,
-	ref string,
-	cleanup func() error,
-) (bool, error) {
-	attempted := false
-	err := scheduledContinuationCall(
-		execution,
-		ref,
-		operationplan.EffectStepCleanup,
-		func() error {
-			attempted = true
-			return cleanup()
-		},
-	)
-	return attempted, err
-}
-
 func (execution *applyContinuationExecution) consumeTerminal(stepID string) error {
 	if execution == nil {
 		return nil

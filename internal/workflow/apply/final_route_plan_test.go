@@ -50,14 +50,6 @@ func TestApplyFinalRoutePlanBindsExactAcceptedCommand(t *testing.T) {
 		t.Fatalf("route request fingerprint facts = %#v, want complete identity", commandFacts.RouteRequest)
 	}
 
-	matched, err := plan.routeFor(actions[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !applyRouteScheduleFactsEqual(matched, facts[0]) {
-		t.Fatal("route lookup did not retain the exact compiled command")
-	}
-
 	changedFacts, err := applyRouteScheduleFacts(
 		"apply/final/route",
 		prepared.lifecycle.planned.assessment.CurrentState,
