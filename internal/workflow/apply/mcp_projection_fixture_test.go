@@ -71,7 +71,7 @@ func testRoutePlan(t *testing.T, paths daempaths.Paths, locked lock.File, curren
 
 func testDelegatePlan(t *testing.T, actions []reconcile.DelegateAction) applyContinuationPlan {
 	t.Helper()
-	return compileTestApplyContinuationPlan(t, applyScheduleInput{delegates: applyDelegateScheduleFacts(actions)}, false)
+	return compileTestApplyContinuationPlan(t, applyScheduleInput{delegates: actions}, false)
 }
 
 func testScheduledEffects(t *testing.T, barrier recoverygate.EffectAuthority, path string, structure operationplan.EffectStructure) *standaloneStatefileEffects {

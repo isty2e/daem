@@ -465,15 +465,7 @@ func TestExecuteRejectsDeclarationChangeBetweenOrderAndDelegate(
 				return
 			}
 			orderCompleted++
-			content, readErr := os.ReadFile(fixture.manifestPath)
-			if readErr != nil {
-				t.Fatalf("read manifest after order convergence: %v", readErr)
-			}
-			writeApplyFile(
-				t,
-				fixture.manifestPath,
-				string(content)+"\n# changed before delegate\n",
-			)
+			changeApplyDeclaration(t, fixture.manifestPath)
 		},
 		DelegateExecutor: delegate.NewExecutor(delegate.Options{
 			Runner: func(
@@ -509,132 +501,65 @@ func TestExecuteRejectsDeclarationChangeBetweenOrderAndDelegate(
 	fixture.assertSettings(t, fixture.convergedContent)
 }
 
-func TestExecutePreservesAttemptWhenDeclarationChangesDuringDelegate(
-	t *testing.T,
-) {
-	fixture := writePackageOrderAuthorizationFixtureWithDelegate(t)
-	planned := fixture.initialPlan(t)
-	packageCalls := 0
-	delegateCalls := 0
-	result, err := ExecuteWithOptions(t.Context(), planned, ExecuteOptions{
-		PlanWasDisclosed: true,
-		HostRouteExecutor: fixture.packageExecutor(
-			t,
-			&packageCalls,
-			fixture.postPackageContent,
-		),
-		RelationOrderRiskAuthorizer: func(
-			context.Context,
-			RelationOrderRiskExpansion,
-		) (bool, error) {
-			return true, nil
-		},
-		DelegateExecutor: delegate.NewExecutor(delegate.Options{
-			Runner: func(
-				context.Context,
-				subprocess.CommandRequest,
-			) subprocess.CommandResult {
-				delegateCalls++
-				content, readErr := os.ReadFile(fixture.manifestPath)
-				if readErr != nil {
-					t.Fatalf("read manifest during delegate attempt: %v", readErr)
-				}
-				writeApplyFile(
-					t,
-					fixture.manifestPath,
-					string(content)+"\n# changed during delegate attempt\n",
-				)
-				return subprocess.CommandResult{
-					Started: true, HasExitCode: true, ExitCode: 0,
-				}
-			},
-		}),
-	})
-	var stale mutation.StalePlanError
-	if !errors.As(err, &stale) {
-		t.Fatalf("ExecuteWithOptions error = %v, want stale disclosed plan", err)
+func TestExecuteDelegateBatchFailureBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		planned        int
+		changeManifest bool
+		firstExit      int
+		wantCalls      int
+	}{
+		{"drift during last delegate", 1, true, 0, 1},
+		{"drift stops next delegate", 2, true, 0, 1},
+		{"nonzero exit with stable declarations", 2, false, 1, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setup := writePackageOrderAuthorizationFixtureWithDelegate
+			if test.planned == 2 {
+				setup = writePackageOrderAuthorizationFixtureWithTwoDelegates
+			}
+			fixture := setup(t)
+			planned := fixture.initialPlan(t)
+			if n := len(planned.Reconciliation.Delegates()); n != test.planned {
+				t.Fatalf("planned %d delegates, want %d", n, test.planned)
+			}
+			packageCalls, delegateCalls := 0, 0
+			result, err := ExecuteWithOptions(t.Context(), planned, ExecuteOptions{
+				PlanWasDisclosed:  true,
+				HostRouteExecutor: fixture.packageExecutor(t, &packageCalls, fixture.postPackageContent),
+				RelationOrderRiskAuthorizer: func(context.Context, RelationOrderRiskExpansion) (bool, error) {
+					return true, nil
+				},
+				DelegateExecutor: delegate.NewExecutor(delegate.Options{
+					Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+						delegateCalls++
+						result := subprocess.CommandResult{Started: true, HasExitCode: true}
+						if delegateCalls == 1 {
+							result.ExitCode = test.firstExit
+							if test.changeManifest {
+								changeApplyDeclaration(t, fixture.manifestPath)
+							}
+						}
+						return result
+					},
+				}),
+			})
+			var stale mutation.StalePlanError
+			var failed delegate.ExecutionError
+			if errors.As(err, &stale) != test.changeManifest || errors.As(err, &failed) != (test.firstExit != 0) {
+				t.Fatalf("unexpected delegate outcome: %v", err)
+			}
+			if packageCalls != 1 || len(result.HostRouteAttempts) != 1 ||
+				len(result.RelationOrderResults) != 1 || result.RelationOrderResults[0].Outcome() != RelationOrderConverged {
+				t.Fatalf("package=%d host_attempts=%#v orders=%#v", packageCalls, result.HostRouteAttempts, result.RelationOrderResults)
+			}
+			persisted := loadApplyStatefile(t, result.StatefilePath).DelegateAttempts()
+			if delegateCalls != test.wantCalls || len(result.DelegateAttempts) != test.wantCalls || len(persisted) != test.wantCalls {
+				t.Fatalf("calls=%d reported=%d persisted=%d, want %d", delegateCalls, len(result.DelegateAttempts), len(persisted), test.wantCalls)
+			}
+			fixture.assertSettings(t, fixture.convergedContent)
+		})
 	}
-	if packageCalls != 1 || delegateCalls != 1 ||
-		len(result.HostRouteAttempts) != 1 ||
-		len(result.RelationOrderResults) != 1 ||
-		result.RelationOrderResults[0].Outcome() != RelationOrderConverged ||
-		len(result.DelegateAttempts) != 1 {
-		t.Fatalf(
-			"package=%d delegate=%d host_attempts=%#v orders=%#v delegates=%#v",
-			packageCalls,
-			delegateCalls,
-			result.HostRouteAttempts,
-			result.RelationOrderResults,
-			result.DelegateAttempts,
-		)
-	}
-	fixture.assertSettings(t, fixture.convergedContent)
-}
-
-func TestExecuteStopsDelegatesAfterDeclarationChanges(t *testing.T) {
-	fixture := writePackageOrderAuthorizationFixtureWithTwoDelegates(t)
-	planned := fixture.initialPlan(t)
-	if len(planned.Reconciliation.Delegates()) != 2 {
-		t.Fatalf(
-			"initial delegates = %#v, want two delegated actions",
-			planned.Reconciliation.Delegates(),
-		)
-	}
-	packageCalls := 0
-	delegateCalls := 0
-	result, err := ExecuteWithOptions(t.Context(), planned, ExecuteOptions{
-		PlanWasDisclosed: true,
-		HostRouteExecutor: fixture.packageExecutor(
-			t,
-			&packageCalls,
-			fixture.postPackageContent,
-		),
-		RelationOrderRiskAuthorizer: func(
-			context.Context,
-			RelationOrderRiskExpansion,
-		) (bool, error) {
-			return true, nil
-		},
-		DelegateExecutor: delegate.NewExecutor(delegate.Options{
-			Runner: func(
-				context.Context,
-				subprocess.CommandRequest,
-			) subprocess.CommandResult {
-				delegateCalls++
-				content, readErr := os.ReadFile(fixture.manifestPath)
-				if readErr != nil {
-					t.Fatalf("read manifest during delegate attempt: %v", readErr)
-				}
-				writeApplyFile(
-					t,
-					fixture.manifestPath,
-					string(content)+"\n# changed after first delegate\n",
-				)
-				return subprocess.CommandResult{
-					Started: true, HasExitCode: true, ExitCode: 0,
-				}
-			},
-		}),
-	})
-	var stale mutation.StalePlanError
-	if !errors.As(err, &stale) {
-		t.Fatalf("ExecuteWithOptions error = %v, want stale disclosed plan", err)
-	}
-	if packageCalls != 1 || delegateCalls != 1 ||
-		len(result.HostRouteAttempts) != 1 ||
-		len(result.RelationOrderResults) != 1 ||
-		result.RelationOrderResults[0].Outcome() != RelationOrderConverged ||
-		len(result.DelegateAttempts) != 1 {
-		t.Fatalf(
-			"package=%d delegate=%d host_attempts=%#v orders=%#v delegates=%#v",
-			packageCalls,
-			delegateCalls,
-			result.HostRouteAttempts,
-			result.RelationOrderResults,
-			result.DelegateAttempts,
-		)
-	}
-	fixture.assertSettings(t, fixture.convergedContent)
 }
 
 type packageOrderAuthorizationFixture struct {

@@ -11,12 +11,6 @@ type RouteWork struct {
 	Promotion   bool
 }
 
-// DelegateWork is one already-classified delegate action.
-type DelegateWork struct {
-	SchedulesAttempt bool
-	Blocked          bool
-}
-
 // Demand is the multidimensional semantic reservation projection. The State
 // Barrier lowers it with selected path shape and platform facts.
 type Demand struct {

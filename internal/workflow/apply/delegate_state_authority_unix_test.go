@@ -108,7 +108,6 @@ func TestDelegateValidatesStateDirBeforeEveryInvocation(t *testing.T) {
 			}),
 			executionGuard:        testApplyExecutionGuard(t, paths),
 			validateBeforeEffects: effects.ValidateBefore,
-			validateStateDir:      effects.forward.ValidateStateDir,
 			statefileAuthority:    authority,
 			projectRoot:           projectRoot,
 		},

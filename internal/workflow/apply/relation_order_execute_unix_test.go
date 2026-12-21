@@ -244,7 +244,7 @@ func TestRelationOrderConvergenceReportsPartialOpenCodeFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{orderClasses: applyOrderScheduleFacts(classes)})
+	schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{orderClasses: classes})
 	demand, err := schedule.full.ReservationDemand()
 	if err != nil || demand.EnsureCalls() != 1 || demand.StateDirValidationCalls() != 0 {
 		t.Fatalf("expected one reservation for both sequences in the class: %+v, %v", demand, err)

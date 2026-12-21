@@ -216,9 +216,7 @@ func scheduledCarrierRemovalTestPlan(
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := syntheticApplyScheduleInput(t, 0)
-	input.carrierRemovals = facts
-	return mustCompileSyntheticApplySchedule(t, input).continuation
+	return mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts}).continuation
 }
 
 func TestRunPersistsCarrierRemovalWithControlBearingStateDir(t *testing.T) {

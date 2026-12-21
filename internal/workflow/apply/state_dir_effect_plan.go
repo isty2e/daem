@@ -12,7 +12,6 @@ import (
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
-	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
@@ -130,42 +129,16 @@ func finalRelationActions(
 	return result, nil
 }
 
-func routeWorks(
-	current durable.Snapshot,
-	actions []reconcile.RelationAction,
-) []operationplan.RouteWork {
-	works := make([]operationplan.RouteWork, 0, len(actions))
-	for _, action := range actions {
-		works = append(works, operationplan.RouteWork{
-			PinChange:   action.Kind() == reconcile.ActionChangePin,
-			InvokesHost: action.InvokesHostRoute(),
-			Global:      action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry,
-			Promotion:   isGlobalCarrierPromotionCandidate(current, action),
-		})
+func routeWork(current durable.Snapshot, action reconcile.RelationAction) operationplan.RouteWork {
+	return operationplan.RouteWork{
+		PinChange:   action.Kind() == reconcile.ActionChangePin,
+		InvokesHost: action.InvokesHostRoute(),
+		Global:      action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry,
+		Promotion:   isGlobalCarrierPromotionCandidate(current, action),
 	}
-	return works
 }
 
-func delegateWorks(actions []reconcile.DelegateAction) []operationplan.DelegateWork {
-	works := make([]operationplan.DelegateWork, 0, len(actions))
-	for _, action := range actions {
-		works = append(works, operationplan.DelegateWork{
-			SchedulesAttempt: action.SchedulesAttempt(),
-			Blocked:          action.Disposition() == reconcile.DelegateBlocked,
-		})
-	}
-	return works
-}
-
-type admittedOrderClass struct {
-	target           target.Target
-	scope            target.Scope
-	classID          string
-	fingerprint      string
-	requiresMutation bool
-}
-
-func admittedOrderClassFacts(current commandPlan) ([]admittedOrderClass, error) {
+func admittedOrderClassFacts(current commandPlan) ([]applyOrderScheduleFact, error) {
 	classes, err := assessedOrderClasses(current.assessment.Orders, current.assessment.ReservationReconciliation().RelationOrders())
 	if err != nil {
 		return nil, err
@@ -176,18 +149,15 @@ func admittedOrderClassFacts(current commandPlan) ([]admittedOrderClass, error) 
 			nativeSequences[selectedOrderSequenceKey(order)] = true
 		}
 	}
-	result := make([]admittedOrderClass, 0, len(classes))
-	for _, class := range classes {
-		admission := class.binding.Admission()
+	result := make([]applyOrderScheduleFact, 0, len(classes))
+	for index, class := range classes {
 		requiresMutation := false
 		for _, decision := range class.decisions {
 			key := relationOrderSequenceKey{decision.ClassID(), decision.SequenceID()}
 			requiresMutation = requiresMutation || decision.RequiresMutation() && !nativeSequences[key]
 		}
-		result = append(result, admittedOrderClass{
-			target: admission.Target(), scope: admission.Capability().Scope(),
-			classID:          string(class.constraint.ClassID()),
-			fingerprint:      class.constraint.Fingerprint(),
+		result = append(result, applyOrderScheduleFact{
+			ref:              applyOrdinalScheduleReference("apply/relation-order", index),
 			requiresMutation: requiresMutation,
 		})
 	}

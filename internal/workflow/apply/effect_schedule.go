@@ -15,13 +15,11 @@ import (
 	"github.com/isty2e/daem/internal/reconcile"
 )
 
-// applyForwardEffectSchedule is the exact Apply-owned structural schedule used
-// for handoff comparison and structural State Barrier lowering. The
-// Effect-owned core is consumed here; rollback and outer continuations remain
-// later migration units.
+// applyForwardEffectSchedule binds the reserved work across replans. Full and
+// final are priced and compared; only the core, carrier removals and final
+// route prefix drive execution cursors.
 type applyForwardEffectSchedule struct {
 	full           operationplan.EffectStructure
-	prefix         operationplan.EffectStructure
 	final          operationplan.EffectStructure
 	continuation   applyContinuationPlan
 	handoff        applyContinuationPlan
@@ -190,15 +188,14 @@ func applyScheduleInputFor(
 	effectSegment operationplan.EffectNode,
 	coreChanged bool,
 ) (applyScheduleInput, error) {
-	_, globalRetirements, err := stateOnlyCarrierClaimRetirements(
-		current.assessment.ReservationReconciliation().CarrierAbsences(),
-	)
+	reserved := current.assessment.ReservationReconciliation()
+	_, globalRetirements, err := stateOnlyCarrierClaimRetirements(reserved.CarrierAbsences())
 	if err != nil {
 		return applyScheduleInput{}, err
 	}
 	_, globalAdoptions, err := stateOnlyCarrierClaimAdoptions(
 		current.assessment.CurrentState,
-		current.assessment.ReservationReconciliation().CarrierAdoptions(),
+		reserved.CarrierAdoptions(),
 	)
 	if err != nil {
 		return applyScheduleInput{}, err
@@ -232,10 +229,6 @@ func applyScheduleInputFor(
 	if err != nil {
 		return applyScheduleInput{}, err
 	}
-	orders := applyOrderScheduleFacts(orderClasses)
-	delegates := applyDelegateScheduleFacts(
-		current.assessment.ReservationReconciliation().Delegates(),
-	)
 	prefix := handoffReservationActions(current)
 	handoffFacts, err := applyCarrierScheduleFactsForOwner(prefix, projectCarrierRetirementContinuation)
 	if err != nil {
@@ -256,12 +249,12 @@ func applyScheduleInputFor(
 		hasGlobalRetirement:     len(globalRetirements) != 0,
 		carrierRemovals:         carrierRemovals,
 		finalRoutes:             finalRoutes,
-		orderClasses:            orders,
+		orderClasses:            orderClasses,
 		mayReclassifyOrder: relationOrderMayReclassifyBeforeExecution(
 			finalRelations,
 			current.assessment.Reconciliation.CarrierAbsences(),
 		),
-		delegates:         delegates,
+		delegates:         reserved.Delegates(),
 		hasGlobalAdoption: len(globalAdoptions) != 0,
 	}, nil
 }
@@ -273,13 +266,13 @@ func applyRouteScheduleFacts(
 	locked lock.File,
 	workDir string,
 ) ([]applyRouteScheduleFact, error) {
-	works := routeWorks(currentState, actions)
 	result := make([]applyRouteScheduleFact, 0, len(actions))
-	for index := range actions {
+	for index, action := range actions {
+		work := routeWork(currentState, action)
 		preflight := applyRoutePreflight{}
-		if works[index].InvokesHost {
+		if work.InvokesHost {
 			command, err := executehostroute.BuildCommand(executehostroute.BuildInput{
-				Action:   actions[index],
+				Action:   action,
 				Lockfile: locked,
 				WorkDir:  workDir,
 			})
@@ -291,39 +284,16 @@ func applyRouteScheduleFacts(
 		}
 		result = append(result, applyRouteScheduleFact{
 			ref:       applyOrdinalScheduleReference(prefix, index),
-			action:    actions[index],
-			work:      works[index],
+			action:    action,
+			work:      work,
 			preflight: preflight,
 		})
 	}
 	return result, nil
 }
 
-func applyOrderScheduleFacts(classes []admittedOrderClass) []applyOrderScheduleFact {
-	result := make([]applyOrderScheduleFact, 0, len(classes))
-	for index, class := range classes {
-		result = append(result, applyOrderScheduleFact{
-			ref:              applyOrdinalScheduleReference("apply/relation-order", index),
-			classID:          class.classID,
-			requiresMutation: class.requiresMutation,
-		})
-	}
-	return result
-}
-
-func applyDelegateScheduleFacts(
-	actions []reconcile.DelegateAction,
-) []applyDelegateScheduleFact {
-	works := delegateWorks(actions)
-	result := make([]applyDelegateScheduleFact, 0, len(actions))
-	for index := range actions {
-		result = append(result, applyDelegateScheduleFact{
-			ref:    applyOrdinalScheduleReference("apply/delegate", index),
-			action: actions[index],
-			work:   works[index],
-		})
-	}
-	return result
+func delegateScheduleReference(index int) string {
+	return applyOrdinalScheduleReference("apply/delegate", index)
 }
 
 // Schedule references identify structural positions only; operation fingerprints
