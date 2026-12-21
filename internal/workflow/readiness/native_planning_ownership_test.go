@@ -9,13 +9,11 @@ import (
 
 	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
-
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
@@ -35,27 +33,16 @@ func nativePlanningKey(t *testing.T, names ...string) output.Footprint {
 	return footprint
 }
 
-func TestOnlyApprovedWholeAdoptionReplacesOrdinaryKeys(t *testing.T) {
-	for _, variant := range []string{"matched", "no consent", "foreign claim", "reserved claim"} {
-		t.Run(variant, func(t *testing.T) {
-			fixture := newNativePlanningFixture(t, target.ScopeGlobal, "extension-settings/test.json")
-			if variant == "foreign claim" || variant == "reserved claim" {
-				fixture.persistBefore(t, fixture.observation.Before, []ownership.Claim{fixture.foreignClaim(t, variant == "reserved claim")})
-			}
-			before := fixture.input.Documents.Evidence().BeforeState()
-			reads, remaining := fixture.reader.reads, fixture.observation.Budget.RemainingBytes()
-			prepared := fixture.adoption(t, variant != "no consent")
-			if variant == "matched" {
-				if prepared.file.Kind() != reconcile.ManagedPathRecord || len(prepared.remainingKeys) != 0 {
-					t.Fatal("matched adoption sent retired ownership through generic key deletion")
-				}
-			} else if !prepared.file.IsBlocked() || len(prepared.remainingKeys) != 1 || !prepared.remainingKeys[0].Equal(before.ManagedAggregates()[0]) {
-				t.Fatal("blocked adoption consumed its prior ownership baseline")
-			}
-			if !fixture.input.Documents.Evidence().BeforeState().Equal(before) || fixture.reader.reads != reads || fixture.observation.Budget.RemainingBytes() != remaining || fixture.observation.Budget.RequireCapturePending() != nil {
-				t.Fatal("mode assessment replaced complete Before, reread ownership or advanced capture")
-			}
-		})
+func TestNativeWholeAdoptionRejectsSourceCheckedAgainstAnotherLock(t *testing.T) {
+	fixture := newNativePlanningFixture(t, target.ScopeProject, "extension-settings/test.json")
+	locked := fixture.input.Lockfile
+	requireNativePreparationFile(t, fixture.sourcePath, []byte(`{"a":2}`))
+	fixture.refreshEpoch(t)
+	input := fixture.assessmentInput()
+	input.Lockfile = locked
+	input.ManageUnmanagedMatches = true
+	if plan, err := Assess(t.Context(), input); err == nil || len(plan.Reconciliation.ManagedPaths()) != 0 || len(plan.NativeSources) != 0 {
+		t.Fatal("a different source epoch authorized the original locked content")
 	}
 }
 
@@ -75,14 +62,13 @@ func TestNativeWholeProducerUsesActualBeforeWithoutHostMutation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				reads, remaining := fixture.reader.reads, fixture.observation.Budget.RemainingBytes()
-				plan := fixture.adoption(t, true)
-				if plan.file.Kind() != reconcile.ManagedPathRecord || len(plan.remainingKeys) != 0 {
+				plan, file := fixture.adoption(t, true)
+				if file.Kind() != reconcile.ManagedPathRecord || len(plan.Reconciliation.Aggregates()) != 0 {
 					t.Fatal("actual qualified source did not produce exact Record adoption")
 				}
 				state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{
-					Before: fixture.observation.Before, ManagedPaths: []reconcile.ManagedPathDecision{plan.file},
-					WholeSources: []lock.LockedSubjectContract{plan.sources[0].SourceContract()}, StateCodec: fixture.codec,
+					Before: fixture.observation.Before, ManagedPaths: plan.Reconciliation.ManagedPaths(),
+					WholeSources: plan.WholeSources, StateCodec: fixture.codec,
 				})
 				if err != nil || len(state.AfterState().ManagedAggregates()) != 0 || len(state.AfterState().ManagedPaths()) != 1 || len(state.AggregateEffects()) != 0 || len(state.WholeAdoptions()) != 1 || len(state.WholeAdoptions()[0].RetiredKeys()) != 1 {
 					t.Fatal("actual Record did not retire only its real keys", err)
@@ -92,8 +78,8 @@ func TestNativeWholeProducerUsesActualBeforeWithoutHostMutation(t *testing.T) {
 				}
 				hostAfter, hostErr := os.ReadFile(fixture.hostPath)
 				registryAfter, registryErr := os.ReadFile(fixture.registryPath)
-				if hostErr != nil || registryErr != nil || !bytes.Equal(hostAfter, fixture.original) || !bytes.Equal(registryBefore, registryAfter) || fixture.reader.reads != reads || fixture.observation.Budget.RemainingBytes() != remaining || fixture.observation.Budget.RequireCapturePending() != nil {
-					t.Fatal("read-only adoption mutated files, reread Registry or changed the allocation")
+				if hostErr != nil || registryErr != nil || !bytes.Equal(hostAfter, fixture.original) || !bytes.Equal(registryBefore, registryAfter) {
+					t.Fatal("read-only adoption changed the file or registry")
 				}
 			})
 		}
@@ -125,11 +111,15 @@ func TestNativeWholeProducerRefusesForcedAdoptionAndLaterBlockers(t *testing.T) 
 					t.Fatal("fixture did not put the allowed own claim before the blocker", err)
 				}
 			}
-			plan := fixture.adoption(t, fault != "no consent")
-			if !plan.file.IsBlocked() || len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) {
-				t.Fatal("native widening forced creation/replacement or ignored ownership")
+			plan, file := fixture.adoption(t, fault != "no consent")
+			keys := plan.Reconciliation.Aggregates()
+			if !file.IsBlocked() || len(keys) != 1 || !keys[0].IsBlocked() {
+				t.Fatal("refused adoption must block both the file and its previous key")
 			}
-			if state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.observation.Before, ManagedPaths: []reconcile.ManagedPathDecision{plan.file}, WholeSources: []lock.LockedSubjectContract{plan.sources[0].SourceContract()}, StateCodec: fixture.codec}); err == nil || state.Validate() == nil {
+			if prior := keys[0].PreviousStates(); len(prior) != 1 || !prior[0].Equal(fixture.observation.Before.ManagedAggregates()[0]) {
+				t.Fatal("refused adoption lost the recorded key")
+			}
+			if state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.observation.Before, ManagedPaths: plan.Reconciliation.ManagedPaths(), WholeSources: plan.WholeSources, StateCodec: fixture.codec}); err == nil || state.Validate() == nil {
 				t.Fatal("blocked adoption exposed usable successor state")
 			}
 		})
@@ -145,16 +135,16 @@ func TestMissingProjectDocumentDoesNotHideCompetingKeyOnWidening(t *testing.T) {
 	}
 	fixture.observe(t)
 
-	plan := fixture.adoption(t, true)
-	if got := plan.file.Reason(); got != reconcile.ReasonOwnershipConflict || len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) {
+	plan, file := fixture.adoption(t, true)
+	if got := file.Reason(); got != reconcile.ReasonOwnershipConflict {
 		t.Fatalf("widening must retain the prior keys and report an ownership conflict, got %s", got)
 	}
-	if !strings.Contains(plan.file.Detail(), foreign.Owner().ManifestPath()) {
-		t.Fatalf("widening did not identify the competing owner: %s", plan.file.Detail())
+	if !strings.Contains(file.Detail(), foreign.Owner().ManifestPath()) {
+		t.Fatalf("widening did not identify the competing owner: %s", file.Detail())
 	}
 	row := fixture.observation.Before.ManagedAggregates()[0]
 	address := row.Contribution().Address()
-	got := plan.control.Plan(row.Subject(), address.Document(), address.Footprint(), true)
+	got := plan.Settings.Plan(row.Subject(), address.Document(), address.Footprint(), true)
 	if got.Reason != reconcile.ReasonOwnershipStateConflict || strings.Contains(got.Detail, foreign.Owner().ManifestPath()) {
 		t.Fatalf("the recorded key depends on the conversion but does not overlap the competitor: %+v", got)
 	}
@@ -287,7 +277,9 @@ func TestNativeOwnershipProjectionRefusesUnknownOrInactiveQueries(t *testing.T) 
 	if _, err := projection.Setting(t.Context(), fixture.observation.Aliases[0], nativePlanningKey(t, "a")); err == nil {
 		t.Fatal("admitted allocation yielded new planning observations")
 	}
-	if result, err := fixture.assessModes(t.Context(), true); err == nil || len(result.sources) != 0 {
+	input := fixture.assessmentInput()
+	input.ManageUnmanagedMatches = true
+	if result, err := Assess(t.Context(), input); err == nil || len(result.NativeSources) != 0 {
 		t.Fatal("inactive capture phase yielded a whole adoption")
 	}
 	var empty journalobservation.OwnershipProjection

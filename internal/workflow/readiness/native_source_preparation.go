@@ -16,7 +16,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -125,7 +124,7 @@ type nativeModes struct {
 	narrowings map[topology.SubjectID]NativeNarrowingActionInput
 }
 
-func (facts nativeAssessmentSources) observeModes(ctx context.Context, before durable.Snapshot, targets reconcile.SelectedTargets, selected reconcile.SelectedProjections, live map[pathRequestKey]observe.ManagedPathEvidence, codecs aggregate.CodecCatalog) (nativeModes, error) {
+func (facts nativeAssessmentSources) observeModes(ctx context.Context, before durable.Snapshot, targets reconcile.SelectedTargets, selected reconcile.SelectedProjections, locked lock.LockedSection, codecs aggregate.CodecCatalog) (nativeModes, error) {
 	history := make(setting.ModeHistory)
 	files := make(map[topology.SubjectID]durable.ManagedPathState)
 	for _, state := range before.ManagedPaths() {
@@ -184,12 +183,10 @@ func (facts nativeAssessmentSources) observeModes(ctx context.Context, before du
 			if err != nil {
 				return nativeModes{}, err
 			}
-			whole, _ := source.WholeProjection()
-			item.Desired, err = projection.WholeFileExpectation(source.SourceContract(), whole)
-			if err != nil {
-				return nativeModes{}, err
+			verified := source.SourceContract()
+			if supply, ok := locked.ExactSupplySubject(verified.EntityID()); !ok || !supply.Equal(verified) {
+				return nativeModes{}, fmt.Errorf("whole adoption source differs from the selected lock")
 			}
-			item.Current = live[pathRequestKey{item.File, doc.AggregateRoot()}]
 		} else {
 			current, _, observed := batch.Document(doc)
 			if !observed {

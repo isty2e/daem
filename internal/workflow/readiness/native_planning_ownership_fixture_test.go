@@ -11,158 +11,59 @@ import (
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
+	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-	"github.com/isty2e/daem/test/testkit/stateimage"
-
-	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/effect/mutation"
-
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
-
-	"github.com/isty2e/daem/internal/assurance/observe"
-	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	ownershipobserve "github.com/isty2e/daem/internal/assurance/observe/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/installation"
-	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/target"
-	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/testkit/stateimage"
 )
 
 var narrowingLimits = configdocument.Limits{MaximumBytes: 1 << 20, MaximumDepth: 64}
 
 type nativePlanningRegistryReader struct {
 	ownershipmutation.RegistryReader
-	reads int
+	reads  int
+	actual ownership.Registry
+}
+
+func (reader *nativePlanningRegistryReader) observed(registry ownership.Registry, err error) (ownership.Registry, error) {
+	reader.reads++
+	reader.actual = registry
+	return registry, err
 }
 
 func (reader *nativePlanningRegistryReader) Load(ctx context.Context) (ownership.Registry, error) {
-	reader.reads++
-	return reader.RegistryReader.Load(ctx)
+	return reader.observed(reader.RegistryReader.Load(ctx))
 }
 
 func (reader *nativePlanningRegistryReader) LoadForClaimRemovals(ctx context.Context, claims []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
-	reader.reads++
-	return reader.RegistryReader.LoadForClaimRemovals(ctx, claims, depth, budget)
+	return reader.observed(reader.RegistryReader.LoadForClaimRemovals(ctx, claims, depth, budget))
 }
 
 func (reader *nativePlanningRegistryReader) LoadForDocuments(ctx context.Context, owner stateauthority.Authority, missing []pathauthority.Provisional, removals []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
-	reader.reads++
-	return reader.RegistryReader.(ownershipmutation.DocumentRegistryReader).LoadForDocuments(ctx, owner, missing, removals, depth, budget)
+	return reader.observed(reader.RegistryReader.(ownershipmutation.DocumentRegistryReader).LoadForDocuments(ctx, owner, missing, removals, depth, budget))
 }
 
-type modeResult struct {
-	sources       []lockobserve.NativeSourceObservation
-	narrowings    []reconcile.NativeNarrowingAction
-	control       setting.Control
-	file          reconcile.ManagedPathDecision
-	remainingKeys []durable.ManagedAggregateState
-}
-
-func (fixture nativePreparationFixture) assessModes(ctx context.Context, consent bool) (modeResult, error) {
-	input := fixture.input
-	batch := input.Documents.Evidence()
-	claims, err := batch.InspectOwnership(ctx)
-	if err != nil {
-		return modeResult{}, err
-	}
-	sources, err := input.SourceEpoch.NativeSources(ctx, input.Environment.ManagedAgentConfigs(), input.Selection)
-	if err != nil {
-		return modeResult{}, err
-	}
-	configs, err := nativeConfigurations(sources, nativeSourceInspection{})
-	if err != nil {
-		return modeResult{}, err
-	}
-	facts := nativeAssessmentSources{input: &NativeAssessmentInput{Documents: &input.Documents}, ownership: claims, configurations: configs}
-
-	live := make(map[pathRequestKey]observe.ManagedPathEvidence)
-	for _, config := range configs {
-		if whole, ok := config.source.WholeProjection(); ok {
-			current, err := nativeWholePathEvidence(ctx, whole.SubjectID(), config.request.Document, batch)
-			if err != nil {
-				return modeResult{}, err
-			}
-			live[pathRequestKey{whole.SubjectID(), config.request.Document.AggregateRoot()}] = current
-		}
-	}
-	facts.requests, err = modeRequests(input.Environment.ManagedAgentConfigs(), configs)
-	if err != nil {
-		return modeResult{}, err
-	}
-	targets, err := reconciliationTargets(input.Selection)
-	if err != nil {
-		return modeResult{}, err
-	}
-	modes, err := facts.observeModes(ctx, batch.BeforeState(), targets, reconcile.SelectedProjections{}, live, input.Codecs)
-	if err != nil {
-		return modeResult{}, err
-	}
-	var registry ownershipobserve.Result
-	for _, change := range modes.plan.Conversions {
-		if err := collectNativeOwnership(ctx, claims, change.Document, output.WholePathFootprint(), &registry); err != nil {
-			return modeResult{}, err
-		}
-		for _, member := range change.Keys {
-			_, key, _ := topologyprojection.AgentConfigKeyIdentity(member.Subject)
-			unit, _ := output.NewKeyFootprint(key)
-			if err := collectNativeOwnership(ctx, claims, member.Document, unit, &registry); err != nil {
-				return modeResult{}, err
-			}
-		}
-	}
-	control, err := setting.NewControl(fixture.observation.Owner, registry.ControlFacts).ResolveModes(modes.plan, consent)
-	if err != nil {
-		return modeResult{}, err
-	}
-	actions, err := modes.renderNarrowings(ctx, control)
-	if err != nil {
-		return modeResult{}, err
-	}
-	_, remaining := control.IndependentContributions(nil, batch.BeforeState().ManagedAggregates())
-	result := modeResult{sources: sources, narrowings: actions, control: control, remainingKeys: remaining}
-	for _, change := range modes.plan.Conversions {
-		if !change.Widening || change.Desired.Subject.IsZero() {
-			continue
-		}
-		rows, err := control.Files([]setting.File{{Origin: setting.DeclaredFile, Installation: installation.Copy{Facts: change.Desired, Current: change.Current, ManageExisting: consent}}})
-		if err != nil {
-			return modeResult{}, err
-		}
-		if len(rows) == 1 {
-			result.file, err = reconcile.NewManagedPathDecision(rows[0])
-			if err != nil {
-				return modeResult{}, err
-			}
-		}
-	}
-	return result, nil
-}
-
-type nativePlanningFixture struct {
-	nativePreparationFixture
-	reader *nativePlanningRegistryReader
-}
-
-func newNativePlanningFixture(t *testing.T, scope target.Scope, path string) nativePlanningFixture {
+func newNativePlanningFixture(t *testing.T, scope target.Scope, path string) nativePreparationFixture {
 	t.Helper()
-	base := newNativePreparationFixtureAt(t, scope, `{"a":1}`, path)
-	narrowing, err := base.assessModes(t.Context(), false)
+	fixture := newNativePreparationFixtureAt(t, scope, `{"a":1}`, path)
+	narrowing, err := Assess(t.Context(), fixture.assessmentInput())
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: base.observation.Before, Narrowings: narrowing.narrowings, StateCodec: base.codec})
+	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.observation.Before, Narrowings: narrowing.Reconciliation.NativeNarrowings(), StateCodec: fixture.codec})
 	if err != nil || len(state.AfterState().ManagedAggregates()) != 1 {
 		t.Fatal("key baseline was not produced by actual narrowing preparation", err)
 	}
-	fixture := nativePlanningFixture{nativePreparationFixture: base}
 	fixture.persistBefore(t, state.AfterState(), nil)
 	requireNativePreparationFile(t, fixture.sourcePath, fixture.original)
 	fixture.config, err = agentconfig.New(agentconfig.Spec{Name: "settings", Source: fixture.config.Source(), Target: fixture.config.Target(), Scope: scope, Path: path, Ownership: agentconfig.OwnershipDocument})
@@ -174,7 +75,7 @@ func newNativePlanningFixture(t *testing.T, scope target.Scope, path string) nat
 	return fixture
 }
 
-func (fixture *nativePlanningFixture) persistBefore(t *testing.T, before durable.Snapshot, extra []ownership.Claim) {
+func (fixture *nativePreparationFixture) persistBefore(t *testing.T, before durable.Snapshot, extra []ownership.Claim) {
 	t.Helper()
 	observed, err := mutation.ObserveDirectoryEntryAuthority(fixture.hostPath)
 	if err != nil {
@@ -239,14 +140,10 @@ func (fixture *nativePlanningFixture) persistBefore(t *testing.T, before durable
 		t.Fatal(err)
 	}
 	requireNativePreparationFile(t, fixture.registryPath, content)
-	if fixture.reader == nil {
-		fixture.reader = &nativePlanningRegistryReader{RegistryReader: fixture.observation.Registry}
-		fixture.observation.Registry = fixture.reader
-	}
 	fixture.observe(t)
 }
 
-func (fixture *nativePlanningFixture) observe(t *testing.T) {
+func (fixture *nativePreparationFixture) observe(t *testing.T) {
 	t.Helper()
 	var err error
 	fixture.input.Documents, err = journalpublication.ObserveNativeDocuments(t.Context(), fixture.observation)
@@ -255,23 +152,36 @@ func (fixture *nativePlanningFixture) observe(t *testing.T) {
 	}
 }
 
-func (fixture nativePlanningFixture) adoption(t *testing.T, consent bool) modeResult {
+func (fixture nativePreparationFixture) adoption(t *testing.T, consent bool) (Assessment, reconcile.ManagedPathDecision) {
 	t.Helper()
-	result, err := fixture.assessModes(t.Context(), consent)
-	if err != nil || len(result.sources) != 1 {
-		t.Fatal("expected an assessed whole-file adoption", err)
+	input := fixture.assessmentInput()
+	input.ManageUnmanagedMatches = consent
+	before := fixture.observation.Before
+	reads, remaining := fixture.reader.reads, fixture.observation.Budget.RemainingBytes()
+	plan, err := Assess(t.Context(), input)
+	if err != nil || len(plan.NativeSources) != 1 || len(plan.WholeSources) != 1 || len(plan.Reconciliation.ManagedPaths()) != 1 {
+		t.Fatal("expected one source-bound whole-file decision", err)
 	}
-	file, ok := result.sources[0].WholeProjection()
-	if !ok {
-		t.Fatal("fixture does not request whole-file ownership")
+	file := plan.Reconciliation.ManagedPaths()[0]
+	requested, ok := plan.NativeSources[0].WholeProjection()
+	if !ok || requested.SubjectID() != file.Subject() {
+		t.Fatal("file decision does not match the requested source")
 	}
-	if result.file.Subject() != file.SubjectID() {
-		t.Fatal("no ownership decision for requested file")
+	if file.Kind() != reconcile.ManagedPathRecord && !file.IsBlocked() {
+		t.Fatal("adoption can only record existing content or refuse it")
 	}
-	return result
+	for _, row := range before.ManagedAggregates() {
+		if plan.Settings.Incorporated(row.Subject()) != (file.Kind() == reconcile.ManagedPathRecord) {
+			t.Fatal("key retirement disagrees with the final file decision")
+		}
+	}
+	if !plan.CurrentState.Equal(before) || !input.Native.Documents.Evidence().BeforeState().Equal(before) || fixture.reader.reads != reads || fixture.observation.Budget.RemainingBytes() != remaining || fixture.observation.Budget.RequireCapturePending() != nil {
+		t.Fatal("assessment changed the baseline, reread ownership or advanced capture")
+	}
+	return plan, file
 }
 
-func (fixture nativePlanningFixture) foreignClaim(t *testing.T, reserved bool) ownership.Claim {
+func foreignOwner(t *testing.T) stateauthority.Authority {
 	t.Helper()
 	root := t.TempDir()
 	statePath := filepath.Join(root, "state.json")
@@ -286,6 +196,12 @@ func (fixture nativePlanningFixture) foreignClaim(t *testing.T, reserved bool) o
 	if err != nil {
 		t.Fatal(err)
 	}
+	return owner
+}
+
+func (fixture nativePreparationFixture) foreignClaim(t *testing.T, reserved bool) ownership.Claim {
+	t.Helper()
+	owner := foreignOwner(t)
 	current, err := fixture.input.Documents.Evidence().Ownership(t.Context())
 	if err != nil {
 		t.Fatal(err)

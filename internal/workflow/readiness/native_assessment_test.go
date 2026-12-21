@@ -1,46 +1,29 @@
 package readiness
 
 import (
-	"context"
+	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
-	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
-	"github.com/isty2e/daem/internal/output"
-
-	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-
+	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	liveobserve "github.com/isty2e/daem/internal/assurance/observe/live"
-
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
-	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
-
 	declarationmanifest "github.com/isty2e/daem/internal/declaration/manifest"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
-
-	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
+	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-
-	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
-
+	"github.com/isty2e/daem/internal/output"
 	managedhostpath "github.com/isty2e/daem/internal/output/hostpath/managed"
 	"github.com/isty2e/daem/internal/output/ownership"
-	"github.com/isty2e/daem/internal/realization/aggregate"
-
-	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
-
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
-
 	mcpcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/mcp"
-
-	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
+	"github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
-
-	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -56,28 +39,16 @@ func TestNativeAssessmentProjectsMissingClaimReasonWithoutLosingItsCause(t *test
 	}
 }
 
-type assessmentRegistryReader struct {
-	ownershipmutation.RegistryReader
-	actual ownership.Registry
-	loads  int
-}
-
-func (reader *assessmentRegistryReader) LoadForClaimRemovals(ctx context.Context, claims []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
-	actual, err := reader.RegistryReader.LoadForClaimRemovals(ctx, claims, depth, budget)
-	if err == nil {
-		reader.actual = actual
-		reader.loads++
+func (fixture nativePreparationFixture) assessmentInput() Input {
+	epoch := NewPersistenceEpochWithBudget(fixture.observation.Before, durablecarrier.EmptyGlobalCarrierClaims(), fixture.observation.Budget)
+	return Input{
+		Context: reconcile.ContextApply, Paths: fixture.paths,
+		Resolver:    liveobserve.DestinationResolver(managedhostpath.Resolver(fixture.paths, nil).Resolve),
+		Environment: fixture.input.Environment, Lockfile: fixture.input.Lockfile, Selection: fixture.input.Selection,
+		SourceEpoch: &fixture.input.SourceEpoch, PersistenceEpoch: &epoch, Codecs: fixture.input.Codecs,
+		HookContributionEncoder: hookcodec.CanonicalHookContribution, MCPContributionEncoder: mcpcodec.CanonicalMCPBindingContribution,
+		Native: &NativeAssessmentInput{Documents: &fixture.input.Documents, Owner: fixture.observation.Owner, Registry: fixture.reader.actual, Budget: fixture.observation.Budget},
 	}
-	return actual, err
-}
-
-func (reader *assessmentRegistryReader) LoadForDocuments(ctx context.Context, owner stateauthority.Authority, missing []pathauthority.Provisional, removals []ownership.Claim, depth int, budget rootedpath.PhysicalTraversalBudget) (ownership.Registry, error) {
-	actual, err := reader.RegistryReader.(ownershipmutation.DocumentRegistryReader).LoadForDocuments(ctx, owner, missing, removals, depth, budget)
-	if err == nil {
-		reader.actual = actual
-		reader.loads++
-	}
-	return actual, err
 }
 
 func TestNativeAssessmentRequiresRetainedStateDocumentsBeforeRetirementPlanning(t *testing.T) {
@@ -106,42 +77,10 @@ func TestNativeAssessmentBorrowsLiveBatchAndOriginalAllocation(t *testing.T) {
 	fixture.input.Environment = nativePreparationEnvironment(t, fixture.config)
 	requireNativePreparationFile(t, fixture.sourcePath, []byte(`{"a":1}`))
 	fixture.refreshEpoch(t)
-	reader := &assessmentRegistryReader{RegistryReader: fixture.observation.Registry}
-	fixture.observation.Registry = reader
-	documents, err := journalpublication.ObserveNativeDocuments(t.Context(), fixture.observation)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err := carrierclaimstore.New(fixture.paths.CarrierClaimRegistryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claims, _, err := store.LoadForSelectedAuthority(t.Context(), fixture.paths.StatefilePath, fixture.paths.ManifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	epoch := NewPersistenceEpochWithBudget(fixture.observation.Before, claims, fixture.observation.Budget)
-	id, _ := aggregate.AgentConfigCodecForSyntax("json")
-	codecs, err := aggregatecodec.ForOperation(t.Context(), []aggregate.CodecContractID{id}, narrowingLimits, narrowingLimits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolver, err := sourceresolution.NewResolver(fixture.paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	locked, err := lockbuild.BuildNativeDocumentsWithOptions(t.Context(), fixture.input.Environment, resolver, lockbuild.Options{}, narrowingLimits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := Input{
-		Context: reconcile.ContextInspect, Paths: fixture.paths,
-		Resolver:    liveobserve.DestinationResolver(managedhostpath.Resolver(fixture.paths, nil).Resolve),
-		Environment: fixture.input.Environment, Lockfile: locked, Selection: fixture.input.Selection,
-		SourceEpoch: &fixture.input.SourceEpoch, PersistenceEpoch: &epoch, Codecs: codecs,
-		HookContributionEncoder: hookcodec.CanonicalHookContribution, MCPContributionEncoder: mcpcodec.CanonicalMCPBindingContribution,
-		Native: &NativeAssessmentInput{Documents: &documents, Owner: fixture.observation.Owner, Registry: reader.actual, Budget: fixture.observation.Budget},
-	}
+	reads := fixture.reader.reads
+	fixture.observe(t)
+	input := fixture.assessmentInput()
+	input.Context = reconcile.ContextInspect
 	remaining := fixture.observation.Budget.RemainingBytes()
 	assessment, err := Assess(t.Context(), input)
 	if err != nil || len(assessment.NativeSources) != 1 || !assessment.CurrentState.Equal(fixture.observation.Before) {
@@ -162,8 +101,8 @@ func TestNativeAssessmentBorrowsLiveBatchAndOriginalAllocation(t *testing.T) {
 			}
 		})
 	}
-	if err := documents.Evidence().ValidateBefore(t.Context()); err != nil || reader.loads != 1 || fixture.observation.Budget.RemainingBytes() != remaining || fixture.observation.Budget.RequireCapturePending() != nil {
-		t.Fatalf("assessment closed/reread/reset the borrowed observation: %v loads=%d", err, reader.loads)
+	if err := input.Native.Documents.Evidence().ValidateBefore(t.Context()); err != nil || fixture.reader.reads-reads != 1 || fixture.observation.Budget.RemainingBytes() != remaining || fixture.observation.Budget.RequireCapturePending() != nil {
+		t.Fatalf("assessment closed/reread/reset the borrowed observation: %v loads=%d", err, fixture.reader.reads-reads)
 	}
 	root := namespacetest.LegacyRoot(t, fixture.observation.Roots, output.RootProject)
 	if err := root.Root.ValidateSelectionBounded(root.SelectedPath, physicalwork.MaximumPhysicalPathDepth, fixture.observation.Budget); err != nil {
@@ -172,5 +111,37 @@ func TestNativeAssessmentBorrowsLiveBatchAndOriginalAllocation(t *testing.T) {
 	input.Native = nil
 	if result, err := Assess(t.Context(), input); err == nil || len(result.NativeSources) != 0 || len(result.Reconciliation.Aggregates()) != 0 {
 		t.Fatalf("default assessment admitted native input or returned a prefix: %v", err)
+	}
+}
+
+func TestBlockedNativeWholeAdoptionRetainsPriorKeysAsBlockedNotRemoval(t *testing.T) {
+	fixture := newNativePlanningFixture(t, target.ScopeProject, "extension-settings/test.json")
+	input := fixture.assessmentInput()
+	input.Context = reconcile.ContextInspect
+	row := fixture.observation.Before.ManagedAggregates()[0]
+	reads, budget := fixture.reader.reads, fixture.observation.Budget.RemainingBytes()
+	assessment, err := Assess(t.Context(), input)
+	if err != nil || len(assessment.NativeSources) != 1 {
+		t.Fatal("inspect whole adoption without consent", err)
+	}
+	result := assessment.Reconciliation
+	files, keys := result.ManagedPaths(), result.Aggregates()
+	if !result.HasErrors() || len(files) != 1 || !files[0].IsBlocked() || len(keys) != 1 || !keys[0].IsBlocked() || len(result.MutatingManagedPaths()) != 0 || len(result.MutatingAggregates()) != 0 {
+		t.Fatal("blocked adoption must deny both the file and its prior keys without mutation")
+	}
+	key := keys[0]
+	if key.MutatesHost() || key.MutatesState() || key.Reason() != files[0].Reason() || len(key.DesiredContributions()) != 0 || len(key.PreviousStates()) != 1 || !key.PreviousStates()[0].Equal(row) {
+		t.Fatal("prior-only blocker invented desired state or lost the real baseline/cause")
+	}
+	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{
+		Before: fixture.observation.Before, ManagedPaths: files, Aggregates: keys,
+		WholeSources: []lock.LockedSubjectContract{assessment.NativeSources[0].SourceContract()}, StateCodec: fixture.codec,
+	})
+	if err == nil || state.Validate() == nil {
+		t.Fatal("blocked native result exposed usable successor state")
+	}
+	current, err := os.ReadFile(fixture.hostPath)
+	if err != nil || !bytes.Equal(current, fixture.original) || fixture.reader.reads != reads || fixture.observation.Budget.RemainingBytes() != budget || fixture.observation.Budget.RequireCapturePending() != nil {
+		t.Fatal("prior-only denial reread Registry, changed allocation or modified the host", err)
 	}
 }

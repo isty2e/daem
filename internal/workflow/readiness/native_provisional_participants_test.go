@@ -64,7 +64,7 @@ func TestFirstMissingNativeDocumentKeepsParticipantFactsWithoutExactClaims(t *te
 				}
 				var expected []ownership.DocumentBinding
 				if hasForeign {
-					expected = append(expected, nativeForeignProjectBinding(t, fixture, outputtest.Parse(t, "shared/peer.json"), fixture.hostPath))
+					expected = append(expected, fixture.projectBinding(t, foreignOwner(t), outputtest.Parse(t, ".pi/peer.json"), fixture.hostPath))
 				}
 				fixture.persistBefore(t, empty, nil)
 				if hasForeign {

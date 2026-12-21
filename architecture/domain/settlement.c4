@@ -162,9 +162,10 @@ model {
         prior key subjects of the same declaration and document. It cannot consume another participant, omit old
         keys, or retarget the file. A blocked decision does not retire its earlier key subjects.
       '''
-      link ../../internal/reconcile/build/setting/mode.go 'Check registrations, participants, content and consent'
+      link ../../internal/reconcile/build/setting/mode.go 'Check registrations and participants'
+      link ../../internal/reconcile/build/setting/file.go 'Decide whether the existing file can be recorded'
       link ../../internal/workflow/readiness/native_source_preparation.go 'Identify both endpoints before filtering the work'
-      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Bind the expected file to its verified source'
+      link ../../internal/reconcile/build/projection/path_binding.go 'Bind the same file request for ordinary installation and adoption'
       link ../../internal/reconcile/agent_config.go 'Retain a blocked conversion even without a visible action'
       link ../../internal/workflow/readiness/native_planning_ownership_test.go 'Actual before evidence without host mutation'
     }

@@ -14,8 +14,8 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-func (p pathInput) ordinaryDecisions(inspect bool, physical control.Checks, installed reconcile.HookAssetUses, scripts reconcile.ScriptPhase, excludedScripts map[topology.SubjectID]bool) ([]reconcile.ManagedPathDecisionInput, error) {
-	purpose, replace := p.purpose, p.replace
+func (p pathInput) ordinaryDecisions(inspect bool, physical control.Checks, scripts reconcile.ScriptPhase, excludedScripts map[topology.SubjectID]bool) ([]reconcile.ManagedPathDecisionInput, error) {
+	purpose, replace, installed := p.purpose, p.replace, scripts.Installed
 	requireFreshSupply := purpose == managedPathExecutionPurpose
 	scripts.Targets, scripts.Selection = p.targets, p.selected
 	selection := managedPathSelection(p.targets)

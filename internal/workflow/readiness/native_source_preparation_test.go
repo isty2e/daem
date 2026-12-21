@@ -8,56 +8,46 @@ import (
 	"path/filepath"
 	"testing"
 
-	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
-
-	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
-
 	"github.com/isty2e/daem/internal/assurance/durable"
-	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
-
-	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
-
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
-	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
-	"github.com/isty2e/daem/test/testkit/stateimage"
-
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
+	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
+	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
+	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
+	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
-
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
-
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
-
+	"github.com/isty2e/daem/internal/realization/lock"
 	lockbuild "github.com/isty2e/daem/internal/realization/lock/build"
 	"github.com/isty2e/daem/internal/realization/profile"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/source"
-
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
-
 	targetselection "github.com/isty2e/daem/internal/target/selection"
+	"github.com/isty2e/daem/test/testkit/stateimage"
 )
 
 type nativeModeFixtureInput struct {
 	Environment desired.Environment
 	Selection   targetselection.Selection
+	Lockfile    lock.File
 	SourceEpoch lockobserve.SourceEpoch
 	Documents   journalpublication.NativeDocumentObservationBatch
 	Codecs      aggregate.CodecCatalog
@@ -65,6 +55,7 @@ type nativeModeFixtureInput struct {
 
 type nativePreparationFixture struct {
 	input        nativeModeFixtureInput
+	reader       *nativePlanningRegistryReader
 	observation  journalobservation.Input
 	config       agentconfig.Config
 	paths        daempaths.Paths
@@ -218,14 +209,15 @@ func newNativePreparationFixtureAt(t *testing.T, scope target.Scope, fragment, n
 	if err != nil {
 		t.Fatal(err)
 	}
-	observation := journalobservation.Input{Owner: owner, Before: loaded, Aliases: []aggregate.DocumentAddress{alias}, Roots: roots, Protection: namespacetest.Reservations(t), Filesystem: storagecommit.Adapter{}, Registry: store, Limits: narrowingLimits, Budget: budget}
+	reader := &nativePlanningRegistryReader{RegistryReader: store}
+	observation := journalobservation.Input{Owner: owner, Before: loaded, Aliases: []aggregate.DocumentAddress{alias}, Roots: roots, Protection: namespacetest.Reservations(t), Filesystem: storagecommit.Adapter{}, Registry: reader, Limits: narrowingLimits, Budget: budget}
 	documents, err := journalpublication.ObserveNativeDocuments(t.Context(), observation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixture := nativePreparationFixture{
 		input:       nativeModeFixtureInput{Environment: environment, Selection: selection, Documents: documents, Codecs: codecs},
-		observation: observation, config: config, paths: paths, sourcePath: sourcePath,
+		observation: observation, reader: reader, config: config, paths: paths, sourcePath: sourcePath,
 		hostPath: hostPath, registryPath: registryPath, original: original, codec: codec,
 	}
 	fixture.refreshEpoch(t)
@@ -242,6 +234,7 @@ func (fixture *nativePreparationFixture) refreshEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixture.input.Lockfile = locked
 	fixture.input.SourceEpoch, err = lockobserve.ResolveNativeDocumentSourceEpoch(t.Context(), fixture.paths, fixture.input.Environment, locked, fixture.input.Selection, narrowingLimits)
 	if err != nil {
 		t.Fatal(err)
@@ -268,19 +261,20 @@ func TestNativeSourcePreparationConsumesActualWholeBeforeGenericRemoval(t *testi
 					t.Fatal(err)
 				}
 				remainingBytes := fixture.observation.Budget.RemainingBytes()
-				prepared, err := fixture.assessModes(t.Context(), false)
-				if err != nil || len(prepared.sources) != 1 || len(prepared.narrowings) != 1 || !prepared.control.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
+				prepared, err := Assess(t.Context(), fixture.assessmentInput())
+				actions := prepared.Reconciliation.NativeNarrowings()
+				if err != nil || len(prepared.NativeSources) != 1 || len(actions) != 1 || !prepared.Settings.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
 					t.Fatal("real source and persisted whole baseline did not form a pre-removal transition", err)
 				}
-				action := prepared.narrowings[0]
+				action := actions[0]
 				if !action.Baseline().Equal(fixture.observation.Before.ManagedPaths()[0]) || !bytes.Equal(action.CurrentDocument().Content(), fixture.original) {
 					t.Fatal("partition lost actual before state or original bytes")
 				}
 				_, hasPlan := action.KeyPlan()
-				if hasPlan == (fragment == `{}`) || (len(prepared.sources[0].Projections()) == 0) != (fragment == `{}`) {
+				if hasPlan == (fragment == `{}`) || (len(prepared.NativeSources[0].Projections()) == 0) != (fragment == `{}`) {
 					t.Fatal("empty source became absent intent or a content deletion")
 				}
-				state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.input.Documents.Evidence().BeforeState(), Narrowings: prepared.narrowings, StateCodec: fixture.codec})
+				state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: fixture.input.Documents.Evidence().BeforeState(), Narrowings: actions, StateCodec: fixture.codec})
 				if err != nil || len(state.ManagedPathEffects()) != 0 || len(state.AfterState().ManagedPaths()) != 0 || len(state.Narrowings()) != 1 || (len(state.AfterState().ManagedAggregates()) == 0) != (fragment == `{}`) {
 					t.Fatal("produced narrowing lost its state-only release or manufactured whole deletion", err)
 				}
@@ -315,8 +309,8 @@ func TestNativeSourcePreparationFailureHasNoUsablePrefix(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prepared, err := fixture.assessModes(ctx, false)
-			if err == nil || len(prepared.narrowings) != 0 || len(prepared.sources) != 0 {
+			prepared, err := Assess(ctx, fixture.assessmentInput())
+			if err == nil || len(prepared.Reconciliation.NativeNarrowings()) != 0 || len(prepared.NativeSources) != 0 {
 				t.Fatal("failed readiness exposed a usable source/action/state prefix", err)
 			}
 			if fault == "canceled" && !errors.Is(err, context.Canceled) {
@@ -358,15 +352,17 @@ func TestNativeSourcePreparationPreservesOtherRowsInCompleteBefore(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.input.Documents, err = journalpublication.ObserveNativeDocuments(t.Context(), fixture.observation)
+	address, err := aggregate.NewDocumentAddress(config.Target(), config.Scope(), placement.Destination())
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := fixture.assessModes(t.Context(), false)
-	if err != nil || len(prepared.narrowings) != 1 || prepared.control.Incorporated(other.Subject()) || !fixture.input.Documents.Evidence().BeforeState().Equal(complete) {
+	fixture.observation.Aliases = append(fixture.observation.Aliases, address)
+	fixture.observe(t)
+	prepared, err := Assess(t.Context(), fixture.assessmentInput())
+	if err != nil || len(prepared.Reconciliation.NativeNarrowings()) != 1 || prepared.Settings.Incorporated(other.Subject()) || !fixture.input.Documents.Evidence().BeforeState().Equal(complete) {
 		t.Fatal("narrowing consumed unrelated state or truncated canonical before", err)
 	}
-	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: complete, Narrowings: prepared.narrowings, StateCodec: fixture.codec})
+	state, err := effectpreparation.PrepareNativeApplyState(t.Context(), effectpreparation.NativeApplyStateInput{Before: complete, Narrowings: prepared.Reconciliation.NativeNarrowings(), StateCodec: fixture.codec})
 	if err != nil || len(state.AfterState().ManagedPaths()) != 1 || !state.AfterState().ManagedPaths()[0].Equal(other) {
 		t.Fatal("state consumer lost a row outside the narrowing", err)
 	}

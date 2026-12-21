@@ -81,13 +81,13 @@ func pathPlacements(expected []ManagedPathExpectation) []reconcile.ManagedPathDe
 
 // Compute collisions before separating ordinary installations from settings.
 // Neither owner may disregard a competing, unselected placement.
-func bindPaths(input ManagedPathInput, purpose managedPathDecisionPurpose, replace *topologyprojection.FileReplacementSelection) (pathInput, pathInput, error) {
+func bindPaths(input ManagedPathInput) (pathInput, pathInput, error) {
 	evidence, err := managedPathEvidenceIndex(input.Evidence)
 	if err != nil {
 		return pathInput{}, pathInput{}, err
 	}
 	var observations map[topology.SubjectID]observe.ExactSupplyObservation
-	if purpose == managedPathExecutionPurpose {
+	if input.purpose == managedPathExecutionPurpose {
 		observations, err = managedPathSupplyObservationIndex(input.SupplyObservations)
 		if err != nil {
 			return pathInput{}, pathInput{}, err
@@ -95,9 +95,9 @@ func bindPaths(input ManagedPathInput, purpose managedPathDecisionPurpose, repla
 	}
 	requested := pathPlacements(input.Expectations)
 	ordinary := pathInput{
-		proofs: make(map[topology.SubjectID]pathProof), evidence: evidence, purpose: purpose, replace: replace,
+		proofs: make(map[topology.SubjectID]pathProof), evidence: evidence, purpose: input.purpose, replace: input.replace,
 		targets: input.SelectedTargets, selected: input.SelectedProjections, manageExisting: input.ManageUnmanagedMatches,
-		conflicts: managedPathAddressConflicts(requested, input.States), constraints: input.Constraints,
+		conflicts: managedPathAddressConflicts(requested, input.States),
 	}
 	files := ordinary
 	files.proofs = make(map[topology.SubjectID]pathProof)
@@ -113,7 +113,7 @@ func bindPaths(input ManagedPathInput, purpose managedPathDecisionPurpose, repla
 			return pathInput{}, pathInput{}, fmt.Errorf("invalid or duplicate managed path expectation[%d] for subject %q", i, facts.Subject)
 		}
 		selected := p.includes(facts.Subject) && slices.ContainsFunc(facts.ConsumerTargets, p.targets.Contains)
-		proof, err := bindPathSource(input.Locked, input.Expectations[i], &facts, observations, purpose, selected, input.Context == reconcile.ContextInspect)
+		proof, err := bindPathSource(input.Locked, input.Expectations[i], &facts, observations, input.purpose, selected, input.Context == reconcile.ContextInspect)
 		if err != nil {
 			return pathInput{}, pathInput{}, err
 		}
@@ -222,15 +222,11 @@ func (p pathInput) fileRequests() ([]setting.File, error) {
 			facts.Previous = &state
 		}
 		proof := p.proofs[facts.Subject]
-		file := setting.File{
+		files = append(files, setting.File{
 			Origin: setting.DeclaredFile, Inventory: inventory, Installation: p.copyAt(facts, proof),
 			Membership: proof.membership, Source: proof.source,
 			Collision: p.conflicting(facts), PreviousUnselected: ok && !p.selected.Includes(state.Subject()),
-		}
-		if hold, held := p.constraints.holds[facts.Subject]; held {
-			file.Exclusion = hold.finding()
-		}
-		files = append(files, file)
+		})
 	}
 	for _, facts := range p.unexpected {
 		if !slices.ContainsFunc(facts.ConsumerTargets, p.targets.Contains) {
@@ -244,8 +240,7 @@ func (p pathInput) fileRequests() ([]setting.File, error) {
 		if _, ok := accounted[subject]; ok || !p.includes(subject) {
 			continue
 		}
-		hold, held := p.constraints.holds[subject]
-		if !slices.ContainsFunc(state.ConsumerTargets(), p.targets.Contains) && !(held && hold.detail != "") {
+		if !slices.ContainsFunc(state.ConsumerTargets(), p.targets.Contains) {
 			continue
 		}
 		current := p.evidence[managedPathEvidenceKey{subject: subject, destination: state.Destination()}]
@@ -254,18 +249,10 @@ func (p pathInput) fileRequests() ([]setting.File, error) {
 			consumers = state.ConsumerTargets()
 		}
 		facts := installation.RecordedSite(state, current, consumers)
-		file := setting.File{
+		files = append(files, setting.File{
 			Origin: setting.RecordedFileOnly, Inventory: inventory, Collision: p.conflicting(facts),
 			Installation: installation.Copy{Facts: facts, Current: current, Replace: p.replace != nil},
-		}
-		if held && hold.detail != "" {
-			file.Exclusion = hold.finding()
-		} else if held {
-			file.ProtectInstalled = hold.finding()
-		} else if inventory && len(exclusionsAt(state, p.constraints.excluded[subject]).targets(state)) != 0 {
-			file.ProtectInstalled = control.Finding{Reason: reconcile.ReasonDestinationConflict, Detail: "management is recorded; inspect the exclusion with daem status"}
-		}
-		files = append(files, file)
+		})
 	}
 	return files, nil
 }

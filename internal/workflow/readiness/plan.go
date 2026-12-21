@@ -30,14 +30,14 @@ type assessmentPlanInput struct {
 	carrierIntents         reconcilehostroute.CarrierIntents
 	selectedTargets        reconcile.SelectedTargets
 	selectedProjections    reconcile.SelectedProjections
-	supplyObservations     []observe.ExactSupplyObservation
 	currentState           durable.Snapshot
 	globalCarrierClaims    durablecarrier.GlobalCarrierClaims
 	allCarrierClaims       []durablecarrier.ManagedCarrierClaim
 	manageUnmanagedMatches bool
 	codecs                 aggregate.CodecCatalog
 	operationContext       reconcile.OperationContext
-	managedInputs          managedPathPlanningInputs
+	installations          reconcileprojection.BoundPaths
+	expectations           []reconcileprojection.ManagedPathExpectation
 	aggregateInputs        managedAggregatePlanningInputs
 	installedHookUses      reconcile.HookAssetUses
 	desiredHookUses        reconcile.HookAssetUses
@@ -45,7 +45,6 @@ type assessmentPlanInput struct {
 	owner                  stateauthority.Authority
 	ownerReference         pathauthority.Reference
 	ownershipObservations  []observe.OwnershipObservation
-	settings               setting.Control
 	relationObservations   relationobserve.Batch
 	extensionOrderFacts    []extensionOrderObservation
 	mcpContracts           []lock.LockedSubjectContract
@@ -60,7 +59,7 @@ func planOutputs(ctx context.Context, input assessmentPlanInput) (reconcile.Resu
 	layout := input.aggregateInputs.documents
 	reads := reconcileprojection.DocumentEvidence{
 		Evidence: input.aggregateInputs.evidence, Failures: input.aggregateInputs.failures, Preconditions: input.aggregateInputs.preconditions,
-		Settings: input.settings, Codecs: input.codecs,
+		Settings: input.installations.Settings, Codecs: input.codecs,
 	}
 	aggregates, err := reads.Assess(layout, input.manageUnmanagedMatches, input.aggregateInputs.hookProposals)
 	if err != nil {
@@ -105,7 +104,7 @@ func planOutputs(ctx context.Context, input assessmentPlanInput) (reconcile.Resu
 	}
 	return reconcile.ResultInput{
 		Context: input.operationContext, ManagedPaths: managedPaths, Aggregates: aggregates,
-		NativeNarrowings: input.nativeNarrowings, ConversionMoves: input.settings.ConversionMoves(),
+		NativeNarrowings: input.nativeNarrowings, ConversionMoves: input.installations.Settings.ConversionMoves(),
 		Delegates: delegateActions,
 	}, nil
 }

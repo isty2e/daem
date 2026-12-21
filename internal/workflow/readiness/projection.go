@@ -14,29 +14,16 @@ import (
 )
 
 func planInstallations(input assessmentPlanInput, aggregates []reconcile.AggregateDecision) ([]reconcile.ManagedPathDecision, error) {
-	expectations, constraints, err := ordinaryPathExpectations(input.environment, input.locked.Locked, reconcileprojection.ManagedPathReleaseInput{
+	constraints, err := ordinaryPathConstraints(input.environment, input.locked.Locked, reconcileprojection.ManagedPathReleaseInput{
 		Context: input.operationContext,
 		Paths:   input.currentState.ManagedPaths(), SelectedTargets: input.selectedTargets, SelectedProjections: input.selectedProjections,
-		Control: input.settings.Physical,
-	})
+		Control: input.installations.Settings.Physical,
+	}, input.expectations)
 	if err != nil {
 		return nil, fmt.Errorf("derive managed path lock expectations: %w", err)
 	}
-	managedPaths, err := reconcileprojection.BuildManagedPathDecisions(reconcileprojection.ManagedPathInput{
-		Context:             input.operationContext,
-		Locked:              input.locked.Locked,
-		Expectations:        expectations,
-		Constraints:         constraints,
-		SelectedTargets:     input.selectedTargets,
-		SelectedProjections: input.selectedProjections,
-		SupplyObservations:  input.supplyObservations,
-		States:              input.managedInputs.states, Evidence: input.managedEvidence,
-		ManageUnmanagedMatches: input.manageUnmanagedMatches,
-		InstalledHookUses:      input.installedHookUses,
-		Scripts:                reconcile.NewScriptPhase(input.aggregateInputs.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections),
-		ExcludedScripts:        excludedScripts(input.environment),
-		Settings:               input.settings,
-	})
+	scripts := reconcile.NewScriptPhase(input.aggregateInputs.hooks, input.installedHookUses, input.desiredHookUses, aggregates, input.selectedTargets, input.selectedProjections)
+	managedPaths, err := input.installations.Decisions(input.managedEvidence, constraints, scripts, excludedScripts(input.environment))
 	if err != nil {
 		return nil, fmt.Errorf("build managed path decisions: %w", err)
 	}

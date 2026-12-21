@@ -3,6 +3,7 @@ package readiness
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -32,6 +33,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
+	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
@@ -419,22 +421,32 @@ func buildAssessment(
 	if err := aggregateInputs.checkSeparation(ctx, paths, resolver, selectedTargets, projections, settings, operationContext == reconcile.ContextInspect); err != nil {
 		return Assessment{}, err
 	}
-	var narrowings []reconcile.NativeNarrowingAction
+	var modes nativeModes
 	if len(native) != 0 && currentState.ContainsAgentConfig() {
-		modes, err := native[0].observeModes(ctx, currentState, selectedTargets, projections, pathReads.retained, codecs)
+		modes, err = native[0].observeModes(ctx, currentState, selectedTargets, projections, locked.Locked, codecs)
 		if err != nil {
 			return Assessment{}, err
 		}
-		settings, err = settings.ResolveModes(modes.plan, manageUnmanagedMatches)
-		if err != nil {
-			return Assessment{}, err
-		}
-		narrowings, err = modes.renderNarrowings(ctx, settings)
-		if err != nil {
-			return Assessment{}, err
-		}
-		ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
 	}
+	expectations, err := managedPathExpectations(environment, locked.Locked)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("derive managed path lock expectations: %w", err)
+	}
+	installations, err := (reconcileprojection.ManagedPathInput{
+		Context: operationContext, Locked: locked.Locked, Expectations: expectations,
+		SelectedTargets: selectedTargets, SelectedProjections: projections, SupplyObservations: supplyObservations,
+		States: states, Evidence: slices.Collect(maps.Values(pathReads.retained)),
+		ManageUnmanagedMatches: manageUnmanagedMatches, Settings: settings,
+	}).Bind(modes.plan)
+	if err != nil {
+		return Assessment{}, fmt.Errorf("build managed path decisions: %w", err)
+	}
+	settings = installations.Settings
+	narrowings, err := modes.renderNarrowings(ctx, settings)
+	if err != nil {
+		return Assessment{}, err
+	}
+	ownershipResult.Observations = modes.ordinaryObservations(settings, ownershipResult.Observations)
 
 	if err := aggregateInputs.observeForPlanning(ctx, resolver, locked.Locked, selectedTargets, codecs, physicalBudget, AssessmentReadPurpose(operationContext), projections, settings, native...); err != nil {
 		return Assessment{}, err
@@ -468,15 +480,14 @@ func buildAssessment(
 	planInput := assessmentPlanInput{
 		paths: paths, environment: environment, locked: locked,
 		selectedTargets: selectedTargets, selectedProjections: projections,
-		supplyObservations: supplyObservations, currentState: currentState,
+		expectations: expectations, currentState: currentState,
 		globalCarrierClaims: globalCarrierClaims, allCarrierClaims: allCarrierClaims,
 		manageUnmanagedMatches: manageUnmanagedMatches, codecs: codecs,
 		operationContext: operationContext,
-		managedInputs:    managedInputs, aggregateInputs: aggregateInputs, managedEvidence: managedEvidence,
+		installations:    installations, aggregateInputs: aggregateInputs, managedEvidence: managedEvidence,
 		installedHookUses: installedUses, desiredHookUses: desiredUses,
 		owner: ownershipResult.Owner, ownerReference: ownershipResult.OwnerReference,
 		ownershipObservations: ownershipResult.Observations,
-		settings:              settings,
 		nativeNarrowings:      narrowings,
 	}
 	if len(native) != 0 {

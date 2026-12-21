@@ -25,6 +25,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
+	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/source"
 	"github.com/isty2e/daem/internal/supply/source/sourcetest"
@@ -33,6 +34,23 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/test/ownershiptest"
 )
+
+func testInstallations(env desired.Environment, before durable.Snapshot, input reconcileprojection.ManagedPathInput) ([]reconcile.ManagedPathDecision, error) {
+	expected, err := managedPathExpectations(env, input.Locked)
+	if err != nil {
+		return nil, err
+	}
+	input.Expectations, input.States = expected, before.ManagedPaths()
+	bound, err := input.Bind(setting.ModePlan{})
+	if err != nil {
+		return nil, err
+	}
+	return planInstallations(assessmentPlanInput{
+		environment: env, currentState: before, locked: lock.File{Locked: input.Locked},
+		selectedTargets: input.SelectedTargets, selectedProjections: input.SelectedProjections,
+		operationContext: input.Context, expectations: expected, installations: bound,
+	}, nil)
+}
 
 func TestSharedInstructionRelease(t *testing.T) {
 	consumers := []target.Target{target.TargetCodex, target.TargetPi}
@@ -95,9 +113,7 @@ func TestSharedInstructionRelease(t *testing.T) {
 
 	env := desiredtest.Environment(t, pathReleaseSpec(t, shared, consumers...))
 	input := releaseInput(t, before, consumers)
-	if paths, err := planInstallations(assessmentPlanInput{
-		currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, environment: env, selectedTargets: input.SelectedTargets,
-	}, nil); err == nil || len(paths) != 0 {
+	if paths, err := testInstallations(env, before, reconcileprojection.ManagedPathInput{SelectedTargets: input.SelectedTargets}); err == nil || len(paths) != 0 {
 		t.Fatalf("pending handoff reached ordinary planning: %v, %v", paths, err)
 	}
 	seen := recordedEvidence(t, shared, true)
@@ -199,10 +215,9 @@ func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, se
 		t.Fatalf("hold must retain management: %#v, %v", plan, err)
 	}
 	current := recordedEvidence(t, before.ManagedPaths()[0], true)
-	paths, err := planInstallations(assessmentPlanInput{
-		environment: env, currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
-		selectedTargets: input.SelectedTargets,
-	}, nil)
+	paths, err := testInstallations(env, before, reconcileprojection.ManagedPathInput{
+		Evidence: current, Settings: ownershiptest.UnclaimedPaths(current...), SelectedTargets: input.SelectedTargets,
+	})
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("expected a blocked path: %v, %v", paths, err)
 	}
@@ -216,11 +231,10 @@ func assertPathHeld(t *testing.T, before durable.Snapshot, spec desired.Spec, se
 func assertOrdinaryRemoval(t *testing.T, before durable.Snapshot, spec desired.Spec, selected []target.Target) {
 	t.Helper()
 	current := recordedEvidence(t, before.ManagedPaths()[0], true)
-	paths, err := planInstallations(assessmentPlanInput{
-		environment: desiredtest.Environment(t, spec), currentState: before, managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()},
-		managedEvidence: current, settings: ownershiptest.UnclaimedPaths(current...),
-		selectedTargets: releaseInput(t, before, selected).SelectedTargets,
-	}, nil)
+	paths, err := testInstallations(desiredtest.Environment(t, spec), before, reconcileprojection.ManagedPathInput{
+		Evidence: current, Settings: ownershiptest.UnclaimedPaths(current...),
+		SelectedTargets: releaseInput(t, before, selected).SelectedTargets,
+	})
 	if err != nil || len(paths) != 1 || paths[0].Kind() != reconcile.ManagedPathRemove {
 		t.Fatalf("unrelated exclusion blocked ordinary removal: %v, %v", paths, err)
 	}
@@ -312,7 +326,7 @@ func TestInstructionLastUseAfterChangeOfAddress(t *testing.T) {
 	}
 }
 
-func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) assessmentPlanInput {
+func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash) (desired.Environment, reconcileprojection.ManagedPathInput) {
 	t.Helper()
 	env := desiredtest.Environment(t, spec)
 	spec.Unmanaged = desired.UnmanagedSet{}
@@ -338,11 +352,7 @@ func instructionPlan(t *testing.T, spec desired.Spec, hash artifact.ContentHash)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return assessmentPlanInput{
-		environment:        env,
-		locked:             contracted,
-		supplyObservations: []observe.ExactSupplyObservation{observed},
-	}
+	return env, reconcileprojection.ManagedPathInput{Locked: contracted.Locked, SupplyObservations: []observe.ExactSupplyObservation{observed}}
 }
 
 func TestSharedInstructionOrdinaryAdoption(t *testing.T) {
@@ -379,14 +389,14 @@ func TestSharedInstructionOrdinaryAdoption(t *testing.T) {
 				Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
 				Scope: target.ScopeProject, Targets: test.targets, Renderings: test.renderings,
 			})}
-			input := instructionPlan(t, spec, placement.ContentHash())
-			input.selectedProjections = selected
-			input.selectedTargets = releaseInput(t, input.currentState, []target.Target{codex}).SelectedTargets
-			input.managedEvidence = recordedEvidence(t, placement, test.present)
-			input.settings = ownershiptest.UnclaimedPaths(input.managedEvidence...)
-			input.manageUnmanagedMatches = true
+			env, input := instructionPlan(t, spec, placement.ContentHash())
+			input.SelectedProjections = selected
+			input.SelectedTargets = releaseInput(t, durable.Snapshot{}, []target.Target{codex}).SelectedTargets
+			input.Evidence = recordedEvidence(t, placement, test.present)
+			input.Settings = ownershiptest.UnclaimedPaths(input.Evidence...)
+			input.ManageUnmanagedMatches = true
 
-			paths, err := planInstallations(input, nil)
+			paths, err := testInstallations(env, durable.Snapshot{}, input)
 			if err != nil || len(paths) != 1 {
 				t.Fatalf("want one path, got %d, %v", len(paths), err)
 			}
@@ -413,16 +423,14 @@ func TestSharedInstructionStaysManaged(t *testing.T) {
 		Name: "guide", Source: sourcetest.Local(t, "notes.md", source.LocalSourceModeVendor),
 		Scope: target.ScopeProject, Targets: consumers,
 	})}
-	base := instructionPlan(t, spec, artifact.HashFileContent([]byte("new")))
+	env, base := instructionPlan(t, spec, artifact.HashFileContent([]byte("new")))
 	step := func(current durable.Snapshot, selected []target.Target, want reconcile.ManagedPathDecisionKind, recorded []target.Target) durable.Snapshot {
 		t.Helper()
 		input := base
-		input.currentState = current
-		input.managedInputs.states = current.ManagedPaths()
-		input.managedEvidence = recordedEvidence(t, input.managedInputs.states[0], true)
-		input.settings = ownershiptest.UnclaimedPaths(input.managedEvidence...)
-		input.selectedTargets = releaseInput(t, current, selected).SelectedTargets
-		paths, err := planInstallations(input, nil)
+		input.Evidence = recordedEvidence(t, current.ManagedPaths()[0], true)
+		input.Settings = ownershiptest.UnclaimedPaths(input.Evidence...)
+		input.SelectedTargets = releaseInput(t, current, selected).SelectedTargets
+		paths, err := testInstallations(env, current, input)
 		if err != nil || len(paths) != 1 || paths[0].Kind() != want || !slices.Equal(paths[0].ConsumerTargets(), recorded) {
 			t.Fatalf("selection %v: want %s for %v, got %v, %v", selected, want, recorded, paths, err)
 		}
@@ -506,11 +514,9 @@ func TestGlobalPathReleaseRequiresExactOwnManagement(t *testing.T) {
 			t.Fatalf("unqualified release: %#v, %v", plan, err)
 		}
 
-		paths, err := planInstallations(assessmentPlanInput{
-			operationContext: reconcile.ContextInspect, environment: env, currentState: before,
-			managedInputs: managedPathPlanningInputs{states: before.ManagedPaths()}, selectedTargets: input.SelectedTargets,
-			settings: settings,
-		}, nil)
+		paths, err := testInstallations(env, before, reconcileprojection.ManagedPathInput{
+			Context: reconcile.ContextInspect, SelectedTargets: input.SelectedTargets, Settings: settings,
+		})
 		if err != nil || len(paths) != 1 || !paths[0].Reason().IsOwnershipBlock() {
 			t.Fatalf("inspection should show the held path: %+v, %v", paths, err)
 		}

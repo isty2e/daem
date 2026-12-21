@@ -54,22 +54,22 @@ func TestNativeSourcePartitionPreservesActualAbsenceAndOtherIntent(t *testing.T)
 				}
 			}
 			fixture.refreshEpoch(t)
-			prepared, err := fixture.assessModes(t.Context(), false)
+			prepared, err := Assess(t.Context(), fixture.assessmentInput())
 			wantMoves := 0
 			if variant == "retargeted" {
 				wantMoves = 1
 			}
-			if got := len(prepared.control.ConversionMoves()); got != wantMoves {
+			if got := len(prepared.Reconciliation.ConversionMoves()); got != wantMoves {
 				t.Fatalf("incompatible conversions: %d, err: %v", got, err)
 			}
-			if err != nil || len(prepared.narrowings) != 0 || prepared.control.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
+			if err != nil || len(prepared.Reconciliation.NativeNarrowings()) != 0 || prepared.Settings.Incorporated(fixture.observation.Before.ManagedPaths()[0].Subject()) {
 				t.Fatal("absence, whole intent or a different declaration consumed prior ownership", err)
 			}
 			wantSources := 1
 			if variant == "declaration removed" || variant == "unselected" {
 				wantSources = 0
 			}
-			if len(prepared.sources) != wantSources {
+			if len(prepared.NativeSources) != wantSources {
 				t.Fatal("selected source coverage changed")
 			}
 		})
@@ -94,8 +94,8 @@ func TestNativeSourcePartitionDiscardsEarlierValidSourceOnLaterFailure(t *testin
 		t.Fatal("first source must actually remain usable", err)
 	}
 	requireNativePreparationFile(t, secondPath, []byte(`{"changed":true}`))
-	prepared, err := fixture.assessModes(t.Context(), false)
-	if err == nil || len(prepared.sources) != 0 || len(prepared.narrowings) != 0 {
+	prepared, err := Assess(t.Context(), fixture.assessmentInput())
+	if err == nil || len(prepared.NativeSources) != 0 || len(prepared.Reconciliation.NativeNarrowings()) != 0 {
 		t.Fatal("late source failure returned a usable earlier prefix", err)
 	}
 }
