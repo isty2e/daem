@@ -378,8 +378,7 @@ func nativeRecordCanonical(t *testing.T, raw string) string {
 
 func preparedNativeFixture(t *testing.T) (nativeRecordFixture, Native, journaldocument.Comparison) {
 	t.Helper()
-	fixture := nativeJournalFixture(t)
-	return preparedNativeFixtureFor(t, fixture, aggregate.ExistingDocument([]byte(`{"model":true,"outside":1}`)))
+	return preparedNativeFixtureFor(t, nativeJournalFixture(t))
 }
 
 func preparedParticipant(t *testing.T, fixture nativeRecordFixture) compose.Participant {
@@ -404,52 +403,16 @@ func preparedComparisonInput(comparison journaldocument.Comparison) journaldocum
 	return journaldocument.ComparisonInput{Before: comparison.BeforeDocument(), Expected: comparison.ExpectedDocument(), BeforeMode: comparison.BeforeMode(), ExpectedMode: expectedMode, Limits: comparison.Limits()}
 }
 
-func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture, before aggregate.Document) (nativeRecordFixture, Native, journaldocument.Comparison) {
+func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture) (nativeRecordFixture, Native, journaldocument.Comparison) {
 	t.Helper()
-	row := fixture.after.ManagedAggregates()[0]
-	contract := row.Contribution().Contract()
-	codec, found := fixture.codecs.Lookup(contract.CodecContractID())
-	if !found {
-		t.Fatal("fixture codec missing")
-	}
-	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{contract})
+	group := fixture.record.DocumentGroups[0]
+	comparison, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{
+		Before: fixture.original, Expected: fixture.expected, Limits: fixture.limits,
+		BeforeMode: group.Original.Mode, ExpectedMode: group.Expected.Mode,
+	}, []compose.Participant{preparedParticipant(t, fixture)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, failure := codec.Read(before, selection)
-	if failure != nil {
-		t.Fatal(failure)
-	}
-	item, err := aggregate.NewSubjectContribution(row.Subject(), row.Contribution())
-	if err != nil {
-		t.Fatal(err)
-	}
-	set, err := aggregate.NewContributionSet([]aggregate.SubjectContribution{item})
-	if err != nil {
-		t.Fatal(err)
-	}
-	intent, err := aggregate.NewProjectionIntent(baseline.States()[0], &set)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := aggregate.NewPlan(baseline, []aggregate.ProjectionIntent{intent})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := compose.NewProjectionEdit(codec, plan, configdocument.JSON, []output.KeyPath{contract.Address().KeyPath()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mode := recovery.NewPermissionMode(0o600)
-	var beforeMode *recovery.PermissionMode
-	if before.Exists() {
-		beforeMode = mode
-	}
-	candidate, err := journaldocument.PrepareSelected(t.Context(), journaldocument.SelectedPreparationInput{Before: before, BeforeMode: beforeMode, ExpectedMode: mode, Limits: fixture.limits}, []compose.ProjectionEdit{edit}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.withImages(t, before, candidate.Document())
 	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +421,7 @@ func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture, before 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture, decoded, candidate.Comparison()
+	return fixture, decoded, comparison
 }
 
 func selectionNativeRow(t *testing.T, contract aggregate.ProjectionContract, value string) durable.ManagedAggregateState {

@@ -118,7 +118,8 @@ func TestQualifiedNativeRecordRejectsTwoLogicalGroupsAtOneActualFile(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	comparison := publishedNativeComparison(t, fixture.comparison.BeforeDocument(), other, fixture.read.Codecs, fixture.read.Limits)
+	original := fixture.comparison.BeforeDocument()
+	comparison := publishedNativeComparison(t, original, original, other, fixture.read.Codecs, fixture.read.Limits)
 	candidate, err := draft.WithComparison(comparison, 1, []topology.SubjectID{other.Subject()})
 	if err != nil {
 		t.Fatal(err)

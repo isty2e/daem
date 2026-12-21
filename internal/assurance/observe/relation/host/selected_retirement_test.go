@@ -14,7 +14,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	opencodeconfig "github.com/isty2e/daem/internal/realization/configrelation/opencode"
 	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
@@ -128,25 +127,6 @@ func TestSelectedPiRetirementDoesNotChangeHistoricalObservation(t *testing.T) {
 	}
 	if _, err := base.pi.WithHandoffRetirements([]piorder.ScopedRelation{relation}, observerelation.OrderHandoffs{}); err == nil {
 		t.Fatal("retirement changed its selected command context")
-	}
-
-	pureOriginal := aggregate.ExistingDocument([]byte(`{"packages":["npm:r@1"],"model":"slow"}`))
-	pure, err := piorder.ReconstructRetirement(piorder.LoadedRetirementInput{Capability: input.Capability, SettingsContext: input.SettingsContext, CommandContext: context, Document: pureOriginal, Relations: []piorder.ScopedRelation{retiring("r", "npm:r@1")}})
-	if err != nil {
-		t.Fatal("pure retirement required an invented desired constraint", err)
-	}
-	selected, err = selecteddoc.NewPiDocumentEdit(pure)
-	if err != nil {
-		t.Fatal(err)
-	}
-	completed, err = selecteddoc.CompleteSelectedImage(t.Context(), pureOriginal, configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32}, nil, []selecteddoc.SelectedDocumentEdit{selected})
-	_, ordered := pure.SelectedSequence().Constraint()
-	if err != nil || ordered || !completed.Expected().Exists() || string(completed.Expected().Content()) != `{"packages":[],"model":"slow"}` {
-		t.Fatal("last-row retirement invented parent/document deletion", err)
-	}
-	absentOnly, err := piorder.ReconstructRetirement(piorder.LoadedRetirementInput{Capability: input.Capability, SettingsContext: input.SettingsContext, CommandContext: context, Document: aggregate.AbsentDocument(), Relations: []piorder.ScopedRelation{retiring("r", "npm:r@1")}})
-	if err != nil || absentOnly.SelectedSequence().Changed() {
-		t.Fatal("pending removal recreated an absent document", err)
 	}
 }
 

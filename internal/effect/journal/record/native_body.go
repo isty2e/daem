@@ -60,12 +60,12 @@ type nativeSequenceWitness struct {
 	Order   []int                    `json:"order"`
 }
 
-func (replay selectedSequenceReplay) reconstruct(ctx context.Context, input journaldocument.ComparisonInput, participants []compose.Participant) (journaldocument.SelectedCandidate, error) {
+func (replay selectedSequenceReplay) reconstruct(ctx context.Context, input journaldocument.ComparisonInput, participants []compose.Participant) (journaldocument.Comparison, error) {
 	arrays := make([]configdocument.JSONArrayEdit, 0, len(replay))
 	for _, witness := range replay {
 		edit, err := witness.reconstruct(ctx, input)
 		if err != nil {
-			return journaldocument.SelectedCandidate{}, err
+			return journaldocument.Comparison{}, err
 		}
 		arrays = append(arrays, edit)
 	}

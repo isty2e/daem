@@ -364,7 +364,14 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 		if err != nil {
 			t.Fatal(err)
 		}
-		candidate, err := journaldocument.PrepareSelected(t.Context(), journaldocument.SelectedPreparationInput{Before: originals[endpoint], BeforeMode: recovery.NewPermissionMode(0o600), ExpectedMode: recovery.NewPermissionMode(0o600), Limits: limits}, []compose.ProjectionEdit{edit}, nil)
+		expected, participants, err := compose.PrepareSelectedImage(t.Context(), originals[endpoint], limits, []compose.ProjectionEdit{edit}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode := recovery.NewPermissionMode(0o600)
+		comparison, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{
+			Before: originals[endpoint], Expected: expected, BeforeMode: mode, ExpectedMode: mode, Limits: limits,
+		}, participants, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -376,7 +383,7 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 		if err != nil {
 			t.Fatal(err)
 		}
-		groupCandidate, err := draft.WithComparison(candidate.Comparison(), recordIndex, selectedSubjects)
+		groupCandidate, err := draft.WithComparison(comparison, recordIndex, selectedSubjects)
 		if err != nil {
 			t.Fatal(err)
 		}

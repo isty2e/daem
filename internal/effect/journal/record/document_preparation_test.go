@@ -181,7 +181,12 @@ func TestPreparedNativeDocumentsRejectNoncanonicalRecoveryPolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fixture, decoded, canonical := preparedNativeFixtureFor(t, fixture, aggregate.ExistingDocument([]byte(`{"preferences":{"model":true,"foreign":1},"outside":2}`)))
+			fixture.withImages(
+				t,
+				aggregate.ExistingDocument([]byte(`{"preferences":{"model":true,"foreign":1},"outside":2}`)),
+				aggregate.ExistingDocument([]byte(`{"preferences":{"model":"fast","foreign":1},"outside":2}`)),
+			)
+			fixture, decoded, canonical := preparedNativeFixtureFor(t, fixture)
 			participant := preparedParticipant(t, fixture)
 			codec, found := fixture.codecs.Lookup(participant.Selection().CodecContractID())
 			if !found {

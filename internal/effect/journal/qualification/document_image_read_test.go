@@ -175,8 +175,8 @@ func TestDocumentImagesReconstructSelectedComparisonAndRejectPartialPairs(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{Before: originalImage.Document(), Expected: expectedImage.Document(), BeforeMode: originalImage.Mode(), ExpectedMode: expectedImage.Mode(), Limits: limits}, []compose.Participant{participant}, nil)
-	if err != nil || candidate.Comparison().Validate() != nil {
+	comparison, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{Before: originalImage.Document(), Expected: expectedImage.Document(), BeforeMode: originalImage.Mode(), ExpectedMode: expectedImage.Mode(), Limits: limits}, []compose.Participant{participant}, nil)
+	if err != nil || comparison.Validate() != nil {
 		t.Fatalf("actual private images could not reconstruct the selected candidate: %v", err)
 	}
 	if err := os.WriteFile(expectedPath, []byte("corrupt"), 0o600); err != nil {

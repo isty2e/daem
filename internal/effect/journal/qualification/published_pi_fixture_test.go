@@ -94,7 +94,7 @@ func publishedPiOrderFixture(t *testing.T, scope target.Scope) (nativeRecordFixt
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := draft.WithComparison(selected.Comparison(), 0, nil)
+	candidate, err := draft.WithComparison(selected, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

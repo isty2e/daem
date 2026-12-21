@@ -2,18 +2,14 @@ package piorder
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
-	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/realization/aggregate"
-	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
-	localcontext "github.com/isty2e/daem/internal/topology/extension"
 )
 
 // SelectedOrderView cannot be passed to a historical16 order encoder. Its base
@@ -26,50 +22,8 @@ type SelectedOrderView struct {
 	handoffs  observerelation.OrderHandoffs
 }
 
-type LoadedRetirementInput struct {
-	Capability      profile.ExtensionOrderCapability
-	SettingsContext localcontext.LocalSourceContext
-	CommandContext  localcontext.LocalSourceContext
-	Document        aggregate.Document
-	Relations       []ScopedRelation
-}
-
-// ReconstructRetirement uses actual loaded bytes and current explicit lexical
-// contexts, not an empty desired constraint or facts reconstructed from a journal.
-func ReconstructRetirement(input LoadedRetirementInput) (SelectedOrderView, error) {
-	if err := input.Capability.Validate(); err != nil {
-		return SelectedOrderView{}, err
-	}
-	if input.Capability.Carrier() != desiredextension.CarrierPiPackage {
-		return SelectedOrderView{}, fmt.Errorf("Pi retirement requires its package capability")
-	}
-	if err := input.SettingsContext.Validate(); err != nil {
-		return SelectedOrderView{}, err
-	}
-	if err := input.CommandContext.Validate(); err != nil {
-		return SelectedOrderView{}, err
-	}
-	if err := input.Document.Validate(); err != nil {
-		return SelectedOrderView{}, err
-	}
-	if input.Document.ContentSize() > MaximumSettingsBytes {
-		return SelectedOrderView{}, fmt.Errorf("Pi retirement image exceeds the settings byte limit")
-	}
-	for _, relation := range input.Relations {
-		if relation.sourceContext != input.CommandContext {
-			return SelectedOrderView{}, fmt.Errorf("Pi retirement differs from the selected command context")
-		}
-	}
-	context := input.SettingsContext
-	inventory, err := inventoryFromContent(settingsImage{scope: input.Capability.Scope(), settingsPath: filepath.Join(context.BaseRoot(), "settings.json"), settingsBase: context.BaseRoot(), sourceContext: context}, input.Document.Content(), input.Document.Exists())
-	if err != nil {
-		return SelectedOrderView{}, err
-	}
-	return newSelectedOrderViewWithHandoffs(orderSelection{scope: input.Capability.Scope(), capability: input.Capability}, inventory, input.Relations, observerelation.OrderHandoffs{})
-}
-
 func (observation OrderObservation) WithHandoffRetirements(retiring []ScopedRelation, handoffs observerelation.OrderHandoffs) (SelectedOrderView, error) {
-	if _, err := observation.CaptureInput(); err != nil {
+	if err := observation.Validate(); err != nil {
 		return SelectedOrderView{}, err
 	}
 	return newSelectedOrderViewWithHandoffs(observation.selection, observation.inventory, retiring, handoffs)
@@ -161,9 +115,7 @@ func newSelectedOrderViewWithHandoffs(selection orderSelection, inventory settin
 		return SelectedOrderView{}, err
 	}
 	var selected observerelation.SelectedSequenceEdit
-	if selection.constraint.MemberCount() == 0 {
-		selected, err = observerelation.NewRetirementSequenceEdit(selection.capability, sequence, removed)
-	} else if !handoffs.Empty() {
+	if !handoffs.Empty() {
 		selected, err = observerelation.NewSelectedHandoffSequenceEdit(selection.capability, sequence, selection.constraint, removed, slots, handoffs)
 	} else {
 		selected, err = observerelation.NewSelectedSequenceEdit(selection.capability, sequence, selection.constraint, removed)

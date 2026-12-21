@@ -17,26 +17,23 @@ import (
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-func TestSelectedCandidateCompletesEveryArrayBeforeCompilingComparison(t *testing.T) {
+func TestSelectedImagesRecoverMixedArrayAndKeyUpdates(t *testing.T) {
 	beforeText := `{"model":"before","left":[0,1,2,3],"right":["y","x"],"outside":true}`
 	before := aggregate.ExistingDocument([]byte(beforeText))
 	mode := recovery.PermissionMode(0o640)
-	input := document.SelectedPreparationInput{
-		Before: before, BeforeMode: &mode, ExpectedMode: &mode,
-		Limits: configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32},
-	}
+	limits := configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32}
 	left := candidateArrayEdit(t, before, "left", []int{1}, []int{2, 1, 0})
 	right := candidateArrayEdit(t, before, "right", nil, []int{1, 0})
 	edits := []compose.ProjectionEdit{candidateNativeEdit(t, before, "model", `"after"`)}
 	sequences := []configdocument.JSONArrayEdit{right, left}
-	prepared, err := document.PrepareSelected(t.Context(), input, edits, sequences)
+	expected, participants, err := compose.PrepareSelectedImage(t.Context(), before, limits, edits, sequences)
 	want := `{"model":"after","left":[3,2,0],"right":["x","y"],"outside":true}`
 	if err != nil {
 		t.Fatal("completion lost a selected array, positional removal or native edit", err)
 	}
-	assertRestorationValue(t, prepared.Document(), "model", `"after"`)
-	assertRestorationValue(t, prepared.Document(), "outside", "true")
-	loaded, err := configdocument.Parse(t.Context(), prepared.Document().Content(), configdocument.JSON, input.Limits)
+	assertRestorationValue(t, expected, "model", `"after"`)
+	assertRestorationValue(t, expected, "outside", "true")
+	loaded, err := configdocument.Parse(t.Context(), expected.Content(), configdocument.JSON, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +43,11 @@ func TestSelectedCandidateCompletesEveryArrayBeforeCompilingComparison(t *testin
 		}
 	}
 	images := document.ComparisonInput{
-		Before: before, Expected: prepared.Document(), BeforeMode: &mode, ExpectedMode: &mode, Limits: input.Limits,
+		Before: before, Expected: expected, BeforeMode: &mode, ExpectedMode: &mode, Limits: limits,
 	}
-	replayed, err := document.ReconstructSelected(t.Context(), images, []compose.Participant{edits[0].Participant()}, []configdocument.JSONArrayEdit{left, right})
-	if err != nil || prepared.Comparison().RequireCanonicalRecoveryPolicy(t.Context(), replayed.Comparison()) != nil {
-		t.Fatal("reconstruction changed the complete selected policy", err)
+	replayed, err := document.ReconstructSelected(t.Context(), images, participants, []configdocument.JSONArrayEdit{left, right})
+	if err != nil {
+		t.Fatal("reconstruction rejected the same array witnesses in a different order", err)
 	}
 	for _, current := range []string{
 		want,
@@ -59,13 +56,13 @@ func TestSelectedCandidateCompletesEveryArrayBeforeCompilingComparison(t *testin
 		`{"model":"after","left":[0,1,2,3],"right":["y","x"],"outside":true}`,
 	} {
 		current = string(bytes.Replace([]byte(current), []byte(`"outside":true`), []byte(`"outside":false`), 1))
-		restored, err := replayed.Comparison().RestoreBefore(t.Context(), aggregate.ExistingDocument([]byte(current)), &mode)
+		restored, err := replayed.RestoreBefore(t.Context(), aggregate.ExistingDocument([]byte(current)), &mode)
 		if err != nil {
 			t.Fatal("different-length array restoration lost a mixed phase or outside edit", err)
 		}
 		assertRestorationValue(t, restored.Document(), "model", `"before"`)
 		assertRestorationValue(t, restored.Document(), "outside", "false")
-		loaded, err := configdocument.Parse(t.Context(), restored.Document().Content(), configdocument.JSON, input.Limits)
+		loaded, err := configdocument.Parse(t.Context(), restored.Document().Content(), configdocument.JSON, limits)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,30 +71,30 @@ func TestSelectedCandidateCompletesEveryArrayBeforeCompilingComparison(t *testin
 				t.Fatal("restoration did not recover the exact original selected array", err)
 			}
 		}
-		again, err := replayed.Comparison().RestoreBefore(t.Context(), restored.Document(), &mode)
+		again, err := replayed.RestoreBefore(t.Context(), restored.Document(), &mode)
 		if err != nil || again.Changed() {
 			t.Fatal("completed restoration did not converge", err)
 		}
 	}
 	intermediate := aggregate.ExistingDocument([]byte(`{"model":"after","left":[0,2,3],"right":["x","y"],"outside":true}`))
-	if match, err := replayed.Comparison().Match(t.Context(), intermediate, &mode); err != nil || match.Recoverable() {
+	if match, err := replayed.Match(t.Context(), intermediate, &mode); err != nil || match.Recoverable() {
 		t.Fatal("surviving-row baseline became a third recovery phase", err)
 	}
-	if rejected, err := replayed.Comparison().RestoreBefore(t.Context(), intermediate, &mode); err == nil || rejected.Validate() == nil {
+	if rejected, err := replayed.RestoreBefore(t.Context(), intermediate, &mode); err == nil || rejected.Validate() == nil {
 		t.Fatal("recovery overwrote an intermediate array", err)
 	}
 	for _, incomplete := range [][]configdocument.JSONArrayEdit{nil, {left}, {right}, {left, left, right}} {
-		if rejected, err := document.ReconstructSelected(t.Context(), images, []compose.Participant{edits[0].Participant()}, incomplete); err == nil || rejected.Comparison().Validate() == nil {
+		if rejected, err := document.ReconstructSelected(t.Context(), images, participants, incomplete); err == nil || rejected.Validate() == nil {
 			t.Fatal("incomplete or overlapping array evidence returned a comparison", err)
 		}
 	}
 	images.Expected = aggregate.ExistingDocument([]byte(`{"model":"after","left":[3,2,0],"right":["x","y"],"outside":false}`))
-	if rejected, err := document.ReconstructSelected(t.Context(), images, []compose.Participant{edits[0].Participant()}, sequences); err == nil || rejected.Comparison().Validate() == nil {
+	if rejected, err := document.ReconstructSelected(t.Context(), images, participants, sequences); err == nil || rejected.Validate() == nil {
 		t.Fatal("reconstruction accepted unselected expected content", err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if rejected, err := document.PrepareSelected(cancelled, input, edits, sequences); !errors.Is(err, context.Canceled) || rejected.Comparison().Validate() == nil {
+	if rejected, partial, err := compose.PrepareSelectedImage(cancelled, before, limits, edits, sequences); !errors.Is(err, context.Canceled) || rejected.Exists() || len(partial) != 0 {
 		t.Fatal("canceled completion returned a partial candidate", err)
 	}
 }
@@ -105,27 +102,23 @@ func TestSelectedCandidateCompletesEveryArrayBeforeCompilingComparison(t *testin
 func TestSelectedPreparationRejectsOverlapsAndAlreadyEditedBaselines(t *testing.T) {
 	before := aggregate.ExistingDocument([]byte(`{"left":[0,1,2],"model":"before"}`))
 	sequence := candidateArrayEdit(t, before, "left", []int{1}, []int{1, 0})
-	mode := recovery.PermissionMode(0o600)
-	input := document.SelectedPreparationInput{
-		Before: before, BeforeMode: &mode, ExpectedMode: &mode,
-		Limits: configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32},
-	}
+	limits := configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32}
 	for _, sequences := range [][]configdocument.JSONArrayEdit{{sequence, sequence}, {{}}} {
-		if rejected, err := document.PrepareSelected(t.Context(), input, nil, sequences); err == nil || rejected.Comparison().Validate() == nil {
+		if rejected, _, err := compose.PrepareSelectedImage(t.Context(), before, limits, nil, sequences); err == nil || rejected.Exists() || rejected.ContentSize() != 0 {
 			t.Fatal("duplicate or invalid selected array returned a candidate", err)
 		}
 	}
 	overlap := candidateNativeEdit(t, before, "left", `[2,0]`)
-	if rejected, _, err := compose.PrepareSelectedImage(t.Context(), before, input.Limits, []compose.ProjectionEdit{overlap}, []configdocument.JSONArrayEdit{sequence}); err == nil || rejected.Exists() || rejected.ContentSize() != 0 {
+	if rejected, _, err := compose.PrepareSelectedImage(t.Context(), before, limits, []compose.ProjectionEdit{overlap}, []configdocument.JSONArrayEdit{sequence}); err == nil || rejected.Exists() || rejected.ContentSize() != 0 {
 		t.Fatal("compose and sequence channels shared a rewrite footprint", err)
 	}
 	alreadyExpected := aggregate.ExistingDocument([]byte(`{"left":[2,0],"model":"before"}`))
-	if rejected, _, err := compose.PrepareSelectedImage(t.Context(), alreadyExpected, input.Limits, nil, []configdocument.JSONArrayEdit{sequence}); err == nil || rejected.Exists() || rejected.ContentSize() != 0 {
+	if rejected, _, err := compose.PrepareSelectedImage(t.Context(), alreadyExpected, limits, nil, []configdocument.JSONArrayEdit{sequence}); err == nil || rejected.Exists() || rejected.ContentSize() != 0 {
 		t.Fatal("new preparation accepted an already-edited array as its baseline", err)
 	}
 }
 
-func TestSelectedCandidateReconstructsNativeMCPWithoutAuthorizingForeignRows(t *testing.T) {
+func TestReconstructSelectedPreservesForeignMCPRows(t *testing.T) {
 	mode := recovery.PermissionMode(0o600)
 	before := "# keep\nmodel='before'\n[mcp_servers.foreign]\ncommand='keep'\n"
 	expected := "# keep\nmodel='after'\n[mcp_servers.foreign]\ncommand='keep'\n[mcp_servers.search]\ncommand='node'\n"
@@ -138,7 +131,7 @@ func TestSelectedCandidateReconstructsNativeMCPWithoutAuthorizingForeignRows(t *
 		"# keep\nmodel='before'\n[mcp_servers.foreign]\ncommand='keep'\n[mcp_servers.search]\ncommand='node'\n",
 		"# keep\nmodel='after'\n[mcp_servers.foreign]\ncommand='keep'\n",
 	} {
-		restored, err := prepared.Comparison().RestoreBefore(t.Context(), aggregate.ExistingDocument([]byte(current)), &mode)
+		restored, err := prepared.RestoreBefore(t.Context(), aggregate.ExistingDocument([]byte(current)), &mode)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +149,7 @@ func TestSelectedCandidateReconstructsNativeMCPWithoutAuthorizingForeignRows(t *
 		}
 	}
 	bad, err := document.ReconstructSelected(t.Context(), comparisonInput(before, expected+"outside=true\n", &mode, &mode), participants, nil)
-	if err == nil || bad.Comparison().Validate() == nil {
+	if err == nil || bad.Validate() == nil {
 		t.Fatal("unexpected MCP content returned a usable comparison")
 	}
 }

@@ -153,11 +153,10 @@ func prepareSelectedDocumentCandidate(ctx context.Context, namespace journalname
 	} else if expectedMode == nil {
 		expectedMode = recovery.NewPermissionMode(aggregate.DocumentFileMode)
 	}
-	candidate, err := journaldocument.ReconstructSelected(ctx, journaldocument.ComparisonInput{Before: original, Expected: expected, BeforeMode: mode, ExpectedMode: expectedMode, Limits: completed.Limits()}, participants, arrays)
+	comparison, err := journaldocument.ReconstructSelected(ctx, journaldocument.ComparisonInput{Before: original, Expected: expected, BeforeMode: mode, ExpectedMode: expectedMode, Limits: completed.Limits()}, participants, arrays)
 	if err != nil {
 		return nativeDocumentCaptureCandidate{}, err
 	}
-	comparison := candidate.Comparison()
 	record, err := draft.WithComparison(comparison, input.GroupIndex(), refs)
 	if err != nil {
 		return nativeDocumentCaptureCandidate{}, err

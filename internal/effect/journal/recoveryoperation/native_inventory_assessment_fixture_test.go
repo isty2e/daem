@@ -130,9 +130,7 @@ func (setup *nativeAssessmentFixture) publish(t *testing.T) {
 		if group.whole {
 			comparison, err = journaldocument.NewWholeComparison(t.Context(), images)
 		} else {
-			var selected journaldocument.SelectedCandidate
-			selected, err = journaldocument.ReconstructSelected(t.Context(), images, participants, nil)
-			comparison = selected.Comparison()
+			comparison, err = journaldocument.ReconstructSelected(t.Context(), images, participants, nil)
 		}
 		if err != nil {
 			t.Fatal(err)

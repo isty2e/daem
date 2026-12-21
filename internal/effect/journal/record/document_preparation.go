@@ -74,11 +74,10 @@ func reconstructNativeDocumentComparison(ctx context.Context, record nativeDocum
 		}
 		participants = append(participants, participant)
 	}
-	candidate, err := record.Sequences.reconstruct(ctx, input, participants)
+	comparison, err := record.Sequences.reconstruct(ctx, input, participants)
 	if err != nil {
 		return journaldocument.Comparison{}, err
 	}
-	comparison := candidate.Comparison()
 	relations := make([]aggregate.DocumentAddress, 0, len(selections)+1)
 	for _, selection := range selections {
 		relations = append(relations, selection.DocumentAddress())
