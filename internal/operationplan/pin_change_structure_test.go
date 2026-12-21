@@ -147,9 +147,8 @@ func TestPinChangeCursorRequiresFailFastHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			cursor := structure.Begin()
-			checkpoint, err := cursor.ConsumeForwardEffect("pin/forward")
-			if err != nil || checkpoint != ForwardEffectEstablishStateDir {
-				t.Fatalf("forward checkpoint = %v, error = %v", checkpoint, err)
+			if err := cursor.Consume("pin/forward", EffectStepForwardEffect); err != nil {
+				t.Fatal(err)
 			}
 			if err := cursor.SelectAlternative("pin/forward/outcome", 1); err != nil {
 				t.Fatal(err)

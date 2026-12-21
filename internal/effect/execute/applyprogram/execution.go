@@ -61,13 +61,7 @@ func (execution *Execution) RunStep(
 	if action == nil {
 		return fmt.Errorf("apply effect step %q action is required", id)
 	}
-	var consumeErr error
-	if kind == operationplan.EffectStepForwardEffect {
-		_, consumeErr = execution.cursor.ConsumeForwardEffect(id)
-	} else {
-		consumeErr = execution.cursor.Consume(id, kind)
-	}
-	if consumeErr != nil {
+	if consumeErr := execution.cursor.Consume(id, kind); consumeErr != nil {
 		return fmt.Errorf("consume apply effect step %q: %w", id, consumeErr)
 	}
 	actionErr := action()

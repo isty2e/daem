@@ -558,32 +558,23 @@ func TestEffectStructureOwnsInputCopies(t *testing.T) {
 	first := mustEffectStep(t, "first", EffectStepValidateBarrier)
 	second := mustEffectStep(t, "second", EffectStepValidateStateDir)
 	parts := []EffectNode{first, second}
+	var builder EffectStructureBuilder
 	sequence := EffectSequence(parts...)
+	choice := builder.Choice("pick", parts...)
 	parts[0] = mustEffectStep(t, "replacement", EffectStepPublishDescendant)
 
-	structure, err := compileEffectStructure(sequence)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := effectDemand{
-		barrierValidationCalls:  1,
-		stateDirValidationCalls: 1,
-	}
-	upperBound, err := structure.upperBound()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if upperBound != want {
-		t.Fatalf("upper bound changed through caller slice: %#v", upperBound)
-	}
-
-	sequence.children[0] = mustEffectStep(t, "mutated", EffectStepPublishDescendant)
-	upperBound, err = structure.upperBound()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if upperBound != want {
-		t.Fatalf("compiled upper bound changed through source node: %#v", upperBound)
+	for _, node := range []EffectNode{sequence, choice} {
+		structure, err := builder.Compile(node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		upperBound, err := structure.upperBound()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upperBound != (effectDemand{barrierValidationCalls: 1, stateDirValidationCalls: 1}) {
+			t.Fatalf("upper bound changed through caller slice: %#v", upperBound)
+		}
 	}
 }
 
@@ -716,115 +707,6 @@ func TestEffectCursorFinishHandoffAcceptsTerminal(t *testing.T) {
 	if err := cursor.Consume("unreachable", EffectStepPersistence); err == nil ||
 		!strings.Contains(err.Error(), "already finished") {
 		t.Fatalf("post-handoff consume error = %v, want finished cursor", err)
-	}
-}
-
-func TestEffectCursorClassifiesForwardEffectsWithinEachPhase(t *testing.T) {
-	t.Parallel()
-	var builder EffectStructureBuilder
-	structure, err := builder.Compile(EffectSequence(
-		builder.ForwardPhase(
-			"prefix",
-			EffectSequence(
-				builder.Step("prefix-first", EffectStepForwardEffect),
-				builder.Step("prefix-second", EffectStepForwardEffect),
-			),
-		),
-		builder.ForwardPhase(
-			"final",
-			builder.Step("final-first", EffectStepForwardEffect),
-		),
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cursor := structure.Begin()
-	for _, test := range []struct {
-		id   string
-		want ForwardEffectCheckpoint
-	}{
-		{id: "prefix-first", want: ForwardEffectEstablishStateDir},
-		{id: "prefix-second", want: ForwardEffectValidateStateDir},
-		{id: "final-first", want: ForwardEffectEstablishStateDir},
-	} {
-		got, consumeErr := cursor.ConsumeForwardEffect(test.id)
-		if consumeErr != nil {
-			t.Fatalf("ConsumeForwardEffect(%q): %v", test.id, consumeErr)
-		}
-		if got != test.want {
-			t.Fatalf("ConsumeForwardEffect(%q) = %d, want %d", test.id, got, test.want)
-		}
-	}
-	if err := cursor.FinishSuccess(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestEffectCursorGenericForwardConsumptionAdvancesPhase(t *testing.T) {
-	t.Parallel()
-	var builder EffectStructureBuilder
-	structure, err := builder.Compile(builder.ForwardPhase(
-		"apply",
-		EffectSequence(
-			builder.Step("first", EffectStepForwardEffect),
-			builder.Step("second", EffectStepForwardEffect),
-		),
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cursor := structure.Begin()
-	if err := cursor.Consume("first", EffectStepForwardEffect); err != nil {
-		t.Fatal(err)
-	}
-	checkpoint, err := cursor.ConsumeForwardEffect("second")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checkpoint != ForwardEffectValidateStateDir {
-		t.Fatalf("second checkpoint = %d, want StateDir validation", checkpoint)
-	}
-}
-
-func TestEffectCursorBeginsForwardPhaseContinuationWithValidation(t *testing.T) {
-	t.Parallel()
-	var builder EffectStructureBuilder
-	structure, err := builder.Compile(builder.ForwardPhase(
-		"apply",
-		builder.Step("continued", EffectStepForwardEffect),
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cursor, err := structure.BeginForwardPhaseContinuation()
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkpoint, err := cursor.ConsumeForwardEffect("continued")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checkpoint != ForwardEffectValidateStateDir {
-		t.Fatalf("checkpoint = %d, want StateDir validation", checkpoint)
-	}
-}
-
-func TestEffectCursorRejectsForwardPhaseContinuationForNonPhaseRoot(t *testing.T) {
-	t.Parallel()
-	var builder EffectStructureBuilder
-	structure, err := builder.Compile(
-		builder.Step("observation", EffectStepObservation),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := structure.BeginForwardPhaseContinuation(); err == nil ||
-		!strings.Contains(err.Error(), "root is not a forward phase") {
-		t.Fatalf("BeginForwardPhaseContinuation error = %v", err)
 	}
 }
 

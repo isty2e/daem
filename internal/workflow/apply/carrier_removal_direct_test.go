@@ -67,8 +67,7 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingOnCursorMismatch(t *testi
 	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
 	input := fixture.directInput(t)
 	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	carrierPlan := plan.carrierRemovalPlan()
-	ref := carrierPlan.carrierRemovals[0].ref
+	ref := plan.carrierRemovals[0].ref
 
 	var builder operationplan.EffectStructureBuilder
 	mismatched, err := builder.Compile(builder.ForwardPhase(

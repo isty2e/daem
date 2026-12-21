@@ -68,7 +68,7 @@ func runHostRoutesAndPersistAttemptRecords(
 	failures := make([]durableattempt.HostRouteAttempt, 0)
 	prepared := make([]preparedHostRoute, 0)
 	globalPromotions := make([]preparedGlobalCarrierPromotion, 0)
-	for _, route := range prefixExecution.plan.finalRoutePlan.routes {
+	for _, route := range options.currentContinuation.finalRoutePlan.routes {
 		if route.work.InvokesHost {
 			if err := consumeApplyRoutePreflight(prefixExecution, route); err != nil {
 				return current, globalCarrierClaims, records, err
@@ -132,9 +132,10 @@ func runHostRoutesAndPersistAttemptRecords(
 		return stateAuthority.Ensure(ctx)
 	}
 	if len(records) != 0 || len(globalPromotions) != 0 {
-		if err := scheduledContinuationForwardCall(
+		if err := scheduledContinuationCall(
 			prefixExecution,
 			"apply/final-routes/preflight-state/forward",
+			operationplan.EffectStepForwardEffect,
 			func() error {
 				return options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
 			},

@@ -10,26 +10,15 @@ const (
 	effectCursorAborted
 )
 
-// ForwardEffectCheckpoint is the StateDir checkpoint implied by one selected
-// forward effect inside its non-nested phase.
-type ForwardEffectCheckpoint uint8
-
-const (
-	ForwardEffectEstablishStateDir ForwardEffectCheckpoint = iota + 1
-	ForwardEffectValidateStateDir
-)
-
 type effectCursorFrame struct {
-	node           *EffectNode
-	next           int
-	selected       int
-	forwardEffects int
+	node     *EffectNode
+	next     int
+	selected int
 }
 
 // EffectCursor validates branch selection and ordered runtime step consumption.
 // It does not interpret effect outcomes or select rollback and durable successors.
 type EffectCursor struct {
-	root          EffectNode
 	stack         []effectCursorFrame
 	triggers      map[string]bool
 	conditionals  map[string]bool
@@ -40,28 +29,12 @@ type EffectCursor struct {
 
 // Begin returns one independent operation-local cursor over the structure.
 func (structure EffectStructure) Begin() *EffectCursor {
-	root := cloneEffectNode(structure.root)
 	cursor := &EffectCursor{
-		root:         root,
 		triggers:     make(map[string]bool),
 		conditionals: make(map[string]bool),
 	}
-	cursor.push(&cursor.root)
+	cursor.push(&structure.root)
 	return cursor
-}
-
-// BeginForwardPhaseContinuation returns a cursor over a root forward-phase
-// segment whose enclosing operation has already consumed an earlier forward
-// effect in the same phase.
-func (structure EffectStructure) BeginForwardPhaseContinuation() (*EffectCursor, error) {
-	cursor := structure.Begin()
-	if cursor.root.kind != effectNodeForwardPhase || len(cursor.stack) != 1 {
-		return nil, fmt.Errorf(
-			"operationplan: effect structure root is not a forward phase",
-		)
-	}
-	cursor.stack[0].forwardEffects = 1
-	return cursor, nil
 }
 
 // SelectAlternative selects the pending closed choice by zero-based alternative index.
@@ -96,54 +69,27 @@ func (cursor *EffectCursor) SelectAlternative(choiceID string, alternative int) 
 
 // Consume consumes exactly the next identified step.
 func (cursor *EffectCursor) Consume(stepID string, kind EffectStepKind) error {
-	_, err := cursor.consume(stepID, kind)
-	return err
-}
-
-// ConsumeForwardEffect consumes the next forward-effect step and reports
-// whether its selected phase requires first-incarnation establishment or a
-// later retained-incarnation validation.
-func (cursor *EffectCursor) ConsumeForwardEffect(
-	stepID string,
-) (ForwardEffectCheckpoint, error) {
-	checkpoint, err := cursor.consume(stepID, EffectStepForwardEffect)
-	if err != nil {
-		return 0, err
-	}
-	if checkpoint == 0 {
-		return 0, fmt.Errorf(
-			"operationplan: forward effect %q has no enclosing forward phase",
-			stepID,
-		)
-	}
-	return checkpoint, nil
-}
-
-func (cursor *EffectCursor) consume(
-	stepID string,
-	kind EffectStepKind,
-) (ForwardEffectCheckpoint, error) {
 	if err := cursor.requireActive(); err != nil {
-		return 0, err
+		return err
 	}
 	step, choice, done, err := cursor.next()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if done {
-		return 0, fmt.Errorf("operationplan: effect structure has no remaining step")
+		return fmt.Errorf("operationplan: effect structure has no remaining step")
 	}
 	if choice != nil {
-		return 0, fmt.Errorf(
+		return fmt.Errorf(
 			"operationplan: effect choice %q must be selected before consumption",
 			choice.node.choiceID,
 		)
 	}
 	if step == nil {
-		return 0, fmt.Errorf("operationplan: effect cursor has no consumable step")
+		return fmt.Errorf("operationplan: effect cursor has no consumable step")
 	}
 	if step.node.step.id != stepID || step.node.step.kind != kind {
-		return 0, fmt.Errorf(
+		return fmt.Errorf(
 			"operationplan: next effect step is %q/%d, not %q/%d",
 			step.node.step.id,
 			step.node.step.kind,
@@ -154,28 +100,13 @@ func (cursor *EffectCursor) consume(
 	if kind.startsEffect() {
 		cursor.effectStarted = true
 	}
-	checkpoint := ForwardEffectCheckpoint(0)
-	if kind == EffectStepForwardEffect {
-		phase := cursor.enclosingForwardPhase()
-		if phase == nil {
-			return 0, fmt.Errorf(
-				"operationplan: forward effect %q has no enclosing forward phase",
-				stepID,
-			)
-		}
-		checkpoint = ForwardEffectValidateStateDir
-		if phase.forwardEffects == 0 {
-			checkpoint = ForwardEffectEstablishStateDir
-		}
-		phase.forwardEffects++
-	}
 	if kind == EffectStepTerminal {
 		cursor.stack = nil
 		cursor.terminated = true
 	} else {
 		cursor.pop()
 	}
-	return checkpoint, nil
+	return nil
 }
 
 // FinishSuccess requires complete selected-path consumption or an explicit
@@ -353,16 +284,6 @@ func (cursor *EffectCursor) push(node *EffectNode) {
 
 func (cursor *EffectCursor) pop() {
 	cursor.stack = cursor.stack[:len(cursor.stack)-1]
-}
-
-func (cursor *EffectCursor) enclosingForwardPhase() *effectCursorFrame {
-	for index := len(cursor.stack) - 1; index >= 0; index-- {
-		frame := &cursor.stack[index]
-		if frame.node.kind == effectNodeForwardPhase {
-			return frame
-		}
-	}
-	return nil
 }
 
 func (kind EffectStepKind) startsEffect() bool {

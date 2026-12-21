@@ -121,7 +121,7 @@ func runScheduledCarrierRemovals(
 			return result, fmt.Errorf("carrier removal action[%d]: %w", index, err)
 		}
 	}
-	preparedRemoval, currentRemoval, removalFacts, err := bindCarrierRemovalPlans(
+	removalFacts, err := bindCarrierRemovalPlans(
 		input.Actions,
 		prepared,
 		current,
@@ -129,9 +129,9 @@ func runScheduledCarrierRemovals(
 	if err != nil {
 		return result, err
 	}
-	continuation, err := newApplyContinuationExecution(preparedRemoval, currentRemoval)
-	if err != nil {
-		return result, err
+	continuation := &applyContinuationExecution{
+		cursor:         current.carrierRemovalStructure.Begin(),
+		statefileBound: current.statefileInitiallyBound,
 	}
 	defer func() { resultErr = continuation.finish(resultErr) }()
 	for index, action := range input.Actions {
@@ -212,16 +212,16 @@ func bindCarrierRemovalPlans(
 	actions []carrierabsence.Action,
 	prepared applyContinuationPlan,
 	current applyContinuationPlan,
-) (applyContinuationPlan, applyContinuationPlan, []applyCarrierScheduleFact, error) {
-	if !prepared.valid() || !current.valid() {
-		return applyContinuationPlan{}, applyContinuationPlan{}, nil,
-			fmt.Errorf("carrier removal continuation plan pair is incomplete")
+) ([]applyCarrierScheduleFact, error) {
+	if !prepared.available || !current.available {
+		return nil, fmt.Errorf("carrier removal continuation plan pair is incomplete")
 	}
-	preparedRemoval := prepared.carrierRemovalPlan()
-	currentRemoval := current.carrierRemovalPlan()
-	if !preparedRemoval.equal(currentRemoval) {
-		return applyContinuationPlan{}, applyContinuationPlan{}, nil,
-			fmt.Errorf("prepared and current apply continuation plans differ")
+	removals := current.scheduledRemovals()
+	if prepared.statefileInitiallyBound != current.statefileInitiallyBound ||
+		prepared.carrierPhaseEstablished != current.carrierPhaseEstablished ||
+		!prepared.carrierRemovalStructure.Equal(current.carrierRemovalStructure) ||
+		!carrierRemovalScheduleFactsEqual(prepared.scheduledRemovals(), removals) {
+		return nil, fmt.Errorf("prepared and current apply continuation plans differ")
 	}
 	facts := make([]applyCarrierScheduleFact, len(actions))
 	scheduled := 0
@@ -234,17 +234,17 @@ func bindCarrierRemovalPlans(
 			!action.MutatesDirectProjection() {
 			continue
 		}
-		if scheduled >= len(currentRemoval.carrierRemovals) {
-			return applyContinuationPlan{}, applyContinuationPlan{}, nil, fmt.Errorf(
+		if scheduled >= len(removals) {
+			return nil, fmt.Errorf(
 				"carrier removal action[%d] %s: apply continuation carrier removal is not scheduled",
 				index,
 				action.Subject().String(),
 			)
 		}
-		fact := currentRemoval.carrierRemovals[scheduled]
+		fact := removals[scheduled]
 		fingerprint, err := carrierRemovalScheduleFingerprint(action)
 		if err != nil {
-			return applyContinuationPlan{}, applyContinuationPlan{}, nil, fmt.Errorf(
+			return nil, fmt.Errorf(
 				"carrier removal action[%d] %s: %w",
 				index,
 				action.Subject().String(),
@@ -252,7 +252,7 @@ func bindCarrierRemovalPlans(
 			)
 		}
 		if fact.action.Compare(action) != 0 || !fact.fingerprint.Equal(fingerprint) {
-			return applyContinuationPlan{}, applyContinuationPlan{}, nil, fmt.Errorf(
+			return nil, fmt.Errorf(
 				"carrier removal action[%d] %s: apply continuation carrier removal is not scheduled",
 				index,
 				action.Subject().String(),
@@ -261,14 +261,14 @@ func bindCarrierRemovalPlans(
 		facts[index] = fact
 		scheduled++
 	}
-	if scheduled != len(currentRemoval.carrierRemovals) {
-		return applyContinuationPlan{}, applyContinuationPlan{}, nil, fmt.Errorf(
+	if scheduled != len(removals) {
+		return nil, fmt.Errorf(
 			"carrier removal schedule contains %d actions for %d executable removals",
-			len(currentRemoval.carrierRemovals),
+			len(removals),
 			scheduled,
 		)
 	}
-	return preparedRemoval, currentRemoval, facts, nil
+	return facts, nil
 }
 
 func runOne(

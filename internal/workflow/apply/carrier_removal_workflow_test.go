@@ -145,13 +145,9 @@ func TestScheduledCarrierRemovalCallReturnsCursorMismatchWithoutCleanup(
 	t *testing.T,
 ) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
-	plan := scheduledCarrierRemovalTestPlan(t, fixture.input(t).Actions).carrierRemovalPlan()
-	execution, err := newApplyContinuationExecution(plan, plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	err = scheduledCarrierRemovalCallWithFailureCleanup(
+	plan := scheduledCarrierRemovalTestPlan(t, fixture.input(t).Actions)
+	execution := &applyContinuationExecution{cursor: plan.carrierRemovalStructure.Begin()}
+	err := scheduledCarrierRemovalCallWithFailureCleanup(
 		execution,
 		"apply/carrier-removal/not-scheduled",
 		operationplan.EffectStepObservation,

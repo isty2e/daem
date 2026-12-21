@@ -229,21 +229,16 @@ func compileApplyContinuationPlan(
 		return applyContinuationPlan{}, err
 	}
 	return applyContinuationPlan{
-		segment:                                 schedule.segment,
-		structure:                               structure,
-		phaseEstablished:                        input.coreChanged,
-		carrierRemovalStructure:                 carrierRemovalStructure,
-		carrierPhaseEstablished:                 input.coreChanged || input.hasGlobalRetirement,
-		finalRoutePrefixStructure:               finalRoutePrefixStructure,
-		finalRoutePrefixPhaseEstablished:        schedule.finalRoutePrefixPhaseEstablished,
-		finalRoutePrefixStatefileInitiallyBound: schedule.finalRoutePrefixStatefileInitiallyBound,
-		statefileInitiallyBound:                 initiallyBound,
-		carrierRemovals:                         append([]applyCarrierScheduleFact(nil), input.carrierRemovals...),
-		finalRoutePlan:                          finalRoutePlan,
-		orderClasses:                            append([]applyOrderScheduleFact(nil), input.orderClasses...),
-		mayReclassifyOrder:                      input.mayReclassifyOrder,
-		delegates:                               append([]applyDelegateScheduleFact(nil), input.delegates...),
-		available:                               true,
+		segment:                   schedule.segment,
+		structure:                 structure,
+		phaseEstablished:          input.coreChanged,
+		carrierRemovalStructure:   carrierRemovalStructure,
+		carrierPhaseEstablished:   input.coreChanged || input.hasGlobalRetirement,
+		finalRoutePrefixStructure: finalRoutePrefixStructure,
+		statefileInitiallyBound:   initiallyBound,
+		carrierRemovals:           append([]applyCarrierScheduleFact(nil), input.carrierRemovals...),
+		finalRoutePlan:            finalRoutePlan,
+		available:                 true,
 	}, nil
 }
 
@@ -253,7 +248,6 @@ type compiledApplyContinuationSchedule struct {
 	finalRoutePrefix                        operationplan.EffectNode
 	finalRoutePrefixHasForward              bool
 	finalRoutePhaseEstablished              bool
-	finalRoutePrefixPhaseEstablished        bool
 	finalRoutePrefixStatefileInitiallyBound bool
 }
 
@@ -361,7 +355,6 @@ func compileApplyContinuationSchedule(
 		finalRoutePrefix:                        operationplan.EffectSequence(finalRoutes.prefix...),
 		finalRoutePrefixHasForward:              finalRoutes.hasForward,
 		finalRoutePhaseEstablished:              finalRoutePhaseEstablished,
-		finalRoutePrefixPhaseEstablished:        finalRoutes.hasForward && finalRoutePhaseEstablished,
 		finalRoutePrefixStatefileInitiallyBound: finalRouteStatefileInitiallyBound,
 	}
 }

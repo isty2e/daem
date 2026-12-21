@@ -47,84 +47,36 @@ func TestApplyScheduleRejectsMissingOrDuplicateFactReferences(t *testing.T) {
 	}
 }
 
-func TestApplyContinuationExecutionRejectsCarrierSemanticDriftDespiteStructuralParity(t *testing.T) {
-	preparedAction := newWorkflowFixture(t, target.ScopeProject).action
-	currentAction := newWorkflowFixture(t, target.ScopeProject).action
-
-	preparedFingerprint, err := carrierRemovalScheduleFingerprint(preparedAction)
-	if err != nil {
-		t.Fatal(err)
+func TestCarrierRemovalRejectsDriftBeforeEffects(t *testing.T) {
+	fixture := newWorkflowFixture(t, target.ScopeProject)
+	input := fixture.input(t)
+	current := scheduledCarrierRemovalTestPlan(t, input.Actions)
+	other := newWorkflowFixture(t, target.ScopeProject)
+	prepared := scheduledCarrierRemovalTestPlan(t, other.input(t).Actions)
+	if !prepared.carrierRemovalStructure.Equal(current.carrierRemovalStructure) {
+		t.Fatal("expected the same schedule for different carrier identities")
 	}
-	currentFingerprint, err := carrierRemovalScheduleFingerprint(currentAction)
-	if err != nil {
-		t.Fatal(err)
-	}
-	preparedInput := syntheticApplyScheduleInput(t, 0)
-	preparedInput.carrierRemovals = []applyCarrierScheduleFact{{
-		ref:         "carrier-removal",
-		action:      preparedAction,
-		fingerprint: preparedFingerprint,
-		mode:        applyCarrierScheduleHostRoute,
-		claimStore:  preparedAction.Claim().Identity().ClaimStore(),
-	}}
-	currentInput := syntheticApplyScheduleInput(t, 0)
-	currentInput.carrierRemovals = []applyCarrierScheduleFact{{
-		ref:         "carrier-removal",
-		action:      currentAction,
-		fingerprint: currentFingerprint,
-		mode:        applyCarrierScheduleHostRoute,
-		claimStore:  currentAction.Claim().Identity().ClaimStore(),
-	}}
-	prepared := mustCompileSyntheticApplySchedule(t, preparedInput)
-	current := mustCompileSyntheticApplySchedule(t, currentInput)
-
-	if _, err := newApplyContinuationExecution(
-		prepared.continuation,
-		current.continuation,
-	); err == nil {
-		t.Fatal("newApplyContinuationExecution accepted carrier semantic drift")
+	if _, err := runScheduledCarrierRemovals(t.Context(), input, prepared, current); err == nil ||
+		fixture.executorCalls != 0 || input.StatefileAuthority.isBound() {
+		t.Fatalf("carrier drift reached execution or escaped rejection: %v", err)
 	}
 }
 
-func TestApplyContinuationExecutionRejectsUnavailableOrDifferentPlans(t *testing.T) {
+func TestContinuationBindsOnlyTheWorkItRuns(t *testing.T) {
 	t.Parallel()
-
-	base := mustCompileSyntheticApplySchedule(t, syntheticApplyScheduleInput(t, 0))
-	differentInput := syntheticApplyScheduleInput(t, 0)
-	differentInput.hasGlobalAdoption = true
-	different := mustCompileSyntheticApplySchedule(t, differentInput)
-
-	for _, test := range []struct {
-		name     string
-		prepared applyContinuationPlan
-		current  applyContinuationPlan
-	}{
-		{name: "unavailable prepared", current: base.continuation},
-		{name: "unavailable current", prepared: base.continuation},
-		{name: "different structure", prepared: base.continuation, current: different.continuation},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := newApplyContinuationExecution(test.prepared, test.current); err == nil {
-				t.Fatal("newApplyContinuationExecution accepted an invalid plan pair")
-			}
-		})
+	base := mustCompileSyntheticApplySchedule(t, applyScheduleInput{}).continuation
+	other := mustCompileSyntheticApplySchedule(t, applyScheduleInput{hasGlobalAdoption: true}).continuation
+	if base.equal(other) {
+		t.Fatal("whole continuation ignored global adoption")
 	}
-}
-
-func TestApplyContinuationExecutionAcceptsEmptyContinuation(t *testing.T) {
-	t.Parallel()
-
-	schedule := mustCompileSyntheticApplySchedule(t, syntheticApplyScheduleInput(t, 0))
-	execution, err := newApplyContinuationExecution(
-		schedule.continuation,
-		schedule.continuation,
-	)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := bindCarrierRemovalPlans(nil, applyContinuationPlan{}, base); err == nil {
+		t.Fatal("missing prepared removal plan accepted")
 	}
-	if err := execution.finish(nil); err != nil {
-		t.Fatalf("finish empty continuation: %v", err)
+	if _, err := bindCarrierRemovalPlans(nil, base, applyContinuationPlan{}); err == nil {
+		t.Fatal("missing current removal plan accepted")
+	}
+	if _, err := runScheduledCarrierRemovals(t.Context(), carrierRemovalInput{}, base, other); err != nil {
+		t.Fatalf("unrelated adoption changed empty carrier removal: %v", err)
 	}
 }
 
@@ -136,11 +88,7 @@ func TestScheduledContinuationRefusesWrongStepBeforeCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := applyContinuationPlan{structure: structure, available: true}
-	execution, err := newApplyContinuationExecution(plan, plan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	execution := &applyContinuationExecution{cursor: structure.Begin()}
 	err = scheduledContinuationCall(execution, "expected-cleanup", operationplan.EffectStepCleanup, func() error {
 		t.Fatal("cleanup ran for the wrong cursor step")
 		return nil

@@ -2,6 +2,7 @@ package operationplan
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -241,7 +242,7 @@ func EffectSequence(children ...EffectNode) EffectNode {
 	if len(children) == 0 {
 		return EffectNode{kind: effectNodeEmpty}
 	}
-	return EffectNode{kind: effectNodeSequence, children: cloneEffectNodes(children)}
+	return EffectNode{kind: effectNodeSequence, children: slices.Clone(children)}
 }
 
 func newEffectChoice(id string, alternatives ...EffectNode) (EffectNode, error) {
@@ -253,7 +254,7 @@ func newEffectChoice(id string, alternatives ...EffectNode) (EffectNode, error) 
 	}
 	return EffectNode{
 		kind:     effectNodeChoice,
-		children: cloneEffectNodes(alternatives),
+		children: slices.Clone(alternatives),
 		choiceID: id,
 	}, nil
 }
@@ -267,7 +268,7 @@ func newEffectRepeat(count int, body EffectNode) (EffectNode, error) {
 	}
 	return EffectNode{
 		kind:        effectNodeRepeat,
-		children:    []EffectNode{cloneEffectNode(body)},
+		children:    []EffectNode{body},
 		repetitions: count,
 	}, nil
 }
@@ -278,7 +279,7 @@ func newEffectForwardPhase(id string, body EffectNode) (EffectNode, error) {
 	}
 	return EffectNode{
 		kind:     effectNodeForwardPhase,
-		children: []EffectNode{cloneEffectNode(body)},
+		children: []EffectNode{body},
 		phaseID:  id,
 	}, nil
 }
@@ -289,7 +290,7 @@ func newEffectTrigger(id string, body EffectNode) (EffectNode, error) {
 	}
 	return EffectNode{
 		kind:      effectNodeTrigger,
-		children:  []EffectNode{cloneEffectNode(body)},
+		children:  []EffectNode{body},
 		triggerID: id,
 	}, nil
 }
@@ -300,7 +301,7 @@ func newEffectConditional(id string, body EffectNode) (EffectNode, error) {
 	}
 	return EffectNode{
 		kind:      effectNodeConditional,
-		children:  []EffectNode{cloneEffectNode(body)},
+		children:  []EffectNode{body},
 		triggerID: id,
 	}, nil
 }
@@ -314,7 +315,6 @@ type effectValidation struct {
 }
 
 func compileEffectStructure(root EffectNode) (EffectStructure, error) {
-	canonical := cloneEffectNode(root)
 	validation := effectValidation{
 		stepIDs:          make(map[string]struct{}),
 		choiceIDs:        make(map[string]struct{}),
@@ -322,7 +322,7 @@ func compileEffectStructure(root EffectNode) (EffectStructure, error) {
 		triggerProducers: make(map[string]int),
 		conditionals:     make(map[string]struct{}),
 	}
-	if err := validateEffectNode(canonical, &validation, false); err != nil {
+	if err := validateEffectNode(root, &validation, false); err != nil {
 		return EffectStructure{}, err
 	}
 	for id := range validation.conditionals {
@@ -341,7 +341,7 @@ func compileEffectStructure(root EffectNode) (EffectStructure, error) {
 			)
 		}
 	}
-	return EffectStructure{root: canonical}, nil
+	return EffectStructure{root: root}, nil
 }
 
 func validateEffectNode(
@@ -466,19 +466,6 @@ func validateEffectReference(label string, value string) error {
 		return fmt.Errorf("operationplan: effect %s reference contains NUL", label)
 	}
 	return nil
-}
-
-func cloneEffectNodes(nodes []EffectNode) []EffectNode {
-	result := make([]EffectNode, len(nodes))
-	for index, node := range nodes {
-		result[index] = cloneEffectNode(node)
-	}
-	return result
-}
-
-func cloneEffectNode(node EffectNode) EffectNode {
-	node.children = cloneEffectNodes(node.children)
-	return node
 }
 
 // Equal reports exact structural equality, including references, order,

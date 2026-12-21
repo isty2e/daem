@@ -223,14 +223,8 @@ func (execution *globalCarrierSettlementExecution) checked(
 	if ctx == nil {
 		return fmt.Errorf("global carrier settlement context is required")
 	}
-	var consumeErr error
-	if kind == operationplan.EffectStepForwardEffect {
-		_, consumeErr = execution.cursor.ConsumeForwardEffect(ref)
-	} else {
-		consumeErr = execution.cursor.Consume(ref, kind)
-	}
-	if consumeErr != nil {
-		return consumeErr
+	if err := execution.cursor.Consume(ref, kind); err != nil {
+		return err
 	}
 	callErr := ctx.Err()
 	if callErr == nil {
