@@ -134,14 +134,10 @@ func CommitConvergedGlobalCarrierClaims(
 	authority *rootedpath.EntryAuthority,
 	current durable.Snapshot,
 	registry durablecarrier.GlobalCarrierClaims,
-	action reconciliation.RelationAction,
+	pending durablecarrier.PendingCarrierInstall,
 	stateEncoder statefile.PhysicalCodec,
 ) (durable.Snapshot, error) {
-	var selected []durablecarrier.PendingCarrierInstall
-	if pending, matched := effectpreparation.MatchPendingCarrierInstall(current, action); matched {
-		selected = append(selected, pending)
-	}
-	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry, selected)
+	next, changed, err := current.WithConvergedGlobalCarrierClaims(registry, []durablecarrier.PendingCarrierInstall{pending})
 	if err != nil {
 		return durable.Snapshot{}, fmt.Errorf("converge global carrier claims: %w", err)
 	}

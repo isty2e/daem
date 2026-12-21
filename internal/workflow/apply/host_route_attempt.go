@@ -67,19 +67,14 @@ func runHostRoutesAndPersistAttemptRecords(
 	records := make([]durableattempt.HostRouteAttempt, 0)
 	failures := make([]durableattempt.HostRouteAttempt, 0)
 	prepared := make([]preparedHostRoute, 0)
-	globalPromotions := make([]preparedGlobalCarrierPromotion, 0)
+	hasPromotions := false
 	for _, route := range options.currentContinuation.finalRoutePlan.routes {
 		if route.work.InvokesHost {
 			if err := consumeApplyRoutePreflight(prefixExecution, route); err != nil {
 				return current, globalCarrierClaims, records, err
 			}
 		}
-		if route.work.Promotion {
-			globalPromotions = append(globalPromotions, preparedGlobalCarrierPromotion{
-				ref:    route.ref,
-				action: route.action,
-			})
-		}
+		hasPromotions = hasPromotions || route.work.Promotion
 		if !route.work.InvokesHost {
 			continue
 		}
@@ -107,7 +102,7 @@ func runHostRoutesAndPersistAttemptRecords(
 
 	nextState := current
 	stateAuthority := options.statefileAuthority
-	if len(records) != 0 || len(prepared) != 0 || len(globalPromotions) != 0 {
+	if len(records) != 0 || len(prepared) != 0 || hasPromotions {
 		if options.validateBeforeEffects == nil || options.validateStateDir == nil {
 			return current, globalCarrierClaims, records, fmt.Errorf(
 				"host route StateDir effect authority is required",
@@ -131,7 +126,7 @@ func runHostRoutesAndPersistAttemptRecords(
 		}
 		return stateAuthority.Ensure(ctx)
 	}
-	if len(records) != 0 || len(globalPromotions) != 0 {
+	if len(records) != 0 || hasPromotions {
 		if err := scheduledContinuationCall(
 			prefixExecution,
 			"apply/final-routes/preflight-state/forward",
@@ -219,21 +214,13 @@ func runHostRoutesAndPersistAttemptRecords(
 			return nextState, globalCarrierClaims, records, errors.Join(hostRouteFailuresError(failures), err)
 		}
 	}
-	nextState, globalCarrierClaims, err = commitPreparedGlobalCarrierPromotions(
-		ctx,
-		paths,
-		stateAuthority,
-		nextState,
-		globalCarrierClaims,
-		globalPromotions,
-		options,
-		prefixExecution,
-	)
-	if err != nil {
-		return nextState, globalCarrierClaims, records, fmt.Errorf(
-			"promote interrupted global carrier install: %w",
-			err,
+	if hasPromotions {
+		nextState, globalCarrierClaims, err = commitPreparedGlobalCarrierPromotions(
+			ctx, paths, nextState, globalCarrierClaims, options, prefixExecution,
 		)
+		if err != nil {
+			return nextState, globalCarrierClaims, records, fmt.Errorf("promote interrupted global carrier install: %w", err)
+		}
 	}
 	if err := prefixExecution.finish(nil); err != nil {
 		return nextState, globalCarrierClaims, records, err
@@ -564,32 +551,19 @@ func runHostRoutesAndPersistAttemptRecords(
 					bindingReleaseErr,
 				)
 			}
+			var err error
 			if item.action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry {
-				plan, planErr := prepareGlobalCarrierPromotionSettlementPlan(
-					paths.CarrierClaimRegistryPath,
-					nextState,
-					globalCarrierClaims,
-					item.action,
-					correlation,
-				)
-				if planErr != nil {
+				promotion, matchErr := matchGlobalCarrierPromotion(nextState, globalCarrierClaims, item.action, correlation)
+				if matchErr != nil {
 					return nextState, globalCarrierClaims, records, errors.Join(
 						hostRouteFailuresError(failures),
-						planErr,
+						matchErr,
 						bindingReleaseErr,
 					)
 				}
-				nextState, globalCarrierClaims, err = commitObservedGlobalCarrierClaim(
-					ctx,
-					paths,
-					stateAuthority,
-					nextState,
-					globalCarrierClaims,
-					item.action,
-					correlation,
-					plan,
-					options,
-				)
+				if promotion != nil {
+					nextState, globalCarrierClaims, err = promotion.commit(ctx, paths, nextState, globalCarrierClaims, options, nil, "")
+				}
 			} else {
 				entry, entryErr := stateAuthority.EntryForCommit()
 				if entryErr != nil {

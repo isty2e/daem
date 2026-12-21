@@ -4,13 +4,7 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/operationplan"
-	reconciliation "github.com/isty2e/daem/internal/reconcile"
 )
-
-type preparedGlobalCarrierPromotion struct {
-	ref    string
-	action reconciliation.RelationAction
-}
 
 func consumeApplyRoutePreflight(
 	execution *applyContinuationExecution,

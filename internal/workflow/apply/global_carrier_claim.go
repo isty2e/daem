@@ -5,20 +5,14 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
-
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
-
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/effect/execute"
-
+	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
-
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/operationplan"
-
 	daempaths "github.com/isty2e/daem/internal/paths"
-
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/workflow/codexhome"
 )
@@ -40,310 +34,156 @@ func isGlobalCarrierPromotionCandidate(
 func commitPreparedGlobalCarrierPromotions(
 	ctx context.Context,
 	paths daempaths.Paths,
-	stateAuthority *statefileEffectAuthority,
 	current durable.Snapshot,
 	registry durablecarrier.GlobalCarrierClaims,
-	promotions []preparedGlobalCarrierPromotion,
 	options runOptions,
 	execution *applyContinuationExecution,
 ) (durable.Snapshot, durablecarrier.GlobalCarrierClaims, error) {
-	nextState := current
-	nextRegistry := registry
-	for _, promotion := range promotions {
-		action := promotion.action
-		correlation, present := action.Correlation()
+	for _, route := range options.currentContinuation.finalRoutePlan.routes {
+		if !route.work.Promotion {
+			continue
+		}
+		correlation, present := route.action.Correlation()
 		if !present {
-			return nextState, nextRegistry, fmt.Errorf(
-				"exact correlation is required",
-			)
+			return current, registry, fmt.Errorf("exact correlation is required")
 		}
-		plan, err := prepareGlobalCarrierPromotionSettlementPlan(
-			paths.CarrierClaimRegistryPath,
-			nextState,
-			nextRegistry,
-			action,
-			correlation,
-		)
+		promotion, err := matchGlobalCarrierPromotion(current, registry, route.action, correlation)
 		if err != nil {
-			return nextState, nextRegistry, err
+			return current, registry, err
 		}
-		nextState, nextRegistry, err = commitObservedGlobalCarrierClaimWithContinuation(
-			ctx,
-			paths,
-			stateAuthority,
-			nextState,
-			nextRegistry,
-			action,
-			correlation,
-			plan,
-			options,
-			execution,
-			promotion.ref,
-		)
-		if err != nil {
-			return nextState, nextRegistry, err
+		if promotion != nil {
+			current, registry, err = promotion.commit(ctx, paths, current, registry, options, execution, route.ref)
+			if err != nil {
+				return current, registry, err
+			}
 		}
 	}
-	return nextState, nextRegistry, nil
+	return current, registry, nil
 }
 
-func commitObservedGlobalCarrierClaim(
-	ctx context.Context,
-	paths daempaths.Paths,
-	stateAuthority *statefileEffectAuthority,
+type globalCarrierPromotion struct {
+	pending durablecarrier.PendingCarrierInstall
+	claim   durablecarrier.ManagedCarrierClaim
+}
+
+func matchGlobalCarrierPromotion(
 	current durable.Snapshot,
 	registry durablecarrier.GlobalCarrierClaims,
 	action reconciliation.RelationAction,
 	observation observerelation.CorrelationResult,
-	plan globalCarrierSettlementPlan,
-	options runOptions,
-) (durable.Snapshot, durablecarrier.GlobalCarrierClaims, error) {
-	return commitObservedGlobalCarrierClaimWithContinuation(
-		ctx,
-		paths,
-		stateAuthority,
-		current,
-		registry,
-		action,
-		observation,
-		plan,
-		options,
-		nil,
-		"",
-	)
+) (*globalCarrierPromotion, error) {
+	if action.CarrierIdentity().ClaimStore() != durablecarrier.ClaimStoreGlobalRegistry {
+		return nil, nil
+	}
+	pending, matched := effectpreparation.MatchPendingCarrierInstall(current, action)
+	if !matched {
+		return nil, nil
+	}
+	claim, err := durablecarrier.ClaimAfterObservedInstall(pending, observation, registry.Claims())
+	if err != nil {
+		return nil, fmt.Errorf("promote observed global carrier claim: %w", err)
+	}
+	return &globalCarrierPromotion{pending: pending, claim: claim}, nil
 }
 
-func commitObservedGlobalCarrierClaimWithContinuation(
+// The registry commits first. A later failure must retain that successor and
+// leave pending state intact until the statefile commit succeeds.
+func (promotion *globalCarrierPromotion) commit(
 	ctx context.Context,
 	paths daempaths.Paths,
-	stateAuthority *statefileEffectAuthority,
 	current durable.Snapshot,
 	registry durablecarrier.GlobalCarrierClaims,
-	action reconciliation.RelationAction,
-	observation observerelation.CorrelationResult,
-	plan globalCarrierSettlementPlan,
 	options runOptions,
 	execution *applyContinuationExecution,
 	ref string,
 ) (durable.Snapshot, durablecarrier.GlobalCarrierClaims, error) {
-	claim, matched, err := globalCarrierPromotionClaim(current, registry, action, observation)
-	if err != nil {
-		return current, registry, fmt.Errorf("promote observed global carrier claim: %w", err)
+	if ctx == nil {
+		return current, registry, fmt.Errorf("global carrier settlement context is required")
 	}
-	if !matched {
-		return current, registry, nil
+	step := func(suffix string, kind operationplan.EffectStepKind, run func() error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return scheduledContinuationCall(execution, ref+suffix, kind, run)
 	}
-	return executeGlobalCarrierPromotionSettlement(
-		ctx,
-		plan,
-		paths.CarrierClaimRegistryPath,
-		action,
-		claim,
-		current,
-		registry,
-		globalCarrierPromotionSettlementCallbacks{
-			validateDeclarationsBefore: func() error {
-				return scheduledContinuationCall(
-					execution,
-					ref+"/declarations-before-registry",
-					operationplan.EffectStepObservation,
-					func() error {
-						return options.executionGuard.requireDeclarationsCurrent(
-							ctx,
-							"global carrier promotion before registry persistence",
-						)
-					},
-				)
-			},
-			validateProjectRootBefore: func() error {
-				return scheduledContinuationCall(
-					execution,
-					ref+"/project-root-before-registry",
-					operationplan.EffectStepObservation,
-					func() error { return validateHostRouteProjectRoot(options, paths.ManifestRoot) },
-				)
-			},
-			validateStatefileBefore: func() error {
-				if stateAuthority == nil {
-					return fmt.Errorf("global carrier promotion statefile authority is required")
-				}
-				return scheduledCarrierRemovalStatefileValidation(
-					ctx,
-					execution,
-					ref+"/statefile/pre-registry",
-					stateAuthority,
-					nil,
-				)
-			},
-			persistRegistry: func() (durablecarrier.GlobalCarrierClaims, error) {
-				result := registry
-				err := scheduledContinuationCall(
-					execution,
-					ref+"/global-registry",
-					operationplan.EffectStepPersistence,
-					func() error {
-						if claim.Identity().Planning().Home != "" {
-							if _, err := codexhome.RequireCodexHome(ctx, paths, claim.CodexHome()); err != nil {
-								return err
-							}
-						}
-						successor, _, claimErr := registry.WithClaim(claim)
-						if claimErr != nil {
-							return claimErr
-						}
-						if contextErr := ctx.Err(); contextErr != nil {
-							return contextErr
-						}
-						options.markAttempted()
-						store, storeErr := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
-						if storeErr != nil {
-							return storeErr
-						}
-						observed, persistErr := store.UpsertAllIfCurrent(
-							ctx,
-							registry,
-							[]durablecarrier.ManagedCarrierClaim{claim},
-							options.ownerReferences...,
-						)
-						result, persistErr = globalCarrierClaimsAfterPersistence(
-							registry,
-							successor,
-							observed,
-							persistErr,
-						)
-						return persistErr
-					},
-				)
-				return result, err
-			},
-			validateStatefileAfter: func() error {
-				return scheduledCarrierRemovalStatefileValidation(
-					ctx,
-					execution,
-					ref+"/statefile/post-registry",
-					stateAuthority,
-					nil,
-				)
-			},
-			acceptRegistryVisibility: func() error {
-				return scheduledContinuationCall(
-					execution,
-					ref+"/registry-visibility",
-					operationplan.EffectStepObservation,
-					func() error {
-						if options.acceptVisibilityChanges == nil {
-							return fmt.Errorf("global carrier promotion registry acceptance is required")
-						}
-						return options.acceptVisibilityChanges(ctx)
-					},
-				)
-			},
-			publishStatefile: func(nextRegistry durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
-				next := current
-				err := scheduledCarrierRemovalStatefilePublication(
-					execution,
-					ref+"/statefile/project-claim",
-					func() error {
-						entry, entryErr := stateAuthority.EntryForCommit()
-						if entryErr != nil {
-							return entryErr
-						}
-						next, entryErr = execute.CommitConvergedGlobalCarrierClaims(
-							ctx,
-							storagecommit.Adapter{},
-							entry,
-							current,
-							nextRegistry,
-							action,
-							options.physicalStateCodec,
-						)
-						return entryErr
-					},
-					nil,
-				)
-				return next, err
-			},
-			validateStatefileFinal: func() error {
-				return scheduledCarrierRemovalStatefileValidation(
-					ctx,
-					execution,
-					ref+"/statefile/post-claim",
-					stateAuthority,
-					nil,
-				)
-			},
-			acceptStatefileVisibility: func() error {
-				return scheduledContinuationCall(
-					execution,
-					ref+"/statefile-visibility",
-					operationplan.EffectStepObservation,
-					func() error {
-						if options.acceptVisibilityChanges == nil {
-							return fmt.Errorf("global carrier promotion statefile acceptance is required")
-						}
-						return options.acceptVisibilityChanges(ctx)
-					},
-				)
-			},
-			validateProjectRootAfter: func() error {
-				return scheduledContinuationCall(
-					execution,
-					ref+"/project-root-after-claim",
-					operationplan.EffectStepObservation,
-					func() error { return validateHostRouteProjectRoot(options, paths.ManifestRoot) },
-				)
-			},
-			validateDeclarationsAfter: func() error {
-				return scheduledContinuationCall(
-					execution,
-					ref+"/declarations-after-claim",
-					operationplan.EffectStepObservation,
-					func() error {
-						return options.executionGuard.requireDeclarationsCurrent(
-							ctx,
-							"global carrier promotion after statefile persistence",
-						)
-					},
-				)
-			},
-		},
-	)
-}
+	validateRoot := func() error { return validateHostRouteProjectRoot(options, paths.ManifestRoot) }
+	validateState := func() error { return options.statefileAuthority.Validate(ctx) }
+	accept := func(what string) error {
+		if options.acceptVisibilityChanges == nil {
+			return fmt.Errorf("global carrier promotion %s acceptance is required", what)
+		}
+		return options.acceptVisibilityChanges(ctx)
+	}
+	if err := step("/declarations-before-registry", operationplan.EffectStepObservation, func() error {
+		return options.executionGuard.requireDeclarationsCurrent(ctx, "global carrier promotion before registry persistence")
+	}); err != nil {
+		return current, registry, err
+	}
+	if err := step("/project-root-before-registry", operationplan.EffectStepObservation, validateRoot); err != nil {
+		return current, registry, err
+	}
+	if err := step("/statefile/pre-registry/validate", operationplan.EffectStepValidateDescendant, validateState); err != nil {
+		return current, registry, err
+	}
 
-func prepareGlobalCarrierPromotionSettlementPlan(
-	registryPath string,
-	current durable.Snapshot,
-	registry durablecarrier.GlobalCarrierClaims,
-	action reconciliation.RelationAction,
-	observation observerelation.CorrelationResult,
-) (globalCarrierSettlementPlan, error) {
-	claim, matched, err := globalCarrierPromotionClaim(current, registry, action, observation)
+	err := step("/global-registry", operationplan.EffectStepPersistence, func() error {
+		claim := promotion.claim
+		if claim.Identity().Planning().Home != "" {
+			if _, err := codexhome.RequireCodexHome(ctx, paths, claim.CodexHome()); err != nil {
+				return err
+			}
+		}
+		successor, _, err := registry.WithClaim(claim)
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		options.markAttempted()
+		store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
+		if err != nil {
+			return err
+		}
+		observed, err := store.UpsertAllIfCurrent(ctx, registry, []durablecarrier.ManagedCarrierClaim{claim}, options.ownerReferences...)
+		registry, err = globalCarrierClaimsAfterPersistence(registry, successor, observed, err)
+		return err
+	})
 	if err != nil {
-		return globalCarrierSettlementPlan{}, fmt.Errorf("promote observed global carrier claim: %w", err)
+		return current, registry, err
 	}
-	if !matched {
-		return globalCarrierSettlementPlan{}, nil
+	if err := step("/statefile/post-registry/validate", operationplan.EffectStepValidateDescendant, validateState); err != nil {
+		return current, registry, err
 	}
-	return newGlobalCarrierPromotionSettlementPlan(registryPath, registry, action, claim)
-}
+	if err := step("/registry-visibility", operationplan.EffectStepObservation, func() error { return accept("registry") }); err != nil {
+		return current, registry, err
+	}
 
-func globalCarrierPromotionClaim(
-	current durable.Snapshot,
-	registry durablecarrier.GlobalCarrierClaims,
-	action reconciliation.RelationAction,
-	observation observerelation.CorrelationResult,
-) (durablecarrier.ManagedCarrierClaim, bool, error) {
-	if action.CarrierIdentity().ClaimStore() != durablecarrier.ClaimStoreGlobalRegistry {
-		return durablecarrier.ManagedCarrierClaim{}, false, nil
+	var next durable.Snapshot
+	err = step("/statefile/project-claim/publish", operationplan.EffectStepPublishDescendant, func() error {
+		entry, err := options.statefileAuthority.EntryForCommit()
+		if err != nil {
+			return err
+		}
+		next, err = execute.CommitConvergedGlobalCarrierClaims(
+			ctx, storagecommit.Adapter{}, entry, current, registry, promotion.pending, options.physicalStateCodec,
+		)
+		return err
+	})
+	if err != nil {
+		return current, registry, err
 	}
-	pending, matched := effectpreparation.MatchPendingCarrierInstall(current, action)
-	if !matched {
-		return durablecarrier.ManagedCarrierClaim{}, false, nil
+	if err := step("/statefile/post-claim/validate", operationplan.EffectStepValidateDescendant, validateState); err != nil {
+		return next, registry, err
 	}
-	claim, err := durablecarrier.ClaimAfterObservedInstall(
-		pending,
-		observation,
-		registry.Claims(),
-	)
-	return claim, true, err
+	if err := step("/statefile-visibility", operationplan.EffectStepObservation, func() error { return accept("statefile") }); err != nil {
+		return next, registry, err
+	}
+	if err := step("/project-root-after-claim", operationplan.EffectStepObservation, validateRoot); err != nil {
+		return next, registry, err
+	}
+	err = step("/declarations-after-claim", operationplan.EffectStepObservation, func() error {
+		return options.executionGuard.requireDeclarationsCurrent(ctx, "global carrier promotion after statefile persistence")
+	})
+	return next, registry, err
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,86 +24,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func TestGlobalCarrierBatchSettlementRejectsFactMismatchBeforeCallbacks(t *testing.T) {
-	first := newWorkflowFixture(t, target.ScopeGlobal).claim
-	second := newWorkflowFixture(t, target.ScopeGlobal).claim
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementRetirement,
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		[]durablecarrier.ManagedCarrierClaim{first},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callbacks := 0
-	_, _, err = executeGlobalCarrierBatchSettlement(
-		t.Context(),
-		plan,
-		globalCarrierSettlementRetirement,
-		registryPath,
-		[]durablecarrier.ManagedCarrierClaim{second},
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		globalCarrierBatchSettlementCallbacks{
-			validateBefore: func() error { callbacks++; return nil },
-			persist: func() (durablecarrier.GlobalCarrierClaims, int, error) {
-				callbacks++
-				return durablecarrier.EmptyGlobalCarrierClaims(), 0, nil
-			},
-			validateAfter: func() error { callbacks++; return nil },
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "claim facts changed") {
-		t.Fatalf("settlement error = %v, want claim-fact mismatch", err)
-	}
-	if callbacks != 0 {
-		t.Fatalf("callbacks = %d, want no callback before plan admission", callbacks)
-	}
-}
-
-func TestGlobalCarrierBatchSettlementRejectsRegistryBaselineMismatch(t *testing.T) {
-	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	baseline, err := durablecarrier.NewGlobalCarrierClaims([]durablecarrier.ManagedCarrierClaim{claim})
-	if err != nil {
-		t.Fatal(err)
-	}
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementRetirement,
-		registryPath,
-		baseline,
-		[]durablecarrier.ManagedCarrierClaim{claim},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callbacks := 0
-	_, _, err = executeGlobalCarrierBatchSettlement(
-		t.Context(),
-		plan,
-		globalCarrierSettlementRetirement,
-		registryPath,
-		[]durablecarrier.ManagedCarrierClaim{claim},
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		globalCarrierBatchSettlementCallbacks{
-			validateBefore: func() error { callbacks++; return nil },
-			persist: func() (durablecarrier.GlobalCarrierClaims, int, error) {
-				callbacks++
-				return durablecarrier.EmptyGlobalCarrierClaims(), 0, nil
-			},
-			validateAfter: func() error { callbacks++; return nil },
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "registry baseline changed") {
-		t.Fatalf("settlement error = %v, want registry-baseline mismatch", err)
-	}
-	if callbacks != 0 {
-		t.Fatalf("callbacks = %d, want no callback before baseline admission", callbacks)
-	}
-}
-
-func TestGlobalCarrierPromotionRejectsSemanticChangeWithSameOrderingIdentity(t *testing.T) {
+func TestFinalRouteBindingRejectsSemanticChangeWithSameOrderingIdentity(t *testing.T) {
 	record, subject := applyClaudePluginCarrierContractWithDeclarationID(
 		t,
 		target.ScopeGlobal,
@@ -137,105 +59,13 @@ func TestGlobalCarrierPromotionRejectsSemanticChangeWithSameOrderingIdentity(t *
 	if current.Compare(changed) != 0 || current.Kind() == changed.Kind() {
 		t.Fatalf("test actions do not share ordering identity with distinct semantics: %#v / %#v", current, changed)
 	}
-	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	plan, err := newGlobalCarrierPromotionSettlementPlan(
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		current,
-		claim,
-	)
-	if err != nil {
-		t.Fatal(err)
+	plan := func(action reconcile.RelationAction) applyContinuationPlan {
+		return compileTestApplyContinuationPlan(t, applyScheduleInput{finalRoutes: []applyRouteScheduleFact{{
+			ref: "apply/final/route/0", action: action,
+		}}}, false)
 	}
-	callbacks := 0
-	_, _, err = executeGlobalCarrierPromotionSettlement(
-		t.Context(),
-		plan,
-		registryPath,
-		changed,
-		claim,
-		durable.Snapshot{},
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		globalCarrierPromotionSettlementCallbacks{
-			validateDeclarationsBefore: func() error { callbacks++; return nil },
-			validateProjectRootBefore:  func() error { callbacks++; return nil },
-			validateStatefileBefore:    func() error { callbacks++; return nil },
-			persistRegistry: func() (durablecarrier.GlobalCarrierClaims, error) {
-				callbacks++
-				return durablecarrier.EmptyGlobalCarrierClaims(), nil
-			},
-			validateStatefileAfter:   func() error { callbacks++; return nil },
-			acceptRegistryVisibility: func() error { callbacks++; return nil },
-			publishStatefile: func(durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
-				callbacks++
-				return durable.Snapshot{}, nil
-			},
-			validateStatefileFinal:    func() error { callbacks++; return nil },
-			acceptStatefileVisibility: func() error { callbacks++; return nil },
-			validateProjectRootAfter:  func() error { callbacks++; return nil },
-			validateDeclarationsAfter: func() error { callbacks++; return nil },
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "promotion facts changed") {
-		t.Fatalf("promotion error = %v, want semantic-plan mismatch", err)
-	}
-	if callbacks != 0 {
-		t.Fatalf("callbacks = %d, want no callback before semantic-plan admission", callbacks)
-	}
-}
-
-func TestGlobalCarrierPromotionRejectsClaimFactChangeBeforeCallbacks(t *testing.T) {
-	plannedClaim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	currentClaim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	if plannedClaim.ExactEqual(currentClaim) {
-		t.Fatal("test promotion claims unexpectedly match")
-	}
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	action := reconcile.RelationAction{}
-	plan, err := newGlobalCarrierPromotionSettlementPlan(
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		action,
-		plannedClaim,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callbacks := 0
-	_, _, err = executeGlobalCarrierPromotionSettlement(
-		t.Context(),
-		plan,
-		registryPath,
-		action,
-		currentClaim,
-		durable.Snapshot{},
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		globalCarrierPromotionSettlementCallbacks{
-			validateDeclarationsBefore: func() error { callbacks++; return nil },
-			validateProjectRootBefore:  func() error { callbacks++; return nil },
-			validateStatefileBefore:    func() error { callbacks++; return nil },
-			persistRegistry: func() (durablecarrier.GlobalCarrierClaims, error) {
-				callbacks++
-				return durablecarrier.EmptyGlobalCarrierClaims(), nil
-			},
-			validateStatefileAfter:   func() error { callbacks++; return nil },
-			acceptRegistryVisibility: func() error { callbacks++; return nil },
-			publishStatefile: func(durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
-				callbacks++
-				return durable.Snapshot{}, nil
-			},
-			validateStatefileFinal:    func() error { callbacks++; return nil },
-			acceptStatefileVisibility: func() error { callbacks++; return nil },
-			validateProjectRootAfter:  func() error { callbacks++; return nil },
-			validateDeclarationsAfter: func() error { callbacks++; return nil },
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "promotion facts changed") {
-		t.Fatalf("promotion error = %v, want claim-plan mismatch", err)
-	}
-	if callbacks != 0 {
-		t.Fatalf("callbacks = %d, want no callback before claim-plan admission", callbacks)
+	if err := bindApplyFinalRoutePlans(plan(current), plan(changed)); err == nil {
+		t.Fatal("final route binding ignored a change in action semantics")
 	}
 }
 
@@ -246,15 +76,6 @@ func TestCommitGlobalCarrierRetirementsRejectsBeforeRegistryConstruction(t *test
 		t.Fatal(err)
 	}
 	registryPath := filepath.Join(t.TempDir(), "missing", "carrier-claims.json")
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementRetirement,
-		registryPath,
-		current,
-		[]durablecarrier.ManagedCarrierClaim{claim},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	refusal := errors.New("injected pre-registry refusal")
 	attempted := false
 	next, count, err := commitGlobalCarrierRetirements(
@@ -262,7 +83,6 @@ func TestCommitGlobalCarrierRetirementsRejectsBeforeRegistryConstruction(t *test
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		current,
 		[]durablecarrier.ManagedCarrierClaim{claim},
-		plan,
 		runOptions{
 			validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 				return refusal
@@ -286,15 +106,6 @@ func TestCommitGlobalCarrierRetirementsRejectsBeforeRegistryConstruction(t *test
 func TestCommitGlobalCarrierAdoptionsRejectsCancellationBeforeRegistryConstruction(t *testing.T) {
 	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
 	registryPath := filepath.Join(t.TempDir(), "missing", "carrier-claims.json")
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementAdoption,
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		[]durablecarrier.ManagedCarrierClaim{claim},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	attempted := false
@@ -303,7 +114,6 @@ func TestCommitGlobalCarrierAdoptionsRejectsCancellationBeforeRegistryConstructi
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		[]durablecarrier.ManagedCarrierClaim{claim},
-		plan,
 		runOptions{
 			validateBeforeEffects:   func(context.Context, mutation.PhysicalAuthoritySet) error { return nil },
 			validateStateDir:        func(context.Context) error { return nil },
@@ -333,22 +143,12 @@ func TestCommitGlobalCarrierRetirementsPreservesSuccessorAfterPostCommitDrift(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementRetirement,
-		registryPath,
-		current,
-		[]durablecarrier.ManagedCarrierClaim{claim},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	drift := errors.New("injected post-registry StateDir drift")
 	next, count, err := commitGlobalCarrierRetirements(
 		t.Context(),
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		current,
 		[]durablecarrier.ManagedCarrierClaim{claim},
-		plan,
 		runOptions{
 			validateBeforeEffects:   func(context.Context, mutation.PhysicalAuthoritySet) error { return nil },
 			validateStateDir:        func(context.Context) error { return drift },
@@ -380,21 +180,11 @@ func TestCommitGlobalCarrierAdoptionsRejectsStaleBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseline := durablecarrier.EmptyGlobalCarrierClaims()
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementAdoption,
-		registryPath,
-		baseline,
-		[]durablecarrier.ManagedCarrierClaim{adopted},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	next, count, err := commitGlobalCarrierAdoptions(
 		t.Context(),
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		baseline,
 		[]durablecarrier.ManagedCarrierClaim{adopted},
-		plan,
 		runOptions{
 			validateBeforeEffects:   func(context.Context, mutation.PhysicalAuthoritySet) error { return nil },
 			validateStateDir:        func(context.Context) error { return nil },
@@ -417,22 +207,12 @@ func TestCommitGlobalCarrierAdoptionsPreservesSuccessorAfterPostCommitDrift(t *t
 	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
 	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
 	baseline := durablecarrier.EmptyGlobalCarrierClaims()
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementAdoption,
-		registryPath,
-		baseline,
-		[]durablecarrier.ManagedCarrierClaim{claim},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	drift := errors.New("injected post-registry declaration drift")
 	next, count, err := commitGlobalCarrierAdoptions(
 		t.Context(),
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		baseline,
 		[]durablecarrier.ManagedCarrierClaim{claim},
-		plan,
 		runOptions{
 			ownerReferences:         []pathauthority.Reference{mustObservedPathReference(t, claim.Owner().StatefileKey())},
 			validateBeforeEffects:   func(context.Context, mutation.PhysicalAuthoritySet) error { return nil },
@@ -456,25 +236,15 @@ func TestCommitGlobalCarrierAdoptionsPreservesSuccessorAfterPostCommitDrift(t *t
 	}
 }
 
-func TestCommitGlobalCarrierAdoptionsRunsScheduledBoundaryInOrder(t *testing.T) {
+func TestGlobalCarrierAdoptionValidatesBeforeAndAfterPersistence(t *testing.T) {
 	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
 	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementAdoption,
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		[]durablecarrier.ManagedCarrierClaim{claim},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var order []string
 	next, count, err := commitGlobalCarrierAdoptions(
 		t.Context(),
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		[]durablecarrier.ManagedCarrierClaim{claim},
-		plan,
 		runOptions{
 			ownerReferences: []pathauthority.Reference{mustObservedPathReference(t, claim.Owner().StatefileKey())},
 			validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
@@ -519,7 +289,8 @@ func TestCommitGlobalCarrierAdoptionsRunsScheduledBoundaryInOrder(t *testing.T) 
 	}
 }
 
-func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testing.T) {
+func interruptedGlobalPromotions(t *testing.T) (daempaths.Paths, stateauthority.Authority, durable.Snapshot, runOptions) {
+	t.Helper()
 	root := t.TempDir()
 	paths := isolatedApplyTestPaths(t, root)
 	statefileKey, err := mutation.CanonicalDirectoryEntryKey(paths.StatefilePath)
@@ -569,6 +340,11 @@ func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testin
 	)
 	options := testRunOptions(t, paths, plan, runOptions{acceptVisibilityChanges: func(context.Context) error { return nil }})
 	options.ownerReferences = append(options.ownerReferences, mustObservedPathReference(t, paths.StatefilePath))
+	return paths, owner, current, options
+}
+
+func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testing.T) {
+	paths, owner, current, options := interruptedGlobalPromotions(t)
 	nextState, nextRegistry, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
@@ -638,119 +414,84 @@ func interruptedGlobalPromotionAction(t *testing.T, declarationID string) reconc
 	return action
 }
 
-func TestGlobalCarrierPromotionPreservesRegistryFirstSplitWrite(t *testing.T) {
-	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	successor, err := durablecarrier.NewGlobalCarrierClaims([]durablecarrier.ManagedCarrierClaim{claim})
+func TestInterruptedGlobalPromotionRejectsChangedRegistryBaseline(t *testing.T) {
+	paths, owner, current, options := interruptedGlobalPromotions(t)
+	store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := durable.NewSnapshot(durable.SnapshotInput{})
+	concurrent := newWorkflowFixture(t, target.ScopeGlobal).claim
+	committed, err := store.Upsert(t.Context(), concurrent, mustObservedPathReference(t, concurrent.Owner().StatefileKey()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	action := reconcile.RelationAction{}
-	plan, err := newGlobalCarrierPromotionSettlementPlan(
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		action,
-		claim,
+	options.acceptVisibilityChanges = func(context.Context) error {
+		t.Fatal("accepted visibility after failed registry publication")
+		return nil
+	}
+	expected := durablecarrier.EmptyGlobalCarrierClaims()
+	state, registry, _, err := runHostRoutesAndPersistAttemptRecords(
+		t.Context(), paths, paths.StatefilePath, current, owner, expected, options,
 	)
-	if err != nil {
-		t.Fatal(err)
+	if err == nil || !strings.Contains(err.Error(), "changed since confirmed observation") {
+		t.Fatalf("expected stale registry rejection, got %v", err)
 	}
-	postRegistry := errors.New("injected authority drift after registry commit")
-	publishedStatefile := false
-	nextState, nextRegistry, err := executeGlobalCarrierPromotionSettlement(
-		t.Context(),
-		plan,
-		registryPath,
-		action,
-		claim,
-		current,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		globalCarrierPromotionSettlementCallbacks{
-			validateDeclarationsBefore: func() error { return nil },
-			validateProjectRootBefore:  func() error { return nil },
-			validateStatefileBefore:    func() error { return nil },
-			persistRegistry:            func() (durablecarrier.GlobalCarrierClaims, error) { return successor, nil },
-			validateStatefileAfter:     func() error { return nil },
-			acceptRegistryVisibility:   func() error { return postRegistry },
-			publishStatefile: func(durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
-				publishedStatefile = true
-				return current, nil
-			},
-			validateStatefileFinal:    func() error { return nil },
-			acceptStatefileVisibility: func() error { return nil },
-			validateProjectRootAfter:  func() error { return nil },
-			validateDeclarationsAfter: func() error { return nil },
-		},
-	)
-	if !errors.Is(err, postRegistry) {
-		t.Fatalf("promotion error = %v, want post-registry drift", err)
+	if !state.Equal(current) || !registry.Equal(expected) || !loadApplyStatefile(t, paths.StatefilePath).Equal(current) {
+		t.Fatal("stale promotion changed pending state or the confirmed registry")
 	}
-	if !nextRegistry.Equal(successor) {
-		t.Fatalf("returned registry = %#v, want committed successor", nextRegistry.Claims())
-	}
-	if !nextState.Equal(current) || publishedStatefile {
-		t.Fatalf("statefile result = %#v published=%t, want unchanged pending state", nextState, publishedStatefile)
+	if loaded, err := store.Load(t.Context()); err != nil || !loaded.Equal(committed) {
+		t.Fatalf("concurrent registry was not preserved: %v", err)
 	}
 }
 
-func TestGlobalCarrierPromotionPreservesPriorStateAfterStatefileFailure(t *testing.T) {
-	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	successor, err := durablecarrier.NewGlobalCarrierClaims([]durablecarrier.ManagedCarrierClaim{claim})
-	if err != nil {
-		t.Fatal(err)
-	}
-	current, err := durable.NewSnapshot(durable.SnapshotInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	action := reconcile.RelationAction{}
-	plan, err := newGlobalCarrierPromotionSettlementPlan(
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		action,
-		claim,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	statefileFailure := errors.New("injected statefile publication failure")
-	nextState, nextRegistry, err := executeGlobalCarrierPromotionSettlement(
-		t.Context(),
-		plan,
-		registryPath,
-		action,
-		claim,
-		current,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		globalCarrierPromotionSettlementCallbacks{
-			validateDeclarationsBefore: func() error { return nil },
-			validateProjectRootBefore:  func() error { return nil },
-			validateStatefileBefore:    func() error { return nil },
-			persistRegistry:            func() (durablecarrier.GlobalCarrierClaims, error) { return successor, nil },
-			validateStatefileAfter:     func() error { return nil },
-			acceptRegistryVisibility:   func() error { return nil },
-			publishStatefile: func(durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
-				return durable.Snapshot{}, statefileFailure
-			},
-			validateStatefileFinal:    func() error { return nil },
-			acceptStatefileVisibility: func() error { return nil },
-			validateProjectRootAfter:  func() error { return nil },
-			validateDeclarationsAfter: func() error { return nil },
-		},
-	)
-	if !errors.Is(err, statefileFailure) {
-		t.Fatalf("promotion error = %v, want statefile failure", err)
-	}
-	if !nextState.Equal(current) {
-		t.Fatalf("returned state = %#v, want prior state", nextState)
-	}
-	if !nextRegistry.Equal(successor) {
-		t.Fatalf("returned registry = %#v, want committed successor", nextRegistry.Claims())
+func TestInterruptedGlobalPromotionStopsAfterRegistryCommit(t *testing.T) {
+	for _, failure := range []string{"registry visibility", "statefile publication", "cancellation"} {
+		t.Run(failure, func(t *testing.T) {
+			paths, owner, current, options := interruptedGlobalPromotions(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			drift := errors.New("registry visibility changed")
+			options.acceptVisibilityChanges = func(context.Context) error {
+				switch failure {
+				case "registry visibility":
+					return drift
+				case "statefile publication":
+					if err := os.Rename(paths.StatefilePath, paths.StatefilePath+".saved"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(paths.StatefilePath, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				case "cancellation":
+					cancel()
+				}
+				return nil
+			}
+			next, registry, _, err := runHostRoutesAndPersistAttemptRecords(
+				ctx, paths, paths.StatefilePath, current, owner, durablecarrier.EmptyGlobalCarrierClaims(), options,
+			)
+			if err == nil || !next.Equal(current) || len(registry.Claims()) != 1 {
+				t.Fatalf("want first registry commit and both installs still pending: claims=%d err=%v", len(registry.Claims()), err)
+			}
+			if failure == "registry visibility" && !errors.Is(err, drift) || failure == "cancellation" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("lost promotion failure: %v", err)
+			}
+			store, err := carrierclaimstore.New(paths.CarrierClaimRegistryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := store.Load(t.Context())
+			if err != nil || !loaded.Equal(registry) {
+				t.Fatalf("returned registry does not match disk: %v", err)
+			}
+			if failure == "statefile publication" {
+				if info, err := os.Stat(paths.StatefilePath); err != nil || !info.IsDir() {
+					t.Fatalf("replaced statefile entry was not preserved: %v", err)
+				}
+			} else if !loadApplyStatefile(t, paths.StatefilePath).Equal(current) {
+				t.Fatal("pending installs changed after registry publication stopped")
+			}
+		})
 	}
 }
 
@@ -812,15 +553,23 @@ func TestGlobalCommitUncertaintyIdentifiesOnlyChangedClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	options := runOptions{
+		validateBeforeEffects:   func(context.Context, mutation.PhysicalAuthoritySet) error { return nil },
+		validateStateDir:        func(context.Context) error { t.Fatal("validated after uncertain publication"); return nil },
+		acceptVisibilityChanges: func(context.Context) error { t.Fatal("accepted uncertain publication"); return nil },
+	}
 	for _, retirement := range []bool{false, true} {
 		current, successor := remaining, populated
 		if retirement {
 			current, successor = populated, remaining
 		}
 		cause := globalCarrierSettlementClassifiedError{kind: mutationfs.FailureIndeterminateCommit}
-		next, commitErr := globalCarrierClaimsAfterPersistence(current, successor, durablecarrier.EmptyGlobalCarrierClaims(), cause)
+		next, count, commitErr := settleGlobalCarrierBatch(t.Context(), daempaths.Paths{}, current, []durablecarrier.ManagedCarrierClaim{changed}, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
+			possible, err := globalCarrierClaimsAfterPersistence(current, successor, durablecarrier.EmptyGlobalCarrierClaims(), cause)
+			return possible, 0, err
+		})
 		joined := errors.Join(errors.New("later cleanup"), fmt.Errorf("commit context: %w", commitErr))
-		if !next.Equal(successor) || !errors.Is(joined, cause) || !globalCarrierMembershipUnconfirmed(joined, changed) || globalCarrierMembershipUnconfirmed(joined, retained) {
+		if count != 0 || !next.Equal(successor) || !errors.Is(joined, cause) || !globalCarrierMembershipUnconfirmed(joined, changed) || globalCarrierMembershipUnconfirmed(joined, retained) {
 			t.Fatal("global uncertainty lost its exact changed membership or underlying cause")
 		}
 		kind, classified := mutationfs.FailureKindOf(joined)
@@ -830,57 +579,5 @@ func TestGlobalCommitUncertaintyIdentifiesOnlyChangedClaims(t *testing.T) {
 		if globalCarrierMembershipUnconfirmed(errors.New("validation after confirmed commit"), changed) {
 			t.Fatal("post-commit validation failure made a confirmed claim uncertain")
 		}
-	}
-}
-
-func TestGlobalSettlementCallbacksPreserveUnconfirmedCommitMembership(t *testing.T) {
-	claim := newWorkflowFixture(t, target.ScopeGlobal).claim
-	populated, err := durablecarrier.NewGlobalCarrierClaims([]durablecarrier.ManagedCarrierClaim{claim})
-	if err != nil {
-		t.Fatal(err)
-	}
-	empty := durablecarrier.EmptyGlobalCarrierClaims()
-	registryPath := filepath.Join(t.TempDir(), "carrier-claims.json")
-	for _, kind := range []globalCarrierSettlementKind{globalCarrierSettlementRetirement, globalCarrierSettlementAdoption} {
-		current, successor := empty, populated
-		if kind == globalCarrierSettlementRetirement {
-			current, successor = populated, empty
-		}
-		plan, err := newGlobalCarrierBatchSettlementPlan(kind, registryPath, current, []durablecarrier.ManagedCarrierClaim{claim})
-		if err != nil {
-			t.Fatal(err)
-		}
-		observed, count, err := executeGlobalCarrierBatchSettlement(t.Context(), plan, kind, registryPath, []durablecarrier.ManagedCarrierClaim{claim}, current, globalCarrierBatchSettlementCallbacks{
-			validateBefore: func() error { return nil },
-			persist: func() (durablecarrier.GlobalCarrierClaims, int, error) {
-				next, err := globalCarrierClaimsAfterPersistence(current, successor, empty, globalCarrierSettlementClassifiedError{kind: mutationfs.FailureIndeterminateCommit})
-				return next, 0, err
-			},
-			validateAfter: func() error { t.Fatal("post-commit validation ran after uncertain publication"); return nil },
-		})
-		if count != 0 || !observed.Equal(successor) || !globalCarrierMembershipUnconfirmed(err, claim) {
-			t.Fatal("batch settlement lost uncertain membership")
-		}
-	}
-	action := reconcile.RelationAction{}
-	plan, err := newGlobalCarrierPromotionSettlementPlan(registryPath, empty, action, claim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	valid := func() error { return nil }
-	_, observed, err := executeGlobalCarrierPromotionSettlement(t.Context(), plan, registryPath, action, claim, durable.EmptySnapshot(), empty, globalCarrierPromotionSettlementCallbacks{
-		validateDeclarationsBefore: valid, validateProjectRootBefore: valid, validateStatefileBefore: valid,
-		persistRegistry: func() (durablecarrier.GlobalCarrierClaims, error) {
-			return globalCarrierClaimsAfterPersistence(empty, populated, empty, globalCarrierSettlementClassifiedError{kind: mutationfs.FailureIndeterminateCommit})
-		},
-		validateStatefileAfter: valid, acceptRegistryVisibility: valid,
-		publishStatefile: func(durablecarrier.GlobalCarrierClaims) (durable.Snapshot, error) {
-			t.Fatal("statefile promotion ran after uncertain registry publication")
-			return durable.EmptySnapshot(), nil
-		},
-		validateStatefileFinal: valid, acceptStatefileVisibility: valid, validateProjectRootAfter: valid, validateDeclarationsAfter: valid,
-	})
-	if !observed.Equal(populated) || !globalCarrierMembershipUnconfirmed(err, claim) {
-		t.Fatal("promotion settlement lost uncertain membership")
 	}
 }

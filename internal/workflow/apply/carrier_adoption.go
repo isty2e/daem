@@ -166,45 +166,36 @@ func commitGlobalCarrierAdoptions(
 	paths daempaths.Paths,
 	current durablecarrier.GlobalCarrierClaims,
 	adoptions []durablecarrier.ManagedCarrierClaim,
-	plan globalCarrierSettlementPlan,
 	options runOptions,
 ) (durablecarrier.GlobalCarrierClaims, int, error) {
 	registryPath := paths.CarrierClaimRegistryPath
-	return executeGlobalCarrierBatchSettlement(
-		ctx,
-		plan,
-		globalCarrierSettlementAdoption,
-		registryPath,
-		adoptions,
-		current,
-		guardedGlobalCarrierBatch(ctx, paths, adoptions, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
-			successor, _, err := current.WithClaims(adoptions)
-			if err != nil {
-				return current, 0, err
-			}
-			if err := ctx.Err(); err != nil {
-				return current, 0, err
-			}
-			options.markAttempted()
-			store, err := carrierclaimstore.New(registryPath)
-			if err != nil {
-				return current, 0, err
-			}
-			observed, persistErr := store.UpsertAllIfCurrent(ctx, current, adoptions, options.ownerReferences...)
-			next, persistErr := globalCarrierClaimsAfterPersistence(
-				current,
-				successor,
-				observed,
-				persistErr,
-			)
-			if persistErr != nil {
-				return next, 0, fmt.Errorf("commit global carrier adoptions: %w", persistErr)
-			}
-			count := len(next.Claims()) - len(current.Claims())
-			if count < 0 {
-				return current, 0, fmt.Errorf("global carrier adoption removed retained claims")
-			}
-			return next, count, nil
-		}),
-	)
+	return settleGlobalCarrierBatch(ctx, paths, current, adoptions, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
+		successor, _, err := current.WithClaims(adoptions)
+		if err != nil {
+			return current, 0, err
+		}
+		if err := ctx.Err(); err != nil {
+			return current, 0, err
+		}
+		options.markAttempted()
+		store, err := carrierclaimstore.New(registryPath)
+		if err != nil {
+			return current, 0, err
+		}
+		observed, persistErr := store.UpsertAllIfCurrent(ctx, current, adoptions, options.ownerReferences...)
+		next, persistErr := globalCarrierClaimsAfterPersistence(
+			current,
+			successor,
+			observed,
+			persistErr,
+		)
+		if persistErr != nil {
+			return next, 0, fmt.Errorf("commit global carrier adoptions: %w", persistErr)
+		}
+		count := len(next.Claims()) - len(current.Claims())
+		if count < 0 {
+			return current, 0, fmt.Errorf("global carrier adoption removed retained claims")
+		}
+		return next, count, nil
+	})
 }

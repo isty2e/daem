@@ -459,16 +459,8 @@ func runAfterCarrierClaimRetirements(
 	if err != nil {
 		return next, err
 	}
-	adoptionPlan := globalCarrierSettlementPlan{}
-	if len(globalAdoptions) != 0 {
-		adoptionPlan, err = newGlobalCarrierBatchSettlementPlan(globalCarrierSettlementAdoption,
-			paths.CarrierClaimRegistryPath, next.GlobalCarrierClaims, globalAdoptions)
-		if err != nil {
-			return next, err
-		}
-	}
 	nextGlobalClaims, adoptionCount, err := commitGlobalCarrierAdoptions(ctx, paths,
-		next.GlobalCarrierClaims, globalAdoptions, adoptionPlan, options)
+		next.GlobalCarrierClaims, globalAdoptions, options)
 	next.GlobalCarrierClaims = nextGlobalClaims
 	next.ActionCount += adoptionCount
 	return next, err
@@ -500,25 +492,11 @@ func runCarrierClaimRetirements(
 		result.CarrierRecordRetirements = result.confirmedCarrierRetirements(recordOnly, resultErr)
 	}()
 
-	retirementPlan := globalCarrierSettlementPlan{}
-	if len(globalRetirements) != 0 {
-		var err error
-		retirementPlan, err = newGlobalCarrierBatchSettlementPlan(
-			globalCarrierSettlementRetirement,
-			paths.CarrierClaimRegistryPath,
-			globalClaims,
-			globalRetirements,
-		)
-		if err != nil {
-			return runResult{}, err
-		}
-	}
 	nextGlobalClaims, globalRetirementCount, err := commitGlobalCarrierRetirements(
 		ctx,
 		paths,
 		globalClaims,
 		globalRetirements,
-		retirementPlan,
 		options,
 	)
 	result.GlobalCarrierClaims = nextGlobalClaims
@@ -606,41 +584,32 @@ func commitGlobalCarrierRetirements(
 	paths daempaths.Paths,
 	current durablecarrier.GlobalCarrierClaims,
 	claims []durablecarrier.ManagedCarrierClaim,
-	plan globalCarrierSettlementPlan,
 	options runOptions,
 ) (durablecarrier.GlobalCarrierClaims, int, error) {
 	registryPath := paths.CarrierClaimRegistryPath
-	return executeGlobalCarrierBatchSettlement(
-		ctx,
-		plan,
-		globalCarrierSettlementRetirement,
-		registryPath,
-		claims,
-		current,
-		guardedGlobalCarrierBatch(ctx, paths, claims, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
-			successor, err := current.RetireClaims(claims)
-			if err != nil {
-				return current, 0, err
-			}
-			if err := ctx.Err(); err != nil {
-				return current, 0, err
-			}
-			options.markAttempted()
-			store, err := carrierclaimstore.New(registryPath)
-			if err != nil {
-				return current, 0, err
-			}
-			observed, persistErr := store.RetireAllIfCurrent(ctx, current, claims)
-			next, persistErr := globalCarrierClaimsAfterPersistence(
-				current,
-				successor,
-				observed,
-				persistErr,
-			)
-			if persistErr != nil {
-				return next, 0, fmt.Errorf("commit global carrier retirements: %w", persistErr)
-			}
-			return next, len(claims), nil
-		}),
-	)
+	return settleGlobalCarrierBatch(ctx, paths, current, claims, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
+		successor, err := current.RetireClaims(claims)
+		if err != nil {
+			return current, 0, err
+		}
+		if err := ctx.Err(); err != nil {
+			return current, 0, err
+		}
+		options.markAttempted()
+		store, err := carrierclaimstore.New(registryPath)
+		if err != nil {
+			return current, 0, err
+		}
+		observed, persistErr := store.RetireAllIfCurrent(ctx, current, claims)
+		next, persistErr := globalCarrierClaimsAfterPersistence(
+			current,
+			successor,
+			observed,
+			persistErr,
+		)
+		if persistErr != nil {
+			return next, 0, fmt.Errorf("commit global carrier retirements: %w", persistErr)
+		}
+		return next, len(claims), nil
+	})
 }
