@@ -6,7 +6,6 @@ import (
 
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 	"github.com/isty2e/daem/internal/output/ownership"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 )
 
 // New carrier metadata must satisfy the same phase claims and binding join at
@@ -45,7 +44,7 @@ func (journal Native) validateCarrierMetadata(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, journal.before, journal.after, journal.namespace.claims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, journal.before, journal.after)
 	if err != nil {
 		return err
 	}
@@ -78,25 +77,14 @@ func (journal Native) documentPlacement(ctx context.Context) (journaldocument.Ph
 	if ctx == nil {
 		return journaldocument.PhysicalPlacement{}, fmt.Errorf("document placement context is required")
 	}
-	if journal.current != nil {
-		groups := make([][]journaldocument.AliasRoute, len(journal.record.DocumentGroups))
-		for index, group := range journal.record.DocumentGroups {
-			routes, err := group.namespace.boundRoutes(ctx)
-			if err != nil {
-				return journaldocument.PhysicalPlacement{}, err
-			}
-			groups[index] = routes
-		}
-		placement, _, err := journaldocument.ResolveAliasPlacement(ctx, groups)
-		return placement, err
-	}
-	groups := make([][]aggregate.DocumentAddress, len(journal.record.DocumentGroups))
+	groups := make([][]journaldocument.AliasRoute, len(journal.record.DocumentGroups))
 	for index, group := range journal.record.DocumentGroups {
-		aliases, _, err := group.canonicalReferences(ctx)
+		routes, err := group.namespace.boundRoutes(ctx)
 		if err != nil {
 			return journaldocument.PhysicalPlacement{}, err
 		}
-		groups[index] = aliases
+		groups[index] = routes
 	}
-	return journaldocument.ResolvePhysicalPlacement(ctx, groups, nil)
+	placement, _, err := journaldocument.ResolveAliasPlacement(ctx, groups)
+	return placement, err
 }

@@ -101,18 +101,6 @@ func persistedDocumentRemoval(removal recovery.DocumentRemoval) (recoveryDocumen
 	return result, nil
 }
 
-func (record recoveryDocumentGroup) validateRemoval() error {
-	aliases, err := legacyDocumentAliasFacts(record.Aliases)
-	if err != nil {
-		return err
-	}
-	writer, err := documentRootedWriterPath(record.Writer.Root, record.Writer.RelativePath)
-	if err != nil {
-		return err
-	}
-	return validateDocumentRemoval(native16GroupBody(record), aliases, writer)
-}
-
 func validateDocumentRemoval(record nativeDocumentBody, aliasFacts []documentAliasFacts, writer string) error {
 	required := (record.Original.Kind == "absent") != (record.Expected.Kind == "absent")
 	if !required {
@@ -153,13 +141,6 @@ func validateDocumentRemoval(record nativeDocumentBody, aliasFacts []documentAli
 		return fmt.Errorf("document removal namespace does not belong to its physical writer")
 	}
 	return nil
-}
-
-func (record recoveryDocumentGroup) validateRemovalImages(images LoadedImages) error {
-	if err := record.validateRemoval(); err != nil {
-		return err
-	}
-	return native16GroupBody(record).validateRemovalImages(images)
 }
 
 func (record nativeDocumentBody) validateRemovalImages(images LoadedImages) error {

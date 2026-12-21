@@ -3,15 +3,12 @@ package recoveryoperation
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
+	"github.com/isty2e/daem/internal/output"
+
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
-	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 )
@@ -77,38 +74,8 @@ func TestRecoveryRootFailureReturnsNoOwnedPrefix(t *testing.T) {
 
 func rootFixture(t *testing.T) (Profile, journalrecord.Native, *rootedpath.CapturedRoot) {
 	t.Helper()
-	path, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	statePath := filepath.Join(path, "state.json")
-	if err := os.WriteFile(statePath, []byte("state"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	observed, err := mutation.ObservePersistedDirectoryEntryAuthority(statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner, err := stateauthority.New(observed.Exact(), filepath.Join(path, "daem.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := rootedpath.CaptureRoot(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = root.Close() })
-	authority, err := root.Authority()
-	if err != nil {
-		t.Fatal(err)
-	}
-	provenance, err := authority.Provenance()
-	if err != nil {
-		t.Fatal(err)
-	}
-	journal, err := journalrecord.NewNativeCapture("recovery-root-custody", time.Unix(0, 0), owner, provenance, durable.EmptySnapshot(), durable.EmptySnapshot(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return Profile{Manifest: path, ManifestPath: owner.ManifestPath(), Budget: physicalwork.NewCaptureBudget(nil)}, journal, root
+	fixture := nativeJournalFixture(t)
+	manifest, _ := fixture.roots.Manifest()
+	pi := namespacetest.LegacyRoot(t, fixture.roots, output.RootPiAgent)
+	return Profile{Manifest: manifest.SelectedPath, ManifestPath: fixture.journal.Owner().ManifestPath(), Budget: physicalwork.NewCaptureBudget(nil), ResolveRoot: func(output.RootReference) (string, error) { return pi.SelectedPath, nil }}, fixture.journal, manifest.Root
 }

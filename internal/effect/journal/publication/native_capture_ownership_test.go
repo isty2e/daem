@@ -123,7 +123,7 @@ func TestNativeCaptureOwnershipRetainsStoredProvenanceAndUnchangedSibling(t *tes
 	input.before, input.after = selectionState(t, selected, unchanged), selectionState(t, unchanged)
 	stored := reader.value.DocumentBindings()[0]
 	var err error
-	reader.value, err = ownership.NewRegistry(native17FixtureClaims(t, input.owner, fixture.namespace, input.before), reader.value.DocumentBindings()...)
+	reader.value, err = ownership.NewRegistry(nativeFixtureClaims(t, input.owner, fixture.namespace, input.before), reader.value.DocumentBindings()...)
 	if err != nil {
 		t.Fatal(err)
 	}

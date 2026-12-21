@@ -12,7 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 )
 
-// PromoteOrdinary publishes one exact ordinary acquire in the complete native16
+// PromoteOrdinary publishes one exact ordinary acquire in the complete native
 // record. It retains all document groups, images and other pending intents.
 func (captured CapturedNativeJournal) PromoteOrdinary(ctx context.Context, intent ownership.ProvisionalAcquireIntent, transition ownershipmutation.ClaimTransition, options NativePromotionOptions) (CapturedNativeJournal, error) {
 	if err := captured.Validate(); err != nil {

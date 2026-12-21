@@ -20,7 +20,7 @@ func TestPinRouteRetainsDescribedBindingForFollowingWork(t *testing.T) {
 					work: operationplan.RouteWork{PinChange: true, InvokesHost: true, Global: global},
 				})
 
-				following, err := builder.Compile(statefile.checkedEnsure("following"))
+				following, err := builder.Compile(statefile.ensure("following"))
 				if err != nil {
 					t.Fatal(err)
 				}

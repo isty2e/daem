@@ -15,7 +15,7 @@ func TestLoadedPiOrderRejectsOversizedInputBeforeCopying(t *testing.T) {
 	document := aggregate.ExistingDocument(bytes.Repeat([]byte(" "), 2*piorder.MaximumSettingsBytes))
 	input, _ := loadedOrderFixture(t, target.ScopeProject, filepath.Join(root, ".pi"), root, root,
 		[]orderSpec{{id: "a", source: "npm:a@1"}, {id: "b", source: "npm:b@1"}}, document)
-	if observation, err := piorder.ReconstructOrder(input); err == nil || observation.Validate() == nil {
+	if observation, err := piorder.ReconstructOrder(input); err == nil || observation.SelectedSequence().Projection().Validate() == nil {
 		t.Fatal("oversized input did not return a refusal without a valid observation")
 	}
 	result := testing.Benchmark(func(b *testing.B) {

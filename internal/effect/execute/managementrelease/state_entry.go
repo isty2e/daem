@@ -28,10 +28,7 @@ type observedState struct {
 }
 
 func (operation *operation) observeState(ctx context.Context) (_ *observedState, resultErr error) {
-	storage, ok := operation.release.StateStorage()
-	if !ok {
-		return nil, fmt.Errorf("management release lacks State storage authority")
-	}
+	storage := operation.release.StateStorage()
 	work := operation.options.Work
 	depth := physicalwork.MaximumPhysicalPathDepth
 	root, err := rootedpath.CaptureCanonicalRootNoFollowBounded(operation.stateDir, depth, work)

@@ -124,6 +124,35 @@ func NewSelectedComparison(ctx context.Context, input ComparisonInput, participa
 	return comparison, nil
 }
 
+// ReconstructSelected checks recorded images, selected footprints and positional
+// witnesses without reinterpreting protocol identities or order constraints.
+func ReconstructSelected(ctx context.Context, input ComparisonInput, participants []compose.Participant, sequences []configdocument.JSONArrayEdit) (Comparison, error) {
+	comparison, err := NewSelectedComparison(ctx, input, participants, sequences)
+	if err != nil {
+		return Comparison{}, err
+	}
+	nativeExpected := input.Expected
+	for _, sequence := range comparison.sequences {
+		expected, err := readArrayComparisonDocument(ctx, nativeExpected, input.Limits, sequence.Syntax())
+		if err != nil {
+			return Comparison{}, err
+		}
+		restored, _, err := sequence.Restore(ctx, expected)
+		if err != nil {
+			return Comparison{}, err
+		}
+		nativeExpected = aggregate.ExistingDocument(restored.Bytes())
+	}
+	if len(participants) == 0 {
+		if !input.Before.Equal(nativeExpected) {
+			return Comparison{}, fmt.Errorf("unselected document content changed")
+		}
+	} else if err := compose.VerifyCandidate(ctx, input.Before, nativeExpected, input.Limits, participants); err != nil {
+		return Comparison{}, err
+	}
+	return comparison, nil
+}
+
 func newDocumentComparison(ctx context.Context, input ComparisonInput, participants []compose.Participant) (Comparison, error) {
 	for _, document := range []aggregate.Document{input.Before, input.Expected} {
 		if err := compose.ValidateImage(ctx, document, input.Limits); err != nil {

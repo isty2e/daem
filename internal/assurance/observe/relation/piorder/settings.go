@@ -3,11 +3,10 @@ package piorder
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	piconfig "github.com/isty2e/daem/internal/realization/configrelation/pi"
-	"github.com/isty2e/daem/internal/target"
-	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
 const (
@@ -15,23 +14,31 @@ const (
 	MaximumSettingsBytes = 4 << 20
 )
 
-// settingsImage is one immutable, scope-specific Pi package settings observation.
+// settingsImage retains the original bytes for publication, independent of the
+// package sources used to identify the selected rows.
 type settingsImage struct {
-	scope         target.Scope
-	settingsPath  string
-	settingsBase  string
-	revision      string
-	exists        bool
-	content       []byte
-	document      piconfig.Document
-	sourceContext extensiontopology.LocalSourceContext
+	original aggregate.Document
+	sources  []string
+	revision string
 }
 
-func (inventory settingsImage) Document() aggregate.Document {
-	if !inventory.exists {
-		return aggregate.AbsentDocument()
+func readSettingsImage(document aggregate.Document) (settingsImage, error) {
+	if err := document.Validate(); err != nil {
+		return settingsImage{}, err
 	}
-	return aggregate.ExistingDocument(inventory.content)
+	if document.ContentSize() > MaximumSettingsBytes {
+		return settingsImage{}, fmt.Errorf("Pi settings exceeds %d bytes", MaximumSettingsBytes)
+	}
+	content := document.Content()
+	var sources []string
+	if document.Exists() {
+		var err error
+		sources, err = piconfig.PackageSources(content)
+		if err != nil {
+			return settingsImage{}, err
+		}
+	}
+	return settingsImage{original: document, sources: sources, revision: SettingsRevision(content)}, nil
 }
 
 func SettingsRevision(content []byte) string {

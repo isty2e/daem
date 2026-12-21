@@ -1,16 +1,18 @@
 package readiness
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/isty2e/daem/internal/assurance/stateauthority"
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
 	"github.com/isty2e/daem/internal/output"
-
-	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
-	"github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
 )
@@ -21,44 +23,41 @@ func TestNativeWholeAdoptionUsesBindingOwnerDestinationAndNamespace(t *testing.T
 		blocked bool
 	}{
 		{"foreign same destination", true},
+		{"foreign other alias", true},
 		{"same owner other alias", true},
 		{"foreign unrelated namespace", false},
 		{"same owner changed provenance", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newNativePlanningFixture(t, target.ScopeProject, "extension-settings/test.json")
-			destination, physical := outputtest.Parse(t, "shared/peer.json"), fixture.hostPath
-			if test.name == "foreign same destination" || test.name == "same owner changed provenance" {
+			registry, err := fixture.observation.Registry.Load(t.Context())
+			if err != nil || len(registry.Claims()) != 1 || !registry.Claims()[0].OwnedBy(fixture.observation.Owner) {
+				t.Fatal("expected only the current owner to have a claim", err)
+			}
+			root := namespacetest.LegacyRoot(t, fixture.observation.Roots, output.RootProject).SelectedPath
+			owner := fixture.observation.Owner
+			destination := outputtest.Parse(t, ".pi/peer.json")
+			physical := fixture.hostPath
+			bindings := registry.DocumentBindings()
+			switch test.name {
+			case "foreign same destination":
+				owner = foreignOwner(t)
 				destination = fixture.observation.Aliases[0].AggregateRoot()
-			}
-			if test.name == "foreign unrelated namespace" {
-				physical = filepath.Join(namespacetest.LegacyRoot(t, fixture.observation.Roots, output.RootProject).SelectedPath, "unrelated.json")
+			case "foreign other alias":
+				owner = foreignOwner(t)
+			case "foreign unrelated namespace":
+				owner = foreignOwner(t)
+				physical = filepath.Join(root, "unrelated.json")
 				requireNativePreparationFile(t, physical, fixture.original)
-			}
-			binding := nativeForeignProjectBinding(t, fixture, destination, physical)
-			if test.name == "same owner other alias" || test.name == "same owner changed provenance" {
-				owner := fixture.observation.Owner
-				if test.name == "same owner changed provenance" {
-					var err error
-					owner, err = stateauthority.New(owner.StatefileAuthority(), filepath.Join(namespacetest.LegacyRoot(t, fixture.observation.Roots, output.RootProject).SelectedPath, "moved-manifest.toml"))
-					if err != nil {
-						t.Fatal(err)
-					}
-				}
-				var err error
-				binding, err = ownership.NewDocumentBinding(owner, destination, binding.PathAuthority())
+			case "same owner changed provenance":
+				owner, err = stateauthority.New(owner.StatefileAuthority(), filepath.Join(root, "moved-manifest.toml"))
 				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			registry, err := fixture.observation.Registry.Load(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			bindings := registry.DocumentBindings()
-			if test.name == "same owner changed provenance" {
+				destination = fixture.observation.Aliases[0].AggregateRoot()
 				bindings = nil
 			}
+			binding := fixture.projectBinding(t, owner, destination, physical)
 			registry, err = ownership.NewRegistry(registry.Claims(), append(bindings, binding)...)
 			if err != nil {
 				t.Fatal(err)
@@ -69,13 +68,18 @@ func TestNativeWholeAdoptionUsesBindingOwnerDestinationAndNamespace(t *testing.T
 			}
 			requireNativePreparationFile(t, fixture.registryPath, content)
 			fixture.observe(t)
-			reads := fixture.reader.reads
-			plan := fixture.adoption(t, true)
-			if plan.file.IsBlocked() != test.blocked || fixture.reader.reads != reads {
+			stateBefore, err := os.ReadFile(fixture.paths.StatefilePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, file := fixture.adoption(t, true); file.IsBlocked() != test.blocked {
 				t.Fatal("whole adoption conflated binding identity, provenance or physical namespace")
 			}
-			if test.blocked && len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) || !test.blocked && (plan.file.Kind() != reconcile.ManagedPathRecord || len(plan.remainingKeys) != 0) {
-				t.Fatal("binding classification forced mutation or consumed the wrong prior rows")
+			hostAfter, hostErr := os.ReadFile(fixture.hostPath)
+			registryAfter, registryErr := os.ReadFile(fixture.registryPath)
+			stateAfter, stateErr := os.ReadFile(fixture.paths.StatefilePath)
+			if hostErr != nil || registryErr != nil || stateErr != nil || !bytes.Equal(hostAfter, fixture.original) || !bytes.Equal(registryAfter, content) || !bytes.Equal(stateAfter, stateBefore) {
+				t.Fatal("read-only assessment changed the file, registry or state")
 			}
 			facts, err := fixture.input.Documents.Evidence().Ownership(t.Context())
 			if err != nil {
@@ -90,4 +94,36 @@ func TestNativeWholeAdoptionUsesBindingOwnerDestinationAndNamespace(t *testing.T
 			}
 		})
 	}
+}
+
+func (fixture nativePreparationFixture) projectBinding(t *testing.T, owner stateauthority.Authority, destination output.Destination, physical string) ownership.DocumentBinding {
+	t.Helper()
+	obs := fixture.observation
+	root := namespacetest.LegacyRoot(t, obs.Roots, output.RootProject).SelectedPath
+	alias := filepath.Join(root, destination.RelativePath())
+	if alias != physical {
+		if err := os.MkdirAll(filepath.Dir(alias), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(physical, alias); err != nil {
+			t.Fatal(err)
+		}
+	}
+	address, err := aggregate.NewDocumentAddress(target.TargetPi, target.ScopeProject, destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namespace, err := journalnamespace.Observe(t.Context(), []aggregate.DocumentAddress{address}, obs.Roots, obs.Protection, obs.Filesystem, obs.Budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact, present := namespace.Observation().Exact()
+	if !present {
+		t.Fatal("binding requires an exact document")
+	}
+	binding, err := ownership.NewDocumentBinding(owner, destination, exact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binding
 }

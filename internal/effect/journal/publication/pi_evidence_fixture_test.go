@@ -19,18 +19,14 @@ import (
 
 func selectedPiDocument(t *testing.T, observation piorder.OrderObservation) selecteddoc.SelectedDocumentEdit {
 	t.Helper()
-	view, err := observation.WithHandoffRetirements(nil, observerelation.OrderHandoffs{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := selecteddoc.NewPiDocumentEdit(view)
+	edit, err := selecteddoc.NewPiDocumentEdit(observation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return edit
 }
 
-func piEvidenceFixture(t *testing.T, scope target.Scope) (piorder.LoadedOrderInput, piorder.OrderObservation) {
+func piEvidenceFixture(t *testing.T, scope target.Scope) (piorder.LoadedOrderInput, piorder.OrderObservation, aggregate.Document) {
 	t.Helper()
 	root := t.TempDir()
 	command, home := filepath.Join(root, "command"), filepath.Join(root, "home")
@@ -46,7 +42,7 @@ func piEvidenceFixture(t *testing.T, scope target.Scope) (piorder.LoadedOrderInp
 	if err != nil {
 		t.Fatal(err)
 	}
-	var relations []piorder.ScopedRelation
+	var relations []observerelation.CorrelationKey
 	var members []hostrelation.RelationOrderMember
 	for index, source := range []string{"./a", "~/b"} {
 		name := []string{"a", "b"}[index]
@@ -70,11 +66,7 @@ func piEvidenceFixture(t *testing.T, scope target.Scope) (piorder.LoadedOrderInp
 		if err != nil {
 			t.Fatal(err)
 		}
-		relation, err := piorder.NewScopedRelation(key, scope, commandContext)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relations = append(relations, relation)
+		relations = append(relations, key)
 		identity, err := piorder.HostLoadIdentityForContext(source, scope, commandContext)
 		if err != nil {
 			t.Fatal(err)
@@ -114,15 +106,16 @@ func piEvidenceFixture(t *testing.T, scope target.Scope) (piorder.LoadedOrderInp
 		t.Fatal(err)
 	}
 	input := piorder.LoadedOrderInput{
-		Scope: scope, Capability: capability, SettingsContext: settingsContext, Constraint: constraint, Relations: relations,
+		Scope: scope, Capability: capability, CommandContext: commandContext, SettingsContext: settingsContext, Constraint: constraint, Relations: relations,
 		Document: aggregate.ExistingDocument([]byte(`{"packages":[{"source":` + string(quotedB) + `,"opaque":{"User-Key":null}},"npm:foreign@1",` + string(quotedA) + `],"theme":"day"}`)),
 	}
 	observation, err := piorder.ReconstructOrder(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !observation.Changed() {
+	if !observation.SelectedSequence().Changed() {
 		t.Fatal("fixture did not establish real fixed-slot order work")
 	}
-	return input, observation
+	want := aggregate.ExistingDocument([]byte(`{"packages":[` + string(quotedA) + `,"npm:foreign@1",{"source":` + string(quotedB) + `,"opaque":{"User-Key":null}}],"theme":"day"}`))
+	return input, observation, want
 }

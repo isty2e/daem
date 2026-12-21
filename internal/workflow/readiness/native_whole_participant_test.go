@@ -59,8 +59,7 @@ func TestNativeWholeProducerRetainsSameOwnerMCPPhysicalParticipant(t *testing.T)
 		t.Fatal(err)
 	}
 	fixture.persistBefore(t, before, nil)
-	plan := fixture.adoption(t, true)
-	if !plan.file.IsBlocked() || len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) {
+	if _, file := fixture.adoption(t, true); !file.IsBlocked() {
 		t.Fatal("whole producer adopted over a same-owner MCP participant")
 	}
 	projection, err := fixture.input.Documents.Evidence().Ownership(t.Context())

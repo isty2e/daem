@@ -1,6 +1,7 @@
 package recoveryoperation
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -489,16 +490,18 @@ func journalWithVersion(t *testing.T, content []byte, version int) []byte {
 	return encoded
 }
 
-func TestRecoveryJournalRefusesV13AndRetainsItsEvidence(t *testing.T) {
-	legacy := journalWithVersion(t, ordinaryGrammarJournalBytes(t), 13)
-	path, decodeErr, planErr := malformedRecoveryJournalErrors(t, legacy)
-	for label, err := range map[string]error{"decode": decodeErr, "plan": planErr} {
-		if err == nil || !strings.Contains(err.Error(), "unsupported recovery journal version 13") || !strings.Contains(err.Error(), "use the daem version that wrote it") {
-			t.Fatalf("%s: old recovery journal lost its version refusal or recovery guidance: %v", label, err)
+func TestRecoveryJournalRefusesRetiredFormatsAndRetainsEvidence(t *testing.T) {
+	current := ordinaryGrammarJournalBytes(t)
+	for _, version := range []int{13, 15, 16, 17, 18, 19, 20, 21, 22, 26, 27, 28} {
+		legacy := journalWithVersion(t, current, version)
+		path, decodeErr, planErr := malformedRecoveryJournalErrors(t, legacy)
+		for label, err := range map[string]error{"decode": decodeErr, "plan": planErr} {
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("unsupported recovery journal version %d", version)) || !strings.Contains(err.Error(), "use the daem version that wrote it") {
+				t.Fatalf("v%d %s: missing refusal or recovery guidance: %v", version, label, err)
+			}
 		}
-	}
-	retained, err := os.ReadFile(path)
-	if err != nil || string(retained) != string(legacy) {
-		t.Fatalf("version refusal changed recovery evidence: %v", err)
+		if retained, err := os.ReadFile(path); err != nil || !bytes.Equal(retained, legacy) {
+			t.Fatalf("v%d refusal changed recovery evidence: %v", version, err)
+		}
 	}
 }

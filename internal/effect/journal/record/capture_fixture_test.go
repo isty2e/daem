@@ -20,7 +20,7 @@ func ordinaryEvidenceFixture(t *testing.T, createdAt string) (Native, OrdinaryEv
 	fixture := nativeJournalFixture(t)
 	input, before := ordinaryRecordDraftInput(t)
 	fixture.before, fixture.after = input.before, input.after
-	fixture.record.OperationID, fixture.record.CreatedAt, fixture.record.ManifestRootProvenance = input.operationID, createdAt, persistedNativeRoot(input.manifest)
+	fixture.record.OperationID, fixture.record.CreatedAt, fixture.record.Roots[len(fixture.record.Roots)-1].Provenance = input.operationID, createdAt, persistedNativeRoot(input.manifest)
 	journal := fixture.nativeValue(t)
 	basis, err := journal.OrdinaryCaptureBasis()
 	if err != nil {

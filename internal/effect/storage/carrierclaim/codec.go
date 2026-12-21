@@ -25,7 +25,7 @@ type registryDTO struct {
 }
 
 // recordedClaimV5 is the fixed row grammar shared by registry versions 2–5
-// and management-release journal v28. New row formats must use a separate
+// and management-release journal. New row formats must use a separate
 // codec rather than changing this encoding or its nested fields.
 type recordedClaimV5 struct {
 	Owner          authorityDTO               `json:"owner"`

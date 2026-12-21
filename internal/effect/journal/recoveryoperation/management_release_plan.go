@@ -3,7 +3,6 @@ package recoveryoperation
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
@@ -23,14 +22,6 @@ func (blocked *ManagementReleaseBlockedError) Error() string {
 
 func (blocked *ManagementReleaseBlockedError) Unwrap() []error {
 	return []error{ErrInterruptedApply, blocked.Err}
-}
-
-// ManagementReleaseControl keeps the selected logical name paired with the
-// exact file-set entry qualified for this role, including a symlink referent.
-type ManagementReleaseControl struct {
-	Role        journalrecord.ReleaseControlRole
-	LogicalPath string
-	Target      fileset.RecoveryTarget
 }
 
 type StateAction string
@@ -55,14 +46,10 @@ func (state ReleaseStateDecision) Writes() bool {
 }
 
 // ManagementReleaseInspection projects qualified local evidence, not write authority.
-// Phase is the expected terminal phase. State repair and file-set recovery are disjoint.
 type ManagementReleaseInspection struct {
-	Phase       fileset.CommitPointPhase
-	Disposition fileset.RecoveryDisposition
-	Controls    []ManagementReleaseControl
-	Cleanup     fileset.CommitCleanup
-	State       ReleaseStateDecision
-	Retiring    bool
+	Phase    fileset.CommitPointPhase
+	State    ReleaseStateDecision
+	Retiring bool
 }
 
 // ManagementReleaseRecoveryPlan keeps the selected active journal separate from
@@ -76,7 +63,6 @@ type ManagementReleaseRecoveryPlan struct {
 func (ManagementReleaseRecoveryPlan) recoverablePlan() {}
 
 func (plan ManagementReleaseRecoveryPlan) Clone() RecoverablePlan {
-	plan.inspection.Controls = plan.LocalControls()
 	return plan
 }
 
@@ -104,41 +90,22 @@ func (plan ManagementReleaseRecoveryPlan) Phase() fileset.CommitPointPhase {
 
 func (plan ManagementReleaseRecoveryPlan) Retiring() bool { return plan.inspection.Retiring }
 
-func (plan ManagementReleaseRecoveryPlan) FileSetDisposition() fileset.RecoveryDisposition {
-	return plan.inspection.Disposition
-}
-
-func (plan ManagementReleaseRecoveryPlan) FileSetCleanupPending() bool {
-	return plan.inspection.Cleanup.Phase() != ""
-}
-
-func (plan ManagementReleaseRecoveryPlan) LocalControls() []ManagementReleaseControl {
-	return slices.Clone(plan.inspection.Controls)
-}
-
-// Inspection returns the qualified recovery direction and its selected controls.
 func (plan ManagementReleaseRecoveryPlan) Inspection() ManagementReleaseInspection {
-	observation := plan.inspection
-	observation.Controls = plan.LocalControls()
-	return observation
+	return plan.inspection
 }
 
 func (plan ManagementReleaseRecoveryPlan) ObservationFingerprint() string {
-	evidence := fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%t",
-		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.FileSetDisposition(), plan.inspection.Cleanup.Fingerprint(), plan.Retiring())
-	if state := plan.inspection.State; state.Action != "" {
-		evidence = fmt.Appendf(evidence, "\x00%s\x00%s\x00%s\x00%s", state.Action, state.LogicalPath, state.Path, state.Revision)
-	}
+	state := plan.inspection.State
+	evidence := fmt.Appendf(nil, "%s\x00%s\x00%t\x00%s\x00%s\x00%s\x00%s",
+		plan.source.Identity().JournalAuthorityFingerprint(), plan.Phase(), plan.Retiring(),
+		state.Action, state.LogicalPath, state.Path, state.Revision)
 	return journalrecord.Fingerprint(evidence)
 }
 
 func (plan ManagementReleaseRecoveryPlan) SameExecutionAuthority(other RecoverablePlan) bool {
 	typed, ok := other.(ManagementReleaseRecoveryPlan)
 	return ok && !plan.HasErrors() && !typed.HasErrors() && plan.source.SameSource(typed.source) &&
-		plan.inventory.equal(typed.inventory) && plan.Phase() == typed.Phase() &&
-		plan.FileSetDisposition() == typed.FileSetDisposition() && plan.Retiring() == typed.Retiring() &&
-		plan.inspection.State == typed.inspection.State &&
-		plan.inspection.Cleanup == typed.inspection.Cleanup && slices.Equal(plan.inspection.Controls, typed.inspection.Controls)
+		plan.inventory.equal(typed.inventory) && plan.inspection == typed.inspection
 }
 
 func ManagementReleaseActiveRecoveryPlan(selection RecoverablePlan) (ManagementReleaseRecoveryPlan, bool) {
@@ -160,43 +127,18 @@ func loadManagementReleaseRecoveryPlan(ctx context.Context, options PlanLoadOpti
 	}
 
 	prepared := inventory.Decision().State() == retirement.StatePrepared
-	if observation.Retiring != prepared || (prepared && observation.Disposition != "") ||
+	if observation.Retiring != prepared ||
 		(observation.Phase != fileset.CommitPointBefore && observation.Phase != fileset.CommitPointAfter) {
 		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release phase or retirement changed during inspection")
 	}
-	if phase := observation.Cleanup.Phase(); phase != "" && (phase != observation.Phase || prepared || observation.Disposition != "") {
-		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release cleanup did not select a single terminal phase")
-	}
-	release, _ := source.Record().ManagementRelease()
-	if _, bound := release.StateStorage(); bound {
-		state := observation.State
-		if observation.Disposition != "" || observation.Cleanup.Phase() != "" || state.Path == "" || state.LogicalPath == "" ||
-			(state.Action != ConfirmState && !state.Writes()) || state.Action == UndoState && (prepared || observation.Phase != fileset.CommitPointBefore) {
-			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release requires a single qualified State action")
-		}
-	} else if observation.State != (ReleaseStateDecision{}) {
-		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("a file-set release has no State recovery images")
-	}
-	switch observation.Disposition {
-	case "":
-		if len(observation.Controls) != 0 {
-			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("a settled management release cannot select local recovery targets")
-		}
-	case fileset.RecoveryRollback:
-		if observation.Phase != fileset.CommitPointBefore {
-			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release rollback did not select its before phase")
-		}
-	case fileset.RecoveryFinalize:
-		if observation.Phase != fileset.CommitPointAfter {
-			return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release finalization did not select its after phase")
-		}
-	default:
-		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("unrecognized management release file-set disposition")
+	state := observation.State
+	if state.Path == "" || state.LogicalPath == "" ||
+		(state.Action != ConfirmState && !state.Writes()) || state.Action == UndoState && (prepared || observation.Phase != fileset.CommitPointBefore) {
+		return ManagementReleaseRecoveryPlan{}, fmt.Errorf("management release requires a single qualified State action")
 	}
 	authority, err := newRecoverableInventoryAuthority(inventory, prepared)
 	if err != nil {
 		return ManagementReleaseRecoveryPlan{}, err
 	}
-	observation.Controls = slices.Clone(observation.Controls)
 	return ManagementReleaseRecoveryPlan{source: source, inventory: authority, inspection: observation}, nil
 }

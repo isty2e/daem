@@ -139,13 +139,11 @@ do not rewrite/delete them; the next state-changing guarded write uses current
 schema. Missing, null, populated or unknown fields remain blocked. Fields
 require exact ASCII `lower_snake_case`; `CLAIMS` is not an alias.
 
-Every pre-v15 journal is blocked, never rewritten or adopted. Version 14 used
-the previous canonical state encoding for authority fingerprints. Version 13
-lacks the current tagged ownership footprint. Earlier versions also lack
-recovery authority: v12 removal-demand coverage, v10 durable Linux mount
-identity, v9 transition foreign key/global-root binding, or v8's transaction
-contract. Ordinarily recover with the writer before upgrading, but **v10
-requires the continuity check below**.
+This version reads active journals for ordinary Apply (v23), native host
+changes (v24) and management release (v29). It leaves other formats intact
+and blocks recovery. Keep the journal and its backups. For an older journal,
+finish recovery with the version that wrote it before upgrading. **For v10,
+check continuity first.**
 
 Do not unconditionally open a v10 journal with its old writer. That writer can
 authorize Linux recovery with a reusable mount witness that lacks the current
@@ -621,7 +619,7 @@ command and the record it left:
 | Evidence | Action |
 | --- | --- |
 | Active Apply journal (`interrupted_apply`), including after `replace agent-config` | Start with `daem recover --dry-run` using the original manifest selection. Finish journal recovery before retrying a write; it leaves independent declaration transactions alone. |
-| Interrupted legacy `unmanage agent-config` with a management-release journal | Preview `daem recover` with `--dry-run` under the original selection. It settles the release's own file-set and then its management records without changing host content. |
+| Interrupted management release | Run `daem recover --dry-run` for the original manifest. Check the proposed `state.json` action and whether management continues. Recovery leaves installed files alone. |
 | Already-retired journal with cleanup left (`journal_cleanup_incomplete`) | If you intend to apply, start with `daem apply --dry-run`. It shows cleanup if the records qualify. To clear only the journal, start with `daem recover --dry-run`. |
 | Interrupted `import agent-config` | Do not resend the approved write. Preview the same request with `--dry-run --json`. If it offers `operation: "recovery"`, review the files and direction and approve the new recovery fingerprint. See [Retrying `import agent-config`](cli.md#retrying-import-agent-config). |
 | Interrupted `add`, `remove`, `manage` or `unmanage` involving only the manifest and default lockfile | Run `daem recover --declarations --dry-run` with the same manifest selection. Keep `--declarations` when you [approve the current plan](#approving-a-recovery-plan) to settle the record without making a new edit. |

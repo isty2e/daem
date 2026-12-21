@@ -20,6 +20,14 @@ func TestManagementReleaseRoundTripPreservesOnlyRealBindingProvenance(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	root, err := captureRecordTestRoot(t, t.TempDir()).Authority()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := root.Provenance()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, present := range []bool{false, true} {
 		name := "without binding"
 		if present {
@@ -43,6 +51,7 @@ func TestManagementReleaseRoundTripPreservesOnlyRealBindingProvenance(t *testing
 			}
 			release, err := NewManagementRelease(ManagementReleaseInput{
 				OperationID: "relocated-manifest-release", Owner: current,
+				Storage: StateStorage{Parent: parent},
 				Outputs: &ReleaseOutputs{Registry: mustObservedPathAuthority(t, filepath.Join(t.TempDir(), "registry.json")), Selected: selected},
 			})
 			if err != nil {

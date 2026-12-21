@@ -59,7 +59,7 @@ func RequireNoInterruptedApply(ctx context.Context, recoveryRoot string) error {
 	return journalinventory.RequireClear(ctx, recoveryRoot, journalinventory.Options{
 		Filesystem: storagecommit.Adapter{},
 		StateCodec: statefile.Codec{},
-		Decoder:    recoveryInventoryDecoder(statefile.Codec{}, statefile.Codec{}, true),
+		Decoder:    journalinventory.FamilyDecoder(statefile.Codec{}, true),
 	})
 }
 
@@ -71,7 +71,7 @@ func RequireNoInterruptedApplyBounded(ctx context.Context, recoveryRoot string, 
 	}
 	return journalinventory.RequireClear(ctx, recoveryRoot, journalinventory.Options{
 		Filesystem: storagecommit.Adapter{}, StateCodec: statefile.Codec{}, PhysicalPathBudget: budget,
-		Decoder: recoveryInventoryDecoder(statefile.Codec{}, statefile.Codec{}, true),
+		Decoder: journalinventory.FamilyDecoder(statefile.Codec{}, true),
 	})
 }
 

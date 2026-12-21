@@ -1,7 +1,6 @@
 package relationhost
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,17 +9,14 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe/opencodeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/opencodeorder"
-	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	opencodeconfig "github.com/isty2e/daem/internal/realization/configrelation/opencode"
 	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
-	localcontext "github.com/isty2e/daem/internal/topology/extension"
 )
 
 func selectedRetirementKey(t *testing.T, namespace, name, source string) observerelation.CorrelationKey {
@@ -48,27 +44,17 @@ func selectedRetirementKey(t *testing.T, namespace, name, source string) observe
 	return correlation
 }
 
-func TestSelectedPiRetirementDoesNotChangeHistoricalObservation(t *testing.T) {
+func TestSelectedPiRetirementPreservesOriginalSelection(t *testing.T) {
 	root := t.TempDir()
 	base := selectedPiFixture(t, root, "pi.package-carrier", `{"packages":[{"source":"npm:b@1","autoload":false},"npm:r@1","npm:foreign@1","npm:a@1"],"model":"slow"}`)
 	edits, err := base.SelectedEdits(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, err := base.pi.CaptureInput()
-	if err != nil {
-		t.Fatal(err)
+	retiring := func(name, source string) observerelation.CorrelationKey {
+		return selectedRetirementKey(t, "pi.package-carrier", name, source)
 	}
-	context := input.Relations[0].SourceContext()
-	retiring := func(name, source string) piorder.ScopedRelation {
-		relation, err := piorder.NewScopedRelation(selectedRetirementKey(t, "pi.package-carrier", name, source), target.ScopeProject, context)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return relation
-	}
-	candidate, exists := base.pi.Candidate()
-	view, err := base.pi.WithHandoffRetirements([]piorder.ScopedRelation{retiring("r", "npm:r@1")}, observerelation.OrderHandoffs{})
+	view, err := base.pi.WithHandoffRetirements([]observerelation.CorrelationKey{retiring("r", "npm:r@1")}, observerelation.OrderHandoffs{})
 	if err != nil {
 		t.Fatal("retirement correlation ran the removal-free normalizer", err)
 	}
@@ -94,16 +80,15 @@ func TestSelectedPiRetirementDoesNotChangeHistoricalObservation(t *testing.T) {
 	if string(completed.Expected().Content()) != want || len(view.SelectedSequence().RemovedSlots()) != 1 || view.SelectedSequence().RemovedSlots()[0] != 1 {
 		t.Fatal("retirement lost exact positional removal, tuple payload or foreign order")
 	}
-	after, afterExists := base.pi.Candidate()
-	if exists != afterExists || !bytes.Equal(candidate, after) || base.pi.Validate() != nil {
-		t.Fatal("retirement mutated the historical16 observation")
+	if !edits[0].Original().Equal(selected.Original()) || len(base.pi.SelectedSequence().RemovedSlots()) != 0 {
+		t.Fatal("retirement replaced the original selection")
 	}
 	for _, source := range []string{"npm:a@1", "npm:a@2"} {
-		if _, err := base.pi.WithHandoffRetirements([]piorder.ScopedRelation{retiring("renamed", source)}, observerelation.OrderHandoffs{}); err == nil {
+		if _, err := base.pi.WithHandoffRetirements([]observerelation.CorrelationKey{retiring("renamed", source)}, observerelation.OrderHandoffs{}); err == nil {
 			t.Fatal("retirement stole a desired source/load identity", source)
 		}
 	}
-	for name, relations := range map[string][]piorder.ScopedRelation{
+	for name, relations := range map[string][]observerelation.CorrelationKey{
 		"duplicate subject":       {retiring("r", "npm:r@1"), retiring("r", "npm:other@1")},
 		"duplicate source":        {retiring("r", "npm:r@1"), retiring("other", "npm:r@1")},
 		"duplicate load identity": {retiring("r", "npm:r@1"), retiring("other", "npm:r@2")},
@@ -114,39 +99,9 @@ func TestSelectedPiRetirementDoesNotChangeHistoricalObservation(t *testing.T) {
 			}
 		})
 	}
-	absent, err := base.pi.WithHandoffRetirements([]piorder.ScopedRelation{retiring("absent", "npm:absent@1")}, observerelation.OrderHandoffs{})
+	absent, err := base.pi.WithHandoffRetirements([]observerelation.CorrelationKey{retiring("absent", "npm:absent@1")}, observerelation.OrderHandoffs{})
 	if err != nil || len(absent.SelectedSequence().RemovedSlots()) != 0 || view.SameSelection(absent) {
 		t.Fatal("pending absent retirement or intent comparison is incorrect", err)
-	}
-	wrongContext, err := localcontext.NewLocalSourceContext(filepath.Join(root, "different"), context.HomeRoot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	relation, err := piorder.NewScopedRelation(selectedRetirementKey(t, "pi.package-carrier", "r", "npm:r@1"), target.ScopeProject, wrongContext)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := base.pi.WithHandoffRetirements([]piorder.ScopedRelation{relation}, observerelation.OrderHandoffs{}); err == nil {
-		t.Fatal("retirement changed its selected command context")
-	}
-
-	pureOriginal := aggregate.ExistingDocument([]byte(`{"packages":["npm:r@1"],"model":"slow"}`))
-	pure, err := piorder.ReconstructRetirement(piorder.LoadedRetirementInput{Capability: input.Capability, SettingsContext: input.SettingsContext, CommandContext: context, Document: pureOriginal, Relations: []piorder.ScopedRelation{retiring("r", "npm:r@1")}})
-	if err != nil {
-		t.Fatal("pure retirement required an invented desired constraint", err)
-	}
-	selected, err = selecteddoc.NewPiDocumentEdit(pure)
-	if err != nil {
-		t.Fatal(err)
-	}
-	completed, err = selecteddoc.CompleteSelectedImage(t.Context(), pureOriginal, configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32}, nil, []selecteddoc.SelectedDocumentEdit{selected})
-	_, ordered := pure.SelectedSequence().Constraint()
-	if err != nil || ordered || !completed.Expected().Exists() || string(completed.Expected().Content()) != `{"packages":[],"model":"slow"}` {
-		t.Fatal("last-row retirement invented parent/document deletion", err)
-	}
-	absentOnly, err := piorder.ReconstructRetirement(piorder.LoadedRetirementInput{Capability: input.Capability, SettingsContext: input.SettingsContext, CommandContext: context, Document: aggregate.AbsentDocument(), Relations: []piorder.ScopedRelation{retiring("r", "npm:r@1")}})
-	if err != nil || absentOnly.SelectedSequence().Changed() {
-		t.Fatal("pending removal recreated an absent document", err)
 	}
 }
 

@@ -35,7 +35,6 @@ func (paths JournalCleanupPaths) validate() error {
 type JournalCleanupOptions struct {
 	ValidateBeforeEffects func(context.Context) error
 	Filesystem            mutationfs.RootedStore
-	InventoryProfile      journal.RecoveryInventoryProfile
 	PhysicalBudget        *physicalwork.Budget
 }
 
@@ -76,14 +75,13 @@ func ExecuteJournalCleanupWithOptions(
 	if err != nil {
 		return fmt.Errorf("construct journal cleanup physical work budget: %w", err)
 	}
-	prepared, err := journal.PrepareJournalCleanupWithInventoryProfile(
+	prepared, err := journal.PrepareJournalCleanup(
 		ctx,
 		plan,
 		paths.RecoveryDir,
 		physicalwork.MaximumPhysicalPathDepth,
 		physicalWorkBudget,
 		options.Filesystem,
-		options.InventoryProfile,
 	)
 	if err != nil {
 		return fmt.Errorf("prepare bounded journal cleanup: %w", err)

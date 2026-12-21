@@ -3,7 +3,10 @@ package record
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -43,9 +46,65 @@ type nativeRecordFixture struct {
 	original, expected aggregate.Document
 }
 
+func (fixture *nativeRecordFixture) bindAlias(t *testing.T, root recoveryRootProvenance) {
+	t.Helper()
+	manifest, err := configuration.ProjectRootReference()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := fixture.claims.alias
+	binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: address.Target(), Scope: address.Scope(), Destination: address.AggregateRoot()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := persistedRootReference(binding.RootReference())
+	record := &fixture.record
+	record.Manifest = persistedRootReference(manifest)
+	record.Roots = []nativeRoot{{Reference: record.Manifest, Kind: "directory", Provenance: root}}
+	if reference != record.Manifest {
+		record.Roots = append(record.Roots, nativeRoot{Reference: reference, Kind: "directory", Provenance: root})
+		slices.SortFunc(record.Roots, func(left, right nativeRoot) int {
+			a, _ := left.Reference.canonical()
+			b, _ := right.Reference.canonical()
+			return a.Compare(b)
+		})
+	}
+	group := &record.DocumentGroups[0]
+	group.Writer.Root = reference
+	group.Aliases = []nativeAlias{{
+		Address: persistedDocumentAlias(address), Root: reference, Coordinate: persistedCoordinate(binding.Coordinate()), Policy: binding.PolicyID(),
+		SelectedObservation: group.CapturedTarget, ObservedBefore: group.CapturedTarget,
+	}}
+}
+
+func (fixture nativeRecordFixture) wire(t *testing.T) nativeJournalRecord {
+	t.Helper()
+	record := fixture.record
+	before, after, err := EncodeSnapshots(fixture.before, fixture.after, fixture.codec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.StatefileBefore, record.StatefileAfter = before, after
+	record.Roots = slices.Clone(record.Roots)
+	record.DocumentGroups = slices.Clone(record.DocumentGroups)
+	for i := range record.DocumentGroups {
+		record.DocumentGroups[i].Aliases = slices.Clone(record.DocumentGroups[i].Aliases)
+	}
+	return record
+}
+
+func (fixture nativeRecordFixture) encode(t *testing.T) ([]byte, error) {
+	t.Helper()
+	journal, err := fixture.wire(t).reconstruct(t.Context(), fixture.codec)
+	if err != nil {
+		return nil, err
+	}
+	return journal.Encode(t.Context(), fixture.codec)
+}
+
 func (fixture nativeRecordFixture) nativeValue(t *testing.T) Native {
 	t.Helper()
-	value, err := newNative16Value(fixture.record, fixture.claims.owner, fixture.before, fixture.after)
+	value, err := fixture.wire(t).reconstruct(t.Context(), fixture.codec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,17 +134,23 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	observation := recoveryDocumentObservation{Kind: "exact", Authority: persistedPathAuthority(claims.exact)}
 	fixture := nativeRecordFixture{
 		record: nativeJournalRecord{
-			Version: native16Version, Operation: OperationApply, OperationID: "native-record-apply", CreatedAt: "2026-01-01T00:00:00Z",
-			StateAuthority:         recoveryStateAuthority{StatefileAuthority: *persistedPathAuthority(claims.owner.StatefileAuthority()), ManifestPath: claims.owner.ManifestPath()},
-			ManifestRootProvenance: root, Entries: []recoveryEntry{}, ClaimTransitions: []recoveryClaimTransition{}, ProvisionalAcquires: []recoveryProvisionalAcquireIntent{}, RemovalIntents: []recoveryRemovalIntent{},
-			DocumentGroups: []recoveryDocumentGroup{{
-				CapturedTarget: observation, Writer: recoveryDocumentWriter{Root: root, RelativePath: "host/custom.json"},
-				Aliases: []recoveryDocumentAlias{{Address: persistedDocumentAlias(claims.alias), LogicalRoot: recoveryDocumentLogicalRoot{Role: "global-root", Provenance: root}, SelectedObservation: observation, ObservedBefore: observation}},
-				Extent:  "selected",
+			Version: NativeVersion, Purpose: "host-mutation",
+			nativeRecordBody: nativeRecordBody{
+				Operation: OperationApply, OperationID: "native-record-apply", CreatedAt: "2026-01-01T00:00:00Z",
+				StateAuthority: recoveryStateAuthority{StatefileAuthority: *persistedPathAuthority(claims.owner.StatefileAuthority()), ManifestPath: claims.owner.ManifestPath()},
+				Entries:        []recoveryEntry{}, ClaimTransitions: []recoveryClaimTransition{}, ProvisionalAcquires: []recoveryProvisionalAcquireIntent{}, RemovalIntents: []recoveryRemovalIntent{},
+			},
+			DocumentGroups: []nativeDocument{{
+				nativeDocumentBody: nativeDocumentBody{CapturedTarget: observation, Extent: "selected"},
+				nativeDocumentEnvelope: nativeDocumentEnvelope{
+					Writer:    nativeWriter{Coordinate: nativeCoordinate{Kind: "directory-child", Child: "host/custom.json"}},
+					Sequences: []nativeSequenceWitness{},
+				},
 			}},
 		},
 		codec: codec, codecs: codecs, limits: limits, claims: claims,
 	}
+	fixture.bindAlias(t, root)
 	fixture.withSelectedRows(t, beforeRow, afterRow)
 	fixture.withImages(t, aggregate.ExistingDocument([]byte(`{"model":true,"outside":1}`)), aggregate.ExistingDocument([]byte(`{"model":"fast","outside":1}`)))
 	return fixture
@@ -161,10 +226,10 @@ func (fixture *nativeRecordFixture) withImages(t *testing.T, original, expected 
 			group.Expected = image
 		}
 	}
-	fixtureDocumentRemoval(t, group, original, expected)
+	fixtureDocumentRemoval(t, group, fixture.record.Roots[0].Provenance, original, expected)
 }
 
-func fixtureDocumentRemoval(t *testing.T, group *recoveryDocumentGroup, before, expected aggregate.Document) {
+func fixtureDocumentRemoval(t *testing.T, group *nativeDocument, writerRoot recoveryRootProvenance, before, expected aggregate.Document) {
 	t.Helper()
 	states, err := journaldocument.RemovalStates(before, group.Original.Mode, expected, group.Expected.Mode)
 	if err != nil {
@@ -190,8 +255,12 @@ func fixtureDocumentRemoval(t *testing.T, group *recoveryDocumentGroup, before, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent := filepath.Dir(filepath.Join(group.Writer.Root.PhysicalRoot, filepath.FromSlash(group.Writer.RelativePath)))
-	root, err := recovery.NewRootProvenance(parent, testContentHashString("record writer parent"), group.Writer.Root.MountFingerprint)
+	path := group.Writer.Spelling
+	if path == "" {
+		path = filepath.Join(writerRoot.PhysicalRoot, filepath.FromSlash(group.Writer.Coordinate.Child))
+	}
+	parent := filepath.Dir(path)
+	root, err := recovery.NewRootProvenance(parent, testContentHashString("record writer parent"), writerRoot.MountFingerprint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,8 +378,7 @@ func nativeRecordCanonical(t *testing.T, raw string) string {
 
 func preparedNativeFixture(t *testing.T) (nativeRecordFixture, Native, journaldocument.Comparison) {
 	t.Helper()
-	fixture := nativeJournalFixture(t)
-	return preparedNativeFixtureFor(t, fixture, aggregate.ExistingDocument([]byte(`{"model":true,"outside":1}`)))
+	return preparedNativeFixtureFor(t, nativeJournalFixture(t))
 }
 
 func preparedParticipant(t *testing.T, fixture nativeRecordFixture) compose.Participant {
@@ -335,53 +403,17 @@ func preparedComparisonInput(comparison journaldocument.Comparison) journaldocum
 	return journaldocument.ComparisonInput{Before: comparison.BeforeDocument(), Expected: comparison.ExpectedDocument(), BeforeMode: comparison.BeforeMode(), ExpectedMode: expectedMode, Limits: comparison.Limits()}
 }
 
-func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture, before aggregate.Document) (nativeRecordFixture, Native, journaldocument.Comparison) {
+func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture) (nativeRecordFixture, Native, journaldocument.Comparison) {
 	t.Helper()
-	row := fixture.after.ManagedAggregates()[0]
-	contract := row.Contribution().Contract()
-	codec, found := fixture.codecs.Lookup(contract.CodecContractID())
-	if !found {
-		t.Fatal("fixture codec missing")
-	}
-	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{contract})
+	group := fixture.record.DocumentGroups[0]
+	comparison, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{
+		Before: fixture.original, Expected: fixture.expected, Limits: fixture.limits,
+		BeforeMode: group.Original.Mode, ExpectedMode: group.Expected.Mode,
+	}, []compose.Participant{preparedParticipant(t, fixture)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, failure := codec.Read(before, selection)
-	if failure != nil {
-		t.Fatal(failure)
-	}
-	item, err := aggregate.NewSubjectContribution(row.Subject(), row.Contribution())
-	if err != nil {
-		t.Fatal(err)
-	}
-	set, err := aggregate.NewContributionSet([]aggregate.SubjectContribution{item})
-	if err != nil {
-		t.Fatal(err)
-	}
-	intent, err := aggregate.NewProjectionIntent(baseline.States()[0], &set)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := aggregate.NewPlan(baseline, []aggregate.ProjectionIntent{intent})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := compose.NewProjectionEdit(codec, plan, configdocument.JSON, []output.KeyPath{contract.Address().KeyPath()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mode := recovery.NewPermissionMode(0o600)
-	var beforeMode *recovery.PermissionMode
-	if before.Exists() {
-		beforeMode = mode
-	}
-	candidate, err := journaldocument.PrepareSelected(t.Context(), journaldocument.SelectedPreparationInput{Before: before, BeforeMode: beforeMode, ExpectedMode: mode, Limits: fixture.limits}, []compose.ProjectionEdit{edit}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.withImages(t, before, candidate.Document())
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +421,7 @@ func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture, before 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture, decoded, candidate.Comparison()
+	return fixture, decoded, comparison
 }
 
 func selectionNativeRow(t *testing.T, contract aggregate.ProjectionContract, value string) durable.ManagedAggregateState {

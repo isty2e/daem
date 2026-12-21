@@ -27,6 +27,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
+	reconcileprojection "github.com/isty2e/daem/internal/reconcile/build/projection"
 	"github.com/isty2e/daem/internal/reconcile/build/setting"
 	sourceresolution "github.com/isty2e/daem/internal/supply/source/resolution"
 	"github.com/isty2e/daem/internal/target"
@@ -462,10 +463,9 @@ source = "instructions/project.md"
 targets = ["codex"]
 `)
 	selection := testSelection(t, environment, "codex")
-	managedPaths, err := planInstallations(assessmentPlanInput{
-		environment:     environment,
-		selectedTargets: testSelectedTargets(t, selection),
-	}, nil)
+	managedPaths, err := testInstallations(environment, durable.Snapshot{}, reconcileprojection.ManagedPathInput{
+		SelectedTargets: testSelectedTargets(t, selection),
+	})
 	if err != nil {
 		t.Fatalf("BuildProjectionDecisions returned error: %v", err)
 	}

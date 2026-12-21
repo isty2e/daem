@@ -28,7 +28,6 @@ type OrderBinding struct {
 	authority  []relationobserve.AuthorityPath
 	constraint *hostrelation.RelationOrderConstraint
 	shared     aggregate.DocumentAddress
-	settings   observepipackage.SettingsInput
 	pi         piorder.LoadedOrderInput
 	openCode   observeopencode.OrderInput
 }
@@ -114,15 +113,11 @@ func bindOrderScope(paths daempaths.Paths, admission profile.ExtensionOrderAdmis
 	var candidates []string
 	switch admission.Target() {
 	case target.TargetPi:
-		binding.settings = observepipackage.SettingsInput{WorkDir: paths.ManifestRoot, ProjectRoot: paths.ManifestRoot, Scope: scope}
-		path, err := observepipackage.SettingsPath(binding.settings)
+		path, err := observepipackage.SettingsPath(observepipackage.SettingsInput{WorkDir: paths.ManifestRoot, ProjectRoot: paths.ManifestRoot, Scope: scope})
 		if err != nil {
 			return OrderBinding{}, err
 		}
 		candidates = []string{path}
-		if scope == target.ScopeGlobal {
-			binding.settings.ConfigRoot = filepath.Dir(path)
-		}
 	case target.TargetOpenCode:
 		input := observeopencode.InventoryInput{ManifestRoot: paths.ManifestRoot, Scope: scope}
 		var err error
@@ -171,17 +166,17 @@ func (binding OrderBinding) Observe(shared *aggregate.Document) (OrderObservatio
 		if shared != nil {
 			input.Document = *shared
 		} else {
-			inventory, err := observepipackage.ReadSettings(binding.settings)
+			document, err := observepipackage.ReadSettingsDocument(input.Scope, binding.authority[0].Path())
 			if err != nil {
 				return OrderObservation{}, err
 			}
-			input.Document = inventory.Document()
+			input.Document = document
 		}
 		observation, err := piorder.ReconstructOrder(input)
 		if err != nil {
 			return OrderObservation{}, err
 		}
-		return newOrderObservation(capability, []PhysicalOrderObservation{{sequence: observation.Sequence()}}, &observation, nil)
+		return newOrderObservation(capability, []PhysicalOrderObservation{{sequence: observation.SelectedSequence().Original()}}, &observation, nil)
 	case target.TargetOpenCode:
 		observation, err := observeopencode.ReadOrder(binding.openCode)
 		if err != nil {
@@ -206,23 +201,22 @@ func bindPiOrder(paths daempaths.Paths, locked lock.File, path string, capabilit
 	if err != nil {
 		return piorder.LoadedOrderInput{}, err
 	}
+	if _, err := piorder.CleanPackageRoot("Pi package command root", paths.ManifestRoot); err != nil {
+		return piorder.LoadedOrderInput{}, err
+	}
 	commandContext, err := extensiontopology.NewLocalSourceContext(paths.ManifestRoot, home)
 	if err != nil {
 		return piorder.LoadedOrderInput{}, err
 	}
 	input := piorder.LoadedOrderInput{
-		Scope: capability.Scope(), Capability: capability, SettingsContext: settingsContext, Constraint: constraint,
+		Scope: capability.Scope(), Capability: capability, CommandContext: commandContext, SettingsContext: settingsContext, Constraint: constraint,
 	}
 	for index, member := range constraint.Members() {
 		key, err := lockedOrderCorrelation(locked, capability, member)
 		if err != nil {
 			return piorder.LoadedOrderInput{}, fmt.Errorf("Pi order member[%d]: %w", index, err)
 		}
-		relation, err := piorder.NewScopedRelation(key, capability.Scope(), commandContext)
-		if err != nil {
-			return piorder.LoadedOrderInput{}, err
-		}
-		input.Relations = append(input.Relations, relation)
+		input.Relations = append(input.Relations, key)
 	}
 	return input, nil
 }

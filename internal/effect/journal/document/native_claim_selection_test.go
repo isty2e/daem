@@ -30,14 +30,14 @@ func TestNativeClaimSelectionIncludesWholeNativeAndGlobalOrdinaryPaths(t *testin
 		return row
 	}
 	for _, test := range []struct {
-		name           string
-		row            durable.ManagedPathState
-		legacy, native bool
+		name     string
+		row      durable.ManagedPathState
+		selected bool
 	}{
-		{"project native whole", nativeWholeFileJournalBaseline(t, target.TargetCodex, target.ScopeProject), false, true},
-		{"global native whole", nativeWholeFileJournalBaseline(t, target.TargetCodex, target.ScopeGlobal), true, true},
-		{"global ordinary", ordinary(target.ScopeGlobal, "~/.config/custom.json"), false, true},
-		{"project ordinary", ordinary(target.ScopeProject, ".config/custom.json"), false, false},
+		{"project native whole", nativeWholeFileJournalBaseline(t, target.TargetCodex, target.ScopeProject), true},
+		{"global native whole", nativeWholeFileJournalBaseline(t, target.TargetCodex, target.ScopeGlobal), true},
+		{"global ordinary", ordinary(target.ScopeGlobal, "~/.config/custom.json"), true},
+		{"project ordinary", ordinary(target.ScopeProject, ".config/custom.json"), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state, err := durable.NewSnapshot(durable.SnapshotInput{ManagedPaths: []durable.ManagedPathState{test.row}})
@@ -48,19 +48,14 @@ func TestNativeClaimSelectionIncludesWholeNativeAndGlobalOrdinaryPaths(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, selection := range []struct {
-				policy   ClaimSelection
-				selected bool
-			}{{LegacyGlobalClaims, test.legacy}, {NativeClaims, test.native}} {
-				index, err := IndexSnapshotForClaims(t.Context(), state, selection.policy)
-				if err != nil {
-					t.Fatal(err)
-				}
-				footprints, err := index.Footprints(t.Context(), []aggregate.DocumentAddress{alias})
-				_, whole := footprints[output.WholePathFootprint()]
-				if err != nil || whole != selection.selected || len(footprints) > 1 {
-					t.Fatal("path membership does not follow its recorded claim-selection rule", selection.policy, footprints, err)
-				}
+			index, err := IndexSnapshot(t.Context(), state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			footprints, err := index.Footprints(t.Context(), []aggregate.DocumentAddress{alias})
+			_, whole := footprints[output.WholePathFootprint()]
+			if err != nil || whole != test.selected || len(footprints) > 1 {
+				t.Fatal("path membership does not follow its recorded claim-selection rule", footprints, err)
 			}
 		})
 	}

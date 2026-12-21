@@ -115,7 +115,6 @@ type applyFinalRoutePlan struct {
 	statefileInitiallyBound bool
 	routes                  []applyRouteScheduleFact
 	fingerprint             mutation.OperationFingerprint
-	available               bool
 }
 
 func compileApplyFinalRoutePlan(
@@ -160,36 +159,21 @@ func compileApplyFinalRoutePlan(
 		statefileInitiallyBound: statefileInitiallyBound,
 		routes:                  retained,
 		fingerprint:             fingerprint,
-		available:               true,
 	}, nil
 }
 
 func (plan applyFinalRoutePlan) equal(other applyFinalRoutePlan) bool {
-	if plan.available != other.available {
-		return false
-	}
-	if !plan.available {
-		return true
-	}
-	if plan.phaseEstablished != other.phaseEstablished ||
-		plan.statefileInitiallyBound != other.statefileInitiallyBound ||
-		!plan.fingerprint.Equal(other.fingerprint) ||
-		len(plan.routes) != len(other.routes) {
-		return false
-	}
-	for index := range plan.routes {
-		if !applyRouteScheduleFactsEqual(plan.routes[index], other.routes[index]) {
-			return false
-		}
-	}
-	return true
+	return plan.phaseEstablished == other.phaseEstablished &&
+		plan.statefileInitiallyBound == other.statefileInitiallyBound &&
+		plan.fingerprint.Equal(other.fingerprint) &&
+		slices.EqualFunc(plan.routes, other.routes, applyRouteScheduleFactsEqual)
 }
 
 func bindApplyFinalRoutePlans(
 	prepared applyContinuationPlan,
 	current applyContinuationPlan,
 ) error {
-	if !prepared.finalRoutePlan.available || !current.finalRoutePlan.available {
+	if !prepared.available || !current.available {
 		return fmt.Errorf("final host route plan is unavailable")
 	}
 	if !prepared.finalRoutePlan.equal(current.finalRoutePlan) {

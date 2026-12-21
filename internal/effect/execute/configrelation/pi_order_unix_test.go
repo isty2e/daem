@@ -45,11 +45,7 @@ func TestOrderPublisherRefusesDuplicateSelectedPaths(t *testing.T) {
 	original := `{"packages":["npm:b@1","npm:a@1"]}`
 	writePiOrderSettings(t, path, original)
 	observation := mustPiOrderObservation(t, settings, root, target.ScopeProject, []piOrderSpec{{id: "a", source: "npm:a@1"}, {id: "b", source: "npm:b@1"}})
-	view, err := observation.WithHandoffRetirements(nil, observerelation.OrderHandoffs{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := selecteddoc.NewPiDocumentEdit(view)
+	edit, err := selecteddoc.NewPiDocumentEdit(observation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +103,15 @@ func TestPiOrderExecutePublishesExactCandidateAndIsRetryIdempotent(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			candidate, _ := observation.Candidate()
-			if string(got) != string(candidate) {
+			candidate := `{
+  "packages": [
+    "npm:a@1",
+    "npm:foreign@1",
+    {"source":"npm:b@1","extensions":["b.ts"]}
+  ],
+  "retained": true
+}`
+			if string(got) != candidate {
 				t.Fatalf("published content = %q, want %q", got, candidate)
 			}
 			info, err := os.Stat(path)
@@ -247,12 +250,12 @@ func TestPiOrderExecuteSurfacesWriteFailuresAndRecoversVisibleCandidate(t *testi
 		if changed != 0 {
 			t.Fatal("write error claimed verified convergence")
 		}
-		candidate, _ := observation.Candidate()
+		candidate := `{"packages":["npm:a@1","npm:b@1"]}`
 		got, readErr := os.ReadFile(path)
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
-		if string(got) != string(candidate) {
+		if string(got) != candidate {
 			t.Fatalf("visible candidate = %q, want %q", got, candidate)
 		}
 		changed, err = order.Execute(t.Context(), storagecommit.Adapter{}, nil)
@@ -580,7 +583,7 @@ func mustPiOrderObservation(
 		t.Fatalf("Pi %s order capability is absent", scope)
 	}
 	members := make([]hostrelation.RelationOrderMember, 0, len(specs))
-	relations := make([]piorder.ScopedRelation, 0, len(specs))
+	relations := make([]observerelation.CorrelationKey, 0, len(specs))
 	for _, spec := range specs {
 		subject, err := topology.NewSubjectID(
 			topology.SubjectHostRelation,
@@ -606,10 +609,6 @@ func mustPiOrderObservation(
 		if err != nil {
 			t.Fatal(err)
 		}
-		relation, err := piorder.NewScopedRelation(key, scope, commandContext)
-		if err != nil {
-			t.Fatal(err)
-		}
 		identity, err := observepipackage.HostLoadIdentityForInput(
 			spec.source,
 			commandRoot,
@@ -626,7 +625,7 @@ func mustPiOrderObservation(
 		if err != nil {
 			t.Fatal(err)
 		}
-		relations = append(relations, relation)
+		relations = append(relations, key)
 		members = append(members, member)
 	}
 	constraint, err := hostrelation.NewRelationOrderConstraint(
@@ -638,13 +637,13 @@ func mustPiOrderObservation(
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory, err := observepipackage.ReadSettings(settings)
+	document, err := observepipackage.ReadSettingsDocument(scope, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	observation, err := piorder.ReconstructOrder(piorder.LoadedOrderInput{
-		Scope: scope, Capability: capability, SettingsContext: settingsContext,
-		Document: inventory.Document(), Constraint: constraint, Relations: relations,
+		Scope: scope, Capability: capability, CommandContext: commandContext, SettingsContext: settingsContext,
+		Document: document, Constraint: constraint, Relations: relations,
 	})
 	if err != nil {
 		t.Fatalf("ReadOrder: %v", err)
@@ -667,11 +666,7 @@ func bindPiOrder(
 	observation piorder.OrderObservation,
 ) *BoundOrder {
 	t.Helper()
-	view, err := observation.WithHandoffRetirements(nil, observerelation.OrderHandoffs{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := selecteddoc.NewPiDocumentEdit(view)
+	edit, err := selecteddoc.NewPiDocumentEdit(observation)
 	if err != nil {
 		t.Fatal(err)
 	}

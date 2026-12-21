@@ -61,17 +61,12 @@ Pi pin transitions added `pending_pin` to claims without changing statefile v9 o
 
 ### Requirement: Use the journal format that supports its recovery obligations
 
-Recovery SHALL interpret the recorded evidence with the matching codec, independently of the current physical statefile encoding. Ordinary format 15 uses canonical Snapshot v10 for its recovery fingerprints. Current readers recognize ordinary v15, v18, v20 and v23, and native v16, v17, v19, v21, v22 and v24. Native v16 is an older selected-document variant; v17 binds native host documents and roots.
+Daem SHALL write and read ordinary journals as v23, native host mutations (including mixed operations) as v24, and management releases as v29. Refuse other active formats without rewriting, adopting or removing their evidence. Use the recorded Snapshot codec for each family, independently of physical State. Finish interrupted work with a compatible writer before upgrading.
 
-| Required evidence | Current ordinary encoding | Current native or mixed encoding |
-| --- | --- | --- |
-| Baseline form without the obligations below | v15 | v17 |
-| Recreation of an ordinary projection root deleted by the operation | v18 | v19 |
-| Installed-content evidence, including applicable separate tree restoration modes | v20 | v21 |
-| Whole-file configuration permissions that require the newer native rule | — | v22 |
-| Claim release for a global contribution already confirmed absent | v23 | v24 |
+#### Scenario: A simple operation later includes other recovery evidence
 
-Choose the applicable form covering combined obligations, not merely the newest version. The whole-file permission form lets rollback preserve a surviving file's permissions and use the recorded before-mode when it has to recreate the file. Apply the [durable fact compatibility rule](#requirement-preserve-durable-facts-when-choosing-an-encoding-version) to new recovery obligations. Native management release journals use a separate release-only record in v17, or v21 for installed-content evidence. Current daem blocks every pre-v15 journal and neither adopts nor rewrites it.
+- **WHEN** a journal also covers projection-root recreation, installed content or separate tree restoration modes
+- **THEN** keep the same format and verify all applicable evidence. For whole native files preserve the permissions of a surviving file and use the recorded before-mode on recreation. Apply the [durable fact compatibility rule](#requirement-preserve-durable-facts-when-choosing-an-encoding-version) to new recovery obligations.
 
 If using the writer of a v10 Linux journal, independently establish that capture was in the current boot and that no relevant filesystem was unmounted or remounted. That writer can accept a reused legacy mount witness. If continuity cannot be established, preserve the journal, backups and host state rather than using the older binary to bypass refusal. Other historic recovery and state retirement guidance belongs in [Troubleshooting](../../../docs/troubleshooting.md#pre-10-durable-authority-schemas).
 
@@ -86,20 +81,9 @@ If using the writer of a v10 Linux journal, independently establish that capture
 - **THEN** recovery uses the corresponding v23 or v24 format, including any other required recovery evidence
 - **AND** a reader without support for that format refuses the journal
 
-### Requirement: Verify selected file and skill journals
-
-The journal inventory recognizes v26 for affected members of copied skills and v27 for selected instruction and hook-asset files. Both bind placements and before/after State fingerprints.
-
-The publisher SHALL reopen the exact committed directory, match the record fingerprint and verify the size and SHA-256 digest of each listed image before returning a usable journal. It publishes only the journal. `daem recover` refuses active recovery of either format.
-
-#### Scenario: A published image has the right size but the wrong digest
-
-- **WHEN** the journal directory has been committed and a listed image fails verification on reopening
-- **THEN** the publisher reports the commit outcome and the verification error, leaves the committed journal in place, and returns no usable journal
-
 ### Requirement: Bind a common management-release record to its phase file
 
-New common management releases SHALL use v29. The record binds one operation, its State owner and namespace, the State transition and the selected old registry facts. The manifest and lock are inputs only. The v28 reader keeps its original local file-set and registry contract. Neither version grants authority to change installed outputs.
+New common management releases SHALL use v29. The record binds one operation, its State owner and namespace, the State transition and the selected old registry facts. The manifest and lock are inputs only. The journal does not grant authority to change installed outputs.
 Carrier claims SHALL use the fixed carrier registry v5 row encoding.
 Before staging with `local/ready`, the publisher SHALL qualify the selected inputs and verify the record is readable.
 The reader SHALL require exactly one owned `0600` witness in `local/`, named `ready` or `committed`, with the record fingerprint.
@@ -113,7 +97,7 @@ The reader SHALL require exactly one owned `0600` witness in `local/`, named `re
 
 #### Scenario: The retained witness does not match the record
 
-- **WHEN** an active v28 or v29 journal contains a phase file with a different fingerprint
+- **WHEN** an active release journal contains a phase file with a different fingerprint
 - **THEN** the journal cannot select a local phase or authorize a registry reduction
 
 #### Scenario: A release precedes adoption of an independent output
@@ -121,24 +105,9 @@ The reader SHALL require exactly one owned `0600` witness in `local/`, named `re
 - **WHEN** apply publishes the release record before the proposed adoption
 - **THEN** its scope covers only the release; recovery cannot infer approval for adoption from the record or a new lock
 
-### Requirement: Resume cleanup of a settled management-release file-set
-
-The v28 executor SHALL confirm terminal control files and the witness are durable before recording a cleanup seal in StateDir. The seal binds the exact format-3 marker and backups to the terminal phase and the retained witness. Recovery may remove only the matching evidence that remains. Confirm that both the evidence directory and the seal are durably absent before settling registries or retiring the journal.
-
-
-#### Scenario: Recovery cannot confirm a restored control file
-
-- **WHEN** the control file has the recorded before-content but recovery cannot confirm its persistence
-- **THEN** the matching marker remains available for retry
-
-#### Scenario: Local cleanup stops after removing the marker
-
-- **WHEN** a retry finds the matching cleanup seal and terminal witness but not the original format-3 marker
-- **THEN** it can finish clearing the proved file-set evidence without replaying control writes, before continuing the release
-
 ### Requirement: Retire a settled common management-release journal as a unit
 
-After local settlement the executor SHALL verify any recorded State for the proved phase before registry effects and retirement, without rechecking later manifest or lock edits. In v28, settle the file-set and its cleanup before relying on the witness. Prepared v28 retirement does not replay effects. In v29, [qualify and restore State](../interrupted-operations/spec.md#requirement-restore-state-for-the-recorded-release-phase) when needed. Retire the record, witness and all retained images together only after settlement.
+After local settlement the executor SHALL verify any recorded State for the proved phase before registry effects and retirement, without rechecking later manifest or lock edits. [Qualify and restore State](../interrupted-operations/spec.md#requirement-restore-state-for-the-recorded-release-phase) when needed. Retire the record, witness and all retained images together only after settlement.
 
 Prepared retirement SHALL require terminal registry facts and SHALL NOT repeat registry changes. While the journal is still active, v29 can recreate a missing required State file even at this point. After the directory moves to retirement residue, only cleanup is permitted.
 
@@ -149,7 +118,7 @@ Prepared retirement SHALL require terminal registry facts and SHALL NOT repeat r
 
 #### Scenario: An original registry is unavailable during cleanup
 
-- **WHEN** the v28 or v29 journal has become retirement residue and an original registry is unavailable
+- **WHEN** the release journal has become retirement residue and an original registry is unavailable
 - **THEN** cleanup can finish without reading or modifying that registry or State
 
 #### Scenario: State disappears after preparation but before the directory move
@@ -189,7 +158,7 @@ A recovery route SHALL use the reader for its recorded file-set format. Match pa
 
 | Format | Recovery binding |
 | --- | --- |
-| 3 | The record retains before-images and after-state evidence. Ordinary authoring retries require every recorded target to belong to the caller’s allowed paths. Policy edits cannot settle a legacy combined release covering State or a registry. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. Native and v28 common management releases match the journal's target and image evidence. |
+| 3 | The record retains before-images and after-state evidence. Ordinary authoring retries require every recorded target to belong to the caller’s allowed paths. Policy edits cannot settle a legacy combined release covering State or a registry. Declaration-only recovery and completed-pair cleanup require the exact pair. User-state migration qualifies its exact target set. |
 | 4 | Capture recovery matches the complete selected target set. Where required, the record retains one sized and hashed commit-point after-image bound to its target. |
 | 5 | Shared metadata conversion recovery matches the qualified publication intent and marker revision. The marker binds the intent by size and hash; the intent records the before/after target facts. |
 
@@ -199,24 +168,20 @@ A recovery route SHALL use the reader for its recorded file-set format. Match pa
 - **THEN** compare each target's recognized before/after content. Permissions alone do not make a manifest/lock pair a third version. Leave files and evidence intact on an unrecognized value, wrong namespace, invalid image or out-of-authority path.
 - **AND** verify type, size and hash of restore inputs before writing. Do not restore a target already at its verified before-state.
 
-#### Scenario: Decide the phase of a containing operation
+#### Scenario: Publish a commit-point target
 
-- **WHEN** later effects depend on a format-3 commit point
-- **THEN** settle the exact file-set first. Compare the independently selected entry with distinct Before and After images by presence, digest and permissions. Marker absence alone proves neither phase.
-- **AND** if the last write creates a new `0600` file outside the disposable evidence, Before requires absence under its verified immediate parent
-- **AND** if the operation moves an existing commit-point file, qualify both selected sibling names and the one exact owned image first. A foreign image, both names or neither name does not select a phase.
-- **AND** on rollback restore the earlier name without deleting that image. Confirm the selected name is durable before clearing the marker.
+- **WHEN** a format-3 transaction marks a target as its commit point
+- **THEN** write it after the other targets. Refuse multiple commit points or a commit point without an after-image.
 
 #### Scenario: One declaration file contains a third version
 
 - **WHEN** an interrupted file-set contains a manifest or lockfile matching neither recorded version
 - **THEN** its owning recovery route refuses rather than replacing the unrecognized edit
 
-#### Scenario: A file-set retains State and commits through a separate file
+#### Scenario: An earlier release left a cleanup seal
 
-- **WHEN** a file-set retains State and creates an independently qualified commit-point file
-- **THEN** the file does not establish a phase while the file-set fence is pending
-- **AND** once the file-set settles, the exact file establishes After and its verified absence establishes Before
+- **WHEN** a cleanup seal remains even though the marker is gone
+- **THEN** refuse to treat the file-set fence as clear. Preserve the evidence for recovery with the original build.
 
 ### Requirement: Bound storage evidence without turning it into partial authority
 
@@ -319,11 +284,11 @@ State SHALL store the input addresses verified for the managed handler’s curre
 
 - **WHEN** a managed script path is qualified for ordinary or native forward work
 - **THEN** protect the exact physical path even without a related tool. Exclude broad host operations only for tools related to the work at this address: confirmed or possible managed users before or after, outstanding or closing preparation or older coverage, and the requests authorizing the file effect. Profile support alone does not select a tool
-- **AND** record the sorted distinct `hook_host_targets` separately from the per-image identities on new script entries, including `[]`. Restore the recorded conflict set on rollback and recovery without looking up current commands, declarations or aliases. A script with no related tools still conflicts with another writer of the same file. Keep the original protection rules for historic entries and the separate selected-file protocol
+- **AND** record the sorted distinct `hook_host_targets` separately from the per-image identities on new script entries, including `[]`. Restore the recorded conflict set on rollback and recovery without looking up current commands, declarations or aliases. A script with no related tools still conflicts with another writer of the same file. Keep the original protection rules for historic entries in supported journals
 
 #### Scenario: An operation spans different State encodings
 
 - **WHEN** ordinary or native forward recovery compares an operation with its before and after State
 - **THEN** derive each managed script identity from its own image. For an old row use its original `consumer_targets`. For a new row use only the sorted, distinct targets of confirmed substitutions for the same owner, asset, scope and destination in that image. Do not substitute a preparation, legacy coverage, literal paths, accepted requests or a file action’s request targets
 - **AND** a retained substitution without a path row yields no path identity. Distinguish this from an existing row with no confirmed substitutions. An empty projection neither authorizes nor forbids a qualified creation or repair. Use a distinct before identity when the projections differ, even at the same address
-- **AND** preserve each image’s encoding, evidence and retention, including through v29 release. Read historic journals under their original rules without consulting current recipes or aliases. An earlier reader must preserve the facts exactly or refuse before effects
+- **AND** preserve each image’s encoding, evidence and retention, including through v29 release. Read supported journals under their recorded rules without consulting current recipes or aliases. An earlier reader must preserve the facts exactly or refuse before effects

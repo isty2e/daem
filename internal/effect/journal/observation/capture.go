@@ -44,7 +44,7 @@ func (input nativeCaptureOwnershipInput) membership(ctx context.Context) (native
 	if err := base.Validate(ctx); err != nil {
 		return nativeCaptureMembership{}, err
 	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, input.before, input.after, journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, input.before, input.after)
 	if err != nil {
 		return nativeCaptureMembership{}, err
 	}

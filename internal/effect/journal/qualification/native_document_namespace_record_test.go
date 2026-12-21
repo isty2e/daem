@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/isty2e/daem/internal/assurance/statefile"
+
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
@@ -26,61 +28,40 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/desired/entity"
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/output/ownership"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
-func TestQualifiedNativeRecordRefusesWriterOrLogicalRootSubstitution(t *testing.T) {
-	for _, change := range []string{"writer root", "writer path", "logical root", "manifest root"} {
+func TestQualifiedNativeRecordRefusesWriterOrRootSubstitution(t *testing.T) {
+	for _, change := range []string{"writer root", "writer path", "manifest root"} {
 		t.Run(change, func(t *testing.T) {
 			fixture, roots := nativeNamespaceRecordFixture(t)
-			other := nativeNamespaceRoot(t, filepath.Join(t.TempDir(), "unselected"))
-			provenance := captureFixtureProvenance(t, other.SelectedPath)
-			wireRoot := nativeRecordJSON(t, map[string]string{"physical_root": provenance.PhysicalRoot(), "object_fingerprint": provenance.ObjectFingerprint(), "mount_fingerprint": provenance.MountFingerprint()})
+			decoded := fixture.journal
 			if change == "writer path" {
 				if err := os.WriteFile(filepath.Join(namespacetest.LegacyRoot(t, roots, output.RootPiAgent).SelectedPath, "other.json"), []byte("foreign"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-			}
-			decoded := publishedNativeVariant(t, fixture, func(object map[string]json.RawMessage) {
-				if change == "manifest root" {
-					object["manifest_root_provenance"] = wireRoot
-					return
-				}
-				var groups []map[string]json.RawMessage
-				if err := json.Unmarshal(object["document_groups"], &groups); err != nil {
-					t.Fatal(err)
-				}
-				group := groups[0]
-				if change == "logical root" {
-					var aliases []map[string]json.RawMessage
-					if err := json.Unmarshal(group["aliases"], &aliases); err != nil {
-						t.Fatal(err)
-					}
-					var logical map[string]json.RawMessage
-					if err := json.Unmarshal(aliases[0]["logical_root"], &logical); err != nil {
-						t.Fatal(err)
-					}
-					logical["provenance"] = wireRoot
-					aliases[0]["logical_root"] = nativeRecordJSON(t, logical)
-					group["aliases"] = nativeRecordJSON(t, aliases)
-				} else {
-					var writer map[string]json.RawMessage
+				decoded = publishedNativeGroupVariant(t, fixture, func(group map[string]json.RawMessage) {
+					var writer, coordinate map[string]json.RawMessage
 					if err := json.Unmarshal(group["writer"], &writer); err != nil {
 						t.Fatal(err)
 					}
-					if change == "writer root" {
-						writer["root_provenance"] = wireRoot
-					} else {
-						writer["relative_path"] = nativeRecordJSON(t, "other.json")
+					if err := json.Unmarshal(writer["coordinate"], &coordinate); err != nil {
+						t.Fatal(err)
 					}
+					coordinate["child"] = nativeRecordJSON(t, "other.json")
+					writer["coordinate"] = nativeRecordJSON(t, coordinate)
 					group["writer"] = nativeRecordJSON(t, writer)
+				})
+			} else {
+				role := output.RootPiAgent
+				if change == "manifest root" {
+					role = output.RootProject
 				}
-				object["document_groups"] = nativeRecordJSON(t, groups)
-			})
+				roots = namespacetest.WithLegacyRoot(t, roots, role, nativeNamespaceRoot(t, t.TempDir()))
+			}
 			reader := &nativeNamespaceReader{RootedReader: fixture.read.Filesystem}
 			fixture.read.Filesystem = reader
 			loaded, err := journalqualification.QualifyDocuments(decoded, t.Context(), fixture.read, roots)
@@ -129,17 +110,16 @@ func TestQualifiedNativeRecordRejectsTwoLogicalGroupsAtOneActualFile(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := captureFixtureProvenance(t, namespacetest.LegacyRoot(t, roots, output.RootProject).SelectedPath)
-	aliases := make([]journalrecord.DocumentGroupAlias, 0, len(namespace.Aliases()))
-	for _, alias := range namespace.Aliases() {
-		aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
-	}
-	pin := namespace.WriterPin()
-	draft, err = draft.WithNamespace(t.Context(), namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, manifest)
+	grants, err := roots.Qualify(t.Context(), fixture.read.Budget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	comparison := publishedNativeComparison(t, fixture.comparison.BeforeDocument(), other, fixture.read.Codecs, fixture.read.Limits)
+	draft, err = draft.WithNamespace(t.Context(), namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := fixture.comparison.BeforeDocument()
+	comparison := publishedNativeComparison(t, original, original, other, fixture.read.Codecs, fixture.read.Limits)
 	candidate, err := draft.WithComparison(comparison, 1, []topology.SubjectID{other.Subject()})
 	if err != nil {
 		t.Fatal(err)
@@ -149,107 +129,16 @@ func TestQualifiedNativeRecordRejectsTwoLogicalGroupsAtOneActualFile(t *testing.
 		t.Fatal(err)
 	}
 	groups := append(slices.Clone(fixture.capturedGroups), second)
-	journal, err := journalrecord.NewNativeCapture(fixture.journal.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, manifest, before, after, groups)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if content, err := journal.Encode(t.Context(), fixture.codec); err == nil || content != nil {
-		t.Fatal("two logical groups at one recorded writer escaped strict construction")
-	}
-	if records, err := journalqualification.LoadDocuments(journal, t.Context(), fixture.read); err == nil || records.Len() != 0 {
-		t.Fatal("bypassing decode admitted overlapping physical writers")
-	}
-	reader := &nativeNamespaceReader{RootedReader: fixture.read.Filesystem}
-	fixture.read.Filesystem = reader
-	result, err := journalqualification.QualifyDocuments(journal, t.Context(), fixture.read, roots)
-	_, hasNamespace := result.NamespaceAt(0)
-	if err == nil || hasNamespace || result.Len() != 0 || reader.imageReads != 0 {
-		t.Fatal("two logical groups qualified the same physical file or returned a prefix")
-	}
-}
-
-func TestQualifiedNativePiRecordKeepsCapturedLexicalContextSeparateFromPhysicalRoot(t *testing.T) {
-	fixture, _ := publishedPiOrderFixtureWithManifest(t, target.ScopeProject, func(lexical string) journalnamespace.RootSelection {
-		physical := nativeNamespaceRoot(t, filepath.Join(t.TempDir(), "physical-command"))
-		if err := os.Mkdir(filepath.Join(physical.SelectedPath, ".pi"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(physical.SelectedPath, lexical); err != nil {
-			t.Fatal(err)
-		}
-		command, err := rootedpath.CaptureRoot(lexical)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = command.Close() })
-		return journalnamespace.RootSelection{SelectedPath: physical.SelectedPath, Root: command}
-	})
-	roots := fixture.roots
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
-	loaded, err := journalqualification.QualifyDocuments(fixture.journal, t.Context(), fixture.read, roots)
-	if err != nil || loaded.Records().Len() != 1 || !requireLoadedNativeDocument(t, loaded.Records(), 0).Group().Comparison().Changed() {
-		t.Fatalf("captured lexical/physical context was conflated: %v", err)
-	}
-	comparison := requireLoadedNativeDocument(t, loaded.Records(), 0).Group().Comparison()
-	mode, present := comparison.ExpectedState().RegularFileMode()
-	if !present {
-		t.Fatal("loaded Pi-order witness lost its regular-file mode")
-	}
-	restored, err := comparison.RestoreBefore(t.Context(), comparison.ExpectedDocument(), &mode)
-	if err != nil || !restored.Document().Equal(comparison.BeforeDocument()) {
-		t.Fatalf("qualified Pi-order evidence lost its actual inverse: %v", err)
-	}
-	for _, source := range []string{"settings", "relation"} {
-		t.Run("invalid "+source+" context", func(t *testing.T) {
-			changed := publishedNativeGroupVariant(t, fixture, func(group map[string]json.RawMessage) {
-				var order map[string]any
-				if err := json.Unmarshal(group["pi_order"], &order); err != nil {
-					t.Fatal(err)
-				}
-				evidence := order["evidence"].(map[string]any)
-				if source == "settings" {
-					evidence["settings_context"].(map[string]any)["home_root"] = ""
-				} else {
-					evidence["relations"].([]any)[0].(map[string]any)["source_context"].(map[string]any)["home_root"] = ""
-				}
-				group["pi_order"] = nativeRecordJSON(t, order)
-			})
-			reader := &imageReader{RootedReader: fixture.read.Filesystem}
-			options := fixture.read
-			options.Filesystem, options.Budget = reader, imageBudget(t)
-			result, err := journalqualification.QualifyDocuments(changed, t.Context(), options, roots)
-			_, hasNamespace := result.NamespaceAt(0)
-			if err == nil || result.Len() != 0 || hasNamespace {
-				t.Fatal("invalid source context returned qualified evidence")
-			}
-			if reader.calls != 2 {
-				t.Fatal("source-context admission moved ahead of the recorded image pair")
-			}
-		})
-	}
-	other := nativeNamespaceRoot(t, filepath.Join(t.TempDir(), "different-command"))
-	changed := publishedNativeGroupVariant(t, fixture, func(group map[string]json.RawMessage) {
-		var order map[string]any
-		if err := json.Unmarshal(group["pi_order"], &order); err != nil {
-			t.Fatal(err)
-		}
-		order["evidence"].(map[string]any)["relations"].([]any)[0].(map[string]any)["source_context"].(map[string]any)["base_root"] = other.SelectedPath
-		group["pi_order"] = nativeRecordJSON(t, order)
-	})
-	options := fixture.read
-	options.Budget = imageBudget(t)
-	result, err := journalqualification.QualifyDocuments(changed, t.Context(), options, roots)
-	_, hasNamespace := result.NamespaceAt(0)
-	if err == nil || result.Len() != 0 || hasNamespace {
-		t.Fatal("Pi replay accepted a different command-root incarnation")
+	journal, err := journalrecord.NewNativeCapture(t.Context(), fixture.journal.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, grants, before, after, groups, fixture.codec)
+	if _, accessible := journal.DocumentAt(0); err == nil || accessible == nil {
+		t.Fatal("two logical groups at one writer escaped capture")
 	}
 }
 
 func TestNativeNamespaceReobservesRealCreationWithoutForgingExactAuthority(t *testing.T) {
 	pi := nativeNamespaceRoot(t, filepath.Join(t.TempDir(), "pi"))
 	alias := nativeNamespaceAddress(t, target.TargetPi, target.ScopeGlobal, "@pi-agent/Caf\u00e9.json")
-	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootPiAgent: pi})
+	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: nativeNamespaceRoot(t, t.TempDir()), output.RootPiAgent: pi})
 	budget := imageBudget(t)
 	before, err := journalnamespace.Observe(t.Context(), []aggregate.DocumentAddress{alias}, roots, namespacetest.Reservations(t), journalTestFilesystem(), budget)
 	if err != nil {
@@ -303,7 +192,7 @@ func TestNativeMissingRootSelectionRetainsOriginalAnchorWithoutCreatingIt(t *tes
 	}
 	t.Cleanup(func() { _ = root.Root.Close() })
 	alias := nativeNamespaceAddress(t, target.TargetPi, target.ScopeGlobal, "@pi-agent/settings.json")
-	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootPiAgent: root})
+	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: nativeNamespaceRoot(t, t.TempDir()), output.RootPiAgent: root})
 	namespace, err := journalnamespace.Observe(t.Context(), []aggregate.DocumentAddress{alias}, roots, namespacetest.Reservations(t), journalTestFilesystem(), budget)
 	if err != nil {
 		t.Fatal(err)
@@ -347,12 +236,11 @@ func namespaceRecordViewForTest(t *testing.T, namespace journalnamespace.Documen
 	if err != nil {
 		t.Fatal(err)
 	}
-	aliases := make([]journalrecord.DocumentGroupAlias, 0, len(namespace.Aliases()))
-	for _, alias := range namespace.Aliases() {
-		aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
+	grants, err := namespace.QualifyRoots(t.Context(), imageBudget(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	pin := namespace.WriterPin()
-	draft, err = draft.WithNamespace(t.Context(), namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, pin.Provenance())
+	draft, err = draft.WithNamespace(t.Context(), namespace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +256,7 @@ func namespaceRecordViewForTest(t *testing.T, namespace journalnamespace.Documen
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal, err := journalrecord.NewNativeCapture("namespace-view", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), owner, pin.Provenance(), durable.EmptySnapshot(), durable.EmptySnapshot(), []journalrecord.SealedDocumentGroup{group})
+	journal, err := journalrecord.NewNativeCapture(t.Context(), "namespace-view", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), owner, grants, durable.EmptySnapshot(), durable.EmptySnapshot(), []journalrecord.SealedDocumentGroup{group}, statefile.Codec{})
 	if err != nil {
 		t.Fatal(err)
 	}

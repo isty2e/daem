@@ -9,9 +9,9 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 )
 
-func TestRecoveryJournalV15RefusesPriorFingerprintGenerationBeforeStateDecode(t *testing.T) {
+func TestRecoveryJournalRefusesPriorFingerprintGenerationBeforeStateDecode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "journal.json")
-	content := []byte(legacyV14StateV9Golden)
+	content := bytes.Replace([]byte(ordinaryGolden), []byte(`"version": 23`), []byte(`"version": 15`), 1)
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}

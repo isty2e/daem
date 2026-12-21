@@ -1,7 +1,6 @@
 package publication
 
 import (
-	"bytes"
 	"path/filepath"
 	"testing"
 
@@ -12,7 +11,6 @@ import (
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
-	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -26,7 +24,7 @@ import (
 func TestCaptureNativeJournalPublishesPiOrderOnlyWork(t *testing.T) {
 	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 		t.Run(string(scope), func(t *testing.T) {
-			input, order := nativeOrderCaptureInput(t, scope)
+			input, _, want := nativeOrderCaptureInput(t, scope)
 			captured, err := input.capture(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -49,8 +47,7 @@ func TestCaptureNativeJournalPublishesPiOrderOnlyWork(t *testing.T) {
 			if mode == nil || *mode != 0o644 {
 				t.Fatal("Pi order-only work changed the host mode")
 			}
-			want, exists := order.Candidate()
-			if expected.Exists() != exists || !bytes.Equal(expected.Content(), want) {
+			if !expected.Equal(want) {
 				t.Fatal("completed image differs from the selected order candidate")
 			}
 			input.requireUnchanged(t)
@@ -61,8 +58,8 @@ func TestCaptureNativeJournalPublishesPiOrderOnlyWork(t *testing.T) {
 func TestCaptureMembersRetainsOnlyChangedObservedPiOrderNamespaces(t *testing.T) {
 	for _, scope := range []target.Scope{target.ScopeProject, target.ScopeGlobal} {
 		t.Run(string(scope), func(t *testing.T) {
-			input, order := nativeOrderCaptureInput(t, scope)
-			selected, members, err := input.batch.CaptureMembers(input.after, "native-record-apply", selectedPiDocument(t, order))
+			input, loaded, want := nativeOrderCaptureInput(t, scope)
+			selected, members, err := input.batch.CaptureMembers(input.after, "native-record-apply", input.options.SequenceEdits[0])
 			if err != nil || len(selected.Evidence().Namespaces()) != 1 || len(members) != 1 {
 				t.Fatalf("changed Pi order lost its observed actor: %v", err)
 			}
@@ -73,17 +70,9 @@ func TestCaptureMembersRetainsOnlyChangedObservedPiOrderNamespaces(t *testing.T)
 			if err != nil || len(selected.Evidence().Namespaces())+len(members) != 0 {
 				t.Fatalf("unselected namespace was retained: %v", err)
 			}
-			loaded, err := order.CaptureInput()
-			if err != nil {
-				t.Fatal(err)
-			}
-			content, exists := order.Candidate()
-			if !exists {
-				t.Fatal("changed order lost its candidate")
-			}
-			loaded.Document = aggregate.ExistingDocument(content)
+			loaded.Document = want
 			unchanged, err := piorder.ReconstructOrder(loaded)
-			if err != nil || unchanged.Changed() {
+			if err != nil || unchanged.SelectedSequence().Changed() {
 				t.Fatalf("converged order was not unchanged: %v", err)
 			}
 			selected, members, err = input.batch.CaptureMembers(input.after, "native-record-apply", selectedPiDocument(t, unchanged))
@@ -94,7 +83,7 @@ func TestCaptureMembersRetainsOnlyChangedObservedPiOrderNamespaces(t *testing.T)
 			if scope == otherScope {
 				otherScope = target.ScopeGlobal
 			}
-			_, missing := piEvidenceFixture(t, otherScope)
+			_, missing, _ := piEvidenceFixture(t, otherScope)
 			selected, members, err = input.batch.CaptureMembers(input.after, "native-record-apply", selectedPiDocument(t, missing))
 			if err == nil || len(selected.Evidence().Namespaces())+len(members) != 0 {
 				t.Fatal("order without an observed namespace acquired a result")
@@ -104,10 +93,10 @@ func TestCaptureMembersRetainsOnlyChangedObservedPiOrderNamespaces(t *testing.T)
 	}
 }
 
-func nativeOrderCaptureInput(t *testing.T, scope target.Scope) (nativeCaptureTestInput, piorder.OrderObservation) {
+func nativeOrderCaptureInput(t *testing.T, scope target.Scope) (nativeCaptureTestInput, piorder.LoadedOrderInput, aggregate.Document) {
 	t.Helper()
-	loaded, order := piEvidenceFixture(t, scope)
-	command := loaded.Relations[0].SourceContext()
+	loaded, order, want := piEvidenceFixture(t, scope)
+	command := loaded.CommandContext
 	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: nativeNamespaceRoot(t, command.BaseRoot())})
 	selectedRoot := namespacetest.LegacyRoot(t, roots, output.RootProject)
 	if scope == target.ScopeGlobal {
@@ -148,10 +137,8 @@ func nativeOrderCaptureInput(t *testing.T, scope target.Scope) (nativeCaptureTes
 	if err != nil {
 		t.Fatal(err)
 	}
-	alias, err := journalrecord.PiOrderDocumentAlias(scope)
-	if err != nil {
-		t.Fatal(err)
-	}
+	edit := selectedPiDocument(t, order)
+	alias := edit.DocumentAddress()
 	host := filepath.Join(selectedRoot.SelectedPath, filepath.FromSlash(alias.AggregateRoot().RelativePath()))
 	requireWholeGroupWrite(t, host, loaded.Document.Content(), 0o644)
 	batch, err := ObserveNativeDocuments(t.Context(), journalobservation.Input{Owner: owner, Before: before, Aliases: []aggregate.DocumentAddress{alias}, Roots: roots, Protection: namespacetest.Reservations(t), Filesystem: journalTestFilesystem(), Registry: reader, Limits: fixture.read.Limits, Budget: budget})
@@ -165,7 +152,7 @@ func nativeOrderCaptureInput(t *testing.T, scope target.Scope) (nativeCaptureTes
 	t.Cleanup(func() { _ = entry.Close() })
 	return nativeCaptureTestInput{
 		paths: paths, batch: batch, after: before,
-		options: NativeCaptureOptions{CaptureOptions: CaptureOptions{Filesystem: journalTestFilesystem(), StateCodec: fixture.codec, Codecs: fixture.read.Codecs, ManifestRoot: namespacetest.LegacyRoot(t, roots, output.RootProject).Root, OperationAuthority: entry}, SequenceEdits: []selecteddoc.SelectedDocumentEdit{selectedPiDocument(t, order)}},
+		options: NativeCaptureOptions{CaptureOptions: CaptureOptions{Filesystem: journalTestFilesystem(), StateCodec: fixture.codec, Codecs: fixture.read.Codecs, ManifestRoot: namespacetest.LegacyRoot(t, roots, output.RootProject).Root, OperationAuthority: entry}, SequenceEdits: []selecteddoc.SelectedDocumentEdit{edit}},
 		host:    host, registry: registryPath, original: loaded.Document, stateBytes: stateBytes, registryBytes: registryBytes,
-	}, order
+	}, loaded, want
 }

@@ -90,16 +90,16 @@ func TestDocumentMembershipIndexKeepsWholeNativeAndProjectScopesDistinct(t *test
 		t.Fatal(err)
 	}
 	footprints, err := index.Footprints(t.Context(), []aggregate.DocumentAddress{fixture.alias, wholeAlias, project.Contribution().Contract().Address().Document()})
-	if err != nil || len(footprints) != 3 {
+	if err != nil || len(footprints) != 4 {
 		t.Fatalf("scope or native footprint identity was lost: %v", err)
 	}
-	for _, want := range []output.Footprint{literal.Contribution().Contract().Address().Footprint(), nested.Contribution().Contract().Address().Footprint(), output.WholePathFootprint()} {
+	for _, want := range []output.Footprint{literal.Contribution().Contract().Address().Footprint(), nested.Contribution().Contract().Address().Footprint(), project.Contribution().Contract().Address().Footprint(), output.WholePathFootprint()} {
 		if _, found := footprints[want]; !found {
-			t.Fatal("complete global membership was lost")
+			t.Fatal("native membership was lost")
 		}
 	}
 	projectOnly, err := index.Footprints(t.Context(), []aggregate.DocumentAddress{project.Contribution().Contract().Address().Document()})
-	if err != nil || len(projectOnly) != 0 {
-		t.Fatal("project membership became global claims")
+	if err != nil || len(projectOnly) != 1 {
+		t.Fatal("project selection included an unrelated global claim")
 	}
 }

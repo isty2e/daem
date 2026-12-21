@@ -60,18 +60,18 @@ func (effects *standaloneStatefileEffects) ValidateBefore(ctx context.Context, _
 	return err
 }
 
-func testRoutePlan(t *testing.T, paths daempaths.Paths, locked lock.File, current durable.Snapshot, actions []reconcile.RelationAction) applyContinuationPlan {
+func testRoutePlan(t *testing.T, paths daempaths.Paths, locked lock.File, current durable.Snapshot, actions []reconcile.RelationAction) applyForwardEffectSchedule {
 	t.Helper()
 	routes, err := applyRouteScheduleFacts("apply/final/route", current, actions, locked, paths.ManifestRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compileTestApplyContinuationPlan(t, applyScheduleInput{finalRoutes: routes}, false)
+	return mustCompileSyntheticApplySchedule(t, applyScheduleInput{finalRoutes: routes})
 }
 
-func testDelegatePlan(t *testing.T, actions []reconcile.DelegateAction) applyContinuationPlan {
+func testDelegatePlan(t *testing.T, actions []reconcile.DelegateAction) applyForwardEffectSchedule {
 	t.Helper()
-	return compileTestApplyContinuationPlan(t, applyScheduleInput{delegates: actions}, false)
+	return mustCompileSyntheticApplySchedule(t, applyScheduleInput{delegates: actions})
 }
 
 func testScheduledEffects(t *testing.T, barrier recoverygate.EffectAuthority, path string, structure operationplan.EffectStructure) *standaloneStatefileEffects {
@@ -119,15 +119,10 @@ func testApplyOptions(t *testing.T, paths daempaths.Paths, locked lock.File, ass
 	t.Helper()
 	schedule := testOrdinarySchedule(t, paths, locked, assessment)
 	options.applyEffectPlan = &schedule.effectPlan
-	return testScheduledOptions(t, paths, schedule.continuation, schedule.full, options)
+	return testRunOptions(t, paths, schedule, options)
 }
 
-func testRunOptions(t *testing.T, paths daempaths.Paths, plan applyContinuationPlan, options runOptions) runOptions {
-	t.Helper()
-	return testScheduledOptions(t, paths, plan, plan.structure, options)
-}
-
-func testScheduledOptions(t *testing.T, paths daempaths.Paths, plan applyContinuationPlan, structure operationplan.EffectStructure, options runOptions) runOptions {
+func testRunOptions(t *testing.T, paths daempaths.Paths, schedule applyForwardEffectSchedule, options runOptions) runOptions {
 	t.Helper()
 	if options.physicalStateCodec.IsZero() {
 		options.physicalStateCodec = statefile.DefaultPhysicalCodec()
@@ -142,7 +137,7 @@ func testScheduledOptions(t *testing.T, paths daempaths.Paths, plan applyContinu
 		}
 	})
 	options.projectRoot = root
-	options.preparedContinuation, options.currentContinuation = plan, plan
+	options.preparedContinuation, options.currentContinuation = schedule.continuation, schedule.continuation
 	if options.validateBeforeEffects == nil ||
 		options.validateStateDir == nil ||
 		options.statefileAuthority == nil {
@@ -153,7 +148,7 @@ func testScheduledOptions(t *testing.T, paths daempaths.Paths, plan applyContinu
 		if err != nil {
 			t.Fatalf("capture apply delegate recovery barrier: %v", err)
 		}
-		effects := testScheduledEffects(t, barrier, paths.StatefilePath, structure)
+		effects := testScheduledEffects(t, barrier, paths.StatefilePath, schedule.full)
 		if options.validateBeforeEffects == nil {
 			options.validateBeforeEffects = effects.ValidateBefore
 		}

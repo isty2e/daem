@@ -16,12 +16,12 @@ import (
 	"github.com/isty2e/daem/test/testkit/carrierfixture"
 )
 
-func TestReleaseClaimsV28KeepsRecordedBytesAndFacts(t *testing.T) {
+func TestReleaseClaimsKeepsRecordedBytesAndFacts(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("frozen POSIX path witness fixture")
 	}
-	owner, release := releaseV28Fixture(t)
-	fixture, err := os.ReadFile("testdata/release-claims-v28.json")
+	owner, release := releaseFixture(t)
+	fixture, err := os.ReadFile("testdata/release-claims.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,24 +30,24 @@ func TestReleaseClaimsV28KeepsRecordedBytesAndFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wire, err := EncodeReleaseClaimsV28(release)
+	wire, err := EncodeReleaseClaims(release)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(wire, recorded.Bytes()) {
-		t.Fatalf("v28 carrier encoding changed:\ngot  %s\nwant %s", wire, recorded.Bytes())
+		t.Fatalf("release carrier encoding changed:\ngot  %s\nwant %s", wire, recorded.Bytes())
 	}
 
-	decoded, err := DecodeReleaseClaimsV28(recorded.Bytes(), owner)
+	decoded, err := DecodeReleaseClaims(recorded.Bytes(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.EqualFunc(decoded.Claims(), release.Claims(), durablecarrier.ManagedCarrierClaim.ExactEqual) {
-		t.Fatal("v28 carrier decoding changed the selected claim facts")
+		t.Fatal("release carrier decoding changed the selected claim facts")
 	}
 }
 
-func releaseV28Fixture(t *testing.T) (stateauthority.Authority, durablecarrier.OwnRelease) {
+func releaseFixture(t *testing.T) (stateauthority.Authority, durablecarrier.OwnRelease) {
 	t.Helper()
 	owner, err := stateauthority.New(pathtest.Exact("/fixture/.daem/state.json"), "/fixture/daem.toml")
 	if err != nil {

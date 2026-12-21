@@ -41,16 +41,14 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	stateDir := filepath.Join(root, ".daem")
 	paths := Paths{
 		State: filepath.Join(stateDir, "state.json"), RecoveryDir: filepath.Join(stateDir, "recovery"),
-		Manifest: filepath.Join(root, "daem.toml"), DefaultLock: filepath.Join(root, "daem.lock"),
 		OutputRegistry: filepath.Join(root, "outputs.json"), CarrierRegistry: filepath.Join(root, "carriers.json"),
 	}
 	requireNoError(t, os.MkdirAll(paths.RecoveryDir, 0o700))
 	host := filepath.Join(root, "settings.json")
-	beforeManifest, afterManifest := []byte("# managed\n"), []byte("# handed off\n")
+	manifest, lock := filepath.Join(root, "daem.toml"), filepath.Join(root, "daem.lock")
 	hostContent := []byte("{\"keep\":true,\"release\":false}\n")
-	requireNoError(t, os.WriteFile(paths.Manifest, beforeManifest, 0o600))
 	requireNoError(t, os.WriteFile(host, hostContent, 0o600))
-	owner, err := stateauthority.New(testNamespace(t, paths.State), paths.Manifest)
+	owner, err := stateauthority.New(testNamespace(t, paths.State), manifest)
 	requireNoError(t, err)
 	foreign, err := stateauthority.New(testNamespace(t, filepath.Join(root, "second-state.json")), filepath.Join(root, "second.toml"))
 	requireNoError(t, err)
@@ -84,12 +82,15 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	carriers, err := carrier.NewOwnRelease(owner, []carrier.ManagedCarrierClaim{carrierClaim})
 	requireNoError(t, err)
 	writeCarrierClaims(t, paths.CarrierRegistry, carrierClaim)
+	stateRoot, err := rootedpath.CaptureRootNoFollow(stateDir)
+	requireNoError(t, err)
+	authority, err := stateRoot.Authority()
+	requireNoError(t, err)
+	parent, err := authority.Provenance()
+	requireNoError(t, errors.Join(err, stateRoot.Close()))
 	record, err := journalrecord.NewManagementRelease(journalrecord.ManagementReleaseInput{
 		OperationID: "common-release", Owner: owner,
-		Controls: []journalrecord.ReleaseControl{
-			{Role: journalrecord.ReleaseManifest, Namespace: testNamespace(t, paths.Manifest), BeforeSHA256: journalrecord.Fingerprint(beforeManifest), BeforeMode: 0o600, AfterSHA256: journalrecord.Fingerprint(afterManifest)},
-			{Role: journalrecord.ReleaseState, Namespace: owner.StatefileAuthority()},
-		},
+		Storage:  journalrecord.StateStorage{Parent: parent},
 		Outputs:  &journalrecord.ReleaseOutputs{Registry: testNamespace(t, paths.OutputRegistry), Selected: outputs},
 		Carriers: &journalrecord.ReleaseCarriers{Registry: testNamespace(t, paths.CarrierRegistry), Selected: carriers},
 	})
@@ -118,44 +119,19 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	}
 	requireNoError(t, os.WriteFile(readyPath, record.Witness(), journalrecord.Mode))
 
-	ready, err := openOperation(ctx, source, paths, options)
+	inspection, err := InspectPublished(ctx, source, paths, options.inspection())
 	requireNoError(t, err)
-	phase, err := ready.settle(ctx, recoveryoperation.ManagementReleaseInspection{Phase: fileset.CommitPointBefore})
-	err = errors.Join(err, ready.close())
-	if err != nil || phase != fileset.CommitPointBefore {
-		t.Fatalf("ready release did not preserve management: (%v, %v)", phase, err)
+	if inspection.Phase != fileset.CommitPointBefore || inspection.State.Action != recoveryoperation.ConfirmState {
+		t.Fatalf("ready release did not preserve management: %+v", inspection)
 	}
 	requireFileBytes(t, paths.OutputRegistry, outputBytes)
 	originalCarrier, err := os.ReadFile(paths.CarrierRegistry)
 	requireNoError(t, err)
 
-	guardCalls := 0
-	options.RequireControlsWritable = func(_ context.Context, controls []pathauthority.Exact) error {
-		guardCalls++
-		for _, control := range controls {
-			if err := beforeOutputs.RequireWritable(control); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	write, err := fileset.NewFileWrite(paths.Manifest, afterManifest)
-	requireNoError(t, err)
-	retain, err := fileset.NewFileRetain(paths.State)
-	requireNoError(t, err)
 	forward, err := openOperation(ctx, source, paths, options)
 	requireNoError(t, err)
-	// Reproduce the old v28 file-set commit before resuming with the new reader.
-	controls, err := forward.qualifyControls(ctx)
-	requireNoError(t, err)
-	commitErr := forward.rename.Commit(ctx, fileset.FileSetInput{
-		StateDir: forward.stateDir, Targets: []fileset.FileTarget{write, retain},
-	}, controls.targets())
-	requireNoError(t, errors.Join(commitErr, forward.close()))
-	if guardCalls != 1 {
-		t.Fatalf("local commit did not qualify the control protection; calls = %d", guardCalls)
-	}
-	requireFileBytes(t, paths.Manifest, afterManifest)
+	_, err = forward.rename.CommitWitness(ctx, forward.stateDir, filesystem)
+	requireNoError(t, errors.Join(err, forward.close()))
 	requireFileBytes(t, paths.OutputRegistry, outputBytes)
 	requireFileBytes(t, paths.CarrierRegistry, originalCarrier)
 
@@ -188,11 +164,8 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 
 	writeCarrierClaims(t, paths.CarrierRegistry, carrierClaim, foreignClaim)
 	newManifest, newLock := []byte("# managed again\n"), []byte("later lock\n")
-	requireNoError(t, os.WriteFile(paths.Manifest, newManifest, 0o600))
-	requireNoError(t, os.WriteFile(paths.DefaultLock, newLock, 0o600))
-	resumed := paths
-	resumed.Manifest, resumed.DefaultLock = "", ""
-	options.RequireControlsWritable = nil
+	requireNoError(t, os.WriteFile(manifest, newManifest, 0o600))
+	requireNoError(t, os.WriteFile(lock, newLock, 0o600))
 	assertChangedStateRefused := func() {
 		t.Helper()
 		original, err := os.ReadFile(paths.CarrierRegistry)
@@ -200,7 +173,7 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 		unexpected := []byte("{}\n")
 		requireNoError(t, os.WriteFile(paths.State, unexpected, 0o600))
 		attempt := Options{Filesystem: filesystem, Work: physicalwork.NewCaptureBudget(nil)}
-		if err := recoverObservedRelease(ctx, source, resumed, attempt); err == nil {
+		if err := recoverObservedRelease(ctx, source, paths, attempt); err == nil {
 			t.Fatal("a changed recorded State did not stop recovery")
 		}
 		requireFileBytes(t, paths.CarrierRegistry, original)
@@ -213,10 +186,10 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	options.Work = physicalwork.NewCaptureBudget(nil)
 	interrupted := errors.New("interruption before journal retirement rename")
 	options.Filesystem = interruptedRetirement{directory: operationDir, cause: interrupted}
-	if err := recoverObservedRelease(ctx, source, resumed, options); !errors.Is(err, interrupted) {
+	if err := recoverObservedRelease(ctx, source, paths, options); !errors.Is(err, interrupted) {
 		t.Fatalf("did not reach retirement after resuming the original stores: %v", err)
 	}
-	inventory, err := journalinventory.LoadRoot(ctx, resumed.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work))
+	inventory, err := journalinventory.LoadRoot(ctx, paths.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work))
 	requireNoError(t, err)
 	if inventory.Decision().State() != retirement.StatePrepared {
 		t.Fatalf("interrupted retirement did not preserve the prepared journal: %s", inventory.Decision().State())
@@ -235,18 +208,18 @@ func TestManagementReleaseResumesOnlyUnsettledOriginalRegistryFacts(t *testing.T
 	contradiction, err := os.ReadFile(paths.CarrierRegistry)
 	requireNoError(t, err)
 	options = Options{Filesystem: filesystem, Work: physicalwork.NewCaptureBudget(nil)}
-	if err := recoverObservedRelease(ctx, source, resumed, options); err == nil {
+	if err := recoverObservedRelease(ctx, source, paths, options); err == nil {
 		t.Fatal("prepared retirement settled registry effects again")
 	}
 	requireFileBytes(t, paths.CarrierRegistry, contradiction)
 	requireNoError(t, os.WriteFile(paths.CarrierRegistry, actual, 0o600))
 	options.Work = physicalwork.NewCaptureBudget(nil)
-	requireNoError(t, recoverObservedRelease(ctx, source, resumed, options))
-	requireNoError(t, journalinventory.RequireClear(ctx, resumed.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work)))
+	requireNoError(t, recoverObservedRelease(ctx, source, paths, options))
+	requireNoError(t, journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.ManagementReleaseOptions(filesystem, options.Work)))
 	requireFileBytes(t, paths.CarrierRegistry, actual)
 	requireFileBytes(t, paths.OutputRegistry, midpoint)
-	requireFileBytes(t, paths.Manifest, newManifest)
-	requireFileBytes(t, paths.DefaultLock, newLock)
+	requireFileBytes(t, manifest, newManifest)
+	requireFileBytes(t, lock, newLock)
 	requireFileBytes(t, host, hostContent)
 	if _, err := os.Lstat(paths.State); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("metadata-only release changed the absent State: %v", err)
@@ -341,8 +314,7 @@ func TestManagementReleaseResidueIsCleanupOnly(t *testing.T) {
 	f := newCarrierReleaseFixture(t)
 	paths := f.paths
 	requireNoError(t, os.Remove(paths.State))
-	f.input.Controls = []journalrecord.ReleaseControl{{Role: journalrecord.ReleaseState, Namespace: f.input.Owner.StatefileAuthority()}}
-	f.input.Storage = &journalrecord.StateStorage{Parent: f.input.Storage.Parent}
+	f.input.Storage = journalrecord.StateStorage{Parent: f.input.Storage.Parent}
 	release, err := journalrecord.NewManagementRelease(f.input)
 	requireNoError(t, err)
 	directory := filepath.Join(paths.RecoveryDir, release.OperationID())

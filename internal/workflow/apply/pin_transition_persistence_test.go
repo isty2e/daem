@@ -74,7 +74,7 @@ func TestPiPinTransitionPreservesManagementAtMetadataFailureFrontiers(t *testing
 				}),
 			})
 			options.statefileAuthority.reservation = pinCommitFailureReservation{statefileEffectReservation: options.statefileAuthority.reservation, failAt: test.failCommit, t: t}
-			next, nextGlobal, _, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths, paths.StatefilePath, current, fixture.claim.Owner(), global, options)
+			next, nextGlobal, _, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths, current, fixture.claim.Owner(), global, options)
 			if err == nil || calls != test.wantCalls {
 				t.Fatalf("metadata refusal: calls=%d err=%v", calls, err)
 			}

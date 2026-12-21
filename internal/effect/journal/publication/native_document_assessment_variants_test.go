@@ -182,14 +182,10 @@ func TestNativeDocumentAssessmentProvisionalDebtDoesNotAuthorizeAfterState(t *te
 func TestNativeDocumentAssessmentEqualSnapshotsKeepPiOnlyRollback(t *testing.T) {
 	setup := newNativeAssessmentFixture(t)
 	fixture := &setup.fixture
-	input, order := piEvidenceFixture(t, target.ScopeProject)
-	context := input.Relations[0].SourceContext()
+	input, order, expected := piEvidenceFixture(t, target.ScopeProject)
+	context := input.CommandContext
 	root := nativeNamespaceRoot(t, context.BaseRoot())
 	if err := os.Mkdir(filepath.Join(root.SelectedPath, ".pi"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	expected, err := order.Project(input.Document)
-	if err != nil {
 		t.Fatal(err)
 	}
 	setup.roots = namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: root})

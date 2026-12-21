@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/assurance/statefile"
+
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -47,8 +49,7 @@ type PlanLoadOptions struct {
 	Filesystem         mutationfs.Reader
 	PhysicalPathBudget rootedpath.PhysicalTraversalBudget
 	NativeDocuments    *Profile
-	NativeReleasePaths *NativeReleasePaths
-	// InspectManagementRelease opts explicit recovery into the v28 reader and its qualified assessment.
+	// InspectManagementRelease opts explicit recovery into the management release reader and its qualified assessment.
 	InspectManagementRelease func(context.Context, journalinventory.ActiveJournal) (ManagementReleaseInspection, error)
 
 	// ValidateBeforeActiveObservation runs after one recovery-root inventory
@@ -221,10 +222,6 @@ func ActiveRecoveryJournalAuthority(
 		active := release.Source().PhysicalAuthority()
 		return active, active.Validate() == nil
 	}
-	if release, ok := NativeReleaseActiveRecoveryPlan(recoverable); ok {
-		active := release.Source().PhysicalAuthority()
-		return active, active.Validate() == nil
-	}
 	if native, ok := NativeActiveRecoveryPlan(recoverable); ok {
 		return native.active, native.active.Validate() == nil
 	}
@@ -277,21 +274,6 @@ func LoadRecoverablePlanWithOptions(
 				plan, err := loadManagementReleaseRecoveryPlan(ctx, options, inventory)
 				if err != nil {
 					return nil, &ManagementReleaseBlockedError{Err: err}
-				}
-				return plan, nil
-			}
-			if _, release := inventory.Active().Record().NativeRelease(); release {
-				if !options.TreeBaseline.Empty() {
-					return nil, fmt.Errorf("a baseline tree requires an active journal with a recorded directory")
-				}
-				if options.ValidateBeforeActiveObservation != nil {
-					if err := options.ValidateBeforeActiveObservation(ctx, inventory.Active().Record()); err != nil {
-						return nil, err
-					}
-				}
-				plan, err := loadNativeReleaseRecoveryPlan(ctx, paths, options, inventory)
-				if err != nil {
-					return nil, err
 				}
 				return plan, nil
 			}
@@ -350,8 +332,14 @@ func LoadRecoverablePlanWithOptions(
 
 // ObserveJournalCleanup selects only cleanup of an already-retired journal.
 // It never qualifies an active journal or reads host or management state.
-func ObserveJournalCleanup(ctx context.Context, root string, filesystem mutationfs.Reader, budget rootedpath.PhysicalTraversalBudget, profile RecoveryInventoryProfile) (RecoverablePlan, error) {
-	inventory, err := journalinventory.LoadRoot(ctx, root, profile.inventoryOptions(filesystem, budget))
+func ObserveJournalCleanup(ctx context.Context, root string, filesystem mutationfs.Reader, budget rootedpath.PhysicalTraversalBudget, nativeCodec durable.SnapshotCodec) (RecoverablePlan, error) {
+	if nativeCodec == nil {
+		return nil, fmt.Errorf("native state codec is required for journal cleanup inventory")
+	}
+	inventory, err := journalinventory.LoadRoot(ctx, root, journalinventory.Options{
+		Filesystem: filesystem, PhysicalPathBudget: budget, StateCodec: statefile.Codec{},
+		Decoder: journalinventory.FamilyDecoder(nativeCodec, true),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +456,7 @@ func loadActivePlanFromInventory(
 	}
 	journal, ok := active.Record().Ordinary()
 	if !ok {
-		return recovery.Plan{}, fmt.Errorf("legacy recovery planning requires a journal15 inventory record")
+		return recovery.Plan{}, fmt.Errorf("ordinary recovery requires an ordinary journal")
 	}
 	if options.ValidateBeforeActiveObservation != nil {
 		if err := options.ValidateBeforeActiveObservation(ctx, inventory.Active().Record()); err != nil {
@@ -679,7 +667,7 @@ func inventoryOptionsFromPlan(options PlanLoadOptions) journalinventory.Options 
 		PhysicalPathBudget: options.PhysicalPathBudget,
 	}
 	if options.NativeDocuments != nil {
-		result.Decoder = recoveryInventoryDecoder(options.StateCodec, options.NativeDocuments.StateCodec, options.InspectManagementRelease != nil)
+		result.Decoder = journalinventory.FamilyDecoder(options.NativeDocuments.StateCodec, options.InspectManagementRelease != nil)
 	}
 	return result
 }

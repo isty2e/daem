@@ -28,7 +28,7 @@ func TestRunBaselineFailureHasNoDurableOrHostEffect(t *testing.T) {
 		return durablecarrier.EffectBaselineSet{}, errors.New("injected baseline failure")
 	}
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "injected baseline failure") {
 		t.Fatalf("error = %v, want baseline failure", err)
 	}
@@ -82,7 +82,7 @@ func TestRunCapturesBaselineBeforePendingAndInvokesHostAfterPending(t *testing.T
 		return originalObserver(ctx, pending, claims)
 	}
 
-	if _, err := runCarrierRemovals(context.Background(), input); err != nil {
+	if _, err := input.run(context.Background()); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if want := []string{"baseline", "execute", "observe"}; !reflect.DeepEqual(events, want) {
@@ -113,7 +113,7 @@ func TestRunValidatesAfterBaselineAndNeverAfterHostMutation(t *testing.T) {
 		return nil
 	}
 
-	if _, err := runCarrierRemovals(context.Background(), input); err != nil {
+	if _, err := input.run(context.Background()); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if validations != 1 {
@@ -153,7 +153,7 @@ func TestPendingSettlementReusesPersistedBaselineWithoutRecapture(t *testing.T) 
 	}
 	firstInput.Observer = nil
 
-	first, err := runCarrierRemovals(context.Background(), firstInput)
+	first, err := firstInput.run(context.Background())
 	if err == nil {
 		t.Fatal("first Run returned nil error without post-observation")
 	}
@@ -220,7 +220,7 @@ func TestPendingSettlementReusesPersistedBaselineWithoutRecapture(t *testing.T) 
 		)
 	}
 
-	second, err := runCarrierRemovals(context.Background(), secondInput)
+	second, err := secondInput.run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run returned error: %v", err)
 	}

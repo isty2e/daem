@@ -132,7 +132,7 @@ func Observe(ctx context.Context, input Input) (Batch, error) {
 			return Batch{}, err
 		}
 	}
-	before, err := journaldocument.IndexSnapshotForClaims(ctx, input.Before, journaldocument.NativeClaims)
+	before, err := journaldocument.IndexSnapshot(ctx, input.Before)
 	if err != nil {
 		return Batch{}, err
 	}

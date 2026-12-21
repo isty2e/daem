@@ -1,33 +1,4 @@
 views {
-  dynamic view selectedJournalPublication {
-    variant sequence
-    title 'Publication of selected file and skill journals'
-    description '''
-      The caller supplies file plans or skill plans and holds exclusion on the recovery directory. The publisher writes
-      only the journal. It checks that recovery would fit its work limits before staging images, even if the journal
-      itself would fit on disk. After a commit attempt, failure carries the directory, storage outcome and cause;
-      a failed reread can leave a committed journal on disk without returning a usable one.
-    '''
-    link ../internal/effect/execute/selectedfile/stage.go 'Recheck the file and stream the displaced and locked bytes'
-    link ../internal/effect/execute/selectedskill/stage.go 'Stream the affected shipped files'
-    link ../internal/effect/journal/selectedwork/recovery.go 'Work required for recovery'
-    link ../internal/effect/journal/inventory/readiness.go 'Match the published directory and record'
-    link ../internal/effect/journal/inventory/skill_blobs.go 'Verify the listed images'
-    link ../internal/effect/execute/selectedcapture/publication_test.go 'Committed journal with a replaced directory or corrupt image'
-
-    daem.owners.effect.selectedCapture -> daem.owners.effect.selectedPlans 'Match every placement and recheck skill directory listings'
-    daem.owners.effect.selectedCapture -> daem.io.journal 'Check recovery work, journal tree limits and a clear recovery root'
-    daem.owners.effect.selectedCapture -> daem.io.storage 'Prepare a private tree at the authorized operation entry'
-    daem.owners.effect.selectedCapture -> daem.owners.effect.selectedPlans 'Stream the listed before and after images into staging'
-    daem.owners.effect.selectedCapture -> daem.io.storage 'Commit the staged tree'
-    daem.io.storage -> daem.owners.effect.selectedCapture 'Return the outcome and published directory identity'
-    daem.owners.effect.selectedCapture -> daem.io.journal 'Reopen the published directory and match the active record fingerprint'
-    daem.io.journal -> daem.owners.effect.selectedCapture 'Return the matching active record'
-    daem.owners.effect.selectedCapture -> daem.io.journal 'Verify the images named by the record'
-    daem.io.journal -> files.recovery 'Read every listed image and verify its size and digest'
-    daem.io.journal -> daem.owners.effect.selectedCapture 'Return the verified journal'
-  }
-
   dynamic view activeRollback {
     title 'Active Apply journal rollback'
     description '''
@@ -164,43 +135,11 @@ views {
     daem.io.fileset -> files.recovery 'Retire the exact evidence for the settled pair'
   }
 
-  dynamic view nativeReleaseRecovery {
-    title 'Recovery of a legacy native configuration management release'
-    description '''
-      Older commands could couple declaration edits to management release in one journal. Its own
-      file-set settles before the State file can establish the local commit phase. Recovery checks the exact
-      State file and Snapshot before deciding whether to finish the release. Later declaration and lock edits
-      stay intact, and recovery never rewrites host content.
-    '''
-    link ../internal/workflow/authoring/agent_config_release_recovery_test.go 'Compatibility with the old transaction'
-    link ../internal/workflow/recover/native_release.go 'Release-specific recovery identity and domains'
-    link ../internal/effect/execute/nativeoperation/release.go 'Intent-matched file-set then ownership settlement'
-    link ../internal/cli/unmanage_agent_config_recovery_test.go 'Public recovery path'
-
-    daem.cli.run -> daem.commands.recover 'Select active management-release recovery'
-    daem.commands.recover -> daem.io.journal 'Identify the releasing owner’s journal and recorded control locations'
-    daem.commands.recover -> daem.safety 'Bind the release-specific recovery identity and domain steps'
-    daem.commands.recover -> files.registries 'Check the released management and selected file-set writes against protection'
-    daem.commands.recover -> daem.cli.run 'Disclose the selected metadata release recovery'
-    operator -> daem.cli.run 'Authorize this recovery'
-    daem.cli.run -> daem.commands.recover 'Consume the prepared recovery'
-    daem.commands.recover -> daem.io.leases 'Requalify active recovery under the selected authority'
-    daem.commands.recover -> files.registries 'Recheck the release scope and file-set writes under leases'
-    daem.commands.recover -> daem.barrier 'Validate shared metadata and retained StateDir authority'
-    daem.commands.recover -> daem.owners.effect 'Execute selected native management release recovery'
-    daem.owners.effect -> files.registries 'Refuse pending protection for the selected release'
-    daem.owners.effect -> daem.io.fileset 'Settle only the journal’s manifest, default lock and State transaction'
-    daem.owners.effect -> files.state 'Check the State commit point and matching Snapshot after settlement'
-    daem.owners.effect -> files.registries 'Keep or finish releasing the old owner’s exact metadata'
-    daem.owners.effect -> daem.io.journal 'Retire settled release evidence'
-  }
-
   dynamic view commonManagementReleaseRecovery {
     title 'Recovery of a common management release'
     description '''
-      A v29 journal supplies the original and proposed State images. The witness selects which one to
-      confirm or recreate, and whether to keep management or finish releasing it. A v28 journal must first
-      settle its own file-set or finish its sealed cleanup. Neither format grants access to installed data.
+      The phase file selects the State image to confirm or recreate, or an uncommitted replacement to undo.
+      Only a committed release can finish removing recorded claims. Recovery leaves installed data alone.
     '''
     link ../internal/workflow/recover/management_release.go 'Qualify the selected paths and leases'
     link ../internal/effect/execute/managementrelease/inspect.go 'Classify the release without writing'
@@ -209,15 +148,14 @@ views {
 
     daem.cli.run -> daem.commands.recover 'Select the recorded management release'
     daem.commands.recover -> daem.owners.effect 'Inspect the exact local phase and original registries'
-    daem.owners.effect -> daem.io.fileset 'Require a clear fence for v29 or qualify v28 transaction evidence'
+    daem.owners.effect -> daem.io.fileset 'Require a clear file-set fence'
     daem.owners.effect -> files.state 'Compare the selected State entry with the recorded phase'
-    daem.commands.recover -> daem.cli.run 'Preview the next action and any affected control files'
+    daem.commands.recover -> daem.cli.run 'Preview the State action and whether management continues'
     operator -> daem.cli.run 'Authorize recovery'
     daem.commands.recover -> daem.io.leases 'Acquire and requalify the recovery authority'
     daem.commands.recover -> daem.owners.effect 'Settle the selected release'
-    daem.owners.effect -> daem.io.fileset 'Settle a matched v28 transaction or its cleanup seal'
-    daem.owners.effect -> files.state 'For v29, confirm State, recreate it or undo an uncommitted replacement'
-    daem.owners.effect -> files.registries 'If committed, finish only the matching old own reductions'
+    daem.owners.effect -> files.state 'Confirm State, recreate it or undo an uncommitted replacement'
+    daem.owners.effect -> files.registries 'If committed, finish releasing only the recorded claims and bindings'
     daem.owners.effect -> daem.io.journal 'Retire the record, witness and any private images together'
   }
 

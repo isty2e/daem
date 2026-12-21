@@ -116,9 +116,8 @@ may migrate or reject persisted formats according to their own contracts.
 A Pi MCP declaration now requests just an entry in `mcp.json`. In v0.7.2,
 omitting `backend` selected Adapter and required a package. **Even if your
 TOML needs no edit, check the lock and each workspace's management records.**
-Follow the [recovery precautions above](#upgrade) first. This version cannot
-recover pre-v15 journals, including v13. For supported interrupted operations,
-`recover` uses the recorded evidence, not the manifest's current MCP syntax.
+Follow the [recovery precautions above](#upgrade) first. Finish any interrupted
+v0.7.2 operation with v0.7.2. This version cannot recover its journals.
 
 The commands below assume the project manifest in the current directory.
 For a different workspace, pass the same `--manifest` to every command.

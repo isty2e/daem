@@ -591,7 +591,6 @@ func TestRunHostRoutesPersistsAndRetiresActionAttemptPendingInstall(t *testing.T
 	next, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planning.planned.assessment.StatePath,
 		current,
 		planning.planned.assessment.Owner,
 		planning.planned.assessment.GlobalCarrierClaims,

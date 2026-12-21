@@ -191,7 +191,7 @@ func decodeRecoveryJournalSnapshot(
 	if err != nil {
 		return recoveryJournal{}, err
 	}
-	if !SupportsOrdinaryVersion(version) {
+	if version != OrdinaryVersion {
 		return recoveryJournal{}, UnsupportedVersion(version)
 	}
 
@@ -233,7 +233,10 @@ func decodeRecoveryJournalSnapshot(
 }
 
 func UnsupportedVersion(version int) error {
-	if version > OrdinaryVersion {
+	if version == OrdinaryVersion || version == NativeVersion || version == ManagementReleaseVersion {
+		return fmt.Errorf("recovery journal version %d belongs to a different operation; run: daem recover --dry-run", version)
+	}
+	if version > ManagementReleaseVersion {
 		return fmt.Errorf(
 			"unsupported recovery journal version %d; it was written by a newer daem, so upgrade daem before recovery and never discard it without confirming no interrupted apply remains",
 			version,
@@ -268,10 +271,7 @@ func validateRecoveryJournal(journal recoveryJournal, stateEncoder durable.Snaps
 }
 
 func validateRecoveryJournalEnvelope(journal recoveryJournal) error {
-	if err := validateInstalledEvidenceVersion(journal.Version, journal.StatefileBefore, journal.StatefileAfter, journal.Entries); err != nil {
-		return err
-	}
-	if !SupportsOrdinaryVersion(journal.Version) {
+	if journal.Version != OrdinaryVersion {
 		return fmt.Errorf("unsupported recovery journal version %d", journal.Version)
 	}
 	if !IsSafeOperationID(journal.OperationID) {

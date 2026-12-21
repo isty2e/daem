@@ -50,13 +50,11 @@ func TestApplyScheduleRejectsMissingOrDuplicateFactReferences(t *testing.T) {
 func TestCarrierRemovalRejectsDriftBeforeEffects(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	input := fixture.input(t)
-	current := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	other := newWorkflowFixture(t, target.ScopeProject)
-	prepared := scheduledCarrierRemovalTestPlan(t, other.input(t).Actions)
-	if !prepared.carrierRemovalStructure.Equal(current.carrierRemovalStructure) {
+	prepared := newWorkflowFixture(t, target.ScopeProject).input(t).plan
+	if !prepared.segment.Equal(input.plan.segment) {
 		t.Fatal("expected the same schedule for different carrier identities")
 	}
-	if _, err := runScheduledCarrierRemovals(t.Context(), input, prepared, current); err == nil ||
+	if _, err := runScheduledCarrierRemovals(t.Context(), input.carrierRemovalInput, prepared, input.plan); err == nil ||
 		fixture.executorCalls != 0 || input.StatefileAuthority.isBound() {
 		t.Fatalf("carrier drift reached execution or escaped rejection: %v", err)
 	}
@@ -77,24 +75,6 @@ func TestContinuationBindsOnlyTheWorkItRuns(t *testing.T) {
 	}
 	if _, err := runScheduledCarrierRemovals(t.Context(), carrierRemovalInput{}, base, other); err != nil {
 		t.Fatalf("unrelated adoption changed empty carrier removal: %v", err)
-	}
-}
-
-func TestScheduledContinuationRefusesWrongStepBeforeCleanup(t *testing.T) {
-	t.Parallel()
-
-	var builder operationplan.EffectStructureBuilder
-	structure, err := builder.Compile(builder.Step("other-cleanup", operationplan.EffectStepCleanup))
-	if err != nil {
-		t.Fatal(err)
-	}
-	execution := &applyContinuationExecution{cursor: structure.Begin()}
-	err = execution.call("expected-cleanup", operationplan.EffectStepCleanup, func() error {
-		t.Fatal("cleanup ran for the wrong cursor step")
-		return nil
-	})
-	if err == nil {
-		t.Fatal("scheduled cleanup accepted the wrong cursor step")
 	}
 }
 

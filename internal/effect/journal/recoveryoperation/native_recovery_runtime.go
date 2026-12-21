@@ -46,9 +46,5 @@ func (operation *NativeRecoveryOperation) PrepareRetirement(ctx context.Context,
 	if operation == nil || operation.closed {
 		return nil, fmt.Errorf("live native recovery operation is required")
 	}
-	retiring, err := prepareNativeRetirement(ctx, operation.plan.capture, operation.plan.active, operation.profile.Budget, filesystem, operation.profile.StateCodec)
-	if err == nil && operation.inventoryProfile.decoder != nil {
-		retiring.prepared.journalDecoder = operation.inventoryProfile.decoder
-	}
-	return retiring, err
+	return prepareNativeRetirement(ctx, operation.plan.capture, operation.plan.active, operation.profile.Budget, filesystem, operation.profile.StateCodec)
 }

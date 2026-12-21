@@ -57,9 +57,9 @@ func TestExecuteRetiresAlreadyAbsentCarrierClaim(t *testing.T) {
 						!absences[0].Claim().ExactEqual(claim) {
 						t.Fatalf("carrier absences = %#v, want exact state-only retirement", absences)
 					}
-					facts, err := applyCarrierScheduleFacts(absences)
+					facts, err := applyCarrierScheduleFactsForOwner(absences, projectCarrierRetirementCore)
 					if err != nil {
-						t.Fatalf("applyCarrierScheduleFacts: %v", err)
+						t.Fatal(err)
 					}
 					if len(facts) != 1 || facts[0].mode != applyCarrierScheduleNoOp {
 						t.Fatalf("carrier schedule facts = %#v, want one state-only no-op", facts)
@@ -391,7 +391,7 @@ func TestPostApplyCarrierRemovalRejectsStaleGlobalRegistryWithoutLosingBaseline(
 		t.Fatal(err)
 	}
 	input := fixture.input(t)
-	continuation := scheduledCarrierRemovalTestPlan(t, []carrierabsence.Action{fixture.action})
+	continuation := input.plan
 	result, err := runAfterCarrierClaimRetirements(
 		t.Context(),
 		paths,

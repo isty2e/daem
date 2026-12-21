@@ -211,9 +211,17 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceAliases := []journalnamespace.RecordedAlias{{Address: alias, Binding: sourceBinding}}
+	sourceRoute, err := journaldocument.NewAliasRoute(alias, sourceBinding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceAliases := []journaldocument.AliasRoute{sourceRoute}
 	if shape == carrierCoalesced {
-		sourceAliases = append(sourceAliases, journalnamespace.RecordedAlias{Address: alias, Binding: currentBinding})
+		currentRoute, err := journaldocument.NewAliasRoute(alias, currentBinding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceAliases = append(sourceAliases, currentRoute)
 	}
 	sourceNamespace, err := journalnamespace.Reobserve(t.Context(), sourceAliases, roots, namespacetest.Reservations(t), testFilesystem(), budget, pin)
 	if err != nil {
@@ -293,21 +301,6 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 		t.Fatal(err)
 	}
 	limits := configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32}
-	manifestGrant, _ := grants.Manifest()
-	var captured []journalrecord.RootCapture
-	references := []output.RootReference{manifestReference, sourceBinding.RootReference()}
-	if shape == carrierTransfer || shape == carrierCoalesced {
-		references = append(references, currentBinding.RootReference())
-	}
-	for _, reference := range references {
-		grant, _ := grants.Selection(reference)
-		alternative, _ := grant.PointAlternative()
-		root, err := journalrecord.NewRootCapture(reference, grant.Provenance(), alternative)
-		if err != nil {
-			t.Fatal(err)
-		}
-		captured = append(captured, root)
-	}
 	order := []int{0, 1}
 	if shape != carrierTransfer {
 		order = []int{0}
@@ -319,7 +312,6 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 	var preparedClaims []ownership.Claim
 	for recordIndex, endpoint := range order {
 		namespace := []journalnamespace.DocumentNamespace{sourceNamespace, targetNamespace}[endpoint]
-		binding := []configuration.AliasBinding{sourceBinding, currentBinding}[endpoint]
 		var desired *aggregate.ContributionSet
 		var beforeClaims, afterClaims []ownership.Claim
 		var intents []ownership.DocumentBindingIntent
@@ -372,7 +364,14 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 		if err != nil {
 			t.Fatal(err)
 		}
-		candidate, err := journaldocument.PrepareSelected(t.Context(), journaldocument.SelectedPreparationInput{Before: originals[endpoint], BeforeMode: recovery.NewPermissionMode(0o600), ExpectedMode: recovery.NewPermissionMode(0o600), Limits: limits}, []compose.ProjectionEdit{edit}, nil)
+		expected, participants, err := compose.PrepareSelectedImage(t.Context(), originals[endpoint], limits, []compose.ProjectionEdit{edit}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode := recovery.NewPermissionMode(0o600)
+		comparison, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{
+			Before: originals[endpoint], Expected: expected, BeforeMode: mode, ExpectedMode: mode, Limits: limits,
+		}, participants, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -380,23 +379,11 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 		if err != nil {
 			t.Fatal(err)
 		}
-		aliases := []journalrecord.DocumentGroupAlias{journalrecord.NewBoundDocumentGroupAlias(alias, binding, namespace.Aliases()[0].Root().Provenance(), namespace.Observation())}
-		if shape == carrierCoalesced {
-			aliases = nil
-			for _, entry := range namespace.Aliases() {
-				binding, _ := entry.Binding()
-				aliases = append(aliases, journalrecord.NewBoundDocumentGroupAlias(entry.Address(), binding, entry.Root().Provenance(), namespace.Observation()))
-			}
-		}
-		spelling, err := namespace.WriterPath()
+		draft, err = draft.WithNamespace(t.Context(), namespace)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft, err = draft.WithBoundNamespace(t.Context(), namespace.Observation(), namespace.WriterPin(), spelling, aliases, manifestGrant.Provenance())
-		if err != nil {
-			t.Fatal(err)
-		}
-		groupCandidate, err := draft.WithComparison(candidate.Comparison(), recordIndex, selectedSubjects)
+		groupCandidate, err := draft.WithComparison(comparison, recordIndex, selectedSubjects)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -410,7 +397,7 @@ func newCarrierRecoveryFixture(t *testing.T, bound, reverse bool, shape carrierR
 	if err != nil {
 		t.Fatal(err)
 	}
-	capturedJournal, err := journalrecord.NewNative17Capture(t.Context(), operationID, time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), owner, manifestReference, captured, before, after, groups, codec)
+	capturedJournal, err := journalrecord.NewNativeCapture(t.Context(), operationID, time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), owner, grants, before, after, groups, codec)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -68,8 +68,8 @@ func TestApplyFinalRoutePlanBindsExactAcceptedCommand(t *testing.T) {
 		t.Fatal("final route plans with different command workdirs compare equal")
 	}
 	if err := bindApplyFinalRoutePlans(
-		applyContinuationPlan{finalRoutePlan: plan},
-		applyContinuationPlan{finalRoutePlan: changedPlan},
+		applyContinuationPlan{available: true, finalRoutePlan: plan},
+		applyContinuationPlan{available: true, finalRoutePlan: changedPlan},
 	); err == nil {
 		t.Fatal("prepared/current command drift was accepted")
 	}

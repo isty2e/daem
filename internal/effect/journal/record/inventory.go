@@ -2,24 +2,19 @@ package record
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
-	"github.com/isty2e/daem/internal/encoding/jsonstrict"
 )
 
 // Loaded records retain decoded family facts and native codec custody. Neither
 // this value nor its projections prove publication or grant execution rights.
 type Loaded struct {
-	skill             *Skill
-	selectedFile      *SelectedFile
 	ordinary          *Ordinary
 	native            *Native
-	release           *NativeRelease
 	managementRelease *ManagementRelease
 	nativeCodec       durable.SnapshotCodec
 }
@@ -50,22 +45,12 @@ func (record Loaded) WithTreeBaseline(proof recovery.TreeBaseline) (Loaded, erro
 
 func (record Loaded) Initialized() bool {
 	if record.managementRelease != nil {
-		return record.skill == nil && record.selectedFile == nil && record.ordinary == nil &&
-			record.native == nil && record.release == nil && record.nativeCodec == nil && record.managementRelease.Validate() == nil
-	}
-	if record.selectedFile != nil {
-		return record.skill == nil && record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.selectedFile.Validate() == nil
-	}
-	if record.skill != nil {
-		return record.ordinary == nil && record.native == nil && record.release == nil && record.nativeCodec == nil && record.skill.Validate() == nil
+		return record.ordinary == nil && record.native == nil && record.nativeCodec == nil && record.managementRelease.Validate() == nil
 	}
 	if record.ordinary != nil {
-		return record.native == nil && record.release == nil && record.nativeCodec == nil && record.ordinary.Validate() == nil
+		return record.native == nil && record.nativeCodec == nil && record.ordinary.Validate() == nil
 	}
-	if record.native != nil {
-		return record.release == nil && record.nativeCodec != nil && record.native.requireNativeValue() == nil
-	}
-	return record.release != nil && record.nativeCodec != nil && record.release.Validate() == nil
+	return record.native != nil && record.nativeCodec != nil && record.native.requireNativeValue() == nil
 }
 
 // ClaudeHookPlacement reports the recorded lookup for a managed hook, never
@@ -78,13 +63,6 @@ func (record Loaded) ClaudeHookPlacement() (durable.ClaudeHookSettings, error) {
 		return native.Before().ClaudeHookPlacementForTransition(native.After())
 	}
 	return durable.ClaudeHookSettings{}, nil
-}
-
-func (record Loaded) Skill() (Skill, bool) {
-	if record.skill == nil || !record.Initialized() {
-		return Skill{}, false
-	}
-	return *record.skill, true
 }
 
 func (record Loaded) Ordinary() (Ordinary, bool) {
@@ -101,13 +79,6 @@ func (record Loaded) Native() (Native, bool) {
 	return *record.native, true
 }
 
-func (record Loaded) NativeRelease() (NativeRelease, bool) {
-	if !record.Initialized() || record.release == nil {
-		return NativeRelease{}, false
-	}
-	return *record.release, true
-}
-
 func (record Loaded) ManagementRelease() (ManagementRelease, bool) {
 	if !record.Initialized() || record.managementRelease == nil {
 		return ManagementRelease{}, false
@@ -115,39 +86,13 @@ func (record Loaded) ManagementRelease() (ManagementRelease, bool) {
 	return *record.managementRelease, true
 }
 
-func (record Loaded) SelectedFile() (SelectedFile, bool) {
-	if !record.Initialized() || record.selectedFile == nil {
-		return SelectedFile{}, false
-	}
-	return *record.selectedFile, true
-}
-
-func (record Loaded) SelectedPayloadRecord() (SelectedPayloadRecord, bool) {
-	if value, ok := record.Skill(); ok {
-		return value, true
-	}
-	if value, ok := record.SelectedFile(); ok {
-		return value, true
-	}
-	return nil, false
-}
-
 // OperationID returns the decoded operation identity, or an empty string for zero.
 func (record Loaded) OperationID() string {
 	if !record.Initialized() {
 		return ""
 	}
-	if record.selectedFile != nil {
-		return record.selectedFile.OperationID()
-	}
-	if record.skill != nil {
-		return record.skill.OperationID()
-	}
 	if record.ordinary != nil {
 		return record.ordinary.OperationID()
-	}
-	if record.release != nil {
-		return record.release.OperationID()
 	}
 	if record.managementRelease != nil {
 		return record.managementRelease.OperationID()
@@ -162,32 +107,11 @@ func (record Loaded) AuthorityFingerprint(ctx context.Context, codec durable.Sna
 	if record.managementRelease != nil {
 		return Fingerprint(record.managementRelease.content), nil
 	}
-	if record.selectedFile != nil {
-		encoded, err := record.selectedFile.Encode()
-		if err != nil {
-			return "", err
-		}
-		return Fingerprint(encoded), nil
-	}
-	if record.skill != nil {
-		data, err := record.skill.Encode()
-		if err != nil {
-			return "", err
-		}
-		return Fingerprint(data), nil
-	}
 	if record.ordinary != nil {
 		return record.ordinary.AuthorityFingerprint(ctx, codec)
 	}
-	if record.release != nil {
-		content, err := record.release.encode(ctx, record.nativeCodec)
-		if err != nil {
-			return "", err
-		}
-		return Fingerprint(content), nil
-	}
 	journal := *record.native
-	content, err := journal.encode(ctx, record.nativeCodec)
+	content, err := journal.Encode(ctx, record.nativeCodec)
 	if err != nil {
 		return "", err
 	}
@@ -212,33 +136,7 @@ func DecodeNativeSnapshot(ctx context.Context, snapshot mutationfs.RegularFileSn
 	if snapshot.Identity() == nil || snapshot.Identity().Kind() != mutationfs.EntryKindFile {
 		return Loaded{}, fmt.Errorf("native inventory journal %q requires a regular-file snapshot", path)
 	}
-	content := snapshot.Content()
-	if int64(len(content)) > MaximumBytes {
-		return Loaded{}, fmt.Errorf("native inventory journal exceeds the journal byte envelope")
-	}
-	version, err := jsonstrict.ValidateVersionedObject(content, "recovery inventory journal", MaximumJSONDepth)
-	if err != nil {
-		return Loaded{}, err
-	}
-	if !SupportsNativeVersion(version) {
-		return Loaded{}, UnsupportedVersion(version)
-	}
-	if version == native17Version || version == nativeInstalledVersion {
-		var purpose struct {
-			Purpose string `json:"purpose"`
-		}
-		if err := json.Unmarshal(content, &purpose); err != nil {
-			return Loaded{}, err
-		}
-		if purpose.Purpose == "release-only" {
-			release, err := decodeNativeRelease(ctx, content, codec)
-			if err != nil {
-				return Loaded{}, err
-			}
-			return Loaded{release: &release, nativeCodec: codec}, nil
-		}
-	}
-	journal, err := decodeNativeJournalRecord(ctx, content, codec)
+	journal, err := decodeNativeJournalRecord(ctx, snapshot.Content(), codec)
 	if err != nil {
 		return Loaded{}, err
 	}

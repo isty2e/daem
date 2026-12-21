@@ -60,9 +60,9 @@ func TestFinalRouteBindingRejectsSemanticChangeWithSameOrderingIdentity(t *testi
 		t.Fatalf("test actions do not share ordering identity with distinct semantics: %#v / %#v", current, changed)
 	}
 	plan := func(action reconcile.RelationAction) applyContinuationPlan {
-		return compileTestApplyContinuationPlan(t, applyScheduleInput{finalRoutes: []applyRouteScheduleFact{{
+		return mustCompileSyntheticApplySchedule(t, applyScheduleInput{finalRoutes: []applyRouteScheduleFact{{
 			ref: "apply/final/route/0", action: action,
-		}}}, false)
+		}}}).continuation
 	}
 	if err := bindApplyFinalRoutePlans(plan(current), plan(changed)); err == nil {
 		t.Fatal("final route binding ignored a change in action semantics")
@@ -333,14 +333,23 @@ func interruptedGlobalPromotions(t *testing.T) (daempaths.Paths, stateauthority.
 			},
 		})
 	}
-	plan := compileTestApplyContinuationPlan(
-		t,
-		applyScheduleInput{finalRoutes: routes},
-		false,
-	)
+	plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{finalRoutes: routes})
 	options := testRunOptions(t, paths, plan, runOptions{acceptVisibilityChanges: func(context.Context) error { return nil }})
 	options.ownerReferences = append(options.ownerReferences, mustObservedPathReference(t, paths.StatefilePath))
 	return paths, owner, current, options
+}
+
+func TestInterruptedGlobalPromotionRequiresMatchingPendingInstall(t *testing.T) {
+	paths, owner, _, options := interruptedGlobalPromotions(t)
+	current := durable.EmptySnapshot()
+	writeApplyStatefile(t, paths.StatefilePath, current)
+	options.markExecutionAttempted = func() { t.Fatal("attempted a write without a matching pending install") }
+	state, registry, records, err := runHostRoutesAndPersistAttemptRecords(
+		t.Context(), paths, current, owner, durablecarrier.EmptyGlobalCarrierClaims(), options,
+	)
+	if err == nil || !state.Equal(current) || len(registry.Claims()) != 0 || len(records) != 0 {
+		t.Fatalf("missing pending install: state=%v claims=%v records=%v error=%v", state, registry.Claims(), records, err)
+	}
 }
 
 func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testing.T) {
@@ -348,7 +357,6 @@ func TestCommitInterruptedGlobalCarrierClaimsSettlesMultiplePromotions(t *testin
 	nextState, nextRegistry, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		paths.StatefilePath,
 		current,
 		owner,
 		durablecarrier.EmptyGlobalCarrierClaims(),
@@ -431,7 +439,7 @@ func TestInterruptedGlobalPromotionRejectsChangedRegistryBaseline(t *testing.T) 
 	}
 	expected := durablecarrier.EmptyGlobalCarrierClaims()
 	state, registry, _, err := runHostRoutesAndPersistAttemptRecords(
-		t.Context(), paths, paths.StatefilePath, current, owner, expected, options,
+		t.Context(), paths, current, owner, expected, options,
 	)
 	if err == nil || !strings.Contains(err.Error(), "changed since confirmed observation") {
 		t.Fatalf("expected stale registry rejection, got %v", err)
@@ -468,7 +476,7 @@ func TestInterruptedGlobalPromotionStopsAfterRegistryCommit(t *testing.T) {
 				return nil
 			}
 			next, registry, _, err := runHostRoutesAndPersistAttemptRecords(
-				ctx, paths, paths.StatefilePath, current, owner, durablecarrier.EmptyGlobalCarrierClaims(), options,
+				ctx, paths, current, owner, durablecarrier.EmptyGlobalCarrierClaims(), options,
 			)
 			if err == nil || !next.Equal(current) || len(registry.Claims()) != 1 {
 				t.Fatalf("want first registry commit and both installs still pending: claims=%d err=%v", len(registry.Claims()), err)

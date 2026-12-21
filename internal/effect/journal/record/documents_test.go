@@ -30,7 +30,7 @@ func reconstructionFixtureImages(t *testing.T, demand ImageDemand, comparison jo
 }
 
 func TestNativeCreateRecordLoadsExplicitAbsenceAndItsRemovalEvidence(t *testing.T) {
-	fixture, journal, comparison := preparedNativeFixtureFor(t, nativeCreateFixture(t), aggregate.AbsentDocument())
+	fixture, journal, comparison := preparedNativeFixtureFor(t, nativeCreateFixture(t))
 	if len(journal.Before().ManagedAggregates()) != 0 || len(journal.After().ManagedAggregates()) != 1 {
 		t.Fatal("create fixture did not bind the before/after membership")
 	}

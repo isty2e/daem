@@ -357,8 +357,11 @@ func (fixture wholeGroupTestFixture) recordForGroups(t *testing.T, groups []jour
 
 func (fixture wholeGroupTestFixture) tryRecordForGroups(t *testing.T, groups []journalrecord.SealedDocumentGroup) (journalrecord.Native, error) {
 	t.Helper()
-	manifest, roots := native17FixtureRoots(t, fixture.roots, fixture.input.Budget())
-	return journalrecord.NewNative17Capture(t.Context(), fixture.input.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.input.Owner(), manifest, roots, fixture.envelope.before, fixture.envelope.after, groups, fixture.envelope.codec)
+	roots, err := fixture.roots.Qualify(t.Context(), fixture.input.Budget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return journalrecord.NewNativeCapture(t.Context(), fixture.input.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.input.Owner(), roots, fixture.envelope.before, fixture.envelope.after, groups, fixture.envelope.codec)
 }
 
 func wholeGroupFixture(t *testing.T, selected target.Target, scope target.Scope, action string, original, desired []byte) wholeGroupTestFixture {

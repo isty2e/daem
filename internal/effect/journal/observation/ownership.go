@@ -59,7 +59,7 @@ func (batch Batch) InspectOwnership(ctx context.Context) (OwnershipProjection, e
 	if err := errors.Join(ctx.Err(), batch.budget.RequireCapturePending()); err != nil {
 		return OwnershipProjection{}, err
 	}
-	before, err := journaldocument.IndexSnapshotForClaims(ctx, batch.before, journaldocument.NativeClaims)
+	before, err := journaldocument.IndexSnapshot(ctx, batch.before)
 	if err != nil {
 		return OwnershipProjection{}, err
 	}

@@ -26,26 +26,14 @@ type Inventory struct {
 	settingsPath string
 	settingsBase string
 	revision     string
-	exists       bool
-	content      []byte
-	document     piconfig.Document
+	sources      []string
 }
 
 // SettingsPath returns the exact passive authority path consumed by the read.
 func (inventory Inventory) SettingsPath() string { return inventory.settingsPath }
 
-// Scope returns the selected Pi settings scope.
-func (inventory Inventory) Scope() target.Scope { return inventory.scope }
-
 // Revision returns a content digest for the selected settings observation.
 func (inventory Inventory) Revision() string { return inventory.revision }
-
-func (inventory Inventory) Document() aggregate.Document {
-	if !inventory.exists {
-		return aggregate.AbsentDocument()
-	}
-	return aggregate.ExistingDocument(inventory.content)
-}
 
 // Entry is one exact stored Pi package row plus its parsed host identity.
 type Entry struct {
@@ -67,22 +55,26 @@ func (entry Entry) LocalIdentity() (string, bool) {
 	return entry.localIdentity, entry.localIdentity != ""
 }
 
-// Entries returns exact package rows in physical settings order.
-func (inventory Inventory) Entries() ([]Entry, error) {
-	documentEntries := inventory.document.Entries()
-	entries := make([]Entry, 0, len(documentEntries))
-	for index, documentEntry := range documentEntries {
-		source := documentEntry.Source()
+// EntriesAdmitted checks every raw source against the import policy before
+// resolving any identity, then returns rows in physical settings order.
+func (inventory Inventory) EntriesAdmitted(admit func(source string) error) ([]Entry, error) {
+	for index, source := range inventory.sources {
+		if err := admit(source); err != nil {
+			return nil, fmt.Errorf("admit Pi settings package source[%d]: %w", index, err)
+		}
+	}
+
+	entries := make([]Entry, 0, len(inventory.sources))
+	for index, source := range inventory.sources {
 		identity, err := inventory.sourceIdentity(source)
 		if err != nil {
 			return nil, fmt.Errorf("parse Pi settings package source[%d]: %w", index, err)
 		}
-		entry := Entry{
+		entries = append(entries, Entry{
 			source:           source,
 			hostLoadIdentity: identity.HostLoadIdentity(inventory.scope),
-		}
-		entry.localIdentity = identity.LocalPath()
-		entries = append(entries, entry)
+			localIdentity:    identity.LocalPath(),
+		})
 	}
 	return entries, nil
 }
@@ -91,17 +83,25 @@ func (inventory Inventory) sourceIdentity(source string) (piorder.SourceIdentity
 	return parseSourceIdentity(source, inventory.settingsBase, inventory.scope)
 }
 
-// EntriesAdmitted applies admit to every raw source before any identity or
-// normalization work runs, then returns Entries. Import flows own admission
-// policy; observation keeps Entries permissive so stored rows remain
-// observable evidence.
-func (inventory Inventory) EntriesAdmitted(admit func(source string) error) ([]Entry, error) {
-	for index, documentEntry := range inventory.document.Entries() {
-		if err := admit(documentEntry.Source()); err != nil {
-			return nil, fmt.Errorf("admit Pi settings package source[%d]: %w", index, err)
-		}
+// ReadSettingsDocument reads a previously selected Pi path for order reconstruction.
+// The order normalizer parses this document in the same way as a shared image.
+func ReadSettingsDocument(scope target.Scope, path string) (aggregate.Document, error) {
+	content, exists, err := readSettingsFile(scope, path)
+	if err != nil {
+		return aggregate.Document{}, err
 	}
-	return inventory.Entries()
+	if !exists {
+		return aggregate.AbsentDocument(), nil
+	}
+	return aggregate.ExistingDocument(content), nil
+}
+
+func readSettingsFile(scope target.Scope, path string) ([]byte, bool, error) {
+	content, exists, err := filesnapshot.ReadRegularFile(path, piorder.MaximumSettingsBytes)
+	if err != nil {
+		return nil, false, fmt.Errorf("read Pi %s package settings %q: %w", scope, path, err)
+	}
+	return content, exists, nil
 }
 
 // ReadSettings reads only the selected settings file. A missing file is fresh
@@ -112,17 +112,14 @@ func ReadSettings(input SettingsInput) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
-	content, exists, err := filesnapshot.ReadRegularFile(
-		settingsPath,
-		piorder.MaximumSettingsBytes,
-	)
+	content, exists, err := readSettingsFile(input.Scope, settingsPath)
 	if err != nil {
-		return Inventory{}, fmt.Errorf("read Pi %s package settings %q: %w", input.Scope, settingsPath, err)
+		return Inventory{}, err
 	}
 
-	var document piconfig.Document
+	var sources []string
 	if exists {
-		document, err = piconfig.Parse(content)
+		sources, err = piconfig.PackageSources(content)
 		if err != nil {
 			return Inventory{}, fmt.Errorf("decode Pi %s package settings %q: %w", input.Scope, settingsPath, err)
 		}
@@ -132,9 +129,7 @@ func ReadSettings(input SettingsInput) (Inventory, error) {
 		settingsPath: settingsPath,
 		settingsBase: filepath.Dir(settingsPath),
 		revision:     piorder.SettingsRevision(content),
-		exists:       exists,
-		content:      append([]byte(nil), content...),
-		document:     document,
+		sources:      sources,
 	}, nil
 }
 

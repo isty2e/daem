@@ -20,7 +20,6 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
-	"github.com/isty2e/daem/internal/target"
 )
 
 var ErrNoTrustedWriterRoot = errors.New("native document referent has no explicitly supplied trusted writer root")
@@ -162,16 +161,15 @@ func (grant RootGrant) ValidateSelection(selector string, budget rootedpath.Phys
 }
 
 type Alias struct {
-	address     aggregate.DocumentAddress
-	location    configuration.AliasLocation
-	binding     configuration.AliasBinding
+	selection   journaldocument.AliasRoute
 	root        RootGrant
 	relative    rootedpath.RelativeDestination
 	route       string
 	observation mutation.DirectoryEntryAuthorityObservation
 }
 
-func (alias Alias) Address() aggregate.DocumentAddress { return alias.address }
+func (alias Alias) Route() journaldocument.AliasRoute  { return alias.selection }
+func (alias Alias) Address() aggregate.DocumentAddress { return alias.selection.Address() }
 func (alias Alias) Observation() mutation.DirectoryEntryAuthorityObservation {
 	return alias.observation
 }
@@ -179,7 +177,7 @@ func (alias Alias) Observation() mutation.DirectoryEntryAuthorityObservation {
 // PhysicalAuthorityRequest selects the qualified alias entry and its referent
 // for the containing operation's leases. It grants no mutation capability.
 func (alias Alias) PhysicalAuthorityRequest() (mutation.PhysicalAuthorityRequest, error) {
-	if err := alias.address.Validate(); err != nil {
+	if err := alias.selection.Address().Validate(); err != nil {
 		return mutation.PhysicalAuthorityRequest{}, err
 	}
 	if err := alias.observation.Validate(); err != nil {
@@ -188,11 +186,13 @@ func (alias Alias) PhysicalAuthorityRequest() (mutation.PhysicalAuthorityRequest
 	if alias.route == "" {
 		return mutation.PhysicalAuthorityRequest{}, fmt.Errorf("native authority requires its qualified alias route")
 	}
-	return mutation.PhysicalAuthorityRequest{Path: alias.route, Target: string(alias.address.Target()), Scope: string(alias.address.Scope())}, nil
+	return mutation.PhysicalAuthorityRequest{Path: alias.route, Target: string(alias.selection.Address().Target()), Scope: string(alias.selection.Address().Scope())}, nil
 }
 
-func (alias Alias) Root() RootGrant                       { return alias.root }
-func (alias Alias) Location() configuration.AliasLocation { return alias.location }
+func (alias Alias) Root() RootGrant { return alias.root }
+func (alias Alias) Location() configuration.AliasLocation {
+	return alias.selection.Binding().Location()
+}
 
 // ReadPaths returns spellings of the captured selector and qualified route.
 // The paths are read aliases, not mutation authority.
@@ -229,7 +229,7 @@ func (alias Alias) ReadPaths() []string {
 
 // Binding is unavailable when the recorded format did not retain a document policy.
 func (alias Alias) Binding() (configuration.AliasBinding, bool) {
-	return alias.binding, alias.binding != (configuration.AliasBinding{})
+	return alias.selection.Binding(), alias.selection.Binding() != (configuration.AliasBinding{})
 }
 
 // WriterPin is durable identity evidence, not a current route or
@@ -242,25 +242,7 @@ type WriterPin struct {
 	coordinate configuration.RootCoordinate
 }
 
-func NewWriterPin(provenance rootedpath.AuthorityProvenance, relative rootedpath.RelativeDestination) (WriterPin, error) {
-	if err := relative.Validate(); err != nil {
-		return WriterPin{}, err
-	}
-	coordinate, err := configuration.NewDirectoryChild(relative.Path())
-	if err != nil {
-		return WriterPin{}, err
-	}
-	pin := WriterPin{provenance: provenance, coordinate: coordinate}
-	if err := pin.Validate(); err != nil {
-		return WriterPin{}, err
-	}
-	return pin, nil
-}
-
 func NewBoundWriterPin(reference output.RootReference, provenance rootedpath.AuthorityProvenance, coordinate configuration.RootCoordinate) (WriterPin, error) {
-	if err := reference.Validate(); err != nil {
-		return WriterPin{}, err
-	}
 	pin := WriterPin{reference: reference, provenance: provenance, coordinate: coordinate}
 	if err := pin.Validate(); err != nil {
 		return WriterPin{}, err
@@ -286,13 +268,7 @@ func (pin WriterPin) Validate() error {
 			return err
 		}
 	}
-	if reference, bound := pin.RootReference(); bound {
-		return reference.Validate()
-	}
-	if pin.coordinate.Kind() != configuration.CoordinateDirectoryChild {
-		return fmt.Errorf("unbound writer pin requires a directory-child coordinate")
-	}
-	return nil
+	return pin.reference.Validate()
 }
 
 // DocumentNamespace binds real aliases to one rooted referent. It is
@@ -302,11 +278,33 @@ type DocumentNamespace struct {
 	roots      Roots
 	protection ReservationSelectors
 	filesystem mutationfs.RootedReader
-	inputs     []aliasInput
+	inputs     []journaldocument.AliasRoute
 	aliases    []Alias
 	writerRoot *rootedpath.CapturedRoot
 	writer     rootedpath.Destination
 	writerPin  WriterPin
+}
+
+func currentAliasInputs(ctx context.Context, addresses []aggregate.DocumentAddress) ([]journaldocument.AliasRoute, error) {
+	if _, err := journaldocument.AliasSet(ctx, addresses); err != nil {
+		return nil, err
+	}
+	inputs := make([]journaldocument.AliasRoute, 0, len(addresses))
+	for _, address := range addresses {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: address.Target(), Scope: address.Scope(), Destination: address.AggregateRoot()})
+		if err != nil {
+			return nil, err
+		}
+		route, err := journaldocument.NewAliasRoute(address, binding)
+		if err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, route)
+	}
+	return inputs, nil
 }
 
 // ObserveAlias returns grouping metadata after binding/root qualification. It
@@ -345,32 +343,22 @@ func ObserveCurrent(ctx context.Context, aliases []aggregate.DocumentAddress, ro
 	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, nil, inspect)
 }
 
-func Reobserve(ctx context.Context, aliases []RecordedAlias, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pin WriterPin) (DocumentNamespace, error) {
+func Reobserve(ctx context.Context, aliases []journaldocument.AliasRoute, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pin WriterPin) (DocumentNamespace, error) {
 	if err := pin.Validate(); err != nil {
 		return DocumentNamespace{}, err
 	}
-	if ctx == nil || filesystem == nil || budget == nil {
-		return DocumentNamespace{}, fmt.Errorf("native namespace context, filesystem and shared traversal budget are required")
-	}
-	if err := ctx.Err(); err != nil {
-		return DocumentNamespace{}, err
-	}
-	inputs, err := recordedAliasInputs(ctx, aliases)
-	if err != nil {
-		return DocumentNamespace{}, err
-	}
-	return observeNativeDocumentNamespace(ctx, inputs, roots, protection, filesystem, budget, &pin, false)
+	return observeNativeDocumentNamespace(ctx, aliases, roots, protection, filesystem, budget, &pin, false)
 }
 
 func (namespace DocumentNamespace) Addresses() []aggregate.DocumentAddress {
 	addresses := make([]aggregate.DocumentAddress, 0, len(namespace.aliases))
 	seen := make(map[aggregate.DocumentAddress]struct{}, len(namespace.aliases))
 	for _, alias := range namespace.aliases {
-		if _, present := seen[alias.address]; present {
+		if _, present := seen[alias.selection.Address()]; present {
 			continue
 		}
-		seen[alias.address] = struct{}{}
-		addresses = append(addresses, alias.address)
+		seen[alias.selection.Address()] = struct{}{}
+		addresses = append(addresses, alias.selection.Address())
 	}
 	return addresses
 }
@@ -408,14 +396,14 @@ func (namespace DocumentNamespace) AcquireReferent(ctx context.Context, budget r
 	return capability, nil
 }
 
-func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pinned *WriterPin, inspect bool) (DocumentNamespace, error) {
+func observeNativeDocumentNamespace(ctx context.Context, inputs []journaldocument.AliasRoute, roots Roots, protection ReservationSelectors, filesystem mutationfs.RootedReader, budget rootedpath.PhysicalTraversalBudget, pinned *WriterPin, inspect bool) (DocumentNamespace, error) {
 	if ctx == nil || filesystem == nil || budget == nil {
 		return DocumentNamespace{}, fmt.Errorf("native namespace context, filesystem and shared traversal budget are required")
 	}
 	if err := ctx.Err(); err != nil {
 		return DocumentNamespace{}, err
 	}
-	if err := validateAliasInputs(ctx, inputs); err != nil {
+	if _, err := journaldocument.AliasRouteAddresses(ctx, inputs); err != nil {
 		return DocumentNamespace{}, err
 	}
 	qualified, err := roots.Qualify(ctx, budget)
@@ -423,8 +411,8 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 		return DocumentNamespace{}, err
 	}
 	aliases := slices.Clone(inputs)
-	slices.SortFunc(aliases, func(left, right aliasInput) int {
-		return journaldocument.CompareAliases(left.address, right.address)
+	slices.SortFunc(aliases, func(left, right journaldocument.AliasRoute) int {
+		return journaldocument.CompareAliases(left.Address(), right.Address())
 	})
 	grants := qualified.grants
 	result := DocumentNamespace{roots: roots, protection: protection, filesystem: filesystem, inputs: aliases}
@@ -441,7 +429,7 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 			return DocumentNamespace{}, fmt.Errorf("native document aliases do not identify one physical referent")
 		}
 		result.aliases = append(result.aliases, alias)
-		boundRoots[alias.location.RootReference()] = struct{}{}
+		boundRoots[alias.selection.Binding().Location().RootReference()] = struct{}{}
 	}
 	observer := newPhysicalObserver(protection, budget)
 	if err := observer.requireUnreserved(ctx, protectionAliases(result.aliases)); err != nil {
@@ -500,33 +488,25 @@ func observeNativeDocumentNamespace(ctx context.Context, inputs []aliasInput, ro
 		return DocumentNamespace{}, err
 	}
 	result.writerRoot, result.writer = writerGrant.selection.capturedRoot(), writer
-	if pinned != nil && pinned.reference == (output.RootReference{}) {
-		result.writerPin, err = NewWriterPin(writerGrant.provenance, relative)
-	} else {
-		coordinate := configuration.PointSelf()
-		if writerGrant.selection.endpoint == nil {
-			coordinate, err = configuration.NewDirectoryChild(relative.Path())
-			if err != nil {
-				return DocumentNamespace{}, err
-			}
+	coordinate := configuration.PointSelf()
+	if writerGrant.selection.endpoint == nil {
+		coordinate, err = configuration.NewDirectoryChild(relative.Path())
+		if err != nil {
+			return DocumentNamespace{}, err
 		}
-		result.writerPin, err = NewBoundWriterPin(writerGrant.reference, writerGrant.provenance, coordinate)
 	}
+	result.writerPin, err = NewBoundWriterPin(writerGrant.reference, writerGrant.provenance, coordinate)
 	if err != nil {
 		return DocumentNamespace{}, err
 	}
 	return result, nil
 }
 
-func observeNativeAlias(ctx context.Context, input aliasInput, grants map[output.RootReference]RootGrant, budget rootedpath.PhysicalTraversalBudget) (Alias, string, error) {
+func observeNativeAlias(ctx context.Context, input journaldocument.AliasRoute, grants map[output.RootReference]RootGrant, budget rootedpath.PhysicalTraversalBudget) (Alias, string, error) {
 	if err := ctx.Err(); err != nil {
 		return Alias{}, "", err
 	}
-	address := input.address
-	if err := input.validateBinding(); err != nil {
-		return Alias{}, "", err
-	}
-	location := input.location()
+	location := input.Binding().Location()
 	grant, present := grants[location.RootReference()]
 	if !present {
 		return Alias{}, "", fmt.Errorf("native document alias has no independently selected root")
@@ -538,7 +518,7 @@ func observeNativeAlias(ctx context.Context, input aliasInput, grants map[output
 	}
 	if point {
 		return Alias{
-			address: address, location: location, binding: input.binding, root: grant,
+			selection: input, root: grant,
 			route: grant.endpointRoute, observation: grant.endpoint,
 		}, grant.selection.endpoint.physical, nil
 	}
@@ -563,7 +543,7 @@ func observeNativeAlias(ctx context.Context, input aliasInput, grants map[output
 	if err := ctx.Err(); err != nil {
 		return Alias{}, "", err
 	}
-	return Alias{address: address, location: location, binding: input.binding, root: grant, relative: selectedRelative, route: logical, observation: observation}, physical, nil
+	return Alias{selection: input, root: grant, relative: selectedRelative, route: logical, observation: observation}, physical, nil
 }
 
 func (roots Roots) Qualify(ctx context.Context, budget rootedpath.PhysicalTraversalBudget) (QualifiedRoots, error) {
@@ -625,19 +605,6 @@ func (roots Roots) Qualify(ctx context.Context, budget rootedpath.PhysicalTraver
 		result[reference] = grant
 	}
 	return QualifiedRoots{grants: result}, nil
-}
-
-func validateNativeDocumentRootRole(address aggregate.DocumentAddress, role output.RootRole) error {
-	if address.Target() != target.TargetPi && address.Target() != target.TargetCodex {
-		return fmt.Errorf("native document namespace requires a Pi or Codex alias")
-	}
-	if address.Scope() == target.ScopeProject && role == output.RootProject {
-		return nil
-	}
-	if address.Scope() == target.ScopeGlobal && (address.Target() == target.TargetPi && role == output.RootPiAgent || address.Target() == target.TargetCodex && role == output.RootCodexHome) {
-		return nil
-	}
-	return fmt.Errorf("native document alias contradicts its selected host root role")
 }
 
 func nativeDocumentWriterGrant(grants map[output.RootReference]RootGrant, boundRoots map[output.RootReference]struct{}, referent string, observation mutation.DirectoryEntryAuthorityObservation, pinned *WriterPin) (RootGrant, rootedpath.RelativeDestination, error) {
@@ -702,12 +669,11 @@ func nativeDocumentWriterGrant(grants map[output.RootReference]RootGrant, boundR
 }
 
 func (pin WriterPin) matchGrant(grant RootGrant, derived rootedpath.RelativeDestination) (bool, rootedpath.RelativeDestination, error) {
-	reference, bound := pin.RootReference()
-	if bound && reference != grant.reference || pin.provenance != grant.provenance {
+	if pin.reference != grant.reference || pin.provenance != grant.provenance {
 		return false, rootedpath.RelativeDestination{}, nil
 	}
 	point := grant.selection.endpoint != nil
-	if point != (pin.coordinate.Kind() == configuration.CoordinatePointSelf) || point && !bound {
+	if point != (pin.coordinate.Kind() == configuration.CoordinatePointSelf) {
 		return false, rootedpath.RelativeDestination{}, nil
 	}
 	if point {

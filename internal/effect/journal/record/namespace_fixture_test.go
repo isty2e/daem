@@ -5,6 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
+	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
+	"github.com/isty2e/daem/internal/effect/physicalwork"
+	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
+
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/output"
@@ -14,6 +19,7 @@ import (
 
 type observedRecordFixture struct {
 	nativeRecordFixture
+	namespace   journalnamespace.DocumentNamespace
 	observation mutation.DirectoryEntryAuthorityObservation
 	provenance  rootedpath.AuthorityProvenance
 	relative    rootedpath.RelativeDestination
@@ -27,38 +33,42 @@ func observedNativeRecordFixture(t *testing.T) observedRecordFixture {
 	if err := os.WriteFile(path, fixture.original.Content(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	observation, err := mutation.ObserveDirectoryEntryAuthority(path)
+	project := t.TempDir()
+	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{
+		output.RootProject: {SelectedPath: project, Root: captureRecordTestRoot(t, project)},
+		output.RootPiAgent: {SelectedPath: parent, Root: captureRecordTestRoot(t, parent)},
+	})
+	namespace, err := journalnamespace.Observe(t.Context(), []aggregate.DocumentAddress{fixture.claims.alias}, roots, namespacetest.Reservations(t), storagecommit.Adapter{}, physicalwork.NewCaptureBudget(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
+	observation := namespace.Observation()
 	exact, present := observation.Exact()
 	if !present {
 		t.Fatal("fixture requires a real exact observation")
 	}
-	provenance, err := rootedpath.NewAuthorityProvenance(parent, testContentHashString("observed object"), testContentHashString("observed mount"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	provenance := namespace.WriterPin().Provenance()
 	relative, err := rootedpath.NewRelativeDestination("custom.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixture.claims.exact = exact
-	fixture.record.ManifestRootProvenance = persistedNativeRoot(provenance)
+	for i := range fixture.record.Roots {
+		fixture.record.Roots[i].Provenance = persistedNativeRoot(provenance)
+	}
 	group := &fixture.record.DocumentGroups[0]
-	group.Writer = persistedNativeWriter(provenance, relative)
+	group.Writer.Coordinate.Child = relative.Path()
 	group.CapturedTarget, err = persistedNativeObservation(observation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for index := range group.Aliases {
-		group.Aliases[index].LogicalRoot.Provenance = persistedNativeRoot(provenance)
 		group.Aliases[index].SelectedObservation = group.CapturedTarget
 		group.Aliases[index].ObservedBefore = group.CapturedTarget
 	}
 	fixture.withSelectedRows(t, fixture.before.ManagedAggregates()[0], fixture.after.ManagedAggregates()[0])
 	fixture.withImages(t, fixture.original, fixture.expected)
-	return observedRecordFixture{nativeRecordFixture: fixture, observation: observation, provenance: provenance, relative: relative}
+	return observedRecordFixture{nativeRecordFixture: fixture, namespace: namespace, observation: observation, provenance: provenance, relative: relative}
 }
 
 func captureRecordTestRoot(t *testing.T, path string) *rootedpath.CapturedRoot {

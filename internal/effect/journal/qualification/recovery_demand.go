@@ -51,7 +51,7 @@ func DetermineRecoveryRootDemand(ctx context.Context, journal journalrecord.Nati
 		return RecoveryRootDemand{}, fmt.Errorf("native recovery state differs from both recorded Snapshots")
 	}
 	demand := RecoveryRootDemand{count: records.Len(), afterOnly: after && !before, valid: true}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, journal.Before(), journal.After(), journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, journal.Before(), journal.After())
 	if err != nil {
 		return RecoveryRootDemand{}, err
 	}

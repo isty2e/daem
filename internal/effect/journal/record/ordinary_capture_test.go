@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 	"time"
+
+	"github.com/isty2e/daem/internal/assurance/durable"
 )
 
 func TestOrdinaryCaptureEvidenceEnclosesNativeJoinWithoutChangingInputs(t *testing.T) {
@@ -26,10 +28,21 @@ func TestOrdinaryCaptureEvidenceEnclosesNativeJoinWithoutChangingInputs(t *testi
 	if !bytes.Equal(before, nativeRecordJSON(t, journal.record)) || !bytes.Equal(entries, nativeRecordJSON(t, evidence.entries)) {
 		t.Fatal("native join exposed a shared mutable record array")
 	}
-	wrong := evidence
-	wrong.operationID = "other"
-	if result, err := journal.WithOrdinaryEvidence(wrong); err == nil || result.record.Version != 0 {
-		t.Fatal("foreign capture facts returned a partial native record")
+	for _, change := range []string{"operation", "manifest object", "before", "after"} {
+		wrong := evidence
+		switch change {
+		case "operation":
+			wrong.operationID = "other"
+		case "manifest object":
+			wrong.manifest.ObjectFingerprint = testContentHashString("other root")
+		case "before":
+			wrong.before = durable.EmptySnapshot()
+		case "after":
+			wrong.after = durable.EmptySnapshot()
+		}
+		if result, err := journal.WithOrdinaryEvidence(wrong); err == nil || result.record.Version != 0 {
+			t.Fatalf("foreign %s returned a partial native record", change)
+		}
 	}
 }
 

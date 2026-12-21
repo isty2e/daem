@@ -16,28 +16,11 @@ func HostLoadIdentityForInput(
 	commandRoot string,
 	scope target.Scope,
 ) (string, error) {
-	identity, err := sourceIdentityForInput(source, commandRoot, scope)
+	identity, err := parseSourceIdentity(source, commandRoot, scope)
 	if err != nil {
 		return "", err
 	}
 	return identity.HostLoadIdentity(scope), nil
-}
-
-func sourceIdentityForInput(source string, commandRoot string, scope target.Scope) (piorder.SourceIdentity, error) {
-	return parseSourceIdentity(source, commandRoot, scope)
-}
-
-func sourceIdentityForRelation(relation ScopedRelation) (piorder.SourceIdentity, error) {
-	source := string(relation.key.ExpectedRelation().SubjectKey())
-	return sourceIdentityForInput(source, relation.commandRoot, relation.scope)
-}
-
-func expectedSettingsSource(relation ScopedRelation, settingsBase string) (string, error) {
-	identity, err := sourceIdentityForRelation(relation)
-	if err != nil {
-		return "", err
-	}
-	return identity.SettingsSource(string(relation.key.ExpectedRelation().SubjectKey()), settingsBase)
 }
 
 func parseSourceIdentity(source string, base string, scope target.Scope) (piorder.SourceIdentity, error) {

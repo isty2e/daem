@@ -100,7 +100,7 @@ func newDocumentReconstruction(ctx context.Context, journal Native, limits confi
 		return nil, fmt.Errorf("document reconstruction requires its selected image source")
 	}
 
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, journal.before, journal.after, journal.namespace.claims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, journal.before, journal.after)
 	if err != nil {
 		return nil, err
 	}
@@ -228,16 +228,13 @@ func (session *LoadedReconstruction) completeImages(ctx context.Context, demand 
 		session.canonical = append(session.canonical, reconstructed)
 	}
 
-	input := journaldocument.NewStateGroupInput(group.aliases, group.subjects, completion, session.bindings[session.cursor])
-	if session.journal.current != nil {
-		routes, err := group.record.namespace.boundRoutes(ctx)
-		if err != nil {
-			return session.reject(err)
-		}
-		input, err = journaldocument.NewBoundStateGroupInput(ctx, routes, group.subjects, completion, session.bindings[session.cursor])
-		if err != nil {
-			return session.reject(err)
-		}
+	routes, err := group.record.namespace.boundRoutes(ctx)
+	if err != nil {
+		return session.reject(err)
+	}
+	input, err := journaldocument.NewBoundStateGroupInput(ctx, routes, group.subjects, completion, session.bindings[session.cursor])
+	if err != nil {
+		return session.reject(err)
 	}
 	session.inputs = append(session.inputs, input)
 	session.result.images = append(session.result.images, images)

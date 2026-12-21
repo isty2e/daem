@@ -22,7 +22,6 @@ import (
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/test/testkit/stateimage"
 
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
@@ -254,20 +253,11 @@ func TestNativeMissingHistoryRequalificationKeepsOriginalExactNamespace(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		manifest, err := namespacetest.LegacyRoot(t, fixture.roots, output.RootProject).Root.Authority()
+		roots, err := fixture.roots.Qualify(t.Context(), fixture.input.Budget())
 		if err != nil {
 			t.Fatal(err)
 		}
-		provenance, err := manifest.Provenance()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var aliases []journalrecord.DocumentGroupAlias
-		for _, alias := range namespace.Aliases() {
-			aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
-		}
-		pin := namespace.WriterPin()
-		draft, err = draft.WithNamespace(t.Context(), namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, provenance)
+		draft, err = draft.WithNamespace(t.Context(), namespace)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +277,7 @@ func TestNativeMissingHistoryRequalificationKeepsOriginalExactNamespace(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		journal, err := journalrecord.NewNativeCapture(fixture.input.OperationID(), basis.CreatedAt(), fixture.input.Owner(), provenance, fixture.envelope.before, fixture.envelope.after, []journalrecord.SealedDocumentGroup{group})
+		journal, err := journalrecord.NewNativeCapture(t.Context(), fixture.input.OperationID(), basis.CreatedAt(), fixture.input.Owner(), roots, fixture.envelope.before, fixture.envelope.after, []journalrecord.SealedDocumentGroup{group}, fixture.envelope.codec)
 		if err != nil {
 			t.Fatal(err)
 		}

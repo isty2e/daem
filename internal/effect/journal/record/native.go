@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -20,27 +19,8 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 )
 
-func NewNativeCapture(operationID string, createdAt time.Time, owner stateauthority.Authority, manifest rootedpath.AuthorityProvenance, before, after durable.Snapshot, groups []SealedDocumentGroup) (Native, error) {
-	if err := owner.Validate(); err != nil {
-		return Native{}, err
-	}
-	records := make([]recoveryDocumentGroup, len(groups))
-	for index, group := range groups {
-		if !group.initialized || group.current != nil {
-			return Native{}, fmt.Errorf("captured document group is required")
-		}
-		records[index] = group.record
-	}
-	record := nativeJournalRecord{
-		Version: native16Version, Operation: OperationApply, OperationID: operationID, CreatedAt: createdAt.UTC().Format(time.RFC3339),
-		StateAuthority:         recoveryStateAuthority{StatefileAuthority: *persistedPathAuthority(owner.StatefileAuthority()), ManifestPath: owner.ManifestPath()},
-		ManifestRootProvenance: persistedNativeRoot(manifest), Entries: []recoveryEntry{}, ClaimTransitions: []recoveryClaimTransition{}, ProvisionalAcquires: []recoveryProvisionalAcquireIntent{}, RemovalIntents: []recoveryRemovalIntent{}, DocumentGroups: records,
-	}
-	return newNative16Value(record, owner, before, after)
-}
-
 func (journal Native) requireNativeValue() error {
-	if !SupportsNativeVersion(journal.record.Version) {
+	if journal.record.Version != NativeVersion {
 		return fmt.Errorf("native journal record is required")
 	}
 	return nil
@@ -252,7 +232,7 @@ func (journal Native) PromoteDocument(ctx context.Context, index int, aliases []
 
 	changed := false
 	if group.ExclusiveClaims.Kind == "provisional" {
-		group.ExclusiveClaims, err = group.ExclusiveClaims.promoted(aliases, journal.Owner(), journal.OperationID(), pending, exact, journal.namespace.claims)
+		group.ExclusiveClaims, err = group.ExclusiveClaims.promoted(aliases, journal.Owner(), journal.OperationID(), pending, exact)
 		if err != nil {
 			return Native{}, false, err
 		}
@@ -285,11 +265,4 @@ func (journal Native) PromoteDocument(ctx context.Context, index int, aliases []
 	candidate.record.DocumentGroups = slices.Clone(candidate.record.DocumentGroups)
 	candidate.record.DocumentGroups[index] = group
 	return candidate, true, nil
-}
-
-func (journal Native) Encode(ctx context.Context, codec durable.SnapshotCodec) ([]byte, error) {
-	if err := journal.requireNativeValue(); err != nil {
-		return nil, err
-	}
-	return journal.encode(ctx, codec)
 }

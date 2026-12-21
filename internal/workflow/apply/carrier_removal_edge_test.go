@@ -91,7 +91,7 @@ func TestRunNeverInvokesHostWhenPendingBoundaryCommitFails(t *testing.T) {
 	input := fixture.input(t)
 	input.Filesystem = rejectingReplaceStore{err: errors.New("injected E4 failure")}
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "injected E4 failure") {
 		t.Fatalf("error = %v, want E4 failure", err)
 	}
@@ -115,7 +115,7 @@ func TestRunRetainsClaimAndPendingWhenAttemptHistoryCommitFails(t *testing.T) {
 	}
 	input.Filesystem = store
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "injected attempt-history failure") {
 		t.Fatalf("error = %v, want attempt-history failure", err)
 	}
@@ -139,7 +139,7 @@ func TestRunRetainsClaimAndPendingWhenRetirementCommitFails(t *testing.T) {
 	}
 	input.Filesystem = store
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "injected claim-retirement failure") {
 		t.Fatalf("error = %v, want claim-retirement failure", err)
 	}
@@ -164,7 +164,7 @@ func TestRunRetiresClaimAfterTimeoutWhenFreshPostconditionsAreSatisfied(t *testi
 		TimedOut: true,
 	}
 
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestRunRetainsClaimWhenPostObservationIsUnavailable(t *testing.T) {
 	input := fixture.input(t)
 	input.Observer = nil
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error")
 	}
@@ -224,7 +224,7 @@ func TestRunRetainsPendingBoundaryWhenContextCancelsDuringHostAttempt(t *testing
 		},
 	})
 
-	result, err := runCarrierRemovals(ctx, input)
+	result, err := input.run(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context cancellation", err)
 	}
@@ -245,8 +245,7 @@ func TestRunRecordsAdapterPreflightFailureWithoutHostEffect(t *testing.T) {
 		return subprocess.CommandAttemptRequest{}, errors.New("unsupported fake route")
 	}
 
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	result, err := input.run(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "unsupported fake route") {
 		t.Fatalf("error = %v, want adapter preflight failure", err)
 	}
@@ -300,7 +299,7 @@ func TestRunPersistsOnlyBoundedRedactionFactsForHostileOutput(t *testing.T) {
 		},
 	})
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -324,9 +323,8 @@ func TestRunStopsAfterFirstRemovalFailure(t *testing.T) {
 		TimedOut: true,
 	}
 	actions := []carrierabsence.Action{fixture.action, later.action}
-	plan := scheduledCarrierRemovalTestPlan(t, actions)
-	input := fixture.inputFor(t, actions, plan)
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	input := fixture.inputFor(t, actions, projectCarrierRetirementCore)
+	result, err := input.run(t.Context())
 	if err == nil {
 		t.Fatal("runScheduledCarrierRemovals returned nil error")
 	}
@@ -350,7 +348,7 @@ func TestRunRejectsInexactGlobalRegistrySuccessor(t *testing.T) {
 		return other.globalClaims, nil
 	}
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "inexact successor") {
 		t.Fatalf("error = %v, want inexact successor rejection", err)
 	}

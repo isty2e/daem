@@ -24,7 +24,7 @@ func TestNativeWholeProducerRetainsOtherNativeDeclarationAndAlias(t *testing.T) 
 			old := before.ManagedAggregates()[0]
 			destination := old.Contribution().AggregateRoot()
 			if separateAlias {
-				destination = outputtest.Parse(t, "extension-settings/other.json")
+				destination = outputtest.Parse(t, ".pi/extension-settings/other.json")
 				path := filepath.Join(namespacetest.LegacyRoot(t, fixture.observation.Roots, output.RootProject).SelectedPath, destination.RelativePath())
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
@@ -61,8 +61,7 @@ func TestNativeWholeProducerRetainsOtherNativeDeclarationAndAlias(t *testing.T) 
 				fixture.observation.Aliases = append(fixture.observation.Aliases, contract.Address().Document())
 			}
 			fixture.persistBefore(t, before, nil)
-			plan := fixture.adoption(t, true)
-			if !plan.file.IsBlocked() || len(plan.remainingKeys) != len(fixture.observation.Before.ManagedAggregates()) {
+			if _, file := fixture.adoption(t, true); !file.IsBlocked() {
 				t.Fatal("whole adoption consumed another declaration or alias")
 			}
 		})

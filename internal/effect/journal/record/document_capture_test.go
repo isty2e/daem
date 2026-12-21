@@ -6,14 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
-	"github.com/isty2e/daem/internal/realization/profile/configuration"
 )
 
 func TestDocumentGroupDraftFreezesInputsAndBranchesWithoutChangingEarlierRecords(t *testing.T) {
@@ -31,15 +29,7 @@ func TestDocumentGroupDraftFreezesInputsAndBranchesWithoutChangingEarlierRecords
 		t.Fatal(err)
 	}
 	bindings[0], *claims = ownership.DocumentBindingIntent{}, ownershipmutation.DocumentClaimTransition{}
-	aliases := []DocumentGroupAlias{NewDocumentGroupAlias(fixture.claims.alias, fixture.provenance, fixture.observation)}
-	coordinate, err := configuration.NewDirectoryChild(fixture.relative.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rejected, err := draft.WithNamespace(t.Context(), fixture.observation, fixture.provenance, configuration.PointSelf(), aliases, fixture.provenance); err == nil || rejected.phase != 0 {
-		t.Fatal("native16 serialized a point-self writer coordinate", err)
-	}
-	draft, err = draft.WithNamespace(t.Context(), fixture.observation, fixture.provenance, coordinate, aliases, fixture.provenance)
+	draft, err = draft.WithNamespace(t.Context(), fixture.namespace)
 	if err != nil {
 		t.Fatal("input mutation changed the draft", err)
 	}
@@ -98,7 +88,7 @@ func TestDocumentGroupDraftRefusesIncompleteTransitionsWithoutRecords(t *testing
 		if group, comparison, err := candidate.Seal(t.Context(), nil); err == nil || group.initialized || comparison.Validate() == nil {
 			t.Fatal("failed transition produced a usable record")
 		}
-		if next, _, err := draft.WithPiOrder(piorder.OrderObservation{}); err == nil || next.phase != 0 {
+		if next, err := draft.WithSequences(nil); err == nil || next.phase != 0 {
 			t.Fatal("incomplete metadata accepted order evidence")
 		}
 	}

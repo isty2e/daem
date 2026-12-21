@@ -230,7 +230,7 @@ func TestRecoveryJournalClassifiesFutureVersionBeforeStrictSchema(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	content = journalWithVersion(t, content, OrdinaryVersion+1)
+	content = journalWithVersion(t, content, ManagementReleaseVersion+1)
 	content = bytes.Replace(content, []byte("{"), []byte(`{"future":true,`), 1)
 	directory, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

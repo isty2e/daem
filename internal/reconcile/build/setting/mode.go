@@ -6,13 +6,11 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
-
 	"github.com/isty2e/daem/internal/assurance/observe"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/reconcile"
-	"github.com/isty2e/daem/internal/reconcile/build/installation"
 	"github.com/isty2e/daem/internal/topology"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 	"github.com/isty2e/daem/internal/topology/resource"
@@ -189,24 +187,20 @@ type ModeEvidence struct {
 	Unavailable     bool
 	SourceFailure   Finding
 	Participants    observe.NativeDocumentParticipants
-	Desired         reconcile.ManagedPathDecisionInput
-	Current         observe.ManagedPathEvidence
 }
 
 type modeDecision struct {
 	file     topology.SubjectID
 	block    Finding
-	adoption *reconcile.ManagedPathDecisionInput
+	widening bool
 }
 
-// ResolveModes uses the same claim set as ordinary planning. Only a complete
-// transition replaces ordinary work; blocked members keep their own findings.
-func (c Control) ResolveModes(plan ModePlan, consent bool) (Control, error) {
+func (c Control) resolveModes(plan ModePlan) (Control, error) {
 	c.departures = plan.departures
 	c.moves = nil
 	changes := make(map[topology.SubjectID]*modeDecision)
 	for _, input := range plan.Conversions {
-		decision := &modeDecision{file: input.File}
+		decision := &modeDecision{file: input.File, widening: input.Widening}
 		for _, member := range append(slices.Clone(input.Keys), ModeUnit{input.File, input.Document}) {
 			subject := member.Subject
 			if changes[subject] != nil {
@@ -239,31 +233,6 @@ func (c Control) ResolveModes(plan ModePlan, consent bool) (Control, error) {
 			continue
 		}
 		decision.block = c.checkMode(input)
-		if !input.Widening || input.Unavailable || input.SourceFailure.Reason != "" {
-			continue
-		}
-		facts := input.Desired
-		if facts.Subject != input.File || facts.Destination != input.Document.AggregateRoot() || facts.Scope != input.Document.Scope() ||
-			input.Current.Subject() != input.File || input.Current.Destination() != facts.Destination {
-			return Control{}, fmt.Errorf("whole adoption requires correlated source and current document")
-		}
-		facts.LiveHash, facts.LiveFileMode = input.Current.ContentHash(), input.Current.FileMode()
-		if decision.block.Reason == "" && !input.Current.Exists() {
-			decision.block = Finding{Reason: reconcile.ReasonDriftedOutput, Detail: "native whole adoption requires an existing document; it cannot create a replacement"}
-		}
-		if decision.block.Reason != "" {
-			facts = installation.Decide(facts, reconcile.ManagedPathBlocked, decision.block.Reason, decision.block.Detail)
-		} else {
-			facts = (installation.Copy{Facts: facts, Current: input.Current, ManageExisting: consent}).Assess()
-			switch facts.Kind {
-			case reconcile.ManagedPathBlocked:
-				decision.block = Finding{Reason: facts.Reason, Detail: facts.Detail}
-			case reconcile.ManagedPathRecord:
-			default:
-				return Control{}, fmt.Errorf("whole adoption can only record existing content")
-			}
-		}
-		decision.adoption = &facts
 	}
 	c.changes = changes
 	return c, nil
@@ -340,7 +309,7 @@ func (c Control) checkParticipants(input ModeEvidence) Finding {
 // or to the key retirements of an approved whole-file record.
 func (c Control) Incorporated(subject topology.SubjectID) bool {
 	change := c.changes[subject]
-	return change != nil && change.block.Reason == "" && (subject != change.file || change.adoption == nil)
+	return change != nil && change.block.Reason == "" && (subject != change.file || !change.widening)
 }
 
 // IndependentContributions leaves both histories intact. Only participants

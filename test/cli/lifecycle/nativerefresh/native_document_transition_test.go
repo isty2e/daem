@@ -539,12 +539,8 @@ func TestWholeDocumentUpdateRecoveryPreservesUserPermissions(t *testing.T) {
 			if err := json.Unmarshal(testkit.ReadFile(t, journals[0]), &header); err != nil {
 				t.Fatal(err)
 			}
-			wantVersion := 17
-			if initial != 0o600 {
-				wantVersion = 22
-			}
-			if header.Version != wantVersion {
-				t.Fatalf("journal format %d for existing mode %04o; want %d", header.Version, initial, wantVersion)
+			if header.Version != 24 {
+				t.Fatalf("journal format %d for existing mode %04o; want 24", header.Version, initial)
 			}
 			testkit.AssertFileContent(t, f.Destination, f.changed)
 			if info, err := os.Stat(f.Destination); err != nil || info.Mode().Perm() != initial {

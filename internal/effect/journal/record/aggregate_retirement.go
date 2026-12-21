@@ -48,9 +48,6 @@ func validateAbsentAggregateRetirements(journal recoveryJournal) error {
 	if !usesAbsentAggregateRetirement(journal.Entries) {
 		return nil
 	}
-	if journal.Version != ordinaryAbsentRetirementVersion && journal.Version != nativeAbsentRetirementVersion {
-		return fmt.Errorf("recovery journal version %d cannot retire an absent global aggregate", journal.Version)
-	}
 
 	before := make(map[topology.SubjectID]aggregate.ProjectionContract)
 	for _, state := range journal.StatefileBefore.ManagedAggregates() {

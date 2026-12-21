@@ -42,11 +42,7 @@ func (journal Native) validateExpectedBaselines(ctx context.Context, indexes jou
 		}
 		images = append(images, identity)
 	}
-	modeBaseline := journaldocument.RecordedStateMode
-	if journal.record.Version == nativeWholeModeVersion || journal.record.Version == nativeAbsentRetirementVersion {
-		modeBaseline = journaldocument.PreserveExistingMode
-	}
-	return indexes.ValidateExpectedBaselines(ctx, groups, codecs, images, modeBaseline)
+	return indexes.ValidateExpectedBaselines(ctx, groups, codecs, images)
 }
 
 func (journal Native) documentBindings(ctx context.Context) ([][]ownership.DocumentBindingIntent, error) {
@@ -64,15 +60,13 @@ func (journal Native) documentBindings(ctx context.Context) ([][]ownership.Docum
 	}
 	for index, group := range journal.record.DocumentGroups {
 		sources := make(map[output.Destination]recoveryDocumentObservation)
-		if journal.current != nil {
-			for _, alias := range group.namespace.aliases {
-				before, present := placement.BeforeGroup(alias.address)
-				if present && before != index {
-					sources[alias.address.AggregateRoot()] = journal.record.DocumentGroups[before].CapturedTarget
-				}
+		for _, alias := range group.namespace.aliases {
+			before, present := placement.BeforeGroup(alias.address)
+			if present && before != index {
+				sources[alias.address.AggregateRoot()] = journal.record.DocumentGroups[before].CapturedTarget
 			}
 		}
-		intents, err := canonicalDocumentBindingIntentsFromSources(ctx, group.nativeDocumentBody, group.namespace.aliases, journal.owner, sources)
+		intents, err := canonicalDocumentBindingIntents(ctx, group.nativeDocumentBody, group.namespace.aliases, journal.owner, sources)
 		if err != nil {
 			return nil, err
 		}
@@ -100,19 +94,7 @@ func (journal Native) documentBindings(ctx context.Context) ([][]ownership.Docum
 	return groups, nil
 }
 
-func (group recoveryDocumentGroup) canonicalBindingIntents(ctx context.Context, owner stateauthority.Authority) ([]ownership.DocumentBindingIntent, error) {
-	aliases, err := legacyDocumentAliasFacts(group.Aliases)
-	if err != nil {
-		return nil, err
-	}
-	return canonicalDocumentBindingIntents(ctx, native16GroupBody(group), aliases, owner)
-}
-
-func canonicalDocumentBindingIntents(ctx context.Context, group nativeDocumentBody, aliases []documentAliasFacts, owner stateauthority.Authority) ([]ownership.DocumentBindingIntent, error) {
-	return canonicalDocumentBindingIntentsFromSources(ctx, group, aliases, owner, nil)
-}
-
-func canonicalDocumentBindingIntentsFromSources(ctx context.Context, group nativeDocumentBody, aliases []documentAliasFacts, owner stateauthority.Authority, sources map[output.Destination]recoveryDocumentObservation) ([]ownership.DocumentBindingIntent, error) {
+func canonicalDocumentBindingIntents(ctx context.Context, group nativeDocumentBody, aliases []documentAliasFacts, owner stateauthority.Authority, sources map[output.Destination]recoveryDocumentObservation) ([]ownership.DocumentBindingIntent, error) {
 	beforeByDestination := make(map[string]recoveryDocumentObservation, len(aliases))
 	for _, alias := range aliases {
 		if err := ctx.Err(); err != nil {
@@ -216,7 +198,7 @@ func (journal Native) documentClaims(ctx context.Context, indexes journaldocumen
 		if err != nil || len(before) != 0 {
 			return ownershipmutation.DocumentClaimTransition{}, nil, fmt.Errorf("provisional document claims require a newly acquired namespace")
 		}
-		acquires, err := record.ExclusiveClaims.canonicalProvisional(afterAliases, journal.owner, journal.record.OperationID, provisional, journal.namespace.claims)
+		acquires, err := record.ExclusiveClaims.canonicalProvisional(afterAliases, journal.owner, journal.record.OperationID, provisional)
 		if err != nil {
 			return ownershipmutation.DocumentClaimTransition{}, nil, err
 		}

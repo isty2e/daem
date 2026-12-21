@@ -38,18 +38,16 @@ func writeStateReleaseFixture(t *testing.T, phase string, before, after string) 
 	requireManagementReleaseFixture(t, err)
 	parent, err := authority.Provenance()
 	requireManagementReleaseFixture(t, err)
-	input.Storage = &journalrecord.StateStorage{Parent: parent, BeforeBytes: int64(len(before)), AfterBytes: int64(len(after))}
-	control := journalrecord.ReleaseControl{Role: journalrecord.ReleaseState, Namespace: input.Owner.StatefileAuthority()}
+	input.Storage = journalrecord.StateStorage{Parent: parent, BeforeBytes: int64(len(before)), AfterBytes: int64(len(after))}
 	if before != "" {
-		control.BeforeSHA256 = journalrecord.Fingerprint([]byte(before))
-		control.BeforeMode = 0o640
+		input.Storage.BeforeSHA256 = journalrecord.Fingerprint([]byte(before))
+		input.Storage.BeforeMode = 0o640
 		writeApplyConfirmationFile(t, fixture.operationDir, journalrecord.StateBeforeName, before)
 	}
 	if after != "" {
-		control.AfterSHA256 = journalrecord.Fingerprint([]byte(after))
+		input.Storage.AfterSHA256 = journalrecord.Fingerprint([]byte(after))
 		writeApplyConfirmationFile(t, fixture.operationDir, journalrecord.StateAfterName, after)
 	}
-	input.Controls = []journalrecord.ReleaseControl{control}
 	release, err := journalrecord.NewManagementRelease(input)
 	requireManagementReleaseFixture(t, err)
 	writeApplyConfirmationFile(t, fixture.operationDir, journalrecord.FileName, string(release.Encode()))
@@ -73,6 +71,8 @@ func (fixture managementReleaseCLIFixture) assertStatePreview(t *testing.T, acti
 
 func TestRunRecoverManagementReleaseStateThroughRetirement(t *testing.T) {
 	f := writeStateReleaseFixture(t, journalrecord.ReleaseCommittedName, originalReleaseState, proposedReleaseState)
+	writeApplyConfirmationFile(t, f.paths.ManifestRoot, "selected.toml", "newer editor contents = [\n")
+	writeApplyConfirmationFile(t, f.paths.ManifestRoot, filepath.Base(f.paths.LockfilePath), "newer lock\n")
 	path := f.paths.StatefilePath
 	if err := recoverygate.RequireClear(t.Context(), f.paths); !errors.Is(err, journal.ErrInterruptedApply) {
 		t.Fatalf("ordinary readiness: %v", err)
@@ -92,9 +92,7 @@ func TestRunRecoverManagementReleaseStateThroughRetirement(t *testing.T) {
 	}
 	requireStateFile(t, path, proposedReleaseState, 0o600)
 	f.assertCarriers(t, false)
-	if !bytes.Equal(f.outputsAfter, readCLIRecoveryFile(t, f.paths.OwnershipRegistryPath)) {
-		t.Fatal("replayed a settled output change")
-	}
+	f.assertLaterEdits(t)
 
 	requireManagementReleaseFixture(t, os.Remove(path))
 	f.assertStatePreview(t, "recreate", "prepared journal retirement")
@@ -113,6 +111,10 @@ func TestRunRecoverManagementReleaseStateThroughRetirement(t *testing.T) {
 	}
 	requireManagementReleaseFixture(t, pending.Validate(t.Context()))
 
+	f.assertLaterEdits(t)
+	for _, registry := range []string{f.paths.OwnershipRegistryPath, f.paths.CarrierClaimRegistryPath} {
+		requireManagementReleaseFixture(t, os.Remove(registry))
+	}
 	assertManagementReleaseCompleted(t, f.run(t, "--yes", nil, 0))
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cleanup restored State after retirement: %v", err)

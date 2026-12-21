@@ -25,22 +25,6 @@ func (input NativeActiveRecoveryIdentityInput) Fingerprint() mutation.OperationF
 	return mutation.NewOperationFingerprint(input.canonicalBytes())
 }
 
-type NativeReleaseRecoveryIdentityInput struct {
-	RecoveryDir, LocalManifest, LocalDefaultLock, LocalState string
-	OperationID, Observation, StateDirIdentity               string
-}
-
-func (input NativeReleaseRecoveryIdentityInput) canonicalBytes() []byte {
-	return []byte(strings.Join([]string{
-		input.RecoveryDir, input.LocalManifest, input.LocalDefaultLock, input.LocalState,
-		input.OperationID, input.Observation, input.StateDirIdentity,
-	}, "\x00"))
-}
-
-func (input NativeReleaseRecoveryIdentityInput) Fingerprint() mutation.OperationFingerprint {
-	return mutation.NewOperationFingerprint(input.canonicalBytes())
-}
-
 // ManagementReleaseRecoveryIdentityInput binds the selected workspace and
 // qualified observation without fingerprinting unrelated registry contents.
 type ManagementReleaseRecoveryIdentityInput struct {

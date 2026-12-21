@@ -326,7 +326,8 @@ func TestScriptJournalPreservesHistoricalProtectionAndOtherPlacements(t *testing
 	}
 	fixture := nativeJournalFixture(t)
 	fixture.record.Entries = old.Entries
-	nativeWire, err := marshalNativeJournalRecord(t.Context(), fixture.record, old.StatefileBefore, old.StatefileAfter, fixture.codec)
+	fixture.before, fixture.after = old.StatefileBefore, old.StatefileAfter
+	nativeWire, err := fixture.encode(t)
 	if err != nil || bytes.Contains(nativeWire, []byte("hook_host_targets")) {
 		t.Fatal("legacy native entry did not preserve historical protection", err)
 	}
@@ -393,8 +394,8 @@ func TestScriptJournalNativeReplayAndHostTampering(t *testing.T) {
 			}
 			fixture.before, fixture.after = join(tc.before, fixture.before), join(tc.after, fixture.after)
 			material, selected := captureScript(t, fixture.before, fixture.after, tc.physical)
-			fixture.record.OperationID, fixture.record.CreatedAt, fixture.record.ManifestRootProvenance = material.operationID, material.createdAt, material.manifest
-			journal, err := native17RecordFixture(t, fixture).reconstruct(t.Context(), fixture.codec)
+			fixture.record.OperationID, fixture.record.CreatedAt, fixture.record.Roots[len(fixture.record.Roots)-1].Provenance = material.operationID, material.createdAt, material.manifest
+			journal, err := fixture.wire(t).reconstruct(t.Context(), fixture.codec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -434,7 +435,7 @@ func TestScriptJournalNativeReplayAndHostTampering(t *testing.T) {
 					t.Fatal("native action footprint", err)
 				}
 			}
-			var wire native17JournalRecord
+			var wire nativeJournalRecord
 			if err := json.Unmarshal(content, &wire); err != nil {
 				t.Fatal(err)
 			}

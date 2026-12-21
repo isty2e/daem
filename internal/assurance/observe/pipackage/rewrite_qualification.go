@@ -59,15 +59,15 @@ func packageRewriteRegion(
 ) (configdocument.RewriteRegion, error) {
 	var indices []int
 	if document.Exists() {
-		parsed, err := piconfig.Parse(document.Bytes())
+		sources, err := piconfig.PackageSources(document.Bytes())
 		if err != nil {
 			return configdocument.RewriteRegion{}, err
 		}
-		for index, entry := range parsed.Entries() {
+		for index, source := range sources {
 			if err := ctx.Err(); err != nil {
 				return configdocument.RewriteRegion{}, err
 			}
-			identity, err := piorder.HostLoadIdentityForContext(entry.Source(), scope, sourceContext)
+			identity, err := piorder.HostLoadIdentityForContext(source, scope, sourceContext)
 			if err != nil {
 				return configdocument.RewriteRegion{}, fmt.Errorf("Pi package source[%d]: %w", index, err)
 			}

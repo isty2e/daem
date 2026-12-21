@@ -107,7 +107,7 @@ func (record recoveryDocumentBindingIntent) canonicalFromSource(source *recovery
 	return intent, nil
 }
 
-// Local shape is not transfer permission; the containing native17 operation
+// Local shape is not transfer permission; the containing native operation
 // must pair a historical source before admitting this value to its consumers.
 func (record recoveryDocumentBindingIntent) canonicalShape() (ownership.DocumentBindingIntent, error) {
 	statefile, err := canonicalPathAuthority(record.StatefileAuthority)

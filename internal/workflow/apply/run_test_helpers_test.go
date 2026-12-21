@@ -138,7 +138,7 @@ func testGlobalCarrierSettlementOptions(
 			t.Errorf("close test project root: %v", err)
 		}
 	})
-	plan := compileTestApplyContinuationPlan(t, applyScheduleInput{}, false)
+	plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{}).continuation
 	return runOptions{
 		preparedContinuation: plan, currentContinuation: plan,
 		executionGuard: testApplyExecutionGuard(t, paths),

@@ -3,13 +3,30 @@ package piorder
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
-	piconfig "github.com/isty2e/daem/internal/realization/configrelation/pi"
-
+	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	piconfig "github.com/isty2e/daem/internal/realization/configrelation/pi"
+	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
+
+// CleanPackageRoot validates a lexical Pi package root before it is used for
+// observation or bound to a relation in a journal.
+func CleanPackageRoot(label, root string) (string, error) {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(root) != root {
+		return "", fmt.Errorf("%s must be non-empty and trimmed", label)
+	}
+	if strings.ContainsRune(root, '\x00') {
+		return "", fmt.Errorf("%s must not contain a NUL byte", label)
+	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("%s must be absolute", label)
+	}
+	return filepath.Clean(root), nil
+}
 
 type sourceKind string
 
@@ -49,17 +66,17 @@ func sourceIdentityForContext(source string, scope target.Scope, context extensi
 	return ResolveSourceIdentity(interpreted, context)
 }
 
-func sourceIdentityForRelation(relation ScopedRelation) (SourceIdentity, error) {
-	source := string(relation.key.ExpectedRelation().SubjectKey())
-	return sourceIdentityForContext(source, relation.scope, relation.sourceContext)
-}
-
-func expectedSettingsSource(relation ScopedRelation, settingsBase string) (string, error) {
-	identity, err := sourceIdentityForRelation(relation)
+func (selection orderSelection) settingsIdentity(key observerelation.CorrelationKey) (string, hostrelation.HostLoadIdentity, error) {
+	source := string(key.ExpectedRelation().SubjectKey())
+	identity, err := sourceIdentityForContext(source, selection.capability.Scope(), selection.commandContext)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return identity.SettingsSource(string(relation.key.ExpectedRelation().SubjectKey()), settingsBase)
+	stored, err := identity.SettingsSource(source, selection.settingsContext.BaseRoot())
+	if err != nil {
+		return "", "", err
+	}
+	return stored, hostrelation.HostLoadIdentity(identity.HostLoadIdentity(selection.capability.Scope())), nil
 }
 
 func (identity SourceIdentity) LocalPath() string {

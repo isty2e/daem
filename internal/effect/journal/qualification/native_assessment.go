@@ -209,7 +209,7 @@ func AssessNativeDocuments(journal journalrecord.Native, ctx context.Context, op
 	allBefore, allExpected := ordinary.entries.MatchesBefore(), ordinary.entries.MatchesExpected()
 	var afterIndexes journaldocument.SnapshotIndexes
 	if demand.afterOnly && len(demand.retired) != 0 {
-		afterIndexes, err = journaldocument.IndexSnapshotsForClaims(ctx, journal.Before(), journal.After(), journaldocument.NativeClaims)
+		afterIndexes, err = journaldocument.IndexSnapshots(ctx, journal.Before(), journal.After())
 		if err != nil {
 			return Assessment{}, err
 		}

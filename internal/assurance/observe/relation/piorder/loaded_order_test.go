@@ -1,7 +1,6 @@
 package piorder_test
 
 import (
-	"bytes"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,9 +12,7 @@ import (
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
-	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 )
 
@@ -50,14 +47,10 @@ func TestLoadedPiOrderMatchesLiveObservationAndKeepsContextThroughVerification(t
 			if err != nil {
 				t.Fatal(err)
 			}
-			candidate, exists := observation.Candidate()
-			liveCandidate, liveExists := live.Candidate()
-			if !exists || !liveExists || !observation.Changed() || !bytes.Equal(candidate, liveCandidate) ||
-				!observation.Sequence().SameOrdering(live.Sequence()) || observation.Sequence().Revision() != live.Sequence().Revision() ||
-				!observation.ExpectedSequence().SameOrdering(live.ExpectedSequence()) || observation.ExpectedSequence().Revision() != live.ExpectedSequence().Revision() ||
-				observation.SettingsPath() != live.SettingsPath() {
-				t.Fatal("loaded reconstruction differs from the actual live fixed-slot observation")
+			if !observation.SelectedSequence().SameMutation(live.SelectedSequence()) || !observation.OriginalDocument().Equal(live.OriginalDocument()) || observation.SettingsPath() != live.SettingsPath() {
+				t.Fatal("loaded observation disagrees with the live settings")
 			}
+			want := completedOrder(t, observation)
 			for _, liveHome := range []string{filepath.Join(root, "changed-home"), ""} {
 				t.Setenv("HOME", liveHome)
 				t.Setenv("USERPROFILE", liveHome)
@@ -65,23 +58,12 @@ func TestLoadedPiOrderMatchesLiveObservationAndKeepsContextThroughVerification(t
 				if err != nil {
 					t.Fatalf("reconstruction used ambient home: %v", err)
 				}
-				rebuiltCandidate, _ := rebuilt.Candidate()
-				if !bytes.Equal(rebuiltCandidate, candidate) {
-					t.Fatal("reconstructed candidate changed with ambient home")
-				}
-				if err := observation.Validate(); err != nil {
-					t.Fatalf("canonical validation lost selected context: %v", err)
-				}
-				combined := bytes.Replace(candidate, []byte(`"theme":"day"`), []byte(`"theme":"night"`), 1)
-				if bytes.Equal(combined, candidate) {
-					t.Fatal("fixture did not change the independent native root value")
-				}
-				if err := observation.VerifyPackageContent(combined, true); err != nil {
-					t.Fatalf("package-only post-observation lost context or consumed another root value: %v", err)
+				if !completedOrder(t, rebuilt).Equal(want) {
+					t.Fatal("reconstruction used ambient home")
 				}
 			}
-			loaded.Relations[0] = piorder.ScopedRelation{}
-			if err := observation.Validate(); err != nil {
+			loaded.Relations[0] = observerelation.CorrelationKey{}
+			if !observation.SameSelection(live) {
 				t.Fatal("caller relation-slice mutation changed immutable observation")
 			}
 		})
@@ -93,11 +75,10 @@ func TestLoadedPiOrderPreservesDocumentAndPackagePresenceWithoutReadingAFile(t *
 	for _, test := range []struct {
 		name     string
 		document aggregate.Document
-		array    bool
 	}{
-		{"absent document", aggregate.AbsentDocument(), false},
-		{"absent array", aggregate.ExistingDocument([]byte(`{"theme":"day"}`)), false},
-		{"empty array", aggregate.ExistingDocument([]byte(`{"packages":[],"theme":"day"}`)), true},
+		{"absent document", aggregate.AbsentDocument()},
+		{"absent array", aggregate.ExistingDocument([]byte(`{"theme":"day"}`))},
+		{"empty array", aggregate.ExistingDocument([]byte(`{"packages":[],"theme":"day"}`))},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input, _ := loadedOrderFixture(t, target.ScopeProject, filepath.Join(root, "never-created", ".pi"), root, home,
@@ -108,15 +89,8 @@ func TestLoadedPiOrderPreservesDocumentAndPackagePresenceWithoutReadingAFile(t *
 			if err != nil {
 				t.Fatal(err)
 			}
-			candidate, exists := observation.Candidate()
-			if exists != test.document.Exists() || !bytes.Equal(candidate, test.document.Content()) || observation.Changed() {
-				t.Fatal("missing/empty order reconstruction created or rewrote a document")
-			}
-			if err := observation.Validate(); err != nil {
-				t.Fatal(err)
-			}
-			if err := observation.VerifyPackageContent([]byte(`{"theme":"new"}`), true); (err == nil) == test.array {
-				t.Fatalf("package absence and empty array were collapsed: %v", err)
+			if !completedOrder(t, observation).Equal(test.document) {
+				t.Fatal("ordering changed document or package array presence")
 			}
 		})
 	}
@@ -128,14 +102,16 @@ func TestLoadedPiOrderRejectsAmbientIncompleteAndUnboundedInput(t *testing.T) {
 		[]orderSpec{{id: "a", source: "npm:a@1"}, {id: "b", source: "npm:b@1"}}, aggregate.ExistingDocument([]byte(`{"packages":["npm:b@1","npm:a@1"]}`)))
 	badContext := input
 	badContext.SettingsContext = extensiontopology.LocalSourceContext{}
+	badCommand := input
+	badCommand.CommandContext = extensiontopology.LocalSourceContext{}
 	liveRelation := input
-	liveRelation.Relations = []piorder.ScopedRelation{{}}
+	liveRelation.Relations = []observerelation.CorrelationKey{{}}
 	wrongScope := input
 	wrongScope.Scope = target.ScopeGlobal
 	missingCapability := input
 	missingCapability.Capability = profile.ExtensionOrderCapability{}
-	for _, bad := range []piorder.LoadedOrderInput{badContext, liveRelation, wrongScope, missingCapability} {
-		if observation, err := piorder.ReconstructOrder(bad); err == nil || observation.Validate() == nil {
+	for _, bad := range []piorder.LoadedOrderInput{badContext, badCommand, liveRelation, wrongScope, missingCapability} {
+		if observation, err := piorder.ReconstructOrder(bad); err == nil || observation.SelectedSequence().Projection().Validate() == nil {
 			t.Fatal("incomplete or ambient input returned a valid observation")
 		}
 	}
@@ -147,7 +123,7 @@ func TestLoadedPiOrderRejectsAmbientIncompleteAndUnboundedInput(t *testing.T) {
 	} {
 		bad := input
 		bad.Document = aggregate.ExistingDocument([]byte(content))
-		if observation, err := piorder.ReconstructOrder(bad); err == nil || observation.Validate() == nil {
+		if observation, err := piorder.ReconstructOrder(bad); err == nil || observation.SelectedSequence().Projection().Validate() == nil {
 			t.Fatal("invalid or oversized loaded settings returned a valid observation")
 		}
 	}
@@ -156,11 +132,8 @@ func TestLoadedPiOrderRejectsAmbientIncompleteAndUnboundedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	oversized := []byte(`{"packages":["npm:a@1","npm:b@1"],"padding":"` + strings.Repeat("x", piorder.MaximumSettingsBytes) + `"}`)
-	if err := observation.VerifyPackageContent(oversized, true); err == nil {
+	if err := observation.VerifySelectedExpected(observation.SelectedSequence(), aggregate.ExistingDocument(oversized)); err == nil {
 		t.Fatal("post-observation bypassed the existing settings byte bound")
-	}
-	if _, err := piorder.NewScopedRelation(input.Relations[0].CorrelationKey(), target.ScopeProject, extensiontopology.LocalSourceContext{}); err == nil {
-		t.Fatal("zero lexical context became a bound relation")
 	}
 }
 
@@ -185,7 +158,7 @@ func TestLoadedPiOrderRefusesOtherCarrierAndIncompleteMembership(t *testing.T) {
 		}
 		bad := input
 		bad.Capability = capability
-		if observation, err := piorder.ReconstructOrder(bad); err == nil || observation.Validate() == nil {
+		if observation, err := piorder.ReconstructOrder(bad); err == nil || observation.SelectedSequence().Projection().Validate() == nil {
 			t.Fatal("another semantic contract became a Pi loaded observation")
 		}
 	}
@@ -204,40 +177,9 @@ func loadedOrderFixture(t *testing.T, scope target.Scope, settingsBase, commandR
 	if err != nil {
 		t.Fatal(err)
 	}
-	var relations []piorder.ScopedRelation
-	for _, spec := range specs {
-		subject, err := topology.NewSubjectID(topology.SubjectHostRelation, "pi.package-carrier", spec.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		source, err := hostrelation.NewSubjectKey(spec.source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		managed, err := hostrelation.NewManagedInstanceKey("host-relation:v1:" + spec.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		expected, err := hostrelation.NewExpectedRelation(source, managed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		key, err := observerelation.NewCorrelationKey(subject, expected)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relation, err := piorder.NewScopedRelation(key, scope, commandContext)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relations = append(relations, relation)
-	}
-	capability, admitted := profile.Profile(target.TargetPi).ExtensionOrder(desiredextension.CarrierPiPackage, scope)
-	if !admitted {
-		t.Fatal("Pi loaded-order fixture capability is unavailable")
-	}
-	return piorder.LoadedOrderInput{
-		Scope: scope, Capability: capability, SettingsContext: settingsContext,
-		Document: document, Constraint: live.Constraint, Relations: relations,
-	}, live
+	loaded := live.LoadedOrderInput
+	loaded.CommandContext = commandContext
+	loaded.SettingsContext = settingsContext
+	loaded.Document = document
+	return loaded, live
 }

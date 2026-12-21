@@ -2598,13 +2598,12 @@ releasing ownership.
 | `retained_cleanup_residue` | The active journal is already retired; only its exact correlated retirement residue and control remain to be finalized. |
 | `blocked` | Current evidence cannot be safely reconciled with either legal operation state. |
 
-For a common management release, `settle_management_release` tells you whether
-daem will keep managing the selected outputs or finish releasing them. Neither
+For a management release, `settle_management_release` tells you whether daem
+will keep managing the selected outputs or finish releasing them. Neither
 outcome changes installed files. In `recover` JSON v14, `actions[].controls`
-identifies each file by `role` and `path`. A different resolved path appears as
-`referent`. Recovery withholds both paths if either cannot be displayed safely.
-
-With a v29 journal, the `state` control shows one of three actions:
+contains one entry with `role: "state"`. It shows the `path` and, if different,
+the resolved `referent`. Recovery withholds both paths if either cannot be
+displayed safely. The action is one of:
 
 - `confirm`: verify the expected file or its recorded absence without writing.
 - `recreate`: create a missing `state.json` at mode `0600` from the journal.
@@ -2616,12 +2615,6 @@ With a v29 journal, the `state` control shows one of three actions:
 Recovery stops if another file appears before recreation. Preview again with
 `daem recover --dry-run`. Once the journal moves out of active recovery, only
 cleanup remains. You can no longer use it to restore `state.json`.
-
-With a v28 journal, pending rollback or finalization can list `manifest`,
-`default-lock` and `state`. The action is `restore` if rollback may need to
-restore the file, or `confirm` if recovery only checks it. Once that transaction
-settles, `controls` is omitted. Recovery leaves later manifest and lockfile
-edits alone.
 
 Active-journal recovery revalidates guarded observations, backup identity,
 candidate fingerprint, and the complete lease set before writing. Cleanup-only
@@ -2728,9 +2721,8 @@ phase, do not infer a recovery action.
 Recovery reports `continuing_file_set_fence` for a separate published marker,
 markerless residue, census limit, invalid evidence, or unprovable StateDir
 access. `unknown` means the boundary was observed but could not be classified.
-A marker or cleanup seal matched to the selected management-release journal
-belongs to that recovery action. If a separate fence is reported, journal
-completion does not clear it.
+Journal recovery leaves a separate file-set transaction alone. Recovery of a
+management release requires a clear file-set fence.
 
 A cleanup action error is projected only when fresh cleanup-only authority
 remains. `authority_unknown` and `authority_retired` take precedence over the

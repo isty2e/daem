@@ -43,7 +43,6 @@ func TestScheduledFinalRoutePrefixPersistsRejectionBeforeAcceptedSiblingHost(t *
 	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -90,7 +89,6 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostWhenRejectionPublicationFails(t
 	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -132,7 +130,6 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnDeclarationDrift(t *testing.T
 	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -167,7 +164,6 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 	_, _, _, err := runHostRoutesAndPersistAttemptRecords(
 		ctx,
 		planned.context.Paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -182,50 +178,35 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 }
 
 func TestFinalRoutePrefixPhaseContinuationRequiresEarlierForwardWork(t *testing.T) {
-	if applyCarrierRemovalScheduleHasForward([]applyCarrierScheduleFact{{
-		mode: applyCarrierScheduleNoOp,
-	}}) {
-		t.Fatal("state-only carrier retirement established a forward phase")
-	}
-	if !applyCarrierRemovalScheduleHasForward([]applyCarrierScheduleFact{{
-		mode: applyCarrierScheduleVerifyPending,
-	}}) {
-		t.Fatal("pending-removal verification did not establish a forward phase")
+	for _, mode := range []applyCarrierScheduleMode{applyCarrierScheduleNoOp, applyCarrierScheduleVerifyPending} {
+		plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{
+			carrierRemovals: []applyCarrierScheduleFact{{ref: "carrier", mode: mode}},
+		}).continuation
+		if plan.finalRoutePlan.phaseEstablished != (mode == applyCarrierScheduleVerifyPending) {
+			t.Fatalf("unexpected forward phase after carrier removal mode %d", mode)
+		}
 	}
 
 	_, base := finalRoutePrefixMixedPlan(t)
 	input := applyScheduleInput{
 		hasGlobalRetirement: true,
-		finalRoutes:         base.finalRoutePlan.routes,
+		finalRoutes:         base.continuation.finalRoutePlan.routes,
 	}
-	plan := compileTestApplyContinuationPlan(t, input, false)
+	plan := mustCompileSyntheticApplySchedule(t, input).continuation
 	if !plan.finalRoutePlan.phaseEstablished {
 		t.Fatal("global retirement did not bind final routes to the established forward phase")
 	}
 	if plan.finalRoutePlan.statefileInitiallyBound {
 		t.Fatal("unbound final-route statefile authority was reported as initially bound")
 	}
-	boundPlan := compileTestApplyContinuationPlan(t, input, true)
+	input.handoffRemovals = []applyCarrierScheduleFact{{ref: "handoff", mode: applyCarrierScheduleVerifyPending}}
+	boundPlan := mustCompileSyntheticApplySchedule(t, input).continuation
 	if !boundPlan.finalRoutePlan.statefileInitiallyBound {
 		t.Fatal("bound final-route statefile authority was not retained in plan identity")
 	}
 }
 
-func TestFinalRoutePrefixCursorRejectsUnderConsumption(t *testing.T) {
-	_, plan := finalRoutePrefixMixedPlan(t)
-	execution, err := newApplyFinalRoutePrefixExecution(plan, plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := consumeApplyRoutePreflight(execution, plan.finalRoutePlan.routes[0]); err != nil {
-		t.Fatal(err)
-	}
-	if err := execution.finish(nil); err == nil {
-		t.Fatal("under-consumed final-route prefix finished successfully")
-	}
-}
-
-func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyContinuationPlan) {
+func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyForwardEffectSchedule) {
 	t.Helper()
 	root := t.TempDir()
 	manifestPath := filepath.Join(root, "daem.toml")
@@ -286,23 +267,5 @@ func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyContinuationPlan
 		t.Fatalf("rejected route facts = %#v, want one rejection", rejected)
 	}
 	input.finalRoutes[0].preflight = rejected[0].preflight
-	return planned, compileTestApplyContinuationPlan(t, input, false)
-}
-
-func compileTestApplyContinuationPlan(
-	t *testing.T,
-	input applyScheduleInput,
-	initiallyBound bool,
-) applyContinuationPlan {
-	t.Helper()
-	var builder operationplan.EffectStructureBuilder
-	statefile := applyStatefileSchedule{builder: &builder, bound: initiallyBound}
-	plan, err := compileApplyContinuationPlan(&builder, &statefile, input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if statefile.err != nil {
-		t.Fatal(statefile.err)
-	}
-	return plan
+	return planned, mustCompileSyntheticApplySchedule(t, input)
 }

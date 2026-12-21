@@ -25,7 +25,7 @@ Open **Domain model overview**, then choose the view for the identity or boundar
 
 The numbered views show particular routes through the same model: assessment and declaration writes; direct Apply, Pi record upgrades and native continuation; explicit refresh and MCP probe; journal, permission and metadata recovery. Read the view description for the branch it illustrates. The element and view links identify the relevant source and tests in this checkout.
 
-For `status --diff`, **Shared read-only assessment** shows where Status compares host and locked content. **Plan-bound replacement of agent settings** follows approval for keys or a dedicated file. **Publication of selected file and skill journals** ends at verification on disk, before host mutation. **Active Apply journal rollback** shows a separate, supported recovery route.
+For `status --diff`, **Shared read-only assessment** shows where Status compares host and locked content. **Plan-bound replacement of agent settings** follows approval for keys or a dedicated file. **Active Apply journal rollback** shows how recovery restores host content. **Recovery of a common management release** shows how it settles management without changing installed files.
 
 **Direct workflow service imports** shows production Go imports between the named packages. Other arrows show data flow or runtime interaction, which can cross several packages. The [workflow import policy](../internal/archguard/workflow_imports.go) governs permissions; a permission alone does not make an edge live.
 

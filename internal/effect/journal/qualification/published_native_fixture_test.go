@@ -109,20 +109,12 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestGrant, present := grants.Manifest()
-	if !present {
-		t.Fatal("published fixture requires a manifest grant")
-	}
-	aliases := make([]journalrecord.DocumentGroupAlias, 0, len(namespace.Aliases()))
-	for _, alias := range namespace.Aliases() {
-		aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
-	}
-	pin := namespace.WriterPin()
-	draft, err = draft.WithNamespace(t.Context(), namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, manifestGrant.Provenance())
+	draft, err = draft.WithNamespace(t.Context(), namespace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	comparison := publishedNativeComparison(t, original, afterRow, codecs, limits)
+	expected := aggregate.ExistingDocument([]byte(`{"model":"fast","outside":1}`))
+	comparison := publishedNativeComparison(t, original, expected, afterRow, codecs, limits)
 	candidate, err := draft.WithComparison(comparison, 0, []topology.SubjectID{afterRow.Subject()})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +123,7 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal, err := journalrecord.NewNativeCapture("native-record-apply", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, manifestGrant.Provenance(), before, after, []journalrecord.SealedDocumentGroup{group})
+	journal, err := journalrecord.NewNativeCapture(t.Context(), "native-record-apply", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, grants, before, after, []journalrecord.SealedDocumentGroup{group}, codec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,47 +131,24 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	return nativeRecordFixture{journal: decoded, before: before, after: after, codec: codec, read: journalqualification.ReadOptions{Protection: namespacetest.Reservations(t), Rules: journalqualification.RecordedRuleExpectations(), Artifacts: artifacts, Filesystem: journalTestFilesystem(), Budget: nativeFixtureBudget(t), Limits: limits, Codecs: codecs}, claims: claims, roots: rootSet, comparison: comparison, capturedGroups: []journalrecord.SealedDocumentGroup{group}}
 }
 
-func publishedNativeComparison(t *testing.T, before aggregate.Document, row durable.ManagedAggregateState, codecs aggregate.CodecCatalog, limits configdocument.Limits) journaldocument.Comparison {
+func publishedNativeComparison(t *testing.T, before, expected aggregate.Document, row durable.ManagedAggregateState, codecs aggregate.CodecCatalog, limits configdocument.Limits) journaldocument.Comparison {
 	t.Helper()
-	contract := row.Contribution().Contract()
-	codec, present := codecs.Lookup(contract.CodecContractID())
-	if !present {
-		t.Fatal("fixture codec is missing")
-	}
-	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{contract})
+	selection, err := aggregate.NewSelection([]aggregate.ProjectionContract{row.Contribution().Contract()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, failure := codec.Read(before, selection)
-	if failure != nil {
-		t.Fatal(failure)
-	}
-	item, err := aggregate.NewSubjectContribution(row.Subject(), row.Contribution())
-	if err != nil {
-		t.Fatal(err)
-	}
-	contributions, err := aggregate.NewContributionSet([]aggregate.SubjectContribution{item})
-	if err != nil {
-		t.Fatal(err)
-	}
-	intent, err := aggregate.NewProjectionIntent(baseline.States()[0], &contributions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := aggregate.NewPlan(baseline, []aggregate.ProjectionIntent{intent})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := compose.NewProjectionEdit(codec, plan, configdocument.JSON, []output.KeyPath{contract.Address().KeyPath()})
+	participant, err := journaldocument.Participant(selection, codecs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mode := recovery.NewPermissionMode(0o600)
-	candidate, err := journaldocument.PrepareSelected(t.Context(), journaldocument.SelectedPreparationInput{Before: before, BeforeMode: mode, ExpectedMode: mode, Limits: limits}, []compose.ProjectionEdit{edit}, nil)
+	comparison, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{
+		Before: before, Expected: expected, BeforeMode: mode, ExpectedMode: mode, Limits: limits,
+	}, []compose.Participant{participant}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return candidate.Comparison()
+	return comparison
 }
 
 func publishedNativeGroupVariant(t *testing.T, fixture nativeRecordFixture, revise func(map[string]json.RawMessage)) journalrecord.Native {

@@ -12,7 +12,10 @@ import (
 	observepipackage "github.com/isty2e/daem/internal/assurance/observe/pipackage"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
+	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
+	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
@@ -25,15 +28,17 @@ type orderSpec struct {
 	source string
 }
 
-func TestReadOrderBuildsLosslessFixedSlotCandidateAndRiskFacts(t *testing.T) {
+func TestPiOrderPreservesRawRowsAndReportsPrecedenceChanges(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".pi", "settings.json")
+	deep := strings.Repeat("[", 31) + "[]" + strings.Repeat("]", 31)
 	content := []byte("{\r\n" +
 		"  \"packages\": [\r\n" +
-		"    { \"source\": \"npm:b@1\", \"autoload\": false },\r\n" +
+		"    { \"source\": \"npm:b@1\", \"autoload\": false, \"number\": 1e999 },\r\n" +
 		"    \"npm:foreign@1\",\r\n" +
-		"    \"npm:a@1\"\r\n" +
+		"    \"npm:\\u0061@1\"\r\n" +
 		"  ],\r\n" +
+		"  \"nested\": " + deep + ",\r\n" +
 		"  \"label\": \"그대로\"\r\n" +
 		"}\r\n")
 	writeSettingsBytes(t, path, content)
@@ -52,29 +57,21 @@ func TestReadOrderBuildsLosslessFixedSlotCandidateAndRiskFacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadOrder: %v", err)
 	}
-	if err := observation.Validate(); err != nil {
-		t.Fatalf("Validate: %v", err)
-	}
-	if !observation.Changed() {
-		t.Fatal("ReadOrder reported no order change")
-	}
-	candidate, exists := observation.Candidate()
-	if !exists {
-		t.Fatal("candidate lost existing settings evidence")
-	}
+	candidate := completedOrder(t, observation).Content()
 	want := []byte("{\r\n" +
 		"  \"packages\": [\r\n" +
-		"    \"npm:a@1\",\r\n" +
+		"    \"npm:\\u0061@1\",\r\n" +
 		"    \"npm:foreign@1\",\r\n" +
-		"    { \"source\": \"npm:b@1\", \"autoload\": false }\r\n" +
+		"    { \"source\": \"npm:b@1\", \"autoload\": false, \"number\": 1e999 }\r\n" +
 		"  ],\r\n" +
+		"  \"nested\": " + deep + ",\r\n" +
 		"  \"label\": \"그대로\"\r\n" +
 		"}\r\n")
 	if !slices.Equal(candidate, want) {
 		t.Fatalf("candidate = %q, want %q", candidate, want)
 	}
 
-	changes := observedPrecedenceChanges(t, input.Constraint, observation.Sequence())
+	changes := observation.SelectedSequence().PrecedenceChanges()
 	if len(changes) != 2 {
 		t.Fatalf("precedence changes = %#v, want 2", changes)
 	}
@@ -107,16 +104,8 @@ func TestReadOrderTreatsMissingSettingsAsNonCreatingEmptyEvidence(t *testing.T) 
 			if err != nil {
 				t.Fatalf("ReadOrder: %v", err)
 			}
-			candidate, exists := observation.Candidate()
-			if observation.Changed() || exists || len(candidate) != 0 ||
-				len(observation.Sequence().OrderedRows()) != 0 {
-				t.Fatalf(
-					"missing observation = changed:%t exists:%t candidate:%q rows:%d",
-					observation.Changed(),
-					exists,
-					candidate,
-					len(observation.Sequence().OrderedRows()),
-				)
+			if completedOrder(t, observation).Exists() || len(observation.SelectedSequence().Original().OrderedRows()) != 0 {
+				t.Fatal("ordering created missing settings or rows")
 			}
 		})
 	}
@@ -186,7 +175,7 @@ func TestReadOrderSupportsNPMGitAndLocalObjectRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadOrder: %v", err)
 	}
-	candidate, _ := observation.Candidate()
+	candidate := completedOrder(t, observation).Content()
 	want := `{
   "packages": [
     ` + strconv.Quote(storedLocal) + `,
@@ -196,9 +185,6 @@ func TestReadOrderSupportsNPMGitAndLocalObjectRows(t *testing.T) {
 }`
 	if string(candidate) != want {
 		t.Fatalf("candidate = %q, want %q", candidate, want)
-	}
-	if len(observation.ExpectedSequence().OrderedRows()) != 3 {
-		t.Fatalf("expected rows = %#v", observation.ExpectedSequence().OrderedRows())
 	}
 }
 
@@ -225,7 +211,7 @@ func TestReadOrderProjectsConstraintToOnlyPresentManagedMembers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadOrder: %v", err)
 	}
-	candidate, _ := observation.Candidate()
+	candidate := completedOrder(t, observation).Content()
 	if got := decodePackageStrings(t, candidate); !slices.Equal(
 		got,
 		[]string{"npm:a@1", "npm:foreign@1", "npm:c@1"},
@@ -262,13 +248,13 @@ func TestReadOrderKeepsZeroAndSingleManagedSequencesStable(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReadOrder: %v", err)
 			}
-			candidate, _ := observation.Candidate()
-			changes := observedPrecedenceChanges(t, input.Constraint, observation.Sequence())
-			if observation.Changed() || string(candidate) != content ||
+			candidate := completedOrder(t, observation).Content()
+			changes := observation.SelectedSequence().PrecedenceChanges()
+			if observation.SelectedSequence().Changed() || string(candidate) != content ||
 				len(changes) != 0 {
 				t.Fatalf(
 					"stable order = changed:%t candidate:%q risks:%v",
-					observation.Changed(),
+					observation.SelectedSequence().Changed(),
 					candidate,
 					changes,
 				)
@@ -302,12 +288,12 @@ func TestReadOrderRejectsIncoherentConstraintAndRelationSelection(t *testing.T) 
 	missing.Relations = nil
 	duplicate := valid
 	duplicate.Relations = append(
-		append([]piorder.ScopedRelation(nil), valid.Relations...),
+		append([]observerelation.CorrelationKey(nil), valid.Relations...),
 		valid.Relations[0],
 	)
 	extra := valid
 	extra.Relations = append(
-		append([]piorder.ScopedRelation(nil), valid.Relations...),
+		append([]observerelation.CorrelationKey(nil), valid.Relations...),
 		other.Relations[0],
 	)
 	mismatched := valid
@@ -400,7 +386,7 @@ func TestReadOrderExhaustiveSmallSequencesPreserveFixedSlotsAndIdempotency(t *te
 			if err != nil {
 				t.Fatalf("ReadOrder physical=%v desired=%v: %v", physical, desired, err)
 			}
-			candidate, _ := observation.Candidate()
+			candidate := completedOrder(t, observation).Content()
 			candidatePackages := decodePackageStrings(t, candidate)
 			for index, source := range physical {
 				if source == x || source == y {
@@ -424,35 +410,13 @@ func TestReadOrderExhaustiveSmallSequencesPreserveFixedSlotsAndIdempotency(t *te
 				t.Fatalf("managed order = %v, want %v", managed, want)
 			}
 
-			firstRisks := precedenceKeys(observedPrecedenceChanges(
-				t,
-				input.Constraint,
-				observation.Sequence(),
-			))
-			sameBaseline, err := readFixtureOrder(input)
-			if err != nil {
-				t.Fatalf("same-baseline ReadOrder: %v", err)
-			}
-			if sameRisks := precedenceKeys(observedPrecedenceChanges(
-				t,
-				input.Constraint,
-				sameBaseline.Sequence(),
-			)); !slices.Equal(
-				sameRisks,
-				firstRisks,
-			) {
-				t.Fatalf("risk ordering = %v, want %v", sameRisks, firstRisks)
-			}
 			writeSettingsBytes(t, settingsPath, candidate)
 			repeated, err := readFixtureOrder(input)
 			if err != nil {
 				t.Fatalf("repeated ReadOrder: %v", err)
 			}
-			if repeated.Changed() {
-				t.Fatalf("candidate is not idempotent: %v", candidatePackages)
-			}
-			if len(observedPrecedenceChanges(t, input.Constraint, repeated.Sequence())) != 0 {
-				t.Fatalf("converged order retained risk facts: %v", firstRisks)
+			if repeated.SelectedSequence().Changed() || len(repeated.SelectedSequence().PrecedenceChanges()) != 0 {
+				t.Fatalf("reordering did not converge: %v", candidatePackages)
 			}
 		}
 	}
@@ -482,7 +446,7 @@ func mustOrderInput(
 	if err != nil {
 		t.Fatal(err)
 	}
-	relations := make([]piorder.ScopedRelation, 0, len(specs))
+	relations := make([]observerelation.CorrelationKey, 0, len(specs))
 	for _, spec := range specs {
 		subject, err := topology.NewSubjectID(
 			topology.SubjectHostRelation,
@@ -508,10 +472,6 @@ func mustOrderInput(
 		if err != nil {
 			t.Fatal(err)
 		}
-		relation, err := piorder.NewScopedRelation(key, scope, ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
 		identity, err := observepipackage.HostLoadIdentityForInput(
 			spec.source,
 			commandRoot,
@@ -528,7 +488,7 @@ func mustOrderInput(
 		if err != nil {
 			t.Fatal(err)
 		}
-		relations = append(relations, relation)
+		relations = append(relations, key)
 		members = append(members, member)
 	}
 	constraint, err := hostrelation.NewRelationOrderConstraint(
@@ -540,11 +500,9 @@ func mustOrderInput(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return settingsOrderFixture{
-		Settings: settings, Home: home,
-		Constraint: constraint,
-		Relations:  relations,
-	}
+	return settingsOrderFixture{Settings: settings, LoadedOrderInput: piorder.LoadedOrderInput{
+		Scope: scope, Capability: capability, CommandContext: ctx, Constraint: constraint, Relations: relations,
+	}}
 }
 
 func decodePackageStrings(t *testing.T, content []byte) []string {
@@ -558,41 +516,18 @@ func decodePackageStrings(t *testing.T, content []byte) []string {
 	return document.Packages
 }
 
-func precedenceKeys(changes []observerelation.PrecedenceChange) []string {
-	result := make([]string, 0, len(changes))
-	for _, change := range changes {
-		result = append(
-			result,
-			change.ManagedSubject().String()+"|"+
-				string(change.ForeignIdentity())+"|"+
-				string(rune('0'+boolIndex(change.ManagedWasBefore())))+"|"+
-				string(rune('0'+boolIndex(change.ManagedWillBeBefore()))),
-		)
-	}
-	return result
-}
-
-func observedPrecedenceChanges(
-	t testing.TB,
-	constraint hostrelation.RelationOrderConstraint,
-	sequence observerelation.ObservedRelationSequence,
-) []observerelation.PrecedenceChange {
+func completedOrder(t *testing.T, observation piorder.OrderObservation) aggregate.Document {
 	t.Helper()
-	_, changes, err := observerelation.FixedSlotPermutation(
-		constraint,
-		sequence.OrderedRows(),
-	)
+	edit, err := selecteddoc.NewPiDocumentEdit(observation)
 	if err != nil {
-		t.Fatalf("FixedSlotPermutation: %v", err)
+		t.Fatal(err)
 	}
-	return changes
-}
-
-func boolIndex(value bool) int {
-	if value {
-		return 1
+	limits := configdocument.Limits{MaximumBytes: piorder.MaximumSettingsBytes, MaximumDepth: 64}
+	completed, err := selecteddoc.CompleteSelectedImage(t.Context(), edit.Original(), limits, nil, []selecteddoc.SelectedDocumentEdit{edit})
+	if err != nil {
+		t.Fatal(err)
 	}
-	return 0
+	return completed.Expected()
 }
 
 func permutations(values []string) [][]string {

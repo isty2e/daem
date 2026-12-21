@@ -8,7 +8,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
+	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
+	"github.com/isty2e/daem/internal/realization/aggregate"
+
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 	"github.com/isty2e/daem/internal/target"
@@ -19,7 +21,7 @@ type pointAliasFixture struct {
 	qualified QualifiedRoots
 	reference output.RootReference
 	selected  RootSelection
-	input     RecordedAlias
+	input     journaldocument.AliasRoute
 	pin       WriterPin
 }
 
@@ -63,19 +65,16 @@ func capturePointAliasFixture(t *testing.T, path string) pointAliasFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = selected.Close() })
-	reference, err := output.NewRootReference("pi-agent", "point-fixture-v1")
+	inputs, err := currentAliasInputs(t.Context(), []aggregate.DocumentAddress{nativeNamespaceAddress(t, target.TargetClaudeCode, target.ScopeGlobal, "~/.claude.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
+	reference := inputs[0].Binding().RootReference()
 	roots, err := (Roots{}).With(reference, selected)
 	if err != nil {
 		t.Fatal(err)
 	}
 	qualified, err := roots.Qualify(t.Context(), imageBudget(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	location, err := configuration.NewPointAliasLocation(reference)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,10 +84,7 @@ func capturePointAliasFixture(t *testing.T, path string) pointAliasFixture {
 	}
 	return pointAliasFixture{
 		roots: roots, qualified: qualified, reference: reference, selected: selected, pin: pin,
-		input: RecordedAlias{
-			Address:  nativeNamespaceAddress(t, target.TargetPi, target.ScopeGlobal, "@pi-agent/point.json"),
-			Location: location,
-		},
+		input: inputs[0],
 	}
 }
 
@@ -114,10 +110,12 @@ func TestPointSelfRetainsItsCoordinateThroughNamespaceRequalification(t *testing
 				}
 			}
 			fixture := capturePointAliasFixture(t, path)
-			namespace, err := Reobserve(t.Context(), []RecordedAlias{fixture.input}, fixture.roots, fixtureProtection(t), journalTestFilesystem(), imageBudget(t), fixture.pin)
+			routes := []journaldocument.AliasRoute{fixture.input}
+			namespace, err := Reobserve(t.Context(), routes, fixture.roots, fixtureProtection(t), journalTestFilesystem(), imageBudget(t), fixture.pin)
 			if err != nil {
 				t.Fatal(err)
 			}
+			routes[0] = journaldocument.AliasRoute{}
 			pin := namespace.WriterPin()
 			if reference, bound := pin.RootReference(); !bound || reference != fixture.reference || pin.Coordinate() != configuration.PointSelf() {
 				t.Fatal("point pin lost its selected reference or became a child coordinate", pin)
@@ -148,6 +146,20 @@ func TestPointSelfRetainsItsCoordinateThroughNamespaceRequalification(t *testing
 	}
 }
 
+func TestReobserveRejectsInvalidRoutesBeforeReading(t *testing.T) {
+	fixture := capturePointAliasFixture(t, filepath.Join(t.TempDir(), "point.json"))
+	other := nativeNamespaceAddress(t, target.TargetPi, target.ScopeGlobal, "@pi-agent/point.json")
+	if _, err := journaldocument.NewAliasRoute(other, fixture.input.Binding()); err == nil {
+		t.Fatal("point policy transferred to an unrelated alias")
+	}
+	for _, inputs := range [][]journaldocument.AliasRoute{{{}}, {fixture.input, fixture.input}} {
+		reader := &nativeNamespaceReader{RootedReader: journalTestFilesystem()}
+		if result, err := Reobserve(t.Context(), inputs, fixture.roots, fixtureProtection(t), reader, imageBudget(t), fixture.pin); err == nil || result.Observation().Validate() == nil || len(reader.capabilities) != 0 {
+			t.Fatal("incomplete or duplicate routes reached capability observation", err)
+		}
+	}
+}
+
 func TestPointPinsDoNotAuthorizeDirectoryChildrenOrDisplaceContainingWriters(t *testing.T) {
 	parent := t.TempDir()
 	path := filepath.Join(parent, "point.json")
@@ -158,46 +170,20 @@ func TestPointPinsDoNotAuthorizeDirectoryChildrenOrDisplaceContainingWriters(t *
 	grant := fixture.qualified.grants[fixture.reference]
 	boundRoots := map[output.RootReference]struct{}{fixture.reference: {}}
 	for _, child := range []string{"point.json", "sibling.json"} {
-		relative, err := rootedpath.NewRelativeDestination(child)
-		if err != nil {
-			t.Fatal(err)
-		}
 		coordinate, err := configuration.NewDirectoryChild(child)
 		if err != nil {
 			t.Fatal(err)
 		}
-		legacy, err := NewWriterPin(grant.Provenance(), relative)
+		pin, err := NewBoundWriterPin(fixture.reference, grant.Provenance(), coordinate)
 		if err != nil {
 			t.Fatal(err)
 		}
-		bound, err := NewBoundWriterPin(fixture.reference, grant.Provenance(), coordinate)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, pin := range []WriterPin{legacy, bound} {
-			if _, _, err := nativeDocumentWriterGrant(fixture.qualified.grants, boundRoots, fixture.selected.endpoint.physical, grant.endpoint, &pin); !errors.Is(err, ErrNoTrustedWriterRoot) {
-				t.Fatal("point witness authorized a saved directory child", child, err)
-			}
+		if _, _, err := nativeDocumentWriterGrant(fixture.qualified.grants, boundRoots, fixture.selected.endpoint.physical, grant.endpoint, &pin); !errors.Is(err, ErrNoTrustedWriterRoot) {
+			t.Fatal("point witness authorized a saved directory child", child, err)
 		}
 	}
 
 	directory := nativeNamespaceRoot(t, parent)
-	directoryRoots, err := (Roots{}).With(fixture.reference, directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	qualified, err := directoryRoots.Qualify(t.Context(), imageBudget(t))
-	if err != nil || qualified.grants[fixture.reference].Provenance() != grant.Provenance() {
-		t.Fatal("coincident grant fixture has different provenance", err)
-	}
-	if _, _, err := nativeDocumentWriterGrant(qualified.grants, boundRoots, fixture.selected.endpoint.physical, grant.endpoint, &fixture.pin); !errors.Is(err, ErrNoTrustedWriterRoot) {
-		t.Fatal("point-self pin was reinterpreted as a directory grant", err)
-	}
-	reader := &nativeNamespaceReader{RootedReader: journalTestFilesystem()}
-	if value, err := Reobserve(t.Context(), []RecordedAlias{fixture.input}, directoryRoots, fixtureProtection(t), reader, imageBudget(t), fixture.pin); err == nil || value.Observation().Validate() == nil || len(reader.capabilities) != 0 {
-		t.Fatal("point-self alias was admitted through a directory selection", err)
-	}
-
 	container, err := output.NewRootReference("independent-container", "directory-fixture-v1")
 	if err != nil {
 		t.Fatal(err)
@@ -214,48 +200,9 @@ func TestPointPinsDoNotAuthorizeDirectoryChildrenOrDisplaceContainingWriters(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := Reobserve(t.Context(), []RecordedAlias{fixture.input}, roots, fixtureProtection(t), journalTestFilesystem(), imageBudget(t), pin)
+	value, err := Reobserve(t.Context(), []journaldocument.AliasRoute{fixture.input}, roots, fixtureProtection(t), journalTestFilesystem(), imageBudget(t), pin)
 	if err != nil || value.WriterPin().Coordinate() != coordinate || value.Aliases()[0].Location().Coordinate() != configuration.PointSelf() {
 		t.Fatal("point alias excluded an independently selected containing writer", err)
-	}
-}
-
-func TestDirectoryAliasCannotBorrowAPointParentThroughAnIndependentWriter(t *testing.T) {
-	parent := t.TempDir()
-	for _, name := range []string{"point.json", "sibling.json"} {
-		if err := os.WriteFile(filepath.Join(parent, name), []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fixture := capturePointAliasFixture(t, filepath.Join(parent, "point.json"))
-	container, err := output.NewRootReference("independent-container", "directory-fixture-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	roots, err := fixture.roots.With(container, nativeNamespaceRoot(t, parent))
-	if err != nil {
-		t.Fatal(err)
-	}
-	location, err := configuration.NewAliasLocation(fixture.reference, "sibling.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	coordinate, err := configuration.NewDirectoryChild("sibling.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin, err := NewBoundWriterPin(container, fixture.pin.Provenance(), coordinate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	input := RecordedAlias{
-		Address:  nativeNamespaceAddress(t, target.TargetPi, target.ScopeGlobal, "@pi-agent/sibling.json"),
-		Location: location,
-	}
-	reader := &nativeNamespaceReader{RootedReader: journalTestFilesystem()}
-	value, err := Reobserve(t.Context(), []RecordedAlias{input}, roots, fixtureProtection(t), reader, imageBudget(t), pin)
-	if err == nil || value.Observation().Validate() == nil || len(value.Addresses()) != 0 || len(reader.capabilities) != 0 {
-		t.Fatal("an independent writer made a point witness authorize a sibling alias", err)
 	}
 }
 
@@ -273,7 +220,7 @@ func TestPointLiteralRouteParticipatesInMembershipAndReservation(t *testing.T) {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
 	fixture := capturePointAliasFixture(t, literal)
-	value, err := Reobserve(t.Context(), []RecordedAlias{fixture.input}, fixture.roots, fixtureProtection(t), journalTestFilesystem(), imageBudget(t), fixture.pin)
+	value, err := Reobserve(t.Context(), []journaldocument.AliasRoute{fixture.input}, fixture.roots, fixtureProtection(t), journalTestFilesystem(), imageBudget(t), fixture.pin)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,7 @@ import (
 func TestNativeRemovalCoverageChecksLogicalAndPhysicalCardinality(t *testing.T) {
 	fixture := nativeCreateFixture(t)
 	group := fixture.record.DocumentGroups[0]
-	baseline := nativeJournalRecord{DocumentGroups: []recoveryDocumentGroup{group}}
-	if err := baseline.validateRemovalCoverage(); err != nil {
+	if err := validateNativeRemovalCoverage(nil, []nativeDocumentBody{group.nativeDocumentBody}); err != nil {
 		t.Fatal("single physical group lost its logical removal coverage", err)
 	}
 	removal, err := group.Removal.canonical()
@@ -27,8 +26,7 @@ func TestNativeRemovalCoverageChecksLogicalAndPhysicalCardinality(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicateRelation := nativeJournalRecord{RemovalIntents: ordinary, DocumentGroups: []recoveryDocumentGroup{group}}
-	if err := duplicateRelation.validateRemovalCoverage(); err == nil {
+	if err := validateNativeRemovalCoverage(ordinary, []nativeDocumentBody{group.nativeDocumentBody}); err == nil {
 		t.Fatal("ordinary/native duplicate logical relation admitted")
 	}
 	destination, err := output.Parse("other.json")
@@ -51,8 +49,7 @@ func TestNativeRemovalCoverageChecksLogicalAndPhysicalCardinality(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicatePhysical := nativeJournalRecord{DocumentGroups: []recoveryDocumentGroup{group, {Removal: &otherRecord}}}
-	if err := duplicatePhysical.validateRemovalCoverage(); err == nil {
+	if err := validateNativeRemovalCoverage(nil, []nativeDocumentBody{group.nativeDocumentBody, {Removal: &otherRecord}}); err == nil {
 		t.Fatal("two physical groups reused one cleanup namespace")
 	}
 	secondRelation, err := recovery.NewRemovalDemandSet([]recovery.RemovalDemand{physical.Demand(), demand})
@@ -67,8 +64,7 @@ func TestNativeRemovalCoverageChecksLogicalAndPhysicalCardinality(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	onePhysical := nativeJournalRecord{DocumentGroups: []recoveryDocumentGroup{{Removal: &joinedRecord}}}
-	if err := onePhysical.validateRemovalCoverage(); err != nil {
+	if err := validateNativeRemovalCoverage(nil, []nativeDocumentBody{{Removal: &joinedRecord}}); err != nil {
 		t.Fatalf("one group repeated physical cleanup for its logical relations: %v", err)
 	}
 }

@@ -96,20 +96,7 @@ func nativeDocumentGroupMetadata(ctx context.Context, namespace journalnamespace
 		return journalrecord.DocumentGroupDraft{}, journalnamespace.RootGrant{}, fmt.Errorf("native document capture requires the operation manifest root")
 	}
 
-	aliases := make([]journalrecord.DocumentGroupAlias, 0, len(namespace.Aliases()))
-	for _, alias := range namespace.Aliases() {
-		binding, bound := alias.Binding()
-		if !bound {
-			return journalrecord.DocumentGroupDraft{}, journalnamespace.RootGrant{}, fmt.Errorf("native17 capture requires the actual alias binding")
-		}
-		aliases = append(aliases, journalrecord.NewBoundDocumentGroupAlias(alias.Address(), binding, alias.Root().Provenance(), alias.Observation()))
-	}
-	pin := namespace.WriterPin()
-	spelling, err := namespace.WriterPath()
-	if err != nil {
-		return journalrecord.DocumentGroupDraft{}, journalnamespace.RootGrant{}, err
-	}
-	draft, err = draft.WithBoundNamespace(ctx, namespace.Observation(), pin, spelling, aliases, manifest.Provenance())
+	draft, err = draft.WithNamespace(ctx, namespace)
 	if err != nil {
 		return journalrecord.DocumentGroupDraft{}, journalnamespace.RootGrant{}, err
 	}

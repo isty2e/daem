@@ -3,6 +3,8 @@ package nativeconfig
 import (
 	"context"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
+
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
@@ -14,6 +16,15 @@ import (
 
 func Codecs(ctx context.Context) (aggregate.CodecCatalog, error) {
 	return aggregatecodec.ForOperation(ctx, aggregatecodec.ContractIDs(), DocumentLimits(), DocumentLimits())
+}
+
+// StateCodec decodes managed host documents without loading workspace state.
+func StateCodec(ctx context.Context) (durable.SnapshotCodec, error) {
+	codecs, err := Codecs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return statefile.NewNativeCodec(codecs.Contributions())
 }
 
 // LoadPersistenceEpoch selects native-capable decoding at the CLI boundary.
@@ -28,11 +39,7 @@ func LoadPersistenceEpochWithBudget(ctx context.Context, paths daempaths.Paths, 
 	if err := budget.RequireCapturePending(); err != nil {
 		return readiness.PersistenceEpoch{}, err
 	}
-	codecs, err := Codecs(ctx)
-	if err != nil {
-		return readiness.PersistenceEpoch{}, err
-	}
-	codec, err := statefile.NewNativeCodec(codecs.Contributions())
+	codec, err := StateCodec(ctx)
 	if err != nil {
 		return readiness.PersistenceEpoch{}, err
 	}

@@ -308,7 +308,7 @@ func nativeOrderApplyInput(t *testing.T, scope target.Scope) (NativeApplyInput, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	var relations []piorder.ScopedRelation
+	var relations []observerelation.CorrelationKey
 	var members []hostrelation.RelationOrderMember
 	for _, name := range []string{"a", "b"} {
 		source := "npm:" + name + "@1"
@@ -332,11 +332,7 @@ func nativeOrderApplyInput(t *testing.T, scope target.Scope) (NativeApplyInput, 
 		if err != nil {
 			t.Fatal(err)
 		}
-		relation, err := piorder.NewScopedRelation(correlation, scope, commandContext)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relations = append(relations, relation)
+		relations = append(relations, correlation)
 		identity, err := piorder.HostLoadIdentityForContext(source, scope, commandContext)
 		if err != nil {
 			t.Fatal(err)
@@ -361,10 +357,10 @@ func nativeOrderApplyInput(t *testing.T, scope target.Scope) (NativeApplyInput, 
 	}
 	original := []byte(`{"packages":["npm:b@1","npm:foreign@1","npm:a@1"],"theme":"day"}`)
 	order, err := piorder.ReconstructOrder(piorder.LoadedOrderInput{
-		Scope: scope, Capability: capability, SettingsContext: settingsContext, Constraint: constraint,
+		Scope: scope, Capability: capability, CommandContext: commandContext, SettingsContext: settingsContext, Constraint: constraint,
 		Relations: relations, Document: aggregate.ExistingDocument(original),
 	})
-	if err != nil || !order.Changed() {
+	if err != nil || !order.SelectedSequence().Changed() {
 		t.Fatal("fixture has no changed Pi order", err)
 	}
 	host := filepath.Join(settings, "settings.json")
@@ -381,11 +377,7 @@ func nativeOrderApplyInput(t *testing.T, scope target.Scope) (NativeApplyInput, 
 		t.Fatal(err)
 	}
 	before := durable.EmptySnapshot()
-	view, err := order.WithHandoffRetirements(nil, observerelation.OrderHandoffs{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := selecteddoc.NewPiDocumentEdit(view)
+	edit, err := selecteddoc.NewPiDocumentEdit(order)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,6 @@ import (
 	executeconfigrelation "github.com/isty2e/daem/internal/effect/execute/configrelation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
-	"github.com/isty2e/daem/internal/operationplan"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -51,7 +50,7 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingAfterRetirement(t *testin
 				closeCalls++
 				return errors.Join(removal.Close(), tc.closeErr)
 			}
-			result, err := runCarrierRemovals(t.Context(), input)
+			result, err := input.run(t.Context())
 			if tc.closeErr != nil {
 				assertOnlyRemovalFailure(t, err, tc.closeErr)
 			} else if err != nil {
@@ -67,38 +66,20 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingAfterRetirement(t *testin
 	}
 }
 
-func TestRunScheduledCarrierRemovalsClosesDirectBindingOnCursorMismatch(t *testing.T) {
+func TestRunScheduledCarrierRemovalsClosesDirectBindingOnValidationFailure(t *testing.T) {
 	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
 	input := fixture.directInput(t)
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	ref := plan.carrierRemovals[0].ref
-
-	var builder operationplan.EffectStructureBuilder
-	mismatched, err := builder.Compile(builder.ForwardPhase(
-		"apply/carrier-removals",
-		operationplan.EffectSequence(
-			compileApplyCheckedStep(
-				&builder,
-				ref+"/prepare-direct",
-				operationplan.EffectStepObservation,
-			),
-			builder.Step(ref+"/bind-direct", operationplan.EffectStepObservation),
-			builder.Step(ref+"/unexpected", operationplan.EffectStepNoOp),
-		),
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan.carrierRemovalStructure = mismatched
+	cause := errors.New("lost effect authority")
+	input.ValidateBeforeEffects = func(context.Context, mutation.PhysicalAuthoritySet) error { return cause }
 
 	closeCalls := 0
 	input.CloseBoundRemoval = func(removal *executeconfigrelation.BoundRemoval) error {
 		closeCalls++
 		return removal.Close()
 	}
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
-	if err == nil {
-		t.Fatal("cursor mismatch returned nil error")
+	result, err := input.run(t.Context())
+	if !errors.Is(err, cause) {
+		t.Fatalf("validation failure = %v, want %v", err, cause)
 	}
 	if closeCalls != 1 {
 		t.Fatalf("bound removal close calls = %d, want 1", closeCalls)
@@ -121,7 +102,7 @@ func TestPendingRemovalVerificationMayReclassifyRelationOrder(t *testing.T) {
 	input.CloseBoundRemoval = func(removal *executeconfigrelation.BoundRemoval) error {
 		return errors.Join(removal.Close(), closeErr)
 	}
-	first, err := runCarrierRemovals(t.Context(), input)
+	first, err := input.run(t.Context())
 	if !errors.Is(err, writeErr) || !errors.Is(err, closeErr) {
 		t.Fatalf("partial OpenCode removal lost a write or cleanup failure: %v", err)
 	}
@@ -384,9 +365,9 @@ func TestRunDirectOpenCodeRemovalConvergesWithoutHostInvocation(t *testing.T) {
 			fixture := newOpenCodeDirectWorkflowFixture(t, scope)
 			input := fixture.directInput(t)
 
-			result, err := runCarrierRemovals(t.Context(), input)
+			result, err := input.run(t.Context())
 			if err != nil {
-				t.Fatalf("runCarrierRemovals: %v", err)
+				t.Fatal(err)
 			}
 			if result.ActionCount != 1 || len(result.Attempts) != 0 ||
 				fixture.executorCalls != 0 {
@@ -419,9 +400,9 @@ func TestRunDirectOpenCodeRemovalConvergesFromOneMissingSelectedDocument(t *test
 		t.Fatal(err)
 	}
 
-	result, err := runCarrierRemovals(t.Context(), fixture.directInput(t))
+	result, err := fixture.directInput(t).run(t.Context())
 	if err != nil {
-		t.Fatalf("runCarrierRemovals: %v", err)
+		t.Fatal(err)
 	}
 	if result.ActionCount != 1 ||
 		len(result.State.PendingCarrierRemovals()) != 0 ||
@@ -473,7 +454,7 @@ func TestRunDirectOpenCodeRemovalRetriesAfterPartialMultiFileFailure(t *testing.
 		failOn:  3,
 	}
 
-	first, err := runCarrierRemovals(t.Context(), input)
+	first, err := input.run(t.Context())
 	if !errors.Is(err, injected) {
 		t.Fatalf("first run error = %v, want injected failure", err)
 	}
@@ -494,8 +475,7 @@ func TestRunDirectOpenCodeRemovalRetriesAfterPartialMultiFileFailure(t *testing.
 	fixture.current = first.State
 	fixture.action = fixture.pendingDirectAction(t, pending[0])
 	retry := fixture.directInput(t)
-	plan := scheduledCarrierRemovalTestPlan(t, retry.Actions)
-	second, err := runScheduledCarrierRemovals(t.Context(), retry, plan, plan)
+	second, err := retry.run(t.Context())
 	if err != nil {
 		t.Fatalf("retry run: %v", err)
 	}
@@ -519,7 +499,7 @@ func TestRunDirectOpenCodeRemovalRetainsPendingAfterMalformedSecondDocument(t *t
 		t.Fatal(err)
 	}
 
-	first, err := runCarrierRemovals(t.Context(), fixture.directInput(t))
+	first, err := fixture.directInput(t).run(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "parse OpenCode config JSONC") {
 		t.Fatalf("first run error = %v, want malformed JSONC refusal", err)
 	}
@@ -552,7 +532,7 @@ func TestRunDirectOpenCodeRemovalRetainsPendingAfterMalformedSecondDocument(t *t
 	}
 	fixture.current = first.State
 	fixture.action = fixture.pendingDirectAction(t, pending[0])
-	second, err := runCarrierRemovals(t.Context(), fixture.directInput(t))
+	second, err := fixture.directInput(t).run(t.Context())
 	if err != nil {
 		t.Fatalf("retry run: %v", err)
 	}
@@ -580,7 +560,7 @@ func TestRunDirectOpenCodeRemovalRetainsPendingWhenCanceledBetweenDocuments(t *t
 		cancelAfter: 2,
 	}
 
-	first, err := runCarrierRemovals(ctx, input)
+	first, err := input.run(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("first run error = %v, want context cancellation", err)
 	}
@@ -600,7 +580,7 @@ func TestRunDirectOpenCodeRemovalRetainsPendingWhenCanceledBetweenDocuments(t *t
 
 	fixture.current = first.State
 	fixture.action = fixture.pendingDirectAction(t, pending[0])
-	second, err := runCarrierRemovals(t.Context(), fixture.directInput(t))
+	second, err := fixture.directInput(t).run(t.Context())
 	if err != nil {
 		t.Fatalf("retry run: %v", err)
 	}
@@ -835,7 +815,7 @@ func newOpenCodeDirectWorkflowFixture(
 
 func (fixture openCodeDirectWorkflowFixture) directInput(
 	t *testing.T,
-) carrierRemovalInput {
+) scheduledRemoval {
 	t.Helper()
 	input := fixture.input(t)
 	input.RelationAuthorityPaths = fixture.authorityPaths

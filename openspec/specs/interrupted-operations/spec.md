@@ -68,14 +68,14 @@ Daem SHALL distinguish a published file-set transaction, markerless residue, cen
 #### Scenario: Select the recovery command
 
 - **WHEN** a key or whole-document `replace agent-config` leaves an Apply journal
-- **THEN** use `recover` in the original workspace. The separate [selected file and skill journals](../durable-management-formats/spec.md#requirement-verify-selected-file-and-skill-journals) have no active `recover` route.
+- **THEN** use `recover` in the original workspace. An unsupported active journal blocks recovery; preserve its evidence and use a compatible build.
 - **AND** interrupted `import agent-config` requires its own approved [capture recovery](../native-value-commands/spec.md#requirement-recover-a-selected-capture-transaction-independently-of-new-capture) for source and declaration files. User relocation and metadata conversion each have their own [migration recovery](../metadata-migration/spec.md).
 
 #### Scenario: Retry an interrupted edit
 
 - **WHEN** the owning command admits retry
 - **THEN** restrict it to files identified by the original selection and [check the recorded targets and evidence](../durable-management-formats/spec.md#requirement-bind-interrupted-file-set-transactions-to-the-recorded-variant)
-- **AND** policy edits cannot repair a legacy transaction covering State or a registry. Without a matching release journal, preserve it for the original writer.
+- **AND** policy edits cannot repair a legacy transaction covering State or a registry. Preserve it for the original writer.
 - **AND** local markerless `.daem-tmp-*`, `.metadata-stage-*`, `.daem-tombstone-*` and `.daem-cleanup-*` residue has no automatic recovery. A name cannot authorize retry or disposal.
 
 #### Scenario: A verified transaction has already completed
@@ -101,24 +101,9 @@ Preview reports whether an authorized call would restore the recorded before-sta
 - **WHEN** a lockfile-only write cannot settle a partial declaration pair in its own scope
 - **THEN** it leaves both files and the record alone and points to explicit declaration recovery; the authorized recovery restores the pair without rerunning either edit or lock generation
 
-### Requirement: Recover native management release without replaying host changes
-
-For a legacy `unmanage agent-config` journal, `recover` SHALL settle the release’s own manifest, default lock and State transaction before deciding whether to finish release. It cannot settle an independent declaration fence, alter host content or take a new owner’s claims. Keep later manifest and lock edits, including re-added declarations.
-
-#### Scenario: Verify a legacy combined release
-
-- **WHEN** a workspace presents a native release journal
-- **THEN** require the recorded State and original control-file locations, including selected symlink referents. Pending protection for the release scope or a control file the transaction could restore blocks recovery.
-- **AND** a file-set record covering State without the journal needs the [original writer](#requirement-keep-declaration-transactions-and-journal-authority-separate). Current `unmanage` writes policy, not a release journal.
-
-#### Scenario: The declaration was added again after the release's file-set settled
-
-- **WHEN** recovery qualifies the remaining release of only the old management
-- **THEN** it leaves the new declaration, lock and host content unchanged and does not take a new owner's claim
-
 ### Requirement: Recover a common management release without replaying host changes
 
-`recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A matching v28 cleanup seal belongs to this action. A v29 release requires a clear file-set fence. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
+`recover --dry-run` SHALL preview a common management release without writing. Under its leases, recovery settles only the approved direction and exact recorded targets, including symlink referents. Pending protection on the release or a control it may restore blocks recovery. A release requires a clear file-set fence. It cannot settle a declaration transaction. The witness selects whether to keep old management or release matching old claims and bindings in their original registries.
 
 #### Scenario: Apply stops after an interrupted release
 
@@ -127,17 +112,17 @@ For a legacy `unmanage agent-config` journal, `recover` SHALL settle the release
 
 #### Scenario: Preview a release rollback through a manifest symlink
 
-- **WHEN** rollback can restore the symlinked manifest and only needs to verify State
-- **THEN** the preview identifies the selected manifest path and its referent, distinguishes restoration from verification, and shows State as confirmation only
+- **WHEN** the journal comes from an older combined release that could restore a symlinked manifest
+- **THEN** refuse the unsupported journal without touching the manifest, its referent or State
 
 #### Scenario: The pending release has unexpected file-set evidence
 
-- **WHEN** preview or the last check under lease finds a foreign entry, a missing or damaged backup, or incorrect permissions in the unsealed transaction directory
+- **WHEN** preview or the last check under lease finds a pending file-set transaction or cleanup seal
 - **THEN** recovery refuses before changing any control file, witness, registry or recovery evidence
 
 #### Scenario: The pending transaction no longer matches the approved direction
 
-- **WHEN** the current file-set evidence supports finalization but the invocation was approved to roll it back, or vice versa
+- **WHEN** the phase witness now selects finalization but the invocation was approved to roll back, or vice versa
 - **THEN** that invocation stops without taking the other direction
 
 #### Scenario: The user edits the declaration after the local transaction settles
@@ -163,7 +148,7 @@ For an active [v29 release](../durable-management-formats/spec.md#requirement-re
 
 Only `recover` may repair the interrupted release. It SHALL confirm a match without rewriting it. For a missing required file, recreate the selected exact bytes at `0600` only on proved absence in the verified existing parent. The only permitted replacement is undoing the exact proposed image under `ready` before retirement preparation. Guard the observed file identity and preserve supported metadata. Refuse an unexpected file, link, unprovable absence or conflicting authority. Never derive lost bytes from the manifest, lock, host or registry.
 
-The human and JSON previews SHALL identify the selected State action (confirm, recreate or undo) and whether management stays or ends. Execution SHALL honor that distinction. Check the approved action and phase, original entry, leases, protection and evidence immediately before writing. Do not switch actions within the invocation. Active v28 and v29 releases block ordinary re-entry and missing-State ownership release. Direct the user to recover the recorded operation with its original selection.
+The human and JSON previews SHALL identify the selected State action (confirm, recreate or undo) and whether management stays or ends. Execution SHALL honor that distinction. Check the approved action and phase, original entry, leases, protection and evidence immediately before writing. Do not switch actions within the invocation. Active releases block ordinary re-entry and missing-State ownership release. Direct the user to recover the recorded operation with its original selection.
 
 #### Scenario: The replacement reached disk before the phase rename
 
@@ -194,7 +179,7 @@ The human and JSON previews SHALL identify the selected State action (confirm, r
 
 #### Scenario: An old release records only a digest
 
-- **WHEN** a settled v28 file-set no longer supplies the missing State image
+- **WHEN** an older v28 release has no retained State image
 - **THEN** recovery retains the active journal and refuses to guess the bytes or release outstanding claims
 
 ### Requirement: Use the recorded Codex destination to settle interrupted work

@@ -4,6 +4,7 @@ package documentmutation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -22,7 +23,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	nativecodec "github.com/isty2e/daem/internal/realization/aggregate/codec/native"
 	"github.com/isty2e/daem/internal/realization/aggregate/compose"
-	piconfig "github.com/isty2e/daem/internal/realization/configrelation/pi"
 	"github.com/isty2e/daem/internal/target"
 )
 
@@ -417,13 +417,9 @@ func assertRestorationPublicationProjection(t *testing.T, actual, current []byte
 			t.Fatalf("restored %s differs from its owning source: %v", property, err)
 		}
 	}
-	actualPi, err := piconfig.Parse(actual)
-	if err != nil {
-		t.Fatal(err)
-	}
-	beforePi, err := piconfig.Parse([]byte(restorationBefore))
-	if err != nil || !actualPi.PackageArrayEqual(beforePi) {
-		t.Fatalf("dedicated Pi array was not restored: %v", err)
+	var restored struct{ Packages json.RawMessage }
+	if err := json.Unmarshal(actual, &restored); err != nil || string(restored.Packages) != `["npm:a","npm:b"]` {
+		t.Fatalf("restored packages = %s: %v", restored.Packages, err)
 	}
 }
 

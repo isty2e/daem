@@ -313,7 +313,7 @@ func validateDocumentCoverage(ctx context.Context, assessment readiness.Assessme
 	if !state.StateChanged() {
 		return ctx.Err()
 	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, state.BeforeState(), state.AfterState(), journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, state.BeforeState(), state.AfterState())
 	if err != nil {
 		return err
 	}

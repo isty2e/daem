@@ -21,7 +21,7 @@ func (prepared PreparedDocuments) Encode(ctx context.Context, codec durable.Snap
 	if !prepared.initialized {
 		return nil, fmt.Errorf("prepared document record is required")
 	}
-	return prepared.journal.encode(ctx, codec)
+	return prepared.journal.Encode(ctx, codec)
 }
 
 func (prepared PreparedDocuments) Comparisons() ([]journaldocument.Comparison, error) {

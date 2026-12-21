@@ -42,7 +42,7 @@ func (grant RootGrant) ObserveRoute(ctx context.Context, destination output.Dest
 }
 
 func (alias Alias) ObserveRoute(ctx context.Context, budget *physicalwork.Budget) (mutation.DirectoryEntryAuthorityObservation, error) {
-	point := alias.location.Coordinate().Kind() == configuration.CoordinatePointSelf
+	point := alias.Location().Coordinate().Kind() == configuration.CoordinatePointSelf
 	if point != (alias.root.selection.endpoint != nil) {
 		return mutation.DirectoryEntryAuthorityObservation{}, fmt.Errorf("native alias coordinate and selected root kind differ")
 	}

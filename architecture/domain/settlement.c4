@@ -162,9 +162,10 @@ model {
         prior key subjects of the same declaration and document. It cannot consume another participant, omit old
         keys, or retarget the file. A blocked decision does not retire its earlier key subjects.
       '''
-      link ../../internal/reconcile/build/setting/mode.go 'Check registrations, participants, content and consent'
+      link ../../internal/reconcile/build/setting/mode.go 'Check registrations and participants'
+      link ../../internal/reconcile/build/setting/file.go 'Decide whether the existing file can be recorded'
       link ../../internal/workflow/readiness/native_source_preparation.go 'Identify both endpoints before filtering the work'
-      link ../../internal/reconcile/build/projection/native_whole_adoption.go 'Bind the expected file to its verified source'
+      link ../../internal/reconcile/build/projection/path_binding.go 'Bind the same file request for ordinary installation and adoption'
       link ../../internal/reconcile/agent_config.go 'Retain a blocked conversion even without a visible action'
       link ../../internal/workflow/readiness/native_planning_ownership_test.go 'Actual before evidence without host mutation'
     }
@@ -201,7 +202,7 @@ model {
         `recoverygate.State` preserves whether each axis was observed and classified. Unknown or unobserved is
         not clear. On the file-set axis, invalid evidence or unprovable StateDir access blocks active journal
         recovery. A published marker, markerless residue, or an over-budget census can remain as a separate fence.
-        Permission recovery, unlike active journal recovery, requires a known-clear file-set observation.
+        Management release and permission recovery both require a known-clear file-set observation.
       '''
       link ../../internal/recoverygate/model.go 'Observed, known and continuing recovery evidence'
       link ../../internal/workflow/recover/selection.go 'Different refusal rules for permission recovery'
@@ -225,30 +226,23 @@ model {
       description '''
         Ordinary Apply records before/expected-after State and selected entries, claim transitions, provisional
         acquires, and any declared removal intent. Native Apply can also retain qualified physical document groups,
-        selected images and member evidence, and exact claim and binding fragments. A NativeRelease record instead
-        describes the older combined `unmanage agent-config` transaction. Only recovery still uses it.
+        selected images and member evidence, and exact claim and binding fragments.
         For Pi MCP upgrades alone, the current contract joins the after row. With any old retirement, the
         recorded contract joins the before row. In both cases the other side must prove the one-way change for
         the exact subject, owner and address, preserving the entire selected value. All participants share the
         same file images. Only verified removals can explain a changed document.
-        Selected skill records describe effects on shipped members; selected file records describe instruction and hook-asset
-        placements. They fingerprint the before and expected-after State and identify the images for those effects.
-        A v29 management release records the State images needed while the journal is active. The witness
-        selects the required State and whether to release the original claims. For a v28 release, first check
-        for a pending file-set transaction or cleanup seal. After settlement, retirement moves
-        the record, witness and any images together. Retired residue permits cleanup only.
+        A management release records the State images needed while the journal is active. The phase file
+        selects the required State and whether to release the original claims. After settlement, retirement
+        moves the record, phase file and any images together. Retired residue permits cleanup only.
         The journal records what an interrupted operation may settle, not which phase is currently true.
       '''
       link ../../internal/effect/journal/record/model.go 'Ordinary journal body'
       link ../../internal/effect/journal/record/native_body.go 'Native document groups and evidence'
       link ../../internal/effect/journal/record/path_mutation.go 'Whole-file evidence for covered changes'
-      link ../../internal/effect/journal/record/native_release.go 'Native metadata-only release record'
       link ../../internal/effect/journal/record/management_release.go 'Common management-release record and retained witness'
       link ../../internal/effect/execute/managementrelease/fresh.go 'Qualify a fresh release before publishing its journal'
-      link ../../internal/effect/fileset/commit_rename_cleanup.go 'Resume cleanup of the exact terminal file-set evidence'
+      link ../../internal/effect/fileset/commit_rename.go 'Check the file-set fence and move the ready witness to committed'
       link ../../internal/effect/execute/managementrelease/complete.go 'Settle the recorded local change and ownership before retirement'
-      link ../../internal/effect/journal/record/skill.go 'Shipped skill members and their images'
-      link ../../internal/effect/journal/record/selected_file.go 'Instruction and hook-asset file images'
     }
     claimTransition = domainObject 'Prepared ownership transition' 'Before, prepared, and expected-after output claims.' {
       description '''
@@ -282,22 +276,12 @@ model {
       description '''
         The file-set marker identifies one publication with selected targets and before/after evidence. Local declaration
         changes and shared metadata conversion use different authority scopes. A published file-set marker can remain
-        beside an active Apply journal: recovery of that journal does not imply the marker is settled. Matching
-        native release settles its own exact local file-set before interpreting its commit point.
-        A format-3 commit point can be a distinct file published last and kept outside the disposable marker tree.
-        After the fence is clear, qualification compares the independently selected entry to its exact Before and After
-        images. A sibling rename can preserve the same commit-point file across commit and rollback. The current
-        native release uses the State file for its commit-point check and also verifies the Snapshot.
-        A common release requires the complete private marker and backup set before rollback or finalization.
-        Only its matching terminal seal allows cleanup of a partial set. Other recovery paths stop at that seal,
-        even after the marker directory is gone. Invalid evidence or unprovable StateDir access blocks recovery.
+        beside an active Apply journal. Recovering that journal does not settle the file-set.
+        Management release requires a clear fence. A pending marker, an obsolete cleanup seal or
+        unprovable StateDir access blocks the release, even if the phase file is intact.
       '''
       link ../../internal/effect/fileset/transaction.go 'Published, invalid, markerless, and other fence observations'
       link ../../internal/workflow/recover/recover.go 'Independent recovery fences'
-      link ../../internal/effect/execute/nativeoperation/release.go 'Settle the release-owned file-set before State'
-      link ../../internal/effect/fileset/commit_point.go 'Read the exact commit-point entry after settlement'
-      link ../../internal/effect/fileset/commit_rename.go 'Settle a retained commit-point file by sibling rename'
-      link ../../internal/effect/fileset/commit_rename_cleanup.go 'Qualify the inventory before settlement and seal it before cleanup'
       link ../../internal/effect/metadataconversion/recover.go 'Separate metadata cohort recovery'
     }
   }
@@ -334,13 +318,13 @@ model {
   daem.owners.realization.documentCandidate .domainRelation daem.owners.effect.physicalPlacement 'Composition requires one qualified group'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.physicalPlacement 'Native records retain selected physical groups'
   daem.owners.effect.journalRecord .domainRelation daem.owners.effect.claimTransition 'Preserves claim changes and unpromoted intents'
-  daem.owners.effect.journalRecord .domainRelation daem.owners.assurance.installedState 'Stores before and expected-after State or its fingerprints, depending on the format'
-  daem.owners.effect.journalRecord .domainRelation daem.owners.effect.fileSetRecord 'Release settles its exact local transaction before determining phase'
+  daem.owners.effect.journalRecord .domainRelation daem.owners.assurance.installedState 'Binds the operation to its before and expected-after State'
   daem.owners.effect.claimTransition .domainRelation daem.owners.outputIdentity.claim 'Compares and settles the recorded phases'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.effect.journalRecord 'Classifies the selected record against fresh evidence'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.outputIdentity.registry 'Checks the selected claim phase and applicable fences'
   daem.owners.effect.recoveryBasis .domainRelation daem.owners.assurance.installedState 'Matches recorded State or refuses an unproven phase'
-  daem.barrier.recoveryObservation .domainRelation daem.owners.effect.recoveryBasis 'Qualifies journal recovery independently of the file-set fence'
+  daem.barrier.recoveryObservation .domainRelation daem.owners.effect.recoveryBasis 'Distinguishes active recovery from retired-journal cleanup'
+  daem.barrier.recoveryObservation .domainRelation daem.owners.effect.fileSetRecord 'Reports a pending transaction separately from journal recovery'
   daem.barrier.recoveryObservation .domainRelation daem.owners.outputIdentity.permissionProtection 'A non-clear file-set fence blocks permission recovery'
 }
 
@@ -402,7 +386,7 @@ views 'Domain model' {
       but blocks permission-only recovery. Retired-journal cleanup is selected ahead of permission recovery.
     '''
     link ../../internal/effect/execute/ownership_apply_test.go 'Committed State with a reserved claim'
-    link ../../internal/cli/unmanage_agent_config_recovery_test.go 'Metadata-only release and its file-set'
+    link ../../internal/cli/recover_release_state_unix_test.go 'Recover State according to the recorded release phase'
     include
       daem.owners.reconcile.decisions,
       daem.safety.operationBasis,

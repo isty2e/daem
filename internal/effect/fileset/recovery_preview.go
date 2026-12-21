@@ -49,7 +49,7 @@ func inspectLoadedFileSetRecovery(ctx context.Context, canonical string, marker 
 	if err := rejectAbandonedFileSetResidue(ctx, canonical); err != nil {
 		return "", err
 	}
-	disposition, err := (operations{}).previewDisposition(ctx, marker)
+	disposition, err := previewDisposition(ctx, marker)
 	if err != nil || disposition == RecoveryFinalize {
 		return disposition, err
 	}
@@ -59,8 +59,8 @@ func inspectLoadedFileSetRecovery(ctx context.Context, canonical string, marker 
 	return RecoveryRollback, nil
 }
 
-func (ops operations) previewDisposition(ctx context.Context, marker transactionMarker) (RecoveryDisposition, error) {
-	classification, err := ops.classifyTargets(ctx, marker)
+func previewDisposition(ctx context.Context, marker transactionMarker) (RecoveryDisposition, error) {
+	classification, err := classifyTargets(ctx, marker)
 	if err != nil {
 		return "", err
 	}
@@ -109,15 +109,9 @@ func InspectFileSetRecovery4(ctx context.Context, stateDir string, exactPaths []
 	if err := rejectAbandonedFileSetResidueWithBudget(ctx, canonical, maximumPhysicalDepth, physicalWorkBudget); err != nil {
 		return "", err
 	}
-	classification, err := classifyTargets(ctx, marker)
-	if err != nil {
-		return "", err
-	}
-	if classification.cleanAfter {
-		return RecoveryFinalize, nil
-	}
-	if !classification.recoverable {
-		return "", fmt.Errorf("interrupted file-set contains state outside its before/after evidence")
+	disposition, err := previewDisposition(ctx, marker)
+	if err != nil || disposition == RecoveryFinalize {
+		return disposition, err
 	}
 	if err := preflightRestorableBackupsWithBudget(ctx, marker, maximumPhysicalDepth, physicalWorkBudget); err != nil {
 		return "", err

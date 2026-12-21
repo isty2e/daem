@@ -12,7 +12,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func TestJournalV15RefusesNativeDocumentsDespiteNativeStateCodec(t *testing.T) {
+func TestOrdinaryJournalRefusesNativeDocumentsDespiteNativeStateCodec(t *testing.T) {
 	codec, err := statefile.NewNativeCodec(aggregatecodec.Catalog().Contributions())
 	if err != nil {
 		t.Fatal(err)

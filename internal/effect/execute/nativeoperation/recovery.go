@@ -18,7 +18,7 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 )
 
-// ExecuteNativeRecovery reopens the exact disclosed native16 operation. The
+// ExecuteNativeRecovery reopens the exact disclosed native operation. The
 // containing workflow retains leases and last-safe-point visibility ownership.
 func ExecuteNativeRecovery(ctx context.Context, plan journal.NativeRecoveryPlan, paths execute.Paths, load journal.PlanLoadOptions, options execute.RecoveryOptions) (resultErr error) {
 	if ctx == nil || options.Filesystem == nil || options.ValidateBeforeEffects == nil || options.AcceptVisibilityChanges == nil || options.OwnershipRegistryBinder == nil || load.NativeDocuments == nil {

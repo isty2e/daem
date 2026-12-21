@@ -19,7 +19,6 @@ type ManagedPathInput struct {
 	Context                reconcile.OperationContext
 	Locked                 lock.LockedSection
 	Expectations           []ManagedPathExpectation
-	Constraints            ManagedPathConstraints
 	SelectedTargets        reconcile.SelectedTargets
 	SelectedProjections    reconcile.SelectedProjections
 	SupplyObservations     []observe.ExactSupplyObservation
@@ -27,9 +26,8 @@ type ManagedPathInput struct {
 	Evidence               []observe.ManagedPathEvidence
 	ManageUnmanagedMatches bool
 	Settings               setting.Control
-	InstalledHookUses      reconcile.HookAssetUses
-	Scripts                reconcile.ScriptPhase
-	ExcludedScripts        map[topology.SubjectID]bool
+	purpose                managedPathDecisionPurpose
+	replace                *topologyprojection.FileReplacementSelection
 }
 
 // ManagedPathInventoryInput contains only the static lock, durable state, live
@@ -58,10 +56,40 @@ func (purpose managedPathDecisionPurpose) listsRecordedAssetSeparately(subject t
 	return purpose == managedPathInventoryPurpose && recorded
 }
 
-// BuildManagedPathDecisions reconciles every selected entity-backed path
-// projection and every selected managed path state row.
+// BoundPaths settles configuration files before key selection. Ordinary
+// installations still need live reads and the remaining script users.
+type BoundPaths struct {
+	Settings setting.Control
+	ordinary pathInput
+	files    []reconcile.ManagedPathDecisionInput
+	inspect  bool
+}
+
+// Bind uses the retained file observations to decide which keys can leave
+// ordinary planning. Derive modes and expectations from the same selection.
+func (input ManagedPathInput) Bind(modes setting.ModePlan) (BoundPaths, error) {
+	ordinary, files, err := bindPaths(input)
+	if err != nil {
+		return BoundPaths{}, err
+	}
+	requests, err := files.fileRequests()
+	if err != nil {
+		return BoundPaths{}, err
+	}
+	settings, decisions, err := input.Settings.Files(requests, modes)
+	if err != nil {
+		return BoundPaths{}, err
+	}
+	return BoundPaths{Settings: settings, ordinary: ordinary, files: decisions, inspect: input.Context == reconcile.ContextInspect}, nil
+}
+
+// BuildManagedPathDecisions handles a complete observation without mode changes or scripts.
 func BuildManagedPathDecisions(input ManagedPathInput) ([]reconcile.ManagedPathDecision, error) {
-	return buildManagedPathDecisions(input, managedPathExecutionPurpose, nil)
+	paths, err := input.Bind(setting.ModePlan{})
+	if err != nil {
+		return nil, err
+	}
+	return paths.Decisions(nil, ManagedPathConstraints{}, reconcile.ScriptPhase{}, nil)
 }
 
 // BuildSelectedFileReplacementDecisions admits only copies belonging to the
@@ -74,7 +102,8 @@ func BuildSelectedFileReplacementDecisions(input ManagedPathInput, selection top
 	if input.ManageUnmanagedMatches {
 		return nil, fmt.Errorf("file replacement cannot adopt unmanaged destinations")
 	}
-	return buildManagedPathDecisions(input, managedPathExecutionPurpose, &selection)
+	input.replace = &selection
+	return BuildManagedPathDecisions(input)
 }
 
 // BuildManagedPathInventoryDecisions classifies selected path occupancy and
@@ -83,42 +112,35 @@ func BuildSelectedFileReplacementDecisions(input ManagedPathInput, selection top
 func BuildManagedPathInventoryDecisions(
 	input ManagedPathInventoryInput,
 ) ([]reconcile.ManagedPathDecision, error) {
-	return buildManagedPathDecisions(ManagedPathInput{
-		Locked:            input.Locked,
-		Expectations:      input.Expectations,
-		Constraints:       input.Constraints,
-		SelectedTargets:   input.SelectedTargets,
-		States:            input.States,
-		Evidence:          input.Evidence,
-		Settings:          input.Settings,
-		InstalledHookUses: input.InstalledHookUses,
-	}, managedPathInventoryPurpose, nil)
+	paths, err := (ManagedPathInput{
+		Locked: input.Locked, Expectations: input.Expectations, SelectedTargets: input.SelectedTargets,
+		States: input.States, Evidence: input.Evidence, Settings: input.Settings, purpose: managedPathInventoryPurpose,
+	}).Bind(setting.ModePlan{})
+	if err != nil {
+		return nil, err
+	}
+	return paths.Decisions(nil, input.Constraints, reconcile.ScriptPhase{Installed: input.InstalledHookUses}, nil)
 }
 
-func buildManagedPathDecisions(
-	input ManagedPathInput,
-	purpose managedPathDecisionPurpose,
-	replace *topologyprojection.FileReplacementSelection,
-) ([]reconcile.ManagedPathDecision, error) {
-	ordinary, files, err := bindPaths(input, purpose, replace)
+// Decisions completes ordinary installations. Pass nil evidence to reuse a
+// complete observation supplied to Bind, as in inventory and replacement.
+func (paths BoundPaths) Decisions(evidence []observe.ManagedPathEvidence, constraints ManagedPathConstraints, scripts reconcile.ScriptPhase, excludedScripts map[topology.SubjectID]bool) ([]reconcile.ManagedPathDecision, error) {
+	ordinary := paths.ordinary
+	if evidence != nil {
+		index, err := managedPathEvidenceIndex(evidence)
+		if err != nil {
+			return nil, err
+		}
+		ordinary.evidence = index
+	}
+	ordinary.constraints = constraints
+	decisions, err := ordinary.ordinaryDecisions(paths.inspect, paths.Settings.Physical, scripts, excludedScripts)
 	if err != nil {
 		return nil, err
 	}
-	requests, err := files.fileRequests()
-	if err != nil {
-		return nil, err
-	}
-	settings, err := input.Settings.Files(requests)
-	if err != nil {
-		return nil, err
-	}
-	decisions, err := ordinary.ordinaryDecisions(input.Context == reconcile.ContextInspect, input.Settings.Physical, input.InstalledHookUses, input.Scripts, input.ExcludedScripts)
-	if err != nil {
-		return nil, err
-	}
-	decisions = append(decisions, settings...)
+	decisions = append(decisions, paths.files...)
 	slices.SortFunc(decisions, compareManagedPathDecisions)
-	if replace != nil && len(decisions) == 0 {
+	if replace := ordinary.replace; replace != nil && len(decisions) == 0 {
 		return nil, fmt.Errorf("no declared file placement for %s on the selected targets", replace.Declaration())
 	}
 	return canonicalManagedPathDecisions(decisions)

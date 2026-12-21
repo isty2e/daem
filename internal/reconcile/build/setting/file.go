@@ -29,38 +29,49 @@ type File struct {
 	Inventory          bool
 	Collision          bool
 	PreviousUnselected bool
-	ProtectInstalled   control.Finding
 	Membership, Source control.Finding
-	Exclusion          control.Finding
 }
 
-// Files omits only an incorporated transition or a covered inventory site.
-// Every other selected file gets one checked outcome.
-func (c Control) Files(files []File) ([]reconcile.ManagedPathDecisionInput, error) {
+// Files settles ownership changes before ordinary key planning. Supply the
+// selected files and mode plan from the same declarations and target scope.
+// Inventory and explicit replacement have no mode changes.
+func (c Control) Files(files []File, plan ModePlan) (Control, []reconcile.ManagedPathDecisionInput, error) {
+	c, err := c.resolveModes(plan)
+	if err != nil {
+		return Control{}, nil, err
+	}
 	decisions := make([]reconcile.ManagedPathDecisionInput, 0, len(files))
 	for _, file := range files {
-		request := file.Installation
-		facts := request.Facts
+		facts := file.Installation.Facts
 		if !aggregate.IsAgentConfigDocumentSubject(facts.Subject) {
-			return nil, fmt.Errorf("configuration file requires a document subject")
+			return Control{}, nil, fmt.Errorf("configuration file requires a document subject")
 		}
 		if !file.Inventory && c.Incorporated(facts.Subject) {
 			continue
 		}
 		decision, err := c.assessFile(file)
 		if err != nil {
-			return nil, err
+			return Control{}, nil, err
 		}
-		finding := c.fileControl(decision, file.Inventory, decision.Kind != reconcile.ManagedPathNoOp)
-		if finding.Covered && file.Inventory && file.Origin == DeclaredFile && facts.Previous == nil && file.Membership.Reason == "" && !file.Collision && file.Exclusion.Reason == "" {
+		finding := c.fileControl(decision, file.Inventory)
+		if finding.Covered && file.Inventory && file.Origin == DeclaredFile && facts.Previous == nil && file.Membership.Reason == "" && !file.Collision {
 			continue
 		}
 		if finding.Overrides(decision.Reason) {
 			decision = installation.Decide(decision, reconcile.ManagedPathBlocked, finding.Reason, finding.Detail)
 		}
+		if change := c.changes[facts.Subject]; change != nil && change.widening && change.block.Reason == "" {
+			switch decision.Kind {
+			case reconcile.ManagedPathBlocked:
+				change.block = Finding{Reason: decision.Reason, Detail: decision.Detail}
+			case reconcile.ManagedPathRecord:
+			default:
+				return Control{}, nil, fmt.Errorf("whole adoption can only record existing content")
+			}
+		}
 		decisions = append(decisions, decision)
 	}
-	return decisions, nil
+	return c, decisions, nil
 }
 
 func (c Control) assessFile(file File) (reconcile.ManagedPathDecisionInput, error) {
@@ -83,15 +94,9 @@ func (c Control) assessFile(file File) (reconcile.ManagedPathDecisionInput, erro
 		if file.Collision {
 			return blocked(reconcile.ReasonDestinationConflict, "managed destination is claimed by another projection subject")
 		}
-		if file.Exclusion.Reason != "" {
-			return blocked(file.Exclusion.Reason, file.Exclusion.Detail)
-		}
-		withdrawal := installation.Withdrawal{Facts: facts, Current: request.Current, Disposition: installation.Remove, RetireAbsent: departure.retirement, Hold: file.ProtectInstalled}
+		withdrawal := installation.Withdrawal{Facts: facts, Current: request.Current, Disposition: installation.Remove, RetireAbsent: departure.retirement}
 		return withdrawal.Assess(), nil
 	case DeclaredFile:
-		if file.Exclusion.Reason != "" {
-			return blocked(file.Exclusion.Reason, file.Exclusion.Detail)
-		}
 		if file.Collision {
 			return blocked(reconcile.ReasonDestinationConflict, "managed destination is owned by another projection subject")
 		}
@@ -105,20 +110,15 @@ func (c Control) assessFile(file File) (reconcile.ManagedPathDecisionInput, erro
 			return blocked(file.Source.Reason, file.Source.Detail)
 		}
 		if change := c.changes[facts.Subject]; change != nil && !file.Inventory {
-			adoption := change.adoption
-			if adoption == nil {
-				if change.block.Reason == "" {
-					return reconcile.ManagedPathDecisionInput{}, fmt.Errorf("missing ownership decision for %q", facts.Subject)
-				}
+			if change.block.Reason != "" {
 				return blocked(change.block.Reason, change.block.Detail)
 			}
-			if request.Replace || facts.Previous != nil || adoption.Destination != facts.Destination || adoption.Scope != facts.Scope ||
-				!slices.Equal(adoption.ConsumerTargets, facts.ConsumerTargets) || adoption.DesiredHash != facts.DesiredHash ||
-				adoption.DesiredFileMode != facts.DesiredFileMode || adoption.LiveHash != request.Current.ContentHash() ||
-				adoption.LiveFileMode != request.Current.FileMode() || adoption.PermissionPolicy != facts.PermissionPolicy {
-				return reconcile.ManagedPathDecisionInput{}, fmt.Errorf("whole adoption disagrees with observed file or source")
+			if request.Replace || facts.Previous != nil || request.Current.Subject().IsZero() {
+				return reconcile.ManagedPathDecisionInput{}, fmt.Errorf("whole adoption requires an observed file without prior whole ownership")
 			}
-			return *adoption, nil
+			if !request.Current.Exists() {
+				return blocked(reconcile.ReasonDriftedOutput, "native whole adoption requires an existing document; it cannot create a replacement")
+			}
 		}
 		request.RetireAbsentPrevious = true
 		return request.Assess(), nil
@@ -127,7 +127,7 @@ func (c Control) assessFile(file File) (reconcile.ManagedPathDecisionInput, erro
 	}
 }
 
-func (c Control) fileControl(input reconcile.ManagedPathDecisionInput, inventory, transition bool) Finding {
+func (c Control) fileControl(input reconcile.ManagedPathDecisionInput, inventory bool) Finding {
 	check := func(subject topology.SubjectID, scope target.Scope, destination output.Destination, consumers []target.Target) Finding {
 		if len(consumers) != 1 {
 			return Finding{Reason: reconcile.ReasonOwnershipObservationMissing, Detail: "configuration file requires one target"}
@@ -139,7 +139,7 @@ func (c Control) fileControl(input reconcile.ManagedPathDecisionInput, inventory
 		if inventory {
 			return c.Inspect(subject, document, output.WholePathFootprint())
 		}
-		return c.Plan(subject, document, output.WholePathFootprint(), transition)
+		return c.Plan(subject, document, output.WholePathFootprint(), input.Kind != reconcile.ManagedPathNoOp)
 	}
 
 	if previous := input.Previous; previous != nil {

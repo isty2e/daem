@@ -8,14 +8,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 )
 
-func (record nativeJournalRecord) validateRemovalCoverage() error {
-	groups := make([]nativeDocumentBody, len(record.DocumentGroups))
-	for index, group := range record.DocumentGroups {
-		groups[index] = native16GroupBody(group)
-	}
-	return validateNativeRemovalCoverage(record.RemovalIntents, groups)
-}
-
 func (record nativeRuntimeRecord) validateRemovalCoverage() error {
 	groups := make([]nativeDocumentBody, len(record.DocumentGroups))
 	for index, group := range record.DocumentGroups {
