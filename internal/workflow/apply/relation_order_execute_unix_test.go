@@ -387,7 +387,7 @@ func TestRelationOrderObservationFailureSuppressesLaterDelegate(t *testing.T) {
 	}
 	runnerCalled := false
 	registryAttempts := 0
-	plan := testDelegatePlan(t, reconciliation.Delegates())
+	plan := testDelegatePlan(t, reconciliation.Delegates()).continuation
 	_, err = runAfterCarrierClaimRetirements(
 		t.Context(),
 		paths,

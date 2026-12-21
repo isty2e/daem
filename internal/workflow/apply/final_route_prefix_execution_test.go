@@ -179,9 +179,9 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 
 func TestFinalRoutePrefixPhaseContinuationRequiresEarlierForwardWork(t *testing.T) {
 	for _, mode := range []applyCarrierScheduleMode{applyCarrierScheduleNoOp, applyCarrierScheduleVerifyPending} {
-		plan := compileTestApplyContinuationPlan(t, applyScheduleInput{
+		plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{
 			carrierRemovals: []applyCarrierScheduleFact{{ref: "carrier", mode: mode}},
-		}, false)
+		}).continuation
 		if plan.finalRoutePlan.phaseEstablished != (mode == applyCarrierScheduleVerifyPending) {
 			t.Fatalf("unexpected forward phase after carrier removal mode %d", mode)
 		}
@@ -190,22 +190,23 @@ func TestFinalRoutePrefixPhaseContinuationRequiresEarlierForwardWork(t *testing.
 	_, base := finalRoutePrefixMixedPlan(t)
 	input := applyScheduleInput{
 		hasGlobalRetirement: true,
-		finalRoutes:         base.finalRoutePlan.routes,
+		finalRoutes:         base.continuation.finalRoutePlan.routes,
 	}
-	plan := compileTestApplyContinuationPlan(t, input, false)
+	plan := mustCompileSyntheticApplySchedule(t, input).continuation
 	if !plan.finalRoutePlan.phaseEstablished {
 		t.Fatal("global retirement did not bind final routes to the established forward phase")
 	}
 	if plan.finalRoutePlan.statefileInitiallyBound {
 		t.Fatal("unbound final-route statefile authority was reported as initially bound")
 	}
-	boundPlan := compileTestApplyContinuationPlan(t, input, true)
+	input.handoffRemovals = []applyCarrierScheduleFact{{ref: "handoff", mode: applyCarrierScheduleVerifyPending}}
+	boundPlan := mustCompileSyntheticApplySchedule(t, input).continuation
 	if !boundPlan.finalRoutePlan.statefileInitiallyBound {
 		t.Fatal("bound final-route statefile authority was not retained in plan identity")
 	}
 }
 
-func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyContinuationPlan) {
+func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyForwardEffectSchedule) {
 	t.Helper()
 	root := t.TempDir()
 	manifestPath := filepath.Join(root, "daem.toml")
@@ -266,20 +267,5 @@ func finalRoutePrefixMixedPlan(t *testing.T) (commandPlan, applyContinuationPlan
 		t.Fatalf("rejected route facts = %#v, want one rejection", rejected)
 	}
 	input.finalRoutes[0].preflight = rejected[0].preflight
-	return planned, compileTestApplyContinuationPlan(t, input, false)
-}
-
-func compileTestApplyContinuationPlan(
-	t *testing.T,
-	input applyScheduleInput,
-	initiallyBound bool,
-) applyContinuationPlan {
-	t.Helper()
-	var builder operationplan.EffectStructureBuilder
-	statefile := applyStatefileSchedule{builder: &builder, bound: initiallyBound}
-	plan, err := compileApplyContinuationPlan(&builder, &statefile, input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return plan
+	return planned, mustCompileSyntheticApplySchedule(t, input)
 }

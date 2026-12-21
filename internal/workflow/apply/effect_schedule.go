@@ -29,7 +29,6 @@ type applyForwardEffectSchedule struct {
 
 type applyContinuationPlan struct {
 	segment                 operationplan.EffectNode
-	structure               operationplan.EffectStructure
 	phaseEstablished        bool
 	carrierPhaseEstablished bool
 	statefileInitiallyBound bool
@@ -57,10 +56,13 @@ func bindApplyContinuationPlans(reconciliation reconcile.Result, prepared, curre
 }
 
 func (plan applyContinuationPlan) equal(other applyContinuationPlan) bool {
+	if !plan.available || !other.available {
+		return plan.available == other.available
+	}
 	return plan.statefileInitiallyBound == other.statefileInitiallyBound &&
 		plan.phaseEstablished == other.phaseEstablished &&
 		plan.carrierPhaseEstablished == other.carrierPhaseEstablished &&
-		plan.structure.Equal(other.structure) &&
+		plan.segment.Equal(other.segment) &&
 		carrierRemovalScheduleFactsEqual(plan.carrierRemovals, other.carrierRemovals) &&
 		plan.finalRoutePlan.equal(other.finalRoutePlan)
 }

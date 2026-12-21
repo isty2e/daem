@@ -32,8 +32,7 @@ func TestCarrierRemovalRejectsStateDirReplacementBeforePostAttemptPersistence(t 
 		},
 	})
 
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	result, err := input.run(t.Context())
 	if fixture.executorCalls != 1 {
 		t.Fatalf("carrier removal runner calls = %d, want 1: %v", fixture.executorCalls, err)
 	}

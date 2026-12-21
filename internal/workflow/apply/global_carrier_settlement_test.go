@@ -60,9 +60,9 @@ func TestFinalRouteBindingRejectsSemanticChangeWithSameOrderingIdentity(t *testi
 		t.Fatalf("test actions do not share ordering identity with distinct semantics: %#v / %#v", current, changed)
 	}
 	plan := func(action reconcile.RelationAction) applyContinuationPlan {
-		return compileTestApplyContinuationPlan(t, applyScheduleInput{finalRoutes: []applyRouteScheduleFact{{
+		return mustCompileSyntheticApplySchedule(t, applyScheduleInput{finalRoutes: []applyRouteScheduleFact{{
 			ref: "apply/final/route/0", action: action,
-		}}}, false)
+		}}}).continuation
 	}
 	if err := bindApplyFinalRoutePlans(plan(current), plan(changed)); err == nil {
 		t.Fatal("final route binding ignored a change in action semantics")
@@ -333,11 +333,7 @@ func interruptedGlobalPromotions(t *testing.T) (daempaths.Paths, stateauthority.
 			},
 		})
 	}
-	plan := compileTestApplyContinuationPlan(
-		t,
-		applyScheduleInput{finalRoutes: routes},
-		false,
-	)
+	plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{finalRoutes: routes})
 	options := testRunOptions(t, paths, plan, runOptions{acceptVisibilityChanges: func(context.Context) error { return nil }})
 	options.ownerReferences = append(options.ownerReferences, mustObservedPathReference(t, paths.StatefilePath))
 	return paths, owner, current, options

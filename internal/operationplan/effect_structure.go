@@ -471,10 +471,12 @@ func validateEffectReference(label string, value string) error {
 // Equal reports exact structural equality, including references, order,
 // alternatives, repetitions, forward phases, and follow-up relations.
 func (structure EffectStructure) Equal(other EffectStructure) bool {
-	return equalEffectNode(structure.root, other.root)
+	return structure.root.Equal(other.root)
 }
 
-func equalEffectNode(left EffectNode, right EffectNode) bool {
+// Equal compares the structure of two segments, including order and references.
+// Check compilation of each enclosing plan before relying on the comparison.
+func (left EffectNode) Equal(right EffectNode) bool {
 	if left.kind != right.kind ||
 		left.step != right.step ||
 		left.choiceID != right.choiceID ||
@@ -485,7 +487,7 @@ func equalEffectNode(left EffectNode, right EffectNode) bool {
 		return false
 	}
 	for index := range left.children {
-		if !equalEffectNode(left.children[index], right.children[index]) {
+		if !left.children[index].Equal(right.children[index]) {
 			return false
 		}
 	}

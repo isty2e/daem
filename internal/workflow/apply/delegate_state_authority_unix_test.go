@@ -70,7 +70,7 @@ func TestDelegateValidatesStateDirBeforeEveryInvocation(t *testing.T) {
 	movedStateDir := paths.StateDir + "-moved"
 	delegateCalls := 0
 	replaced := false
-	effects := testScheduledEffects(t, barrier, paths.StatefilePath, testDelegatePlan(t, planned.Reconciliation.Delegates()).structure)
+	effects := testScheduledEffects(t, barrier, paths.StatefilePath, testDelegatePlan(t, planned.Reconciliation.Delegates()).full)
 	authority := effects.authority
 	authority.reservation = replaceAfterFirstDelegateReservation{
 		inner: authority.reservation,

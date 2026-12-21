@@ -127,8 +127,7 @@ func TestInvocationStateCodecPreservesNativeStateAroundCarrierRemoval(t *testing
 				saveInvocationState(t, fixture.statePath, current, codec)
 				input := fixture.input(t)
 				input.StatefileCodec = codec
-				plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-				result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+				result, err := input.run(t.Context())
 				if err != nil {
 					t.Fatal(err)
 				}

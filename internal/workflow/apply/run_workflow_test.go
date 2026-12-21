@@ -20,7 +20,6 @@ import (
 	hookcodec "github.com/isty2e/daem/internal/realization/aggregate/codec/hook"
 	"github.com/isty2e/daem/internal/realization/lock/refine"
 	"github.com/isty2e/daem/internal/realization/lock/snapshottest"
-	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	targetpkg "github.com/isty2e/daem/internal/target"
 	targetselection "github.com/isty2e/daem/internal/target/selection"
@@ -144,7 +143,7 @@ func TestRunWithOptionsRejectsUnavailableEffectPlanBeforeWrites(t *testing.T) {
 	selection := applySelection(t, []string{"codex"})
 	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
 
-	empty := testDelegatePlan(t, nil)
+	empty := mustCompileSyntheticApplySchedule(t, applyScheduleInput{}).continuation
 	_, err := runWithOptions(
 		context.Background(),
 		paths,
@@ -223,7 +222,7 @@ func TestRunWithOptionsRejectsCarrierContinuationMismatchBeforeStatefileAuthorit
 	selection := applySelection(t, []string{"codex"})
 	assessment := buildManagedApplyAssessment(t, paths, resources, locked, selection, false)
 	fixture := newWorkflowFixture(t, targetpkg.ScopeProject)
-	plan := scheduledCarrierRemovalTestPlan(t, []carrierabsence.Action{fixture.action})
+	plan := fixture.input(t).plan
 
 	_, err := runWithOptions(
 		t.Context(),

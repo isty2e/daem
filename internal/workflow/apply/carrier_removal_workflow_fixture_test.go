@@ -282,14 +282,27 @@ func newWorkflowFixtureAtPaths(
 	}
 }
 
-func (fixture *workflowFixture) input(t *testing.T) carrierRemovalInput {
-	t.Helper()
-	actions := []carrierabsence.Action{fixture.action}
-	return fixture.inputFor(t, actions, scheduledCarrierRemovalTestPlan(t, actions))
+type scheduledRemoval struct {
+	carrierRemovalInput
+	plan applyContinuationPlan
 }
 
-func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.Action, plan applyContinuationPlan) carrierRemovalInput {
+func (input scheduledRemoval) run(ctx context.Context) (carrierRemovalResult, error) {
+	return runScheduledCarrierRemovals(ctx, input.carrierRemovalInput, input.plan, input.plan)
+}
+
+func (fixture *workflowFixture) input(t *testing.T) scheduledRemoval {
 	t.Helper()
+	return fixture.inputFor(t, []carrierabsence.Action{fixture.action}, projectCarrierRetirementCore)
+}
+
+func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.Action, owner projectCarrierRetirementOwner) scheduledRemoval {
+	t.Helper()
+	facts, err := applyCarrierScheduleFactsForOwner(actions, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts})
 	registry := fixture.globalClaims
 	stateDir := filepath.Dir(fixture.statePath)
 	barrier, err := recoverygate.NewEffectAuthority(t.Context(), daempaths.Paths{
@@ -300,9 +313,9 @@ func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.
 	if err != nil {
 		t.Fatalf("capture carrier-removal recovery barrier: %v", err)
 	}
-	effects := testScheduledEffects(t, barrier, fixture.statePath, plan.structure)
+	effects := testScheduledEffects(t, barrier, fixture.statePath, schedule.full)
 	fixture.validateStateDir = effects.forward.ValidateStateDir
-	return carrierRemovalInput{
+	input := carrierRemovalInput{
 		StatefileCodec: statefile.DefaultPhysicalCodec(),
 		SelectedRoot:   fixture.root,
 		Current:        fixture.current,
@@ -379,6 +392,7 @@ func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.
 		ValidateBeforeEffects: effects.ValidateBefore,
 		StatefileAuthority:    effects.authority,
 	}
+	return scheduledRemoval{carrierRemovalInput: input, plan: schedule.continuation}
 }
 
 func (fixture *workflowFixture) persistedState(t *testing.T) durable.Snapshot {

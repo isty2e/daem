@@ -47,14 +47,14 @@ func TestDelegateHandoffDistinguishesBlockedFromScheduledAtEqualCost(t *testing.
 	selection := applyMCPSelection(t)
 	blocked := testDelegatePlan(t, applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerMissing))
 	scheduled := testDelegatePlan(t, applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerAvailable))
-	reserved, err := blocked.structure.ReservationDemand()
+	reserved, err := blocked.full.ReservationDemand()
 	if err != nil || reserved.DescendantFileCommits() != 1 {
 		t.Fatalf("blocked delegate must persist an attempt: %#v, %v", reserved, err)
 	}
-	if demand, err := scheduled.structure.ReservationDemand(); err != nil || demand != reserved {
+	if demand, err := scheduled.full.ReservationDemand(); err != nil || demand != reserved {
 		t.Fatalf("scheduled delegate: %#v, %v; want %#v", demand, err, reserved)
 	}
-	if blocked.equal(scheduled) {
+	if blocked.continuation.equal(scheduled.continuation) {
 		t.Fatal("equal capacity hid a change in permission to launch the runner")
 	}
 }

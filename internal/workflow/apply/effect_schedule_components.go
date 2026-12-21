@@ -241,14 +241,8 @@ func compileApplyContinuationPlan(
 		))
 	}
 
-	segment := operationplan.EffectSequence(nodes...)
-	structure, err := builder.Compile(builder.ForwardPhase("apply/continuation", segment))
-	if err != nil {
-		return applyContinuationPlan{}, err
-	}
 	return applyContinuationPlan{
-		segment:                 segment,
-		structure:               structure,
+		segment:                 operationplan.EffectSequence(nodes...),
 		phaseEstablished:        input.coreChanged,
 		carrierPhaseEstablished: carrierPhaseEstablished,
 		statefileInitiallyBound: initiallyBound,

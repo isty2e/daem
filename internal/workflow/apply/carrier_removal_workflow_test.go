@@ -19,14 +19,13 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
-	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/target"
 )
 
 func TestRunRetiresProjectClaimOnlyAfterVerifiedAbsence(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -64,7 +63,7 @@ func TestGlobalRetirementProgressDistinguishesPossibleFromConfirmedSuccessor(t *
 					return durablecarrier.EmptyGlobalCarrierClaims(), globalCarrierSettlementClassifiedError{kind: mutationfs.FailureIndeterminateCommit}
 				}
 			}
-			result, err := runCarrierRemovals(t.Context(), input)
+			result, err := input.run(t.Context())
 			if !uncertain {
 				if err != nil {
 					t.Fatal(err)
@@ -93,13 +92,8 @@ func TestRunScheduledCarrierRemovalsRejectsInputSemanticMismatchBeforeBinding(
 	inputFixture := newWorkflowFixture(t, target.ScopeProject)
 	planFixture := newWorkflowFixture(t, target.ScopeProject)
 	input := inputFixture.input(t)
-	plan := scheduledCarrierRemovalTestPlan(t, planFixture.input(t).Actions)
-	result, err := runScheduledCarrierRemovals(
-		t.Context(),
-		input,
-		plan,
-		plan,
-	)
+	input.plan = planFixture.input(t).plan
+	result, err := input.run(t.Context())
 	if err == nil {
 		t.Fatal("semantic plan mismatch returned nil error")
 	}
@@ -124,9 +118,7 @@ func TestRunScheduledCarrierRemovalsRejectsUnavailableProjectRootBeforeBinding(
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	input := fixture.input(t)
 	input.ProjectRoot = nil
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	result, err := input.run(t.Context())
 	var failure *rootedpath.Failure
 	if !errors.As(err, &failure) || failure.Kind() != rootedpath.FailureRootUnavailable {
 		t.Fatalf("runScheduledCarrierRemovals error = %v, want unavailable project root", err)
@@ -138,30 +130,6 @@ func TestRunScheduledCarrierRemovalsRejectsUnavailableProjectRootBeforeBinding(
 			result.ActionCount,
 		)
 	}
-}
-
-func runCarrierRemovals(ctx context.Context, input carrierRemovalInput) (carrierRemovalResult, error) {
-	facts, err := applyCarrierScheduleFactsForOwner(input.Actions, projectCarrierRetirementCore)
-	if err != nil {
-		return carrierRemovalResult{}, err
-	}
-	schedule, err := compileApplySchedule(applyScheduleInput{carrierRemovals: facts})
-	if err != nil {
-		return carrierRemovalResult{}, err
-	}
-	return runScheduledCarrierRemovals(ctx, input, schedule.continuation, schedule.continuation)
-}
-
-func scheduledCarrierRemovalTestPlan(
-	t *testing.T,
-	actions []carrierabsence.Action,
-) applyContinuationPlan {
-	t.Helper()
-	facts, err := applyCarrierScheduleFactsForOwner(actions, projectCarrierRetirementCore)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts}).continuation
 }
 
 func TestRunPersistsCarrierRemovalWithControlBearingStateDir(t *testing.T) {
@@ -177,7 +145,7 @@ func TestRunPersistsCarrierRemovalWithControlBearingStateDir(t *testing.T) {
 		effectpostcondition.Set{},
 		observepostcondition.EvidenceState(""),
 	)
-	result, err := runCarrierRemovals(t.Context(), fixture.input(t))
+	result, err := fixture.input(t).run(t.Context())
 	if err != nil {
 		t.Fatalf("control-bearing carrier removal: %v", err)
 	}
@@ -213,7 +181,7 @@ func TestRunClassifiesPostAttemptProjectRootReplacementFromDurableRecord(
 		return observation
 	}
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error after project-root replacement")
 	}
@@ -259,7 +227,7 @@ func TestRunClassifiesPostAttemptProjectRootReplacementFromDurableRecord(
 func TestRunRetainsClaimAndPendingWhenRelationRemainsPresent(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	fixture.postObservation = exactCorrelation(t, fixture.expected)
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error")
 	}
@@ -287,7 +255,7 @@ func TestRunRetiresRelationOnlyClaimWhenFailedCommandIsFollowedByAbsence(t *test
 		HasExitCode: true,
 		ExitCode:    9,
 	}
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -307,9 +275,7 @@ func TestRunRetiresCoupledClaimWhenFailedCommandButAllPostconditionsSatisfied(t 
 		ExitCode:    9,
 	}
 	input := fixture.input(t)
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	result, err := input.run(t.Context())
 	if err != nil {
 		t.Fatalf("runScheduledCarrierRemovals returned error: %v", err)
 	}
@@ -334,9 +300,7 @@ func TestRunRetainsCoupledClaimWhenArtifactPostconditionIsUnsatisfied(t *testing
 	fixture := newCoupledWorkflowFixture(t, target.ScopeProject)
 	fixture.effectEvidence = observepostcondition.EvidenceUnsatisfied
 	input := fixture.input(t)
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	result, err := input.run(t.Context())
 	if err == nil {
 		t.Fatal("runScheduledCarrierRemovals returned nil error")
 	}
@@ -362,7 +326,7 @@ func TestRunRetainsCoupledClaimWhenArtifactEvidenceIsMissing(t *testing.T) {
 	fixture := newCoupledWorkflowFixture(t, target.ScopeProject)
 	fixture.effectEvidence = ""
 
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error")
 	}
@@ -386,7 +350,7 @@ func TestRunRetainsCoupledClaimWhenArtifactEvidenceIsMissing(t *testing.T) {
 func TestRunRetainsClaimWhenPostObservationIsStale(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	fixture.postObservation = staleCorrelation(t, fixture.expected)
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error")
 	}
@@ -403,7 +367,7 @@ func TestRunRetainsClaimWhenPostObservationIsStale(t *testing.T) {
 
 func TestRunRetiresGlobalClaimAfterClearingLocalPendingBoundary(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeGlobal)
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -424,9 +388,7 @@ func TestRunSettlesPendingRemovalFromFreshCurrentEvidenceWithoutReinvocation(t *
 			fixture := newCoupledWorkflowFixture(t, scope)
 			fixture.preparePendingSettlement(t)
 			input := fixture.input(t)
-			plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-			result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+			result, err := input.run(t.Context())
 			if err != nil {
 				t.Fatalf("runScheduledCarrierRemovals returned error: %v", err)
 			}
@@ -456,7 +418,7 @@ func TestRunRetainsPendingRemovalWhenCurrentEffectsAreNotSatisfied(t *testing.T)
 	fixture.preparePendingSettlement(t)
 	fixture.effectEvidence = observepostcondition.EvidenceUnsatisfied
 
-	result, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	result, err := fixture.input(t).run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error")
 	}
@@ -475,7 +437,7 @@ func TestRunRetainsPendingRemovalWithoutCurrentObserver(t *testing.T) {
 	input := fixture.input(t)
 	input.Observer = nil
 
-	result, err := runCarrierRemovals(context.Background(), input)
+	result, err := input.run(context.Background())
 	if err == nil {
 		t.Fatal("Run returned nil error")
 	}
@@ -496,7 +458,7 @@ func TestRunGlobalRegistryFailureNeverRestoresOrReinvokesHost(t *testing.T) {
 	) (durablecarrier.GlobalCarrierClaims, error) {
 		return durablecarrier.GlobalCarrierClaims{}, unavailable
 	}
-	result, err := runCarrierRemovals(t.Context(), input)
+	result, err := input.run(t.Context())
 	assertOnlyRemovalFailure(t, err, unavailable)
 	if fixture.executorCalls != 1 {
 		t.Fatalf("executor calls = %d, want 1", fixture.executorCalls)
@@ -521,9 +483,7 @@ func TestRunGlobalRegistryIndeterminateFailurePreservesPossibleSuccessor(t *test
 			kind: mutationfs.FailureIndeterminateCommit,
 		}
 	}
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+	result, err := input.run(t.Context())
 	if err == nil {
 		t.Fatal("runScheduledCarrierRemovals returned nil error")
 	}
@@ -542,7 +502,7 @@ func TestRunCancellationBeforeEntryCausesNoHostEffect(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	result, err := runCarrierRemovals(ctx, fixture.input(t))
+	result, err := fixture.input(t).run(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context cancellation", err)
 	}
@@ -557,7 +517,7 @@ func TestRunCancellationBeforeEntryCausesNoHostEffect(t *testing.T) {
 func TestRunRetriesRetainedPendingRemovalOnlyAfterFreshReentry(t *testing.T) {
 	fixture := newWorkflowFixture(t, target.ScopeProject)
 	fixture.postObservation = exactCorrelation(t, fixture.expected)
-	first, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	first, err := fixture.input(t).run(context.Background())
 	if err == nil {
 		t.Fatal("first Run returned nil error")
 	}
@@ -567,7 +527,7 @@ func TestRunRetriesRetainedPendingRemovalOnlyAfterFreshReentry(t *testing.T) {
 
 	fixture.current = first.State
 	fixture.postObservation = missingCorrelation(t, fixture.expected)
-	second, err := runCarrierRemovals(context.Background(), fixture.input(t))
+	second, err := fixture.input(t).run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run returned error: %v", err)
 	}

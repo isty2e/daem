@@ -391,7 +391,7 @@ func TestPostApplyCarrierRemovalRejectsStaleGlobalRegistryWithoutLosingBaseline(
 		t.Fatal(err)
 	}
 	input := fixture.input(t)
-	continuation := scheduledCarrierRemovalTestPlan(t, []carrierabsence.Action{fixture.action})
+	continuation := input.plan
 	result, err := runAfterCarrierClaimRetirements(
 		t.Context(),
 		paths,

@@ -132,12 +132,7 @@ func TestProjectCarrierRetirementRetainsTruthfulStateAcrossValidationFailure(t *
 			fixture := newWorkflowFixture(t, target.ScopeProject)
 			fixture.action = alreadyAbsentWorkflowAction(t, fixture)
 			actions := []carrierabsence.Action{fixture.action}
-			facts, err := applyCarrierScheduleFactsForOwner(actions, projectCarrierRetirementContinuation)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan := mustCompileSyntheticApplySchedule(t, applyScheduleInput{carrierRemovals: facts}).continuation
-			input := fixture.inputFor(t, actions, plan)
+			input := fixture.inputFor(t, actions, projectCarrierRetirementContinuation)
 			failure := errors.New("injected retirement validation failure")
 			failOn := 1
 			if phase == "after commit" {
@@ -146,7 +141,7 @@ func TestProjectCarrierRetirementRetainsTruthfulStateAcrossValidationFailure(t *
 			input.StatefileAuthority.reservation = retirementValidationReservation{
 				statefileEffectReservation: input.StatefileAuthority.reservation, failOn: failOn, failure: failure,
 			}
-			result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+			result, err := input.run(t.Context())
 			if !errors.Is(err, failure) {
 				t.Fatalf("retirement error = %v", err)
 			}
@@ -158,8 +153,8 @@ func TestProjectCarrierRetirementRetainsTruthfulStateAcrossValidationFailure(t *
 				t.Fatal("retirement lost its durable state or manufactured a host attempt")
 			}
 			if !committed {
-				input = fixture.inputFor(t, actions, plan)
-				retry, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
+				input = fixture.inputFor(t, actions, projectCarrierRetirementContinuation)
+				retry, err := input.run(t.Context())
 				if err != nil || retry.ActionCount != 1 || len(retry.State.ManagedCarrierClaims()) != 0 {
 					t.Fatalf("metadata retry failed: actions=%d: %v", retry.ActionCount, err)
 				}
