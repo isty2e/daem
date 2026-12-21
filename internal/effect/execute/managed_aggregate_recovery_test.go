@@ -388,6 +388,7 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 	}
 	effects := managedMCPAggregateEffects(t, aggregate.ExistingDocument(beforeContent), []mcpEffectSpec{
 		{serverID: "alpha", command: "alpha-command"},
+		{serverID: "beta", command: "beta-command"},
 	})
 	paths := managedAggregateTestPaths(root, dataDir)
 
@@ -450,7 +451,12 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 		t.Fatalf("blocked recovery journal entries = %d, error = %v; want retained evidence", len(entries), err)
 	}
 
+	var visited []int
 	if err := executeRecoveryPlanWithOptionsForTest(context.Background(), recoveryPlan, paths, RecoveryOptions{
+		beforeHostAction: func(index int) error {
+			visited = append(visited, index)
+			return nil
+		},
 		Resolver:    destinationResolver(paths),
 		Codecs:      testAggregateCodecs(),
 		StateCodec:  testStateCodec(),
@@ -463,7 +469,11 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read restored config: %v", err)
 	}
+	if !reflect.DeepEqual(visited, []int{0, 1}) {
+		t.Fatalf("shared document restoration visits = %v, want [0 1]", visited)
+	}
 	assertJSONMCPEntryAbsent(t, restored, "alpha")
+	assertJSONMCPEntryAbsent(t, restored, "beta")
 	assertNoActiveRecoveryOperation(t, paths.RecoveryDir)
 }
 

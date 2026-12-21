@@ -4,12 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
-
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
-
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -40,18 +37,6 @@ type RestorationAction struct {
 
 type RestorationOwnershipGuard func(context.Context, RestorationAction, mutationnamespace.Destination, recovery.RestorationEffects) error
 
-type recoveryAggregateActionGroup struct {
-	indexes     []int
-	destination mutationnamespace.Destination
-}
-
-type recoveryHostExecutionPlan struct {
-	resolvedDestinations []mutationnamespace.Destination
-	aggregateGroups      map[int]recoveryAggregateActionGroup
-	aggregateMembers     map[int]struct{}
-	visitOrder           []int
-}
-
 func ParseRestorationDestination(scope target.Scope, value string) (output.Destination, error) {
 	destination, err := output.Parse(value)
 	if err != nil {
@@ -65,15 +50,12 @@ func ParseRestorationDestination(scope target.Scope, value string) (output.Desti
 
 func (action RestorationAction) validateAggregateCorrelation() error {
 	if action.ContentPath == "" {
-		if action.AggregateContract != nil {
-			return fmt.Errorf("aggregate contract has no content path")
-		}
-		return nil
+		return fmt.Errorf("rollback stage mixes aggregate and whole-path recovery actions")
 	}
 	if action.AggregateContract == nil {
 		return fmt.Errorf("content path %q has no aggregate contract", action.ContentPath)
 	}
-	contract := action.AggregateContract.Clone()
+	contract := *action.AggregateContract
 	if err := contract.Validate(); err != nil {
 		return fmt.Errorf("aggregate contract: %w", err)
 	}
@@ -128,98 +110,28 @@ func OrderRestorationActions(actions []RestorationAction) []RestorationAction {
 	return ordered
 }
 
-func prepareRecoveryHostExecutionPlan(
-	authority *Restoration,
-	actions []RestorationAction,
-) (recoveryHostExecutionPlan, error) {
-	resolvedDestinations := make([]mutationnamespace.Destination, len(actions))
-	aggregateGroups := make(map[int]recoveryAggregateActionGroup)
-	aggregateGroupByDestination := make(map[string]int)
-	aggregateMembers := make(map[int]struct{})
-	for index, action := range actions {
-		if err := action.validateAggregateCorrelation(); err != nil {
-			return recoveryHostExecutionPlan{}, fmt.Errorf("recovery action %d: %w", index, err)
-		}
-		logical, err := ParseRestorationDestination(action.Scope, action.Destination)
-		if err != nil {
-			return recoveryHostExecutionPlan{}, err
-		}
-		destination, err := authority.operation.destinations.Resolve(action.Scope, logical)
-		if err != nil {
-			return recoveryHostExecutionPlan{}, err
-		}
-		resolvedDestinations[index] = destination
-		if action.ContentPath == "" {
-			continue
-		}
-		destinationKey := filepath.Clean(destination.HostPath())
-		firstIndex, present := aggregateGroupByDestination[destinationKey]
-		if !present {
-			firstIndex = index
-			aggregateGroupByDestination[destinationKey] = firstIndex
-			aggregateGroups[firstIndex] = recoveryAggregateActionGroup{destination: destination}
-		}
-		group := aggregateGroups[firstIndex]
-		group.indexes = append(group.indexes, index)
-		aggregateGroups[firstIndex] = group
-		aggregateMembers[index] = struct{}{}
-	}
-	visitOrder := make([]int, 0, len(actions))
-	for index := range actions {
-		if group, present := aggregateGroups[index]; present {
-			for _, memberIndex := range group.indexes {
-				visitOrder = append(visitOrder, memberIndex)
-			}
-			continue
-		}
-		if _, grouped := aggregateMembers[index]; grouped {
-			continue
-		}
-		visitOrder = append(visitOrder, index)
-	}
-	return recoveryHostExecutionPlan{
-		resolvedDestinations: resolvedDestinations,
-		aggregateGroups:      aggregateGroups,
-		aggregateMembers:     aggregateMembers,
-		visitOrder:           visitOrder,
-	}, nil
-}
-
-func executeRecoveryHostActionPlan(
+func (authority *Restoration) Execute(
 	ctx context.Context,
-	authority *Restoration,
 	budget *physicalwork.Budget,
-	actions []RestorationAction,
-	staged []hostRollbackEntry,
-	plan recoveryHostExecutionPlan,
 	beforeAction func(int) error,
 	ownershipGuard RestorationOwnershipGuard,
-	codecs aggregate.CodecCatalog,
 	gate applyprogram.VisibilityGate,
 ) error {
-	if len(actions) != len(staged) {
-		return fmt.Errorf("recovery action count %d does not match staged precondition count %d", len(actions), len(staged))
+	if authority == nil || authority.operation == nil {
+		return fmt.Errorf("recovery restoration stage is unavailable")
 	}
-	for index, action := range actions {
-		if group, present := plan.aggregateGroups[index]; present {
-			_, err := executeRecoveryAggregateActionGroup(
-				ctx,
-				authority,
-				budget,
-				actions,
-				staged,
-				group,
-				beforeAction,
-				ownershipGuard,
-				codecs,
-				gate,
-			)
-			if err != nil {
-				return err
-			}
+	if budget == nil {
+		return fmt.Errorf("recovery restoration requires its selected execution allocation")
+	}
+	for index, entry := range authority.entries {
+		if index != entry.members[0].actionIndex {
 			continue
 		}
-		if _, grouped := plan.aggregateMembers[index]; grouped {
+		action := entry.members[0].action
+		if action.ContentPath != "" {
+			if err := authority.executeAggregate(ctx, budget, entry, beforeAction, ownershipGuard, gate); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -234,10 +146,10 @@ func executeRecoveryHostActionPlan(
 			return fmt.Errorf("validate recovery host action %d authority: %w", index, err)
 		}
 
-		destination := plan.resolvedDestinations[index]
+		destination := entry.destination
 		// An existing tree is revalidated after its replacement has been prepared.
-		if !(action.Kind == recovery.ActionKindRestoreWrite && action.BackupKind == recovery.PathKindDirectory && staged[index].kind == recovery.PathKindDirectory) {
-			if err := refreshStagedRecoveryDestination(ctx, authority, budget, &staged[index]); err != nil {
+		if !(action.Kind == recovery.ActionKindRestoreWrite && action.BackupKind == recovery.PathKindDirectory && entry.stagedState.kind == recovery.PathKindDirectory) {
+			if err := refreshStagedRecoveryDestination(ctx, authority, budget, entry); err != nil {
 				return fmt.Errorf("validate recovery host action %d baseline: %w", index, err)
 			}
 		}
@@ -254,8 +166,8 @@ func executeRecoveryHostActionPlan(
 				if err != nil {
 					return err
 				}
-				if staged[index].existed {
-					fileMode = staged[index].fileMode
+				if entry.stagedState.existed {
+					fileMode = entry.stagedState.fileMode
 				}
 				content, err := backup.ReadFile(ctx)
 				if err != nil {
@@ -264,16 +176,16 @@ func executeRecoveryHostActionPlan(
 				if ownershipGuard != nil {
 					current := aggregate.AbsentDocument()
 					var mode *recovery.PermissionMode
-					if staged[index].existed {
-						if err := admitRecoveryObservation(budget, staged[index].kind, staged[index].stagedWork); err != nil {
+					if entry.stagedState.existed {
+						if err := admitRecoveryObservation(budget, entry.stagedState.kind, entry.stagedWork); err != nil {
 							return err
 						}
-						baseline, err := staged[index].backup.ReadFile(ctx, max(int64(1), staged[index].stagedWork.Bytes()))
+						baseline, err := entry.backup.ReadFile(ctx, max(int64(1), entry.stagedWork.Bytes()))
 						if err != nil {
 							return fmt.Errorf("read staged restoration baseline: %w", err)
 						}
 						current = aggregate.ExistingDocument(baseline)
-						mode = recovery.NewPermissionMode(staged[index].fileMode)
+						mode = recovery.NewPermissionMode(entry.stagedState.fileMode)
 					}
 					effects, err := recovery.NewFileRestorationEffects(current, mode, aggregate.ExistingDocument(content), recovery.NewPermissionMode(fileMode))
 					if err != nil {
@@ -286,24 +198,24 @@ func executeRecoveryHostActionPlan(
 				if err := authority.control.Validate(ctx); err != nil {
 					return fmt.Errorf("validate recovery host action %d semantics: %w", index, err)
 				}
-				staged[index].attempted = true
-				staged[index].effectState = recoveryFileState(content, fileMode)
-				staged[index].effectKnown = true
+				entry.attempted = true
+				entry.effectState = recoveryFileState(content, fileMode)
+				entry.effectKnown = true
 				published, err := authority.operation.CommitFileAgainst(
 					ctx,
 					destination,
 					content,
 					fileMode,
-					staged[index].existed,
-					staged[index].identity,
+					entry.stagedState.existed,
+					entry.identity,
 				)
-				staged[index].publishedFile = published
+				entry.publishedFile = published
 				if err != nil {
 					return fmt.Errorf("restore file %q: %w", action.Destination, err)
 				}
 			case recovery.PathKindDirectory:
 				if ownershipGuard != nil {
-					effects, err := recovery.NewWholePathRestorationEffects(staged[index].existed, true)
+					effects, err := recovery.NewWholePathRestorationEffects(entry.stagedState.existed, true)
 					if err != nil {
 						return err
 					}
@@ -314,18 +226,18 @@ func executeRecoveryHostActionPlan(
 				if err := authority.control.Validate(ctx); err != nil {
 					return fmt.Errorf("validate recovery host action %d semantics: %w", index, err)
 				}
-				staged[index].attempted = true
+				entry.attempted = true
 				if err := authority.operation.restoreDirectoryAgainst(
 					ctx,
 					destination,
-					staged[index].stagedState,
-					staged[index].identity,
+					entry.stagedState,
+					entry.identity,
 					action.survivingMembers,
 					func(writer mutationfs.RootedTreeWriter) error {
 						hash, err := backup.restoreDirectory(ctx, writer, action.TreeModes)
 						if err == nil {
-							staged[index].effectState = recoveryWholePathState{existed: true, kind: recovery.PathKindDirectory, contentHash: string(hash)}
-							staged[index].effectKnown = true
+							entry.effectState = recoveryWholePathState{existed: true, kind: recovery.PathKindDirectory, contentHash: string(hash)}
+							entry.effectKnown = true
 						}
 						return err
 					},
@@ -337,7 +249,7 @@ func executeRecoveryHostActionPlan(
 			}
 		case recovery.ActionKindRestoreDelete:
 			if ownershipGuard != nil {
-				effects, err := recovery.NewWholePathRestorationEffects(staged[index].existed, false)
+				effects, err := recovery.NewWholePathRestorationEffects(entry.stagedState.existed, false)
 				if err != nil {
 					return err
 				}
@@ -348,14 +260,14 @@ func executeRecoveryHostActionPlan(
 			if err := authority.control.Validate(ctx); err != nil {
 				return fmt.Errorf("validate recovery host action %d semantics: %w", index, err)
 			}
-			staged[index].attempted = true
-			staged[index].effectState = recoveryWholePathState{}
-			staged[index].effectKnown = true
-			if err := authority.operation.RemoveAgainst(ctx, destination, staged[index].identity, staged[index].stagedState.fileHash()); err != nil {
+			entry.attempted = true
+			entry.effectState = recoveryWholePathState{}
+			entry.effectKnown = true
+			if err := authority.operation.RemoveAgainst(ctx, destination, entry.identity, entry.stagedState.fileHash()); err != nil {
 				return fmt.Errorf("delete restored path %q: %w", action.Destination, err)
 			}
 		}
-		if !staged[index].effectKnown {
+		if !entry.effectKnown {
 			return fmt.Errorf("recovery action for %q did not produce an exact whole-path postcondition", action.Destination)
 		}
 		if err := gate.AcceptAfter(ctx); err != nil {
@@ -373,67 +285,45 @@ func requiredBeforeFileMode(action RestorationAction) (os.FileMode, error) {
 	return action.BeforePathMode.FileMode(), nil
 }
 
-func executeRecoveryAggregateActionGroup(
+func (authority *Restoration) executeAggregate(
 	ctx context.Context,
-	authority *Restoration,
 	budget *physicalwork.Budget,
-	actions []RestorationAction,
-	staged []hostRollbackEntry,
-	group recoveryAggregateActionGroup,
+	group *hostRollbackEntry,
 	beforeAction func(int) error,
 	ownershipGuard RestorationOwnershipGuard,
-	codecs aggregate.CodecCatalog,
 	gate applyprogram.VisibilityGate,
-) (recoveryWholePathState, error) {
-	if len(group.indexes) == 0 {
-		return recoveryWholePathState{}, fmt.Errorf("aggregate recovery group is empty")
-	}
-	firstIndex := group.indexes[0]
-	firstAction := actions[firstIndex]
-	baselineWholeState := staged[firstIndex].stagedState
-	contracts := make([]aggregate.ProjectionContract, 0, len(group.indexes))
-	states := make([]aggregate.ProjectionState, 0, len(group.indexes))
-	for _, index := range group.indexes {
+) error {
+	codecs := authority.codecs
+	firstIndex, firstAction := group.members[0].actionIndex, group.members[0].action
+	baselineWholeState := group.stagedState
+	contracts := make([]aggregate.ProjectionContract, 0, len(group.members))
+	states := make([]aggregate.ProjectionState, 0, len(group.members))
+	for _, member := range group.members {
+		index, action := member.actionIndex, member.action
 		if err := ctx.Err(); err != nil {
-			return recoveryWholePathState{}, err
+			return err
 		}
 		if beforeAction != nil {
 			if err := beforeAction(index); err != nil {
-				return recoveryWholePathState{}, fmt.Errorf("before recovery host action %d: %w", index, err)
+				return fmt.Errorf("before recovery host action %d: %w", index, err)
 			}
-		}
-		action := actions[index]
-		if !staged[index].stagedState.sameContent(baselineWholeState) ||
-			staged[index].existed != staged[firstIndex].existed {
-			return recoveryWholePathState{}, fmt.Errorf(
-				"aggregate recovery group for %q has inconsistent whole-document preconditions",
-				firstAction.Destination,
-			)
-		}
-		if staged[index].existed &&
-			(staged[index].identity == nil || staged[firstIndex].identity == nil ||
-				!staged[index].identity.Equal(staged[firstIndex].identity)) {
-			return recoveryWholePathState{}, fmt.Errorf(
-				"aggregate recovery group for %q has inconsistent document identity",
-				firstAction.Destination,
-			)
 		}
 		if action.BeforePathExisted != firstAction.BeforePathExisted ||
 			action.BeforeParentExisted != firstAction.BeforeParentExisted ||
 			action.ExpectedAfter.PathExisted != firstAction.ExpectedAfter.PathExisted {
-			return recoveryWholePathState{}, fmt.Errorf(
+			return fmt.Errorf(
 				"aggregate recovery group for %q has inconsistent document facts",
 				firstAction.Destination,
 			)
 		}
-		contract := action.AggregateContract.Clone()
+		contract := *action.AggregateContract
 		projectionPresent := action.Kind == recovery.ActionKindRestoreWrite
 		var projection []byte
 		switch action.Kind {
 		case recovery.ActionKindRestoreWrite:
 			backup, err := authority.sources.For(action.backupRequest(index))
 			if err != nil {
-				return recoveryWholePathState{}, fmt.Errorf(
+				return fmt.Errorf(
 					"open projection backup for %q content path %q: %w",
 					action.Destination,
 					action.ContentPath,
@@ -442,7 +332,7 @@ func executeRecoveryAggregateActionGroup(
 			}
 			projection, err = backup.ReadFile(ctx)
 			if err != nil {
-				return recoveryWholePathState{}, fmt.Errorf(
+				return fmt.Errorf(
 					"read projection backup for %q content path %q: %w",
 					action.Destination,
 					action.ContentPath,
@@ -451,7 +341,7 @@ func executeRecoveryAggregateActionGroup(
 			}
 		case recovery.ActionKindRestoreDelete:
 		default:
-			return recoveryWholePathState{}, fmt.Errorf(
+			return fmt.Errorf(
 				"aggregate recovery action %d has unsupported kind %q",
 				index,
 				action.Kind,
@@ -464,42 +354,42 @@ func executeRecoveryAggregateActionGroup(
 			string(projection),
 		)
 		if err != nil {
-			return recoveryWholePathState{}, fmt.Errorf("aggregate recovery action %d baseline: %w", index, err)
+			return fmt.Errorf("aggregate recovery action %d baseline: %w", index, err)
 		}
 		contracts = append(contracts, contract)
 		states = append(states, state)
 	}
 	selection, err := aggregate.NewSelection(contracts)
 	if err != nil {
-		return recoveryWholePathState{}, fmt.Errorf("aggregate recovery selection: %w", err)
+		return fmt.Errorf("aggregate recovery selection: %w", err)
 	}
 	baseline, err := aggregate.NewSnapshot(firstAction.BeforePathExisted, selection, states)
 	if err != nil {
-		return recoveryWholePathState{}, fmt.Errorf("aggregate recovery baseline: %w", err)
+		return fmt.Errorf("aggregate recovery baseline: %w", err)
 	}
 	codec, ok := codecs.Lookup(selection.CodecContractID())
 	if !ok {
-		return recoveryWholePathState{}, fmt.Errorf("aggregate recovery codec %q is not admitted", selection.CodecContractID())
+		return fmt.Errorf("aggregate recovery codec %q is not admitted", selection.CodecContractID())
 	}
 	fileMode := aggregate.DocumentFileMode
 	if firstAction.BeforePathExisted {
 		fileMode, err = requiredBeforeFileMode(firstAction)
 		if err != nil {
-			return recoveryWholePathState{}, err
+			return err
 		}
 	}
-	for _, index := range group.indexes[1:] {
-		action := actions[index]
+	for _, member := range group.members[1:] {
+		action := member.action
 		if action.BeforePathExisted &&
 			(action.BeforePathMode == nil || action.BeforePathMode.FileMode().Perm() != fileMode.Perm()) {
-			return recoveryWholePathState{}, fmt.Errorf(
+			return fmt.Errorf(
 				"aggregate recovery group for %q has inconsistent document mode",
 				firstAction.Destination,
 			)
 		}
 	}
 	if err := gate.ValidateBefore(ctx); err != nil {
-		return recoveryWholePathState{}, fmt.Errorf(
+		return fmt.Errorf(
 			"validate aggregate recovery group at action %d authority: %w",
 			firstIndex,
 			err,
@@ -508,9 +398,9 @@ func executeRecoveryAggregateActionGroup(
 	if err := admitRecoveryObservation(
 		budget,
 		recovery.PathKindFile,
-		staged[firstIndex].stagedWork,
+		group.stagedWork,
 	); err != nil {
-		return recoveryWholePathState{}, fmt.Errorf(
+		return fmt.Errorf(
 			"admit aggregate recovery baseline observation: %w",
 			err,
 		)
@@ -525,7 +415,7 @@ func executeRecoveryAggregateActionGroup(
 		group.destination,
 		fileMode,
 		!firstAction.ExpectedAfter.PathExisted,
-		max(int64(1), staged[firstIndex].stagedWork.Bytes()),
+		max(int64(1), group.stagedWork.Bytes()),
 		func(existing []byte, mode os.FileMode, identity mutationfs.EntryIdentity) ([]byte, bool, error) {
 			exists := identity != nil
 			if err := validateRecoveryWholeFileInput(
@@ -537,11 +427,11 @@ func executeRecoveryAggregateActionGroup(
 			); err != nil {
 				return nil, true, err
 			}
-			if exists && !mutationfs.SameEntryObject(staged[firstIndex].identity, identity) {
+			if exists && !mutationfs.SameEntryObject(group.identity, identity) {
 				return nil, true, fmt.Errorf("aggregate recovery document %q changed entry identity after staging", firstAction.Destination)
 			}
-			for _, index := range group.indexes {
-				if err := validateRecoveryExpectedContentPath(actions[index], existing, exists, codecs); err != nil {
+			for _, member := range group.members {
+				if err := validateRecoveryExpectedContentPath(member.action, existing, exists, codecs); err != nil {
 					return nil, true, err
 				}
 			}
@@ -559,48 +449,40 @@ func executeRecoveryAggregateActionGroup(
 				return nil, true, err
 			}
 			if ownershipGuard != nil {
-				for _, index := range group.indexes {
-					if err := ownershipGuard(ctx, actions[index].clone(), group.destination, effects); err != nil {
-						return nil, true, fmt.Errorf("validate recovery host action %d ownership: %w", index, err)
+				for _, member := range group.members {
+					if err := ownershipGuard(ctx, member.action.clone(), group.destination, effects); err != nil {
+						return nil, true, fmt.Errorf("validate recovery host action %d ownership: %w", member.actionIndex, err)
 					}
 				}
 			}
 			if err := authority.control.Validate(ctx); err != nil {
 				return nil, true, fmt.Errorf("validate aggregate recovery group at action %d semantics: %w", firstIndex, err)
 			}
-			for _, index := range group.indexes {
-				staged[index].attempted = true
-			}
+			group.attempted = true
 			expected = rendered
 			expectedKnown = true
 			candidate := expected.Document()
 			return candidate.Content(), candidate.Exists(), nil
 		},
 	)
-	for _, index := range group.indexes {
-		staged[index].publishedFile = published
-	}
+	group.publishedFile = published
 	if mutationErr != nil {
 		if expectedKnown {
-			effectState := recoveryDocumentWholeState(expected.Document(), fileMode)
-			for _, index := range group.indexes {
-				staged[index].effectState = effectState
-				staged[index].effectKnown = true
-			}
-			return effectState, mutationErr
+			group.effectState = recoveryDocumentWholeState(expected.Document(), fileMode)
+			group.effectKnown = true
 		}
-		return recoveryWholePathState{}, mutationErr
+		return mutationErr
 	}
 	expectedWork, err := workmeasure.NewArtifactWork(0, int64(len(expected.Document().Content())))
 	if err != nil {
-		return recoveryWholePathState{}, err
+		return err
 	}
 	if err := admitRecoveryObservation(
 		budget,
 		recovery.PathKindFile,
 		expectedWork,
 	); err != nil {
-		return recoveryWholePathState{}, fmt.Errorf(
+		return fmt.Errorf(
 			"admit aggregate recovery postcondition observation: %w",
 			err,
 		)
@@ -610,30 +492,27 @@ func executeRecoveryAggregateActionGroup(
 		group.destination,
 		max(int64(1), expectedWork.Bytes()),
 	)
-	effectState := recoveryDocumentWholeState(expected.Document(), fileMode)
-	for _, index := range group.indexes {
-		staged[index].effectState = effectState
-		staged[index].effectKnown = true
-	}
+	group.effectState = recoveryDocumentWholeState(expected.Document(), fileMode)
+	group.effectKnown = true
 	if err != nil {
-		return effectState, err
+		return err
 	}
 	if !current.Equal(expected.Document()) {
-		return effectState, fmt.Errorf("aggregate recovery document postcondition failed")
+		return fmt.Errorf("aggregate recovery document postcondition failed")
 	}
 	postSnapshot, failure := codec.Read(current, selection)
 	if failure != nil {
-		return effectState, failure
+		return failure
 	}
 	if !postSnapshot.Equal(expected.Expected()) {
-		return effectState, fmt.Errorf("aggregate recovery selected postcondition failed")
+		return fmt.Errorf("aggregate recovery selected postcondition failed")
 	}
 	if err := gate.AcceptAfter(ctx); err != nil {
-		return effectState, fmt.Errorf(
+		return fmt.Errorf(
 			"accept aggregate recovery group at action %d visibility: %w",
 			firstIndex,
 			err,
 		)
 	}
-	return effectState, nil
+	return nil
 }

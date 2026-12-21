@@ -23,7 +23,6 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 )
 
@@ -42,7 +41,6 @@ type RecoveryOptions struct {
 	StateReader                 durable.SnapshotReader
 	Filesystem                  mutationfs.Store
 	reloadPlan                  func(context.Context, journal.PlanLoadOptions) (recovery.Plan, error)
-	mutationAuthority           *mutationAuthority
 	beforeHostAction            func(int) error
 	beforeRetirement            func() error
 	afterAuthorityClose         func() error
@@ -93,8 +91,10 @@ func ExecuteRecoveryPlanWithOptions(
 			)
 		}
 	}
-	if options.mutationAuthority != nil {
-		return fmt.Errorf("standalone active recovery cannot borrow mutation authority")
+	switch plan.Classification() {
+	case recovery.ClassificationCleanBefore, recovery.ClassificationCleanAfter, recovery.ClassificationNeedsRollback, recovery.ClassificationNeedsFinalize:
+	default:
+		return fmt.Errorf("active recovery classification %q is unsupported", plan.Classification())
 	}
 	authority, err := newRecoveryMutationAuthority(
 		paths,
@@ -106,395 +106,144 @@ func ExecuteRecoveryPlanWithOptions(
 	if err != nil {
 		return err
 	}
-	options.mutationAuthority = authority
-	execution, err := newActiveRecoveryExecutionForPlan(
-		plan,
-		activeRecoveryCallerStandalone,
-		options.beforeRetirement != nil,
-	)
-	if err != nil {
-		return errors.Join(err, authority.close())
-	}
 	defer func() {
-		closeAuthority := authority.close
+		closeErr := authority.close()
 		if options.afterAuthorityClose != nil {
-			closeAuthority = func() error {
-				return errors.Join(authority.close(), options.afterAuthorityClose())
-			}
+			closeErr = errors.Join(closeErr, options.afterAuthorityClose())
 		}
-		resultErr = execution.finish(resultErr, closeAuthority)
+		resultErr = errors.Join(resultErr, closeErr)
 	}()
 
-	prefix := activeRecoveryStandalonePrefixSteps()
-	if err := execution.runTerminalStep(prefix[0], func() error {
-		return authority.bindRecoveryJournal(paths.ManifestRoot, plan.OperationDir())
-	}); err != nil {
+	if err := authority.bindRecoveryJournal(paths.ManifestRoot, plan.OperationDir()); err != nil {
 		return err
 	}
-	if err := execution.runTerminalStep(prefix[1], func() error {
-		return authority.bindRecoveryStatefileSemanticEntry(paths.StatefilePath)
-	}); err != nil {
+	if err := authority.bindRecoveryStatefileSemanticEntry(paths.StatefilePath); err != nil {
 		return err
 	}
-	if err := execution.runTerminalStep(prefix[2], func() error {
-		journalFingerprint, err := plan.JournalAuthorityFingerprint()
-		if err != nil {
-			return err
-		}
-		return authority.setJournalExecutionBasis(
-			journalFingerprint,
-			options.ActiveJournalAuthority,
-		)
-	}); err != nil {
+	fingerprint, err := plan.JournalAuthorityFingerprint()
+	if err != nil {
 		return err
 	}
-	if err := execution.runTerminalStep(prefix[3], func() error {
-		return authority.validateJournalExecutionBasis(
-			ctx,
-			plan,
-			"before recovery execution",
-		)
-	}); err != nil {
+	if err := authority.setJournalExecutionBasis(fingerprint, options.ActiveJournalAuthority); err != nil {
 		return err
 	}
-	if err := execution.runTerminalStep(prefix[4], func() error {
-		if err := authority.removals.BindPlan(plan); err != nil {
-			return fmt.Errorf("bind recovery removal authority: %w", err)
-		}
-		return nil
-	}); err != nil {
+	if err := authority.validateJournalExecutionBasis(ctx, plan, "before recovery execution"); err != nil {
 		return err
 	}
-	if err := executeRecoveryPlanEffects(ctx, plan, paths, options, execution); err != nil {
+	if err := authority.removals.BindPlan(plan); err != nil {
+		return fmt.Errorf("bind recovery removal authority: %w", err)
+	}
+	if err := executeRecoveryPlanEffects(ctx, plan, paths, options, authority); err != nil {
 		return err
 	}
 
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-project-before-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			if err := authority.validateProjectSelection(paths.ManifestRoot); err != nil {
-				return fmt.Errorf("%w; recovery effects committed; recovery journal retained", err)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
+	if err := authority.validateProjectSelection(paths.ManifestRoot); err != nil {
+		return fmt.Errorf("%w; recovery effects committed; recovery journal retained", err)
 	}
-	visibilityGate := recoveryVisibilityGate(options)
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-visibility-before-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			if err := visibilityGate.ValidateBefore(ctx); err != nil {
-				return fmt.Errorf("%w; recovery effects committed; recovery journal retained", err)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
+	gate := recoveryVisibilityGate(options)
+	if err := gate.ValidateBefore(ctx); err != nil {
+		return fmt.Errorf("%w; recovery effects committed; recovery journal retained", err)
 	}
-	retirementPlan := recovery.Plan{}
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/reload-after-effects",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			var err error
-			retirementPlan, err = reloadRecoveryPlanAfterEffects(ctx, plan, options, authority)
-			if err != nil {
-				return fmt.Errorf("%w; recovery effects committed; recovery journal retained", err)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
+	retirementPlan, err := reloadRecoveryPlanAfterEffects(ctx, plan, options, authority)
+	if err != nil {
+		return fmt.Errorf("%w; recovery effects committed; recovery journal retained", err)
 	}
 	if options.beforeRetirement != nil {
-		if err := execution.runTerminalStep(
-			activeRecoveryStep{
-				id:   "active-recovery/outer/before-retirement",
-				kind: operationplan.EffectStepObservation,
-			},
-			func() error {
-				if err := options.beforeRetirement(); err != nil {
-					return fmt.Errorf("before recovery journal retirement: %w", err)
-				}
-				return nil
-			},
-		); err != nil {
-			return err
+		if err := options.beforeRetirement(); err != nil {
+			return fmt.Errorf("before recovery journal retirement: %w", err)
 		}
 	}
-	if err := authority.retireActiveJournal(ctx, retirementPlan, execution); err != nil {
+	if err := authority.retireActiveJournal(ctx, retirementPlan); err != nil {
 		return fmt.Errorf("retire recovery journal: %w", err)
 	}
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/accept-visibility",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			if err := visibilityGate.AcceptAfter(ctx); err != nil {
-				return fmt.Errorf("%w; recovery effects committed; recovery journal retired", err)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
+	if err := gate.AcceptAfter(ctx); err != nil {
+		return fmt.Errorf("%w; recovery effects committed; recovery journal retired", err)
 	}
-	return execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-project-after-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			if err := authority.validateProjectSelection(paths.ManifestRoot); err != nil {
-				return fmt.Errorf("%w; recovery effects committed; recovery journal retired", err)
-			}
-			return nil
-		},
-	)
+	if err := authority.validateProjectSelection(paths.ManifestRoot); err != nil {
+		return fmt.Errorf("%w; recovery effects committed; recovery journal retired", err)
+	}
+	return nil
 }
 
-func executeRecoveryPlanEffects(
-	ctx context.Context,
-	plan recovery.Plan,
-	paths Paths,
-	options RecoveryOptions,
-	execution *activeRecoveryExecution,
-) error {
-	if execution == nil {
-		return fmt.Errorf("active recovery execution is unavailable")
-	}
-	if err := execution.requirePlan(plan); err != nil {
-		return err
-	}
-	authority := options.mutationAuthority
+func executeRecoveryPlanEffects(ctx context.Context, plan recovery.Plan, paths Paths, options RecoveryOptions, authority *mutationAuthority) error {
 	if authority == nil {
 		return fmt.Errorf("recovery mutation authority is unavailable")
 	}
-	requiresOwnershipRegistry := plan.RequiresOwnershipSettlement()
-	var registryStore ownershipmutation.RegistryStore
-	var physicalAuthority mutation.PhysicalAuthoritySet
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/prepare-mutation-authority",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			if authority.ownershipRegistryBinder == nil {
-				authority.ownershipRegistryBinder = options.OwnershipRegistryBinder
-			}
-			if (requiresOwnershipRegistry || plan.RequiresHostWriteExclusion()) &&
-				authority.ownershipRegistry == nil &&
-				authority.ownershipRegistryBinder == nil {
-				return fmt.Errorf("recovery ownership registry binder is required")
-			}
-			if err := requireRecoveryGlobalBindings(authority, plan.GuardedActions()); err != nil {
-				return err
-			}
-			if !authority.control.StatefileBound() {
-				if err := authority.bindRecoveryStatefileSemanticEntry(paths.StatefilePath); err != nil {
-					return err
-				}
-			}
-			if requiresOwnershipRegistry {
-				if err := authority.bindOwnershipRegistry(paths.OwnershipRegistryPath); err != nil {
-					return err
-				}
-				var err error
-				registryStore, err = authority.rootedOwnershipRegistry()
-				if err != nil {
-					return err
-				}
-			} else if plan.RequiresHostWriteExclusion() {
-				if err := authority.bindOwnershipRegistryRead(paths.OwnershipRegistryPath); err != nil {
-					return err
-				}
-			}
-			var err error
-			physicalAuthority, err = authority.physicalAuthority()
-			return err
-		},
-	); err != nil {
+	if authority.ownershipRegistryBinder == nil {
+		authority.ownershipRegistryBinder = options.OwnershipRegistryBinder
+	}
+	requiresRegistry := plan.RequiresOwnershipSettlement()
+	if (requiresRegistry || plan.RequiresHostWriteExclusion()) && authority.ownershipRegistry == nil && authority.ownershipRegistryBinder == nil {
+		return fmt.Errorf("recovery ownership registry binder is required")
+	}
+	if err := requireRecoveryGlobalBindings(authority, plan.GuardedActions()); err != nil {
 		return err
+	}
+	if !authority.control.StatefileBound() {
+		if err := authority.bindRecoveryStatefileSemanticEntry(paths.StatefilePath); err != nil {
+			return err
+		}
+	}
+	if requiresRegistry {
+		if err := authority.bindOwnershipRegistry(paths.OwnershipRegistryPath); err != nil {
+			return err
+		}
+	} else if plan.RequiresHostWriteExclusion() {
+		if err := authority.bindOwnershipRegistryRead(paths.OwnershipRegistryPath); err != nil {
+			return err
+		}
+	}
+	physicalAuthority, err := authority.physicalAuthority()
+	if err != nil {
+		return err
+	}
+	plan, err = recoveryPlanBeforeEffects(ctx, plan, options, physicalAuthority, authority)
+	if err != nil {
+		return err
+	}
+	if err := authority.removals.BindPlan(plan); err != nil {
+		return fmt.Errorf("bind reloaded recovery removal authority: %w", err)
+	}
+	if err := authority.prepareActiveJournalRetirement(ctx, paths, plan, options.StateCodec); err != nil {
+		return fmt.Errorf("prepare bounded journal retirement: %w", err)
 	}
 
-	current := recovery.Plan{}
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/reload-before-effects",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			var err error
-			current, err = recoveryPlanBeforeEffects(
-				ctx,
-				plan,
-				options,
-				physicalAuthority,
-				recoveryPlanLoadOptions(options, authority),
-			)
-			return err
-		},
-	); err != nil {
-		return err
-	}
-	plan = current
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/bind-reloaded-removal-authority",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			if err := authority.removals.BindPlan(plan); err != nil {
-				return fmt.Errorf("bind reloaded recovery removal authority: %w", err)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
-	}
-	if err := execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/prepare-journal-retirement",
-			kind: operationplan.EffectStepPersistence,
-		},
-		func() error {
-			if err := authority.prepareActiveJournalRetirement(
-				ctx,
-				paths,
-				plan,
-				options.StateCodec,
-			); err != nil {
-				return fmt.Errorf("prepare bounded journal retirement: %w", err)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
-	}
-	visibilityGate := recoveryVisibilityGate(options)
-
+	gate := recoveryVisibilityGate(options)
 	switch plan.Classification() {
-	case recovery.ClassificationCleanBefore, recovery.ClassificationCleanAfter:
-		steps := activeRecoveryCleanPreparationSteps()
-		if err := execution.runTerminalStep(steps[0], func() error {
-			if err := authority.control.Reserve(
-				recoverySemanticValidationCount(plan, 0),
-				authority.physicalWorkBudget,
-			); err != nil {
-				return fmt.Errorf("reserve recovery semantic validation: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := execution.runTerminalStep(steps[1], func() error {
-			if err := authority.physicalWorkBudget.ConcludeScratchCleanupNotApplicable(); err != nil {
-				return fmt.Errorf("conclude absent recovery rollback stage: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := execution.runTerminalStep(steps[2], func() error {
-			if err := authority.removals.PrepareCleanup(plan.RemovalIntents()); err != nil {
-				return fmt.Errorf("prepare bounded removal cleanup: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		return execution.runTerminalStep(steps[3], authority.beginGeneralRecoveryExecution)
-	case recovery.ClassificationNeedsRollback, recovery.ClassificationNeedsFinalize:
+	case recovery.ClassificationNeedsRollback:
+		return executeRecoveryRollbackEffects(ctx, plan, paths, authority, options.beforeHostAction, options.Codecs, gate)
+	case recovery.ClassificationCleanBefore, recovery.ClassificationCleanAfter, recovery.ClassificationNeedsFinalize:
 	default:
 		return fmt.Errorf("unsupported recovery classification %q", plan.Classification())
 	}
-	switch plan.Classification() {
-	case recovery.ClassificationNeedsRollback:
-		return executeRecoveryRollbackEffects(
-			ctx,
-			plan,
-			paths,
-			authority,
-			registryStore,
-			options.beforeHostAction,
-			options.Codecs,
-			visibilityGate,
-			execution,
-		)
-	case recovery.ClassificationNeedsFinalize:
-		steps := activeRecoveryFinalizePreparationSteps()
-		if err := execution.runTerminalStep(steps[0], func() error {
-			if err := authority.control.Reserve(
-				recoverySemanticValidationCount(plan, 0),
-				authority.physicalWorkBudget,
-			); err != nil {
-				return fmt.Errorf("reserve recovery semantic validation: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := execution.runTerminalStep(steps[1], func() error {
-			if err := authority.physicalWorkBudget.ConcludeScratchCleanupNotApplicable(); err != nil {
-				return fmt.Errorf("conclude absent recovery rollback stage: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := execution.runTerminalStep(steps[2], func() error {
-			if err := authority.removals.PrepareCleanup(plan.RemovalIntents()); err != nil {
-				return fmt.Errorf("prepare bounded removal cleanup: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := execution.runTerminalStep(steps[3], func() error {
-			if err := authority.beginGeneralRecoveryExecution(); err != nil {
-				return fmt.Errorf("prepare bounded recovery execution: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		claimKind := operationplan.EffectStepNoOp
-		if len(plan.ClaimTransitions()) != 0 {
-			claimKind = operationplan.EffectStepPersistence
-		}
-		return execution.runTerminalStep(
-			activeRecoveryStep{id: "active-recovery/finalize/claims", kind: claimKind},
-			func() error {
-				if requiresOwnershipRegistry {
-					var err error
-					registryStore, err = authority.rootedOwnershipRegistry()
-					if err != nil {
-						return err
-					}
-				}
-				if err := claimoperation.FinalizeWithAcceptance(
-					ctx,
-					registryStore,
-					plan.ClaimTransitions(),
-					recoveryClaimEffectGate(authority, visibilityGate),
-					authority.control.AdmitRegistrySuccessor,
-				); err != nil {
-					return fmt.Errorf("finalize recovery ownership claims: %w", err)
-				}
-				return nil
-			},
-		)
+	if err := authority.control.Reserve(recoverySemanticValidationCount(plan, 0), authority.physicalWorkBudget); err != nil {
+		return fmt.Errorf("reserve recovery semantic validation: %w", err)
 	}
-	return fmt.Errorf("unsupported recovery classification %q", plan.Classification())
+	if err := authority.physicalWorkBudget.ConcludeScratchCleanupNotApplicable(); err != nil {
+		return fmt.Errorf("conclude absent recovery rollback stage: %w", err)
+	}
+	if err := authority.removals.PrepareCleanup(plan.RemovalIntents()); err != nil {
+		return fmt.Errorf("prepare bounded removal cleanup: %w", err)
+	}
+	err = authority.beginGeneralRecoveryExecution()
+	if plan.Classification() != recovery.ClassificationNeedsFinalize {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("prepare bounded recovery execution: %w", err)
+	}
+
+	var registryStore ownershipmutation.RegistryStore
+	if requiresRegistry {
+		registryStore, err = authority.rootedOwnershipRegistry()
+		if err != nil {
+			return err
+		}
+	}
+	if err := claimoperation.FinalizeWithAcceptance(ctx, registryStore, plan.ClaimTransitions(), recoveryClaimEffectGate(authority, gate), authority.control.AdmitRegistrySuccessor); err != nil {
+		return fmt.Errorf("finalize recovery ownership claims: %w", err)
+	}
+	return nil
 }
 
 func recoverySemanticValidationCount(plan recovery.Plan, hostActionCount int) int {
@@ -596,20 +345,17 @@ func recoveryPlanBeforeEffects(
 	plan recovery.Plan,
 	options RecoveryOptions,
 	physicalAuthority mutation.PhysicalAuthoritySet,
-	loadOptions journal.PlanLoadOptions,
+	authority *mutationAuthority,
 ) (recovery.Plan, error) {
-	if err := validateRecoveryBeforeEffects(ctx, options, physicalAuthority); err != nil {
-		return recovery.Plan{}, err
+	loadOptions := recoveryPlanLoadOptions(options, authority)
+	if options.ValidateBeforeEffects != nil {
+		if err := options.ValidateBeforeEffects(ctx, physicalAuthority); err != nil {
+			return recovery.Plan{}, err
+		}
 	}
-	if options.reloadPlan == nil {
-		return plan, nil
-	}
-	if options.mutationAuthority == nil {
-		return recovery.Plan{}, fmt.Errorf("recovery mutation authority is unavailable")
-	}
-	before, err := options.mutationAuthority.control.Observe(
+	before, err := authority.control.Observe(
 		ctx,
-		options.mutationAuthority.generalTraversalPhase,
+		authority.generalTraversalPhase,
 	)
 	if err != nil {
 		return recovery.Plan{}, err
@@ -618,17 +364,17 @@ func recoveryPlanBeforeEffects(
 	if err != nil {
 		return recovery.Plan{}, fmt.Errorf("reload recovery plan before effects: %w", err)
 	}
-	after, err := options.mutationAuthority.control.Observe(
+	after, err := authority.control.Observe(
 		ctx,
-		options.mutationAuthority.generalTraversalPhase,
+		authority.generalTraversalPhase,
 	)
 	if err != nil {
 		return recovery.Plan{}, err
 	}
-	if err := options.mutationAuthority.control.Establish(before, after); err != nil {
+	if err := authority.control.Establish(before, after); err != nil {
 		return recovery.Plan{}, err
 	}
-	if err := options.mutationAuthority.validateJournalExecutionBasis(
+	if err := authority.validateJournalExecutionBasis(
 		ctx,
 		current,
 		"before recovery effects",
@@ -670,300 +416,91 @@ func requireSameActiveJournal(
 	return nil
 }
 
-func recoveryHostActionsForPlan(plan recovery.Plan) ([]hostmutation.RestorationAction, error) {
-	return hostmutation.RestorationActionsFor(plan.Actions(), plan.StatefileBefore())
-}
-
 func executeRecoveryRollbackEffects(
 	ctx context.Context,
 	plan recovery.Plan,
 	paths Paths,
 	authority *mutationAuthority,
-	registryStore ownershipmutation.RegistryStore,
 	beforeHostAction func(int) error,
 	codecs aggregate.CodecCatalog,
 	gate applyprogram.VisibilityGate,
-	execution *activeRecoveryExecution,
 ) error {
-	steps := activeRecoveryRollbackPreparationSteps()
-	var hostActions []hostmutation.RestorationAction
+	hostActions, err := hostmutation.RestorationActionsFor(plan.Actions(), plan.StatefileBefore())
+	if err != nil {
+		return err
+	}
 	var writeOwner stateauthority.Key
-	if err := execution.runTerminalStep(steps[0], func() error {
-		var err error
-		hostActions, err = recoveryHostActionsForPlan(plan)
-		if err == nil && len(hostActions) != 0 {
-			writeOwner, err = journalqualification.ObserveRestorationOwner(paths.StatefilePath, authority.generalTraversalPhase)
-		}
-		return err
-	}); err != nil {
-		return err
-	}
-	if err := execution.runTerminalStep(steps[1], func() error {
-		if err := authority.control.Reserve(
-			recoverySemanticValidationCount(plan, len(hostActions)),
-			authority.physicalWorkBudget,
-		); err != nil {
-			return fmt.Errorf("reserve recovery semantic validation: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	if err := execution.runTerminalStep(steps[2], func() error {
-		if authority.capturedRoot == nil {
-			if err := authority.captureProjectRoot(paths, nil); err != nil {
-				return err
-			}
-		}
-		provenance, err := authority.destinations.ProjectProvenance()
+	if len(hostActions) != 0 {
+		writeOwner, err = journalqualification.ObserveRestorationOwner(paths.StatefilePath, authority.generalTraversalPhase)
 		if err != nil {
-			return fmt.Errorf("derive recovery manifest root provenance: %w", err)
-		}
-		canonicalProvenance, err := recovery.NewRootProvenance(
-			provenance.PhysicalRoot(),
-			provenance.ObjectFingerprint(),
-			provenance.MountFingerprint(),
-		)
-		if err != nil {
-			return fmt.Errorf("canonicalize recovery manifest root provenance: %w", err)
-		}
-		if err := plan.MatchManifestRootProvenance(canonicalProvenance); err != nil {
-			return fmt.Errorf("match recovery manifest root authority: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	if err := execution.runTerminalStep(steps[3], func() error {
-		if err := authority.hostBackups().Prepare(ctx, plan.OperationDir(), hostmutation.RestorationBackupRequests(hostActions), authority.journalBasis.ActiveAuthority()); err != nil {
-			return fmt.Errorf("prepare bounded recovery backups: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	if err := execution.runTerminalStep(steps[4], func() error {
-		if err := hostmutation.PrepareRecoveryForwardRemovals(ctx, authority.removals, hostActions, codecs); err != nil {
-			return fmt.Errorf("prepare bounded recovery removals: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	var rollback *hostmutation.Restoration
-	if err := execution.runTerminalStep(steps[5], func() error {
-		var err error
-		rollback, err = authority.hostMutation().StageRestoration(ctx, authority.physicalWorkBudget, authority.control, authority.hostBackups(), hostActions, codecs)
-		return err
-	}); err != nil {
-		return err
-	}
-
-	prepareCleanupStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/prepare-removal-cleanup",
-		kind: operationplan.EffectStepObservation,
-	}
-	if err := execution.runBranchingStep(prepareCleanupStep, func() error {
-		if err := authority.removals.PrepareCleanup(plan.RemovalIntents()); err != nil {
-			return fmt.Errorf("prepare bounded removal cleanup: %w", err)
-		}
-		return nil
-	}); err != nil {
-		cleanupErr := execution.runFailureCleanup(
-			"active-recovery/rollback/prepare-removal-cleanup-failure",
-			func() error { return rollback.Cleanup(context.WithoutCancel(ctx)) },
-		)
-		return errors.Join(err, cleanupErr)
-	}
-
-	beginExecutionStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/begin-general-execution",
-		kind: operationplan.EffectStepObservation,
-	}
-	if err := execution.runBranchingStep(
-		beginExecutionStep,
-		authority.beginGeneralRecoveryExecution,
-	); err != nil {
-		cleanupErr := execution.runFailureCleanup(
-			"active-recovery/rollback/begin-general-execution-failure",
-			func() error { return rollback.Cleanup(context.WithoutCancel(ctx)) },
-		)
-		return errors.Join(
-			fmt.Errorf("prepare bounded recovery execution: %w", err),
-			cleanupErr,
-		)
-	}
-
-	registryKind := operationplan.EffectStepNoOp
-	if registryStore != nil {
-		registryKind = operationplan.EffectStepObservation
-	}
-	rebindStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/rebind-ownership-registry",
-		kind: registryKind,
-	}
-	if err := execution.runBranchingStep(rebindStep, func() error {
-		if registryStore == nil {
-			return nil
-		}
-		var err error
-		registryStore, err = authority.rootedOwnershipRegistry()
-		return err
-	}); err != nil {
-		cleanupErr := execution.runFailureCleanup(
-			"active-recovery/rollback/rebind-ownership-failure",
-			func() error { return rollback.Cleanup(context.WithoutCancel(ctx)) },
-		)
-		return errors.Join(err, cleanupErr)
-	}
-
-	var hostVisits []int
-	prepareHostStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/prepare-host-execution",
-		kind: operationplan.EffectStepObservation,
-	}
-	if err := execution.runBranchingStep(prepareHostStep, func() error {
-		var err error
-		hostVisits, err = rollback.PrepareExecution()
-		return err
-	}); err != nil {
-		return executeActiveRecoveryRollbackCompensation(
-			ctx,
-			authority,
-			gate,
-			execution,
-			rollback,
-			"active-recovery/rollback/prepare-host-execution-failure",
-			err,
-		)
-	}
-	if err := execution.beginHostBatch(hostVisits); err != nil {
-		return errors.Join(err, rollback.Cleanup(context.WithoutCancel(ctx)))
-	}
-	guardedBeforeAction := func(index int) error {
-		if err := execution.visitHostAction(index); err != nil {
 			return err
 		}
-		if beforeHostAction != nil {
-			return beforeHostAction(index)
+	}
+	if err := authority.control.Reserve(recoverySemanticValidationCount(plan, len(hostActions)), authority.physicalWorkBudget); err != nil {
+		return fmt.Errorf("reserve recovery semantic validation: %w", err)
+	}
+	if authority.capturedRoot == nil {
+		if err := authority.captureProjectRoot(paths, nil); err != nil {
+			return err
 		}
-		return nil
 	}
-	hostErr := rollback.Execute(
-		ctx,
-		authority.generalExecutionWorkBudget,
-		guardedBeforeAction,
-		recoveryIntentClaimGuard(writeOwner, plan, authority),
-		gate,
-	)
-	hostErr = execution.settleHostBatch(hostErr)
-	if hostErr != nil {
-		return executeActiveRecoveryRollbackCompensation(
-			ctx,
-			authority,
-			gate,
-			execution,
-			rollback,
-			"active-recovery/rollback/host-failure",
-			hostErr,
-		)
+	provenance, err := authority.destinations.ProjectProvenance()
+	if err != nil {
+		return fmt.Errorf("derive recovery manifest root provenance: %w", err)
+	}
+	canonicalProvenance, err := recovery.NewRootProvenance(provenance.PhysicalRoot(), provenance.ObjectFingerprint(), provenance.MountFingerprint())
+	if err != nil {
+		return fmt.Errorf("canonicalize recovery manifest root provenance: %w", err)
+	}
+	if err := plan.MatchManifestRootProvenance(canonicalProvenance); err != nil {
+		return fmt.Errorf("match recovery manifest root authority: %w", err)
 	}
 
-	postHostStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/validate-after-host-actions",
-		kind: operationplan.EffectStepObservation,
+	if err := authority.hostBackups().Prepare(ctx, plan.OperationDir(), hostmutation.RestorationBackupRequests(hostActions), authority.journalBasis.ActiveAuthority()); err != nil {
+		return fmt.Errorf("prepare bounded recovery backups: %w", err)
 	}
-	if err := execution.runBranchingStep(postHostStep, ctx.Err); err != nil {
-		return executeActiveRecoveryRollbackCompensation(
-			ctx,
-			authority,
-			gate,
-			execution,
-			rollback,
-			"active-recovery/rollback/post-host-cancellation",
-			err,
-		)
+	if err := hostmutation.PrepareRecoveryForwardRemovals(ctx, authority.removals, hostActions, codecs); err != nil {
+		return fmt.Errorf("prepare bounded recovery removals: %w", err)
 	}
-
-	claimKind := operationplan.EffectStepNoOp
-	if len(plan.ClaimTransitions()) != 0 {
-		claimKind = operationplan.EffectStepPersistence
+	rollback, err := authority.hostMutation().StageRestoration(ctx, authority.physicalWorkBudget, authority.control, authority.hostBackups(), hostActions, codecs)
+	if err != nil {
+		return err
 	}
-	claimStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/claims",
-		kind: claimKind,
+	cleanupCtx := context.WithoutCancel(ctx)
+	if err := authority.removals.PrepareCleanup(plan.RemovalIntents()); err != nil {
+		return errors.Join(fmt.Errorf("prepare bounded removal cleanup: %w", err), rollback.Cleanup(cleanupCtx))
 	}
-	if err := execution.runBranchingStep(claimStep, func() error {
-		if err := claimoperation.RollbackToBeforeWithAcceptance(
-			ctx,
-			registryStore,
-			plan.ClaimTransitions(),
-			recoveryClaimEffectGate(authority, gate),
-			authority.control.AdmitRegistrySuccessor,
-		); err != nil {
-			return fmt.Errorf("rollback recovery ownership claims: %w; recovery journal retained", err)
+	if err := authority.beginGeneralRecoveryExecution(); err != nil {
+		return errors.Join(fmt.Errorf("prepare bounded recovery execution: %w", err), rollback.Cleanup(cleanupCtx))
+	}
+	var registryStore ownershipmutation.RegistryStore
+	if plan.RequiresOwnershipSettlement() {
+		registryStore, err = authority.rootedOwnershipRegistry()
+		if err != nil {
+			return errors.Join(err, rollback.Cleanup(cleanupCtx))
 		}
-		return nil
-	}); err != nil {
-		cleanupErr := execution.runFailureCleanup(
-			"active-recovery/rollback/claim-failure",
-			func() error { return rollback.Cleanup(context.WithoutCancel(ctx)) },
-		)
-		return errors.Join(err, cleanupErr)
 	}
 
-	postClaimStep := activeRecoveryStep{
-		id:   "active-recovery/rollback/validate-after-claims",
-		kind: operationplan.EffectStepObservation,
+	err = rollback.Execute(ctx, authority.generalExecutionWorkBudget, beforeHostAction, recoveryIntentClaimGuard(writeOwner, plan, authority), gate)
+	if err == nil {
+		err = ctx.Err()
 	}
-	if err := execution.runBranchingStep(postClaimStep, func() error {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("%w; recovery writes committed; recovery journal retained", err)
-		}
-		return nil
-	}); err != nil {
-		cleanupErr := execution.runFailureCleanup(
-			"active-recovery/rollback/post-claim-cancellation",
-			func() error { return rollback.Cleanup(context.WithoutCancel(ctx)) },
-		)
-		return errors.Join(err, cleanupErr)
+	if err != nil {
+		restoreErr := rollback.Restore(cleanupCtx, authority.generalExecutionWorkBudget, gate)
+		return recoveryRollbackFailure(err, restoreErr, rollback.Cleanup(cleanupCtx))
 	}
 
-	return execution.runTerminalStep(
-		activeRecoveryStep{
-			id:   "active-recovery/rollback/cleanup-after-success",
-			kind: operationplan.EffectStepCleanup,
-		},
-		func() error {
-			if err := rollback.Cleanup(context.WithoutCancel(ctx)); err != nil {
-				return fmt.Errorf("cleanup recovery rollback stage: %w; recovery journal retained", err)
-			}
-			return nil
-		},
-	)
-}
-
-func executeActiveRecoveryRollbackCompensation(
-	ctx context.Context,
-	authority *mutationAuthority,
-	gate applyprogram.VisibilityGate,
-	execution *activeRecoveryExecution,
-	rollback *hostmutation.Restoration,
-	prefix string,
-	primary error,
-) error {
-	rollbackErr := execution.runContinuingOutcomeStep(
-		activeRecoveryStep{id: prefix + "/restore", kind: operationplan.EffectStepCompensation},
-		prefix+"/restore",
-		func() error {
-			return rollback.Restore(context.WithoutCancel(ctx), authority.generalExecutionWorkBudget, gate)
-		},
-	)
-	cleanupErr := execution.runFailureCleanup(
-		prefix,
-		func() error { return rollback.Cleanup(context.WithoutCancel(ctx)) },
-	)
-	return recoveryRollbackFailure(primary, rollbackErr, cleanupErr)
+	// Once claim settlement starts, retain the recovered files and journal on failure.
+	if err := claimoperation.RollbackToBeforeWithAcceptance(ctx, registryStore, plan.ClaimTransitions(), recoveryClaimEffectGate(authority, gate), authority.control.AdmitRegistrySuccessor); err != nil {
+		return errors.Join(fmt.Errorf("rollback recovery ownership claims: %w; recovery journal retained", err), rollback.Cleanup(cleanupCtx))
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(fmt.Errorf("%w; recovery writes committed; recovery journal retained", err), rollback.Cleanup(cleanupCtx))
+	}
+	if err := rollback.Cleanup(cleanupCtx); err != nil {
+		return fmt.Errorf("cleanup recovery rollback stage: %w; recovery journal retained", err)
+	}
+	return nil
 }
 
 func recoveryRollbackFailure(primary error, rollbackErr error, cleanupErr error) error {
@@ -978,17 +515,6 @@ func recoveryRollbackFailure(primary error, rollbackErr error, cleanupErr error)
 		)
 	}
 	return result
-}
-
-func validateRecoveryBeforeEffects(
-	ctx context.Context,
-	options RecoveryOptions,
-	authority mutation.PhysicalAuthoritySet,
-) error {
-	if options.ValidateBeforeEffects == nil {
-		return nil
-	}
-	return options.ValidateBeforeEffects(ctx, authority)
 }
 
 func recoveryVisibilityGate(options RecoveryOptions) applyprogram.VisibilityGate {

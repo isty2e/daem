@@ -722,9 +722,7 @@ func ApplyWithEffectPlan(
 		mutationAuthority,
 		events,
 		loadRetirementPlan,
-		input.StateCodec,
 		journalRetirementGate,
-		nil,
 	); err != nil {
 		primary := fmt.Errorf(
 			"retire recovery journal: %w",
@@ -854,77 +852,32 @@ func retireRecoveryJournalWithEvents(
 	authority *mutationAuthority,
 	events executionevent.Emitter,
 	loadPlan activeRetirementPlanLoader,
-	stateCodec durable.SnapshotCodec,
 	gate applyprogram.VisibilityGate,
-	execution *activeRecoveryExecution,
 ) error {
-	run := func(step activeRecoveryStep, action func() error) error {
-		if execution == nil {
-			return action()
-		}
-		return execution.runTerminalStep(step, action)
-	}
 	events.Emit(executionevent.JournalCleanupStarted, executionevent.StageJournalCleanup, nil, nil)
 	if loadPlan == nil {
 		err := fmt.Errorf("recovery journal retirement plan loader is required")
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-project-before-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			return gate.Observe(
-				"project-validation",
-				func() error { return authority.validateProjectSelection(paths.ManifestRoot) },
-			)
-		},
-	); err != nil {
+	if err := gate.Observe("project-validation", func() error { return authority.validateProjectSelection(paths.ManifestRoot) }); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-visibility-before-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error { return gate.ValidateBefore(ctx) },
-	); err != nil {
+	if err := gate.ValidateBefore(ctx); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	plan := recovery.Plan{}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/reload-after-effects",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			return gate.Observe("reload", func() error {
-				var err error
-				plan, err = loadPlan(ctx)
-				return err
-			})
-		},
-	); err != nil {
+	var plan recovery.Plan
+	if err := gate.Observe("reload", func() error { var err error; plan, err = loadPlan(ctx); return err }); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := gate.ApplyEffect(func() error {
-		return authority.retireActiveJournal(ctx, plan, execution)
-	}); err != nil {
+	if err := gate.ApplyEffect(func() error { return authority.retireActiveJournal(ctx, plan) }); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/accept-visibility",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error { return gate.AcceptAfter(ctx) },
-	); err != nil {
+	if err := gate.AcceptAfter(ctx); err != nil {
 		retired := &journalRetiredFailure{cause: err}
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, retired)
 		return retired

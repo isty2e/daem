@@ -11,7 +11,6 @@ import (
 	"slices"
 
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
-
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -182,24 +181,22 @@ func recoveryContentPathProjection(
 func stageRootedRollbackDestinations(
 	ctx context.Context,
 	authority *Restoration,
+	destination mutationnamespace.Destination,
 	actions []rollbackStageAction,
-	rollbackDir string,
 	index int,
-	codecs aggregate.CodecCatalog,
-) (result []hostRollbackEntry, resultErr error) {
-	if len(actions) == 0 {
-		return nil, fmt.Errorf("rooted rollback stage requires at least one action")
-	}
+) (result *hostRollbackEntry, resultErr error) {
+	codecs := authority.codecs
 	maximumFileBytes, err := recoveryStageMaximumFileBytes(actions, codecs)
 	if err != nil {
 		return nil, err
 	}
-	destination := actions[0].destination
-	finish := func(baseline hostRollbackEntry) ([]hostRollbackEntry, error) {
+	finish := func(baseline hostRollbackEntry) (*hostRollbackEntry, error) {
 		if err := reserveRecoveryHostExecution(authority, destination, &baseline, actions); err != nil {
 			return nil, err
 		}
-		return rollbackEntriesForStageActions(baseline, actions), nil
+		baseline.destination = destination
+		baseline.members = actions
+		return &baseline, nil
 	}
 	capability, err := authority.operation.destinations.Acquire(destination)
 	if err != nil {
@@ -219,18 +216,14 @@ func stageRootedRollbackDestinations(
 				return nil, err
 			}
 		}
-		return finish(hostRollbackEntry{
-			maximumFileBytes: maximumFileBytes,
-			stagedState:      recoveryWholePathState{},
-		})
+		return finish(hostRollbackEntry{maximumFileBytes: maximumFileBytes})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("inspect rooted rollback source %q: %w", destination.Logical(), err)
 	}
 
-	backupPath := filepath.Join(rollbackDir, fmt.Sprintf("%06d", index))
+	backupPath := filepath.Join(authority.scratch.Directory(), fmt.Sprintf("%06d", index))
 	baseline := hostRollbackEntry{
-		existed:          true,
 		maximumFileBytes: maximumFileBytes,
 		backupPath:       backupPath,
 	}
@@ -266,15 +259,13 @@ func stageRootedRollbackDestinations(
 		if err := os.WriteFile(backupPath, content, 0o600); err != nil {
 			return nil, fmt.Errorf("stage rooted rollback file %q: %w", destination.Logical(), err)
 		}
-		baseline.kind = recovery.PathKindFile
 		baseline.stagedWork = work
-		baseline.fileMode = mode.Perm()
 		baseline.identity = captured
 		baseline.stagedState = recoveryFileState(content, mode)
 		baseline.backup, err = OpenRollbackBackup(
 			backupPath,
 			filepath.Base(backupPath),
-			baseline.kind,
+			baseline.stagedState.kind,
 			string(artifact.HashFileContent(content)),
 		)
 		if err != nil {
@@ -327,7 +318,6 @@ func stageRootedRollbackDestinations(
 				return nil, err
 			}
 		}
-		baseline.kind = recovery.PathKindDirectory
 		baseline.stagedWork = work
 		baseline.identity = captured
 		baseline.stagedState = recoveryWholePathState{
@@ -336,7 +326,7 @@ func stageRootedRollbackDestinations(
 		baseline.backup, err = OpenRollbackBackup(
 			backupPath,
 			filepath.Base(backupPath),
-			baseline.kind,
+			baseline.stagedState.kind,
 			string(contentHash),
 		)
 		if err != nil {
@@ -350,20 +340,6 @@ func stageRootedRollbackDestinations(
 			identity.Kind(),
 		)
 	}
-}
-
-func rollbackEntriesForStageActions(
-	baseline hostRollbackEntry,
-	actions []rollbackStageAction,
-) []hostRollbackEntry {
-	entries := make([]hostRollbackEntry, len(actions))
-	for index, action := range actions {
-		entry := baseline
-		entry.destination = action.destination
-		entry.survivingMembers = action.action.survivingMembers
-		entries[index] = entry
-	}
-	return entries
 }
 
 func observeRecoveryWholePathState(
@@ -474,7 +450,7 @@ func refreshStagedRecoveryDestination(
 	budget *physicalwork.Budget,
 	entry *hostRollbackEntry,
 ) error {
-	if !entry.existed {
+	if !entry.stagedState.existed {
 		capability, err := authority.operation.destinations.Acquire(entry.destination)
 		if err != nil {
 			return err
@@ -498,7 +474,7 @@ func refreshStagedRecoveryDestination(
 		budget,
 		entry.destination,
 		entry.maximumFileBytes,
-		map[string]workmeasure.ArtifactWork{entry.kind: entry.stagedWork},
+		map[string]workmeasure.ArtifactWork{entry.stagedState.kind: entry.stagedWork},
 	)
 	if err != nil {
 		return fmt.Errorf(
@@ -519,7 +495,7 @@ func refreshStagedRecoveryDestination(
 			entry.destination.Logical(),
 		)
 	}
-	entry.identity, entry.fileMode = identity, current.fileMode
+	entry.identity, entry.stagedState = identity, current
 	return nil
 }
 
@@ -530,25 +506,20 @@ func recoveryStageMaximumFileBytes(
 	if len(actions) == 0 {
 		return 0, fmt.Errorf("recovery stage requires at least one action")
 	}
-	contentPathMode := actions[0].action.ContentPath != ""
-	if !contentPathMode {
-		for _, action := range actions {
-			if action.action.ContentPath != "" || action.action.AggregateContract != nil {
-				return 0, fmt.Errorf("rollback stage mixes whole-path and aggregate recovery actions")
-			}
+	first := actions[0].action
+	if first.ContentPath == "" {
+		if len(actions) != 1 || first.AggregateContract != nil {
+			return 0, fmt.Errorf("whole-path recovery requires exclusive use of its destination")
 		}
 		return recovery.MaximumRecoveryBackupFileBytes, nil
 	}
 
 	contracts := make([]aggregate.ProjectionContract, 0, len(actions))
 	for _, action := range actions {
-		if action.action.ContentPath == "" || action.action.AggregateContract == nil {
-			return 0, fmt.Errorf("rollback stage mixes aggregate and whole-path recovery actions")
-		}
 		if err := action.action.validateAggregateCorrelation(); err != nil {
 			return 0, err
 		}
-		contracts = append(contracts, action.action.AggregateContract.Clone())
+		contracts = append(contracts, *action.action.AggregateContract)
 	}
 	selection, err := aggregate.NewSelection(contracts)
 	if err != nil {

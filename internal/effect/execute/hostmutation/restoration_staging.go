@@ -4,21 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
-
 	"github.com/isty2e/daem/internal/effect/execute/mutationnamespace"
-
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
-
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
 	"github.com/isty2e/daem/internal/effect/workmeasure"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/supply/artifact"
 )
 
@@ -35,33 +29,26 @@ const (
 		recoveryPostconditionAccesses
 )
 
-type hostRollback struct {
-	scratch *RollbackScratch
-	entries []hostRollbackEntry
-}
-
 type hostRollbackEntry struct {
-	survivingMembers   artifact.TreeMembers
-	destination        mutationnamespace.Destination
-	existed            bool
-	kind               string
-	maximumFileBytes   int64
-	backupPath         string
-	backup             RollbackBackup
-	fileMode           os.FileMode
-	identity           mutationfs.EntryIdentity
-	stagedState        recoveryWholePathState
-	stagedWork         workmeasure.ArtifactWork
-	effectMaximumKinds map[string]workmeasure.ArtifactWork
-	effectState        recoveryWholePathState
-	publishedFile      mutationfs.EntryIdentity
-	effectKnown        bool
-	attempted          bool
+	// A document has one publication and one compensation, even when several
+	// selected values in it need separate validation.
+	members          []rollbackStageAction
+	destination      mutationnamespace.Destination
+	maximumFileBytes int64
+	backupPath       string
+	backup           RollbackBackup
+	identity         mutationfs.EntryIdentity
+	stagedState      recoveryWholePathState
+	stagedWork       workmeasure.ArtifactWork
+	rollbackLimits   map[string]workmeasure.ArtifactWork
+	effectState      recoveryWholePathState
+	publishedFile    mutationfs.EntryIdentity
+	effectKnown      bool
+	attempted        bool
 }
 
 type rollbackStageAction struct {
 	actionIndex int
-	destination mutationnamespace.Destination
 	action      RestorationAction
 }
 
@@ -108,17 +95,17 @@ func reserveRecoveryHostExecution(
 		}
 	}
 
-	if baseline.existed {
+	if baseline.stagedState.existed {
 		for range 2 {
 			if err := reserveRecoveryObservation(
 				authority.original,
-				baseline.kind,
+				baseline.stagedState.kind,
 				baseline.stagedWork,
 			); err != nil {
 				return err
 			}
 		}
-	} else if len(actions) > 0 && actions[0].action.ContentPath != "" {
+	} else if actions[0].action.ContentPath != "" {
 		// Restoring selected values probes the root even when staging found no file.
 		if err := reserveRecoveryObservation(authority.original, recovery.PathKindFile, workmeasure.ArtifactWork{}); err != nil {
 			return err
@@ -134,16 +121,9 @@ func reserveRecoveryHostExecution(
 		if !present {
 			continue
 		}
-		current, exists := effectKinds[kind]
-		if !exists {
-			effectKinds[kind] = work
-			continue
-		}
-		effectKinds[kind] = maximumRecoveryArtifactWork(current, work)
+		effectKinds[kind] = maximumRecoveryArtifactWork(effectKinds[kind], work)
 	}
-	baseline.effectMaximumKinds = make(map[string]workmeasure.ArtifactWork, len(effectKinds))
 	for kind, work := range effectKinds {
-		baseline.effectMaximumKinds[kind] = work
 		// One postcondition read is used only by aggregate documents. Reserving it
 		// for every group keeps the certificate independent of branch order.
 		if err := reserveRecoveryObservation(authority.original, kind, work); err != nil {
@@ -154,21 +134,16 @@ func reserveRecoveryHostExecution(
 	// A failed or indeterminate mutation can leave either the staged baseline or
 	// any admitted effect kind visible. Reserve one fresh rollback observation
 	// for every structurally possible kind before the first host effect.
-	rollbackKinds := make(map[string]workmeasure.ArtifactWork, len(effectKinds)+1)
-	if baseline.existed {
-		rollbackKinds[baseline.kind] = baseline.stagedWork
+	if baseline.stagedState.existed {
+		kind := baseline.stagedState.kind
+		effectKinds[kind] = maximumRecoveryArtifactWork(effectKinds[kind], baseline.stagedWork)
 	}
-	for kind, work := range effectKinds {
-		if current, exists := rollbackKinds[kind]; exists {
-			work = maximumRecoveryArtifactWork(current, work)
-		}
-		rollbackKinds[kind] = work
-	}
-	for kind, work := range rollbackKinds {
+	baseline.rollbackLimits = effectKinds
+	for kind, work := range baseline.rollbackLimits {
 		if err := reserveRecoveryObservation(authority.original, kind, work); err != nil {
 			return err
 		}
-		if kind == recovery.PathKindDirectory && baseline.kind == recovery.PathKindDirectory {
+		if kind == recovery.PathKindDirectory && baseline.stagedState.kind == recovery.PathKindDirectory {
 			// Compensation also verifies the live tree just before retiring it.
 			if err := reserveRecoveryObservation(authority.original, kind, work); err != nil {
 				return err
@@ -267,130 +242,81 @@ func maximumRecoveryArtifactWork(
 	return work
 }
 
-func stageRollbackDestinations(
-	ctx context.Context,
-	authority *Restoration,
-	actions []rollbackStageAction,
-	rollbackDir string,
-	index int,
-	codecs aggregate.CodecCatalog,
-) ([]hostRollbackEntry, error) {
-	if len(actions) == 0 {
-		return nil, fmt.Errorf("rollback stage requires at least one action")
-	}
-	physicalDestination := filepath.Clean(actions[0].destination.HostPath())
-	for _, action := range actions {
-		if !action.destination.IsRooted() {
-			return nil, fmt.Errorf("rollback destination is invalid")
-		}
-		if filepath.Clean(action.destination.HostPath()) != physicalDestination {
-			return nil, fmt.Errorf("rollback stage actions do not share one physical destination")
-		}
-	}
-	return stageRootedRollbackDestinations(ctx, authority, actions, rollbackDir, index, codecs)
-}
-
-func stageRecoveryRollback(
-	ctx context.Context,
-	authority *Restoration,
-	actions []RestorationAction,
-	codecs aggregate.CodecCatalog,
-) (hostRollback, error) {
+func (authority *Restoration) stage(ctx context.Context, actions []RestorationAction) (resultErr error) {
 	scratch, err := CreateRollbackScratch(authority.operation.filesystem)
 	if err != nil {
-		return hostRollback{}, err
+		return err
 	}
+	authority.scratch = scratch
+	defer func() {
+		if resultErr != nil {
+			resultErr = errors.Join(resultErr, scratch.Abort(context.WithoutCancel(ctx), authority.scratchArtifacts()))
+		}
+	}()
 
-	rollback := hostRollback{
-		scratch: scratch,
-		entries: make([]hostRollbackEntry, len(actions)),
-	}
-	stageGroups := make([][]rollbackStageAction, 0, len(actions))
-	stageGroupByDestination := make(map[string]int, len(actions))
+	authority.entries = make([]*hostRollbackEntry, len(actions))
+	groups := make(map[string][]rollbackStageAction, len(actions))
+	destinations := make([]mutationnamespace.Destination, 0, len(actions))
 	for index, action := range actions {
 		logical, err := ParseRestorationDestination(action.Scope, action.Destination)
 		if err != nil {
-			return hostRollback{}, errors.Join(err, scratch.Abort(context.WithoutCancel(ctx), rollback.scratchArtifacts()))
+			return err
 		}
 		destination, err := authority.operation.destinations.Resolve(action.Scope, logical)
 		if err != nil {
-			return hostRollback{}, errors.Join(err, scratch.Abort(context.WithoutCancel(ctx), rollback.scratchArtifacts()))
+			return err
 		}
-		key := filepath.Clean(destination.HostPath())
-		groupIndex, present := stageGroupByDestination[key]
-		if !present {
-			groupIndex = len(stageGroups)
-			stageGroupByDestination[key] = groupIndex
-			stageGroups = append(stageGroups, nil)
+		if !destination.IsRooted() {
+			return fmt.Errorf("rollback destination is invalid")
 		}
-		stageGroups[groupIndex] = append(stageGroups[groupIndex], rollbackStageAction{
-			actionIndex: index,
-			destination: destination,
-			action:      action,
-		})
+		key := destination.HostPath()
+		if len(groups[key]) == 0 {
+			destinations = append(destinations, destination)
+		}
+		groups[key] = append(groups[key], rollbackStageAction{actionIndex: index, action: action.clone()})
 	}
-	for groupIndex, group := range stageGroups {
-		entries, err := stageRollbackDestinations(ctx, authority, group, scratch.Directory(), groupIndex, codecs)
+	for index, destination := range destinations {
+		group := groups[destination.HostPath()]
+		entry, err := stageRootedRollbackDestinations(ctx, authority, destination, group, index)
 		if err != nil {
-			return hostRollback{}, errors.Join(err, scratch.Abort(context.WithoutCancel(ctx), rollback.scratchArtifacts()))
+			return err
 		}
-		if len(entries) != len(group) {
-			return hostRollback{}, errors.Join(
-				fmt.Errorf("rollback stage entry count %d does not match action count %d", len(entries), len(group)),
-				scratch.Abort(context.WithoutCancel(ctx), rollback.scratchArtifacts()),
-			)
-		}
-		for index, entry := range entries {
-			rollback.entries[group[index].actionIndex] = entry
+		for _, member := range group {
+			authority.entries[member.actionIndex] = entry
 		}
 	}
 
-	if err := scratch.PrepareCleanup(ctx, authority.original, rollback.scratchArtifacts()); err != nil {
-		return hostRollback{}, errors.Join(
-			err,
-			scratch.Abort(context.WithoutCancel(ctx), rollback.scratchArtifacts()),
-		)
-	}
-	return rollback, nil
+	return scratch.PrepareCleanup(ctx, authority.original, authority.scratchArtifacts())
 }
 
-func (rollback hostRollback) scratchArtifacts() []ScratchArtifact {
-	artifacts := make([]ScratchArtifact, 0, len(rollback.entries))
-	for _, entry := range rollback.entries {
-		if entry.existed && entry.backupPath != "" {
+func (authority *Restoration) scratchArtifacts() []ScratchArtifact {
+	artifacts := make([]ScratchArtifact, 0, len(authority.entries))
+	for i, entry := range authority.entries {
+		if entry != nil && i == entry.members[0].actionIndex && entry.stagedState.existed {
 			artifacts = append(artifacts, ScratchArtifact{Path: entry.backupPath, Work: entry.stagedWork})
 		}
 	}
 	return artifacts
 }
 
-func (rollback hostRollback) restore(
-	ctx context.Context,
-	authority *Restoration,
-	budget *physicalwork.Budget,
-	gate applyprogram.VisibilityGate,
-) error {
-	var failures []error
-	groups := make(map[string][]hostRollbackEntry, len(rollback.entries))
-	for _, entry := range rollback.entries {
-		key := filepath.Clean(entry.destination.HostPath())
-		groups[key] = append(groups[key], entry)
+func (authority *Restoration) Restore(ctx context.Context, budget *physicalwork.Budget, gate applyprogram.VisibilityGate) error {
+	if authority == nil || authority.operation == nil {
+		return nil
 	}
-	restored := make(map[string]struct{})
-	for _, entry := range slices.Backward(rollback.entries) {
-		key := filepath.Clean(entry.destination.HostPath())
-		if _, present := restored[key]; present {
-			continue
-		}
-		restored[key] = struct{}{}
-		if !rollbackGroupAttempted(groups[key]) {
+	if budget == nil {
+		return fmt.Errorf("recovery restoration requires its selected execution allocation")
+	}
+	var failures []error
+	// Preserve reverse action order, restoring each physical path at its last member.
+	for index, entry := range slices.Backward(authority.entries) {
+		if !entry.attempted || index != entry.members[len(entry.members)-1].actionIndex {
 			continue
 		}
 		if err := gate.ValidateBefore(ctx); err != nil {
 			failures = append(failures, fmt.Errorf("validate recovery rollback authority: %w", err))
 			continue
 		}
-		if err := restoreRollbackGroup(ctx, authority, budget, groups[key]); err != nil {
+		if err := authority.restoreGroup(ctx, budget, entry); err != nil {
 			failures = append(failures, err)
 			continue
 		}
@@ -398,61 +324,21 @@ func (rollback hostRollback) restore(
 			failures = append(failures, fmt.Errorf("accept recovery rollback visibility: %w", err))
 		}
 	}
-	if len(failures) > 0 {
-		return errors.Join(failures...)
-	}
-
-	return nil
+	return errors.Join(failures...)
 }
 
-func rollbackGroupAttempted(entries []hostRollbackEntry) bool {
-	for _, entry := range entries {
-		if entry.attempted {
-			return true
-		}
-	}
-	return false
-}
-
-func restoreRollbackGroup(
+func (authority *Restoration) restoreGroup(
 	ctx context.Context,
-	authority *Restoration,
 	budget *physicalwork.Budget,
-	entries []hostRollbackEntry,
+	baseline *hostRollbackEntry,
 ) error {
-	if len(entries) == 0 {
-		return nil
-	}
-	baseline := entries[0]
-	attempted := false
-	for _, entry := range entries {
-		if !entry.stagedState.sameContent(baseline.stagedState) {
-			return fmt.Errorf("rollback stage for %q has inconsistent physical baselines", baseline.destination.Logical())
-		}
-		if entry.maximumFileBytes != baseline.maximumFileBytes {
-			return fmt.Errorf("rollback stage for %q has inconsistent file byte limits", baseline.destination.Logical())
-		}
-		attempted = attempted || entry.attempted
-	}
-	if !attempted {
-		return nil
-	}
-	maximumKinds := make(map[string]workmeasure.ArtifactWork, len(baseline.effectMaximumKinds)+1)
-	maps.Copy(maximumKinds, baseline.effectMaximumKinds)
-	if baseline.existed {
-		if work, present := maximumKinds[baseline.kind]; present {
-			maximumKinds[baseline.kind] = maximumRecoveryArtifactWork(work, baseline.stagedWork)
-		} else {
-			maximumKinds[baseline.kind] = baseline.stagedWork
-		}
-	}
 	current, identity, err := observeRecoveryWholePathState(
 		ctx,
 		authority,
 		budget,
 		baseline.destination,
 		baseline.maximumFileBytes,
-		maximumKinds,
+		baseline.rollbackLimits,
 	)
 	if err != nil {
 		return fmt.Errorf(
@@ -464,18 +350,11 @@ func restoreRollbackGroup(
 	if current.sameContent(baseline.stagedState) {
 		return nil
 	}
-	matchesEffect := false
-	for _, entry := range entries {
-		if entry.attempted && entry.effectKnown && current.sameContent(entry.effectState) &&
-			(current.kind != recovery.PathKindFile || mutationfs.SameEntryObject(entry.publishedFile, identity)) {
-			matchesEffect = true
-			break
-		}
-	}
-	if !matchesEffect {
+	if !baseline.effectKnown || !current.sameContent(baseline.effectState) ||
+		(current.kind == recovery.PathKindFile && !mutationfs.SameEntryObject(baseline.publishedFile, identity)) {
 		return fmt.Errorf("rollback destination %q changed outside the recovery attempt", baseline.destination.Logical())
 	}
-	if !baseline.existed {
+	if !baseline.stagedState.existed {
 		if err := authority.control.Validate(ctx); err != nil {
 			return fmt.Errorf("validate recovery compensation semantics: %w", err)
 		}
@@ -484,11 +363,11 @@ func restoreRollbackGroup(
 		}
 		return nil
 	}
-	switch baseline.kind {
+	switch baseline.stagedState.kind {
 	case recovery.PathKindFile:
 		if err := admitRecoveryObservation(
 			budget,
-			baseline.kind,
+			baseline.stagedState.kind,
 			baseline.stagedWork,
 		); err != nil {
 			return err
@@ -500,7 +379,7 @@ func restoreRollbackGroup(
 		if err := authority.control.Validate(ctx); err != nil {
 			return fmt.Errorf("validate recovery compensation semantics: %w", err)
 		}
-		mode := baseline.fileMode
+		mode := baseline.stagedState.fileMode
 		if current.kind == recovery.PathKindFile {
 			mode = current.fileMode
 		}
@@ -517,7 +396,7 @@ func restoreRollbackGroup(
 	case recovery.PathKindDirectory:
 		if err := admitRecoveryObservation(
 			budget,
-			baseline.kind,
+			baseline.stagedState.kind,
 			baseline.stagedWork,
 		); err != nil {
 			return err
@@ -530,7 +409,7 @@ func restoreRollbackGroup(
 			baseline.destination,
 			current,
 			identity,
-			baseline.survivingMembers,
+			baseline.members[0].action.survivingMembers,
 			func(writer mutationfs.RootedTreeWriter) error {
 				return baseline.backup.CopyDirectory(ctx, writer, baseline.stagedWork)
 			},
@@ -538,7 +417,7 @@ func restoreRollbackGroup(
 			return fmt.Errorf("rollback restore directory %q: %w", baseline.destination.Logical(), err)
 		}
 	default:
-		return fmt.Errorf("rollback kind %q for %q is not supported", baseline.kind, baseline.destination.Logical())
+		return fmt.Errorf("rollback kind %q for %q is not supported", baseline.stagedState.kind, baseline.destination.Logical())
 	}
 	return nil
 }

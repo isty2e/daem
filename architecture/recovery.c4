@@ -36,6 +36,9 @@ views {
       recovery path under active journal authority. Current desired content does not substitute for a recorded backup.
       For rollback, each ordinary claim must match its recorded before or prepared state. Claims for one
       configuration document must match a complete phase, even if only one key needs restoration.
+      The executor stages each physical destination once. It checks each selected key before restoring a shared
+      document in one write. A failed host batch uses the staged baselines to compensate attempted changes
+      before claim settlement begins.
       An intent does not reserve a location. A reservation must name this operation. An ordinary project
       path has no claim of its own. An extra claim or an unresolved overlap can stop restoration even
       when the same workspace owns the claim. For ordinary rollback, planning and the final registry
@@ -59,6 +62,7 @@ views {
     link ../internal/workflow/recover/authority.go 'Active identities and domain projection'
     link ../internal/workflow/recover/journal_protection.go 'Compare the selected effects with pending protection'
     link ../internal/effect/execute/recovery.go 'Ordinary effect and claim settlement'
+    link ../internal/effect/execute/hostmutation/restoration_staging.go 'Stage and compensate physical destinations'
     link ../internal/effect/journal/qualification/restoration_exclusion.go 'Bind affected paths and documents to the recorded claim phases'
     link ../internal/effect/journal/record/ownership.go 'Match claims to path observations before the operation'
     link ../openspec/specs/host-mutation/spec.md 'Stored spelling and namespace stability'

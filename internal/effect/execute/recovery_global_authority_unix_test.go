@@ -300,9 +300,6 @@ func TestRecoveryRollbackStageAndRestoreUseSameGlobalRootAuthority(t *testing.T)
 	writeRecoveryTestFile(t, fixture.retargetedPath, retargetCanary)
 	fixture.retarget(t)
 	beginUnclassifiedRecoveryExecutionForTest(t, authority)
-	if _, err := rollback.PrepareExecution(); err != nil {
-		t.Fatal(err)
-	}
 	if err := rollback.Execute(t.Context(), authority.generalExecutionWorkBudget, nil, nil, applyprogram.VisibilityGate{}); err != nil {
 		t.Fatalf("execute rooted recovery before compensation: %v", err)
 	}
@@ -579,9 +576,6 @@ func TestRecoveryDirectFileCommitRejectsStagedEntryDrift(t *testing.T) {
 
 	external := []byte("external after staging\n")
 	writeRecoveryTestFile(t, fixture.admittedPath, external)
-	if _, err := rollback.PrepareExecution(); err != nil {
-		t.Fatal(err)
-	}
 	err = rollback.Execute(
 		context.Background(),
 		authority.generalExecutionWorkBudget,
@@ -630,9 +624,6 @@ func TestRecoveryRollbackRechecksFileAfterCommittedRecoveryEffect(t *testing.T) 
 			}
 			t.Cleanup(func() { _ = rollback.Cleanup(context.Background()) })
 			beginUnclassifiedRecoveryExecutionForTest(t, authority)
-			if _, err := rollback.PrepareExecution(); err != nil {
-				t.Fatal(err)
-			}
 			if err := rollback.Execute(
 				context.Background(),
 				authority.generalExecutionWorkBudget,
@@ -769,9 +760,6 @@ func TestRecoveryHostActionsStopAtLostVisibilityAuthority(t *testing.T) {
 			return nil
 		},
 	)
-	if _, err := rollback.PrepareExecution(); err != nil {
-		t.Fatal(err)
-	}
 	err = rollback.Execute(
 		t.Context(),
 		authority.generalExecutionWorkBudget,

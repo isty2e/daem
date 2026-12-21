@@ -273,9 +273,7 @@ func settlePreHostApplyFailure(
 		authority,
 		events,
 		loadRetirementPlan,
-		stateCodec,
 		gate,
-		nil,
 	); cleanupErr != nil {
 		return fmt.Errorf(
 			"%w; retire recovery journal failed: %v",
@@ -330,11 +328,7 @@ func applyRecoveryErrorWithEvents(
 	if plan.HasErrors() {
 		return failRollback("", fmt.Errorf("guarded rollback is blocked by current evidence"))
 	}
-	execution, err := newActiveRecoveryExecutionForPlan(plan, activeRecoveryCallerApplySettlement, false)
-	if err != nil {
-		return failRollback("compile guarded rollback settlement failed", err)
-	}
-	if err := executeRecoveryPlanEffects(recoveryCtx, plan, paths, RecoveryOptions{
+	options := RecoveryOptions{
 		reloadPlan: func(
 			ctx context.Context,
 			loadOptions journal.PlanLoadOptions,
@@ -347,57 +341,21 @@ func applyRecoveryErrorWithEvents(
 				loadOptions,
 			)
 		},
-		mutationAuthority:           authority,
-		ActiveJournalAuthority:      authority.journalBasis.ActiveAuthority(),
 		ValidateVisibilityAuthority: gate.ValidateBefore,
 		AcceptVisibilityChanges:     gate.AcceptAfter,
 		Resolver:                    authority.lexical,
 		Codecs:                      codecs,
 		StateCodec:                  stateCodec,
 		Filesystem:                  authority.filesystem,
-	}, execution); err != nil {
-		return failRollback("guarded rollback failed", execution.finish(err, nil))
+	}
+	if err := executeRecoveryPlanEffects(recoveryCtx, plan, paths, options, authority); err != nil {
+		return failRollback("guarded rollback failed", err)
 	}
 	events.Emit(executionevent.RollbackRestored, executionevent.StageRollbackRestore, nil, nil)
 	loadRetirementPlan := func(ctx context.Context) (recovery.Plan, error) {
-		return reloadRecoveryPlanAfterEffects(
-			ctx,
-			plan,
-			RecoveryOptions{
-				Resolver:   authority.lexical,
-				Codecs:     codecs,
-				StateCodec: stateCodec,
-				Filesystem: authority.filesystem,
-				reloadPlan: func(
-					ctx context.Context,
-					loadOptions journal.PlanLoadOptions,
-				) (recovery.Plan, error) {
-					return journal.LoadActivePlanForStateEntriesWithOptions(
-						ctx,
-						paths.JournalPaths(),
-						currentState,
-						rollbackEntries,
-						loadOptions,
-					)
-				},
-			},
-			authority,
-		)
+		return reloadRecoveryPlanAfterEffects(ctx, plan, options, authority)
 	}
-	if err := retireRecoveryJournalWithEvents(
-		recoveryCtx,
-		paths,
-		authority,
-		events,
-		loadRetirementPlan,
-		stateCodec,
-		gate,
-		execution,
-	); err != nil {
-		err = execution.finish(err, nil)
-		return applyprogram.NewRollbackError(primary, retirementFailureWithRemediation(err))
-	}
-	if err := execution.finish(nil, nil); err != nil {
+	if err := retireRecoveryJournalWithEvents(recoveryCtx, paths, authority, events, loadRetirementPlan, gate); err != nil {
 		return applyprogram.NewRollbackError(primary, retirementFailureWithRemediation(err))
 	}
 	return applyprogram.NewRollbackError(primary, nil)

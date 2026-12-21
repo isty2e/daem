@@ -2,7 +2,6 @@ package nativeoperation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
@@ -16,46 +15,30 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 )
 
-type nativeOrdinaryRecoveryStage struct {
-	restoration *hostmutation.Restoration
-	visits      []int
-}
-
-func prepareNativeOrdinaryRecovery(ctx context.Context, authority *operation, operation *journal.NativeRecoveryOperation, actions []hostmutation.RestorationAction) (nativeOrdinaryRecoveryStage, error) {
+func prepareNativeOrdinaryRecovery(ctx context.Context, authority *operation, operation *journal.NativeRecoveryOperation, actions []hostmutation.RestorationAction) (*hostmutation.Restoration, error) {
 	plan := operation.Plan()
 	if len(actions) == 0 {
-		return nativeOrdinaryRecoveryStage{}, nil
+		return nil, nil
 	}
 	if err := authority.setJournalExecutionBasis(plan.RecordFingerprint(), plan.ActiveJournalAuthority()); err != nil {
-		return nativeOrdinaryRecoveryStage{}, err
+		return nil, err
 	}
 	for _, action := range actions {
 		destination, err := hostmutation.ParseRestorationDestination(action.Scope, action.Destination)
 		if err != nil {
-			return nativeOrdinaryRecoveryStage{}, err
+			return nil, err
 		}
 		if err := authority.destinations.Bind(action.Scope, destination); err != nil {
-			return nativeOrdinaryRecoveryStage{}, err
+			return nil, err
 		}
 	}
 	if err := authority.hostBackups().Prepare(ctx, plan.OperationDir(), hostmutation.RestorationBackupRequests(actions), authority.journalBasis.ActiveAuthority()); err != nil {
-		return nativeOrdinaryRecoveryStage{}, err
+		return nil, err
 	}
-	restoration, err := authority.hostMutation().StageRestoration(ctx, authority.physicalWorkBudget, authority.control, authority.hostBackups(), actions, operation.Codecs())
-	if err != nil {
-		return nativeOrdinaryRecoveryStage{}, err
-	}
-	visits, err := restoration.PrepareExecution()
-	if err != nil {
-		return nativeOrdinaryRecoveryStage{}, errors.Join(err, restoration.Cleanup(context.WithoutCancel(ctx)))
-	}
-	return nativeOrdinaryRecoveryStage{restoration: restoration, visits: visits}, nil
+	return authority.hostMutation().StageRestoration(ctx, authority.physicalWorkBudget, authority.control, authority.hostBackups(), actions, operation.Codecs())
 }
 
-func (stage nativeOrdinaryRecoveryStage) execute(ctx context.Context, authority *operation, operation *journal.NativeRecoveryOperation, store ownershipmutation.RegistryStore, semanticGuard func(context.Context) error, gate applyprogram.VisibilityGate) (resultErr error) {
-	if stage.restoration == nil {
-		return nil
-	}
+func executeNativeOrdinaryRecovery(ctx context.Context, restoration *hostmutation.Restoration, authority *operation, operation *journal.NativeRecoveryOperation, store ownershipmutation.RegistryStore, semanticGuard func(context.Context) error, gate applyprogram.VisibilityGate) error {
 	releaseCheck, err := authority.control.InstallNativeCheck(semanticGuard)
 	if err != nil {
 		return err
@@ -77,22 +60,8 @@ func (stage nativeOrdinaryRecoveryStage) execute(ctx context.Context, authority 
 		}
 		return initial.RestorationRegistry(registry), nil
 	}
-	visit := 0
-	beforeAction := func(index int) error {
-		if visit >= len(stage.visits) || stage.visits[visit] != index {
-			return fmt.Errorf("ordinary restoration differs from its exact compiled visit order")
-		}
-		visit++
-		return semanticGuard(ctx)
-	}
-	err = stage.restoration.Execute(ctx, authority.generalExecutionWorkBudget, beforeAction, claimoperation.RestorationGuard(operation.Owner().Key(), transitions, intents, reader, authority.generalTraversalPhase), gate)
-	if err != nil {
-		return err
-	}
-	if visit != len(stage.visits) {
-		return fmt.Errorf("ordinary restoration did not consume its complete compiled visit order")
-	}
-	return nil
+	guard := claimoperation.RestorationGuard(operation.Owner().Key(), transitions, intents, reader, authority.generalTraversalPhase)
+	return restoration.Execute(ctx, authority.generalExecutionWorkBudget, func(int) error { return semanticGuard(ctx) }, guard, gate)
 }
 
 func (authority *operation) beginJointGeneralRecoveryExecution() error {

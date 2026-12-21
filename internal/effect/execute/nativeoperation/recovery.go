@@ -154,7 +154,7 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, ordinary.restoration.Cleanup(context.WithoutCancel(ctx))) }()
+	defer func() { resultErr = errors.Join(resultErr, ordinary.Cleanup(context.WithoutCancel(ctx))) }()
 	if retiring == nil {
 		retiring, err = operation.PrepareRetirement(ctx, options.Filesystem)
 	}
@@ -179,7 +179,7 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 		if err != nil {
 			return err
 		}
-		if ordinary.restoration != nil {
+		if ordinary != nil {
 			if err := budget.ConcludeCleanupLifecycle(); err != nil {
 				return err
 			}
@@ -216,7 +216,7 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 			}})
 		}
 	}
-	if ordinary.restoration != nil {
+	if ordinary != nil {
 		steps = append(steps, nativeRecoveryStep{name: nativeRecoveryOrdinaryReference, kind: operationplan.EffectStepPersistence, run: func() error {
 			if err := authority.beginJointGeneralRecoveryExecution(); err != nil {
 				return err
@@ -232,13 +232,13 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 				}
 				return semanticGuard(ctx)
 			}, options.AcceptVisibilityChanges)
-			if err := ordinary.execute(ctx, authority, operation, store, semanticGuard, gate); err != nil {
+			if err := executeNativeOrdinaryRecovery(ctx, ordinary, authority, operation, store, semanticGuard, gate); err != nil {
 				return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: err}}
 			}
 			return nil
 		}})
 		steps = append(steps, nativeRecoveryStep{name: nativeRecoveryOrdinaryCleanupReference, kind: operationplan.EffectStepCleanup, run: func() error {
-			return ordinary.restoration.Cleanup(context.WithoutCancel(ctx))
+			return ordinary.Cleanup(context.WithoutCancel(ctx))
 		}})
 	}
 	steps = append(steps, nativeRecoveryStep{name: nativeRecoveryMetadataReference, kind: operationplan.EffectStepPersistence, run: func() error {
