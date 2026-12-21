@@ -79,7 +79,7 @@ func (reservation retirementPathReservation) AdmitPathComponents(count int) erro
 }
 
 // PrepareActiveJournalRetirement binds and budgets the complete retirement
-// tail for an active journal. Plan need not yet be clean; ExecuteActive checks
+// tail for an active journal. Plan need not yet be clean; ExecuteActiveWithGate checks
 // the final post-effect classification against this immutable journal basis.
 func PrepareActiveJournalRetirement(
 	ctx context.Context,
@@ -590,14 +590,6 @@ func (prepared *RetirementContinuation) AdvanceActiveBasis(
 	}
 	prepared.mu.Lock()
 	defer prepared.mu.Unlock()
-	return prepared.advanceActiveBasisLocked(ctx, plan, activeAuthority)
-}
-
-func (prepared *RetirementContinuation) advanceActiveBasisLocked(
-	ctx context.Context,
-	plan recovery.Plan,
-	activeAuthority journalinventory.ActiveJournalAuthority,
-) error {
 	if prepared.closed || prepared.consumed {
 		return fmt.Errorf("prepared journal retirement was already consumed")
 	}
@@ -704,26 +696,9 @@ func (prepared *RetirementContinuation) advanceActiveBasisLocked(
 	return nil
 }
 
-// ExecuteActive consumes this continuation for the same journal after effects
-// have converged to a clean plan.
-func (prepared *RetirementContinuation) ExecuteActive(
-	ctx context.Context,
-	plan recovery.Plan,
-) error {
-	return prepared.executeActive(ctx, plan, nil)
-}
-
 // ExecuteActiveWithGate consumes an already rebased active-journal
-// continuation while admitting and settling each exact retirement step.
+// continuation. Even with a nil gate, callers must first advance the basis.
 func (prepared *RetirementContinuation) ExecuteActiveWithGate(
-	ctx context.Context,
-	plan recovery.Plan,
-	gate RetirementStepGate,
-) error {
-	return prepared.executeActive(ctx, plan, gate)
-}
-
-func (prepared *RetirementContinuation) executeActive(
 	ctx context.Context,
 	plan recovery.Plan,
 	gate RetirementStepGate,
@@ -740,16 +715,7 @@ func (prepared *RetirementContinuation) executeActive(
 		return fmt.Errorf("prepared journal retirement does not own an active journal")
 	}
 	if !prepared.rebased {
-		if gate != nil {
-			return fmt.Errorf("gated active journal retirement requires an advanced basis")
-		}
-		if err := prepared.advanceActiveBasisLocked(
-			ctx,
-			plan,
-			prepared.execution.activeAuthority,
-		); err != nil {
-			return err
-		}
+		return fmt.Errorf("active journal retirement requires an advanced basis")
 	}
 	if err := executeRetirementStep(
 		gate,

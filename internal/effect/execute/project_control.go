@@ -139,10 +139,6 @@ func (authority *mutationAuthority) retireActiveJournal(
 		return fmt.Errorf("recovery journal retirement requires a clean classified plan")
 	}
 
-	structure, err := journal.CompileRetirementSchedule()
-	if err != nil {
-		return fmt.Errorf("compile active journal retirement schedule: %w", err)
-	}
 	if err := authority.preparedRetirement.AdvanceActiveBasis(ctx, plan, authority.journalBasis.ActiveAuthority()); err != nil {
 		return fmt.Errorf("advance prepared journal retirement basis: %w", err)
 	}
@@ -156,7 +152,7 @@ func (authority *mutationAuthority) retireActiveJournal(
 		return err
 	}
 
-	execution := journal.NewRetirementExecution(structure)
+	execution := journal.NewActiveRetirementExecution()
 	return execution.Finish(authority.preparedRetirement.ExecuteActiveWithGate(ctx, plan, execution))
 }
 

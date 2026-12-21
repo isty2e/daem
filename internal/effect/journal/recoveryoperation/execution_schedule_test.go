@@ -2,263 +2,73 @@ package recoveryoperation
 
 import (
 	"errors"
-	"fmt"
 	"testing"
-
-	"github.com/isty2e/daem/internal/operationplan"
 )
 
-func TestActiveJournalRetirementStructureConsumesControlAlternatives(t *testing.T) {
-	for _, test := range []struct {
-		name        string
-		alternative int
-		stepID      string
-		kind        operationplan.EffectStepKind
-		settle      bool
-	}{
-		{
-			name:        "present",
-			alternative: 0,
-			stepID:      activeRetirementControlPresentStep,
-			kind:        operationplan.EffectStepNoOp,
-		},
-		{
-			name:        "publish",
-			alternative: 1,
-			stepID:      activeRetirementControlPublishStep,
-			kind:        operationplan.EffectStepPersistence,
-			settle:      true,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			structure, err := CompileRetirementSchedule()
-			if err != nil {
-				t.Fatalf("CompileRetirementSchedule returned error: %v", err)
-			}
-			cursor := structure.Begin()
-			for _, step := range activeRetirementPreControlSteps {
-				consumeActiveRetirementStepSuccess(t, cursor, step)
-			}
-			if err := cursor.SelectAlternative(activeRetirementControlModeChoice, test.alternative); err != nil {
-				t.Fatalf("select control mode: %v", err)
-			}
-			if err := cursor.Consume(test.stepID, test.kind); err != nil {
-				t.Fatalf("consume control mode: %v", err)
-			}
-			if test.settle {
-				if err := cursor.SelectAlternative(activeRetirementControlOutcomeChoice, 1); err != nil {
-					t.Fatalf("settle control mode: %v", err)
-				}
-			}
-			for _, step := range activeRetirementPostControlSteps {
-				consumeActiveRetirementStepSuccess(t, cursor, step)
-			}
-			if err := cursor.Consume(activeRetirementSuccessStep, operationplan.EffectStepTerminal); err != nil {
-				t.Fatalf("consume success terminal: %v", err)
-			}
-			if err := cursor.FinishSuccess(); err != nil {
-				t.Fatalf("finish active retirement: %v", err)
-			}
-		})
+// Keep the expected trace independent of both the gate and the filesystem operations.
+func activeRetirementRuntimeSteps(control RetirementExecutionStep) []RetirementExecutionStep {
+	return []RetirementExecutionStep{
+		RetirementStepValidateActivePlan, RetirementStepValidatePreparedLayout,
+		RetirementStepValidateActiveIdentity, control, RetirementStepValidateActiveRecord,
+		RetirementStepRetireActiveJournal, RetirementStepValidatePhaseAdvanceLayout,
+		RetirementStepAdvanceRecord, RetirementStepValidateFinalizingLayout,
+		RetirementStepCleanupResidue, RetirementStepRetireControl, RetirementStepCleanupGarbage,
 	}
 }
 
-func TestActiveJournalRetirementStructureStopsAfterEverySelectedFailure(t *testing.T) {
-	for _, failed := range activeRetirementAllSteps() {
-		t.Run(failed.id, func(t *testing.T) {
-			structure, err := CompileRetirementSchedule()
-			if err != nil {
-				t.Fatalf("CompileRetirementSchedule returned error: %v", err)
+func TestActiveRetirementExecutionStopsAtTheFirstFailure(t *testing.T) {
+	failure := errors.New("retirement failed")
+	for _, control := range []RetirementExecutionStep{RetirementStepPublishControl, RetirementStepControlPresent} {
+		steps := activeRetirementRuntimeSteps(control)
+		for stop := 0; stop <= len(steps); stop++ {
+			if stop < len(steps) && steps[stop] == RetirementStepControlPresent {
+				continue
 			}
-			cursor := structure.Begin()
-			advanceActiveRetirementBeforeStep(t, cursor, failed)
-			if err := cursor.Consume(failed.id, failed.kind); err != nil {
-				t.Fatalf("consume failing step: %v", err)
-			}
-			if err := cursor.SelectAlternative(failed.id+"/outcome", 0); err != nil {
-				t.Fatalf("select failure outcome: %v", err)
-			}
-			if err := cursor.Consume(failed.id+"/failed", operationplan.EffectStepTerminal); err != nil {
-				t.Fatalf("consume failure terminal: %v", err)
-			}
-			if err := cursor.FinishSuccess(); err != nil {
-				t.Fatalf("finish failed active retirement branch: %v", err)
-			}
-			if err := cursor.Consume(activeRetirementSuccessStep, operationplan.EffectStepTerminal); err == nil {
-				t.Fatal("finished failure branch admitted a later retirement step")
-			}
-		})
-	}
-}
-
-func TestActiveJournalRetirementStructureStopsAfterControlPublicationFailure(t *testing.T) {
-	structure, err := CompileRetirementSchedule()
-	if err != nil {
-		t.Fatalf("CompileRetirementSchedule returned error: %v", err)
-	}
-	cursor := structure.Begin()
-	for _, step := range activeRetirementPreControlSteps {
-		consumeActiveRetirementStepSuccess(t, cursor, step)
-	}
-	if err := cursor.SelectAlternative(activeRetirementControlModeChoice, 1); err != nil {
-		t.Fatalf("select control publication: %v", err)
-	}
-	if err := cursor.Consume(activeRetirementControlPublishStep, operationplan.EffectStepPersistence); err != nil {
-		t.Fatalf("consume control publication: %v", err)
-	}
-	if err := cursor.SelectAlternative(activeRetirementControlOutcomeChoice, 0); err != nil {
-		t.Fatalf("select control failure: %v", err)
-	}
-	if err := cursor.Consume(activeRetirementControlFailureStep, operationplan.EffectStepTerminal); err != nil {
-		t.Fatalf("consume control failure terminal: %v", err)
-	}
-	if err := cursor.FinishSuccess(); err != nil {
-		t.Fatalf("finish control failure branch: %v", err)
-	}
-}
-
-func TestActiveJournalRetirementStructureRejectsWrongOrder(t *testing.T) {
-	structure, err := CompileRetirementSchedule()
-	if err != nil {
-		t.Fatalf("CompileRetirementSchedule returned error: %v", err)
-	}
-	cursor := structure.Begin()
-	if err := cursor.Consume(
-		activeRetirementPreControlSteps[1].id,
-		activeRetirementPreControlSteps[1].kind,
-	); err == nil {
-		t.Fatal("active retirement accepted a later step before plan validation")
-	}
-	consumeActiveRetirementStepSuccess(t, cursor, activeRetirementPreControlSteps[0])
-}
-
-func TestActiveJournalRetirementStructureIsDeterministicAndHasNoBarrierDemand(t *testing.T) {
-	first, err := CompileRetirementSchedule()
-	if err != nil {
-		t.Fatalf("compile first structure: %v", err)
-	}
-	second, err := CompileRetirementSchedule()
-	if err != nil {
-		t.Fatalf("compile second structure: %v", err)
-	}
-	if !first.Equal(second) {
-		t.Fatal("active retirement structure changed across identical compilation")
-	}
-	demand, err := first.ReservationDemand()
-	if err != nil {
-		t.Fatalf("derive active retirement demand: %v", err)
-	}
-	if demand != (operationplan.Demand{}) {
-		t.Fatalf("active retirement demand = %#v, want zero", demand)
-	}
-}
-
-func TestActiveRetirementExecutionUsesSuppliedStructure(t *testing.T) {
-	execution := NewRetirementExecution(operationplan.EffectStructure{})
-	if err := execution.AdmitRetirementStep(RetirementStepValidateActivePlan); err == nil {
-		t.Fatal("active retirement recompiled instead of consuming the supplied structure")
-	}
-}
-
-func TestActiveRetirementExecutionConsumesControlAlternatives(t *testing.T) {
-	for _, controlStep := range []RetirementExecutionStep{
-		RetirementStepControlPresent,
-		RetirementStepPublishControl,
-	} {
-		t.Run(activeRetirementControlStepName(controlStep), func(t *testing.T) {
-			structure, err := CompileRetirementSchedule()
-			if err != nil {
-				t.Fatal(err)
-			}
-			execution := NewRetirementExecution(structure)
-			for _, step := range activeRetirementRuntimeSteps(controlStep) {
+			execution := NewActiveRetirementExecution()
+			var cause error
+			for i, step := range steps {
 				if err := execution.AdmitRetirementStep(step); err != nil {
-					t.Fatalf("AdmitRetirementStep(%d): %v", step, err)
+					t.Fatalf("admit step %d: %v", step, err)
 				}
-				if err := execution.SettleRetirementStep(step, true); err != nil {
-					t.Fatalf("SettleRetirementStep(%d): %v", step, err)
+				if err := execution.SettleRetirementStep(step, i != stop); err != nil {
+					t.Fatalf("settle step %d: %v", step, err)
 				}
-			}
-			if err := execution.Finish(nil); err != nil {
-				t.Fatalf("finish: %v", err)
-			}
-			if err := execution.AdmitRetirementStep(RetirementStepValidateActivePlan); err == nil {
-				t.Fatal("closed active retirement admitted another step")
-			}
-		})
-	}
-}
-
-func TestActiveRetirementExecutionStopsAfterEverySelectedFailure(t *testing.T) {
-	runtimeSteps := activeRetirementRuntimeSteps(RetirementStepControlPresent)
-	for _, failed := range runtimeSteps {
-		if failed == RetirementStepControlPresent {
-			continue
-		}
-		t.Run(activeRetirementRuntimeStepName(failed), func(t *testing.T) {
-			structure, err := CompileRetirementSchedule()
-			if err != nil {
-				t.Fatal(err)
-			}
-			execution := NewRetirementExecution(structure)
-			for _, step := range runtimeSteps {
-				if err := execution.AdmitRetirementStep(step); err != nil {
-					t.Fatalf("AdmitRetirementStep(%d): %v", step, err)
-				}
-				succeeded := step != failed
-				if err := execution.SettleRetirementStep(step, succeeded); err != nil {
-					t.Fatalf("SettleRetirementStep(%d, %t): %v", step, succeeded, err)
-				}
-				if !succeeded {
+				if i == stop {
+					cause = failure
+					if i+1 < len(steps) && execution.AdmitRetirementStep(steps[i+1]) == nil {
+						t.Fatalf("admitted a successor after step %d failed", step)
+					}
 					break
 				}
 			}
-			if err := execution.AdmitRetirementStep(RetirementStepRetireControl); err == nil {
-				t.Fatal("failure branch admitted a later retirement step")
+			if err := execution.Finish(cause); err != cause {
+				t.Fatalf("control %d, stop %d: got %v, want %v", control, stop, err, cause)
 			}
-			failure := errors.New("retirement failed")
-			if err := execution.Finish(failure); !errors.Is(err, failure) {
-				t.Fatalf("finish error = %v, want retirement failure", err)
-			}
-		})
+		}
 	}
 }
 
-func TestActiveRetirementExecutionStopsAfterControlPublicationFailure(t *testing.T) {
-	structure, err := CompileRetirementSchedule()
-	if err != nil {
+func TestRetirementInterruptionBetweenStepsKeepsOriginalError(t *testing.T) {
+	execution := NewActiveRetirementExecution()
+	if err := executeRetirementStep(execution, RetirementStepValidateActivePlan, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	execution := NewRetirementExecution(structure)
-	for _, step := range activeRetirementPreControlSteps {
-		if err := execution.AdmitRetirementStep(step.retirementStep); err != nil {
-			t.Fatal(err)
-		}
-		if err := execution.SettleRetirementStep(step.retirementStep, true); err != nil {
-			t.Fatal(err)
-		}
+	interrupted := errors.New("visibility check failed")
+	if err := execution.Finish(interrupted); err != interrupted {
+		t.Fatalf("interruption between settled steps: got %v, want only %v", err, interrupted)
 	}
-	if err := execution.AdmitRetirementStep(RetirementStepPublishControl); err != nil {
+
+	execution = NewActiveRetirementExecution()
+	if err := execution.AdmitRetirementStep(RetirementStepValidateActivePlan); err != nil {
 		t.Fatal(err)
 	}
-	if err := execution.SettleRetirementStep(RetirementStepPublishControl, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := execution.AdmitRetirementStep(RetirementStepValidateActiveRecord); err == nil {
-		t.Fatal("control-publication failure admitted active-record validation")
-	}
-	failure := errors.New("publish control failed")
-	if err := execution.Finish(failure); err != failure {
-		t.Fatalf("finish error = %v, want original publication failure", err)
+	if err := execution.Finish(interrupted); err == interrupted || !errors.Is(err, interrupted) {
+		t.Fatalf("missing settlement must be reported alongside the interruption: %v", err)
 	}
 }
 
 func TestActiveRetirementExecutionMismatchDoesNotConsumeExpectedStep(t *testing.T) {
-	structure, err := CompileRetirementSchedule()
-	if err != nil {
-		t.Fatal(err)
-	}
-	execution := NewRetirementExecution(structure)
+	execution := NewActiveRetirementExecution()
 	if err := execution.AdmitRetirementStep(RetirementStepValidatePreparedLayout); err == nil {
 		t.Fatal("mismatched active retirement step was admitted")
 	}
@@ -278,81 +88,4 @@ func TestActiveRetirementExecutionMismatchDoesNotConsumeExpectedStep(t *testing.
 	if err := execution.Finish(nil); err == nil {
 		t.Fatal("under-consumed active retirement finished successfully")
 	}
-}
-
-func activeRetirementAllSteps() []activeRetirementStep {
-	steps := make([]activeRetirementStep, 0, len(activeRetirementPreControlSteps)+len(activeRetirementPostControlSteps))
-	steps = append(steps, activeRetirementPreControlSteps[:]...)
-	steps = append(steps, activeRetirementPostControlSteps[:]...)
-	return steps
-}
-
-func advanceActiveRetirementBeforeStep(
-	t *testing.T,
-	cursor *operationplan.EffectCursor,
-	target activeRetirementStep,
-) {
-	t.Helper()
-	for _, step := range activeRetirementPreControlSteps {
-		if step == target {
-			return
-		}
-		consumeActiveRetirementStepSuccess(t, cursor, step)
-	}
-	if err := cursor.SelectAlternative(activeRetirementControlModeChoice, 0); err != nil {
-		t.Fatalf("select present control: %v", err)
-	}
-	if err := cursor.Consume(activeRetirementControlPresentStep, operationplan.EffectStepNoOp); err != nil {
-		t.Fatalf("consume present control: %v", err)
-	}
-	for _, step := range activeRetirementPostControlSteps {
-		if step == target {
-			return
-		}
-		consumeActiveRetirementStepSuccess(t, cursor, step)
-	}
-	t.Fatalf("active retirement step %q is not part of the schedule", target.id)
-}
-
-func consumeActiveRetirementStepSuccess(
-	t *testing.T,
-	cursor *operationplan.EffectCursor,
-	step activeRetirementStep,
-) {
-	t.Helper()
-	if err := cursor.Consume(step.id, step.kind); err != nil {
-		t.Fatalf("consume %s: %v", step.id, err)
-	}
-	if err := cursor.SelectAlternative(step.id+"/outcome", 1); err != nil {
-		t.Fatalf("settle %s: %v", step.id, err)
-	}
-}
-
-func activeRetirementRuntimeSteps(
-	controlStep RetirementExecutionStep,
-) []RetirementExecutionStep {
-	steps := make(
-		[]RetirementExecutionStep,
-		0,
-		activeRetirementStepCount(),
-	)
-	for _, step := range activeRetirementPreControlSteps {
-		steps = append(steps, step.retirementStep)
-	}
-	steps = append(steps, controlStep)
-	for _, step := range activeRetirementPostControlSteps {
-		steps = append(steps, step.retirementStep)
-	}
-	return steps
-}
-
-func activeRetirementControlStepName(step RetirementExecutionStep) string {
-	if step == RetirementStepControlPresent {
-		return "present"
-	}
-	return "publish"
-}
-
-func activeRetirementRuntimeStepName(step RetirementExecutionStep) string {
-	return fmt.Sprintf("step-%d", step)
 }

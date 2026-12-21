@@ -71,10 +71,6 @@ func settleNativeApplyFailure(ctx context.Context, primary error, input NativeAp
 			return refuse(err)
 		}
 	}
-	prepared, err := compileNativeRecoverySchedule(operation)
-	if err != nil {
-		return refuse(err)
-	}
 	err = executeNativeRecoveryOperation(recoveryCtx, operation, authority, store, execute.RecoveryOptions{
 		Filesystem: input.Filesystem, Resolver: input.Resolver, OwnershipRegistryBinder: input.OwnershipRegistryBinder, StateCodec: input.StateCodec, Codecs: input.Codecs,
 		ValidateBeforeEffects: func(ctx context.Context, _ mutation.PhysicalAuthoritySet) error {
@@ -82,7 +78,7 @@ func settleNativeApplyFailure(ctx context.Context, primary error, input NativeAp
 		},
 		ValidateVisibilityAuthority: options.ValidateCompensation,
 		AcceptVisibilityChanges:     options.AcceptCompensationVisibility,
-	}, retiring, prepared)
+	}, retiring)
 	if err != nil {
 		return refuse(err)
 	}

@@ -332,8 +332,10 @@ model {
         versioned compatibility decision. Adopt identity bytes, source freshness and rollback evidence remain outside this compiler.
         The compiler does not discover paths, acquire authority, choose an effect, access storage or execute a host.
 
-        Bounded schedules cover forward Apply work, carrier settlement/removal, the final route prefix, native recovery
-        and journal retirement. Ordinary recovery executes the revalidated journal plan directly.
+        Bounded schedules cover forward Apply work, carrier settlement/removal and the final route prefix.
+        Recovery executes the revalidated journal plan directly. Effect selects the active or cleanup-only
+        sequence and checks each retirement step requested by the journal. Native recovery also rechecks
+        authority before each step and accepts visibility changes after each successful mutation.
         Choices take the largest count per resource across their branches. After a terminal failure, Apply hands off
         once to the permitted outcome: stop, roll back claims before journal retirement, or enter guarded recovery.
         Compensation uses separate visibility checks, not forward capacity. The final route prefix ends before
