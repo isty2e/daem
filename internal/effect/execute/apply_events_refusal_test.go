@@ -13,18 +13,18 @@ import (
 	"github.com/isty2e/daem/test/testkit/stateimage"
 )
 
-func TestApplyWithOptionsRejectsMissingDestinationResolverBeforeEffects(t *testing.T) {
+func TestApplyRejectsMissingDestinationResolverBeforeEffects(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	input := fixture.input([]applyEventAction{action})
 	input.Resolver = nil
 	var events []executionevent.Event
 
-	result, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	result, err := applyForTest(context.Background(), input, ApplyOptions{
 		Events: func(event executionevent.Event) { events = append(events, event) },
 	})
 	if err == nil || !strings.Contains(err.Error(), "apply destination resolver is required") {
-		t.Fatalf("ApplyWithOptions error = %v, want missing-resolver rejection", err)
+		t.Fatalf("applyForTest error = %v, want missing-resolver rejection", err)
 	}
 	if len(events) != 0 {
 		t.Fatalf("missing resolver emitted events: %#v", events)
@@ -37,18 +37,18 @@ func TestApplyWithOptionsRejectsMissingDestinationResolverBeforeEffects(t *testi
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsRejectsMissingStateCodecBeforeEffects(t *testing.T) {
+func TestApplyRejectsMissingStateCodecBeforeEffects(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	input := fixture.input([]applyEventAction{action})
 	input.StateCodec = nil
 	var events []executionevent.Event
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err := applyForTest(context.Background(), input, ApplyOptions{
 		Events: func(event executionevent.Event) { events = append(events, event) },
 	})
 	if err == nil || !strings.Contains(err.Error(), "apply state codec is required") {
-		t.Fatalf("ApplyWithOptions error = %v, want missing-codec rejection", err)
+		t.Fatalf("applyForTest error = %v, want missing-codec rejection", err)
 	}
 	if len(events) != 0 {
 		t.Fatalf("missing codec emitted events: %#v", events)
@@ -58,7 +58,7 @@ func TestApplyWithOptionsRejectsMissingStateCodecBeforeEffects(t *testing.T) {
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsRejectsStateEncodingFailureBeforeEffects(t *testing.T) {
+func TestApplyRejectsStateEncodingFailureBeforeEffects(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	input := fixture.input([]applyEventAction{action})
@@ -73,11 +73,11 @@ func TestApplyWithOptionsRejectsStateEncodingFailureBeforeEffects(t *testing.T) 
 	}
 	var events []executionevent.Event
 
-	_, err = ApplyWithOptions(t.Context(), input, ApplyOptions{
+	_, err = applyForTest(t.Context(), input, ApplyOptions{
 		Events: func(event executionevent.Event) { events = append(events, event) },
 	})
 	if err == nil || !strings.Contains(err.Error(), "marshal statefile") {
-		t.Fatalf("ApplyWithOptions error = %v, want encoding failure", err)
+		t.Fatalf("applyForTest error = %v, want encoding failure", err)
 	}
 	if len(events) != 0 {
 		t.Fatalf("encoding failure emitted events: %#v", events)
@@ -87,30 +87,30 @@ func TestApplyWithOptionsRejectsStateEncodingFailureBeforeEffects(t *testing.T) 
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsRequiresFilesystemBeforeEffects(t *testing.T) {
+func TestApplyRequiresFilesystemBeforeEffects(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	input := fixture.input([]applyEventAction{
 		fixture.createAction("create", "CREATE.md", "created\n"),
 	})
 	input.Filesystem = nil
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{})
+	_, err := applyForTest(context.Background(), input, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "apply filesystem is required") {
-		t.Fatalf("ApplyWithOptions error = %v, want missing filesystem rejection", err)
+		t.Fatalf("applyForTest error = %v, want missing filesystem rejection", err)
 	}
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
 	assertHostMissing(t, fixture.paths.StatefilePath)
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsJournalCaptureFailureEmitsOnlyCaptureEvents(t *testing.T) {
+func TestApplyJournalCaptureFailureEmitsOnlyCaptureEvents(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	fixture.paths.RecoveryDir = filepath.Join(fixture.root, "recovery-file")
 	writeApplyEventFile(t, fixture.paths.RecoveryDir, "not a directory")
 
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(
+	result, err := applyForTest(
 		context.Background(),
 		fixture.input([]applyEventAction{action}),
 		ApplyOptions{Events: func(event executionevent.Event) { events = append(events, event) }},
@@ -131,12 +131,12 @@ func TestApplyWithOptionsJournalCaptureFailureEmitsOnlyCaptureEvents(t *testing.
 	}
 }
 
-func TestApplyWithOptionsCancellationAfterJournalRollsBackWithoutSuccess(t *testing.T) {
+func TestApplyCancellationAfterJournalRollsBackWithoutSuccess(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	var events []executionevent.Event
-	_, err := ApplyWithOptions(ctx, fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(ctx, fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.JournalCaptured {
@@ -145,7 +145,7 @@ func TestApplyWithOptionsCancellationAfterJournalRollsBackWithoutSuccess(t *test
 		},
 	})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
 	assertHostMissing(t, fixture.paths.StatefilePath)
@@ -154,12 +154,12 @@ func TestApplyWithOptionsCancellationAfterJournalRollsBackWithoutSuccess(t *test
 	}
 }
 
-func TestApplyWithOptionsCancellationAfterStateCommitRetainsClassifiableJournal(t *testing.T) {
+func TestApplyCancellationAfterStateCommitRetainsClassifiableJournal(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(ctx, fixture.input([]applyEventAction{action}), ApplyOptions{
+	result, err := applyForTest(ctx, fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.StatefileWritten {
@@ -168,7 +168,7 @@ func TestApplyWithOptionsCancellationAfterStateCommitRetainsClassifiableJournal(
 		},
 	})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	assertHostFileContent(t, fixture.hostPath("CREATE.md"), "created\n")
 	assertCommittedApplyResult(t, result, fixture.paths.StatefilePath, fixture.paths.StatefilePath, 1)

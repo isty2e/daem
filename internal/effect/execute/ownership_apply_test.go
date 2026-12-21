@@ -80,7 +80,7 @@ func TestOrdinaryAcquisitionRequiresTheCheckedDocumentUnit(t *testing.T) {
 	if _, err := PrepareApplyEffectPlan(input); err == nil {
 		t.Fatal("a different unit supplied missing acquisition evidence")
 	}
-	if _, err := ApplyWithOptions(t.Context(), input, ApplyOptions{}); err == nil {
+	if _, err := applyForTest(t.Context(), input, ApplyOptions{}); err == nil {
 		t.Fatal("dispatch admitted an unchecked acquisition")
 	}
 	assertHostMissing(t, fixture.hostConfigPath)
@@ -92,9 +92,9 @@ func TestGlobalOwnershipApplyRequiresRegistryBinderBeforeDurableEffects(t *testi
 	fixture, input := globalOwnershipCreateInput(t)
 	input.OwnershipRegistryBinder = nil
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{})
+	_, err := applyForTest(context.Background(), input, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "apply ownership registry binder is required") {
-		t.Fatalf("ApplyWithOptions error = %v, want missing binder refusal", err)
+		t.Fatalf("applyForTest error = %v, want missing binder refusal", err)
 	}
 	assertHostMissing(t, fixture.hostConfigPath)
 	assertNoActiveRecoveryOperation(t, input.Paths.RecoveryDir)
@@ -110,9 +110,9 @@ func TestGlobalOwnershipApplyRejectsNilStoreFromRegistryBinder(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	input.OwnershipRegistryBinder = bindNilOwnershipRegistryStore
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{})
+	_, err := applyForTest(context.Background(), input, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "binder returned a nil store") {
-		t.Fatalf("ApplyWithOptions error = %v, want nil-store refusal", err)
+		t.Fatalf("applyForTest error = %v, want nil-store refusal", err)
 	}
 	assertHostMissing(t, fixture.hostConfigPath)
 	assertNoActiveRecoveryOperation(t, input.Paths.RecoveryDir)
@@ -124,13 +124,13 @@ func TestGlobalOwnershipApplyRejectsNilStoreFromRegistryBinder(t *testing.T) {
 func TestGlobalOwnershipRecoveryRequiresReaderAndBinderBeforeEffects(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 
 	_, err = journal.LoadActivePlanWithOptions(
@@ -274,13 +274,13 @@ func TestManagedPathOwnershipRelocationTreatsOldAndNewLocalityIndependently(t *t
 func TestGlobalOwnershipCancellationAfterReservationRestoresAbsentClaim(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.RollbackStageStarted {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	assertOwnershipRegistryClaimCount(t, input.Paths.OwnershipRegistryPath, 0)
 	assertHostMissing(t, fixture.hostConfigPath)
@@ -292,7 +292,7 @@ func TestGlobalOwnershipPreparationFailureSettlesClaimAndJournal(t *testing.T) {
 	wantErr := errors.New("injected ownership preparation validation failure")
 	validationCalls := 0
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err := applyForTest(context.Background(), input, ApplyOptions{
 		ValidateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			validationCalls++
 			if validationCalls == 2 {
@@ -302,10 +302,7 @@ func TestGlobalOwnershipPreparationFailureSettlesClaimAndJournal(t *testing.T) {
 		},
 	})
 	if !errors.Is(err, wantErr) {
-		t.Fatalf("ApplyWithOptions error = %v, want ownership preparation failure", err)
-	}
-	if strings.Contains(err.Error(), "failure settlement") {
-		t.Fatalf("ApplyWithOptions error exposed cursor settlement failure: %v", err)
+		t.Fatalf("applyForTest error = %v, want ownership preparation failure", err)
 	}
 	assertOwnershipRegistryClaimCount(t, input.Paths.OwnershipRegistryPath, 0)
 	assertHostMissing(t, fixture.hostConfigPath)
@@ -318,7 +315,7 @@ func TestGlobalOwnershipPreparationRollbackFailureRetainsJournalAndPrimaryError(
 	rollback := errors.New("injected ownership rollback validation failure")
 	validationCalls := 0
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err := applyForTest(context.Background(), input, ApplyOptions{
 		ValidateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			validationCalls++
 			if validationCalls == 2 {
@@ -331,11 +328,11 @@ func TestGlobalOwnershipPreparationRollbackFailureRetainsJournalAndPrimaryError(
 		},
 	})
 	if !errors.Is(err, primary) {
-		t.Fatalf("ApplyWithOptions error = %v, want primary preparation failure", err)
+		t.Fatalf("applyForTest error = %v, want primary preparation failure", err)
 	}
 	if !errors.Is(applyprogram.FailedRollbackCause(err), rollback) ||
 		!strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want rollback failure and recovery guidance", err)
+		t.Fatalf("applyForTest error = %v, want rollback failure and recovery guidance", err)
 	}
 	assertOwnershipRegistryClaimCount(t, input.Paths.OwnershipRegistryPath, 0)
 	assertHostMissing(t, fixture.hostConfigPath)
@@ -345,13 +342,13 @@ func TestGlobalOwnershipPreparationRollbackFailureRetainsJournalAndPrimaryError(
 func TestGlobalOwnershipCancellationAfterHostActionRollsBackHostAndClaim(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.ActionDone {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	assertOwnershipRegistryClaimCount(t, input.Paths.OwnershipRegistryPath, 0)
 	assertHostMissing(t, fixture.hostConfigPath)
@@ -361,13 +358,13 @@ func TestGlobalOwnershipCancellationAfterHostActionRollsBackHostAndClaim(t *test
 func TestGlobalOwnershipCancellationAfterStateCommitRecoversByFinalizingClaim(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath)
 	if claim.State() != ownership.ClaimReserved {
@@ -412,13 +409,13 @@ func TestGlobalOwnershipCancellationAfterStateCommitRecoversByFinalizingClaim(t 
 func TestGlobalOwnershipRecoveryRejectsUnadmittedSuccessorAfterConvergence(t *testing.T) {
 	fixture, input := globalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	recoveryPlan, err := loadActivePlanWithTestCodecs(context.Background(), input.Paths)
 	if err != nil {
@@ -495,13 +492,13 @@ func TestGlobalOwnershipRecoveryRejectsUnadmittedSuccessorAfterConvergence(t *te
 func TestGlobalOwnershipReleaseRemainsActiveUntilRecoveryFinalizesRemoval(t *testing.T) {
 	_, input := globalOwnershipRemoveInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	if claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath); claim.State() != ownership.ClaimActive {
 		t.Fatalf("release claim state = %q, want active before finalization", claim.State())
@@ -536,13 +533,13 @@ func TestGlobalOwnershipReleaseRemainsActiveUntilRecoveryFinalizesRemoval(t *tes
 func TestGlobalOwnershipCancellationAfterFinalizationLeavesCleanAfterJournal(t *testing.T) {
 	_, input := globalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	result, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	result, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.JournalCleanupStarted {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation during cleanup", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation during cleanup", err)
 	}
 	assertCommittedApplyResult(t, result, input.Paths.StatefilePath, input.Paths.StatefilePath, 1)
 	if claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath); claim.State() != ownership.ClaimActive {
@@ -580,7 +577,7 @@ func TestGlobalOwnershipContradictoryFinalizeEvidenceBlocksAndPreservesUnrelated
 		t.Fatalf("ownership store New returned error: %v", err)
 	}
 	var tamperErr error
-	result, err := ApplyWithOptions(context.Background(), input, ApplyOptions{Events: func(event executionevent.Event) {
+	result, err := applyForTest(context.Background(), input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind != executionevent.StatefileWritten || tamperErr != nil {
 			return
 		}
@@ -601,7 +598,7 @@ func TestGlobalOwnershipContradictoryFinalizeEvidenceBlocksAndPreservesUnrelated
 		t.Fatalf("tamper ownership claim returned error: %v", tamperErr)
 	}
 	if err == nil || !strings.Contains(err.Error(), "finalize ownership claim") {
-		t.Fatalf("ApplyWithOptions error = %v, want finalize failure", err)
+		t.Fatalf("applyForTest error = %v, want finalize failure", err)
 	}
 	assertCommittedApplyResult(t, result, input.Paths.StatefilePath, input.Paths.StatefilePath, 1)
 	blocked, err := loadActivePlanWithTestCodecs(context.Background(), input.Paths)

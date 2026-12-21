@@ -6,29 +6,16 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/execute/applyprogram"
-	"github.com/isty2e/daem/internal/effect/execute/hostmutation"
-
 	"github.com/isty2e/daem/internal/effect/execute/documentmutation"
-
-	"github.com/isty2e/daem/internal/assurance/durable"
+	"github.com/isty2e/daem/internal/effect/execute/hostmutation"
 	"github.com/isty2e/daem/internal/effect/execute/registrysettlement"
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
-	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
-
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output/ownership"
-)
-
-const (
-	nativeRecoveryMetadataReference        = "native-recovery/metadata"
-	nativeRecoveryCleanupReference         = "native-recovery/removal-cleanup"
-	nativeRecoveryRetirementReference      = "native-recovery/journal-retirement"
-	nativeRecoveryOrdinaryReference        = "native-recovery/ordinary"
-	nativeRecoveryOrdinaryCleanupReference = "native-recovery/ordinary-cleanup"
 )
 
 // ExecuteNativeRecovery reopens the exact disclosed native16 operation. The
@@ -58,15 +45,15 @@ func ExecuteNativeRecovery(ctx context.Context, plan journal.NativeRecoveryPlan,
 	if err != nil {
 		return err
 	}
-	prepared, err := compileNativeRecoverySchedule(operation)
+	return executeNativeRecoveryOperation(ctx, operation, authority, store, options, nil)
+}
+
+func executeNativeRecoveryOperation(ctx context.Context, operation *journal.NativeRecoveryOperation, authority *operation, store ownershipmutation.RegistryStore, options execute.RecoveryOptions, retiring *journal.NativeJournalRetirement) (resultErr error) {
+	budget, plan := operation.Budget(), operation.Plan()
+	hostActions, err := hostmutation.RestorationActionsFor(plan.OrdinaryRollbackActions(), plan.StatefileBefore())
 	if err != nil {
 		return err
 	}
-	return executeNativeRecoveryOperation(ctx, operation, authority, store, options, nil, prepared)
-}
-
-func executeNativeRecoveryOperation(ctx context.Context, operation *journal.NativeRecoveryOperation, authority *operation, store ownershipmutation.RegistryStore, options execute.RecoveryOptions, retiring *journal.NativeJournalRetirement, prepared operationplan.EffectStructure) (resultErr error) {
-	budget, plan := operation.Budget(), operation.Plan()
 	if plan.HasErrors() {
 		return fmt.Errorf("joint recovery has blocked or unavailable cleanup evidence")
 	}
@@ -143,10 +130,6 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 	if err := beforeEffect(); err != nil {
 		return err
 	}
-	hostActions, err := hostmutation.RestorationActionsFor(plan.OrdinaryRollbackActions(), plan.StatefileBefore())
-	if err != nil {
-		return err
-	}
 	if err := prepareNativeRecoveryRemovals(ctx, authority, operation, hostActions); err != nil {
 		return err
 	}
@@ -154,7 +137,7 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, ordinary.restoration.Cleanup(context.WithoutCancel(ctx))) }()
+	defer func() { resultErr = errors.Join(resultErr, ordinary.Cleanup(context.WithoutCancel(ctx))) }()
 	if retiring == nil {
 		retiring, err = operation.PrepareRetirement(ctx, options.Filesystem)
 	}
@@ -166,126 +149,108 @@ func executeNativeRecoveryOperation(ctx context.Context, operation *journal.Nati
 	if err != nil {
 		return err
 	}
-	var discharged []recovery.RemovalCleanupObligation
-	steps := []nativeRecoveryStep{{name: nativeRecoveryCleanupReference, kind: operationplan.EffectStepCleanup, run: func() error {
+	if err := beforeEffect(); err != nil {
+		return err
+	}
+	intents, err := plan.RemovalIntents()
+	if err != nil {
+		return err
+	}
+	discharged, err := authority.removals.CleanupIntents(ctx, intents, operation.UsesCapturedRemovalReservations(), plan.CleanupReady)
+	if err != nil {
+		return err
+	}
+	if ordinary != nil {
+		if err := budget.ConcludeCleanupLifecycle(); err != nil {
+			return err
+		}
+	}
+	if err := afterEffect(); err != nil {
+		return err
+	}
+
+	validateHostWrite := func(ctx context.Context) error {
 		if err := beforeEffect(); err != nil {
 			return err
 		}
-		intents, err := plan.RemovalIntents()
-		if err != nil {
-			return err
-		}
-		discharged, err = authority.removals.CleanupIntents(ctx, intents, operation.UsesCapturedRemovalReservations(), plan.CleanupReady)
-		if err != nil {
-			return err
-		}
-		if ordinary.restoration != nil {
-			if err := budget.ConcludeCleanupLifecycle(); err != nil {
+		if options.ValidateVisibilityAuthority != nil {
+			if err := options.ValidateVisibilityAuthority(ctx); err != nil {
 				return err
 			}
 		}
-		return afterEffect()
-	}}}
+		return semanticGuard(ctx)
+	}
 	if initial.RequiresRollback() {
-		for index, document := range operation.Documents() {
+		for _, document := range operation.Documents() {
 			if !document.Restoration().Changed() {
 				continue
 			}
-			steps = append(steps, nativeRecoveryStep{name: fmt.Sprintf("native-recovery/document/%d", index), kind: operationplan.EffectStepPersistence, run: func() error {
-				if err := beforeEffect(); err != nil {
-					return err
-				}
-				if options.ValidateVisibilityAuthority != nil {
-					if err := options.ValidateVisibilityAuthority(ctx); err != nil {
-						return err
-					}
-				}
-				if err := semanticGuard(ctx); err != nil {
-					return err
-				}
-				destination, err := nativeRecoveryDestination(ctx, authority.destinations, document, budget)
-				if err != nil {
-					return err
-				}
-				current, mode := document.Current()
-				outcome := documentmutation.New(authority.destinations, authority.filesystem, authority.removals, authority.physicalWorkBudget).PublishRestoration(ctx, destination, document.Comparison().MaximumDocumentBytes(), current, mode, document.Restoration())
-				if outcome.Err() != nil {
-					return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: outcome.Err()}}
-				}
-				return afterEffect()
-			}})
-		}
-	}
-	if ordinary.restoration != nil {
-		steps = append(steps, nativeRecoveryStep{name: nativeRecoveryOrdinaryReference, kind: operationplan.EffectStepPersistence, run: func() error {
-			if err := authority.beginJointGeneralRecoveryExecution(); err != nil {
+			if err := validateHostWrite(ctx); err != nil {
 				return err
 			}
-			gate := applyprogram.NewVisibilityGate(func(ctx context.Context) error {
-				if err := beforeEffect(); err != nil {
-					return err
-				}
-				if options.ValidateVisibilityAuthority != nil {
-					if err := options.ValidateVisibilityAuthority(ctx); err != nil {
-						return err
-					}
-				}
-				return semanticGuard(ctx)
-			}, options.AcceptVisibilityChanges)
-			if err := ordinary.execute(ctx, authority, operation, store, semanticGuard, gate); err != nil {
-				return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: err}}
-			}
-			return nil
-		}})
-		steps = append(steps, nativeRecoveryStep{name: nativeRecoveryOrdinaryCleanupReference, kind: operationplan.EffectStepCleanup, run: func() error {
-			return ordinary.restoration.Cleanup(context.WithoutCancel(ctx))
-		}})
-	}
-	steps = append(steps, nativeRecoveryStep{name: nativeRecoveryMetadataReference, kind: operationplan.EffectStepPersistence, run: func() error {
-		if err := beforeEffect(); err != nil {
-			return err
-		}
-		assessment, err := observe()
-		if err != nil {
-			return err
-		}
-		switch {
-		case assessment.RequiresRollback(), assessment.CleanBefore():
-			err = registrysettlement.Converge(ctx, operation, assessment, store, assessment.RollbackClaims(), emptyBindings)
+			destination, err := nativeRecoveryDestination(ctx, authority.destinations, document, budget)
 			if err != nil {
-				return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: err}}
+				return err
 			}
-		case assessment.RequiresFinalization(), assessment.CleanAfter():
-			err = registrysettlement.Converge(ctx, operation, assessment, store, assessment.FinalizeClaims(), assessment.FinalizeBindings())
-		default:
-			return fmt.Errorf("native recovery metadata phase changed")
+			current, mode := document.Current()
+			writer := documentmutation.New(authority.destinations, authority.filesystem, authority.removals, authority.physicalWorkBudget)
+			outcome := writer.PublishRestoration(ctx, destination, document.Comparison().MaximumDocumentBytes(), current, mode, document.Restoration())
+			if outcome.Err() != nil {
+				return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: outcome.Err()}}
+			}
+			if err := afterEffect(); err != nil {
+				return err
+			}
 		}
-		if err != nil {
+	}
+	if ordinary != nil {
+		if err := authority.beginJointGeneralRecoveryExecution(); err != nil {
 			return err
 		}
-		return afterEffect()
-	}})
-	steps = append(steps, nativeRecoveryStep{name: nativeRecoveryRetirementReference, kind: operationplan.EffectStepRetirement, run: func() error {
-		if !plan.CleanupReady(discharged) {
-			return fmt.Errorf("joint removal cleanup obligations are not discharged")
+		gate := applyprogram.NewVisibilityGate(validateHostWrite, options.AcceptVisibilityChanges)
+		if err := executeNativeOrdinaryRecovery(ctx, ordinary, authority, operation, store, semanticGuard, gate); err != nil {
+			return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: err}}
 		}
-		assessment, err := observe()
-		if err != nil {
+		if err := ordinary.Cleanup(context.WithoutCancel(ctx)); err != nil {
 			return err
 		}
-		if !assessment.CleanBefore() && !assessment.CleanAfter() {
-			return fmt.Errorf("joint recovery is not clean enough to retire")
+	}
+
+	if err := beforeEffect(); err != nil {
+		return err
+	}
+	assessment, err := observe()
+	if err != nil {
+		return err
+	}
+	switch {
+	case assessment.RequiresRollback(), assessment.CleanBefore():
+		if err := registrysettlement.Converge(ctx, operation, assessment, store, assessment.RollbackClaims(), emptyBindings); err != nil {
+			return nativeRestoreFailure{applyprogram.RollbackFailure{Cause: err}}
 		}
-		structure, err := journal.CompileRetirementSchedule()
-		if err != nil {
+	case assessment.RequiresFinalization(), assessment.CleanAfter():
+		if err := registrysettlement.Converge(ctx, operation, assessment, store, assessment.FinalizeClaims(), assessment.FinalizeBindings()); err != nil {
 			return err
 		}
-		retirementExecution := journal.NewRetirementExecution(structure)
-		gate := nativeRetirementGate{ctx: ctx, before: beforeEffect, after: afterEffect, execution: retirementExecution}
-		err = retiring.ExecuteWithGate(ctx, assessment, &gate)
-		return errors.Join(err, retirementExecution.Finish(err))
-	}})
-	return runNativeRecoverySteps(steps, prepared)
+	default:
+		return fmt.Errorf("native recovery metadata phase changed")
+	}
+	if err := afterEffect(); err != nil {
+		return err
+	}
+
+	if !plan.CleanupReady(discharged) {
+		return fmt.Errorf("joint removal cleanup obligations are not discharged")
+	}
+	final, err := observe()
+	if err != nil {
+		return err
+	}
+	if !final.CleanBefore() && !final.CleanAfter() {
+		return fmt.Errorf("joint recovery is not clean enough to retire")
+	}
+	gate := nativeRetirementGate{RetirementExecution: journal.NewActiveRetirementExecution(), before: beforeEffect, after: afterEffect}
+	return gate.Finish(retiring.ExecuteWithGate(ctx, final, &gate))
 }
 
 // Explicit recover treats a restore failure as its own cause; automatic apply
@@ -294,55 +259,20 @@ type nativeRestoreFailure struct{ applyprogram.RollbackFailure }
 
 func (failure nativeRestoreFailure) Unwrap() error { return failure.Cause }
 
-type nativeRecoveryStep struct {
-	name string
-	kind operationplan.EffectStepKind
-	run  func() error
-}
-
-func runNativeRecoverySteps(steps []nativeRecoveryStep, prepared operationplan.EffectStructure) error {
-	structure, err := compileNativeRecoverySteps(steps)
-	if err != nil {
-		return err
-	}
-	if !structure.Equal(prepared) {
-		return fmt.Errorf("native recovery effects differ from their compiled handoff")
-	}
-	cursor := structure.Begin()
-	for _, step := range steps {
-		if err := cursor.Consume(step.name, step.kind); err != nil {
-			return err
-		}
-		operationErr := step.run()
-		alternative := 1
-		if operationErr != nil {
-			alternative = 0
-		}
-		if err := cursor.SelectAlternative(step.name+"/outcome", alternative); err != nil {
-			return errors.Join(operationErr, err)
-		}
-		if operationErr != nil {
-			return errors.Join(operationErr, cursor.Consume(step.name+"/failed", operationplan.EffectStepTerminal), cursor.FinishSuccess())
-		}
-	}
-	return errors.Join(cursor.Consume("native-recovery/complete", operationplan.EffectStepTerminal), cursor.FinishSuccess())
-}
-
 type nativeRetirementGate struct {
-	ctx           context.Context
+	*journal.RetirementExecution
 	before, after func() error
-	execution     *journal.RetirementExecution
 }
 
 func (gate *nativeRetirementGate) AdmitRetirementStep(step journal.RetirementExecutionStep) error {
 	if err := gate.before(); err != nil {
 		return err
 	}
-	return gate.execution.AdmitRetirementStep(step)
+	return gate.RetirementExecution.AdmitRetirementStep(step)
 }
 
 func (gate *nativeRetirementGate) SettleRetirementStep(step journal.RetirementExecutionStep, succeeded bool) error {
-	if err := gate.execution.SettleRetirementStep(step, succeeded); err != nil {
+	if err := gate.RetirementExecution.SettleRetirementStep(step, succeeded); err != nil {
 		return err
 	}
 	if succeeded {
@@ -352,38 +282,4 @@ func (gate *nativeRetirementGate) SettleRetirementStep(step journal.RetirementEx
 		}
 	}
 	return nil
-}
-
-func compileNativeRecoverySchedule(operation *journal.NativeRecoveryOperation) (operationplan.EffectStructure, error) {
-	steps := []nativeRecoveryStep{{name: nativeRecoveryCleanupReference, kind: operationplan.EffectStepCleanup}}
-	if operation.InitialAssessment().RequiresRollback() {
-		for index, document := range operation.Documents() {
-			if document.Restoration().Changed() {
-				steps = append(steps, nativeRecoveryStep{name: fmt.Sprintf("native-recovery/document/%d", index), kind: operationplan.EffectStepPersistence})
-			}
-		}
-	}
-	plan := operation.Plan()
-	hostActions, err := hostmutation.RestorationActionsFor(plan.OrdinaryRollbackActions(), plan.StatefileBefore())
-	if err != nil {
-		return operationplan.EffectStructure{}, err
-	}
-	if len(hostActions) != 0 {
-		steps = append(
-			steps,
-			nativeRecoveryStep{name: nativeRecoveryOrdinaryReference, kind: operationplan.EffectStepPersistence},
-			nativeRecoveryStep{name: nativeRecoveryOrdinaryCleanupReference, kind: operationplan.EffectStepCleanup},
-		)
-	}
-	steps = append(steps, nativeRecoveryStep{name: nativeRecoveryMetadataReference, kind: operationplan.EffectStepPersistence}, nativeRecoveryStep{name: nativeRecoveryRetirementReference, kind: operationplan.EffectStepRetirement})
-	return compileNativeRecoverySteps(steps)
-}
-
-func compileNativeRecoverySteps(steps []nativeRecoveryStep) (operationplan.EffectStructure, error) {
-	var builder operationplan.EffectStructureBuilder
-	node := builder.Step("native-recovery/complete", operationplan.EffectStepTerminal)
-	for _, step := range slices.Backward(steps) {
-		node = operationplan.EffectSequence(builder.Step(step.name, step.kind), builder.Choice(step.name+"/outcome", builder.Step(step.name+"/failed", operationplan.EffectStepTerminal), node))
-	}
-	return builder.Compile(node)
 }

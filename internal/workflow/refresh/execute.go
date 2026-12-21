@@ -11,7 +11,6 @@ import (
 	executeeffect "github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/metadataconversion"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 	"github.com/isty2e/daem/internal/operationplan"
 	lock "github.com/isty2e/daem/internal/realization/lock"
@@ -213,26 +212,10 @@ func Execute(
 		return refusedBeforeAttempt(result, ReasonMutationAuthority, err)
 	}
 
-	forwardStructure, err := compileRefreshEffectStructure()
+	forward, err := current.reserveAttempt()
 	if err != nil {
 		return refusedBeforeAttempt(result, ReasonMutationAuthority, err)
 	}
-	forwardExecution, err := current.barrier.ReserveForwardEffectExecution(
-		forwardStructure,
-		current.paths.StatefilePath,
-	)
-	if err != nil {
-		return refusedBeforeAttempt(result, ReasonMutationAuthority, err)
-	}
-	defer func() {
-		if closeErr := forwardExecution.Close(); closeErr != nil {
-			result = resultWithCleanupFailure(result, attemptStarted)
-			returnErr = errors.Join(
-				returnErr,
-				fmt.Errorf("close refresh effect execution: %w", closeErr),
-			)
-		}
-	}()
 	if err := validateRefreshPeerAuthority(
 		ctx,
 		execution.root,
@@ -242,7 +225,7 @@ func Execute(
 	); err != nil {
 		return staleBeforeAttempt(result, err)
 	}
-	if err := forwardExecution.ValidateBarrier(ctx, refreshStepPreAttemptBarrier); err != nil {
+	if err := forward.Validate(ctx); err != nil {
 		return staleBeforeAttempt(result, err)
 	}
 
@@ -257,12 +240,6 @@ func Execute(
 	if !current.codexHome.IsZero() {
 		executor = codexhome.BindCodexHome(executor, current.paths, current.codexHome)
 	}
-	if err := forwardExecution.ConsumeLifecycle(
-		refreshStepInvokeExternal,
-		operationplan.EffectStepExternal,
-	); err != nil {
-		return refusedBeforeAttempt(result, ReasonMutationAuthority, err)
-	}
 	bind := func() (subprocess.WorkingDirectoryBinding, error) {
 		return execution.root.AcquireSelectedWorkingDirectory(current.paths.ManifestRoot)
 	}
@@ -272,14 +249,6 @@ func Execute(
 		var observed bool
 		attempt, observed, nativeErr = nativeInvocation.prepared.Execute(ctx, executor, current.command.attemptRequest(), bind, nil)
 		if !observed {
-			if err := forwardExecution.SelectAlternative(refreshAttemptOutcomeChoice, 0); err != nil {
-				return refusedBeforeAttempt(result, ReasonNativeSettings, errors.Join(nativeErr, err))
-			}
-			if err := forwardExecution.ConsumeLifecycle(refreshStepNotStartedObservation, operationplan.EffectStepObservation); err != nil {
-				return refusedBeforeAttempt(result, ReasonNativeSettings, errors.Join(nativeErr, err))
-			}
-			_, err := continueRefreshEffect(forwardExecution, refreshNotStartedClassificationChoice, false, refreshStepNotStartedClassificationFailed)
-			nativeErr = errors.Join(nativeErr, err)
 			return refusedBeforeAttempt(result, ReasonNativeSettings, nativeErr)
 		}
 	} else {
@@ -289,18 +258,6 @@ func Execute(
 	result.Attempted = attemptStarted
 	result.ProcessOutcome = processOutcome(attempt)
 	result.AuthorityOutcome = authorityOutcome(attempt)
-	attemptAlternative := 0
-	observationStep := refreshStepNotStartedObservation
-	if attemptStarted {
-		attemptAlternative = 1
-		observationStep = refreshStepStartedObservation
-	}
-	if err := forwardExecution.SelectAlternative(
-		refreshAttemptOutcomeChoice,
-		attemptAlternative,
-	); err != nil {
-		return refreshScheduleFailure(result, attemptStarted, err)
-	}
 
 	var persistenceErr error
 	if attemptStarted {
@@ -308,17 +265,8 @@ func Execute(
 			context.WithoutCancel(ctx),
 			attemptPersistenceTimeout,
 		)
-		persistenceErr = forwardExecution.ValidateBarrier(
-			postAttemptCtx,
-			refreshStepPostAttemptBarrier,
-		)
+		persistenceErr = forward.Validate(postAttemptCtx)
 		cancel()
-	}
-	if err := forwardExecution.ConsumeLifecycle(
-		observationStep,
-		operationplan.EffectStepObservation,
-	); err != nil {
-		return refreshScheduleFailure(result, attemptStarted, err)
 	}
 
 	observationFact := assurancehostroute.ObservationUnavailable(
@@ -410,51 +358,10 @@ func Execute(
 				postObservationErr,
 				fmt.Errorf("classify refresh fallback result: %w", classifyErr),
 			)
-			classificationChoice := refreshNotStartedClassificationChoice
-			classificationTerminal := refreshStepNotStartedClassificationFailed
-			if attemptStarted {
-				classificationChoice = refreshStartedClassificationChoice
-				classificationTerminal = refreshStepStartedClassificationFailed
-			}
-			if _, scheduleErr := continueRefreshEffect(
-				forwardExecution,
-				classificationChoice,
-				false,
-				classificationTerminal,
-			); scheduleErr != nil {
-				return refreshScheduleFailure(
-					result,
-					attemptStarted,
-					errors.Join(failure, scheduleErr),
-				)
-			}
 			return result, failure
 		}
 	}
 	result = applyClassification(result, classified, attempt)
-	if attemptStarted {
-		if _, scheduleErr := continueRefreshEffect(
-			forwardExecution,
-			refreshStartedClassificationChoice,
-			true,
-			refreshStepStartedClassificationFailed,
-		); scheduleErr != nil {
-			return refreshScheduleFailure(result, true, scheduleErr)
-		}
-	} else {
-		if err := forwardExecution.SelectAlternative(
-			refreshNotStartedClassificationChoice,
-			1,
-		); err != nil {
-			return refreshScheduleFailure(result, false, err)
-		}
-		if err := finishRefreshEffect(
-			forwardExecution,
-			refreshStepNotStartedTerminal,
-		); err != nil {
-			return refreshScheduleFailure(result, false, err)
-		}
-	}
 
 	if attemptStarted {
 		record, recordErr := assurancehostroute.NewDurableAttempt(
@@ -468,216 +375,14 @@ func Execute(
 		if recordErr != nil {
 			persistenceErr = errors.Join(persistenceErr, recordErr)
 		}
-		persistAttempt, scheduleErr := continueRefreshEffect(
-			forwardExecution,
-			refreshPersistenceChoice,
-			persistenceErr == nil,
-			refreshStepUnpersistedTerminal,
-		)
-		if scheduleErr != nil {
-			return refreshScheduleFailure(
-				result,
-				true,
-				errors.Join(persistenceErr, scheduleErr),
-			)
-		}
-		if persistAttempt {
+		if persistenceErr == nil {
 			persistCtx, cancel := context.WithTimeout(
 				context.WithoutCancel(ctx),
 				attemptPersistenceTimeout,
 			)
-			persistenceErr = func() error {
-				_, err := forwardExecution.EstablishStateDir(
-					persistCtx,
-					refreshStepPersistenceEstablishStateDir,
-					func(ctx context.Context) error {
-						return validateRefreshPeerAuthority(
-							ctx,
-							execution.root,
-							current,
-							persistenceRevisions,
-							leases,
-						)
-					},
-				)
-				if err != nil {
-					_, scheduleErr := continueRefreshEffect(
-						forwardExecution,
-						refreshPersistenceStateDirChoice,
-						false,
-						refreshStepPersistenceStateDirFailed,
-					)
-					return joinRefreshPersistenceFailure(err, scheduleErr)
-				}
-				if _, scheduleErr := continueRefreshEffect(
-					forwardExecution,
-					refreshPersistenceStateDirChoice,
-					true,
-					refreshStepPersistenceStateDirFailed,
-				); scheduleErr != nil {
-					return scheduleErr
-				}
-				if err := forwardExecution.BindDescendant(
-					persistCtx,
-					refreshStepPersistenceBindDescendant,
-				); err != nil {
-					_, scheduleErr := continueRefreshEffect(
-						forwardExecution,
-						refreshPersistenceAuthorityChoice,
-						false,
-						refreshStepPersistenceAuthorityFailed,
-					)
-					return joinRefreshPersistenceFailure(err, scheduleErr)
-				}
-				if _, scheduleErr := continueRefreshEffect(
-					forwardExecution,
-					refreshPersistenceAuthorityChoice,
-					true,
-					refreshStepPersistenceAuthorityFailed,
-				); scheduleErr != nil {
-					return errors.Join(scheduleErr, forwardExecution.CloseDescendant())
-				}
-				finishFailure := func(
-					choiceID string,
-					terminalID string,
-					cause error,
-				) error {
-					closeErr := forwardExecution.CloseDescendant()
-					_, scheduleErr := continueRefreshEffect(
-						forwardExecution,
-						choiceID,
-						false,
-						terminalID,
-					)
-					return errors.Join(cause, closeErr, scheduleErr)
-				}
-				continueAfter := func(choiceID string, terminalID string) error {
-					_, scheduleErr := continueRefreshEffect(
-						forwardExecution,
-						choiceID,
-						true,
-						terminalID,
-					)
-					if scheduleErr != nil {
-						return errors.Join(
-							scheduleErr,
-							forwardExecution.CloseDescendant(),
-						)
-					}
-					return nil
-				}
-
-				if err := forwardExecution.ValidateBarrier(
-					persistCtx,
-					refreshStepPrePersistenceBarrier,
-				); err != nil {
-					return finishFailure(
-						refreshPrePersistenceBarrierChoice,
-						refreshStepPrePersistenceBarrierFailed,
-						err,
-					)
-				}
-				if err := continueAfter(
-					refreshPrePersistenceBarrierChoice,
-					refreshStepPrePersistenceBarrierFailed,
-				); err != nil {
-					return err
-				}
-				if err := forwardExecution.ValidateDescendant(
-					persistCtx,
-					refreshStepPrePersistenceDescendant,
-				); err != nil {
-					return finishFailure(
-						refreshPrePersistenceDescendantChoice,
-						refreshStepPrePersistenceDescendantFailed,
-						err,
-					)
-				}
-				if err := continueAfter(
-					refreshPrePersistenceDescendantChoice,
-					refreshStepPrePersistenceDescendantFailed,
-				); err != nil {
-					return err
-				}
-				err = forwardExecution.PublishDescendant(
-					refreshStepPublishAttempt,
-					func(entry *rootedpath.EntryAuthority) error {
-						_, commitErr := executeeffect.CommitHostRouteAttempts(
-							persistCtx,
-							storagecommit.Adapter{},
-							entry,
-							current.currentState,
-							[]durableattempt.HostRouteAttempt{record},
-							current.physicalStateCodec,
-						)
-						return commitErr
-					},
-				)
-				if err != nil {
-					return finishFailure(
-						refreshPublicationChoice,
-						refreshStepPublicationFailed,
-						err,
-					)
-				}
-				if err := continueAfter(
-					refreshPublicationChoice,
-					refreshStepPublicationFailed,
-				); err != nil {
-					return err
-				}
-				if err := forwardExecution.ValidateDescendant(
-					persistCtx,
-					refreshStepPostPersistenceDescendant,
-				); err != nil {
-					return finishFailure(
-						refreshPostPersistenceDescendantChoice,
-						refreshStepPostPersistenceDescendantFailed,
-						err,
-					)
-				}
-				if err := continueAfter(
-					refreshPostPersistenceDescendantChoice,
-					refreshStepPostPersistenceDescendantFailed,
-				); err != nil {
-					return err
-				}
-				postBarrierErr := forwardExecution.ValidateBarrier(
-					persistCtx,
-					refreshStepPostPersistenceBarrier,
-				)
-				postBarrierErr = errors.Join(
-					postBarrierErr,
-					forwardExecution.CloseDescendant(),
-				)
-				if postBarrierErr != nil {
-					_, scheduleErr := continueRefreshEffect(
-						forwardExecution,
-						refreshPostPersistenceBarrierChoice,
-						false,
-						refreshStepPostPersistenceBarrierFailed,
-					)
-					return joinRefreshPersistenceFailure(postBarrierErr, scheduleErr)
-				}
-				if _, scheduleErr := continueRefreshEffect(
-					forwardExecution,
-					refreshPostPersistenceBarrierChoice,
-					true,
-					refreshStepPostPersistenceBarrierFailed,
-				); scheduleErr != nil {
-					return scheduleErr
-				}
-				if err := forwardExecution.ConsumeLifecycle(
-					refreshStepPersistenceSettlement,
-					operationplan.EffectStepPersistence,
-				); err != nil {
-					return err
-				}
-				return finishRefreshEffect(
-					forwardExecution,
-					refreshStepPersistedTerminal,
-				)
-			}()
+			persistenceErr = current.persistAttempt(persistCtx, forward, record, func(ctx context.Context) error {
+				return validateRefreshPeerAuthority(ctx, execution.root, current, persistenceRevisions, leases)
+			})
 			cancel()
 			if persistenceErr == nil {
 				result.AttemptHistory.Persisted = true
@@ -726,4 +431,61 @@ func Execute(
 		return result, errors.New(string(result.ReasonCode))
 	}
 	return result, nil
+}
+
+// Every early exit uses a prefix of the work needed to record a started attempt.
+func (current plan) reserveAttempt() (*recoverygate.ForwardEffectAuthority, error) {
+	var b operationplan.EffectStructureBuilder
+	work, err := b.Compile(operationplan.EffectSequence(
+		b.Step("before-command", operationplan.EffectStepValidateBarrier),
+		b.Step("after-start", operationplan.EffectStepValidateBarrier),
+		b.Step("ensure-state", operationplan.EffectStepEstablishStateDir),
+		b.Step("bind-state", operationplan.EffectStepBindDescendant),
+		b.Step("before-commit", operationplan.EffectStepValidateBarrier),
+		b.Step("check-entry", operationplan.EffectStepValidateDescendant),
+		b.Step("publish", operationplan.EffectStepPublishDescendant),
+		b.Step("recheck-entry", operationplan.EffectStepValidateDescendant),
+		b.Step("after-commit", operationplan.EffectStepValidateBarrier),
+	))
+	if err != nil {
+		return nil, err
+	}
+	return current.barrier.ReserveForwardEffectStructure(work, current.paths.StatefilePath)
+}
+
+func (current plan) persistAttempt(
+	ctx context.Context,
+	forward *recoverygate.ForwardEffectAuthority,
+	record durableattempt.HostRouteAttempt,
+	validatePeer func(context.Context) error,
+) (returnErr error) {
+	if _, err := forward.EnsureStateDirForEffect(ctx, validatePeer); err != nil {
+		return err
+	}
+	reservation, err := forward.TakeDescendant()
+	if err != nil {
+		return err
+	}
+	statefile, err := reservation.Bind(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { returnErr = errors.Join(returnErr, statefile.Close()) }()
+
+	if err := forward.Validate(ctx); err != nil {
+		return err
+	}
+	if err := statefile.Validate(ctx); err != nil {
+		return err
+	}
+	if _, err := executeeffect.CommitHostRouteAttempts(
+		ctx, storagecommit.Adapter{}, statefile.Entry(), current.currentState,
+		[]durableattempt.HostRouteAttempt{record}, current.physicalStateCodec,
+	); err != nil {
+		return err
+	}
+	if err := statefile.Validate(ctx); err != nil {
+		return err
+	}
+	return forward.Validate(ctx)
 }

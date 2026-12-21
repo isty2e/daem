@@ -183,14 +183,14 @@ func TestRunBlocksOpenCodeProjectMCPProjectionWhenJSONCAlternateConfigExists(t *
 	writeApplyFile(t, mcpConfigPath, existing)
 	writeApplyFile(t, mcpConfigPath+"c", `{"mcp":{"context7":{"type":"local","command":["node"]}}}`)
 
-	_, err := run(
-		t,
+	_, err := runWithOptions(
 		context.Background(),
 		paths,
 		resources,
 		locked,
 		selection,
 		buildAggregateApplyAssessment(t, paths, resources, locked, selection, false),
+		runOptions{},
 	)
 
 	if err == nil || !strings.Contains(err.Error(), "unsupported alternate config") {

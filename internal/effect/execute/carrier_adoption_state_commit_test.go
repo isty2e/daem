@@ -36,7 +36,7 @@ func TestAdoptedCarrierClaimUsesStateOnlyRecoveryBoundary(t *testing.T) {
 			input := fixture.input(nil)
 			input.AdoptedProjectCarrierClaims = []durablecarrier.ManagedCarrierClaim{claim}
 
-			_, err = ApplyWithOptions(context.Background(), input, ApplyOptions{
+			_, err = applyForTest(context.Background(), input, ApplyOptions{
 				commitStatefile: func(ctx context.Context, path string, content []byte, mode os.FileMode) error {
 					if visible {
 						if err := commitFile(ctx, testFilesystem(), path, content, mode); err != nil {
@@ -47,7 +47,7 @@ func TestAdoptedCarrierClaimUsesStateOnlyRecoveryBoundary(t *testing.T) {
 				},
 			})
 			if err == nil || !strings.Contains(err.Error(), "statefile commit is indeterminate") {
-				t.Fatalf("ApplyWithOptions error = %v, want indeterminate adoption commit", err)
+				t.Fatalf("applyForTest error = %v, want indeterminate adoption commit", err)
 			}
 
 			recoveryPlan, planErr := journal.LoadActivePlanWithOptions(
@@ -112,7 +112,7 @@ func TestMixedProjectionAndAdoptionShareOneStateCommitBoundary(t *testing.T) {
 
 	t.Run("commit", func(t *testing.T) {
 		fixture := newApplyEventFixture(t)
-		result, err := ApplyWithOptions(context.Background(), newInput(t, fixture), ApplyOptions{})
+		result, err := applyForTest(context.Background(), newInput(t, fixture), ApplyOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,13 +133,13 @@ func TestMixedProjectionAndAdoptionShareOneStateCommitBoundary(t *testing.T) {
 
 	t.Run("proven uncommitted", func(t *testing.T) {
 		fixture := newApplyEventFixture(t)
-		_, err := ApplyWithOptions(context.Background(), newInput(t, fixture), ApplyOptions{
+		_, err := applyForTest(context.Background(), newInput(t, fixture), ApplyOptions{
 			commitStatefile: func(context.Context, string, []byte, os.FileMode) error {
 				return &statefileRefusal{errors.New("injected mixed statefile failure")}
 			},
 		})
 		if err == nil || !strings.Contains(err.Error(), "host changes rolled back") {
-			t.Fatalf("ApplyWithOptions error = %v, want rollback", err)
+			t.Fatalf("applyForTest error = %v, want rollback", err)
 		}
 		assertHostMissing(t, fixture.hostPath("CREATE.md"))
 		assertHostMissing(t, fixture.paths.StatefilePath)

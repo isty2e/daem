@@ -26,9 +26,6 @@ func rejectUnsupportedNativeInput(input ApplyInput) error {
 	if err := RequireOrdinarySnapshot(input.CurrentState); err != nil {
 		return err
 	}
-	if len(input.NativeNarrowings) != 0 {
-		return ErrNativeOperationRequired
-	}
 	for _, effect := range input.ManagedPathEffects {
 		if aggregate.IsAgentConfigDocumentSubject(effect.Subject()) {
 			return ErrNativeOperationRequired
@@ -42,13 +39,23 @@ func rejectUnsupportedNativeInput(input ApplyInput) error {
 	return nil
 }
 
-// RejectUnsupportedActions rejects planner errors and action shapes execution cannot commit.
-func RejectUnsupportedActions(planResult reconcile.Result) error {
-	if err := RejectBlockedProjections(planResult); err != nil {
-		return err
+// PrepareOrdinaryEffects reports planner refusals before checking execution support.
+func PrepareOrdinaryEffects(result reconcile.Result) ([]effectpreparation.ManagedPathEffect, []effectpreparation.AggregateEffect, error) {
+	if err := RejectBlockedProjections(result); err != nil {
+		return nil, nil, err
 	}
-
-	return RejectUnsupportedExecutableActions(planResult)
+	if result.ContainsAgentConfig() {
+		return nil, nil, ErrNativeOperationRequired
+	}
+	paths, err := effectpreparation.ManagedPathEffects(result.ManagedPaths())
+	if err != nil {
+		return nil, nil, err
+	}
+	aggregates, err := effectpreparation.AggregateEffects(result.Aggregates())
+	if err != nil {
+		return nil, nil, err
+	}
+	return paths, aggregates, nil
 }
 
 // RejectBlockedProjections reports the first path or document refusal without preparing effects.
@@ -72,36 +79,5 @@ func RejectBlockedProjections(planResult reconcile.Result) error {
 		return fmt.Errorf("plan contains aggregate error for %q: %s", decision.DocumentAddress().AggregateRoot(), decision.Reason())
 	}
 
-	return nil
-}
-
-// RejectUnsupportedExecutableActions rejects work outside the ordinary execution contract.
-func RejectUnsupportedExecutableActions(planResult reconcile.Result) error {
-	if planResult.ContainsAgentConfig() {
-		return ErrNativeOperationRequired
-	}
-
-	managedPaths := planResult.ManagedPaths()
-	executableManagedPaths := make([]reconcile.ManagedPathDecision, 0, len(managedPaths))
-	for _, decision := range managedPaths {
-		if decision.IsBlocked() || decision.IsNoOp() {
-			continue
-		}
-		executableManagedPaths = append(executableManagedPaths, decision)
-	}
-	if _, err := effectpreparation.ManagedPathEffects(executableManagedPaths); err != nil {
-		return err
-	}
-	aggregates := planResult.Aggregates()
-	executableAggregates := make([]reconcile.AggregateDecision, 0, len(aggregates))
-	for _, decision := range aggregates {
-		if decision.IsBlocked() || decision.IsNoOp() {
-			continue
-		}
-		executableAggregates = append(executableAggregates, decision)
-	}
-	if _, err := effectpreparation.AggregateEffects(executableAggregates); err != nil {
-		return err
-	}
 	return nil
 }

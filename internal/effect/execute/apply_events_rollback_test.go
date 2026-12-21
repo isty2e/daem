@@ -41,11 +41,11 @@ func (filesystem indeterminateCreateFilesystem) CreateRootedFile(
 	return filesystem.failure
 }
 
-func TestApplyWithOptionsRollbackStageFailureEmitsCleanupEvents(t *testing.T) {
+func TestApplyRollbackStageFailureEmitsCleanupEvents(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	var events []executionevent.Event
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.RollbackStageStarted {
@@ -77,7 +77,7 @@ func TestApplyPreparedEffectRollbackRetirementFailurePreservesPrimary(t *testing
 	retirement := errors.New("injected prepared-effect retirement acceptance failure")
 
 	var events []executionevent.Event
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.RollbackStageStarted {
@@ -90,7 +90,7 @@ func TestApplyPreparedEffectRollbackRetirementFailurePreservesPrimary(t *testing
 	})
 	if err == nil || !strings.Contains(err.Error(), "captured recovery journal is blocked") ||
 		!strings.Contains(err.Error(), retirement.Error()) {
-		t.Fatalf("ApplyWithOptions error = %v, want primary and retirement failures", err)
+		t.Fatalf("applyForTest error = %v, want primary and retirement failures", err)
 	}
 	assertEventKinds(t, events, []executionevent.Kind{
 		executionevent.JournalCaptureStarted,
@@ -104,7 +104,7 @@ func TestApplyPreparedEffectRollbackRetirementFailurePreservesPrimary(t *testing
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsActionFailureEmitsRollbackAndCleanup(t *testing.T) {
+func TestApplyActionFailureEmitsRollbackAndCleanup(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	fixture.replacePayloadContent(action.Subject, "mismatch")
@@ -113,10 +113,6 @@ func TestApplyWithOptionsActionFailureEmitsRollbackAndCleanup(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "host payload hash") {
 		t.Fatalf("error = %v, want payload hash failure", err)
-	}
-	if strings.Contains(err.Error(), "failure settlement") ||
-		strings.Contains(err.Error(), "effect structure") {
-		t.Fatalf("guarded rollback exposed cursor failure: %v", err)
 	}
 	assertEventKinds(t, events, []executionevent.Kind{
 		executionevent.JournalCaptureStarted,
@@ -266,14 +262,14 @@ func assertActiveRecoveryOperation(t *testing.T, recoveryDir string) {
 	}
 }
 
-func TestApplyWithOptionsCompensatesAfterForwardVisibilityRejection(t *testing.T) {
+func TestApplyCompensatesAfterForwardVisibilityRejection(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	forwardAccepts := 0
 	compensationValidations := 0
 	compensationAccepts := 0
 
-	_, err := ApplyWithOptions(
+	_, err := applyForTest(
 		context.Background(),
 		fixture.input([]applyEventAction{action}),
 		ApplyOptions{
@@ -311,11 +307,11 @@ func TestApplyWithOptionsCompensatesAfterForwardVisibilityRejection(t *testing.T
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
 }
 
-func TestApplyWithOptionsStatefileWriteFailureEmitsRollbackAndCleanup(t *testing.T) {
+func TestApplyStatefileWriteFailureEmitsRollbackAndCleanup(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	result, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.StatefileWriteStarted {
@@ -346,12 +342,12 @@ func TestApplyWithOptionsStatefileWriteFailureEmitsRollbackAndCleanup(t *testing
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
 }
 
-func TestApplyWithOptionsIgnoresUntouchedPathDriftDuringRollback(t *testing.T) {
+func TestApplyIgnoresUntouchedPathDriftDuringRollback(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.updateAction("update", "UPDATE.md", "old update\n", "new update\n")
 	fixture.replacePayloadContent(action.Subject, "mismatch")
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	result, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.RollbackRestoreStarted {
@@ -387,14 +383,14 @@ func TestApplyWithOptionsIgnoresUntouchedPathDriftDuringRollback(t *testing.T) {
 	}
 }
 
-func TestApplyWithOptionsRefusesRollbackOverTouchedPathDrift(t *testing.T) {
+func TestApplyRefusesRollbackOverTouchedPathDrift(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	first := fixture.createAction("first", "FIRST.md", "first\n")
 	second := fixture.createAction("second", "SECOND.md", "second\n")
 	fixture.replacePayloadContent(second.Subject, "mismatch")
 	var events []executionevent.Event
 
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.ActionDone && event.Action != nil && event.Action.Destination == first.Destination {
@@ -434,13 +430,13 @@ func TestApplyWithOptionsRefusesRollbackOverTouchedPathDrift(t *testing.T) {
 	}
 }
 
-func TestApplyWithOptionsRollbackRestoresExecutableHookAssetMode(t *testing.T) {
+func TestApplyRollbackRestoresExecutableHookAssetMode(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	first := fixture.updateExecutableFileAction(t, "guard", ".daem/hook-assets/guard/old/asset", "old\n", "new\n")
 	second := fixture.createAction("second", "SECOND.md", "second\n")
 	fixture.replacePayloadContent(second.Subject, "mismatch")
 
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{})
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "host changes rolled back") {
 		t.Fatalf("error = %v, want guarded rollback", err)
 	}
@@ -460,7 +456,7 @@ func TestApplyWithOptionsRollbackRestoresExecutableHookAssetMode(t *testing.T) {
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsRollbackRestoresNonExecutablePermissionMode(t *testing.T) {
+func TestApplyRollbackRestoresNonExecutablePermissionMode(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	first := fixture.updateAction("first", "FIRST.md", "old\n", "new\n")
 	first.LiveFileMode = 0o640
@@ -471,7 +467,7 @@ func TestApplyWithOptionsRollbackRestoresNonExecutablePermissionMode(t *testing.
 	second := fixture.createAction("second", "SECOND.md", "second\n")
 	fixture.replacePayloadContent(second.Subject, "mismatch")
 
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{})
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "host changes rolled back") {
 		t.Fatalf("error = %v, want guarded rollback", err)
 	}
@@ -483,13 +479,13 @@ func TestApplyWithOptionsRollbackRestoresNonExecutablePermissionMode(t *testing.
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsCancellationAfterSuccessfulEffectUsesGuardedRollback(t *testing.T) {
+func TestApplyCancellationAfterSuccessfulEffectUsesGuardedRollback(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.updateExecutableFileAction(t, "guard", ".daem/hook-assets/guard/cancel/asset", "old\n", "new\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	var events []executionevent.Event
 
-	_, err := ApplyWithOptions(ctx, fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(ctx, fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.ActionDone {
@@ -523,7 +519,7 @@ func TestApplyRollsBackCreatedFileAfterChmod(t *testing.T) {
 	second := fixture.createAction("second", "SECOND.md", "second\n")
 	fixture.replacePayloadContent(second.Subject, "mismatch")
 
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{first, second}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			if event.Kind == executionevent.ActionDone && event.Action != nil && event.Action.Destination == first.Destination {
 				if err := os.Chmod(fixture.hostPath("FIRST.md"), 0o640); err != nil {
@@ -539,14 +535,14 @@ func TestApplyRollsBackCreatedFileAfterChmod(t *testing.T) {
 	assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 }
 
-func TestApplyWithOptionsJournalCleanupFailureDoesNotRollbackAfterStatefileWrite(t *testing.T) {
+func TestApplyJournalCleanupFailureDoesNotRollbackAfterStatefileWrite(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX directory permissions are required to force cleanup failure")
 	}
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	result, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 			if event.Kind == executionevent.JournalCleanupStarted {

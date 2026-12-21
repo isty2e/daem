@@ -70,28 +70,20 @@ func TestDelegateValidatesStateDirBeforeEveryInvocation(t *testing.T) {
 	movedStateDir := paths.StateDir + "-moved"
 	delegateCalls := 0
 	replaced := false
-	effects := &standaloneStatefileEffects{barrier: barrier}
-	reserve := func(
-		statePath string,
-		plan statefileEffectPlan,
-	) (statefileEffectReservation, error) {
-		reservation, reserveErr := effects.Reserve(statePath, plan)
-		if reserveErr != nil {
-			return nil, reserveErr
-		}
-		return replaceAfterFirstDelegateReservation{
-			inner: reservation,
-			afterFirst: func() error {
-				if delegateCalls != 1 || replaced {
-					return nil
-				}
-				replaced = true
-				if renameErr := os.Rename(paths.StateDir, movedStateDir); renameErr != nil {
-					return renameErr
-				}
-				return os.Mkdir(paths.StateDir, 0o700)
-			},
-		}, nil
+	effects := testScheduledEffects(t, barrier, paths.StatefilePath, testDelegatePlan(t, planned.Reconciliation.Delegates()).structure)
+	authority := effects.authority
+	authority.reservation = replaceAfterFirstDelegateReservation{
+		inner: authority.reservation,
+		afterFirst: func() error {
+			if delegateCalls != 1 || replaced {
+				return nil
+			}
+			replaced = true
+			if renameErr := os.Rename(paths.StateDir, movedStateDir); renameErr != nil {
+				return renameErr
+			}
+			return os.Mkdir(paths.StateDir, 0o700)
+		},
 	}
 	fingerprint, err := remainingExecutionFingerprint(planned.Reconciliation)
 	if err != nil {
@@ -114,11 +106,10 @@ func TestDelegateValidatesStateDirBeforeEveryInvocation(t *testing.T) {
 					return subprocess.CommandResult{Started: true, HasExitCode: true}
 				},
 			}),
-			executionGuard:            testApplyExecutionGuard(t, paths),
-			validateBeforeEffects:     effects.ValidateBefore,
-			validateStateDir:          effects.ValidateStateDir,
-			reserveStatefileAuthority: reserve,
-			projectRoot:               projectRoot,
+			executionGuard:        testApplyExecutionGuard(t, paths),
+			validateBeforeEffects: effects.ValidateBefore,
+			statefileAuthority:    authority,
+			projectRoot:           projectRoot,
 		},
 	)
 	if !replaced {
@@ -228,7 +219,7 @@ func testDelegatePersistenceRejectsStateRootReplacement(t *testing.T, projectSta
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				LookupEnv: func(string) (string, bool) {
 					return "safe", true

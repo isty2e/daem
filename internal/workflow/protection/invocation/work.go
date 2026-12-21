@@ -1,8 +1,6 @@
 package invocation
 
 import (
-	"fmt"
-
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
@@ -41,31 +39,6 @@ func (work *invocationWorkProjection) compiled() (physicalwork.InvocationWork, e
 		return physicalwork.InvocationWork{}, err
 	}
 	return physicalwork.NewInvocationWork(work.paths, artifact)
-}
-
-// ReserveWork compiles this invocation's fixed lifecycle from owner-held
-// layouts. Correlation work belongs to its checkpoint owner. All invocations
-// must be reserved against the shared budget before the first execution.
-func (input InvocationInput) ReserveWork(budget *physicalwork.Budget, correlation physicalwork.InvocationWork) (InvocationInput, error) {
-	if budget == nil || !input.matchesPreparation() {
-		return InvocationInput{}, fmt.Errorf("prepared invocation and shared allocation are required")
-	}
-	if input.qualification.work != (physicalwork.InvocationWorkReservation{}) {
-		return InvocationInput{}, fmt.Errorf("invocation work was already reserved")
-	}
-	var targets []invocationDocument
-	for _, document := range input.Protection.Documents() {
-		targets = append(targets, input.qualification.documents[document.PathAuthority().Key()])
-	}
-	forward, safety, err := input.qualification.compileWork(targets, correlation)
-	if err != nil {
-		return InvocationInput{}, err
-	}
-	input.qualification.work, err = budget.ReserveInvocation(forward, safety)
-	if err != nil {
-		return InvocationInput{}, err
-	}
-	return input, nil
 }
 
 func (qualified *invocationQualification) compileWork(targets []invocationDocument, correlation physicalwork.InvocationWork) (physicalwork.InvocationWork, physicalwork.InvocationWork, error) {

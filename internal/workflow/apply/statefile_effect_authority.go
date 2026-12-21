@@ -39,11 +39,6 @@ func (reservation transactionStatefileEffectReservation) Bind(
 	return reservation.reservation.Bind(ctx)
 }
 
-type reserveStatefileEffectAuthority func(
-	string,
-	statefileEffectPlan,
-) (statefileEffectReservation, error)
-
 type statefileEffectAuthority struct {
 	mu                   sync.Mutex
 	reservation          statefileEffectReservation
@@ -51,24 +46,6 @@ type statefileEffectAuthority struct {
 	remainingValidations int
 	remainingFileCommits int
 	closed               bool
-}
-
-func newStatefileEffectAuthority(
-	statePath string,
-	plan statefileEffectPlan,
-	reserve reserveStatefileEffectAuthority,
-) (*statefileEffectAuthority, error) {
-	if plan.empty() {
-		return nil, nil
-	}
-	if reserve == nil {
-		return nil, fmt.Errorf("statefile effect reservation is required")
-	}
-	reservation, err := reserve(statePath, plan)
-	if err != nil {
-		return nil, err
-	}
-	return newStatefileEffectAuthorityFromReservation(plan, reservation)
 }
 
 func newStatefileEffectAuthorityFromReservation(

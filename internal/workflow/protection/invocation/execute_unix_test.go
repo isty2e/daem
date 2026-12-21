@@ -17,14 +17,13 @@ import (
 	"github.com/isty2e/daem/internal/effect/protection"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
-	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/workflow/protection/recovery"
 	"github.com/isty2e/daem/test/ownershiptest"
 )
 
-func invocationFixture(t *testing.T, names ...string) (ownershiptest.PermissionRecoveryFixture, InvocationInput, subprocess.WorkingDirectoryBinder) {
+func invocationFixture(t *testing.T, names ...string) (ownershiptest.PermissionRecoveryFixture, InvocationLayoutInput, subprocess.WorkingDirectoryBinder) {
 	t.Helper()
 	if len(names) == 0 {
 		names = []string{".codex/config.toml", ".pi/settings.json"}
@@ -55,7 +54,10 @@ func invocationFixture(t *testing.T, names ...string) (ownershiptest.PermissionR
 	}
 	t.Cleanup(func() { _ = cwd.Close() })
 	bind := func() (subprocess.WorkingDirectoryBinding, error) { return cwd.AcquireWorkingDirectory() }
-	return fixture, InvocationInput{Paths: fixture.Paths, Protection: fixture.Protection, Leases: leases, Requests: requests}, bind
+	return fixture, InvocationLayoutInput{
+		Paths: fixture.Paths, Owner: fixture.Owner, Invocation: fixture.Protection.Invocation(),
+		Correlation: fixture.Protection.Correlation(), Leases: leases, Requests: requests,
+	}, bind
 }
 
 func invocationFixtureLeases(t *testing.T, paths daempaths.Paths, requests []mutation.PhysicalAuthorityRequest) *mutation.LeaseSet {
@@ -113,27 +115,23 @@ func assertInvocationSettled(t *testing.T, fixture ownershiptest.PermissionRecov
 	return record
 }
 
-func prepareInvocationFixture(ctx context.Context, input InvocationInput) (InvocationInput, error) {
-	budget := physicalwork.NewCaptureBudget(nil)
-	prepared, err := PrepareInvocation(ctx, input, budget)
-	if err != nil {
-		return InvocationInput{}, err
+func prepareInvocationFixture(t *testing.T, fixture ownershiptest.PermissionRecoveryFixture, input InvocationLayoutInput) InvocationInput {
+	t.Helper()
+	layout, budget := prospectiveLayoutFixture(t, fixture, input, false, nil)
+	if err := layout.ReserveWork(budget, physicalwork.InvocationWork{}); err != nil {
+		t.Fatal(err)
 	}
-	return prepared.ReserveWork(budget, physicalwork.InvocationWork{})
-}
-
-func invokeFixture(ctx context.Context, input InvocationInput, executor subprocess.CommandExecutor, request subprocess.CommandAttemptRequest, bind subprocess.WorkingDirectoryBinder, correlation func(context.Context, *physicalwork.Budget) error) (InvocationResult, error) {
-	prepared, err := prepareInvocationFixture(ctx, input)
+	attached, err := layout.AttachProtection(t.Context())
 	if err != nil {
-		return InvocationResult{}, err
+		t.Fatal(err)
 	}
-	return ExecuteInvocation(ctx, prepared, executor, request, bind, correlation)
+	return attached
 }
 
 func TestInvocationArmsBindsAndContainsBeforeReturningCapture(t *testing.T) {
 	fixture, input, bind := invocationFixture(t)
 	sawArmed := false
-	result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{
+	result, err := ExecuteInvocation(t.Context(), prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{
 		Command: "/bin/sh", Args: []string{"-c", `/bin/chmod 644 "$1" "$2"; printf '[malformed'`, "protected", fixture.Documents[0], fixture.Documents[1]},
 	}, bind, func(ctx context.Context, _ *physicalwork.Budget) error {
 		rows, err := fixture.Store.LoadPendingProtections(ctx)
@@ -158,13 +156,10 @@ func TestInvocationArmsBindsAndContainsBeforeReturningCapture(t *testing.T) {
 
 func TestInvocationNormalCompletionAndSingleUseReservation(t *testing.T) {
 	fixture, input, bind := invocationFixture(t)
-	input, err := prepareInvocationFixture(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	prepared := prepareInvocationFixture(t, fixture, input)
 	marker := filepath.Join(fixture.Paths.ManifestRoot, "command-count")
 	request := subprocess.CommandAttemptRequest{Command: "/bin/sh", Args: []string{"-c", `printf x >> "$1"`, "protected", marker}}
-	result, err := ExecuteInvocation(t.Context(), input, subprocess.CommandExecutor{}, request, bind, nil)
+	result, err := ExecuteInvocation(t.Context(), prepared, subprocess.CommandExecutor{}, request, bind, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +167,7 @@ func TestInvocationNormalCompletionAndSingleUseReservation(t *testing.T) {
 		t.Fatal("ordinary protected command did not complete")
 	}
 	assertInvocationSettled(t, fixture, result)
-	if _, err := ExecuteInvocation(t.Context(), input, subprocess.CommandExecutor{}, request, bind, nil); err == nil {
+	if _, err := ExecuteInvocation(t.Context(), prepared, subprocess.CommandExecutor{}, request, bind, nil); err == nil {
 		t.Fatal("reused invocation reservation ran another command")
 	}
 	if count, err := os.ReadFile(marker); err != nil || string(count) != "x" {
@@ -183,7 +178,7 @@ func TestInvocationNormalCompletionAndSingleUseReservation(t *testing.T) {
 func TestInvocationSettlesArmedProtectionAfterCorrelationFailure(t *testing.T) {
 	fixture, input, bind := invocationFixture(t)
 	failure := errors.New("correlation publication failed")
-	result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/false"}, bind, func(context.Context, *physicalwork.Budget) error { return failure })
+	result, err := ExecuteInvocation(t.Context(), prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/false"}, bind, func(context.Context, *physicalwork.Budget) error { return failure })
 	if !errors.Is(err, failure) {
 		t.Fatal("correlation failure was discarded", err)
 	}
@@ -202,7 +197,7 @@ func TestInvocationCancellationOrForwardExhaustionCannotSpendSafety(t *testing.T
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			marker := filepath.Join(fixture.Paths.ManifestRoot, "must-not-run")
-			result, err := invokeFixture(ctx, input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/usr/bin/touch", Args: []string{marker}}, bind, func(_ context.Context, forward *physicalwork.Budget) error {
+			result, err := ExecuteInvocation(ctx, prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/usr/bin/touch", Args: []string{marker}}, bind, func(_ context.Context, forward *physicalwork.Budget) error {
 				if cancelBeforeLaunch {
 					cancel()
 					return nil
@@ -223,36 +218,24 @@ func TestInvocationCancellationOrForwardExhaustionCannotSpendSafety(t *testing.T
 	}
 }
 
-func TestInvocationRefusesStaleModeOrIncompleteCoverageBeforeArm(t *testing.T) {
-	for _, staleMode := range []bool{false, true} {
-		t.Run(fmt.Sprint(staleMode), func(t *testing.T) {
-			fixture, input, bind := invocationFixture(t)
-			if staleMode {
-				if err := os.Chmod(fixture.Documents[0], 0o640); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				input.Requests = input.Requests[:1]
-			}
-			result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/false"}, bind, nil)
-			if err == nil {
-				t.Fatal("stale invocation input was admitted")
-			}
-			if _, attempted := result.Process(); attempted {
-				t.Fatal("stale invocation input reached process execution")
-			}
-			if _, armed := result.Protection(); armed {
-				t.Fatal("stale input reached protection publication")
-			}
-			if rows, err := fixture.Store.LoadPendingProtections(t.Context()); err != nil || len(rows) != 0 {
-				t.Fatal("pre-Arm refusal left a new fence", err)
-			}
-		})
+func TestInvocationRefusesIncompleteCoverageBeforeArm(t *testing.T) {
+	fixture, input, _ := invocationFixture(t)
+	input.Requests = input.Requests[:1]
+	layout, budget := prospectiveLayoutFixture(t, fixture, input, false, nil)
+	if err := layout.ReserveWork(budget, physicalwork.InvocationWork{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := layout.AttachProtection(t.Context()); !errors.Is(err, mutation.StaleSnapshotError{}) {
+		t.Fatal("missing document coverage did not invalidate the attachment", err)
+	}
+	if rows, err := fixture.Store.LoadPendingProtections(t.Context()); err != nil || len(rows) != 0 {
+		t.Fatal("uncovered document left a new fence", err)
 	}
 }
 
 func TestInvocationCannotReplayOrClearAnAlreadyPendingIdentity(t *testing.T) {
 	fixture, input, bind := invocationFixture(t)
+	prepared := prepareInvocationFixture(t, fixture, input)
 	arm, err := ownership.NewArmProtection(fixture.Protection)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +243,7 @@ func TestInvocationCannotReplayOrClearAnAlreadyPendingIdentity(t *testing.T) {
 	if _, err := fixture.Store.TransitionProtection(t.Context(), fixture.Owner, arm); err != nil {
 		t.Fatal(err)
 	}
-	result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, nil)
+	result, err := ExecuteInvocation(t.Context(), prepared, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, nil)
 	if err == nil {
 		t.Fatal("pending identity was admitted as a fresh invocation")
 	}
@@ -277,6 +260,7 @@ func TestInvocationUnpublishedArmHasNoReportedObligation(t *testing.T) {
 		t.Skip("requires an unprivileged owner for publication refusal")
 	}
 	fixture, input, bind := invocationFixture(t)
+	prepared := prepareInvocationFixture(t, fixture, input)
 	parent := filepath.Dir(fixture.Store.Path())
 	info, err := os.Stat(parent)
 	if err != nil {
@@ -286,7 +270,7 @@ func TestInvocationUnpublishedArmHasNoReportedObligation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(parent, info.Mode().Perm()) })
-	result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, nil)
+	result, err := ExecuteInvocation(t.Context(), prepared, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, nil)
 	if !errors.Is(err, os.ErrPermission) {
 		t.Fatal("fixture did not refuse protection publication", err)
 	}
@@ -307,7 +291,7 @@ func TestInvocationUnreadableProtectionIsNotReportedAsUnpublished(t *testing.T) 
 	}
 	fixture, input, bind := invocationFixture(t)
 	t.Cleanup(func() { _ = os.Chmod(fixture.Store.Path(), 0o600) })
-	result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, func(context.Context, *physicalwork.Budget) error {
+	result, err := ExecuteInvocation(t.Context(), prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, func(context.Context, *physicalwork.Budget) error {
 		return os.Chmod(fixture.Store.Path(), 0)
 	})
 	record, present := result.Protection()
@@ -347,25 +331,14 @@ func TestInvocationSharedCohortUsesEachOwnersRootAndRetainsPartialSafety(t *test
 			if err != nil || owner.Equal(fixture.Owner) {
 				t.Fatal("fixture did not establish a separate cohort owner", err)
 			}
-			sharedDestination, _ := output.Parse("sub/.codex/config.toml")
-			foreignDestination, _ := output.Parse(".codex/config.toml")
-			documents := fixture.Protection.Documents()
-			var shared ownership.DocumentBinding
-			for index, document := range documents {
-				if document.Bindings()[0].Destination() != sharedDestination {
-					continue
-				}
-				shared, err = ownership.NewDocumentBinding(owner, foreignDestination, document.PathAuthority())
-				if err != nil {
-					t.Fatal(err)
-				}
-				documents[index], err = ownership.NewProtectedDocument(append(document.Bindings(), shared), document.UserID(), document.GroupID(), document.ModeCap())
-				if err != nil {
-					t.Fatal(err)
-				}
+			physical, err := mutation.ObservePersistedDirectoryEntryAuthority(fixture.Documents[0])
+			if err != nil {
+				t.Fatal(err)
 			}
-			if err := shared.Validate(); err != nil {
-				t.Fatal("shared cohort was not constructed", err)
+			foreignDestination, _ := output.Parse(".codex/config.toml")
+			shared, err := ownership.NewDocumentBinding(owner, foreignDestination, physical.Exact())
+			if err != nil {
+				t.Fatal(err)
 			}
 			current, err := fixture.Store.LoadProtectionRegistry(t.Context())
 			if err != nil {
@@ -375,18 +348,7 @@ func TestInvocationSharedCohortUsesEachOwnersRootAndRetainsPartialSafety(t *test
 			if err != nil {
 				t.Fatal(err)
 			}
-			content, err := ownershipstore.Marshal(registry)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(fixture.Store.Path(), content, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			fixture.Protection, err = ownership.NewArmedProtection(fixture.Owner, fixture.Protection.Invocation(), fixture.Protection.Correlation(), documents)
-			if err != nil {
-				t.Fatal(err)
-			}
-			input.Protection = fixture.Protection
+			publishLayoutFixtureRegistry(t, fixture, registry)
 			moved := foreign.StateDir + ".moved"
 			redirected := filepath.Join(fixture.Paths.ManifestRoot, "redirected-state")
 			if err := os.MkdirAll(redirected, 0o700); err != nil {
@@ -396,7 +358,7 @@ func TestInvocationSharedCohortUsesEachOwnersRootAndRetainsPartialSafety(t *test
 			if invalidateForeign {
 				script += `; /bin/mv "$3" "$4"; /bin/ln -s "$5" "$3"`
 			}
-			result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{
+			result, err := ExecuteInvocation(t.Context(), prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{
 				Command: "/bin/sh", Args: []string{"-c", script, "protected", fixture.Documents[0], fixture.Documents[1], foreign.StateDir, moved, redirected},
 			}, bind, nil)
 			if process, present := result.Process(); !present || !process.Attempt().Succeeded() {

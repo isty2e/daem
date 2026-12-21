@@ -224,13 +224,13 @@ func (fixture *applyEventFixture) applyWithEvents(t *testing.T, actions []applyE
 	t.Helper()
 
 	var events []executionevent.Event
-	result, err := ApplyWithOptions(context.Background(), fixture.input(actions), ApplyOptions{
+	result, err := applyForTest(context.Background(), fixture.input(actions), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 		},
 	})
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error: %v", err)
+		t.Fatalf("applyForTest returned error: %v", err)
 	}
 	if result.ActionCount != len(actions) || result.StatePath != fixture.paths.StatefilePath {
 		t.Fatalf("result = %#v, want action count %d and state path %q", result, len(actions), fixture.paths.StatefilePath)
@@ -240,7 +240,7 @@ func (fixture *applyEventFixture) applyWithEvents(t *testing.T, actions []applyE
 
 func (fixture *applyEventFixture) applyExpectError(action applyEventAction) ([]executionevent.Event, error) {
 	var events []executionevent.Event
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		Events: func(event executionevent.Event) {
 			events = append(events, event)
 		},

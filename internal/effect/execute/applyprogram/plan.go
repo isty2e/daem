@@ -1,5 +1,5 @@
-// Package applyprogram owns the compiled Apply program and its exact forward,
-// failure-settlement and visibility cursor. It grants no mutation authority.
+// Package applyprogram checks forward Apply steps, visibility and the handoff
+// from a failed step to recovery. It grants no mutation authority.
 package applyprogram
 
 import (
@@ -10,7 +10,6 @@ import (
 type Plan struct {
 	segment          operationplan.EffectNode
 	structure        operationplan.EffectStructure
-	failureStructure operationplan.EffectStructure
 	promotionIndexes map[ownership.LogicalKey]int
 	changed          bool
 	valid            bool
@@ -23,27 +22,18 @@ func NoOpPlan() (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return newPlan(segment, structure, operationplan.EffectStructure{}, nil, false)
+	return Plan{segment: segment, structure: structure, valid: true}, nil
 }
 
-func newPlan(segment operationplan.EffectNode, structure, failure operationplan.EffectStructure, promotions map[ownership.LogicalKey]int, changed bool) (Plan, error) {
-	if changed {
-		if err := validateFailurePolicy(failure); err != nil {
-			return Plan{}, err
-		}
-	}
-	return Plan{
-		segment: segment, structure: structure, failureStructure: failure,
-		promotionIndexes: clonePromotionIndexes(promotions), changed: changed, valid: true,
-	}, nil
-}
+func (plan Plan) Changed() bool { return plan.changed }
 
 func (plan Plan) Segment() operationplan.EffectNode { return plan.segment }
 
-func (plan Plan) SameStructure(other Plan) bool {
-	return plan.structure.Equal(other.structure)
+// ReservationDemand returns the capacity needed for this whole Apply phase.
+func (plan Plan) ReservationDemand() (operationplan.Demand, error) {
+	return plan.structure.ReservationDemand()
 }
 
-func (plan Plan) SameFailurePolicy(other Plan) bool {
-	return plan.failureStructure.Equal(other.failureStructure)
+func (plan Plan) SameStructure(other Plan) bool {
+	return plan.structure.Equal(other.structure)
 }

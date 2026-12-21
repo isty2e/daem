@@ -56,8 +56,9 @@ func ExecuteJournalCleanupWithOptions(
 	if err := paths.validate(); err != nil {
 		return err
 	}
-	if plan.Classification() == "" || plan.Action() == "" {
-		return fmt.Errorf("journal cleanup plan is uninitialized")
+	execution, err := journal.NewCleanupRetirementExecution(plan)
+	if err != nil {
+		return err
 	}
 	action := plan.Action()
 	defer func() {
@@ -66,10 +67,6 @@ func ExecuteJournalCleanupWithOptions(
 	if options.Filesystem == nil {
 		return fmt.Errorf("journal cleanup filesystem is required")
 	}
-	execution, err := newJournalCleanupExecution(plan)
-	if err != nil {
-		return fmt.Errorf("compile journal cleanup effect structure: %w", err)
-	}
 	physicalWorkBudget := options.PhysicalBudget
 	if physicalWorkBudget == nil {
 		physicalWorkBudget, err = physicalwork.NewBudget(0)
@@ -77,10 +74,7 @@ func ExecuteJournalCleanupWithOptions(
 		err = physicalWorkBudget.AdmitRemovalDemands(recovery.RemovalDemandSet{})
 	}
 	if err != nil {
-		return errors.Join(
-			fmt.Errorf("construct journal cleanup physical work budget: %w", err),
-			execution.abortBeforePreparation(),
-		)
+		return fmt.Errorf("construct journal cleanup physical work budget: %w", err)
 	}
 	prepared, err := journal.PrepareJournalCleanupWithInventoryProfile(
 		ctx,
@@ -92,27 +86,14 @@ func ExecuteJournalCleanupWithOptions(
 		options.InventoryProfile,
 	)
 	if err != nil {
-		return errors.Join(
-			fmt.Errorf("prepare bounded journal cleanup: %w", err),
-			execution.abortBeforePreparation(),
-		)
+		return fmt.Errorf("prepare bounded journal cleanup: %w", err)
 	}
-	preparedClosed := false
-	defer func() {
-		if !preparedClosed {
-			returnErr = errors.Join(returnErr, prepared.Close())
+	defer func() { returnErr = errors.Join(returnErr, prepared.Close()) }()
+
+	if options.ValidateBeforeEffects != nil {
+		if err := options.ValidateBeforeEffects(ctx); err != nil {
+			return err
 		}
-	}()
-	executionErr := execution.validateBeforeEffects(func() error {
-		if options.ValidateBeforeEffects == nil {
-			return nil
-		}
-		return options.ValidateBeforeEffects(ctx)
-	})
-	if executionErr == nil {
-		executionErr = prepared.ExecuteCleanupWithGate(ctx, plan, execution)
 	}
-	closeErr := execution.close(prepared.Close)
-	preparedClosed = true
-	return errors.Join(executionErr, closeErr)
+	return execution.Finish(prepared.ExecuteCleanupWithGate(ctx, plan, execution))
 }

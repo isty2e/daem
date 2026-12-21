@@ -14,7 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/supply/artifact"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestOrdinaryCaptureBorrowsProjectRootAndEncodesProvenance(t *testing.T) {
@@ -25,8 +25,8 @@ func TestOrdinaryCaptureBorrowsProjectRootAndEncodesProvenance(t *testing.T) {
 		t.Fatalf("write project destination: %v", err)
 	}
 	contentHash := artifact.HashFileContent(content)
-	mutation, evidence, current := projectJournalCaptureFacts(t, contentHash)
-	captured := mustJournalProjectRoot(t, root)
+	mutation, evidence, current := journalfixture.ProjectRecord(t, contentHash)
+	captured := journalfixture.ProjectRoot(t, root)
 	defer captured.Close()
 
 	material, err := buildOrdinaryCaptureMaterial(
@@ -95,7 +95,7 @@ func TestOrdinaryCaptureBorrowsProjectRootAndEncodesProvenance(t *testing.T) {
 
 func TestOrdinaryCaptureRejectsBorrowedRootForDifferentManifest(t *testing.T) {
 	manifestRoot := t.TempDir()
-	borrowed := mustJournalProjectRoot(t, t.TempDir())
+	borrowed := journalfixture.ProjectRoot(t, t.TempDir())
 	defer borrowed.Close()
 
 	_, err := buildOrdinaryCaptureMaterial(
@@ -117,46 +117,4 @@ func TestOrdinaryCaptureRejectsBorrowedRootForDifferentManifest(t *testing.T) {
 	if !hasRootedPathFailureKind(err, rootedpath.FailureRootReplaced) {
 		t.Fatalf("ordinary capture error = %v, want %s", err, rootedpath.FailureRootReplaced)
 	}
-}
-
-func projectJournalCaptureFacts(
-	t *testing.T,
-	contentHash artifact.ContentHash,
-) (journalrecord.ManagedPathMutation, observe.ManagedPathEvidence, durable.Snapshot) {
-	t.Helper()
-	previous := testAppliedState(target.TargetCodex, string(contentHash))
-	mutation, err := journalrecord.NewManagedPathRecordMutation(
-		previous.Subject(),
-		previous.ConsumerTargets(),
-		previous.Scope(),
-		previous.Destination(),
-		contentHash,
-		contentHash,
-		previous.ContentKind(),
-		0o600,
-		&previous,
-	)
-	if err != nil {
-		t.Fatalf("NewManagedPathRecordMutation returned error: %v", err)
-	}
-	evidence, err := observe.NewManagedPathEvidence(
-		previous.Subject(),
-		previous.Destination(),
-		true,
-		contentHash,
-		0o600,
-	)
-	if err != nil {
-		t.Fatalf("NewManagedPathEvidence returned error: %v", err)
-	}
-	return mutation, evidence, statefileFor(previous)
-}
-
-func mustJournalProjectRoot(t *testing.T, root string) *rootedpath.CapturedRoot {
-	t.Helper()
-	captured, err := rootedpath.CaptureRoot(root)
-	if err != nil {
-		t.Fatalf("CaptureRoot(%q) returned error: %v", root, err)
-	}
-	return captured
 }

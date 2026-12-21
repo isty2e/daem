@@ -213,7 +213,7 @@ func wholeDocumentWorkFor(preparation effectpreparation.NativeApplyStatePreparat
 		}
 		work.whole = append(work.whole, effect)
 		movesFromAbsent := effect.RetiresAbsentPrevious()
-		if effect.Kind() != effectpreparation.ManagedPathEffectRetireAbsent && !movesFromAbsent {
+		if effect.Kind() != reconcile.ManagedPathRetireAbsent && !movesFromAbsent {
 			captureEffects = append(captureEffects, effect)
 			continue
 		}

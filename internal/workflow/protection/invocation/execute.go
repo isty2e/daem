@@ -11,7 +11,6 @@ import (
 	"github.com/isty2e/daem/internal/executionidentity"
 	"github.com/isty2e/daem/internal/output/ownership"
 	ownershipstore "github.com/isty2e/daem/internal/output/ownership/store"
-	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/subprocess"
 )
 
@@ -20,10 +19,7 @@ var ErrInvocationPermissionsExpanded = errors.New("protected file permissions ex
 // InvocationInput borrows the containing operation's exact leases and complete
 // prepaid work. Selection, approval, prefix/suffix and lease lifetime stay there.
 type InvocationInput struct {
-	Paths         daempaths.Paths
-	Protection    ownership.PendingProtection
-	Leases        *mutation.LeaseSet
-	Requests      []mutation.PhysicalAuthorityRequest
+	protection    ownership.PendingProtection
 	qualification *invocationQualification
 }
 
@@ -50,7 +46,7 @@ func (result InvocationResult) Protection() (protection.Record, bool) {
 // correction or containing-operation completion. Correlation publication, when
 // needed, runs after Arm and must use only the supplied forward allocation.
 func ExecuteInvocation(ctx context.Context, input InvocationInput, executor subprocess.CommandExecutor, request subprocess.CommandAttemptRequest, bind subprocess.WorkingDirectoryBinder, prepareCorrelation func(context.Context, *physicalwork.Budget) error) (result InvocationResult, returnErr error) {
-	if ctx == nil || !input.matchesPreparation() {
+	if ctx == nil || input.qualification == nil {
 		return result, fmt.Errorf("protected invocation requires an armed candidate and containing authority")
 	}
 	if err := ctx.Err(); err != nil {
@@ -70,7 +66,7 @@ func ExecuteInvocation(ctx context.Context, input InvocationInput, executor subp
 	if err := gate(ctx, forward); err != nil {
 		return result, err
 	}
-	owner := input.Protection.Owner()
+	owner := input.protection.Owner()
 	forwardStore, root, err := input.qualification.registry.OpenBounded(ctx, forward)
 	if err != nil {
 		return result, err
@@ -85,24 +81,24 @@ func ExecuteInvocation(ctx context.Context, input InvocationInput, executor subp
 	if err != nil {
 		return result, err
 	}
-	if _, exists := current.Protection(input.Protection.Invocation()); exists {
+	if _, exists := current.Protection(input.protection.Invocation()); exists {
 		return result, fmt.Errorf("protected invocation identity is already pending")
 	}
-	arm, err := ownership.NewArmProtection(input.Protection)
+	arm, err := ownership.NewArmProtection(input.protection)
 	if err != nil {
 		return result, err
 	}
 	if _, _, err := current.ApplyProtection(owner, arm); err != nil {
 		return result, err
 	}
-	if err := qualifyInvocationStart(ctx, input.qualification, input.Protection, forward); err != nil {
+	if err := qualifyInvocationStart(ctx, input.qualification, input.protection, forward); err != nil {
 		return result, err
 	}
 	if err := gate(ctx, forward); err != nil {
 		return result, err
 	}
 
-	record := protection.Unobserved(input.Protection)
+	record := protection.Unobserved(input.protection)
 	result.protection = &record
 	containment := protection.NewContainment(input.qualification, safety)
 	finalized := false
@@ -113,7 +109,7 @@ func ExecuteInvocation(ctx context.Context, input InvocationInput, executor subp
 		}
 		finalized = true
 		var err error
-		result.protection, err = finalizeInvocation(ctx, containment, safetyStore, input.Protection, record, completion, publicationAcknowledged, func(ctx context.Context) error { return gate(ctx, safety) })
+		result.protection, err = finalizeInvocation(ctx, containment, safetyStore, input.protection, record, completion, publicationAcknowledged, func(ctx context.Context) error { return gate(ctx, safety) })
 		return err
 	}
 	defer func() {
@@ -130,14 +126,14 @@ func ExecuteInvocation(ctx context.Context, input InvocationInput, executor subp
 			return result, err
 		}
 	}
-	process, err := executor.ExecuteProtectedInWorkingDirectory(ctx, request, bind, input.Protection.Invocation(), func(ctx context.Context, binding executionidentity.Binding) error {
+	process, err := executor.ExecuteProtectedInWorkingDirectory(ctx, request, bind, input.protection.Invocation(), func(ctx context.Context, binding executionidentity.Binding) error {
 		if err := gate(ctx, forward); err != nil {
 			return err
 		}
-		if err := qualifyInvocationStart(ctx, input.qualification, input.Protection, forward); err != nil {
+		if err := qualifyInvocationStart(ctx, input.qualification, input.protection, forward); err != nil {
 			return err
 		}
-		transition, err := ownership.NewBindProtection(input.Protection, binding)
+		transition, err := ownership.NewBindProtection(input.protection, binding)
 		if err != nil {
 			return err
 		}

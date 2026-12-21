@@ -462,6 +462,46 @@ func TestRecoveryRejectsProjectAncestorSymlinkAfterFinalReload(t *testing.T) {
 	assertRecoveryJournalRetained(t, fixture.plan)
 }
 
+func TestRecoveryCancellationAfterFirstWriteCompensatesOnlyThatWrite(t *testing.T) {
+	specs := []projectPathRecoverySpec{
+		projectInstructionRecoverySpec("codex-project", target.TargetCodex, "AGENTS.md"),
+		projectInstructionRecoverySpec("claude-project", target.TargetClaudeCode, "CLAUDE.md"),
+	}
+	for i, name := range []string{"after last action", "before next action"} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newProjectPathRecoveryFixture(t, specs[:i+1]...)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			visited, accepted := 0, 0
+			err := executeRecoveryPlanWithOptionsForTest(ctx, fixture.plan, fixture.paths, RecoveryOptions{
+				Resolver:    destinationResolver(fixture.paths),
+				StateCodec:  testStateCodec(),
+				StateReader: testStateReader(fixture.paths.StatefilePath),
+				Filesystem:  testFilesystem(),
+				beforeHostAction: func(int) error {
+					visited++
+					return nil
+				},
+				AcceptVisibilityChanges: func(ctx context.Context) error {
+					accepted++
+					if accepted == 1 {
+						cancel()
+						return nil
+					}
+					return ctx.Err()
+				},
+			})
+			if !errors.Is(err, context.Canceled) || visited != 1 || accepted != 2 {
+				t.Fatalf("recovery = %v; visited %d actions and accepted %d effects, want cancellation after one write and its compensation", err, visited, accepted)
+			}
+			for destination, content := range fixture.after {
+				assertRecoveryTestContent(t, filepath.Join(fixture.projectRoot, filepath.FromSlash(destination)), content)
+			}
+			assertRecoveryJournalRetained(t, fixture.plan)
+		})
+	}
+}
+
 func TestRecoveryFailureRollsBackPriorProjectWritesThroughRootAuthority(t *testing.T) {
 	fixture := newProjectPathRecoveryFixture(
 		t,

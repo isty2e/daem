@@ -14,15 +14,14 @@ import (
 // NativeManagedSuffixShape describes residual work, never a live observation or
 // executable plan. Bind requires fresh complete input after the preceding effects.
 type NativeManagedSuffixShape struct {
-	plans       []applyprogram.Plan
-	segment     operationplan.EffectNode
-	validations int
-	managed     []effectpreparation.ManagedPathEffect
-	whole       []effectpreparation.ManagedPathEffect
-	aggregates  []effectpreparation.AggregateEffect
-	narrowings  []reconcile.NativeNarrowingAction
-	adoptions   []effectpreparation.NativeWholeAdoption
-	orders      []selecteddoc.SelectedDocumentEdit
+	plans      []applyprogram.Plan
+	segment    operationplan.EffectNode
+	managed    []effectpreparation.ManagedPathEffect
+	whole      []effectpreparation.ManagedPathEffect
+	aggregates []effectpreparation.AggregateEffect
+	narrowings []reconcile.NativeNarrowingAction
+	adoptions  []effectpreparation.NativeWholeAdoption
+	orders     []selecteddoc.SelectedDocumentEdit
 }
 
 func ProjectNativeManagedSuffix(input NativeApplyInput, prefix effectpreparation.NativeApplyStatePreparation, residual []effectpreparation.AggregateEffect, orders []selecteddoc.SelectedDocumentEdit) (NativeManagedSuffixShape, error) {
@@ -149,12 +148,7 @@ func projectNativeSuffixWork(input NativeApplyInput, work nativeApplyWork, order
 		if err != nil {
 			return NativeManagedSuffixShape{}, err
 		}
-		validations, err := maximumNativeWorkValidationCount(input, variant)
-		if err != nil {
-			return NativeManagedSuffixShape{}, err
-		}
 		shape.plans = append(shape.plans, plan)
-		shape.validations = max(shape.validations, validations)
 		segments = append(segments, builder.Namespace(fmt.Sprintf("native-suffix/variant/%d", index), plan.Segment()))
 	}
 
@@ -170,7 +164,9 @@ func projectNativeSuffixWork(input NativeApplyInput, work nativeApplyWork, order
 
 func (shape NativeManagedSuffixShape) Segment() operationplan.EffectNode { return shape.segment }
 
-func (shape NativeManagedSuffixShape) ForwardValidationCount() int { return shape.validations }
+func (shape NativeManagedSuffixShape) HasWork() bool {
+	return slices.ContainsFunc(shape.plans, applyprogram.Plan.Changed)
+}
 
 func (shape NativeManagedSuffixShape) Bind(input NativeApplyInput) (applyprogram.Plan, error) {
 	return shape.bind(input, reconcile.SelectedProjections{})
@@ -229,44 +225,27 @@ func (shape NativeManagedSuffixShape) bind(input NativeApplyInput, selection rec
 	if !selection.LimitsEffects() {
 		return applyprogram.Plan{}, fmt.Errorf("native suffix structure changed")
 	}
-	if err := shape.requireReservedForwardCapacity(input, work, plan); err != nil {
+	if err := shape.requireReservedForwardCapacity(plan); err != nil {
 		return applyprogram.Plan{}, err
 	}
 	return plan, nil
 }
 
-func (shape NativeManagedSuffixShape) requireReservedForwardCapacity(input NativeApplyInput, work nativeApplyWork, plan applyprogram.Plan) error {
-	validations, err := maximumNativeWorkValidationCount(input, work)
+func (shape NativeManagedSuffixShape) requireReservedForwardCapacity(plan applyprogram.Plan) error {
+	// Native variants differ in forward effects within one phase. Taking all
+	// promotions and succeeding reaches the bound for each candidate.
+	required, err := plan.ReservationDemand()
 	if err != nil {
 		return err
 	}
-	if validations > shape.validations {
-		return fmt.Errorf("narrowed native suffix exceeds its reserved validations")
-	}
-	if work.changed && !slices.ContainsFunc(shape.plans, plan.SameFailurePolicy) {
-		return fmt.Errorf("narrowed native suffix changes its failure settlement")
-	}
-
-	var builder operationplan.EffectStructureBuilder
-	alternatives := func(segment operationplan.EffectNode) ([]operationplan.Demand, error) {
-		structure, err := builder.Compile(builder.ForwardPhase("native-suffix", segment))
+	for _, candidate := range shape.plans {
+		reserved, err := candidate.ReservationDemand()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return structure.DemandAlternatives()
-	}
-	reserved, err := alternatives(shape.segment)
-	if err != nil {
-		return err
-	}
-	required, err := alternatives(plan.Segment())
-	if err != nil {
-		return err
-	}
-	for _, demand := range required {
-		if !slices.ContainsFunc(reserved, func(available operationplan.Demand) bool { return available.Covers(demand) }) {
-			return fmt.Errorf("narrowed native program exceeds its reserved forward demand")
+		if reserved.Covers(required) {
+			return nil
 		}
 	}
-	return nil
+	return fmt.Errorf("narrowed native program exceeds its reserved forward demand")
 }

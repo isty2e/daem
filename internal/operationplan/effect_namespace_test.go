@@ -51,7 +51,7 @@ func TestEffectNamespacePreservesIndependentSegmentExecution(t *testing.T) {
 	if err := cursor.FinishSuccess(); err != nil {
 		t.Fatal("one segment's trigger leaked into its peer", err)
 	}
-	demand, err := combined.LegacyDemand()
+	demand, err := combined.ReservationDemand()
 	if err != nil || demand.EnsureCalls() != 2 || demand.StateDirValidationCalls() != 0 {
 		t.Fatal("namespacing changed the two phases' demand", err)
 	}

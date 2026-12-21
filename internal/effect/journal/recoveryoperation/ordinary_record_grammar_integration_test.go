@@ -51,7 +51,7 @@ func ordinaryGrammarJournalBytes(t *testing.T) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutation, err := journalrecord.NewManagedPathRemoveMutation(previous, hash)
+	mutation, err := journalrecord.NewManagedPathDeparture(previous, hash)
 	if err != nil {
 		t.Fatal(err)
 	}

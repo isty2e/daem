@@ -48,7 +48,7 @@ func TestApplyRetainsClassifiableJournalForPostVisibilityStatefileFaults(t *test
 			action := fixture.createAction("create", "CREATE.md", "created\n")
 			var events []executionevent.Event
 
-			_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+			_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 				Events: func(event executionevent.Event) { events = append(events, event) },
 				commitStatefile: func(ctx context.Context, path string, content []byte, mode os.FileMode) error {
 					if err := commitFile(ctx, testFilesystem(), path, content, mode); err != nil {
@@ -58,7 +58,7 @@ func TestApplyRetainsClassifiableJournalForPostVisibilityStatefileFaults(t *test
 				},
 			})
 			if err == nil || !strings.Contains(err.Error(), "statefile commit is indeterminate") {
-				t.Fatalf("ApplyWithOptions error = %v, want indeterminate statefile commit", err)
+				t.Fatalf("applyForTest error = %v, want indeterminate statefile commit", err)
 			}
 			assertHostFileContent(t, fixture.hostPath("CREATE.md"), "created\n")
 			assertNoEventKind(t, events, executionevent.RollbackRestoreStarted)
@@ -83,13 +83,13 @@ func TestApplyRetainsNeedsRollbackJournalWhenIndeterminateStatefileIsNotVisible(
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		commitStatefile: func(context.Context, string, []byte, os.FileMode) error {
 			return errors.New("injected uncertain visibility")
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "statefile commit is indeterminate") {
-		t.Fatalf("ApplyWithOptions error = %v, want indeterminate statefile commit", err)
+		t.Fatalf("applyForTest error = %v, want indeterminate statefile commit", err)
 	}
 	assertHostFileContent(t, fixture.hostPath("CREATE.md"), "created\n")
 	assertHostMissing(t, fixture.paths.StatefilePath)
@@ -111,13 +111,13 @@ func TestApplyRollsBackOnlyProvenUncommittedStatefileFailure(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 
-	_, err := ApplyWithOptions(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
+	_, err := applyForTest(context.Background(), fixture.input([]applyEventAction{action}), ApplyOptions{
 		commitStatefile: func(context.Context, string, []byte, os.FileMode) error {
 			return &statefileRefusal{errors.New("injected pre-visibility failure")}
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "host changes rolled back") {
-		t.Fatalf("ApplyWithOptions error = %v, want rollback after uncommitted failure", err)
+		t.Fatalf("applyForTest error = %v, want rollback after uncommitted failure", err)
 	}
 	assertHostMissing(t, fixture.hostPath("CREATE.md"))
 	assertHostMissing(t, fixture.paths.StatefilePath)
@@ -171,7 +171,7 @@ func TestManagedPathApplyRollsBackOnlyProvenUncommittedStatefileFailure(t *testi
 		t.Fatalf("construct managed path evidence: %v", err)
 	}
 
-	_, err = ApplyWithOptions(t.Context(), ApplyInput{
+	_, err = applyForTest(t.Context(), ApplyInput{
 		Paths:               fixture.paths,
 		Resolver:            destinationResolver(fixture.paths),
 		ManagedPathEffects:  []effectpreparation.ManagedPathEffect{effect},
@@ -187,7 +187,7 @@ func TestManagedPathApplyRollsBackOnlyProvenUncommittedStatefileFailure(t *testi
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "host changes rolled back") {
-		t.Fatalf("ApplyWithOptions error = %v, want guarded managed-path rollback", err)
+		t.Fatalf("applyForTest error = %v, want guarded managed-path rollback", err)
 	}
 	assertHostMissing(t, filepath.Join(fixture.root, filepath.FromSlash(destination.RelativePath())))
 	assertHostMissing(t, fixture.paths.StatefilePath)
@@ -206,7 +206,7 @@ func TestStateOnlyApplyRetainsJournalForIndeterminateStatefileCommit(t *testing.
 	input.ConfirmedRelationActions = []reconcile.RelationAction{action}
 	writeRecoveryTestStatefile(t, fixture.paths.StatefilePath, input.CurrentState)
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err := applyForTest(context.Background(), input, ApplyOptions{
 		commitStatefile: func(ctx context.Context, path string, content []byte, mode os.FileMode) error {
 			if err := commitFile(ctx, testFilesystem(), path, content, mode); err != nil {
 				t.Fatalf("commit visible state-only statefile: %v", err)
@@ -215,7 +215,7 @@ func TestStateOnlyApplyRetainsJournalForIndeterminateStatefileCommit(t *testing.
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "statefile commit is indeterminate") {
-		t.Fatalf("ApplyWithOptions error = %v, want indeterminate state-only commit", err)
+		t.Fatalf("applyForTest error = %v, want indeterminate state-only commit", err)
 	}
 
 	recoveryPlan, planErr := journal.LoadActivePlanWithOptions(
@@ -246,13 +246,13 @@ func TestStateOnlyApplyRetainsCleanBeforeJournalWhenIndeterminateCommitIsNotVisi
 	input.ConfirmedRelationActions = []reconcile.RelationAction{action}
 	writeRecoveryTestStatefile(t, fixture.paths.StatefilePath, input.CurrentState)
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err := applyForTest(context.Background(), input, ApplyOptions{
 		commitStatefile: func(context.Context, string, []byte, os.FileMode) error {
 			return errors.New("injected uncertain visibility")
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "statefile commit is indeterminate") {
-		t.Fatalf("ApplyWithOptions error = %v, want indeterminate state-only commit", err)
+		t.Fatalf("applyForTest error = %v, want indeterminate state-only commit", err)
 	}
 	visibleState, loadErr := statefile.Load(t.Context(), fixture.paths.StatefilePath)
 	if loadErr != nil {

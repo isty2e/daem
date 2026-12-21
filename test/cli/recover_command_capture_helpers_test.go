@@ -145,9 +145,9 @@ func captureCLIRecoveryDeleteJournal(t *testing.T, manifestPath string) (daempat
 	)
 	nextState := durable.EmptySnapshot()
 	previous := singleCLIManagedPath(t, currentState)
-	mutation, err := journalrecord.NewManagedPathRemoveMutation(previous, artifact.ContentHash(oldHash))
+	mutation, err := journalrecord.NewManagedPathDeparture(previous, artifact.ContentHash(oldHash))
 	if err != nil {
-		t.Fatalf("NewManagedPathRemoveMutation returned error: %v", err)
+		t.Fatalf("NewManagedPathDeparture returned error: %v", err)
 	}
 	evidence := managedInstructionEvidence(t, previous.Subject(), true, oldHash, 0o600)
 	removalState, err := recovery.NewBeforeRemovalState(recovery.BeforePathState{

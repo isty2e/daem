@@ -202,7 +202,7 @@ func TestOrdinarySelectedRestorationPreservesForeignSiblingOwnership(t *testing.
 				}
 			}
 			effects := managedMCPAggregateEffects(t, before, []mcpEffectSpec{{serverID: "selected", command: "selected-command"}})
-			_, applyErr := ApplyWithOptions(t.Context(), ApplyInput{
+			_, applyErr := applyForTest(t.Context(), ApplyInput{
 				Paths: paths, Resolver: destinationResolver(paths), AggregateEffects: effects,
 				CurrentState: durable.EmptySnapshot(), Codecs: testAggregateCodecs(),
 				StateCodec: testStateCodec(), StatefileCodec: testPhysicalStateCodec(), Filesystem: testFilesystem(), OwnershipRegistryBinder: testOwnershipRegistryBinder(),

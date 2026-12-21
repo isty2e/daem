@@ -31,9 +31,9 @@ import (
 func TestProvisionalGlobalOwnershipCreatePromotesAndFinalizes(t *testing.T) {
 	fixture, input := provisionalGlobalOwnershipCreateInput(t)
 
-	result, err := ApplyWithOptions(t.Context(), input, ApplyOptions{})
+	result, err := applyForTest(t.Context(), input, ApplyOptions{})
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error: %v", err)
+		t.Fatalf("applyForTest returned error: %v", err)
 	}
 	assertCommittedApplyResult(t, result, input.Paths.StatefilePath, input.Paths.StatefilePath, 1)
 	claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath)
@@ -48,10 +48,6 @@ func TestProvisionalGlobalOwnershipCreatePromotesAndFinalizes(t *testing.T) {
 
 func TestProvisionalGlobalOwnershipUsesExactForwardValidationBudget(t *testing.T) {
 	_, input := provisionalGlobalOwnershipCreateInput(t)
-	maximum, err := MaximumForwardEffectValidationCount(input)
-	if err != nil {
-		t.Fatal(err)
-	}
 	plan, err := PrepareApplyEffectPlan(input)
 	if err != nil {
 		t.Fatal(err)
@@ -61,16 +57,14 @@ func TestProvisionalGlobalOwnershipUsesExactForwardValidationBudget(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	demand, err := structure.LegacyDemand()
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := demand.EnsureCalls() + demand.StateDirValidationCalls(); got != maximum {
-		t.Fatalf("typed forward demand = %d, legacy maximum = %d", got, maximum)
-	}
+	maximum := demand.EnsureCalls() + demand.StateDirValidationCalls()
 	remaining := maximum
 	exhausted := errors.New("injected forward validation budget exhausted")
-	_, err = ApplyWithOptions(t.Context(), input, ApplyOptions{
+	_, err = applyForTest(t.Context(), input, ApplyOptions{
 		ValidateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			if remaining == 0 {
 				return exhausted
@@ -80,7 +74,7 @@ func TestProvisionalGlobalOwnershipUsesExactForwardValidationBudget(t *testing.T
 		},
 	})
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error with exact budget %d: %v", maximum, err)
+		t.Fatalf("applyForTest returned error with exact budget %d: %v", maximum, err)
 	}
 	if remaining != 0 {
 		t.Fatalf("unused forward validation budget = %d, want zero", remaining)
@@ -90,9 +84,9 @@ func TestProvisionalGlobalOwnershipUsesExactForwardValidationBudget(t *testing.T
 func TestGlobalOwnershipRemovalFinalizesDeletedNonASCIIPath(t *testing.T) {
 	hostPath, input := globalNonASCIIManagedPathRemovalInput(t)
 
-	result, err := ApplyWithOptions(t.Context(), input, ApplyOptions{})
+	result, err := applyForTest(t.Context(), input, ApplyOptions{})
 	if err != nil {
-		t.Fatalf("ApplyWithOptions returned error: %v", err)
+		t.Fatalf("applyForTest returned error: %v", err)
 	}
 	assertCommittedApplyResult(t, result, input.Paths.StatefilePath, input.Paths.StatefilePath, 1)
 	assertHostMissing(t, hostPath)
@@ -103,13 +97,13 @@ func TestGlobalOwnershipRemovalFinalizesDeletedNonASCIIPath(t *testing.T) {
 func TestGlobalOwnershipRemovalRecoversAfterDeletedNonASCIIPath(t *testing.T) {
 	hostPath, input := globalNonASCIIManagedPathRemovalInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	assertHostMissing(t, hostPath)
 
@@ -126,13 +120,13 @@ func TestGlobalOwnershipRemovalRecoversDeletedUnicodeAlias(t *testing.T) {
 	)
 	hostPath, aliasPath, input := globalManagedPathRemovalInput(t, destinationName, storedName)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	assertHostMissing(t, hostPath)
 	assertHostMissing(t, aliasPath)
@@ -348,9 +342,9 @@ func TestProvisionalGlobalOwnershipRejectsAliasOfClaimThatBecomesCurrent(t *test
 	); err != nil {
 		t.Fatalf("seed old alias claim: %v", err)
 	}
-	_, err = ApplyWithOptions(t.Context(), input, ApplyOptions{})
+	_, err = applyForTest(t.Context(), input, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "ownership_conflict") {
-		t.Fatalf("ApplyWithOptions error = %v, want ownership conflict before effects", err)
+		t.Fatalf("applyForTest error = %v, want ownership conflict before effects", err)
 	}
 	assertHostMissing(t, fixture.hostConfigPath)
 	assertHostMissing(t, aliasConfig)
@@ -370,7 +364,7 @@ func TestProvisionalGlobalOwnershipRecoversUnpromotedVisibleOutput(t *testing.T)
 	visibilityAccepts := 0
 	crash := errors.New("injected crash before ownership intent promotion")
 
-	_, err := ApplyWithOptions(t.Context(), input, ApplyOptions{
+	_, err := applyForTest(t.Context(), input, ApplyOptions{
 		AcceptVisibilityChanges: func(context.Context) error {
 			visibilityAccepts++
 			if visibilityAccepts == 2 {
@@ -381,7 +375,7 @@ func TestProvisionalGlobalOwnershipRecoversUnpromotedVisibleOutput(t *testing.T)
 		ValidateCompensationAuthority: unavailableCompensation,
 	})
 	if !errors.Is(err, crash) || !strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want retained unpromoted journal", err)
+		t.Fatalf("applyForTest error = %v, want retained unpromoted journal", err)
 	}
 	if _, err := os.Stat(fixture.hostConfigPath); err != nil {
 		t.Fatalf("visible host config stat returned error: %v", err)
@@ -399,7 +393,7 @@ func TestProvisionalGlobalOwnershipRecoveryRejectsClaimAddedBeforeDelete(t *test
 	visibilityAccepts := 0
 	crash := errors.New("injected crash before ownership intent promotion")
 
-	_, err := ApplyWithOptions(t.Context(), input, ApplyOptions{
+	_, err := applyForTest(t.Context(), input, ApplyOptions{
 		AcceptVisibilityChanges: func(context.Context) error {
 			visibilityAccepts++
 			if visibilityAccepts == 2 {
@@ -410,7 +404,7 @@ func TestProvisionalGlobalOwnershipRecoveryRejectsClaimAddedBeforeDelete(t *test
 		ValidateCompensationAuthority: unavailableCompensation,
 	})
 	if !errors.Is(err, crash) {
-		t.Fatalf("ApplyWithOptions error = %v, want injected crash", err)
+		t.Fatalf("applyForTest error = %v, want injected crash", err)
 	}
 	plan := requireProvisionalRecoveryPlan(t, input.Paths, recovery.ClassificationNeedsRollback, 0)
 	if intents := plan.ProvisionalAcquireIntents(); len(intents) != 1 {
@@ -458,7 +452,7 @@ func TestProvisionalGlobalOwnershipRecoversPromotedIntentBeforeReservation(t *te
 	visibilityAccepts := 0
 	crash := errors.New("injected crash after ownership intent promotion")
 
-	_, err := ApplyWithOptions(t.Context(), input, ApplyOptions{
+	_, err := applyForTest(t.Context(), input, ApplyOptions{
 		AcceptVisibilityChanges: func(context.Context) error {
 			visibilityAccepts++
 			if visibilityAccepts == 3 {
@@ -469,7 +463,7 @@ func TestProvisionalGlobalOwnershipRecoversPromotedIntentBeforeReservation(t *te
 		ValidateCompensationAuthority: unavailableCompensation,
 	})
 	if !errors.Is(err, crash) || !strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want retained promoted journal", err)
+		t.Fatalf("applyForTest error = %v, want retained promoted journal", err)
 	}
 	if _, err := os.Stat(fixture.hostConfigPath); err != nil {
 		t.Fatalf("visible host config stat returned error: %v", err)
@@ -486,7 +480,7 @@ func TestProvisionalGlobalOwnershipRecoversReservedClaimBeforeStateCommit(t *tes
 	fixture, input := provisionalGlobalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{
+	_, err := applyForTest(ctx, input, ApplyOptions{
 		Events: func(event executionevent.Event) {
 			if event.Kind == executionevent.ActionDone {
 				cancel()
@@ -495,7 +489,7 @@ func TestProvisionalGlobalOwnershipRecoversReservedClaimBeforeStateCommit(t *tes
 		ValidateCompensationAuthority: unavailableCompensation,
 	})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want retained reserved-claim journal", err)
+		t.Fatalf("applyForTest error = %v, want retained reserved-claim journal", err)
 	}
 	if _, err := os.Stat(fixture.hostConfigPath); err != nil {
 		t.Fatalf("visible host config stat returned error: %v", err)
@@ -515,7 +509,7 @@ func TestProvisionalGlobalOwnershipRecoveryResumesAfterOutputRollbackBeforeClaim
 	fixture, input := provisionalGlobalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{
+	_, err := applyForTest(ctx, input, ApplyOptions{
 		Events: func(event executionevent.Event) {
 			if event.Kind == executionevent.ActionDone {
 				cancel()
@@ -524,7 +518,7 @@ func TestProvisionalGlobalOwnershipRecoveryResumesAfterOutputRollbackBeforeClaim
 		ValidateCompensationAuthority: unavailableCompensation,
 	})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want retained reserved-claim journal", err)
+		t.Fatalf("applyForTest error = %v, want retained reserved-claim journal", err)
 	}
 	claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath)
 	if claim.State() != ownership.ClaimReserved {
@@ -545,13 +539,13 @@ func TestProvisionalGlobalOwnershipRecoversCommittedStateByFinalizingClaim(t *te
 	fixture, input := provisionalGlobalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.StatefileWritten {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath)
 	if claim.State() != ownership.ClaimReserved {
@@ -573,13 +567,13 @@ func TestProvisionalGlobalOwnershipRecoversFinalizedClaimByRetiringJournal(t *te
 	fixture, input := provisionalGlobalOwnershipCreateInput(t)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	_, err := ApplyWithOptions(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
+	_, err := applyForTest(ctx, input, ApplyOptions{Events: func(event executionevent.Event) {
 		if event.Kind == executionevent.JournalCleanupStarted {
 			cancel()
 		}
 	}})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	claim := requireOnlyOwnershipClaim(t, input.Paths.OwnershipRegistryPath)
 	if claim.State() != ownership.ClaimActive {

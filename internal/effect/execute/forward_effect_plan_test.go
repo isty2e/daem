@@ -5,10 +5,9 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/operationplan"
 )
 
-func TestMaximumForwardEffectValidationCountMatchesSuccessfulExecution(t *testing.T) {
+func TestScheduledDemandMatchesSuccessfulExecution(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	actions := []applyEventAction{
 		fixture.createAction("create", "CREATE.md", "created\n"),
@@ -17,28 +16,17 @@ func TestMaximumForwardEffectValidationCountMatchesSuccessfulExecution(t *testin
 		fixture.recordAction("record", "RECORD.md", "record me\n"),
 	}
 	input := fixture.input(actions)
-	maximum, err := MaximumForwardEffectValidationCount(input)
-	if err != nil {
-		t.Fatal(err)
-	}
 	plan, err := PrepareApplyEffectPlan(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var builder operationplan.EffectStructureBuilder
-	structure, err := builder.Compile(builder.ForwardPhase("apply", plan.Segment()))
+	demand, err := plan.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	demand, err := structure.LegacyDemand()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := demand.EnsureCalls() + demand.StateDirValidationCalls(); got != maximum {
-		t.Fatalf("typed forward demand = %d, legacy maximum = %d", got, maximum)
-	}
+	maximum := demand.EnsureCalls() + demand.StateDirValidationCalls()
 	validationCalls := 0
-	_, err = ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err = ApplyWithEffectPlan(context.Background(), input, plan, ApplyOptions{
 		ValidateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {
 			validationCalls++
 			return nil
@@ -49,29 +37,5 @@ func TestMaximumForwardEffectValidationCountMatchesSuccessfulExecution(t *testin
 	}
 	if validationCalls != maximum {
 		t.Fatalf("forward validation calls = %d, maximum plan = %d", validationCalls, maximum)
-	}
-}
-
-func TestApplyFailureSettlementStructureIsZeroDemandAndHostCountIndependent(t *testing.T) {
-	t.Parallel()
-
-	fixture := newApplyEventFixture(t)
-	one, err := PrepareApplyEffectPlan(fixture.input([]applyEventAction{
-		fixture.createAction("create", "CREATE.md", "created\n"),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	many, err := PrepareApplyEffectPlan(fixture.input([]applyEventAction{
-		fixture.createAction("first", "FIRST.md", "first\n"),
-		fixture.createAction("second", "SECOND.md", "second\n"),
-		fixture.createAction("third", "THIRD.md", "third\n"),
-		fixture.createAction("fourth", "FOURTH.md", "fourth\n"),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !one.SameFailurePolicy(many) {
-		t.Fatal("failure settlement structure changed with host action cardinality")
 	}
 }

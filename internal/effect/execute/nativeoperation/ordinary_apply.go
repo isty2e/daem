@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/isty2e/daem/internal/reconcile"
+
 	"github.com/isty2e/daem/internal/effect/execute/claimoperation"
 	"github.com/isty2e/daem/internal/effect/execute/hostmutation"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
@@ -15,7 +17,6 @@ import (
 )
 
 type nativeOrdinaryApply struct {
-	managedMutations   []journalrecord.ManagedPathMutation
 	aggregateMutations []journalrecord.ManagedAggregateMutation
 	demands            recovery.RemovalDemandSet
 	managedSchedule    hostmutation.ManagedPathSchedule
@@ -23,7 +24,7 @@ type nativeOrdinaryApply struct {
 }
 
 func nativeOrdinaryApplyFor(input NativeApplyInput, work nativeApplyWork, operationID string) (nativeOrdinaryApply, error) {
-	managed, err := effectpreparation.ManagedPathJournalMutations(work.managed)
+	schedule, err := hostmutation.PlanManagedPaths(work.managed)
 	if err != nil {
 		return nativeOrdinaryApply{}, err
 	}
@@ -35,16 +36,12 @@ func nativeOrdinaryApplyFor(input NativeApplyInput, work nativeApplyWork, operat
 	if err != nil {
 		return nativeOrdinaryApply{}, err
 	}
-	schedule, err := hostmutation.PlanManagedPaths(work.managed)
-	if err != nil {
-		return nativeOrdinaryApply{}, err
-	}
 	ownershipState, err := claimoperation.ForEffects(work.managed, work.ordinaryAggregates, input.Owner, input.ClaimChecks, operationID)
 	if err != nil {
 		return nativeOrdinaryApply{}, fmt.Errorf("bind ordinary ownership claims: %w", err)
 	}
 	return nativeOrdinaryApply{
-		managedMutations: managed, aggregateMutations: aggregates, demands: demands,
+		aggregateMutations: aggregates, demands: demands,
 		managedSchedule: schedule, ownership: ownershipState,
 	}, nil
 }
@@ -59,7 +56,7 @@ func bindNativeOrdinaryApply(ctx context.Context, input NativeApplyInput, work n
 				return err
 			}
 		}
-		if effect.Kind() == effectpreparation.ManagedPathEffectCreate || effect.Kind() == effectpreparation.ManagedPathEffectReplace {
+		if effect.Kind() == reconcile.ManagedPathCreate || effect.Kind() == reconcile.ManagedPathReplace {
 			if _, err := effectpreparation.ManagedPathPayload(effect, input.Payloads); err != nil {
 				return fmt.Errorf("prepare joint managed payload: %w", err)
 			}

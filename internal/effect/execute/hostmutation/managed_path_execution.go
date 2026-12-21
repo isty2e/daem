@@ -23,14 +23,14 @@ func (host *Operation) ApplyManagedPathPhase(
 	afterMutation func(context.Context, effectpreparation.ManagedPathEffect, ManagedPathPhase) error,
 ) error {
 	for operation := range schedule.Operations(phase) {
-		effect := operation.Effect()
-		facts := executionevent.ManagedPathFacts(eventIndexOffset+operation.EffectIndex(), effect)
-		if phase == ManagedPathPublishPhase || !operation.Relocates() {
+		effect := operation.effect
+		facts := executionevent.ManagedPathFacts(eventIndexOffset+operation.effectIndex, effect)
+		if phase == ManagedPathPublishPhase || !operation.relocation {
 			events.Emit(executionevent.ActionStarted, executionevent.StageAction, facts.Snapshot(), nil)
 		}
 		applyStep := func() error {
 			state, err := host.ApplyManagedPathStep(ctx, operation, payloads)
-			progress.record(operation.MutationIndex(), state)
+			progress.record(operation.mutationIndex, state)
 			return err
 		}
 		var err error
@@ -54,7 +54,7 @@ func (host *Operation) ApplyManagedPathPhase(
 			events.Emit(executionevent.ActionFailed, executionevent.StageAction, facts.Snapshot(), err)
 			return err
 		}
-		if !operation.Relocates() || phase == ManagedPathRetirePhase {
+		if !operation.relocation || phase == ManagedPathRetirePhase {
 			events.Emit(executionevent.ActionDone, executionevent.StageAction, facts.Snapshot(), nil)
 		}
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestCaptureJournalRejectsBlankRecoveryDirectory(t *testing.T) {
@@ -52,7 +53,7 @@ func TestCaptureJournalMissingPreviousIdentityLeavesNoActiveJournalOrHostEffect(
 	}
 	contentHash := artifact.HashFileContent(content)
 	previous := inventoryJournalSnapshot(t, string(contentHash)).ManagedPaths()[0]
-	next := testAppliedState(target.TargetClaudeCode, string(contentHash))
+	next := journalfixture.ProjectInstruction(t, "shared", target.TargetClaudeCode, contentHash)
 	mutation, err := journalrecord.NewManagedPathRecordMutation(
 		next.Subject(),
 		next.ConsumerTargets(),
@@ -77,7 +78,7 @@ func TestCaptureJournalMissingPreviousIdentityLeavesNoActiveJournalOrHostEffect(
 	if err != nil {
 		t.Fatalf("NewManagedPathEvidence returned error: %v", err)
 	}
-	currentState := statefileFor(next)
+	currentState := journalfixture.Snapshot(t, next)
 	paths := Paths{
 		RecoveryDir:   filepath.Join(root, "recovery"),
 		StatefilePath: filepath.Join(root, "state.json"),

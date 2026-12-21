@@ -11,14 +11,15 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func backupEntryForTest(t *testing.T, before recovery.BeforePathState) journalrecord.PathEntry {
 	t.Helper()
 	hash := testContentHash("backup capture basis")
 	destination := outputtest.Parse(t, "managed-file")
-	mutation := normalizedPathCapture(t, journalrecord.CaptureRecord, target.ScopeProject, destination, hash, realization.PathProjectionFile)
-	state, err := durable.NewManagedPathState(testManagedPathSubject(t, "capture"), []target.Target{target.TargetCodex}, target.ScopeProject, destination, hash, realization.PathProjectionFile, realization.PathPermissionsExact, 0o600)
+	mutation := journalfixture.PathCapture(t, journalrecord.CaptureRecord, target.ScopeProject, destination, hash, realization.PathProjectionFile)
+	state, err := durable.NewManagedPathState(journalfixture.SkillSubject(t, "capture"), []target.Target{target.TargetCodex}, target.ScopeProject, destination, hash, realization.PathProjectionFile, realization.PathPermissionsExact, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +31,8 @@ func backupEntryForTest(t *testing.T, before recovery.BeforePathState) journalre
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := journalrecord.NewOrdinaryDraft("backup-view", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), statefileFor(state), statefileFor(state), provenance, []journalrecord.CaptureMutation{mutation}, demands)
+	snapshot := journalfixture.Snapshot(t, state)
+	draft, err := journalrecord.NewOrdinaryDraft("backup-view", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), snapshot, snapshot, provenance, []journalrecord.CaptureMutation{mutation}, demands)
 	if err != nil {
 		t.Fatal(err)
 	}

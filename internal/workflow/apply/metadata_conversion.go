@@ -8,41 +8,30 @@ import (
 )
 
 func attemptMetadataConversion(ctx context.Context, planned commandPlan) error {
-	envelope, err := metadataMaintenanceEnvelopeFor(planned)
-	if err != nil {
+	needed, err := hasForwardEffects(planned)
+	if err != nil || !needed && planned.pathRelease == nil {
 		return err
-	}
-	if planned.pathRelease == nil && envelope.Demand().EnsureCalls() == 0 {
-		return nil
 	}
 	return metadataconversion.ConvertIfNeeded(ctx, planned.barrier)
 }
 
-func metadataMaintenanceEnvelopeFor(planned commandPlan) (operationplan.Envelope, error) {
-	baseline := planned.assessment.CurrentState
-	visibility := 0
-	if planned.nativePlan != nil {
-		if err := planned.nativePlan.state.Validate(); err != nil {
-			return operationplan.Envelope{}, err
-		}
-		if planned.nativePlan.state.StateChanged() {
-			visibility = 1
-		}
-	} else {
-		input, err := applyEffectInput(planned)
-		if err != nil {
-			return operationplan.Envelope{}, err
-		}
-		baseline = input.CurrentState
-		visibility, err = maximumCommandForwardValidationCount(planned, input)
-		if err != nil {
-			return operationplan.Envelope{}, err
-		}
+func hasForwardEffects(planned commandPlan) (bool, error) {
+	if planned.nativePlan == nil {
+		plan, err := stateDirEffectPlanFor(planned)
+		return plan.demand.EnsureCalls() != 0, err
 	}
-	work, err := applyEnvelopeWorkFor(planned, baseline)
+	// Before leases are acquired the native core exposes only its state transition.
+	if err := planned.nativePlan.state.Validate(); err != nil {
+		return false, err
+	}
+	input, err := applyScheduleInputFor(planned, planned.assessment.CurrentState, operationplan.EffectSequence(), false)
 	if err != nil {
-		return operationplan.Envelope{}, err
+		return false, err
 	}
-	work.ExecuteGates = visibility
-	return operationplan.CompileApply(work)
+	schedule, err := compileApplySchedule(input)
+	if err != nil {
+		return false, err
+	}
+	demand, err := schedule.full.ReservationDemand()
+	return planned.nativePlan.state.StateChanged() || demand.EnsureCalls() != 0, err
 }

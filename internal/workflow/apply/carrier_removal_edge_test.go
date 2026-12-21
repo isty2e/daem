@@ -15,6 +15,7 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
+	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/subprocess"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -322,10 +323,9 @@ func TestRunStopsAfterFirstRemovalFailure(t *testing.T) {
 		Started:  true,
 		TimedOut: true,
 	}
-	input := fixture.input(t)
-	input.Actions = append(input.Actions, later.action)
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
+	actions := []carrierabsence.Action{fixture.action, later.action}
+	plan := scheduledCarrierRemovalTestPlan(t, actions)
+	input := fixture.inputFor(t, actions, plan)
 	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
 	if err == nil {
 		t.Fatal("runScheduledCarrierRemovals returned nil error")

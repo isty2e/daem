@@ -11,6 +11,14 @@ import (
 	"github.com/isty2e/daem/internal/effect/mutation"
 )
 
+func applyForTest(ctx context.Context, input ApplyInput, options ApplyOptions) (ApplyResult, error) {
+	plan, err := PrepareApplyEffectPlan(input)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	return ApplyWithEffectPlan(ctx, input, plan, options)
+}
+
 func TestApplyEffectExecutionRejectsDifferentPreparedPlan(t *testing.T) {
 	fixture := newApplyEventFixture(t)
 	create := fixture.createAction("create", "CREATE.md", "created\n")
@@ -24,8 +32,8 @@ func TestApplyEffectExecutionRejectsDifferentPreparedPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyprogram.Begin(&prepared, expected); err == nil {
-		t.Fatal("applyprogram.NewExecution returned nil error for different plans")
+	if _, err := applyprogram.Begin(prepared, expected); err == nil {
+		t.Fatal("applyprogram.Begin returned nil error for different plans")
 	}
 }
 

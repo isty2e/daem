@@ -2,15 +2,11 @@ package apply_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	lockobserve "github.com/isty2e/daem/internal/assurance/observe/lock"
@@ -19,10 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/desired"
 	"github.com/isty2e/daem/internal/desired/agentconfig"
 	desiredskill "github.com/isty2e/daem/internal/desired/skill"
-	"github.com/isty2e/daem/internal/effect/execute"
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
-	"github.com/isty2e/daem/internal/output"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/realization/aggregate"
@@ -248,55 +241,6 @@ func TestNativeResultTransportProjectsBoundedMetadata(t *testing.T) {
 					t.Fatal("human output omitted the transition or exposed native content")
 				}
 			}
-		}
-	}
-}
-
-func TestNativeResultTransportLegacyFrontiersRefuseBeforeEffects(t *testing.T) {
-	for _, fragment := range []string{`{}`, `{"private-key-marker":"changed-secret-marker"}`} {
-		action := nativeTransportAction(t, "settings", fragment)
-		result, err := reconcile.NewResult(reconcile.ResultInput{Context: reconcile.ContextApply, NativeNarrowings: []reconcile.NativeNarrowingAction{action}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, guard := range []func(reconcile.Result) error{execute.RejectUnsupportedActions, execute.RejectUnsupportedExecutableActions} {
-			if err := guard(result); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-				t.Fatal("ordinary result admission silently accepted native work", err)
-			}
-		}
-		root := t.TempDir()
-		calls := 0
-		input := execute.ApplyInput{
-			NativeNarrowings: result.NativeNarrowings(), Paths: execute.Paths{StatefilePath: filepath.Join(root, "state.json"), RecoveryDir: filepath.Join(root, "recovery")},
-			Resolver: func(output.Destination, rootedpath.PhysicalTraversalBudget) (string, error) {
-				calls++
-				return "", errors.New("unexpected resolution")
-			},
-		}
-		if _, err := execute.MaximumForwardEffectValidationCount(input); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-			t.Fatal("native work became a zero-count ordinary plan", err)
-		}
-		if _, err := execute.PrepareApplyEffectPlan(input); !errors.Is(err, effectpreparation.ErrNativeOperationRequired) {
-			t.Fatal("native work became a usable ordinary structural plan", err)
-		}
-		ordinary, err := execute.PrepareApplyEffectPlan(execute.ApplyInput{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, apply := range []func(context.Context, execute.ApplyInput, execute.ApplyOptions) (execute.ApplyResult, error){
-			execute.ApplyWithOptions,
-			func(ctx context.Context, input execute.ApplyInput, options execute.ApplyOptions) (execute.ApplyResult, error) {
-				return execute.ApplyWithEffectPlan(ctx, input, ordinary, options)
-			},
-		} {
-			actual, err := apply(t.Context(), input, execute.ApplyOptions{})
-			if !errors.Is(err, effectpreparation.ErrNativeOperationRequired) || actual.ExecutionAttempted {
-				t.Fatal("native work reached the ordinary no-change execution branch", err)
-			}
-		}
-		entries, err := os.ReadDir(root)
-		if err != nil || len(entries) != 0 || calls != 0 {
-			t.Fatal("native legacy refusal crossed a filesystem boundary", err)
 		}
 	}
 }

@@ -192,7 +192,7 @@ func prepareRemovalRecoveryFixture(t *testing.T) recoveryFixture {
 		t.Fatalf("managed paths = %d, want 1", len(managed))
 	}
 	previous := managed[0]
-	mutationRequest, err := journalrecord.NewManagedPathRemoveMutation(
+	mutationRequest, err := journalrecord.NewManagedPathDeparture(
 		previous,
 		previous.ContentHash(),
 	)

@@ -201,7 +201,7 @@ func PrepareNativeApplyState(ctx context.Context, input NativeApplyStateInput) (
 	if err := validateNativeAggregateStateInputs(indexes, aggregates); err != nil {
 		return NativeApplyStatePreparation{}, err
 	}
-	adoptions, err := prepareNativeWholeAdoptions(ctx, indexes, input.ManagedPaths, managed, sources)
+	adoptions, err := prepareNativeWholeAdoptions(ctx, indexes, managed, sources)
 	if err != nil {
 		return NativeApplyStatePreparation{}, err
 	}
@@ -421,15 +421,9 @@ func nativeWholeStateSources(sources []lock.LockedSubjectContract) (map[entity.I
 	return result, nil
 }
 
-func prepareNativeWholeAdoptions(ctx context.Context, before nativeApplyStateIndexes, decisions []reconcile.ManagedPathDecision, effects []ManagedPathEffect, sources map[entity.ID]nativeWholeStateSource) ([]NativeWholeAdoption, error) {
+func prepareNativeWholeAdoptions(ctx context.Context, before nativeApplyStateIndexes, effects []ManagedPathEffect, sources map[entity.ID]nativeWholeStateSource) ([]NativeWholeAdoption, error) {
 	var adoptions []NativeWholeAdoption
-	effectIndex := 0
-	for _, decision := range decisions {
-		if decision.IsNoOp() {
-			continue
-		}
-		effect := effects[effectIndex]
-		effectIndex++
+	for _, effect := range effects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -466,11 +460,11 @@ func prepareNativeWholeAdoptions(ctx context.Context, before nativeApplyStateInd
 			owned = append(owned, state)
 		}
 		_, hasPrevious := effect.PreviousState()
-		adopting := effect.Kind() == ManagedPathEffectRecord && !hasPrevious && decision.Reason() == reconcile.ReasonManagedExisting
+		adopting := effect.Kind() == reconcile.ManagedPathRecord && !hasPrevious && effect.Reason() == reconcile.ReasonManagedExisting
 		if len(owned) != 0 && !adopting {
 			return nil, fmt.Errorf("keys-to-whole transition requires an exact manage-existing record")
 		}
-		if effect.Kind() == ManagedPathEffectRecord && !hasPrevious {
+		if effect.Kind() == reconcile.ManagedPathRecord && !hasPrevious {
 			if !adopting || effect.LiveHash() != effect.DesiredHash() {
 				return nil, fmt.Errorf("native whole adoption requires matching content and approval")
 			}

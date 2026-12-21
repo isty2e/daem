@@ -286,21 +286,11 @@ func TestCommitGlobalCarrierRetirementsRejectsAbsentExactClaim(t *testing.T) {
 	root := t.TempDir()
 	registryPath := filepath.Join(root, "carrier-claims.json")
 	claims := []durablecarrier.ManagedCarrierClaim{{}}
-	plan, err := newGlobalCarrierBatchSettlementPlan(
-		globalCarrierSettlementRetirement,
-		registryPath,
-		durablecarrier.EmptyGlobalCarrierClaims(),
-		claims,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	registry, count, err := commitGlobalCarrierRetirements(
 		context.Background(),
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		durablecarrier.EmptyGlobalCarrierClaims(),
 		claims,
-		plan,
 		testGlobalCarrierSettlementOptions(t, applyTestPaths(t, root)),
 	)
 	if err == nil || count != 0 || !registry.Equal(durablecarrier.EmptyGlobalCarrierClaims()) {
@@ -415,17 +405,16 @@ func TestPostApplyCarrierRemovalRejectsStaleGlobalRegistryWithoutLosingBaseline(
 		reconciliation,
 		observerelation.Batch{},
 		runOptions{
-			physicalStateCodec:        input.StatefileCodec,
-			HostRouteExecutor:         input.Executor,
-			CarrierRemovalAdapter:     input.Adapter,
-			CarrierRemovalObserver:    input.Observer,
-			validateBeforeEffects:     input.ValidateBeforeEffects,
-			validateStateDir:          fixture.validateStateDir,
-			reserveStatefileAuthority: input.ReserveStatefileAuthority,
-			projectRoot:               input.ProjectRoot,
-			preparedContinuation:      continuation,
-			currentContinuation:       continuation,
-			requireContinuation:       true,
+			physicalStateCodec:     input.StatefileCodec,
+			HostRouteExecutor:      input.Executor,
+			CarrierRemovalAdapter:  input.Adapter,
+			CarrierRemovalObserver: input.Observer,
+			validateBeforeEffects:  input.ValidateBeforeEffects,
+			validateStateDir:       fixture.validateStateDir,
+			statefileAuthority:     input.StatefileAuthority,
+			projectRoot:            input.ProjectRoot,
+			preparedContinuation:   continuation,
+			currentContinuation:    continuation,
 		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "changed since confirmed observation") {
@@ -521,18 +510,6 @@ func TestCommitGlobalCarrierRetirementsCommitsOneExactStateOnlyBatch(t *testing.
 		daempaths.Paths{CarrierClaimRegistryPath: registryPath},
 		current,
 		[]durablecarrier.ManagedCarrierClaim{first, second},
-		func() globalCarrierSettlementPlan {
-			plan, planErr := newGlobalCarrierBatchSettlementPlan(
-				globalCarrierSettlementRetirement,
-				registryPath,
-				current,
-				[]durablecarrier.ManagedCarrierClaim{first, second},
-			)
-			if planErr != nil {
-				t.Fatal(planErr)
-			}
-			return plan
-		}(),
 		testGlobalCarrierSettlementOptions(t, applyTestPaths(t, root)),
 	)
 	if err != nil {

@@ -31,6 +31,7 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestQualifiedWriterPartitionProtectsGlobalSymlinkRoutes(t *testing.T) {
@@ -206,7 +207,7 @@ func caseAliasedMixedFixture(t *testing.T) mixedJournalFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := durable.NewManagedPathState(testManagedPathSubject(t, "caseowner"), []target.Target{target.TargetCodex}, target.ScopeProject, destination, hash, realization.PathProjectionDirectory, realization.PathPermissionsNone, 0)
+	state, err := durable.NewManagedPathState(journalfixture.SkillSubject(t, "caseowner"), []target.Target{target.TargetCodex}, target.ScopeProject, destination, hash, realization.PathProjectionDirectory, realization.PathPermissionsNone, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +331,7 @@ func ordinaryWriterCapability(t *testing.T, root journalnamespace.RootSelection,
 		t.Fatal(err)
 	}
 	physical := filepath.Join(authority.PhysicalRoot(), relative)
-	entry := globalEntryForTest(t, destination, physical, journalrecord.NewGlobalBinding(physical, provenance))
+	entry := journalfixture.GlobalEntry(t, destination, physical, journalrecord.NewGlobalBinding(physical, provenance))
 	closed := new(int)
 	acquire := func(destination output.Destination, budget rootedpath.PhysicalTraversalBudget) (rootedpath.CommitCapability, bool, error) {
 		if destination.String() != entry.Path() || budget == nil {
@@ -411,7 +412,7 @@ func TestQualifiedOrdinaryWriterRequiresSelectedRootAndClosesCapabilities(t *tes
 				if err != nil {
 					t.Fatal(err)
 				}
-				return globalEntryForTest(t, destination, value.GlobalPath(), journalrecord.NewGlobalBinding(value.GlobalPath(), changed))
+				return journalfixture.GlobalEntry(t, destination, value.GlobalPath(), journalrecord.NewGlobalBinding(value.GlobalPath(), changed))
 			}
 			ctx := t.Context()
 			wantCloses := 1

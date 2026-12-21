@@ -85,7 +85,7 @@ func TestApplyRollsBackSharedAggregateAfterStatefileFailure(t *testing.T) {
 		}
 		journalCapture, journalCaptureErr = readTreeBytes(paths.RecoveryDir)
 	})
-	_, err := ApplyWithOptions(context.Background(), ApplyInput{
+	_, err := applyForTest(context.Background(), ApplyInput{
 		Paths:            paths,
 		Resolver:         destinationResolver(paths),
 		AggregateEffects: effects,
@@ -101,7 +101,7 @@ func TestApplyRollsBackSharedAggregateAfterStatefileFailure(t *testing.T) {
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "injected statefile failure") {
-		t.Fatalf("ApplyWithOptions error = %v, want injected statefile failure", err)
+		t.Fatalf("applyForTest error = %v, want injected statefile failure", err)
 	}
 	if journalCaptureErr != nil {
 		t.Fatalf("read active recovery journal: %v", journalCaptureErr)
@@ -159,7 +159,7 @@ func TestApplyRetainsRefusedAggregateRestorationAfterStatefileFailure(t *testing
 	primary := errors.New("state commit refused")
 	refusal := &storagecommit.SELinuxLabelError{Destination: path, Err: os.ErrPermission}
 
-	_, err := ApplyWithOptions(t.Context(), ApplyInput{
+	_, err := applyForTest(t.Context(), ApplyInput{
 		Paths: paths, Resolver: destinationResolver(paths), CurrentState: durable.EmptySnapshot(),
 		AggregateEffects: managedMCPAggregateEffects(t, before, []mcpEffectSpec{{serverID: "alpha", command: "alpha-command"}}),
 		Codecs:           testAggregateCodecs(), StateCodec: testStateCodec(), StatefileCodec: testPhysicalStateCodec(),
@@ -197,7 +197,7 @@ func TestApplyAtomicallyRollsBackNewSharedAggregateAfterStatefileFailure(t *test
 		OwnershipRegistryPath: filepath.Join(dataDir, "ownership.json"),
 	}
 
-	_, err := ApplyWithOptions(context.Background(), ApplyInput{
+	_, err := applyForTest(context.Background(), ApplyInput{
 		Paths:            paths,
 		Resolver:         destinationResolver(paths),
 		AggregateEffects: effects,
@@ -212,7 +212,7 @@ func TestApplyAtomicallyRollsBackNewSharedAggregateAfterStatefileFailure(t *test
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "injected statefile failure") {
-		t.Fatalf("ApplyWithOptions error = %v, want injected statefile failure", err)
+		t.Fatalf("applyForTest error = %v, want injected statefile failure", err)
 	}
 	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
 		t.Fatalf("aggregate document stat error = %v, want absent after atomic rollback", err)
@@ -295,7 +295,7 @@ func TestApplyRollsBackManagedDirectoryAndAggregateAfterStatefileFailure(t *test
 	}
 
 	var completed []executionevent.ActionFacts
-	_, err = ApplyWithOptions(t.Context(), ApplyInput{
+	_, err = applyForTest(t.Context(), ApplyInput{
 		Paths: paths, Resolver: destinationResolver(paths),
 		ManagedPathEffects:  []effectpreparation.ManagedPathEffect{pathEffect},
 		ManagedPathEvidence: []observe.ManagedPathEvidence{pathEvidence},
@@ -316,10 +316,10 @@ func TestApplyRollsBackManagedDirectoryAndAggregateAfterStatefileFailure(t *test
 	if err == nil ||
 		!strings.Contains(err.Error(), "injected mixed-family statefile failure") ||
 		!strings.Contains(err.Error(), "host changes rolled back") {
-		t.Fatalf("ApplyWithOptions error = %v, want successful mixed-family rollback", err)
+		t.Fatalf("applyForTest error = %v, want successful mixed-family rollback", err)
 	}
 	if len(completed) != 2 ||
-		completed[0].Index != 0 || completed[0].ManagedPathKind != effectpreparation.ManagedPathEffectCreate ||
+		completed[0].Index != 0 || completed[0].ManagedPathKind != reconcile.ManagedPathCreate ||
 		completed[1].Index != 1 || completed[1].AggregateKind != effectpreparation.AggregateEffectCreate {
 		t.Fatalf("completed action facts = %#v, want distinct managed-path and aggregate indices", completed)
 	}
@@ -350,7 +350,7 @@ func TestApplyRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 		{serverID: "alpha", command: "alpha-command"},
 	})
 
-	_, err := ApplyWithOptions(context.Background(), ApplyInput{
+	_, err := applyForTest(context.Background(), ApplyInput{
 		Paths:            paths,
 		Resolver:         destinationResolver(paths),
 		AggregateEffects: effects,
@@ -359,7 +359,7 @@ func TestApplyRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 		Filesystem: testFilesystem(),
 	}, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "unsupported recovery aggregate codec") {
-		t.Fatalf("ApplyWithOptions error = %v, want missing aggregate codec rejection", err)
+		t.Fatalf("applyForTest error = %v, want missing aggregate codec rejection", err)
 	}
 	after, err := os.ReadFile(configPath)
 	if err != nil {
@@ -388,10 +388,11 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 	}
 	effects := managedMCPAggregateEffects(t, aggregate.ExistingDocument(beforeContent), []mcpEffectSpec{
 		{serverID: "alpha", command: "alpha-command"},
+		{serverID: "beta", command: "beta-command"},
 	})
 	paths := managedAggregateTestPaths(root, dataDir)
 
-	_, err := ApplyWithOptions(context.Background(), ApplyInput{
+	_, err := applyForTest(context.Background(), ApplyInput{
 		Paths:            paths,
 		Resolver:         destinationResolver(paths),
 		AggregateEffects: effects,
@@ -406,7 +407,7 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "recovery journal retained") {
-		t.Fatalf("ApplyWithOptions error = %v, want retained recovery journal", err)
+		t.Fatalf("applyForTest error = %v, want retained recovery journal", err)
 	}
 	afterApply, err := os.ReadFile(configPath)
 	if err != nil {
@@ -450,7 +451,12 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 		t.Fatalf("blocked recovery journal entries = %d, error = %v; want retained evidence", len(entries), err)
 	}
 
+	var visited []int
 	if err := executeRecoveryPlanWithOptionsForTest(context.Background(), recoveryPlan, paths, RecoveryOptions{
+		beforeHostAction: func(index int) error {
+			visited = append(visited, index)
+			return nil
+		},
 		Resolver:    destinationResolver(paths),
 		Codecs:      testAggregateCodecs(),
 		StateCodec:  testStateCodec(),
@@ -463,7 +469,11 @@ func TestRecoveryRequiresAggregateCodecCatalogBeforeHostEffects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read restored config: %v", err)
 	}
+	if !reflect.DeepEqual(visited, []int{0, 1}) {
+		t.Fatalf("shared document restoration visits = %v, want [0 1]", visited)
+	}
 	assertJSONMCPEntryAbsent(t, restored, "alpha")
+	assertJSONMCPEntryAbsent(t, restored, "beta")
 	assertNoActiveRecoveryOperation(t, paths.RecoveryDir)
 }
 
@@ -561,7 +571,7 @@ func TestApplyRollsBackMixedAggregateProjectionRowsAfterStatefileFailure(t *test
 		DataDir:               dataDir,
 		OwnershipRegistryPath: filepath.Join(dataDir, "ownership.json"),
 	}
-	_, err = ApplyWithOptions(context.Background(), ApplyInput{
+	_, err = applyForTest(context.Background(), ApplyInput{
 		Paths: paths, Resolver: destinationResolver(paths),
 		AggregateEffects: effects, CurrentState: currentState, Codecs: testAggregateCodecs(),
 		StateCodec: testStateCodec(), StatefileCodec: testPhysicalStateCodec(), Filesystem: testFilesystem(),
@@ -574,7 +584,7 @@ func TestApplyRollsBackMixedAggregateProjectionRowsAfterStatefileFailure(t *test
 	if err == nil ||
 		!strings.Contains(err.Error(), "injected mixed statefile failure") ||
 		!strings.Contains(err.Error(), "host changes rolled back") {
-		t.Fatalf("ApplyWithOptions error = %v, want successful guarded rollback", err)
+		t.Fatalf("applyForTest error = %v, want successful guarded rollback", err)
 	}
 	restored, readErr := os.ReadFile(configPath)
 	if readErr != nil {
@@ -599,7 +609,7 @@ func TestAggregateCancellationAfterJournalLeavesHostUntouched(t *testing.T) {
 	})
 	paths := managedAggregateTestPaths(root, dataDir)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, ApplyInput{
+	_, err := applyForTest(ctx, ApplyInput{
 		Paths:            paths,
 		Resolver:         destinationResolver(paths),
 		AggregateEffects: effects,
@@ -615,7 +625,7 @@ func TestAggregateCancellationAfterJournalLeavesHostUntouched(t *testing.T) {
 		},
 	})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ApplyWithOptions error = %v, want context cancellation", err)
+		t.Fatalf("applyForTest error = %v, want context cancellation", err)
 	}
 	after, readErr := os.ReadFile(configPath)
 	if readErr != nil || string(after) != string(beforeContent) {
@@ -649,7 +659,7 @@ func TestAggregateCancellationAfterVisibleBatchRollsBackEveryProjection(t *testi
 	})
 	paths := managedAggregateTestPaths(root, dataDir)
 	ctx, cancel := context.WithCancel(context.Background())
-	_, err := ApplyWithOptions(ctx, ApplyInput{
+	_, err := applyForTest(ctx, ApplyInput{
 		Paths:            paths,
 		Resolver:         destinationResolver(paths),
 		AggregateEffects: effects,
@@ -666,7 +676,7 @@ func TestAggregateCancellationAfterVisibleBatchRollsBackEveryProjection(t *testi
 		},
 	})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "host changes rolled back") {
-		t.Fatalf("ApplyWithOptions error = %v, want canceled batch with guarded rollback", err)
+		t.Fatalf("applyForTest error = %v, want canceled batch with guarded rollback", err)
 	}
 	after, readErr := os.ReadFile(configPath)
 	if readErr != nil || string(after) != string(beforeContent) {

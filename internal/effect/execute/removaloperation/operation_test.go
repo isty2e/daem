@@ -21,6 +21,7 @@ import (
 	"github.com/isty2e/daem/internal/effect/workmeasure"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/outputtest"
 )
 
 func TestObserveRemovalSlotPreservesCancellation(t *testing.T) {
@@ -400,19 +401,6 @@ func TestForwardFileRemovalRevalidatesTheSelectedBytesAndObject(t *testing.T) {
 	}
 }
 
-func boundRemovalDestinationForTest(
-	t *testing.T,
-	authority *Operation,
-	destination mutationnamespace.Destination,
-) mutationnamespace.Destination {
-	t.Helper()
-	bound, err := authority.DestinationFor(destination.Scope(), destination.Logical())
-	if err != nil {
-		t.Fatalf("resolve test removal destination: %v", err)
-	}
-	return bound
-}
-
 func TestValidateRemovalNamespaceRejectsRelocatedExistingParent(t *testing.T) {
 	root := newProjectRootForMutationTest(t)
 	parent := filepath.Join(root, ".agent")
@@ -647,246 +635,146 @@ func testInitiallyAbsentRemovalNamespace(
 	return namespace
 }
 
-func TestExecuteRemovalCleanupCandidateResumesPartialCleanupStage(t *testing.T) {
-	root := newProjectRootForMutationTest(t)
-	parent := filepath.Join(root, ".agent")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatalf("create removal parent: %v", err)
-	}
-	authority, destination := projectMutationDestinationForTest(t, root, ".agent/config")
-	bindTestDirectoryRemovalIntent(t, authority, destination)
-	intent := authority.removalIntents[Relation{
-		Scope: target.ScopeProject, Destination: destination.Logical(),
-	}]
-	residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
-	if err != nil {
-		t.Fatalf("derive removal namespace paths: %v", err)
-	}
-	if err := os.Mkdir(cleanupPath, 0o700); err != nil {
-		t.Fatalf("create partial cleanup stage: %v", err)
-	}
-	writeMutationTestFile(t, filepath.Join(cleanupPath, "remaining"), "partial")
-
-	candidate := preflightRemovalCleanupCandidateForTest(t, removalCleanupCandidate{
-		intent: intent, destination: boundRemovalDestinationForTest(t, authority, destination),
-		residuePath: residuePath, cleanupPath: cleanupPath,
-	}, true)
-	obligation, err := executeRemovalCleanupCandidateForTest(t, authority, candidate)
-	if err != nil {
-		t.Fatalf(
-			"executeRemovalCleanupCandidate: %v; cause=%v; root-cause=%v",
-			err,
-			errors.Unwrap(err),
-			errors.Unwrap(errors.Unwrap(err)),
-		)
-	}
-	if obligation.Readiness() != recovery.RemovalCleanupDischarged ||
-		obligation.Action() != recovery.RemovalCleanupActionCleanupProgress {
-		t.Fatalf("cleanup obligation = %#v, want discharged cleanup progress", obligation)
-	}
-	for _, path := range []string{residuePath, cleanupPath} {
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			t.Fatalf("removal slot %q after cleanup = %v, want absent", filepath.Base(path), err)
-		}
-	}
-}
-
-func TestExecuteRemovalCleanupCandidatePromotesValidatedResidue(t *testing.T) {
-	root := newProjectRootForMutationTest(t)
-	parent := filepath.Join(root, ".agent")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatalf("create removal parent: %v", err)
-	}
-	authority, destination := projectMutationDestinationForTest(t, root, ".agent/config")
-	content := []byte("original")
-	bindTestFileRemovalIntent(t, authority, destination, content)
-	intent := authority.removalIntents[Relation{
-		Scope: target.ScopeProject, Destination: destination.Logical(),
-	}]
-	residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
-	if err != nil {
-		t.Fatalf("derive removal namespace paths: %v", err)
-	}
-	if err := os.WriteFile(residuePath, content, 0o600); err != nil {
-		t.Fatalf("write validated residue: %v", err)
-	}
-
-	candidate := preflightRemovalCleanupCandidateForTest(t, removalCleanupCandidate{
-		intent: intent, destination: boundRemovalDestinationForTest(t, authority, destination),
-		residuePath: residuePath, cleanupPath: cleanupPath,
-	}, false)
-	obligation, err := executeRemovalCleanupCandidateForTest(t, authority, candidate)
-	if err != nil {
-		t.Fatalf(
-			"executeRemovalCleanupCandidate: %v; cause=%v; root-cause=%v",
-			err,
-			errors.Unwrap(err),
-			errors.Unwrap(errors.Unwrap(err)),
-		)
-	}
-	if obligation.Readiness() != recovery.RemovalCleanupDischarged ||
-		obligation.Action() != recovery.RemovalCleanupActionPromoteResidue {
-		t.Fatalf("cleanup obligation = %#v, want discharged promotion", obligation)
-	}
-	for _, path := range []string{residuePath, cleanupPath} {
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			t.Fatalf("removal slot %q after cleanup = %v, want absent", filepath.Base(path), err)
-		}
-	}
-}
-
-func TestExecuteRemovalCleanupCandidatePreservesMismatchedResidue(t *testing.T) {
-	root := newProjectRootForMutationTest(t)
-	parent := filepath.Join(root, ".agent")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatalf("create removal parent: %v", err)
-	}
-	authority, destination := projectMutationDestinationForTest(t, root, ".agent/config")
-	bindTestFileRemovalIntent(t, authority, destination, []byte("authorized"))
-	intent := authority.removalIntents[Relation{
-		Scope: target.ScopeProject, Destination: destination.Logical(),
-	}]
-	residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
-	if err != nil {
-		t.Fatalf("derive removal namespace paths: %v", err)
-	}
-	if err := os.WriteFile(residuePath, []byte("foreign"), 0o600); err != nil {
-		t.Fatalf("write mismatched residue: %v", err)
-	}
-
-	candidate := preflightRemovalCleanupCandidateForTest(t, removalCleanupCandidate{
-		intent: intent, destination: boundRemovalDestinationForTest(t, authority, destination),
-		residuePath: residuePath, cleanupPath: cleanupPath,
-	}, false)
-	_, err = executeRemovalCleanupCandidateForTest(t, authority, candidate)
-	var cleanupErr *removalCleanupError
-	if !errors.As(err, &cleanupErr) ||
-		cleanupErr.readiness != recovery.RemovalCleanupBlocked ||
-		cleanupErr.reason != recovery.RemovalCleanupReasonResidueMismatch {
-		t.Fatalf("cleanup error = %#v, want blocked residue mismatch", err)
-	}
-	assertMutationTestFile(t, residuePath, "foreign")
-	if _, err := os.Lstat(cleanupPath); !os.IsNotExist(err) {
-		t.Fatalf("cleanup stage after blocked mismatch = %v, want absent", err)
-	}
-}
-
-func TestExecuteRemovalCleanupCandidateDurablyConfirmsBothSlotsAbsent(t *testing.T) {
-	root := newProjectRootForMutationTest(t)
-	parent := filepath.Join(root, ".agent")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatalf("create removal parent: %v", err)
-	}
-	authority, destination := projectMutationDestinationForTest(t, root, ".agent/config")
-	bindTestFileRemovalIntent(t, authority, destination, []byte("authorized"))
-	intent := authority.removalIntents[Relation{
-		Scope: target.ScopeProject, Destination: destination.Logical(),
-	}]
-	residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
-	if err != nil {
-		t.Fatalf("derive removal namespace paths: %v", err)
-	}
-
-	candidate := preflightRemovalCleanupCandidateForTest(t, removalCleanupCandidate{
-		intent: intent, destination: boundRemovalDestinationForTest(t, authority, destination),
-		residuePath: residuePath, cleanupPath: cleanupPath,
-	}, false)
-	obligation, err := executeRemovalCleanupCandidateForTest(t, authority, candidate)
-	if err != nil {
-		t.Fatalf("executeRemovalCleanupCandidate: %v", err)
-	}
-	if obligation.Readiness() != recovery.RemovalCleanupDischarged ||
-		obligation.Action() != recovery.RemovalCleanupActionConfirmAbsence {
-		t.Fatalf("cleanup obligation = %#v, want discharged absence confirmation", obligation)
-	}
-}
-
-func TestExecuteRemovalCleanupCandidateHandlesZeroWorkEntries(t *testing.T) {
+func TestCleanupIntentsDischargesObservedAction(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		prepare   func(*testing.T, *Operation, mutationnamespace.Destination) (recovery.RemovalIntent, string, string)
-		recursive bool
-		want      recovery.RemovalCleanupActionKind
+		name    string
+		action  recovery.RemovalCleanupActionKind
+		content string
 	}{
-		{
-			name: "empty file residue",
-			prepare: func(t *testing.T, authority *Operation, destination mutationnamespace.Destination) (
-				recovery.RemovalIntent,
-				string,
-				string,
-			) {
-				bindTestFileRemovalIntent(t, authority, destination, nil)
-				intent := authority.removalIntents[Relation{
-					Scope: target.ScopeProject, Destination: destination.Logical(),
-				}]
-				residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(residuePath, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				return intent, residuePath, cleanupPath
-			},
-			want: recovery.RemovalCleanupActionPromoteResidue,
-		},
-		{
-			name: "empty directory cleanup stage",
-			prepare: func(t *testing.T, authority *Operation, destination mutationnamespace.Destination) (
-				recovery.RemovalIntent,
-				string,
-				string,
-			) {
-				bindTestDirectoryRemovalIntent(t, authority, destination)
-				intent := authority.removalIntents[Relation{
-					Scope: target.ScopeProject, Destination: destination.Logical(),
-				}]
-				residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(cleanupPath, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				return intent, residuePath, cleanupPath
-			},
-			recursive: true,
-			want:      recovery.RemovalCleanupActionCleanupProgress,
-		},
+		{"absent slots", recovery.RemovalCleanupActionConfirmAbsence, ""},
+		{"file residue", recovery.RemovalCleanupActionPromoteResidue, "original"},
+		{"empty file residue", recovery.RemovalCleanupActionPromoteResidue, ""},
+		{"partial directory", recovery.RemovalCleanupActionCleanupProgress, "remaining"},
+		{"empty directory", recovery.RemovalCleanupActionCleanupProgress, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := newProjectRootForMutationTest(t)
-			parent := filepath.Join(root, ".agent")
-			if err := os.Mkdir(parent, 0o700); err != nil {
+			if err := os.Mkdir(filepath.Join(root, ".agent"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			authority, destination := projectMutationDestinationForTest(t, root, ".agent/config")
-			intent, residuePath, cleanupPath := test.prepare(t, authority, destination)
-			zero, err := workmeasure.NewArtifactWork(0, 0)
+			op, dest := projectMutationDestinationForTest(t, root, ".agent/config")
+			if test.action == recovery.RemovalCleanupActionCleanupProgress {
+				bindTestDirectoryRemovalIntent(t, op, dest)
+			} else {
+				bindTestFileRemovalIntent(t, op, dest, []byte(test.content))
+			}
+			intent, err := op.IntentFor(dest.Scope(), dest.Logical())
 			if err != nil {
 				t.Fatal(err)
 			}
-			candidate := preflightRemovalCleanupCandidateWithWorkForTest(
-				t,
-				removalCleanupCandidate{
-					intent: intent, destination: boundRemovalDestinationForTest(t, authority, destination),
-					residuePath: residuePath, cleanupPath: cleanupPath,
-				},
-				test.recursive,
-				zero,
-			)
+			residue, cleanup, err := removalnamespace.Paths(intent.Namespace())
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch test.action {
+			case recovery.RemovalCleanupActionPromoteResidue:
+				writeMutationTestFile(t, residue, test.content)
+			case recovery.RemovalCleanupActionCleanupProgress:
+				if err := os.Mkdir(cleanup, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if test.content != "" {
+					writeMutationTestFile(t, filepath.Join(cleanup, "child"), test.content)
+				}
+			}
 
-			obligation, err := executeRemovalCleanupCandidateForTest(t, authority, candidate)
-			if err != nil {
-				t.Fatalf("execute zero-work cleanup candidate: %v", err)
+			ready := false
+			done, err := op.CleanupIntents(t.Context(), []recovery.RemovalIntent{intent}, false, func(obligations []recovery.RemovalCleanupObligation) bool {
+				ready = len(obligations) == 1 && obligations[0].Readiness() == recovery.RemovalCleanupDischarged && obligations[0].Action() == test.action
+				return ready
+			})
+			if err != nil || !ready || len(done) != 1 || done[0].Action() != test.action {
+				t.Fatalf("cleanup = %v, %v; want discharged %s", done, err, test.action)
 			}
-			if obligation.Readiness() != recovery.RemovalCleanupDischarged ||
-				obligation.Action() != test.want {
-				t.Fatalf("zero-work cleanup obligation = %#v, want discharged %q", obligation, test.want)
-			}
-			for _, path := range []string{residuePath, cleanupPath} {
+			for _, path := range []string{residue, cleanup} {
 				if _, err := os.Lstat(path); !os.IsNotExist(err) {
-					t.Fatalf("zero-work removal slot %q after cleanup = %v, want absent", path, err)
+					t.Fatalf("slot %q after cleanup: %v", path, err)
+				}
+			}
+		})
+	}
+}
+
+func TestEmptyCleanupStillRequiresRetirementReadiness(t *testing.T) {
+	op, _ := projectMutationDestinationForTest(t, newProjectRootForMutationTest(t), ".agent/config")
+	called := false
+	done, err := op.CleanupIntents(t.Context(), nil, false, func(obligations []recovery.RemovalCleanupObligation) bool {
+		called = len(obligations) == 0
+		return false
+	})
+	if !called || err == nil || done != nil {
+		t.Fatalf("empty cleanup ignored retirement refusal: %v, %v", done, err)
+	}
+}
+
+func TestCleanupIntentsStopsAtFirstFailure(t *testing.T) {
+	for _, failure := range []string{"blocked at preflight", "changed after preflight", "cleanup failed"} {
+		t.Run(failure, func(t *testing.T) {
+			root := newProjectRootForMutationTest(t)
+			op, _ := projectMutationDestinationForTest(t, root, ".agent/one/config")
+			var intents []recovery.RemovalIntent
+			var residues, stages [3]string
+			for i, name := range []string{"one", "two", "three"} {
+				relative := ".agent/" + name + "/config"
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, relative)), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				dest, err := op.destinations.Resolve(target.ScopeProject, outputtest.Parse(t, relative))
+				if err != nil {
+					t.Fatal(err)
+				}
+				bindTestFileRemovalIntent(t, op, dest, []byte("allowed"))
+				intent, err := op.IntentFor(dest.Scope(), dest.Logical())
+				if err != nil {
+					t.Fatal(err)
+				}
+				intents = append(intents, intent)
+				residues[i], stages[i], err = removalnamespace.Paths(intent.Namespace())
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeMutationTestFile(t, residues[i], "allowed")
+			}
+			if failure == "blocked at preflight" {
+				writeMutationTestFile(t, residues[1], "foreign")
+			}
+			op.filesystem = &growRemovalStageBeforeCleanupStore{Store: op.filesystem, grow: func(path string) {
+				if failure == "changed after preflight" {
+					writeMutationTestFile(t, residues[1], "foreign")
+				}
+				if failure == "cleanup failed" {
+					writeMutationTestFile(t, path, "larger than allowed")
+				}
+			}}
+
+			done, err := op.CleanupIntents(t.Context(), intents, false, func([]recovery.RemovalCleanupObligation) bool {
+				t.Fatal("incomplete cleanup reached retirement")
+				return true
+			})
+			var blocked *removalCleanupError
+			if done != nil || !errors.As(err, &blocked) {
+				t.Fatalf("expected typed cleanup failure, got %v, %v", done, err)
+			}
+			assertMutationTestFile(t, residues[2], "allowed")
+			if failure == "cleanup failed" {
+				assertMutationTestFile(t, stages[0], "larger than allowed")
+				assertMutationTestFile(t, residues[1], "allowed")
+				return
+			}
+			if blocked.readiness != recovery.RemovalCleanupBlocked || blocked.reason != recovery.RemovalCleanupReasonResidueMismatch {
+				t.Fatalf("cleanup error = %#v, want blocked residue mismatch", err)
+			}
+			assertMutationTestFile(t, residues[1], "foreign")
+			if _, err := os.Lstat(stages[1]); !os.IsNotExist(err) {
+				t.Fatalf("mismatched residue promoted: %v", err)
+			}
+			if failure == "blocked at preflight" {
+				assertMutationTestFile(t, residues[0], "allowed")
+				return
+			}
+			for _, path := range []string{residues[0], stages[0]} {
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Fatalf("first cleanup did not finish: %v", err)
 				}
 			}
 		})
@@ -971,7 +859,7 @@ func TestExecuteRemovalCleanupRejectsGrowthBeyondZeroSemanticWork(t *testing.T) 
 			intent := authority.removalIntents[Relation{
 				Scope: target.ScopeProject, Destination: destination.Logical(),
 			}]
-			residuePath, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
+			_, cleanupPath, err := removalnamespace.Paths(intent.Namespace())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -982,21 +870,7 @@ func TestExecuteRemovalCleanupRejectsGrowthBeyondZeroSemanticWork(t *testing.T) 
 				grow:  func(path string) { test.grow(t, path) },
 			}
 			authority.filesystem = filesystem
-			zero, err := workmeasure.NewArtifactWork(0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			candidate := preflightRemovalCleanupCandidateWithWorkForTest(
-				t,
-				removalCleanupCandidate{
-					intent: intent, destination: boundRemovalDestinationForTest(t, authority, destination),
-					residuePath: residuePath, cleanupPath: cleanupPath,
-				},
-				test.directory,
-				zero,
-			)
-
-			if _, err := executeRemovalCleanupCandidateForTest(t, authority, candidate); err == nil {
+			if _, err := authority.CleanupIntents(t.Context(), []recovery.RemovalIntent{intent}, false, func([]recovery.RemovalCleanupObligation) bool { return true }); err == nil {
 				t.Fatal("cleanup accepted growth beyond zero semantic work")
 			}
 			if filesystem.calls != 1 {
@@ -1006,107 +880,6 @@ func TestExecuteRemovalCleanupRejectsGrowthBeyondZeroSemanticWork(t *testing.T) 
 				t.Fatalf("grown cleanup stage was removed: %v", err)
 			}
 		})
-	}
-}
-
-func executeRemovalCleanupCandidateForTest(
-	t *testing.T,
-	authority *Operation,
-	candidate removalCleanupCandidate,
-) (recovery.RemovalCleanupObligation, error) {
-	t.Helper()
-	structure, err := compileRemovalCleanupStructure(1)
-	if err != nil {
-		t.Fatalf("compile removal cleanup structure: %v", err)
-	}
-	execution := newRemovalCleanupExecution(structure, 1)
-	obligation, operationErr := authority.executeRemovalCleanupCandidate(
-		t.Context(),
-		candidate,
-		execution,
-	)
-	if operationErr != nil {
-		return recovery.RemovalCleanupObligation{}, execution.finish(operationErr)
-	}
-	if err := execution.admitCompletion(); err != nil {
-		return recovery.RemovalCleanupObligation{}, execution.finish(err)
-	}
-	if err := execution.settleCompletion(true); err != nil {
-		return recovery.RemovalCleanupObligation{}, execution.finish(err)
-	}
-	return obligation, execution.finish(nil)
-}
-
-func preflightRemovalCleanupCandidateForTest(
-	t *testing.T,
-	candidate removalCleanupCandidate,
-	recursive bool,
-) removalCleanupCandidate {
-	t.Helper()
-	work, err := workmeasure.NewArtifactWork(128, 1<<20)
-	if err != nil {
-		t.Fatalf("construct removal tree work: %v", err)
-	}
-	return preflightRemovalCleanupCandidateWithWorkForTest(t, candidate, recursive, work)
-}
-
-func preflightRemovalCleanupCandidateWithWorkForTest(
-	t *testing.T,
-	candidate removalCleanupCandidate,
-	recursive bool,
-	work workmeasure.ArtifactWork,
-) removalCleanupCandidate {
-	t.Helper()
-	budget, err := physicalwork.NewBudget(1)
-	if err != nil {
-		t.Fatalf("construct removal work budget: %v", err)
-	}
-	if err := removalnamespace.ReserveRemovalExecutionObservationWork(
-		budget,
-		candidate.destination.HostPath(),
-		candidate.residuePath,
-		candidate.cleanupPath,
-	); err != nil {
-		t.Fatalf("reserve removal observation work: %v", err)
-	}
-	var reserveErr error
-	if recursive {
-		reserveErr = budget.ReserveDirectoryReobservation(work)
-	} else {
-		reserveErr = budget.ReserveReobservation(work)
-	}
-	if reserveErr != nil {
-		t.Fatalf("reserve removal reobservation: %v", reserveErr)
-	}
-	if err := removalnamespace.ReserveRootedCleanupWork(
-		budget,
-		candidate.destination.RootedPath(),
-		work,
-		recursive,
-	); err != nil {
-		t.Fatalf("reserve rooted removal cleanup: %v", err)
-	}
-	executionBudget, err := budget.BeginReservedExecution()
-	if err != nil {
-		t.Fatalf("begin reserved removal execution: %v", err)
-	}
-	candidate.budget = executionBudget
-	candidate.residueWork = work
-	candidate.cleanupSlotWork = work
-	candidate.cleanupWork = work
-	candidate.executionPreflighted = true
-	return candidate
-}
-
-func TestExecuteRemovalCleanupCandidateRequiresCompleteOperationPreflight(t *testing.T) {
-	authority := Operation{}
-	_, err := authority.executeRemovalCleanupCandidate(
-		t.Context(),
-		removalCleanupCandidate{},
-		nil,
-	)
-	if err == nil || !strings.Contains(err.Error(), "lacks complete operation preflight") {
-		t.Fatalf("unpreflighted cleanup error = %v", err)
 	}
 }
 

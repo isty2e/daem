@@ -16,7 +16,7 @@ func TestPinChangeStructurePreservesConservativeDemand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				bound, err := structure.legacyUpperBound()
+				bound, err := structure.upperBound()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -33,60 +33,6 @@ func TestPinChangeStructurePreservesConservativeDemand(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestHostRoutePinDemandRetainsExistingAdmission(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name    string
-		routes  []RouteWork
-		want    statefileDemand
-		wantErr string
-	}{
-		{name: "empty"},
-		{name: "passive", routes: []RouteWork{{Global: true}}},
-		{
-			name: "mixed_scopes_and_other_work",
-			routes: []RouteWork{
-				{PinChange: true, InvokesHost: true},
-				{PinChange: true, InvokesHost: true, Global: true},
-				{InvokesHost: true},
-				{PinChange: true, InvokesHost: true},
-				{Promotion: true},
-				{PinChange: true, InvokesHost: true, Global: true},
-				{InvokesHost: true, Global: true},
-			},
-			want: statefileDemand{validations: 51, commits: 17},
-		},
-		{
-			name:    "pin_without_invocation",
-			routes:  []RouteWork{{PinChange: true}},
-			wantErr: "operationplan: pin change requires an invocation without install promotion",
-		},
-		{
-			name:    "pin_with_promotion",
-			routes:  []RouteWork{{PinChange: true, InvokesHost: true, Promotion: true}},
-			wantErr: "operationplan: pin change requires an invocation without install promotion",
-		},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := hostRouteStatefileDemand(test.routes)
-			if test.wantErr != "" {
-				if err == nil || err.Error() != test.wantErr {
-					t.Fatalf("demand error = %v, want %q", err, test.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != test.want {
-				t.Fatalf("demand = %+v, want %+v", got, test.want)
-			}
-		})
 	}
 }
 
@@ -201,9 +147,8 @@ func TestPinChangeCursorRequiresFailFastHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			cursor := structure.Begin()
-			checkpoint, err := cursor.ConsumeForwardEffect("pin/forward")
-			if err != nil || checkpoint != ForwardEffectEstablishStateDir {
-				t.Fatalf("forward checkpoint = %v, error = %v", checkpoint, err)
+			if err := cursor.Consume("pin/forward", EffectStepForwardEffect); err != nil {
+				t.Fatal(err)
 			}
 			if err := cursor.SelectAlternative("pin/forward/outcome", 1); err != nil {
 				t.Fatal(err)

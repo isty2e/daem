@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -9,74 +10,40 @@ import (
 )
 
 type applyContinuationPlan struct {
-	segment                                 operationplan.EffectNode
-	structure                               operationplan.EffectStructure
-	phaseEstablished                        bool
-	carrierRemovalStructure                 operationplan.EffectStructure
-	carrierPhaseEstablished                 bool
-	finalRoutePrefixStructure               operationplan.EffectStructure
-	finalRoutePrefixPhaseEstablished        bool
-	finalRoutePrefixStatefileInitiallyBound bool
-	statefileInitiallyBound                 bool
-	carrierRemovals                         []applyCarrierScheduleFact
-	finalRoutePlan                          applyFinalRoutePlan
-	orderClasses                            []applyOrderScheduleFact
-	mayReclassifyOrder                      bool
-	delegates                               []applyDelegateScheduleFact
-	available                               bool
+	segment                   operationplan.EffectNode
+	structure                 operationplan.EffectStructure
+	phaseEstablished          bool
+	carrierRemovalStructure   operationplan.EffectStructure
+	carrierPhaseEstablished   bool
+	finalRoutePrefixStructure operationplan.EffectStructure
+	statefileInitiallyBound   bool
+	carrierRemovals           []applyCarrierScheduleFact
+	finalRoutePlan            applyFinalRoutePlan
+	available                 bool
 }
 
-func (plan applyContinuationPlan) carrierRemovalPlan() applyContinuationPlan {
+func (plan applyContinuationPlan) scheduledRemovals() []applyCarrierScheduleFact {
 	removals := make([]applyCarrierScheduleFact, 0, len(plan.carrierRemovals))
 	for _, removal := range plan.carrierRemovals {
 		if removal.mode != applyCarrierScheduleNone {
 			removals = append(removals, removal)
 		}
 	}
-	return applyContinuationPlan{
-		structure:               plan.carrierRemovalStructure,
-		phaseEstablished:        plan.carrierPhaseEstablished,
-		carrierPhaseEstablished: plan.carrierPhaseEstablished,
-		statefileInitiallyBound: plan.statefileInitiallyBound,
-		carrierRemovals:         removals,
-		available:               plan.available,
-	}
-}
-
-func (plan applyContinuationPlan) finalRoutePrefixPlan() applyContinuationPlan {
-	return applyContinuationPlan{
-		structure:               plan.finalRoutePrefixStructure,
-		phaseEstablished:        plan.finalRoutePrefixPhaseEstablished,
-		statefileInitiallyBound: plan.finalRoutePrefixStatefileInitiallyBound,
-		finalRoutePlan:          plan.finalRoutePlan,
-		available:               plan.available,
-	}
-}
-
-func (plan applyContinuationPlan) valid() bool {
-	return plan.available
+	return removals
 }
 
 func bindApplyContinuationPlans(reconciliation reconcile.Result, prepared, current applyContinuationPlan) error {
 	if err := bindApplyFinalRoutePlans(prepared, current); err != nil {
 		return err
 	}
-	_, removal, _, err := bindCarrierRemovalPlans(reconciliation.CarrierAbsences(), prepared, current)
-	if err != nil {
-		return err
-	}
-	if !removal.valid() {
-		return fmt.Errorf("scheduled carrier removal plan is unavailable")
-	}
-	return nil
+	_, err := bindCarrierRemovalPlans(reconciliation.CarrierAbsences(), prepared, current)
+	return err
 }
 
 func (plan applyContinuationPlan) equal(other applyContinuationPlan) bool {
 	return plan.statefileInitiallyBound == other.statefileInitiallyBound &&
 		plan.phaseEstablished == other.phaseEstablished &&
 		plan.carrierPhaseEstablished == other.carrierPhaseEstablished &&
-		plan.finalRoutePrefixPhaseEstablished == other.finalRoutePrefixPhaseEstablished &&
-		plan.finalRoutePrefixStatefileInitiallyBound == other.finalRoutePrefixStatefileInitiallyBound &&
 		plan.structure.Equal(other.structure) &&
 		plan.finalRoutePrefixStructure.Equal(other.finalRoutePrefixStructure) &&
 		carrierRemovalScheduleFactsEqual(plan.carrierRemovals, other.carrierRemovals) &&
@@ -96,7 +63,6 @@ func carrierRemovalScheduleFactsEqual(
 		if leftFact.ref != rightFact.ref ||
 			leftFact.action.Compare(rightFact.action) != 0 ||
 			!leftFact.fingerprint.Equal(rightFact.fingerprint) ||
-			leftFact.work != rightFact.work ||
 			leftFact.mode != rightFact.mode ||
 			leftFact.claimStore != rightFact.claimStore {
 			return false
@@ -106,11 +72,9 @@ func carrierRemovalScheduleFactsEqual(
 }
 
 type applyContinuationExecution struct {
-	plan           applyContinuationPlan
 	cursor         *operationplan.EffectCursor
 	statefileBound bool
 	terminal       bool
-	finished       bool
 }
 
 func newApplyFinalRoutePrefixExecution(
@@ -120,34 +84,15 @@ func newApplyFinalRoutePrefixExecution(
 	if err := bindApplyFinalRoutePlans(prepared, current); err != nil {
 		return nil, err
 	}
-	return newApplyContinuationExecution(
-		prepared.finalRoutePrefixPlan(),
-		current.finalRoutePrefixPlan(),
-	)
-}
-
-func newApplyContinuationExecution(
-	prepared applyContinuationPlan,
-	current applyContinuationPlan,
-) (*applyContinuationExecution, error) {
-	if !prepared.valid() || !current.valid() {
+	if !prepared.available || !current.available {
 		return nil, fmt.Errorf("apply continuation plan is unavailable")
 	}
-	if !prepared.equal(current) {
+	if !prepared.finalRoutePrefixStructure.Equal(current.finalRoutePrefixStructure) {
 		return nil, fmt.Errorf("prepared and current apply continuation plans differ")
 	}
-	cursor := current.structure.Begin()
-	if current.phaseEstablished {
-		var err error
-		cursor, err = current.structure.BeginForwardPhaseContinuation()
-		if err != nil {
-			return nil, err
-		}
-	}
 	return &applyContinuationExecution{
-		plan:           current,
-		cursor:         cursor,
-		statefileBound: current.statefileInitiallyBound,
+		cursor:         current.finalRoutePrefixStructure.Begin(),
+		statefileBound: current.finalRoutePlan.statefileInitiallyBound,
 	}, nil
 }
 
@@ -177,67 +122,18 @@ func (execution *applyContinuationExecution) consume(
 	return nil
 }
 
-func (execution *applyContinuationExecution) consumeForward(stepID string) error {
-	if execution == nil || execution.cursor == nil {
-		return fmt.Errorf("apply continuation execution is unavailable")
-	}
-	_, err := execution.cursor.ConsumeForwardEffect(stepID)
-	return err
-}
-
-func scheduledContinuationCall(
-	execution *applyContinuationExecution,
+func (execution *applyContinuationExecution) call(
 	ref string,
 	kind operationplan.EffectStepKind,
-	call func() error,
+	run func() error,
 ) error {
-	if execution == nil {
-		return call()
-	}
 	if err := execution.consume(ref, kind); err != nil {
 		return err
 	}
-	callErr := call()
-	return errors.Join(callErr, execution.settleFailFast(ref+"/outcome", callErr))
-}
-
-func scheduledContinuationForwardCall(
-	execution *applyContinuationExecution,
-	ref string,
-	call func() error,
-) error {
-	if execution == nil {
-		return call()
-	}
-	if err := execution.consumeForward(ref); err != nil {
-		return err
-	}
-	callErr := call()
-	return errors.Join(callErr, execution.settleFailFast(ref+"/outcome", callErr))
-}
-
-func scheduledContinuationCleanup(
-	execution *applyContinuationExecution,
-	ref string,
-	cleanup func() error,
-) (bool, error) {
-	attempted := false
-	err := scheduledContinuationCall(
-		execution,
-		ref,
-		operationplan.EffectStepCleanup,
-		func() error {
-			attempted = true
-			return cleanup()
-		},
-	)
-	return attempted, err
+	return execution.settle(ref+"/outcome", run())
 }
 
 func (execution *applyContinuationExecution) consumeTerminal(stepID string) error {
-	if execution == nil {
-		return nil
-	}
 	if err := execution.consume(stepID, operationplan.EffectStepTerminal); err != nil {
 		return err
 	}
@@ -245,47 +141,69 @@ func (execution *applyContinuationExecution) consumeTerminal(stepID string) erro
 	return nil
 }
 
-func (execution *applyContinuationExecution) settleFailFast(ref string, cause error) error {
-	if execution == nil {
-		return fmt.Errorf("apply continuation execution is unavailable")
-	}
-	alternative := 0
-	stepID := ref + "/success"
-	kind := operationplan.EffectStepNoOp
+func (execution *applyContinuationExecution) settle(ref string, cause error) error {
 	if cause != nil {
-		alternative = 1
-		stepID = ref + "/failure"
-		kind = operationplan.EffectStepTerminal
+		if err := execution.selectAlternative(ref, 1); err != nil {
+			return errors.Join(cause, err)
+		}
+		return errors.Join(cause, execution.consumeTerminal(ref+"/failure"))
 	}
-	if err := execution.selectAlternative(ref, alternative); err != nil {
+	if err := execution.selectAlternative(ref, 0); err != nil {
 		return err
+	}
+	return execution.consume(ref+"/success", operationplan.EffectStepNoOp)
+}
+
+func (execution *applyContinuationExecution) ensureStatefile(
+	ctx context.Context,
+	prefix string,
+	authority *statefileEffectAuthority,
+) error {
+	if authority == nil {
+		return fmt.Errorf("carrier removal statefile authority is required")
+	}
+	stepID := prefix + "/ensure-validate"
+	kind := operationplan.EffectStepValidateDescendant
+	ensure := authority.Validate
+	if !execution.statefileBound {
+		alternative := 1
+		stepID = prefix + "/validate-existing"
+		if !authority.isBound() {
+			alternative = 0
+			stepID = prefix + "/bind"
+			kind = operationplan.EffectStepBindDescendant
+			ensure = authority.Ensure
+		}
+		if err := execution.selectAlternative(prefix+"/initial-authority", alternative); err != nil {
+			return err
+		}
 	}
 	if err := execution.consume(stepID, kind); err != nil {
 		return err
 	}
-	if cause != nil {
-		execution.terminal = true
+	if err := execution.settle(prefix+"/ensure-outcome", ensure(ctx)); err != nil {
+		return err
 	}
+	execution.statefileBound = true
 	return nil
+}
+
+func (execution *applyContinuationExecution) validateStatefile(
+	ctx context.Context,
+	prefix string,
+	authority *statefileEffectAuthority,
+) error {
+	return execution.call(prefix+"/validate", operationplan.EffectStepValidateDescendant, func() error {
+		return authority.Validate(ctx)
+	})
 }
 
 func (execution *applyContinuationExecution) finish(resultErr error) error {
 	if execution == nil || execution.cursor == nil {
 		return errors.Join(resultErr, fmt.Errorf("apply continuation execution is unavailable"))
 	}
-	if execution.finished {
-		return errors.Join(resultErr, fmt.Errorf("apply continuation execution is already finished"))
+	if execution.terminal || resultErr == nil {
+		return errors.Join(resultErr, execution.cursor.FinishSuccess())
 	}
-	var finishErr error
-	if execution.terminal {
-		finishErr = execution.cursor.FinishSuccess()
-	} else if resultErr == nil {
-		finishErr = execution.cursor.FinishSuccess()
-	} else {
-		finishErr = execution.cursor.AbortBeforeEffect()
-	}
-	if finishErr == nil {
-		execution.finished = true
-	}
-	return errors.Join(resultErr, finishErr)
+	return errors.Join(resultErr, execution.cursor.AbortBeforeEffect())
 }

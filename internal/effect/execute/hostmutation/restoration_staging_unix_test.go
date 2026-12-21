@@ -71,7 +71,7 @@ func TestRecoveryRollbackCleanupRejectsScratchGrowth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rollbackDir := restoration.rollback.scratch.Directory()
+	rollbackDir := restoration.scratch.Directory()
 	t.Cleanup(func() { _ = os.RemoveAll(rollbackDir) })
 	if err := os.WriteFile(filepath.Join(rollbackDir, "unexpected"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestRecoveryRollbackRejectsReplacedStageArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restoration.Cleanup(context.Background()) })
-	entry := &restoration.rollback.entries[0]
+	entry := restoration.entries[0]
 	entry.attempted, entry.effectKnown = true, true
 	entry.effectState = recoveryFileState(before, 0o600)
 	entry.publishedFile, err = fixture.operation.CommitFileAgainst(t.Context(), entry.destination, before, 0o600, true, entry.identity)
@@ -170,20 +170,7 @@ func TestRecoveryRollbackStagesOneBaselinePerSharedDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restoration.Cleanup(context.Background()) })
-	entries := restoration.rollback.entries
-	if len(entries) != actionCount {
-		t.Fatalf("rollback entries = %d, want %d action-aligned entries", len(entries), actionCount)
-	}
-	backupPath := entries[0].backupPath
-	if backupPath == "" {
-		t.Fatal("shared document has no staged baseline")
-	}
-	for index, entry := range entries {
-		if entry.backupPath != backupPath {
-			t.Fatalf("rollback entry[%d] backup = %q, want shared %q", index, entry.backupPath, backupPath)
-		}
-	}
-	staged, err := os.ReadDir(restoration.rollback.scratch.Directory())
+	staged, err := os.ReadDir(restoration.scratch.Directory())
 	if err != nil {
 		t.Fatal(err)
 	}

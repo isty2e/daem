@@ -108,36 +108,47 @@ func (demand effectDemand) maximum(other effectDemand) effectDemand {
 	}
 }
 
-// legacyUpperBound reproduces the flat counter projection used by the current
-// reservation seed. It is a conservative bound, not a structure-validity check:
-// collapsing a choice before physical lowering can combine dimensions that no
-// reachable alternative consumes together.
-func (structure EffectStructure) legacyUpperBound() (effectDemand, error) {
-	return legacyUpperBoundDemand(structure.root)
+func (structure EffectStructure) upperBound() (effectDemand, error) {
+	return upperBoundDemand(structure.root)
 }
 
-// LegacyDemand projects the current flat reservation counters for differential
-// migration tests. It intentionally ignores terminal control, so later suffixes
-// and repetitions remain part of the conservative legacy bound.
-func (structure EffectStructure) LegacyDemand() (Demand, error) {
-	legacy, err := structure.legacyUpperBound()
+// StatefileDemand binds the scheduled descendant, if any, to the selected State file.
+func (structure EffectStructure) StatefileDemand(path string) (Demand, error) {
+	demand, err := structure.ReservationDemand()
 	if err != nil {
 		return Demand{}, err
 	}
-	if legacy.forwardEffectCalls != 0 {
-		return Demand{}, fmt.Errorf("operationplan: unlowered forward effect demand remains")
+	switch demand.descendantBindings {
+	case 0:
+		if demand.descendantValidations != 0 || demand.descendantFileCommits != 0 {
+			return Demand{}, fmt.Errorf("operationplan: statefile work without a binding")
+		}
+	case 1:
+		if path == "" {
+			return Demand{}, fmt.Errorf("operationplan: statefile binding requires a path")
+		}
+		demand.descendantPath = path
+	default:
+		return Demand{}, fmt.Errorf("operationplan: multiple statefile bindings")
 	}
-	return Demand{
-		ensureCalls:             legacy.ensureCalls,
-		barrierValidationCalls:  legacy.barrierValidationCalls,
-		stateDirValidationCalls: legacy.stateDirValidationCalls,
-		descendantBindings:      legacy.descendantBindings,
-		descendantValidations:   legacy.descendantValidations,
-		descendantFileCommits:   legacy.descendantFileCommits,
-	}, nil
+	return demand, nil
 }
 
-func legacyUpperBoundDemand(node EffectNode) (effectDemand, error) {
+// ReservationDemand projects conservative counters before reservation. It counts
+// suffixes after terminal branches and takes each dimension's maximum across
+// alternatives. The barrier reserves this entire bound.
+func (structure EffectStructure) ReservationDemand() (Demand, error) {
+	counts, err := structure.upperBound()
+	if err != nil {
+		return Demand{}, err
+	}
+	if counts.forwardEffectCalls != 0 {
+		return Demand{}, fmt.Errorf("operationplan: unlowered forward effect demand remains")
+	}
+	return Demand{effectDemand: counts}, nil
+}
+
+func upperBoundDemand(node EffectNode) (effectDemand, error) {
 	switch node.kind {
 	case effectNodeEmpty:
 		return effectDemand{}, nil
@@ -146,7 +157,7 @@ func legacyUpperBoundDemand(node EffectNode) (effectDemand, error) {
 	case effectNodeSequence:
 		var demand effectDemand
 		for _, child := range node.children {
-			childDemand, err := legacyUpperBoundDemand(child)
+			childDemand, err := upperBoundDemand(child)
 			if err != nil {
 				return effectDemand{}, err
 			}
@@ -159,7 +170,7 @@ func legacyUpperBoundDemand(node EffectNode) (effectDemand, error) {
 	case effectNodeChoice:
 		var demand effectDemand
 		for _, child := range node.children {
-			childDemand, err := legacyUpperBoundDemand(child)
+			childDemand, err := upperBoundDemand(child)
 			if err != nil {
 				return effectDemand{}, err
 			}
@@ -167,13 +178,13 @@ func legacyUpperBoundDemand(node EffectNode) (effectDemand, error) {
 		}
 		return demand, nil
 	case effectNodeRepeat:
-		childDemand, err := legacyUpperBoundDemand(node.children[0])
+		childDemand, err := upperBoundDemand(node.children[0])
 		if err != nil {
 			return effectDemand{}, err
 		}
 		return childDemand.multiply(node.repetitions)
 	case effectNodeForwardPhase:
-		childDemand, err := legacyUpperBoundDemand(node.children[0])
+		childDemand, err := upperBoundDemand(node.children[0])
 		if err != nil {
 			return effectDemand{}, err
 		}
@@ -194,7 +205,7 @@ func legacyUpperBoundDemand(node EffectNode) (effectDemand, error) {
 		childDemand.forwardEffectCalls = 0
 		return childDemand, nil
 	case effectNodeTrigger, effectNodeConditional:
-		return legacyUpperBoundDemand(node.children[0])
+		return upperBoundDemand(node.children[0])
 	default:
 		return effectDemand{}, fmt.Errorf(
 			"operationplan: effect structure has invalid node kind %d",

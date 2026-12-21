@@ -144,8 +144,8 @@ func TestManagedPathMutationCopiesPreviousState(t *testing.T) {
 	}
 	previous = durable.ManagedPathState{}
 
-	stored := mutation.facts().previous
-	if stored == nil || stored.Subject() != subject || stored.Destination() != destination {
+	stored, ok := mutation.PreviousState()
+	if !ok || stored.Subject() != subject || stored.Destination() != destination {
 		t.Fatalf("stored previous state = %#v, want constructor-time value", stored)
 	}
 }

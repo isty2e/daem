@@ -18,7 +18,7 @@ func ForwardEffectNodes(builder *operationplan.EffectStructureBuilder, managed M
 	}
 	for operation := range managed.Operations(ManagedPathPublishPhase) {
 		appendPath(operation)
-		nodes = append(nodes, promotions.ForKeys(builder, ProvisionalAcquireKeysForManagedPath(operation.Effect(), ManagedPathPublishPhase))...)
+		nodes = append(nodes, promotions.ForKeys(builder, ProvisionalAcquireKeysForManagedPath(operation.effect, ManagedPathPublishPhase))...)
 	}
 	for index, effect := range aggregates {
 		prefix := AggregateScheduleReference(index)

@@ -4,12 +4,13 @@ import (
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/output/ownership"
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 )
 
 func ProvisionalAcquireKeysForManagedPath(effect effectpreparation.ManagedPathEffect, phase ManagedPathPhase) []ownership.LogicalKey {
 	if phase != ManagedPathPublishPhase || effect.Scope() != target.ScopeGlobal ||
-		effect.Kind() == effectpreparation.ManagedPathEffectRemove || effect.Kind() == effectpreparation.ManagedPathEffectRecord {
+		effect.Kind() == reconcile.ManagedPathRemove || effect.Kind() == reconcile.ManagedPathRecord {
 		return nil
 	}
 	previous, present := effect.PreviousState()

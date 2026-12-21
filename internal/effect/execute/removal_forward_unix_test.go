@@ -68,7 +68,7 @@ func TestApplyRejectsDeepDirectoryRemovalCapacityBeforeJournalPublication(t *tes
 		t.Fatalf("construct absent path evidence: %v", err)
 	}
 
-	result, err := ApplyWithOptions(t.Context(), ApplyInput{
+	result, err := applyForTest(t.Context(), ApplyInput{
 		Paths:               fixture.paths,
 		Resolver:            destinationResolver(fixture.paths),
 		ManagedPathEffects:  []effectpreparation.ManagedPathEffect{effect},
@@ -79,7 +79,7 @@ func TestApplyRejectsDeepDirectoryRemovalCapacityBeforeJournalPublication(t *tes
 		Filesystem: testFilesystem(),
 	}, ApplyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "maximum depth 64") {
-		t.Fatalf("ApplyWithOptions error = %v, want bounded tree-depth rejection", err)
+		t.Fatalf("applyForTest error = %v, want bounded tree-depth rejection", err)
 	}
 	if result.ExecutionAttempted {
 		t.Fatal("bounded removal rejection reported execution attempted")

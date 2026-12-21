@@ -19,169 +19,101 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func TestHostRouteWriteAheadCarrierFactIsScopedToCurrentInvocation(t *testing.T) {
-	root := t.TempDir()
-	manifestPath := filepath.Join(root, "daem.toml")
-	lockfilePath := filepath.Join(root, "daem.lock.toml")
-	statePath := filepath.Join(root, ".daem", "state.json")
-	writeApplyFile(t, manifestPath, "version = 1\ntargets = [\"claude-code\"]\n")
+func TestHostRouteBatchWriteAheadAndFailureBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		change    string
+		firstExit int
+		wantCalls int
+	}{
+		{"only current invocation pending", "", 0, 2},
+		{"nonzero exit with stable declarations", "", 1, 2},
+		{"manifest changed", "manifest", 0, 1},
+		{"lock changed", "lockfile", 0, 1},
+		{"command failed and manifest changed", "manifest", 1, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			manifestPath := filepath.Join(root, "daem.toml")
+			lockfilePath := filepath.Join(root, "daem.lock.toml")
+			statePath := filepath.Join(root, ".daem", "state.json")
+			writeApplyFile(t, manifestPath, "version = 1\ntargets = [\"claude-code\"]\n")
 
-	environment := desiredtest.Environment(t, desired.Spec{
-		Targets:  []target.Target{target.TargetClaudeCode},
-		Defaults: desiredtest.Defaults(t, target.ScopeProject, skill.InstallModeCopy),
-		Extensions: []extension.Extension{
-			writeAheadClaudeExtension(t, "project-plugin", "project@market", target.ScopeProject),
-			writeAheadClaudeExtension(t, "global-plugin", "global@market", target.ScopeGlobal),
-		},
-	})
-	locked, err := lockbuild.BuildWithOptions(context.Background(), environment, nil, lockbuild.Options{})
-	if err != nil {
-		t.Fatalf("BuildWithOptions returned error: %v", err)
-	}
-	writeApplyLockfile(t, lockfilePath, locked)
-
-	missing := applyClaudePluginCarrierInventory(t, observeclaudeplugin.InventorySpec{
-		Availability: observerelation.InventorySupported,
-		Freshness:    observerelation.EvidenceFresh,
-	})
-	missingObservations := applyClaudeObservationBatchForLocked(t, locked, missing)
-	invocations := 0
-	executor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
-		Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
-			invocations++
-			state := loadApplyStatefile(t, statePath)
-			pending := state.PendingCarrierInstalls()
-			if len(pending) != 1 {
-				t.Fatalf("invocation %d saw pending facts %#v, want only current write-ahead row", invocations, pending)
+			environment := desiredtest.Environment(t, desired.Spec{
+				Targets:  []target.Target{target.TargetClaudeCode},
+				Defaults: desiredtest.Defaults(t, target.ScopeProject, skill.InstallModeCopy),
+				Extensions: []extension.Extension{
+					writeAheadClaudeExtension(t, "project-plugin", "project@market", target.ScopeProject),
+					writeAheadClaudeExtension(t, "global-plugin", "global@market", target.ScopeGlobal),
+				},
+			})
+			locked, err := lockbuild.BuildWithOptions(context.Background(), environment, nil, lockbuild.Options{})
+			if err != nil {
+				t.Fatalf("BuildWithOptions returned error: %v", err)
 			}
-			return subprocess.CommandResult{Started: true, HasExitCode: true, ExitCode: 0}
-		},
-	})
+			writeApplyLockfile(t, lockfilePath, locked)
 
-	planned, err := PlanWrite(context.Background(), CommandInput{
-		ManifestPath:         manifestPath,
-		LockfilePath:         lockfilePath,
-		TargetValues:         []string{"claude-code"},
-		RelationObservations: &missingObservations,
-	})
-	if err != nil {
-		t.Fatalf("PlanWrite returned error: %v", err)
+			missing := applyClaudePluginCarrierInventory(t, observeclaudeplugin.InventorySpec{
+				Availability: observerelation.InventorySupported,
+				Freshness:    observerelation.EvidenceFresh,
+			})
+			missingObservations := applyClaudeObservationBatchForLocked(t, locked, missing)
+			planned, err := PlanWrite(t.Context(), CommandInput{
+				ManifestPath:         manifestPath,
+				LockfilePath:         lockfilePath,
+				TargetValues:         []string{"claude-code"},
+				RelationObservations: &missingObservations,
+			})
+			if err != nil {
+				t.Fatalf("PlanWrite returned error: %v", err)
+			}
+			invocations := 0
+			executor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
+				Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
+					invocations++
+					pending := loadApplyStatefile(t, statePath).PendingCarrierInstalls()
+					if len(pending) != 1 {
+						t.Fatalf("invocation %d saw pending facts %#v, want only current write-ahead row", invocations, pending)
+					}
+					result := subprocess.CommandResult{Started: true, HasExitCode: true}
+					if invocations == 1 {
+						result.ExitCode = test.firstExit
+						switch test.change {
+						case "manifest":
+							changeApplyDeclaration(t, manifestPath)
+						case "lockfile":
+							changeApplyDeclaration(t, lockfilePath)
+						}
+					}
+					return result
+				},
+			})
+			result, err := ExecuteWithOptions(t.Context(), planned, ExecuteOptions{
+				RelationObservations: &missingObservations,
+				HostRouteExecutor:    executor,
+				PlanWasDisclosed:     test.change != "",
+			})
+			var stale mutation.StalePlanError
+			var routeFailure hostRouteExecutionError
+			if errors.As(err, &stale) != (test.change != "") || errors.As(err, &routeFailure) != (test.firstExit != 0) ||
+				(test.change == "" && test.firstExit == 0 && err != nil) {
+				t.Fatalf("unexpected batch outcome: %v", err)
+			}
+			persisted := loadApplyStatefile(t, statePath).HostRouteAttempts()
+			if invocations != test.wantCalls || len(result.HostRouteAttempts) != test.wantCalls || len(persisted) != test.wantCalls {
+				t.Fatalf("calls=%d reported=%d persisted=%d, want %d", invocations, len(result.HostRouteAttempts), len(persisted), test.wantCalls)
+			}
+		})
 	}
-	if _, err := ExecuteWithOptions(context.Background(), planned, ExecuteOptions{
-		RelationObservations: &missingObservations,
-		HostRouteExecutor:    executor,
-	}); err != nil {
-		t.Fatalf("ExecuteWithOptions returned error: %v", err)
-	}
-	if invocations != 2 {
-		t.Fatalf("host route invocations = %d, want 2", invocations)
-	}
 }
 
-func TestHostRouteStopsAfterDeclarationChangeAndPreservesAttempt(t *testing.T) {
-	assertHostRouteDeclarationChange(t, "manifest", 0, false)
-}
-
-func TestHostRouteStopsAfterLockfileChangeAndPreservesAttempt(t *testing.T) {
-	assertHostRouteDeclarationChange(t, "lockfile", 0, false)
-}
-
-func TestFailedHostRouteReportsDeclarationChangeAndPreservesAttempt(t *testing.T) {
-	assertHostRouteDeclarationChange(t, "manifest", 1, true)
-}
-
-func assertHostRouteDeclarationChange(
-	t *testing.T,
-	selectedDeclaration string,
-	exitCode int,
-	wantRouteFailure bool,
-) {
+func changeApplyDeclaration(t *testing.T, path string) {
 	t.Helper()
-	root := t.TempDir()
-	manifestPath := filepath.Join(root, "daem.toml")
-	lockfilePath := filepath.Join(root, "daem.lock.toml")
-	statePath := filepath.Join(root, ".daem", "state.json")
-	writeApplyFile(t, manifestPath, "version = 1\ntargets = [\"claude-code\"]\n")
-
-	environment := desiredtest.Environment(t, desired.Spec{
-		Targets:  []target.Target{target.TargetClaudeCode},
-		Defaults: desiredtest.Defaults(t, target.ScopeProject, skill.InstallModeCopy),
-		Extensions: []extension.Extension{
-			writeAheadClaudeExtension(t, "first-plugin", "first@market", target.ScopeProject),
-			writeAheadClaudeExtension(t, "second-plugin", "second@market", target.ScopeGlobal),
-		},
-	})
-	locked, err := lockbuild.BuildWithOptions(t.Context(), environment, nil, lockbuild.Options{})
+	content, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("BuildWithOptions returned error: %v", err)
+		t.Fatal(err)
 	}
-	writeApplyLockfile(t, lockfilePath, locked)
-
-	missing := applyClaudePluginCarrierInventory(t, observeclaudeplugin.InventorySpec{
-		Availability: observerelation.InventorySupported,
-		Freshness:    observerelation.EvidenceFresh,
-	})
-	missingObservations := applyClaudeObservationBatchForLocked(t, locked, missing)
-	invocations := 0
-	selectedPath := manifestPath
-	if selectedDeclaration == "lockfile" {
-		selectedPath = lockfilePath
-	}
-	executor := subprocess.NewCommandExecutor(subprocess.CommandOptions{
-		Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
-			invocations++
-			if invocations == 1 {
-				content, readErr := os.ReadFile(selectedPath)
-				if readErr != nil {
-					t.Fatalf("read %s during first route: %v", selectedDeclaration, readErr)
-				}
-				writeApplyFile(t, selectedPath, string(content)+"# changed during route\n")
-			}
-			return subprocess.CommandResult{
-				Started:     true,
-				HasExitCode: true,
-				ExitCode:    exitCode,
-			}
-		},
-	})
-
-	planned, err := PlanWrite(t.Context(), CommandInput{
-		ManifestPath:         manifestPath,
-		LockfilePath:         lockfilePath,
-		TargetValues:         []string{"claude-code"},
-		RelationObservations: &missingObservations,
-	})
-	if err != nil {
-		t.Fatalf("PlanWrite returned error: %v", err)
-	}
-	result, err := ExecuteWithOptions(t.Context(), planned, ExecuteOptions{
-		RelationObservations: &missingObservations,
-		HostRouteExecutor:    executor,
-		PlanWasDisclosed:     true,
-	})
-	var stale mutation.StalePlanError
-	if !errors.As(err, &stale) {
-		t.Fatalf("ExecuteWithOptions error = %v, want StalePlanError", err)
-	}
-	var routeFailure hostRouteExecutionError
-	if got := errors.As(err, &routeFailure); got != wantRouteFailure {
-		t.Fatalf(
-			"ExecuteWithOptions host-route failure = %t, want %t: %v",
-			got,
-			wantRouteFailure,
-			err,
-		)
-	}
-	if invocations != 1 {
-		t.Fatalf("host route invocations = %d, want first route only", invocations)
-	}
-	if len(result.HostRouteAttempts) != 1 {
-		t.Fatalf("result attempts = %#v, want first route evidence", result.HostRouteAttempts)
-	}
-	state := loadApplyStatefile(t, statePath)
-	if len(state.HostRouteAttempts()) != 1 {
-		t.Fatalf("state attempts = %#v, want first route evidence", state.HostRouteAttempts())
-	}
+	writeApplyFile(t, path, string(content)+"\n# changed during execution\n")
 }
 
 func writeAheadClaudeExtension(t *testing.T, id string, selector string, scope target.Scope) extension.Extension {

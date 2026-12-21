@@ -67,7 +67,7 @@ model {
   daem.cli.present .coordination daem.surface 'Uses order-route facts in disclosures'
 
   daem.commands.apply .coordination daem.safety 'Compiles plan identities and effect schedule'
-  daem.commands.refresh .coordination daem.safety 'Compiles refresh identity and frontier'
+  daem.commands.refresh .coordination daem.safety 'Derives identity and attempt demand'
   daem.commands.recover .coordination daem.safety 'Compiles distinct active and cleanup identities'
   daem.commands.adopt .coordination daem.safety 'Compiles resource import authority'
   daem.commands.capture .coordination daem.safety 'Compiles capture mutation domains; approval stays with the capture plan'
@@ -81,7 +81,7 @@ model {
   daem.safety .facts daem.barrier 'Typed domain steps and semantic work demand'
   daem.safety .facts daem.owners.effect 'Typed obligations for the migrated effect segments'
   daem.commands.apply .coordination daem.barrier 'Qualifies and reserves forward effects'
-  daem.commands.refresh .coordination daem.barrier 'Qualifies route and binds the reserved frontier'
+  daem.commands.refresh .coordination daem.barrier 'Reserves the attempt through persistence'
   daem.commands.recover .coordination daem.barrier 'Validates applicable State or RecoveryDir authority'
   daem.commands.status .coordination daem.barrier 'Refuses inspection when an applicable barrier blocks it'
   daem.commands.diagnose .coordination daem.barrier 'Reports selected barrier evidence'

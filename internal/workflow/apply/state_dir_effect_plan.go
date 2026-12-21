@@ -7,19 +7,16 @@ import (
 	"github.com/isty2e/daem/internal/assurance/durable"
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	"github.com/isty2e/daem/internal/effect/execute"
-	"github.com/isty2e/daem/internal/effect/execute/nativeoperation"
 	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
-	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
 
 type applyStateDirEffectPlan struct {
 	demand           operationplan.Demand
-	statefile        statefileEffectPlan
 	schedule         applyForwardEffectSchedule
 	needsSourceCache bool
 }
@@ -31,16 +28,11 @@ func stateDirEffectPlanFor(
 	if err != nil {
 		return applyStateDirEffectPlan{}, err
 	}
-	envelope, executeGates, err := applyEnvelopeFor(current, applyInput)
+	schedule, err := compileApplyForwardEffectSchedule(current, applyInput)
 	if err != nil {
 		return applyStateDirEffectPlan{}, err
 	}
-	schedule, err := compileApplyForwardEffectScheduleWithEnvelope(
-		current,
-		applyInput,
-		envelope,
-		executeGates,
-	)
+	demand, err := schedule.full.StatefileDemand(current.assessment.StatePath)
 	if err != nil {
 		return applyStateDirEffectPlan{}, err
 	}
@@ -49,7 +41,7 @@ func stateDirEffectPlanFor(
 		effects = current.nativePlan.state.ManagedPathEffects()
 	}
 
-	plan := applyPlanFromDemand(envelope.Demand())
+	plan := applyStateDirEffectPlan{demand: demand, schedule: schedule}
 	plan.needsSourceCache = slices.ContainsFunc(effects, func(effect effectpreparation.ManagedPathEffect) bool {
 		if !effect.RequiresPayload() {
 			return false
@@ -57,7 +49,6 @@ func stateDirEffectPlanFor(
 		id, ok := topologyprojection.EntityID(effect.Subject())
 		return ok && current.context.SourceEpoch.UsesSourceCache(id)
 	})
-	plan.schedule = schedule
 	return plan, nil
 }
 
@@ -72,15 +63,7 @@ func applyEffectInput(
 	if err != nil {
 		return execute.ApplyInput{}, err
 	}
-	managedEffects, err := effectpreparation.ManagedPathEffects(
-		current.assessment.Reconciliation.ManagedPaths(),
-	)
-	if err != nil {
-		return execute.ApplyInput{}, err
-	}
-	aggregateEffects, err := effectpreparation.AggregateEffects(
-		current.assessment.Reconciliation.Aggregates(),
-	)
+	managedEffects, aggregateEffects, err := execute.PrepareOrdinaryEffects(current.assessment.Reconciliation)
 	if err != nil {
 		return execute.ApplyInput{}, err
 	}
@@ -102,7 +85,6 @@ func applyEffectInput(
 		OrdinaryCodexHome:           current.assessment.OrdinaryCodexHome,
 		ManagedPathEffects:          managedEffects,
 		AggregateEffects:            aggregateEffects,
-		NativeNarrowings:            current.assessment.Reconciliation.NativeNarrowings(),
 		CurrentState:                baseline,
 		GlobalCarrierClaims:         registry,
 		RetiredProjectCarrierClaims: projectRetirements,
@@ -111,172 +93,6 @@ func applyEffectInput(
 		Owner:                       current.assessment.Owner,
 		ClaimChecks:                 current.assessment.OrdinaryClaimChecks(),
 	}, nil
-}
-
-func applyEnvelopeFor(
-	current commandPlan,
-	applyInput execute.ApplyInput,
-) (operationplan.Envelope, int, error) {
-	executeGates, err := maximumCommandForwardValidationCount(current, applyInput)
-	if err != nil {
-		return operationplan.Envelope{}, 0, err
-	}
-	prefixGates := 0
-	postRouteGates := 0
-	postDelegateGates := 0
-	if current.nativePlan != nil && current.nativePlan.opaque {
-		input, err := nativeApplyInputFor(current)
-		if err != nil {
-			return operationplan.Envelope{}, 0, err
-		}
-		shape, late, err := nativeInvocationSuffixes(current, input)
-		if err != nil {
-			return operationplan.Envelope{}, 0, err
-		}
-		postRouteGates = shape.ForwardValidationCount()
-		postDelegateGates = late.ForwardValidationCount()
-		input.Preparation = current.nativePlan.prefix
-		prefixGates, err = nativeoperation.MaximumNativeForwardEffectValidationCount(input)
-		if err != nil {
-			return operationplan.Envelope{}, 0, err
-		}
-		executeGates = 0
-	}
-	work, err := applyEnvelopeWorkFor(current, applyInput.CurrentState)
-	if err != nil {
-		return operationplan.Envelope{}, 0, err
-	}
-	work.ExecuteGates = executeGates
-	work.PrefixExecuteGates = prefixGates
-	work.PostRouteExecuteGates = postRouteGates
-	work.PostDelegateExecuteGates = postDelegateGates
-	envelope, err := operationplan.CompileApply(work)
-	if err != nil {
-		return operationplan.Envelope{}, 0, err
-	}
-	return envelope, executeGates, nil
-}
-
-func applyEnvelopeWorkFor(
-	current commandPlan,
-	baseline durable.Snapshot,
-) (operationplan.ApplyWork, error) {
-	orderClasses, err := admittedOrderClasses(current)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	_, globalRetirements, err := stateOnlyCarrierClaimRetirements(
-		current.assessment.ReservationReconciliation().CarrierAbsences(),
-	)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	_, globalAdoptions, err := stateOnlyCarrierClaimAdoptions(
-		current.assessment.CurrentState,
-		current.assessment.ReservationReconciliation().CarrierAdoptions(),
-	)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	finalRelations, err := finalRelationActions(current, baseline)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	carrierFacts, err := commandCarrierScheduleFacts(current)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	retirements := handoffReservationActions(current)
-	prefix, err := applyCarrierScheduleFactsForOwner(retirements, projectCarrierRetirementContinuation)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	_, globals, err := stateOnlyCarrierClaimRetirements(retirements)
-	if err != nil {
-		return operationplan.ApplyWork{}, err
-	}
-	return operationplan.ApplyWork{
-		PrerequisiteRemovals:         carrierScheduleWorks(prefix),
-		PrerequisiteGlobalRetirement: len(globals) != 0,
-		FinalRoutes: routeWorks(
-			baseline,
-			finalRelations,
-		),
-		CarrierRemovals:         carrierScheduleWorks(carrierFacts),
-		GlobalCarrierRetirement: len(globalRetirements) != 0,
-		GlobalCarrierAdoption:   len(globalAdoptions) != 0,
-		OrderClasses:            orderClasses,
-		Delegates:               delegateWorks(current.assessment.Reconciliation.Delegates()),
-		StatefilePath:           current.assessment.StatePath,
-	}, nil
-}
-
-func applyPlanFromDemand(demand operationplan.Demand) applyStateDirEffectPlan {
-	return applyStateDirEffectPlan{
-		demand: demand,
-		statefile: statefileEffectPlan{
-			validations: demand.DescendantValidations(),
-			fileCommits: demand.DescendantFileCommits(),
-		},
-	}
-}
-
-func statefileEffectPlanFor(
-	current durable.Snapshot,
-	reconciliation reconcile.Result,
-) (statefileEffectPlan, error) {
-	envelope, err := operationplan.CompileApply(operationplan.ApplyWork{
-		FinalRoutes:     routeWorks(current, reconciliation.Relations()),
-		CarrierRemovals: carrierWorks(reconciliation.CarrierAbsences()),
-		Delegates:       delegateWorks(reconciliation.Delegates()),
-	})
-	if err != nil {
-		return statefileEffectPlan{}, err
-	}
-	return statefilePlanFromDemand(envelope.Demand()), nil
-}
-
-func hostRouteStatefileEffectPlan(
-	current durable.Snapshot,
-	actions []reconcile.RelationAction,
-) (statefileEffectPlan, error) {
-	return hostRouteStatefileEffectPlanForWorks(routeWorks(current, actions))
-}
-
-func hostRouteStatefileEffectPlanForWorks(
-	works []operationplan.RouteWork,
-) (statefileEffectPlan, error) {
-	envelope, err := operationplan.CompileApply(operationplan.ApplyWork{
-		FinalRoutes: works,
-	})
-	if err != nil {
-		return statefileEffectPlan{}, err
-	}
-	return statefilePlanFromDemand(envelope.Demand()), nil
-}
-
-func carrierRemovalStatefileEffectPlanForWorks(
-	works []operationplan.CarrierWork,
-) (statefileEffectPlan, error) {
-	envelope, err := operationplan.CompileApply(operationplan.ApplyWork{
-		CarrierRemovals: works,
-	})
-	if err != nil {
-		return statefileEffectPlan{}, err
-	}
-	return statefilePlanFromDemand(envelope.Demand()), nil
-}
-
-func delegateStatefileEffectPlan(
-	actions []reconcile.DelegateAction,
-) (statefileEffectPlan, error) {
-	envelope, err := operationplan.CompileApply(operationplan.ApplyWork{
-		Delegates: delegateWorks(actions),
-	})
-	if err != nil {
-		return statefileEffectPlan{}, err
-	}
-	return statefilePlanFromDemand(envelope.Demand()), nil
 }
 
 func statefilePlanFromDemand(demand operationplan.Demand) statefileEffectPlan {
@@ -313,68 +129,16 @@ func finalRelationActions(
 	return result, nil
 }
 
-func routeWorks(
-	current durable.Snapshot,
-	actions []reconcile.RelationAction,
-) []operationplan.RouteWork {
-	works := make([]operationplan.RouteWork, 0, len(actions))
-	for _, action := range actions {
-		works = append(works, operationplan.RouteWork{
-			PinChange:   action.Kind() == reconcile.ActionChangePin,
-			InvokesHost: action.InvokesHostRoute(),
-			Global:      action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry,
-			Promotion:   isGlobalCarrierPromotionCandidate(current, action),
-		})
+func routeWork(current durable.Snapshot, action reconcile.RelationAction) operationplan.RouteWork {
+	return operationplan.RouteWork{
+		PinChange:   action.Kind() == reconcile.ActionChangePin,
+		InvokesHost: action.InvokesHostRoute(),
+		Global:      action.CarrierIdentity().ClaimStore() == durablecarrier.ClaimStoreGlobalRegistry,
+		Promotion:   isGlobalCarrierPromotionCandidate(current, action),
 	}
-	return works
 }
 
-func carrierWorks(actions []carrierabsence.Action) []operationplan.CarrierWork {
-	works := make([]operationplan.CarrierWork, 0, len(actions))
-	for _, action := range actions {
-		works = append(works, operationplan.CarrierWork{
-			InvokesHost:     action.InvokesHostRoute(),
-			MutatesDirect:   action.MutatesDirectProjection(),
-			VerifiesPending: action.VerifiesPendingRemoval(),
-		})
-	}
-	return works
-}
-
-func delegateWorks(actions []reconcile.DelegateAction) []operationplan.DelegateWork {
-	works := make([]operationplan.DelegateWork, 0, len(actions))
-	for _, action := range actions {
-		works = append(works, operationplan.DelegateWork{
-			SchedulesAttempt: action.SchedulesAttempt(),
-			Blocked:          action.Disposition() == reconcile.DelegateBlocked,
-		})
-	}
-	return works
-}
-
-type admittedOrderClass struct {
-	target           target.Target
-	scope            target.Scope
-	classID          string
-	fingerprint      string
-	requiresMutation bool
-}
-
-func admittedOrderClasses(current commandPlan) ([]operationplan.OrderClassWork, error) {
-	classes, err := admittedOrderClassFacts(current)
-	if err != nil {
-		return nil, err
-	}
-	works := make([]operationplan.OrderClassWork, 0, len(classes))
-	for _, class := range classes {
-		works = append(works, operationplan.OrderClassWork{
-			RequiresMutation: class.requiresMutation,
-		})
-	}
-	return works, nil
-}
-
-func admittedOrderClassFacts(current commandPlan) ([]admittedOrderClass, error) {
+func admittedOrderClassFacts(current commandPlan) ([]applyOrderScheduleFact, error) {
 	classes, err := assessedOrderClasses(current.assessment.Orders, current.assessment.ReservationReconciliation().RelationOrders())
 	if err != nil {
 		return nil, err
@@ -385,65 +149,27 @@ func admittedOrderClassFacts(current commandPlan) ([]admittedOrderClass, error) 
 			nativeSequences[selectedOrderSequenceKey(order)] = true
 		}
 	}
-	result := make([]admittedOrderClass, 0, len(classes))
-	for _, class := range classes {
-		admission := class.binding.Admission()
+	result := make([]applyOrderScheduleFact, 0, len(classes))
+	for index, class := range classes {
 		requiresMutation := false
 		for _, decision := range class.decisions {
 			key := relationOrderSequenceKey{decision.ClassID(), decision.SequenceID()}
 			requiresMutation = requiresMutation || decision.RequiresMutation() && !nativeSequences[key]
 		}
-		result = append(result, admittedOrderClass{
-			target: admission.Target(), scope: admission.Capability().Scope(),
-			classID:          string(class.constraint.ClassID()),
-			fingerprint:      class.constraint.Fingerprint(),
+		result = append(result, applyOrderScheduleFact{
+			ref:              applyOrdinalScheduleReference("apply/relation-order", index),
 			requiresMutation: requiresMutation,
 		})
 	}
 	return result, nil
 }
 
-func orderClassWorks(decisions []reconcile.RelationOrderDecision) []operationplan.OrderClassWork {
-	classes := make(map[string][]reconcile.RelationOrderDecision)
-	for _, decision := range decisions {
-		key := string(decision.ClassID())
-		classes[key] = append(classes[key], decision)
-	}
-	works := make([]operationplan.OrderClassWork, 0, len(classes))
-	for _, classDecisions := range classes {
-		works = append(works, operationplan.OrderClassWork{
-			RequiresMutation: relationOrderMutationRequired(classDecisions),
-		})
-	}
-	return works
-}
-
-func relationOrderValidationCount(
-	decisions []reconcile.RelationOrderDecision,
-	mayChangeBeforeExecution bool,
-) (int, error) {
-	work := operationplan.ApplyWork{OrderClasses: orderClassWorks(decisions)}
-	if mayChangeBeforeExecution {
-		work.CarrierRemovals = []operationplan.CarrierWork{{VerifiesPending: true}}
-	}
-	envelope, err := operationplan.CompileApply(work)
-	if err != nil {
-		return 0, err
-	}
-	for _, obligation := range envelope.Obligations() {
-		if obligation.Kind() == operationplan.ObligationRelationOrderClass {
-			return obligation.Count(), nil
-		}
-	}
-	return 0, nil
-}
-
 func relationOrderMayReclassifyBeforeExecution(
 	finalRelations []reconcile.RelationAction,
 	carrierAbsences []carrierabsence.Action,
 ) bool {
-	return operationplan.ApplyWork{
-		FinalRoutes:     routeWorks(durable.Snapshot{}, finalRelations),
-		CarrierRemovals: carrierWorks(carrierAbsences),
-	}.MayReclassifyRelationOrder()
+	return slices.ContainsFunc(finalRelations, reconcile.RelationAction.InvokesHostRoute) ||
+		slices.ContainsFunc(carrierAbsences, func(action carrierabsence.Action) bool {
+			return action.InvokesHostRoute() || action.MutatesDirectProjection() || action.VerifiesPendingRemoval()
+		})
 }

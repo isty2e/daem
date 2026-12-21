@@ -87,69 +87,44 @@ func runDelegatesAndPersistAttemptRecords(
 	expectedPlanFingerprint mutation.OperationFingerprint,
 	options runOptions,
 ) (runResult, error) {
+	result := runResult{ActionCount: actionCount, StatePath: statePath, State: current}
 	delegateActions := reconciliation.Delegates()
+	if len(delegateActions) == 0 {
+		result.DelegateAttempts = []DelegateAttemptResult{}
+		return result, nil
+	}
+	// Apply admits scheduled and blocked delegates. Both record attempts;
+	// skipped delegates belong to dry-run only.
+	if options.projectRoot == nil || options.validateBeforeEffects == nil {
+		return result, rootedpath.NewBoundaryFailure(
+			rootedpath.FailureRootUnavailable,
+			paths.ManifestRoot,
+			"delegate attempt persistence requires retained project-root authority",
+			nil,
+		)
+	}
 	stateAuthority := options.statefileAuthority
-	ownedStateAuthority := false
-	if len(delegateActions) != 0 && options.validateStateDir == nil {
-		return runResult{
-			ActionCount: actionCount,
-			StatePath:   statePath,
-			State:       current,
-		}, fmt.Errorf("delegate StateDir validation is required")
+	if stateAuthority == nil {
+		return result, fmt.Errorf("delegate persistence requires reserved statefile authority")
 	}
-	if delegateActionsRequireAttemptPersistence(delegateActions) {
-		if options.projectRoot == nil || options.validateBeforeEffects == nil {
-			return runResult{
-					ActionCount: actionCount,
-					StatePath:   statePath,
-					State:       current,
-				}, rootedpath.NewBoundaryFailure(
-					rootedpath.FailureRootUnavailable,
-					paths.ManifestRoot,
-					"delegate attempt persistence requires retained project-root authority",
-					nil,
-				)
-		}
-		if stateAuthority == nil {
-			plan, err := delegateStatefileEffectPlan(delegateActions)
-			if err != nil {
-				return runResult{ActionCount: actionCount, StatePath: statePath, State: current}, err
-			}
-			stateAuthority, err = newStatefileEffectAuthority(
-				statePath,
-				plan,
-				options.reserveStatefileAuthority,
-			)
-			if err != nil {
-				return runResult{ActionCount: actionCount, StatePath: statePath, State: current}, err
-			}
-			ownedStateAuthority = true
-		}
+
+	actualPlanFingerprint, declarationErr := remainingExecutionFingerprint(reconciliation)
+	if declarationErr == nil {
+		declarationErr = options.executionGuard.requirePlanCurrent(
+			ctx,
+			expectedPlanFingerprint,
+			actualPlanFingerprint,
+			"delegate execution plan",
+		)
 	}
-	var delegateAttempts []delegate.AttemptRecord
-	var declarationErr error
-	if len(delegateActions) != 0 {
-		actualPlanFingerprint, err := remainingExecutionFingerprint(reconciliation)
-		if err != nil {
-			declarationErr = err
-		} else {
-			declarationErr = options.executionGuard.requirePlanCurrent(
-				ctx,
-				expectedPlanFingerprint,
-				actualPlanFingerprint,
-				"delegate execution plan",
-			)
-		}
-	}
-	if declarationErr == nil && delegateActionsRequireAttemptPersistence(delegateActions) {
+	if declarationErr == nil {
 		declarationErr = options.validateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
-		if declarationErr == nil {
-			declarationErr = stateAuthority.Ensure(ctx)
-		}
-		if ownedStateAuthority {
-			defer func() { _ = stateAuthority.Close() }()
-		}
 	}
+	if declarationErr == nil {
+		declarationErr = stateAuthority.Ensure(ctx)
+	}
+
+	var delegateAttempts []delegate.AttemptRecord
 	bindForAction := delegateWorkingDirectoryBinderForAction(
 		options,
 		paths.ManifestRoot,
@@ -166,11 +141,7 @@ func runDelegatesAndPersistAttemptRecords(
 			declarationErr = err
 			break
 		}
-		if stateAuthority != nil {
-			declarationErr = stateAuthority.Validate(ctx)
-		} else {
-			declarationErr = options.validateStateDir(ctx)
-		}
+		declarationErr = stateAuthority.Validate(ctx)
 		if declarationErr != nil {
 			break
 		}
@@ -195,11 +166,7 @@ func runDelegatesAndPersistAttemptRecords(
 			declarationErr = boundaryErr
 			break
 		}
-		if stateAuthority != nil {
-			declarationErr = stateAuthority.Validate(ctx)
-		} else {
-			declarationErr = options.validateStateDir(ctx)
-		}
+		declarationErr = stateAuthority.Validate(ctx)
 		if declarationErr != nil {
 			break
 		}
@@ -219,61 +186,33 @@ func runDelegatesAndPersistAttemptRecords(
 	}
 	delegateResults, resultErr := delegateAttemptResults(delegateAttempts, summaries)
 	if resultErr != nil {
-		return runResult{
-				ActionCount: actionCount,
-				StatePath:   statePath,
-				State:       current,
-			}, errors.Join(
-				delegateErr,
-				declarationErr,
-				fmt.Errorf("compose delegate attempt result: %w", resultErr),
-			)
+		return result, errors.Join(
+			delegateErr,
+			declarationErr,
+			fmt.Errorf("compose delegate attempt result: %w", resultErr),
+		)
 	}
+	result.DelegateAttempts = delegateResults
 	if rootErr != nil {
-		return runResult{
-			ActionCount:      actionCount,
-			StatePath:        statePath,
-			State:            current,
-			DelegateAttempts: delegateResults,
-		}, errors.Join(delegateErr, declarationErr, rootErr)
+		return result, errors.Join(delegateErr, declarationErr, rootErr)
 	}
 	persistedAttempts, attemptErr := durableAttemptsFromDelegateResults(delegateResults, time.Now().UTC())
 	if attemptErr != nil {
-		return runResult{
-				ActionCount:      actionCount,
-				StatePath:        statePath,
-				State:            current,
-				DelegateAttempts: delegateResults,
-			}, errors.Join(
-				delegateErr,
-				declarationErr,
-				fmt.Errorf("compose durable delegate attempt: %w", attemptErr),
-			)
+		return result, errors.Join(
+			delegateErr,
+			declarationErr,
+			fmt.Errorf("compose durable delegate attempt: %w", attemptErr),
+		)
 	}
 	if len(persistedAttempts) == 0 {
-		return runResult{
-			ActionCount:      actionCount,
-			StatePath:        statePath,
-			State:            current,
-			DelegateAttempts: delegateResults,
-		}, errors.Join(delegateErr, declarationErr)
+		return result, errors.Join(delegateErr, declarationErr)
 	}
 	if err := stateAuthority.Validate(ctx); err != nil {
-		return runResult{
-			ActionCount:      actionCount,
-			StatePath:        statePath,
-			State:            current,
-			DelegateAttempts: delegateResults,
-		}, errors.Join(delegateErr, declarationErr, err)
+		return result, errors.Join(delegateErr, declarationErr, err)
 	}
 	entry, entryErr := stateAuthority.EntryForCommit()
 	if entryErr != nil {
-		return runResult{
-			ActionCount:      actionCount,
-			StatePath:        statePath,
-			State:            current,
-			DelegateAttempts: delegateResults,
-		}, errors.Join(delegateErr, declarationErr, entryErr)
+		return result, errors.Join(delegateErr, declarationErr, entryErr)
 	}
 	options.markAttempted()
 	nextState, persistErr := execute.CommitDelegateAttempts(
@@ -288,25 +227,11 @@ func runDelegatesAndPersistAttemptRecords(
 		persistErr = stateAuthority.Validate(ctx)
 	}
 	rootErr = validateDelegateProjectRoot(options, paths.ManifestRoot, delegateActions)
-	result := runResult{
-		ActionCount:      actionCount,
-		StatePath:        statePath,
-		State:            nextState,
-		DelegateAttempts: delegateResults,
-	}
+	result.State = nextState
 	if persistErr != nil {
 		persistErr = fmt.Errorf("persist delegate attempt record: %w", persistErr)
 	}
 	return result, errors.Join(delegateErr, declarationErr, persistErr, rootErr)
-}
-
-func delegateActionsRequireAttemptPersistence(actions []reconcile.DelegateAction) bool {
-	for _, action := range actions {
-		if action.SchedulesAttempt() || action.Disposition() == reconcile.DelegateBlocked {
-			return true
-		}
-	}
-	return false
 }
 
 func durableAttemptsFromDelegateResults(

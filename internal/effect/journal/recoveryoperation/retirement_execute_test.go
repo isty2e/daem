@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	journalpublication "github.com/isty2e/daem/internal/effect/journal/publication"
 
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
@@ -108,8 +107,15 @@ func TestPreparedRetirementCapacityMatchesExecutableReadPasses(t *testing.T) {
 		}
 
 		filesystem.resetReadObservations()
-		if err := prepared.ExecuteActive(t.Context(), plan); err != nil {
-			t.Fatalf("ExecuteActive: %v", err)
+		if err := prepared.AdvanceActiveBasis(t.Context(), plan, authority); err != nil {
+			t.Fatal(err)
+		}
+		gate := &retirementRecordingStepGate{}
+		if err := prepared.ExecuteActiveWithGate(t.Context(), plan, gate); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(gate.events, successfulRetirementGateEvents(activeRetirementRuntimeSteps(RetirementStepPublishControl))) {
+			t.Fatalf("unexpected active retirement events: %#v", gate.events)
 		}
 		journalPath := filepath.Join(plan.OperationDir(), journalrecord.FileName)
 		if got := filesystem.regularFileReadLimits[journalPath]; !slices.Equal(got, []int64{journalrecord.MaximumBytes}) {
@@ -212,16 +218,7 @@ func TestRetireActiveJournalRejectsReplacedPlannedArtifactBeforeEffects(t *testi
 		t.Fatal(err)
 	}
 
-	err = retireActiveJournalWithAuthorityForTest(
-		t.Context(),
-		plan,
-		activeAuthority,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		testStateCodec(),
-	)
+	err = retireActiveJournalWithAuthorityForTest(t.Context(), plan, activeAuthority, root, retirementTestBudget(t), filesystem, &retirementRecordingStepGate{})
 	if err == nil || !strings.Contains(err.Error(), "identity changed") {
 		t.Fatalf("RetireActiveJournal error = %v, want identity-change rejection", err)
 	}
@@ -268,9 +265,9 @@ func TestPreparedRetirementRejectsNonRecordTreeGrowthBeforeEffects(t *testing.T)
 		t.Fatal(err)
 	}
 
-	err = prepared.ExecuteActive(t.Context(), plan)
+	err = prepared.AdvanceActiveBasis(t.Context(), plan, activeAuthority)
 	if err == nil {
-		t.Fatal("ExecuteActive accepted non-record tree growth")
+		t.Fatal("AdvanceActiveBasis accepted non-record tree growth")
 	}
 	if len(filesystem.operations) != 0 {
 		t.Fatalf("operations = %v, want none", filesystem.operations)
@@ -314,16 +311,7 @@ func TestRetireActiveJournalRevalidatesFingerprintAfterPreparedControl(t *testin
 	}
 	root := captureRetirementTestRoot(t, recoveryRoot)
 
-	err = retireActiveJournalWithAuthorityForTest(
-		t.Context(),
-		plan,
-		activeAuthority,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		testStateCodec(),
-	)
+	err = retireActiveJournalWithAuthorityForTest(t.Context(), plan, activeAuthority, root, retirementTestBudget(t), filesystem, &retirementRecordingStepGate{})
 	if err == nil || !strings.Contains(err.Error(), "changed before visibility transition") {
 		t.Fatalf("RetireActiveJournal error = %v, want fingerprint-change rejection", err)
 	}
@@ -440,15 +428,7 @@ func TestRetirementRevalidatesExactControlBeforeEffects(t *testing.T) {
 		}
 		root := captureRetirementTestRoot(t, recoveryRoot)
 
-		err := finalizeJournalCleanupWithGateForTest(
-			t.Context(),
-			plan,
-			root,
-			physicalwork.MaximumPhysicalPathDepth,
-			retirementTestBudget(t),
-			filesystem,
-			&retirementRecordingStepGate{},
-		)
+		err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, &retirementRecordingStepGate{})
 		if err == nil || !strings.Contains(err.Error(), "unexpected child") {
 			t.Fatalf("FinalizeJournalCleanup error = %v, want foreign-child rejection", err)
 		}
@@ -485,15 +465,7 @@ func TestFinalizeJournalCleanupAdmitsInterruptedRecordTemporary(t *testing.T) {
 	plan := loadCleanupRetirementPlan(t, recoveryRoot, filesystem)
 	root := captureRetirementTestRoot(t, recoveryRoot)
 
-	if err := finalizeJournalCleanupWithGateForTest(
-		t.Context(),
-		plan,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		&retirementRecordingStepGate{},
-	); err != nil {
+	if err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, &retirementRecordingStepGate{}); err != nil {
 		t.Fatalf("FinalizeJournalCleanup: %v", err)
 	}
 	assertRetirementState(t, recoveryRoot, retirement.StateClean)
@@ -517,15 +489,7 @@ func TestFinalizeJournalCleanupRejectsSpecialResidueBeforePhaseAdvance(t *testin
 	filesystem := &retirementRecordingFilesystem{Store: journalTestFilesystem()}
 	plan := loadCleanupRetirementPlan(t, recoveryRoot, filesystem)
 	root := captureRetirementTestRoot(t, recoveryRoot)
-	err := finalizeJournalCleanupWithGateForTest(
-		t.Context(),
-		plan,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		&retirementRecordingStepGate{},
-	)
+	err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, &retirementRecordingStepGate{})
 	if err == nil || !strings.Contains(err.Error(), "unsupported entry") {
 		t.Fatalf("FinalizeJournalCleanup error = %v, want special-entry rejection", err)
 	}
@@ -564,15 +528,7 @@ func TestFinalizeJournalCleanupRejectsResidueCreatedAfterPlanning(t *testing.T) 
 	}
 	root := captureRetirementTestRoot(t, recoveryRoot)
 
-	err := finalizeJournalCleanupWithGateForTest(
-		t.Context(),
-		plan,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		&retirementRecordingStepGate{},
-	)
+	err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, &retirementRecordingStepGate{})
 	if err == nil || !strings.Contains(err.Error(), "appeared after cleanup planning") {
 		t.Fatalf("FinalizeJournalCleanup error = %v, want late-residue rejection", err)
 	}
@@ -636,15 +592,11 @@ func TestFinalizeJournalCleanupResumesEveryCleanupPhase(t *testing.T) {
 			plan := loadCleanupRetirementPlan(t, recoveryRoot, filesystem)
 			root := captureRetirementTestRoot(t, recoveryRoot)
 
-			if err := finalizeJournalCleanupWithGateForTest(
-				t.Context(),
-				plan,
-				root,
-				physicalwork.MaximumPhysicalPathDepth,
-				retirementTestBudget(t),
-				filesystem,
-				&retirementRecordingStepGate{},
-			); err != nil {
+			execution, err := NewCleanupRetirementExecution(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := execution.Finish(finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, execution)); err != nil {
 				t.Fatalf("FinalizeJournalCleanup: %v", err)
 			}
 			if !slices.Equal(filesystem.operations, test.wantOperations) {
@@ -695,18 +647,37 @@ func TestExecuteActiveWithGateRequiresAdvancedBasis(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	gate := &retirementRecordingStepGate{}
+	recordingGate := &retirementRecordingStepGate{}
+	for _, gate := range []RetirementStepGate{recordingGate, nil} {
+		filesystem.resetReadObservations()
+		remainingBytes := prepared.executionBudget.RemainingBytes()
 
-	err = prepared.ExecuteActiveWithGate(t.Context(), plan, gate)
-	if err == nil || !strings.Contains(err.Error(), "requires an advanced basis") {
-		t.Fatalf("ExecuteActiveWithGate error = %v, want advanced-basis refusal", err)
+		err = prepared.ExecuteActiveWithGate(t.Context(), plan, gate)
+		if err == nil {
+			t.Fatal("ExecuteActiveWithGate accepted a journal before basis advancement")
+		}
+		if len(recordingGate.events) != 0 {
+			t.Fatalf("gate events = %#v, want none", recordingGate.events)
+		}
+		if len(filesystem.operations) != 0 {
+			t.Fatalf("operations = %v, want none", filesystem.operations)
+		}
+		if len(filesystem.regularFileReadLimits) != 0 || len(filesystem.controlSnapshots) != 0 {
+			t.Fatalf("retirement reads = %#v, control snapshots = %#v, want none",
+				filesystem.regularFileReadLimits, filesystem.controlSnapshots)
+		}
+		if got := prepared.executionBudget.RemainingBytes(); got != remainingBytes {
+			t.Fatalf("remaining retirement bytes = %d, want %d", got, remainingBytes)
+		}
+		assertRetirementState(t, recoveryRoot, retirement.StateActive)
 	}
-	if len(gate.events) != 0 {
-		t.Fatalf("gate events = %#v, want none", gate.events)
+	if err := prepared.AdvanceActiveBasis(t.Context(), plan, authority); err != nil {
+		t.Fatalf("AdvanceActiveBasis after refusal: %v", err)
 	}
-	if len(filesystem.operations) != 0 {
-		t.Fatalf("operations = %v, want none", filesystem.operations)
+	if err := prepared.ExecuteActiveWithGate(t.Context(), plan, nil); err != nil {
+		t.Fatalf("ExecuteActiveWithGate after advancement: %v", err)
 	}
+	assertRetirementState(t, recoveryRoot, retirement.StateClean)
 }
 
 func TestRetireActiveJournalGatesExactSelectedSteps(t *testing.T) {
@@ -742,33 +713,10 @@ func TestRetireActiveJournalGatesExactSelectedSteps(t *testing.T) {
 			root := captureRetirementTestRoot(t, recoveryRoot)
 			gate := &retirementRecordingStepGate{}
 
-			if err := retireActiveJournalWithAuthorityAndGateForTest(
-				t.Context(),
-				plan,
-				authority,
-				root,
-				physicalwork.MaximumPhysicalPathDepth,
-				retirementTestBudget(t),
-				filesystem,
-				testStateCodec(),
-				gate,
-			); err != nil {
+			if err := retireActiveJournalWithAuthorityForTest(t.Context(), plan, authority, root, retirementTestBudget(t), filesystem, gate); err != nil {
 				t.Fatalf("RetireActiveJournal: %v", err)
 			}
-			wantSteps := []RetirementExecutionStep{
-				RetirementStepValidateActivePlan,
-				RetirementStepValidatePreparedLayout,
-				RetirementStepValidateActiveIdentity,
-				test.controlStep,
-				RetirementStepValidateActiveRecord,
-				RetirementStepRetireActiveJournal,
-				RetirementStepValidatePhaseAdvanceLayout,
-				RetirementStepAdvanceRecord,
-				RetirementStepValidateFinalizingLayout,
-				RetirementStepCleanupResidue,
-				RetirementStepRetireControl,
-				RetirementStepCleanupGarbage,
-			}
+			wantSteps := activeRetirementRuntimeSteps(test.controlStep)
 			wantEvents := successfulRetirementGateEvents(wantSteps)
 			if !slices.Equal(gate.events, wantEvents) {
 				t.Fatalf("gate events = %#v, want %#v", gate.events, wantEvents)
@@ -813,17 +761,7 @@ func TestRetireActiveJournalGateRejectsBeforeSelectedMutation(t *testing.T) {
 				rejectErr:  rejection,
 			}
 
-			err = retireActiveJournalWithAuthorityAndGateForTest(
-				t.Context(),
-				plan,
-				authority,
-				root,
-				physicalwork.MaximumPhysicalPathDepth,
-				retirementTestBudget(t),
-				filesystem,
-				testStateCodec(),
-				gate,
-			)
+			err = retireActiveJournalWithAuthorityForTest(t.Context(), plan, authority, root, retirementTestBudget(t), filesystem, gate)
 			if !errors.Is(err, rejection) {
 				t.Fatalf("RetireActiveJournal error = %v, want gate rejection", err)
 			}
@@ -853,17 +791,7 @@ func TestRetireActiveJournalGateSettlesGarbageFailureAsFinalized(t *testing.T) {
 	root := captureRetirementTestRoot(t, recoveryRoot)
 	gate := &retirementRecordingStepGate{}
 
-	err = retireActiveJournalWithAuthorityAndGateForTest(
-		t.Context(),
-		plan,
-		authority,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		testStateCodec(),
-		gate,
-	)
+	err = retireActiveJournalWithAuthorityForTest(t.Context(), plan, authority, root, retirementTestBudget(t), filesystem, gate)
 	if !IsRetirementFinalizedWithGCResidue(err) {
 		t.Fatalf("RetireActiveJournal error = %v, want finalized GC residue", err)
 	}
@@ -945,25 +873,10 @@ func TestFinalizeJournalCleanupGatesExactSelectedSteps(t *testing.T) {
 			root := captureRetirementTestRoot(t, recoveryRoot)
 			gate := &retirementRecordingStepGate{}
 
-			if err := finalizeJournalCleanupWithGateForTest(
-				t.Context(),
-				plan,
-				root,
-				physicalwork.MaximumPhysicalPathDepth,
-				retirementTestBudget(t),
-				filesystem,
-				gate,
-			); err != nil {
+			if err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, gate); err != nil {
 				t.Fatalf("FinalizeJournalCleanup: %v", err)
 			}
-			wantEvents := make([]retirementStepGateEvent, 0, len(test.wantSteps)*2)
-			for _, step := range test.wantSteps {
-				wantEvents = append(
-					wantEvents,
-					retirementStepGateEvent{step: step},
-					retirementStepGateEvent{step: step, settled: true, succeeded: true},
-				)
-			}
+			wantEvents := successfulRetirementGateEvents(test.wantSteps)
 			if !slices.Equal(gate.events, wantEvents) {
 				t.Fatalf("gate events = %#v, want %#v", gate.events, wantEvents)
 			}
@@ -993,15 +906,7 @@ func TestFinalizeJournalCleanupSettlesPostAdvanceValidationFailure(t *testing.T)
 	root := captureRetirementTestRoot(t, recoveryRoot)
 	gate := &retirementRecordingStepGate{}
 
-	err := finalizeJournalCleanupWithGateForTest(
-		t.Context(),
-		plan,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		gate,
-	)
+	err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, gate)
 	if err == nil {
 		t.Fatal("FinalizeJournalCleanup succeeded after finalizing-layout drift")
 	}
@@ -1041,15 +946,7 @@ func TestFinalizeJournalCleanupGateRejectsBeforeRetirementMutation(t *testing.T)
 		rejectErr:  rejection,
 	}
 
-	err := finalizeJournalCleanupWithGateForTest(
-		t.Context(),
-		plan,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		gate,
-	)
+	err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, gate)
 	if !errors.Is(err, rejection) {
 		t.Fatalf("FinalizeJournalCleanup error = %v, want gate rejection", err)
 	}
@@ -1072,15 +969,7 @@ func TestFinalizeJournalCleanupSettlesGarbageFailureAsFinalized(t *testing.T) {
 	root := captureRetirementTestRoot(t, recoveryRoot)
 	gate := &retirementRecordingStepGate{}
 
-	err := finalizeJournalCleanupWithGateForTest(
-		t.Context(),
-		plan,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		retirementTestBudget(t),
-		filesystem,
-		gate,
-	)
+	err := finalizeJournalCleanupWithGateForTest(t, plan, root, filesystem, gate)
 	if !IsRetirementFinalizedWithGCResidue(err) {
 		t.Fatalf("FinalizeJournalCleanup error = %v, want finalized GC residue", err)
 	}
@@ -1202,15 +1091,7 @@ func TestRetirementPostVisibilityFailuresRemainClassifiableAndResumable(t *testi
 				}
 			} else {
 				cleanup := loadCleanupRetirementPlan(t, recoveryRoot, filesystem)
-				if err := finalizeJournalCleanupWithGateForTest(
-					t.Context(),
-					cleanup,
-					root,
-					physicalwork.MaximumPhysicalPathDepth,
-					retirementTestBudget(t),
-					filesystem,
-					&retirementRecordingStepGate{},
-				); err != nil {
+				if err := finalizeJournalCleanupWithGateForTest(t, cleanup, root, filesystem, &retirementRecordingStepGate{}); err != nil {
 					t.Fatalf("resume cleanup retirement: %v", err)
 				}
 			}
@@ -1263,15 +1144,7 @@ func TestRetirementCancellationAfterEachPhaseRemainsClassifiableAndResumable(t *
 				}
 			case retirement.StateRetained, retirement.StateFinalizing:
 				cleanup := loadCleanupRetirementPlan(t, recoveryRoot, filesystem)
-				if err := finalizeJournalCleanupWithGateForTest(
-					t.Context(),
-					cleanup,
-					root,
-					physicalwork.MaximumPhysicalPathDepth,
-					retirementTestBudget(t),
-					filesystem,
-					&retirementRecordingStepGate{},
-				); err != nil {
+				if err := finalizeJournalCleanupWithGateForTest(t, cleanup, root, filesystem, &retirementRecordingStepGate{}); err != nil {
 					t.Fatalf("resume cleanup retirement: %v", err)
 				}
 			default:
@@ -1323,16 +1196,7 @@ func retireActiveJournalForTest(
 	if err != nil {
 		return err
 	}
-	return retireActiveJournalWithAuthorityForTest(
-		ctx,
-		plan,
-		authority,
-		root,
-		physicalwork.MaximumPhysicalPathDepth,
-		budget,
-		filesystem,
-		testStateCodec(),
-	)
+	return retireActiveJournalWithAuthorityForTest(ctx, plan, authority, root, budget, filesystem, &retirementRecordingStepGate{})
 }
 
 func retireActiveJournalWithAuthorityForTest(
@@ -1340,39 +1204,10 @@ func retireActiveJournalWithAuthorityForTest(
 	plan recovery.Plan,
 	authority journalinventory.ActiveJournalAuthority,
 	root *rootedpath.CapturedRoot,
-	maximumPhysicalDepth int,
-	physicalWorkBudget rootedpath.PhysicalTraversalBudget,
+	budget *physicalwork.Budget,
 	filesystem mutationfs.RootedStore,
-	stateCodec durable.SnapshotCodec,
-) error {
-	return retireActiveJournalWithAuthorityAndGateForTest(
-		ctx,
-		plan,
-		authority,
-		root,
-		maximumPhysicalDepth,
-		physicalWorkBudget,
-		filesystem,
-		stateCodec,
-		nil,
-	)
-}
-
-func retireActiveJournalWithAuthorityAndGateForTest(
-	ctx context.Context,
-	plan recovery.Plan,
-	authority journalinventory.ActiveJournalAuthority,
-	root *rootedpath.CapturedRoot,
-	maximumPhysicalDepth int,
-	physicalWorkBudget rootedpath.PhysicalTraversalBudget,
-	filesystem mutationfs.RootedStore,
-	stateCodec durable.SnapshotCodec,
 	gate RetirementStepGate,
 ) error {
-	budget, ok := physicalWorkBudget.(*physicalwork.Budget)
-	if !ok {
-		return fmt.Errorf("test retirement requires the canonical physical work budget")
-	}
 	rootAuthority, err := root.AuthorityBounded(budget)
 	if err != nil {
 		return err
@@ -1382,18 +1217,15 @@ func retireActiveJournalWithAuthorityAndGateForTest(
 		plan,
 		authority,
 		rootAuthority.PhysicalRoot(),
-		maximumPhysicalDepth,
+		physicalwork.MaximumPhysicalPathDepth,
 		budget,
 		filesystem,
-		stateCodec,
+		testStateCodec(),
 	)
 	if err != nil {
 		return err
 	}
 	defer prepared.Close()
-	if gate == nil {
-		return prepared.ExecuteActive(ctx, plan)
-	}
 	if err := prepared.AdvanceActiveBasis(ctx, plan, authority); err != nil {
 		return err
 	}
@@ -1401,18 +1233,14 @@ func retireActiveJournalWithAuthorityAndGateForTest(
 }
 
 func finalizeJournalCleanupWithGateForTest(
-	ctx context.Context,
+	t *testing.T,
 	plan retirement.CleanupPlan,
 	root *rootedpath.CapturedRoot,
-	maximumPhysicalDepth int,
-	physicalWorkBudget rootedpath.PhysicalTraversalBudget,
 	filesystem mutationfs.RootedStore,
 	gate RetirementStepGate,
 ) error {
-	budget, ok := physicalWorkBudget.(*physicalwork.Budget)
-	if !ok {
-		return fmt.Errorf("test cleanup requires the canonical physical work budget")
-	}
+	t.Helper()
+	ctx, budget := t.Context(), retirementTestBudget(t)
 	rootAuthority, err := root.AuthorityBounded(budget)
 	if err != nil {
 		return err
@@ -1421,7 +1249,7 @@ func finalizeJournalCleanupWithGateForTest(
 		ctx,
 		plan,
 		rootAuthority.PhysicalRoot(),
-		maximumPhysicalDepth,
+		physicalwork.MaximumPhysicalPathDepth,
 		budget,
 		filesystem,
 	)

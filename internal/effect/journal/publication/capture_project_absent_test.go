@@ -15,6 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/test/outputtest"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestValidateAbsentProjectRecoveryPathRejectsAliasesAndDrift(t *testing.T) {
@@ -82,7 +83,7 @@ func TestValidateAbsentProjectRecoveryPathRejectsAliasesAndDrift(t *testing.T) {
 			tt.prepare(t, root, outside)
 			session := mustManifestAuthoritySession(t, root)
 			defer session.Close()
-			mutation := normalizedPathCapture(t, journalrecord.CaptureCreate, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), "", realization.PathProjectionDirectory)
+			mutation := journalfixture.PathCapture(t, journalrecord.CaptureCreate, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), "", realization.PathProjectionDirectory)
 
 			err := validateAbsentProjectRecoveryPath(
 				context.Background(),
@@ -110,7 +111,7 @@ func TestValidateAbsentProjectRecoveryPathAcceptsMissingDestination(t *testing.T
 	}
 	session := mustManifestAuthoritySession(t, root)
 	defer session.Close()
-	mutation := normalizedPathCapture(t, journalrecord.CaptureCreate, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), "", realization.PathProjectionDirectory)
+	mutation := journalfixture.PathCapture(t, journalrecord.CaptureCreate, target.ScopeProject, outputtest.Parse(t, ".agents/skills/review"), "", realization.PathProjectionDirectory)
 
 	if err := validateAbsentProjectRecoveryPath(
 		context.Background(),

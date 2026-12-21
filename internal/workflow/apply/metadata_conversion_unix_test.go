@@ -143,7 +143,7 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 				foreignState = filepath.Join(foreign, ".daem", "state.json")
 				writeApplyFile(t, foreignState, "{broken")
 			}
-			lockAndExecute := func(writes bool) {
+			lockAndExecute := func() {
 				t.Helper()
 				if _, err := workflowlock.RunLock(t.Context(), workflowlock.LockInput{ManifestPath: paths.ManifestPath}); err != nil {
 					t.Fatal(err)
@@ -153,19 +153,11 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer prepared.Close()
-				planned := prepared.lifecycle.planned
-				envelope, err := metadataMaintenanceEnvelopeFor(planned)
-				if err != nil {
-					t.Fatalf("pre-lease compiler could not classify planned work: writes=%t native-plan=%t native-operation=%t: %v", writes, planned.nativePlan != nil, planned.nativeOperation != nil, err)
-				}
-				if (envelope.Demand().EnsureCalls() != 0) != writes {
-					t.Fatalf("pre-lease forward work did not match the fixture operation: ensures=%d writes=%t", envelope.Demand().EnsureCalls(), writes)
-				}
 				if _, err := ExecuteWithOptions(t.Context(), prepared, ExecuteOptions{PlanWasDisclosed: true}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			lockAndExecute(true)
+			lockAndExecute()
 			initial, err := os.ReadFile(paths.StatefilePath)
 			if err != nil {
 				t.Fatal(err)
@@ -200,7 +192,7 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			lockAndExecute(false)
+			lockAndExecute()
 			unchanged, err := os.ReadFile(paths.StatefilePath)
 			if err != nil {
 				t.Fatal(err)
@@ -228,7 +220,7 @@ func TestApplyConvertsEligibleMetadataBeforeItsExistingReplan(t *testing.T) {
 			if !test.foreignBad && qualificationErr != nil && !errors.Is(qualificationErr, mutation.ErrLegacyReferenceUnprovable) {
 				t.Fatal("fixture conversion failed for an unexpected reason", qualificationErr)
 			}
-			lockAndExecute(true)
+			lockAndExecute()
 			content, err := os.ReadFile(output)
 			if err != nil {
 				t.Fatal(err)

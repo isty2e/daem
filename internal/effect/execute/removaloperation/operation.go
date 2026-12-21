@@ -407,16 +407,15 @@ func (failure *CommitError) Outcome() mutationfs.CommitOutcome {
 }
 
 type removalCleanupCandidate struct {
-	intent               recovery.RemovalIntent
-	destination          mutationnamespace.Destination
-	residuePath          string
-	cleanupPath          string
-	obligation           recovery.RemovalCleanupObligation
-	budget               *physicalwork.Budget
-	residueWork          workmeasure.ArtifactWork
-	cleanupSlotWork      workmeasure.ArtifactWork
-	cleanupWork          workmeasure.ArtifactWork
-	executionPreflighted bool
+	intent          recovery.RemovalIntent
+	destination     mutationnamespace.Destination
+	residuePath     string
+	cleanupPath     string
+	obligation      recovery.RemovalCleanupObligation
+	budget          *physicalwork.Budget
+	residueWork     workmeasure.ArtifactWork
+	cleanupSlotWork workmeasure.ArtifactWork
+	cleanupWork     workmeasure.ArtifactWork
 }
 
 type removalSlotObservation struct {
@@ -443,6 +442,9 @@ func (authority *Operation) CleanupIntents(
 	}
 	if budget == nil {
 		return nil, fmt.Errorf("removal operation work budget is unavailable")
+	}
+	if len(intents) > recovery.MaximumRemovalIntents {
+		return nil, fmt.Errorf("removal intent count %d exceeds operation maximum %d", len(intents), recovery.MaximumRemovalIntents)
 	}
 	candidates := make([]removalCleanupCandidate, 0, len(intents))
 	for index, intent := range intents {
@@ -512,12 +514,12 @@ func (authority *Operation) CleanupIntents(
 		if err != nil {
 			return nil, fmt.Errorf("assess removal intent[%d] cleanup: %w", index, err)
 		}
-		cleanupWork := cleanup.work
-		cleanupRecursive := cleanup.entry.Kind() == recovery.PathKindDirectory
+		selected := cleanup
 		if obligation.Action() == recovery.RemovalCleanupActionPromoteResidue {
-			cleanupWork = residue.work
-			cleanupRecursive = residue.entry.Kind() == recovery.PathKindDirectory
+			selected = residue
 		}
+		cleanupWork := selected.work
+		cleanupRecursive := selected.entry.Kind() == recovery.PathKindDirectory
 		if obligation.Readiness() == recovery.RemovalCleanupReady {
 			if !capturedNamespaceReservation {
 				if err := removalnamespace.ReserveRemovalExecutionObservationWork(
@@ -538,10 +540,7 @@ func (authority *Operation) CleanupIntents(
 			if reserveErr != nil {
 				return nil, fmt.Errorf("reserve removal intent[%d] reobservation work: %w", index, reserveErr)
 			}
-			cleanupFile := cleanup.entry.Kind() == recovery.PathKindFile
-			if obligation.Action() == recovery.RemovalCleanupActionPromoteResidue {
-				cleanupFile = residue.entry.Kind() == recovery.PathKindFile
-			}
+			cleanupFile := selected.entry.Kind() == recovery.PathKindFile
 			if cleanupRecursive || cleanupFile {
 				if err := removalnamespace.ReserveRootedCleanupWork(
 					budget,
@@ -556,10 +555,9 @@ func (authority *Operation) CleanupIntents(
 		candidates = append(candidates, removalCleanupCandidate{
 			intent: intent, destination: destination,
 			residuePath: residuePath, cleanupPath: cleanupPath,
-			obligation: obligation, budget: budget,
+			obligation:  obligation,
 			residueWork: residue.work, cleanupSlotWork: cleanup.work,
-			cleanupWork:          cleanupWork,
-			executionPreflighted: obligation.Readiness() == recovery.RemovalCleanupReady,
+			cleanupWork: cleanupWork,
 		})
 	}
 
@@ -568,43 +566,22 @@ func (authority *Operation) CleanupIntents(
 			return nil, newRemovalCleanupError(candidate.obligation, nil)
 		}
 	}
-	structure, err := compileRemovalCleanupStructure(len(candidates))
-	if err != nil {
-		return nil, fmt.Errorf("compile removal cleanup schedule: %w", err)
-	}
 	executionBudget, err := budget.BeginReservedExecution()
 	if err != nil {
 		return nil, err
 	}
-	for index := range candidates {
-		candidates[index].budget = executionBudget
-	}
-	execution := newRemovalCleanupExecution(structure, len(candidates))
 
 	discharged := make([]recovery.RemovalCleanupObligation, 0, len(candidates))
 	for index, candidate := range candidates {
-		obligation, err := authority.executeRemovalCleanupCandidate(ctx, candidate, execution)
+		candidate.budget = executionBudget
+		obligation, err := authority.executeRemovalCleanupCandidate(ctx, candidate)
 		if err != nil {
-			failure := fmt.Errorf("reconcile removal intent[%d]: %w", index, err)
-			return nil, execution.finish(failure)
+			return nil, fmt.Errorf("reconcile removal intent[%d]: %w", index, err)
 		}
 		discharged = append(discharged, obligation)
 	}
-	if err := execution.admitCompletion(); err != nil {
-		return nil, execution.finish(err)
-	}
-	var completionErr error
 	if !retirementReady(discharged) {
-		completionErr = fmt.Errorf("complete removal cleanup authority was not discharged")
-	}
-	if err := execution.settleCompletion(completionErr == nil); err != nil {
-		completionErr = joinRemovalCleanupExecutionError(completionErr, err)
-	}
-	if completionErr != nil {
-		return nil, execution.finish(completionErr)
-	}
-	if err := execution.finish(nil); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("complete removal cleanup authority was not discharged")
 	}
 	return discharged, nil
 }
@@ -757,45 +734,6 @@ func newRemovalCleanupErrorWithOutcome(
 	}
 }
 
-func (authority *Operation) executeRemovalCleanupCandidate(
-	ctx context.Context,
-	candidate removalCleanupCandidate,
-	execution *removalCleanupExecution,
-) (recovery.RemovalCleanupObligation, error) {
-	if candidate.budget == nil || !candidate.executionPreflighted {
-		return recovery.RemovalCleanupObligation{}, fmt.Errorf(
-			"removal cleanup candidate lacks complete operation preflight",
-		)
-	}
-	if err := execution.admitObservation(); err != nil {
-		return recovery.RemovalCleanupObligation{}, err
-	}
-	obligation, residue, cleanup, observationErr := authority.observeRemovalCleanupCandidate(
-		ctx,
-		candidate,
-	)
-	if err := execution.settleObservation(observationErr == nil); err != nil {
-		observationErr = joinRemovalCleanupExecutionError(observationErr, err)
-	}
-	if observationErr != nil {
-		return recovery.RemovalCleanupObligation{}, observationErr
-	}
-	if err := execution.admitAction(obligation.Action()); err != nil {
-		return recovery.RemovalCleanupObligation{}, err
-	}
-	discharged, actionErr := authority.executeRemovalCleanupAction(
-		ctx,
-		candidate,
-		obligation,
-		residue,
-		cleanup,
-	)
-	if err := execution.settleAction(obligation.Action(), actionErr == nil); err != nil {
-		actionErr = joinRemovalCleanupExecutionError(actionErr, err)
-	}
-	return discharged, actionErr
-}
-
 func (authority *Operation) observeRemovalCleanupCandidate(
 	ctx context.Context,
 	candidate removalCleanupCandidate,
@@ -871,13 +809,14 @@ func (authority *Operation) observeRemovalCleanupCandidate(
 	}
 }
 
-func (authority *Operation) executeRemovalCleanupAction(
+func (authority *Operation) executeRemovalCleanupCandidate(
 	ctx context.Context,
 	candidate removalCleanupCandidate,
-	obligation recovery.RemovalCleanupObligation,
-	residue removalSlotObservation,
-	cleanup removalSlotObservation,
 ) (recovery.RemovalCleanupObligation, error) {
+	obligation, residue, cleanup, err := authority.observeRemovalCleanupCandidate(ctx, candidate)
+	if err != nil {
+		return recovery.RemovalCleanupObligation{}, err
+	}
 	switch obligation.Action() {
 	case recovery.RemovalCleanupActionConfirmAbsence:
 		if err := authority.control.Validate(ctx); err != nil {
@@ -918,34 +857,7 @@ func (authority *Operation) executeRemovalCleanupAction(
 		if cleanup.identity == nil {
 			return recovery.RemovalCleanupObligation{}, newRemovalCleanupError(obligation, nil)
 		}
-		capability, acquireErr := authority.destinations.AcquireRemovalSlot(
-			candidate.destination,
-			candidate.cleanupPath,
-			candidate.budget,
-		)
-		if acquireErr != nil {
-			return recovery.RemovalCleanupObligation{}, newRemovalCleanupError(obligation, acquireErr)
-		}
-		limits, limitErr := removalCleanupTraversalLimits(candidate.cleanupWork)
-		if limitErr != nil {
-			_ = capability.Close()
-			return recovery.RemovalCleanupObligation{}, newRemovalCleanupError(obligation, limitErr)
-		}
-		if err := authority.control.Validate(ctx); err != nil {
-			_ = capability.Close()
-			return recovery.RemovalCleanupObligation{}, err
-		}
-		outcome, cleanupErr := authority.filesystem.CleanupRootedRemovalStage(
-			ctx,
-			capability,
-			cleanup.identity,
-			candidate.intent.Namespace().Names(),
-			limits,
-		)
-		if cleanupErr != nil {
-			return recovery.RemovalCleanupObligation{}, newRemovalCleanupErrorWithOutcome(obligation, cleanupErr, outcome, true)
-		}
-		if err := authority.confirmRemovalSlotsAbsent(ctx, candidate, obligation); err != nil {
+		if err := authority.cleanupRemovalProgress(ctx, candidate, obligation, cleanup.identity); err != nil {
 			return recovery.RemovalCleanupObligation{}, err
 		}
 	default:

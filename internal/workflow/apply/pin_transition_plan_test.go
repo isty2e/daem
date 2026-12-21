@@ -35,9 +35,6 @@ func TestPiPinPlanBindsResumeEvidenceAndFitsReservedDemand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := requireLegacyApplyDemandDominance(plan.schedule.full, plan.demand); err != nil {
-					t.Fatal(err)
-				}
 				validations, commits := 6, 3
 				if scope == target.ScopeGlobal {
 					validations, commits = 9, 1

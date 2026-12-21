@@ -69,7 +69,7 @@ func TestNativeOrderCompletionAndDeferralPartitionPhysicalDocuments(t *testing.T
 			planned.assessment.Orders = work
 			planned.nativePlan = &nativePlanInputs{orders: []selecteddoc.SelectedDocumentEdit{native}}
 			classes, err := admittedOrderClassFacts(planned)
-			if err != nil || len(classes) != 1 || !classes[0].requiresMutation || !applyOrderScheduleFacts(classes)[0].requiresMutation {
+			if err != nil || len(classes) != 1 || !classes[0].requiresMutation {
 				t.Fatal("mixed class lost its ordinary mutation reservation", classes, err)
 			}
 			projectRoot := captureRelationOrderTestRoot(t, root)

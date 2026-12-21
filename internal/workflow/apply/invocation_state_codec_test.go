@@ -83,7 +83,8 @@ func TestInvocationStateCodecPreservesNativeStateAroundHostRoute(t *testing.T) {
 	if err := checkNativeCommandSupport(assessment); err != nil {
 		t.Fatal("admitted opaque route lost native codec custody", err)
 	}
-	options := applyDelegateRunOptions(t, paths, runOptions{journalStateCodec: journalCodec, physicalStateCodec: codec})
+	plan := testRoutePlan(t, paths, planned.planned.context.Lockfile, current, planned.Reconciliation.Relations())
+	options := testRunOptions(t, paths, plan, runOptions{journalStateCodec: journalCodec, physicalStateCodec: codec})
 	saveInvocationState(t, paths.StatefilePath, current, codec)
 	calls := 0
 	options.HostRouteExecutor = subprocess.NewCommandExecutor(subprocess.CommandOptions{
@@ -98,8 +99,8 @@ func TestInvocationStateCodecPreservesNativeStateAroundHostRoute(t *testing.T) {
 		},
 	})
 	next, _, records, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths,
-		planned.planned.context.Lockfile, paths.StatefilePath, current, planned.planned.assessment.Owner,
-		planned.planned.assessment.GlobalCarrierClaims, planned.Reconciliation.Relations(), options)
+		paths.StatefilePath, current, planned.planned.assessment.Owner,
+		planned.planned.assessment.GlobalCarrierClaims, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,8 @@ func TestInvocationStateCodecPreservesNativeStateAroundPinTransition(t *testing.
 				t.Fatal(err)
 			}
 			calls := 0
-			options := applyDelegateRunOptions(t, paths, runOptions{
+			plan := testRoutePlan(t, paths, fixture.locked, current, planned.Reconciliation.Relations())
+			options := testRunOptions(t, paths, plan, runOptions{
 				journalStateCodec:       journalCodec,
 				physicalStateCodec:      codec,
 				acceptVisibilityChanges: func(context.Context) error { return nil },
@@ -197,8 +199,8 @@ func TestInvocationStateCodecPreservesNativeStateAroundPinTransition(t *testing.
 					},
 				}),
 			})
-			next, nextGlobal, records, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths, fixture.locked,
-				paths.StatefilePath, current, fixture.claim.Owner(), global, planned.Reconciliation.Relations(), options)
+			next, nextGlobal, records, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths,
+				paths.StatefilePath, current, fixture.claim.Owner(), global, options)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -26,6 +26,7 @@ import (
 	targetselection "github.com/isty2e/daem/internal/target/selection"
 	"github.com/isty2e/daem/internal/topology"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
+	"github.com/isty2e/daem/internal/workflow/readiness"
 	mcptest "github.com/isty2e/daem/test/testkit/mcp"
 )
 
@@ -45,65 +46,88 @@ func compareApplyMCPPlacementCanonicalEntry(
 }
 
 type standaloneStatefileEffects struct {
-	barrier recoverygate.EffectAuthority
-	forward *recoverygate.ForwardEffectAuthority
-	started bool
+	forward   *recoverygate.ForwardEffectAuthority
+	authority *statefileEffectAuthority
+	started   bool
 }
 
-func (effects *standaloneStatefileEffects) Reserve(
-	statePath string,
-	plan statefileEffectPlan,
-) (statefileEffectReservation, error) {
-	forward, err := effects.barrier.ReserveForwardEffects(operationplan.NewDemand(
-		1,
-		0,
-		plan.validations,
-		statePath,
-		plan.validations,
-		plan.fileCommits,
-	))
+func (effects *standaloneStatefileEffects) ValidateBefore(ctx context.Context, _ mutation.PhysicalAuthoritySet) error {
+	if effects.started {
+		return effects.forward.ValidateStateDir(ctx)
+	}
+	effects.started = true
+	_, err := effects.forward.EnsureStateDirForEffect(ctx, func(context.Context) error { return nil })
+	return err
+}
+
+func testRoutePlan(t *testing.T, paths daempaths.Paths, locked lock.File, current durable.Snapshot, actions []reconcile.RelationAction) applyContinuationPlan {
+	t.Helper()
+	routes, err := applyRouteScheduleFacts("apply/final/route", current, actions, locked, paths.ManifestRoot)
 	if err != nil {
-		return nil, err
+		t.Fatal(err)
 	}
-	descendant, err := forward.TakeDescendant()
+	return compileTestApplyContinuationPlan(t, applyScheduleInput{finalRoutes: routes}, false)
+}
+
+func testDelegatePlan(t *testing.T, actions []reconcile.DelegateAction) applyContinuationPlan {
+	t.Helper()
+	return compileTestApplyContinuationPlan(t, applyScheduleInput{delegates: actions}, false)
+}
+
+func testScheduledEffects(t *testing.T, barrier recoverygate.EffectAuthority, path string, structure operationplan.EffectStructure) *standaloneStatefileEffects {
+	t.Helper()
+	demand, err := structure.StatefileDemand(path)
 	if err != nil {
-		return nil, err
+		t.Fatal(err)
 	}
-	effects.forward = forward
-	return transactionStatefileEffectReservation{reservation: descendant}, nil
-}
-
-func (effects *standaloneStatefileEffects) ValidateBefore(
-	ctx context.Context,
-	_ mutation.PhysicalAuthoritySet,
-) error {
-	if !effects.started {
-		effects.started = true
-		if effects.forward == nil {
-			forward, err := effects.barrier.ReserveForwardEffects(operationplan.NewDemand(1, 0, 1_024, "", 0, 0))
-			if err != nil {
-				return err
-			}
-			effects.forward = forward
+	forward, err := barrier.ReserveForwardEffectStructure(structure, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects := &standaloneStatefileEffects{forward: forward}
+	work := statefilePlanFromDemand(demand)
+	if work.empty() {
+		return effects
+	}
+	reserved, err := forward.TakeDescendant()
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority, err := newStatefileEffectAuthorityFromReservation(work, transactionStatefileEffectReservation{reservation: reserved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := authority.Close(); err != nil {
+			t.Errorf("close statefile authority: %v", err)
 		}
-		_, err := effects.forward.EnsureStateDirForEffect(ctx, func(context.Context) error { return nil })
-		return err
-	}
-	return effects.forward.ValidateStateDir(ctx)
+	})
+	effects.authority = authority
+	return effects
 }
 
-func (effects *standaloneStatefileEffects) ValidateStateDir(ctx context.Context) error {
-	if effects.forward == nil {
-		forward, err := effects.barrier.ReserveForwardEffects(operationplan.NewDemand(0, 0, 1_024, "", 0, 0))
-		if err != nil {
-			return err
-		}
-		effects.forward = forward
+func testOrdinarySchedule(t *testing.T, paths daempaths.Paths, locked lock.File, assessment readiness.Assessment) applyForwardEffectSchedule {
+	t.Helper()
+	plan, err := stateDirEffectPlanFor(commandPlan{context: commandContext{Paths: paths, Lockfile: locked}, assessment: assessment})
+	if err != nil {
+		t.Fatal(err)
 	}
-	return effects.forward.ValidateStateDir(ctx)
+	return plan.schedule
 }
 
-func applyDelegateRunOptions(t *testing.T, paths daempaths.Paths, options runOptions) runOptions {
+func testApplyOptions(t *testing.T, paths daempaths.Paths, locked lock.File, assessment readiness.Assessment, options runOptions) runOptions {
+	t.Helper()
+	schedule := testOrdinarySchedule(t, paths, locked, assessment)
+	options.applyEffectPlan = &schedule.effectPlan
+	return testScheduledOptions(t, paths, schedule.continuation, schedule.full, options)
+}
+
+func testRunOptions(t *testing.T, paths daempaths.Paths, plan applyContinuationPlan, options runOptions) runOptions {
+	t.Helper()
+	return testScheduledOptions(t, paths, plan, plan.structure, options)
+}
+
+func testScheduledOptions(t *testing.T, paths daempaths.Paths, plan applyContinuationPlan, structure operationplan.EffectStructure, options runOptions) runOptions {
 	t.Helper()
 	if options.physicalStateCodec.IsZero() {
 		options.physicalStateCodec = statefile.DefaultPhysicalCodec()
@@ -118,9 +142,10 @@ func applyDelegateRunOptions(t *testing.T, paths daempaths.Paths, options runOpt
 		}
 	})
 	options.projectRoot = root
+	options.preparedContinuation, options.currentContinuation = plan, plan
 	if options.validateBeforeEffects == nil ||
 		options.validateStateDir == nil ||
-		options.reserveStatefileAuthority == nil {
+		options.statefileAuthority == nil {
 		if err := os.MkdirAll(paths.StateDir, 0o700); err != nil {
 			t.Fatalf("create apply delegate StateDir: %v", err)
 		}
@@ -128,15 +153,15 @@ func applyDelegateRunOptions(t *testing.T, paths daempaths.Paths, options runOpt
 		if err != nil {
 			t.Fatalf("capture apply delegate recovery barrier: %v", err)
 		}
-		effects := &standaloneStatefileEffects{barrier: barrier}
+		effects := testScheduledEffects(t, barrier, paths.StatefilePath, structure)
 		if options.validateBeforeEffects == nil {
 			options.validateBeforeEffects = effects.ValidateBefore
 		}
 		if options.validateStateDir == nil {
-			options.validateStateDir = effects.ValidateStateDir
+			options.validateStateDir = effects.forward.ValidateStateDir
 		}
-		if options.reserveStatefileAuthority == nil {
-			options.reserveStatefileAuthority = effects.Reserve
+		if options.statefileAuthority == nil {
+			options.statefileAuthority = effects.authority
 		}
 	}
 	if !options.executionGuard.valid {

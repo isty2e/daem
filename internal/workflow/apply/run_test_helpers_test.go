@@ -56,7 +56,7 @@ func run(
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				LookupEnv: func(string) (string, bool) { return "test-value", true },
 				Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
@@ -138,7 +138,9 @@ func testGlobalCarrierSettlementOptions(
 			t.Errorf("close test project root: %v", err)
 		}
 	})
+	plan := compileTestApplyContinuationPlan(t, applyScheduleInput{}, false)
 	return runOptions{
+		preparedContinuation: plan, currentContinuation: plan,
 		executionGuard: testApplyExecutionGuard(t, paths),
 		projectRoot:    projectRoot,
 		validateBeforeEffects: func(context.Context, mutation.PhysicalAuthoritySet) error {

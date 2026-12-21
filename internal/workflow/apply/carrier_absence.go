@@ -252,25 +252,25 @@ func retireAlreadyAbsentProjectClaim(
 	if !action.StateOnly() || action.Claim().Identity().ClaimStore() != durablecarrier.ClaimStoreProjectStatefile {
 		return fmt.Errorf("project carrier retirement requires an already-absent project action")
 	}
-	if err := scheduledCarrierRemovalForward(execution, ref+"/forward", func() error {
+	if err := execution.call(ref+"/forward", operationplan.EffectStepForwardEffect, func() error {
 		if input.ValidateBeforeEffects == nil {
 			return fmt.Errorf("project carrier retirement effect validation is required")
 		}
 		return input.ValidateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
-	}, nil); err != nil {
+	}); err != nil {
 		return err
 	}
 	authority := input.StatefileAuthority
 	if authority == nil {
 		return fmt.Errorf("project carrier retirement statefile authority is required")
 	}
-	if err := scheduledCarrierRemovalEnsure(ctx, execution, ref+"/statefile", authority, nil); err != nil {
+	if err := execution.ensureStatefile(ctx, ref+"/statefile", authority); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefileValidation(ctx, execution, ref+"/statefile/pre-retirement", authority, nil); err != nil {
+	if err := execution.validateStatefile(ctx, ref+"/statefile/pre-retirement", authority); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefilePublication(execution, ref+"/statefile/retirement", func() error {
+	if err := execution.call(ref+"/statefile/retirement/publish", operationplan.EffectStepPublishDescendant, func() error {
 		entry, err := authority.EntryForCommit()
 		if err != nil {
 			return err
@@ -283,10 +283,10 @@ func retireAlreadyAbsentProjectClaim(
 		result.State = next
 		result.ActionCount++
 		return nil
-	}, nil); err != nil {
+	}); err != nil {
 		return err
 	}
-	return scheduledCarrierRemovalStatefileValidation(ctx, execution, ref+"/statefile/post-retirement", authority, nil)
+	return execution.validateStatefile(ctx, ref+"/statefile/post-retirement", authority)
 }
 
 func retireClaim(
@@ -294,23 +294,19 @@ func retireClaim(
 	input carrierRemovalInput,
 	action carrierabsence.Action,
 	pending durablecarrier.PendingCarrierRemoval,
-	authority *statefileEffectAuthority,
 	result *carrierRemovalResult,
 	execution *applyContinuationExecution,
 	ref string,
-	failureCleanup func() error,
 ) error {
+	authority := input.StatefileAuthority
 	store := action.Claim().Identity().ClaimStore()
 	if store != durablecarrier.ClaimStoreProjectStatefile && store != durablecarrier.ClaimStoreGlobalRegistry {
 		return fmt.Errorf("carrier removal scope %q is unsupported", action.Scope())
 	}
 	var expected durablecarrier.GlobalCarrierClaims
 	if store == durablecarrier.ClaimStoreGlobalRegistry {
-		if err := scheduledCarrierRemovalCallWithFailureCleanup(
-			execution,
-			ref+"/derive-global-retirement",
-			operationplan.EffectStepObservation,
-			func() error {
+		if err := execution.call(
+			ref+"/derive-global-retirement", operationplan.EffectStepObservation, func() error {
 				if input.RemoveGlobalClaim == nil {
 					return fmt.Errorf("global carrier removal registry capability is required")
 				}
@@ -325,110 +321,80 @@ func retireClaim(
 				}
 				return nil
 			},
-			failureCleanup,
 		); err != nil {
 			return err
 		}
 	}
-	if err := scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		ref+"/statefile/pre-retirement",
-		authority,
-		failureCleanup,
-	); err != nil {
+	if err := execution.validateStatefile(ctx, ref+"/statefile/pre-retirement", authority); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefilePublication(
-		execution,
-		ref+"/statefile/retirement",
-		func() error {
-			entry, err := authority.EntryForCommit()
-			if err != nil {
-				return err
-			}
-			input.markAttempted()
-			var next durable.Snapshot
-			if store == durablecarrier.ClaimStoreProjectStatefile {
-				next, err = execute.CommitRetiredProjectCarrierRemoval(
-					ctx,
-					filesystem(input),
-					entry,
-					result.State,
-					pending,
-					input.StatefileCodec,
-				)
-			} else {
-				next, err = execute.CommitClearedGlobalCarrierRemovalPending(
-					ctx,
-					filesystem(input),
-					entry,
-					result.State,
-					pending,
-					input.StatefileCodec,
-				)
-			}
-			if err != nil {
-				return err
-			}
-			result.State = next
-			return nil
-		},
-		failureCleanup,
-	); err != nil {
+	if err := execution.call(ref+"/statefile/retirement/publish", operationplan.EffectStepPublishDescendant, func() error {
+		entry, err := authority.EntryForCommit()
+		if err != nil {
+			return err
+		}
+		input.markAttempted()
+		var next durable.Snapshot
+		if store == durablecarrier.ClaimStoreProjectStatefile {
+			next, err = execute.CommitRetiredProjectCarrierRemoval(
+				ctx,
+				filesystem(input),
+				entry,
+				result.State,
+				pending,
+				input.StatefileCodec,
+			)
+		} else {
+			next, err = execute.CommitClearedGlobalCarrierRemovalPending(
+				ctx,
+				filesystem(input),
+				entry,
+				result.State,
+				pending,
+				input.StatefileCodec,
+			)
+		}
+		if err != nil {
+			return err
+		}
+		result.State = next
+		return nil
+	}); err != nil {
 		return err
 	}
-	if err := scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		ref+"/statefile/post-retirement",
-		authority,
-		failureCleanup,
-	); err != nil {
+	if err := execution.validateStatefile(ctx, ref+"/statefile/post-retirement", authority); err != nil {
 		return err
 	}
 	if store == durablecarrier.ClaimStoreProjectStatefile {
 		return nil
 	}
-	if err := scheduledCarrierRemovalCallWithFailureCleanup(
-		execution,
-		ref+"/global-registry-retirement",
-		operationplan.EffectStepPersistence,
-		func() error {
-			current := result.GlobalClaims
-			registry, err := input.RemoveGlobalClaim(
-				ctx,
+	if err := execution.call(ref+"/global-registry-retirement", operationplan.EffectStepPersistence, func() error {
+		current := result.GlobalClaims
+		registry, err := input.RemoveGlobalClaim(
+			ctx,
+			current,
+			action.Claim(),
+		)
+		if err != nil {
+			result.GlobalClaims, err = globalCarrierClaimsAfterPersistence(
 				current,
-				action.Claim(),
+				expected,
+				registry,
+				err,
 			)
-			if err != nil {
-				result.GlobalClaims, err = globalCarrierClaimsAfterPersistence(
-					current,
-					expected,
-					registry,
-					err,
-				)
-				return fmt.Errorf("retire global carrier claim: %w", err)
-			}
-			if !registry.Equal(expected) {
-				return fmt.Errorf(
-					"retire global carrier claim: registry returned an inexact successor",
-				)
-			}
-			result.GlobalClaims = registry
-			return nil
-		},
-		failureCleanup,
-	); err != nil {
+			return fmt.Errorf("retire global carrier claim: %w", err)
+		}
+		if !registry.Equal(expected) {
+			return fmt.Errorf(
+				"retire global carrier claim: registry returned an inexact successor",
+			)
+		}
+		result.GlobalClaims = registry
+		return nil
+	}); err != nil {
 		return err
 	}
-	return scheduledCarrierRemovalStatefileValidation(
-		ctx,
-		execution,
-		ref+"/statefile/post-registry",
-		authority,
-		failureCleanup,
-	)
+	return execution.validateStatefile(ctx, ref+"/statefile/post-registry", authority)
 }
 
 func runAfterCarrierClaimRetirements(
@@ -459,16 +425,8 @@ func runAfterCarrierClaimRetirements(
 	if err != nil {
 		return next, err
 	}
-	adoptionPlan := globalCarrierSettlementPlan{}
-	if len(globalAdoptions) != 0 {
-		adoptionPlan, err = newGlobalCarrierBatchSettlementPlan(globalCarrierSettlementAdoption,
-			paths.CarrierClaimRegistryPath, next.GlobalCarrierClaims, globalAdoptions)
-		if err != nil {
-			return next, err
-		}
-	}
 	nextGlobalClaims, adoptionCount, err := commitGlobalCarrierAdoptions(ctx, paths,
-		next.GlobalCarrierClaims, globalAdoptions, adoptionPlan, options)
+		next.GlobalCarrierClaims, globalAdoptions, options)
 	next.GlobalCarrierClaims = nextGlobalClaims
 	next.ActionCount += adoptionCount
 	return next, err
@@ -500,25 +458,11 @@ func runCarrierClaimRetirements(
 		result.CarrierRecordRetirements = result.confirmedCarrierRetirements(recordOnly, resultErr)
 	}()
 
-	retirementPlan := globalCarrierSettlementPlan{}
-	if len(globalRetirements) != 0 {
-		var err error
-		retirementPlan, err = newGlobalCarrierBatchSettlementPlan(
-			globalCarrierSettlementRetirement,
-			paths.CarrierClaimRegistryPath,
-			globalClaims,
-			globalRetirements,
-		)
-		if err != nil {
-			return runResult{}, err
-		}
-	}
 	nextGlobalClaims, globalRetirementCount, err := commitGlobalCarrierRetirements(
 		ctx,
 		paths,
 		globalClaims,
 		globalRetirements,
-		retirementPlan,
 		options,
 	)
 	result.GlobalCarrierClaims = nextGlobalClaims
@@ -555,23 +499,12 @@ func runCarrierClaimRetirements(
 				[]durablecarrier.ManagedCarrierClaim{claim},
 			)
 		},
-		ValidateBeforeEffects:     options.validateBeforeEffects,
-		ReserveStatefileAuthority: options.reserveStatefileAuthority,
-		StatefileAuthority:        options.statefileAuthority,
-		MarkExecutionAttempted:    options.markExecutionAttempted,
-		NativeInvocations:         options.nativeInvocations,
+		ValidateBeforeEffects:  options.validateBeforeEffects,
+		StatefileAuthority:     options.statefileAuthority,
+		MarkExecutionAttempted: options.markExecutionAttempted,
+		NativeInvocations:      options.nativeInvocations,
 	}
-	var removalResult carrierRemovalResult
-	if options.requireContinuation {
-		removalResult, err = runScheduledCarrierRemovals(
-			ctx,
-			removalInput,
-			options.preparedContinuation,
-			options.currentContinuation,
-		)
-	} else {
-		removalResult, err = runCarrierRemovals(ctx, removalInput)
-	}
+	removalResult, err := runScheduledCarrierRemovals(ctx, removalInput, options.preparedContinuation, options.currentContinuation)
 	result.State = removalResult.State
 	result.GlobalCarrierClaims = removalResult.GlobalClaims
 	result.HostRouteAttempts = removalResult.Attempts
@@ -617,41 +550,32 @@ func commitGlobalCarrierRetirements(
 	paths daempaths.Paths,
 	current durablecarrier.GlobalCarrierClaims,
 	claims []durablecarrier.ManagedCarrierClaim,
-	plan globalCarrierSettlementPlan,
 	options runOptions,
 ) (durablecarrier.GlobalCarrierClaims, int, error) {
 	registryPath := paths.CarrierClaimRegistryPath
-	return executeGlobalCarrierBatchSettlement(
-		ctx,
-		plan,
-		globalCarrierSettlementRetirement,
-		registryPath,
-		claims,
-		current,
-		guardedGlobalCarrierBatch(ctx, paths, claims, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
-			successor, err := current.RetireClaims(claims)
-			if err != nil {
-				return current, 0, err
-			}
-			if err := ctx.Err(); err != nil {
-				return current, 0, err
-			}
-			options.markAttempted()
-			store, err := carrierclaimstore.New(registryPath)
-			if err != nil {
-				return current, 0, err
-			}
-			observed, persistErr := store.RetireAllIfCurrent(ctx, current, claims)
-			next, persistErr := globalCarrierClaimsAfterPersistence(
-				current,
-				successor,
-				observed,
-				persistErr,
-			)
-			if persistErr != nil {
-				return next, 0, fmt.Errorf("commit global carrier retirements: %w", persistErr)
-			}
-			return next, len(claims), nil
-		}),
-	)
+	return settleGlobalCarrierBatch(ctx, paths, current, claims, options, func() (durablecarrier.GlobalCarrierClaims, int, error) {
+		successor, err := current.RetireClaims(claims)
+		if err != nil {
+			return current, 0, err
+		}
+		if err := ctx.Err(); err != nil {
+			return current, 0, err
+		}
+		options.markAttempted()
+		store, err := carrierclaimstore.New(registryPath)
+		if err != nil {
+			return current, 0, err
+		}
+		observed, persistErr := store.RetireAllIfCurrent(ctx, current, claims)
+		next, persistErr := globalCarrierClaimsAfterPersistence(
+			current,
+			successor,
+			observed,
+			persistErr,
+		)
+		if persistErr != nil {
+			return next, 0, fmt.Errorf("commit global carrier retirements: %w", persistErr)
+		}
+		return next, len(claims), nil
+	})
 }

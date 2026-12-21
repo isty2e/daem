@@ -2,7 +2,6 @@ package applyprogram
 
 import (
 	"fmt"
-	"maps"
 
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output/ownership"
@@ -36,11 +35,10 @@ func ForwardObligation(
 	id string,
 	settlement operationplan.EffectStepKind,
 ) operationplan.EffectNode {
-	return VisibilityObligation(
-		builder,
-		id,
-		operationplan.EffectStepForwardEffect,
-		settlement,
+	return operationplan.EffectSequence(
+		CheckedStep(builder, id+"/forward", operationplan.EffectStepForwardEffect),
+		CheckedStep(builder, id+"/settlement", settlement),
+		CheckedStep(builder, id+"/acceptance", operationplan.EffectStepObservation),
 	)
 }
 
@@ -100,15 +98,6 @@ func OwnershipPromotionReference(index int) string {
 	return fmt.Sprintf("apply/ownership-promotion/%d", index)
 }
 
-func clonePromotionIndexes(source map[ownership.LogicalKey]int) map[ownership.LogicalKey]int {
-	if len(source) == 0 {
-		return nil
-	}
-	result := make(map[ownership.LogicalKey]int, len(source))
-	maps.Copy(result, source)
-	return result
-}
-
 func NewPromotionSchedule(
 	provisional []ownership.ProvisionalAcquireIntent,
 	triggered bool,
@@ -137,14 +126,28 @@ func NewPromotionSchedule(
 	return schedule, nil
 }
 
-func (schedule *PromotionSchedule) BindPlan(segment operationplan.EffectNode, structure, failure operationplan.EffectStructure) (Plan, error) {
+// BindPlan compiles the phase from the same segment the workflow reserves.
+func (schedule *PromotionSchedule) BindPlan(
+	builder *operationplan.EffectStructureBuilder,
+	segment operationplan.EffectNode,
+) (Plan, error) {
 	if schedule == nil {
 		return Plan{}, fmt.Errorf("apply promotion schedule is unavailable")
 	}
-	if err := schedule.RequireComplete(); err != nil {
+	for index, scheduled := range schedule.scheduled {
+		if !scheduled {
+			key := schedule.keys[index]
+			return Plan{}, fmt.Errorf("provisional ownership effect %q/%s has no producing apply effect", key.Destination, key.ScopeLabel())
+		}
+	}
+	structure, err := builder.Compile(builder.ForwardPhase("apply-effect/core", segment))
+	if err != nil {
 		return Plan{}, err
 	}
-	return newPlan(segment, structure, failure, schedule.intentByKey, true)
+	return Plan{
+		segment: segment, structure: structure, promotionIndexes: schedule.intentByKey,
+		changed: true, valid: true,
+	}, nil
 }
 
 func (schedule *PromotionSchedule) ForKeys(
@@ -155,12 +158,7 @@ func (schedule *PromotionSchedule) ForKeys(
 		return nil
 	}
 	result := make([]operationplan.EffectNode, 0)
-	seen := make(map[ownership.LogicalKey]struct{}, len(keys))
 	for _, key := range keys {
-		if _, duplicate := seen[key]; duplicate {
-			continue
-		}
-		seen[key] = struct{}{}
 		index, present := schedule.intentByKey[key]
 		if !present || schedule.scheduled[index] {
 			continue
@@ -169,24 +167,6 @@ func (schedule *PromotionSchedule) ForKeys(
 		result = append(result, schedule.choice(builder, index))
 	}
 	return result
-}
-
-func (schedule *PromotionSchedule) RequireComplete() error {
-	if schedule == nil {
-		return nil
-	}
-	for index, scheduled := range schedule.scheduled {
-		if scheduled {
-			continue
-		}
-		key := schedule.keys[index]
-		return fmt.Errorf(
-			"provisional ownership effect %q/%s has no producing apply effect",
-			key.Destination,
-			key.ScopeLabel(),
-		)
-	}
-	return nil
 }
 
 func (schedule *PromotionSchedule) choice(

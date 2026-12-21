@@ -15,7 +15,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/supply/artifact"
 	"github.com/isty2e/daem/internal/supply/artifact/access"
-	"github.com/isty2e/daem/internal/target"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestCaptureJournalRecordsCurrentPhysicalFileMode(t *testing.T) {
@@ -26,32 +26,7 @@ func TestCaptureJournalRecordsCurrentPhysicalFileMode(t *testing.T) {
 		t.Fatalf("write host path: %v", err)
 	}
 	contentHash := artifact.HashFileContentWithExecutable(content, true)
-	previous := testAppliedState(target.TargetCodex, string(contentHash))
-	mutation, err := journalrecord.NewManagedPathRecordMutation(
-		previous.Subject(),
-		previous.ConsumerTargets(),
-		previous.Scope(),
-		previous.Destination(),
-		contentHash,
-		contentHash,
-		previous.ContentKind(),
-		0o600,
-		&previous,
-	)
-	if err != nil {
-		t.Fatalf("NewManagedPathRecordMutation returned error: %v", err)
-	}
-	evidence, err := observe.NewManagedPathEvidence(
-		previous.Subject(),
-		previous.Destination(),
-		true,
-		contentHash,
-		0o600,
-	)
-	if err != nil {
-		t.Fatalf("NewManagedPathEvidence returned error: %v", err)
-	}
-	currentState := statefileFor(previous)
+	mutation, evidence, currentState := journalfixture.ProjectRecord(t, contentHash)
 	paths := journalpublication.Paths{
 		RecoveryDir:   filepath.Join(root, "recovery"),
 		StatefilePath: filepath.Join(root, "state.json"),

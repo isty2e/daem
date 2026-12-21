@@ -26,16 +26,16 @@ func TestGlobalMetadataFenceBlocksForeignAndReservedExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserved, err := authority.reservePlan(forwardEffectPlan{BarrierValidationCalls: 1, EnsureCalls: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var builder operationplan.EffectStructureBuilder
 	structure, err := builder.Compile(builder.Step("barrier", operationplan.EffectStepValidateBarrier))
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, err := authority.ReserveForwardEffectExecution(structure, "")
+	withEnsure, err := structure.WithLeadingStep("ensure", operationplan.EffectStepEstablishStateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reserved, err := authority.ReserveForwardEffectStructure(withEnsure, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,6 @@ func TestGlobalMetadataFenceBlocksForeignAndReservedExecution(t *testing.T) {
 		{name: "leased validation", run: func() error { return authority.Validate(t.Context()) }},
 		{name: "local file set recovery", run: func() error { return authority.ValidateFileSetRecovery(t.Context()) }},
 		{name: "reserved validation", run: func() error { return reserved.Validate(t.Context()) }},
-		{name: "structural validation", run: func() error { return execution.ValidateBarrier(t.Context(), "barrier") }},
 		{name: "reserved creation", run: func() error {
 			created, err := reserved.EnsureStateDirForEffect(t.Context(), func(context.Context) error { return nil })
 			if created {
@@ -180,36 +179,34 @@ func TestGlobalMetadataReservationAndValidationRetainTheSelectedRoot(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := forwardEffectPlan{BarrierValidationCalls: 1}
-	aliasWork, err := authority.lowerForwardPlan(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	physicalWork, err := physicalAuthority.lowerForwardPlan(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if aliasWork.planned.stateWork != physicalWork.planned.stateWork || aliasWork.planned.totalWork != physicalWork.planned.totalWork {
-		t.Fatalf("one physical namespace received spelling-dependent reservations: alias=%+v physical=%+v", aliasWork.work, physicalWork.work)
-	}
-	forward, err := authority.ReserveForwardEffects(operationplan.NewDemand(1, 1, 0, "", 0, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var builder operationplan.EffectStructureBuilder
 	structure, err := builder.Compile(builder.Step("barrier", operationplan.EffectStepValidateBarrier))
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, err := authority.ReserveForwardEffectExecution(structure, "")
+	counts, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := execution.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	aliasWork, err := authority.lowerForwardPlan(counts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physicalWork, err := physicalAuthority.lowerForwardPlan(counts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aliasWork.stateWork != physicalWork.stateWork || aliasWork.totalWork != physicalWork.totalWork {
+		t.Fatalf("one physical namespace received spelling-dependent reservations: alias=%+v physical=%+v", aliasWork, physicalWork)
+	}
+	withEnsure, err := structure.WithLeadingStep("ensure", operationplan.EffectStepEstablishStateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forward, err := authority.ReserveForwardEffectStructure(withEnsure, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	before, err := authority.IdentityFingerprint()
 	if err != nil {
 		t.Fatal(err)
@@ -235,9 +232,6 @@ func TestGlobalMetadataReservationAndValidationRetainTheSelectedRoot(t *testing.
 	for name, validate := range map[string]func(context.Context) error{
 		"captured": authority.Validate,
 		"reserved": forward.Validate,
-		"cursor": func(ctx context.Context) error {
-			return execution.ValidateBarrier(ctx, "barrier")
-		},
 		"ensure": func(ctx context.Context) error {
 			created, err := forward.EnsureStateDirForEffect(ctx, func(context.Context) error { return nil })
 			if created {

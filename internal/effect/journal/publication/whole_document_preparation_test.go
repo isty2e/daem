@@ -112,7 +112,7 @@ func TestPrepareWholeDocumentRejectsMisjoinedFactsWithoutComparison(t *testing.T
 		}},
 		{"removal baseline hash mismatch", func(t *testing.T, f *wholePreparationFixture, input *journalpublication.WholeDocumentPreparationInput, mutation *journalrecord.ManagedPathMutation, _ *payload.PayloadSet) {
 			input.Before = aggregate.ExistingDocument([]byte("changed since baseline"))
-			*mutation = requireWholeMutation(t)(journalrecord.NewManagedPathRemoveMutation(f.previous, artifact.HashFileContent(input.Before.Content())))
+			*mutation = requireWholeMutation(t)(journalrecord.NewManagedPathDeparture(f.previous, artifact.HashFileContent(input.Before.Content())))
 		}},
 		{"unsplit retarget", func(t *testing.T, f *wholePreparationFixture, _ *journalpublication.WholeDocumentPreparationInput, mutation *journalrecord.ManagedPathMutation, _ *payload.PayloadSet) {
 			other, err := output.Parse(".pi/prompts/other.md")
@@ -262,7 +262,7 @@ func (fixture wholePreparationFixture) mutation(t *testing.T, kind string) journ
 	case "record":
 		return requireWholeMutation(t)(journalrecord.NewManagedPathRecordMutation(fixture.subject, fixture.consumers(), fixture.scope, fixture.destination, artifact.HashFileContent(fixture.before), artifact.HashFileContent(fixture.before), realization.PathProjectionFile, 0o644, &fixture.previous))
 	case "remove":
-		return requireWholeMutation(t)(journalrecord.NewManagedPathRemoveMutation(fixture.previous, artifact.HashFileContent(fixture.before)))
+		return requireWholeMutation(t)(journalrecord.NewManagedPathDeparture(fixture.previous, artifact.HashFileContent(fixture.before)))
 	default:
 		t.Fatalf("unknown fixture mutation %q", kind)
 		return journalrecord.ManagedPathMutation{}

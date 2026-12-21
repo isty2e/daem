@@ -28,7 +28,7 @@ func TestEntrySelectionsPreserveHostMutationOrderAndIdentity(t *testing.T) {
 		selections[1].key.destination.String() != ".agents/skills/review" {
 		t.Fatalf("selection order = %#v, want host mutation order", selections)
 	}
-	if !selections[0].initialized || selections[0].key.subject != first.facts().subject {
+	if !selections[0].initialized || selections[0].key.subject != first.Subject() {
 		t.Fatalf("first selection = %#v, want initialized exact identity", selections[0])
 	}
 }

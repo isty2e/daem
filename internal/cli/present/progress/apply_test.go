@@ -7,11 +7,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/isty2e/daem/internal/reconcile"
+
 	clipresent "github.com/isty2e/daem/internal/cli/present"
 	cliprogress "github.com/isty2e/daem/internal/cli/present/progress"
 	"github.com/isty2e/daem/internal/desired/entity"
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
-	effectpreparation "github.com/isty2e/daem/internal/effect/execute/preparation"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
@@ -142,7 +143,7 @@ func TestApplyProgressRendererAttributesEntityBackedManagedPath(t *testing.T) {
 	renderer.Sink()(executionevent.Event{
 		Kind: executionevent.ActionStarted, TotalActions: 1,
 		Action: &executionevent.ActionFacts{
-			Index: 0, ManagedPathKind: effectpreparation.ManagedPathEffectCreate, Subject: subject,
+			Index: 0, ManagedPathKind: reconcile.ManagedPathCreate, Subject: subject,
 			ConsumerTargets: []target.Target{target.TargetCodex}, Scope: target.ScopeProject,
 			Destination: outputtest.Parse(t, ".agents/skills/oracle"),
 		},
@@ -227,7 +228,7 @@ func applyProgressActionFacts(t testing.TB) *executionevent.ActionFacts {
 	}
 	return &executionevent.ActionFacts{
 		Index:           1,
-		ManagedPathKind: effectpreparation.ManagedPathEffectCreate,
+		ManagedPathKind: reconcile.ManagedPathCreate,
 		Subject:         subject,
 		Target:          target.TargetCodex,
 		Scope:           target.ScopeProject,

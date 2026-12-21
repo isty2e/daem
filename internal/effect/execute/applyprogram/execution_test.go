@@ -3,7 +3,6 @@ package applyprogram
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +52,7 @@ func TestApplyEffectExecutionUsesCurrentPromotionMetadataAfterStructuralParity(t
 		changed:          true,
 		valid:            true,
 	}
-	execution, err := newExecution(prepared, current)
+	execution, err := Begin(prepared, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,31 +65,11 @@ func TestApplyEffectExecutionUsesCurrentPromotionMetadataAfterStructuralParity(t
 	}
 }
 
-func TestApplyEffectExecutionRejectsDifferentFailureSettlementStructure(t *testing.T) {
-	t.Parallel()
-
-	plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-	var err error
-	plan.failureStructure, err = CompileFailureSettlement(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prepared := plan
-	prepared.failureStructure, err = CompileFailureSettlement(true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := newExecution(prepared, plan); err == nil ||
-		!strings.Contains(err.Error(), "prepared and current apply effect plans differ") {
-		t.Fatalf("newExecution error = %v, want failure-settlement mismatch", err)
-	}
-}
-
 func TestApplyEffectExecutionVisibilityGateRunsInExactOrder(t *testing.T) {
 	t.Parallel()
 
 	plan := singleApplyVisibilityPlan(t, "apply/test-effect", operationplan.EffectStepPersistence)
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +121,7 @@ func TestApplyEffectExecutionVisibilityFailuresStopAtExactBoundary(t *testing.T)
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-			execution, err := newExecution(plan, plan)
+			execution, err := Begin(plan, plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +189,7 @@ func TestApplyEffectExecutionPromotionBranchesAndFinalization(t *testing.T) {
 				scheduled:   make([]bool, 1),
 				triggered:   true,
 			}
-			promotion := promotionSchedule.ForKeys(&builder, []ownership.LogicalKey{key})
+			promotion := promotionSchedule.ForKeys(&builder, []ownership.LogicalKey{key, key})
 			segment := operationplan.EffectSequence(
 				operationplan.EffectSequence(promotion...),
 				builder.Conditional(
@@ -221,18 +200,11 @@ func TestApplyEffectExecutionPromotionBranchesAndFinalization(t *testing.T) {
 					),
 				),
 			)
-			structure, err := builder.Compile(builder.ForwardPhase("apply-effect/test", segment))
+			plan, err := promotionSchedule.BindPlan(&builder, segment)
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan := Plan{
-				structure:        structure,
-				segment:          segment,
-				promotionIndexes: maps.Clone(promotionSchedule.intentByKey),
-				changed:          true,
-				valid:            true,
-			}
-			execution, err := newExecution(plan, plan)
+			execution, err := Begin(plan, plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -282,7 +254,7 @@ func TestApplyEffectExecutionPromotionBranchesAndFinalization(t *testing.T) {
 
 func TestApplyEffectExecutionFailureTerminatesExactPath(t *testing.T) {
 	plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,8 +275,7 @@ func TestApplyEffectExecutionFailureTerminatesExactPath(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("action calls = %d, want 1", calls)
 	}
-	if finishErr := execution.Finish(err); finishErr == nil ||
-		!strings.Contains(finishErr.Error(), "failure settlement was not selected") {
+	if finishErr := execution.Finish(err); finishErr == nil {
 		t.Fatalf("finish error = %v, want unresolved failure settlement", finishErr)
 	}
 	if settled := execution.SettleFailureWithoutCompensation(err); !errors.Is(settled, wantErr) {
@@ -312,7 +283,7 @@ func TestApplyEffectExecutionFailureTerminatesExactPath(t *testing.T) {
 	}
 	if err := execution.Observe(
 		"unused",
-		FailureUnavailable,
+		FailureNoCompensation,
 		func() error { return nil },
 	); err == nil {
 		t.Fatal("terminal execution accepted another step")
@@ -328,18 +299,13 @@ func TestApplyEffectExecutionClaimPlanningFailureTerminatesBeforePersistence(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	failureStructure, err := CompileFailureSettlement(true)
-	if err != nil {
-		t.Fatal(err)
-	}
 	plan := Plan{
-		structure:        structure,
-		failureStructure: failureStructure,
-		segment:          segment,
-		changed:          true,
-		valid:            true,
+		structure: structure,
+		segment:   segment,
+		changed:   true,
+		valid:     true,
 	}
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,24 +334,20 @@ func TestApplyEffectExecutionClaimPlanningFailureTerminatesBeforePersistence(t *
 	if persisted {
 		t.Fatal("ownership persistence ran after transition-plan failure")
 	}
-	if settled := execution.SettleFailureWithoutCompensation(wantErr); settled == nil ||
-		!strings.Contains(settled.Error(), "requires an explicit settlement branch") {
-		t.Fatalf("settled transition-plan failure = %v, want required branch", settled)
+	if err := execution.HandoffGuardedRecovery(); err == nil {
+		t.Fatal("claim preparation admitted guarded host recovery")
 	}
-	if _, err := execution.BeginFailureSettlement(
-		SettlementGuardedRecovery,
-	); err == nil || !strings.Contains(err.Error(), "does not permit settlement") {
-		t.Fatalf("wrong settlement branch error = %v, want branch rejection", err)
+	if err := execution.SettleFailureWithoutCompensation(wantErr); !errors.Is(err, wantErr) || execution.Finish(err) == nil {
+		t.Fatal("claim preparation failure bypassed rollback or lost its cause")
 	}
-	if _, err := execution.BeginFailureSettlement(
-		SettlementClaimPreparation,
-	); err != nil {
-		t.Fatalf("begin claim-preparation settlement: %v", err)
+	if kind, err := execution.HandoffPreHostRollback(); err != nil || kind != FailureClaimPreparation {
+		t.Fatalf("claim-preparation handoff = %v, %v", kind, err)
 	}
-	if _, err := execution.BeginFailureSettlement(
-		SettlementClaimPreparation,
-	); err == nil {
+	if _, err := execution.HandoffPreHostRollback(); err == nil {
 		t.Fatal("duplicate failure settlement was accepted")
+	}
+	if err := execution.Finish(wantErr); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -402,7 +364,7 @@ func TestApplyEffectExecutionRejectsPreEffectAbortAfterEffectStarted(t *testing.
 		t.Fatal(err)
 	}
 	plan := Plan{structure: structure, segment: segment, changed: true, valid: true}
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +384,7 @@ func TestApplyEffectExecutionRejectsPreEffectAbortAfterEffectStarted(t *testing.
 
 func TestApplyEffectExecutionRejectsUnderConsumedSuccess(t *testing.T) {
 	plan := singleApplyVisibilityPlan(t, "apply/journal-publication", operationplan.EffectStepPersistence)
-	execution, err := newExecution(plan, plan)
+	execution, err := Begin(plan, plan)
 	if err != nil {
 		t.Fatal(err)
 	}

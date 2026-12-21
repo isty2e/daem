@@ -21,6 +21,7 @@ import (
 	"github.com/isty2e/daem/internal/target"
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 func TestNativeCaptureWholeRecordCoversOnlyItsOwnExactKeyRetirement(t *testing.T) {
@@ -100,7 +101,7 @@ func TestNativeCaptureWholeRecordCoversOnlyItsOwnExactKeyRetirement(t *testing.T
 				if err != nil {
 					t.Fatal(err)
 				}
-				evidence := testManagedPathEvidence(t, subject, actionDestination, exists, liveHash)
+				evidence := journalfixture.PathEvidence(t, subject, actionDestination, exists, liveHash)
 				mutations, err = journalrecord.NormalizeCaptureMutations([]journalrecord.ManagedPathMutation{mutation}, nil, []observe.ManagedPathEvidence{evidence})
 				if err != nil {
 					t.Fatal(err)

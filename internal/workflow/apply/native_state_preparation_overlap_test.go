@@ -90,7 +90,7 @@ args = ["-y", "@upstash/context7-mcp"]
 	}
 	managed := prepared.ManagedPathEffects()
 	managed[0] = effectpreparation.ManagedPathEffect{}
-	if prepared.ManagedPathEffects()[0].Kind() != effectpreparation.ManagedPathEffectRecord {
+	if prepared.ManagedPathEffects()[0].Kind() != reconcile.ManagedPathRecord {
 		t.Fatal("caller changed the prepared managed-path membership")
 	}
 }

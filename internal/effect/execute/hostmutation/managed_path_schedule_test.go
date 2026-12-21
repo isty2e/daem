@@ -32,43 +32,31 @@ func TestManagedPathSchedulePreservesPhaseAndJournalOrdinals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if schedule.MutationCount() != 6 || schedule.WriteCount() != 5 {
-		t.Fatalf("schedule mutations=%d writes=%d", schedule.MutationCount(), schedule.WriteCount())
+	mutations := schedule.JournalMutations()
+	if len(mutations) != 6 {
+		t.Fatalf("got %d journal entries, want 6", len(mutations))
 	}
+	effects[0] = effects[3]
 	for _, test := range []struct {
-		phase     ManagedPathPhase
-		effects   []int
-		mutations []int
+		phase              ManagedPathPhase
+		effects, mutations []int
+		destinations       []string
 	}{
-		{ManagedPathPublishPhase, []int{0, 1, 3, 4}, []int{0, 2, 4, 5}},
-		{ManagedPathRetirePhase, []int{0, 2}, []int{1, 3}},
+		{ManagedPathPublishPhase, []int{0, 1, 3, 4}, []int{0, 2, 4, 5}, []string{"new", "recorded", "created", "replaced"}},
+		{ManagedPathRetirePhase, []int{0, 2}, []int{1, 3}, []string{"old", "removed"}},
 	} {
 		operations := slices.Collect(schedule.Operations(test.phase))
 		if len(operations) != len(test.effects) {
-			t.Fatalf("phase %d has %d operations, want %d", test.phase, len(operations), len(test.effects))
+			t.Fatalf("phase %d has %d steps, want %d", test.phase, len(operations), len(test.effects))
 		}
-		for index, operation := range operations {
-			if operation.EffectIndex() != test.effects[index] || operation.MutationIndex() != test.mutations[index] ||
-				operation.Relocates() != (test.effects[index] == 0) ||
-				operation.Effect().Destination() != effects[test.effects[index]].Destination() {
-				t.Fatalf("phase %d operation[%d] changed effect, journal ordinal or relocation", test.phase, index)
+		for i, step := range operations {
+			want := outputtest.Parse(t, test.destinations[i])
+			if step.effectIndex != test.effects[i] || step.mutationIndex != test.mutations[i] ||
+				step.Destination() != want || mutations[step.mutationIndex].Destination() != want ||
+				step.mutatesHost() != (want.String() != "recorded") || step.relocation != (step.effectIndex == 0) {
+				t.Fatalf("phase %d step %d does not match journal entry %d at %q", test.phase, i, test.mutations[i], want)
 			}
 		}
-	}
-
-	effects[0] = effects[3]
-	operations := slices.Collect(schedule.Operations(ManagedPathPublishPhase))
-	operations[0] = ManagedPathOperation{}
-	seen := 0
-	for operation := range schedule.Operations(ManagedPathPublishPhase) {
-		if operation.Effect().Destination() != outputtest.Parse(t, "new") {
-			t.Fatal("input or returned operation replacement mutated the retained schedule")
-		}
-		seen++
-		break
-	}
-	if seen != 1 || len(slices.Collect(schedule.Operations(ManagedPathPublishPhase))) != 4 {
-		t.Fatal("early iterator termination consumed or corrupted the schedule")
 	}
 }
 

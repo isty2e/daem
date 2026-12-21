@@ -47,27 +47,21 @@ type ExecuteOptions struct {
 	PlanWasDisclosed               bool
 }
 
-type executeDependencies struct {
-	reserveForwardEffects func(
-		recoverygate.EffectAuthority,
-		operationplan.EffectStructure,
-		operationplan.Demand,
-	) (*recoverygate.ForwardEffectAuthority, error)
-}
+type reserveApplyEffects func(recoverygate.EffectAuthority, operationplan.EffectStructure, string) (*recoverygate.ForwardEffectAuthority, error)
 
 func ExecuteWithOptions(
 	ctx context.Context,
 	prepared *PreparedWrite,
 	options ExecuteOptions,
 ) (CommandResult, error) {
-	return executeWithDependencies(ctx, prepared, options, executeDependencies{})
+	return executeWithReservation(ctx, prepared, options, recoverygate.EffectAuthority.ReserveForwardEffectStructure)
 }
 
-func executeWithDependencies(
+func executeWithReservation(
 	ctx context.Context,
 	prepared *PreparedWrite,
 	options ExecuteOptions,
-	dependencies executeDependencies,
+	reserveForwardEffects reserveApplyEffects,
 ) (result CommandResult, returnErr error) {
 	defer func() {
 		if returnErr != nil && result.CarrierHandoffProgress != nil {
@@ -321,48 +315,38 @@ func executeWithDependencies(
 	if err != nil {
 		return disclose(current), err
 	}
-	structure, demand := stateDirPlan.schedule.full, stateDirPlan.demand
-	mixed := current.pathRelease != nil && !demand.Empty()
+	structure := stateDirPlan.schedule.full
+	mixed := current.pathRelease != nil && !stateDirPlan.demand.Empty()
 	var remainderAuthority applyAuthorityEvidence
 	if mixed {
 		remainderAuthority, err = prepareReleasedRemainder(ctx, current, carrierRemovalAdapter)
 		if err != nil {
 			return disclose(current), err
 		}
-		structure, demand, err = structure.WithLeadingBarrier("apply/path-release/replan", demand)
+		structure, err = structure.WithLeadingStep("apply/path-release/replan", operationplan.EffectStepValidateBarrier)
 		if err != nil {
 			return disclose(current), err
 		}
 	}
 	prepareCache := currentInput.sourceCache.Temporary() && stateDirPlan.needsSourceCache
 	if prepareCache {
-		structure, demand, err = structure.WithLeadingStateDirEstablishment("apply/source-cache", demand)
+		structure, err = structure.WithLeadingStep("apply/source-cache", operationplan.EffectStepEstablishStateDir)
 		if err != nil {
 			return disclose(current), err
 		}
 	}
-	reserveForwardEffects := dependencies.reserveForwardEffects
-	if reserveForwardEffects == nil {
-		reserveForwardEffects = func(
-			authority recoverygate.EffectAuthority,
-			structure operationplan.EffectStructure,
-			demand operationplan.Demand,
-		) (*recoverygate.ForwardEffectAuthority, error) {
-			return authority.ReserveForwardEffectStructure(structure, demand)
-		}
-	}
-	forwardAuthority, err := reserveForwardEffects(current.barrier, structure, demand)
+	forwardAuthority, err := reserveForwardEffects(current.barrier, structure, current.assessment.StatePath)
 	if err != nil {
 		return disclose(current), err
 	}
 	var statefileAuthority *statefileEffectAuthority
-	if !stateDirPlan.statefile.empty() {
+	if statefile := statefilePlanFromDemand(stateDirPlan.demand); !statefile.empty() {
 		descendant, takeErr := forwardAuthority.TakeDescendant()
 		if takeErr != nil {
 			return disclose(current), takeErr
 		}
 		statefileAuthority, err = newStatefileEffectAuthorityFromReservation(
-			stateDirPlan.statefile,
+			statefile,
 			transactionStatefileEffectReservation{reservation: descendant},
 		)
 		if err != nil {
@@ -607,11 +591,11 @@ func executeWithDependencies(
 		validateStateDir: func(ctx context.Context) error {
 			return forwardAuthority.ValidateStateDir(ctx)
 		},
-		statefileAuthority:            statefileAuthority,
-		applyEffectPlan:               &stateDirPlan.schedule.effectPlan,
-		preparedContinuation:          stateDirPlan.schedule.continuation,
-		currentContinuation:           stateDirPlan.schedule.continuation,
-		requireContinuation:           true,
+		statefileAuthority:   statefileAuthority,
+		applyEffectPlan:      &stateDirPlan.schedule.effectPlan,
+		preparedContinuation: stateDirPlan.schedule.continuation,
+		currentContinuation:  stateDirPlan.schedule.continuation,
+
 		acceptVisibilityChanges:       acceptVisibilityChanges,
 		validateCompensationAuthority: validateCompensationAuthority,
 		acceptCompensationChanges:     acceptCompensationChanges,
@@ -715,8 +699,8 @@ func executeWithDependencies(
 							return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
 					} else {
-						gates, err := nativeoperation.MaximumNativeForwardEffectValidationCount(fresh)
-						if err != nil || gates != 0 {
+						remaining, err := nativeoperation.PrepareNativeApplyEffectPlan(fresh)
+						if err != nil || remaining.Changed() {
 							return requalifiedNativePrefix{}, staleApplyError(options.PlanWasDisclosed, err)
 						}
 					}

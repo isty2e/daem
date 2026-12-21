@@ -5,6 +5,7 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
+	"github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/internal/target"
 	"github.com/isty2e/daem/internal/topology"
 )
@@ -56,7 +57,7 @@ const (
 
 type ActionFacts struct {
 	Index           int
-	ManagedPathKind effectpreparation.ManagedPathEffectKind
+	ManagedPathKind reconcile.ManagedPathDecisionKind
 	AggregateKind   effectpreparation.AggregateEffectKind
 	Subject         topology.SubjectID
 	Target          target.Target

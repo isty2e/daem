@@ -15,12 +15,49 @@ import (
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/effect/execute/delegate"
 	"github.com/isty2e/daem/internal/realization/aggregate"
+	lock "github.com/isty2e/daem/internal/realization/lock"
 	"github.com/isty2e/daem/internal/reconcile"
 	reconcilehostroute "github.com/isty2e/daem/internal/reconcile/build/hostroute"
 	"github.com/isty2e/daem/internal/reconcile/delegatepolicy"
 	"github.com/isty2e/daem/internal/subprocess"
 	targetpkg "github.com/isty2e/daem/internal/target"
+	targetselection "github.com/isty2e/daem/internal/target/selection"
 )
+
+func applyMCPDelegateActions(t *testing.T, locked lock.File, selection targetselection.Selection, runner delegatepolicy.RunnerReadiness) []reconcile.DelegateAction {
+	t.Helper()
+	actions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
+		Contracts:       locked.Locked.Subjects(),
+		SelectedTargets: applySelectedTargets(t, selection),
+		Context:         reconcile.ContextApply,
+		Readiness: []reconcilehostroute.DelegateReadinessFact{{
+			Subject: locked.Locked.Subjects()[0].SubjectID(),
+			Runner:  runner,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return actions
+}
+
+func TestDelegateHandoffDistinguishesBlockedFromScheduledAtEqualCost(t *testing.T) {
+	t.Parallel()
+	locked, _ := applyMCPLockfile(t, "context7", "runner", []string{"--serve"})
+	selection := applyMCPSelection(t)
+	blocked := testDelegatePlan(t, applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerMissing))
+	scheduled := testDelegatePlan(t, applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerAvailable))
+	reserved, err := blocked.structure.ReservationDemand()
+	if err != nil || reserved.DescendantFileCommits() != 1 {
+		t.Fatalf("blocked delegate must persist an attempt: %#v, %v", reserved, err)
+	}
+	if demand, err := scheduled.structure.ReservationDemand(); err != nil || demand != reserved {
+		t.Fatalf("scheduled delegate: %#v, %v; want %#v", demand, err, reserved)
+	}
+	if blocked.equal(scheduled) {
+		t.Fatal("equal capacity hid a change in permission to launch the runner")
+	}
+}
 
 func TestDelegatePersistsAttemptWithControlBearingStateDir(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
@@ -45,18 +82,7 @@ func TestDelegatePersistsAttemptWithControlBearingStateDir(t *testing.T) {
 	)
 	locked, _ := applyMCPLockfile(t, serverID, command, args)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
-	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Contracts:       locked.Locked.Subjects(),
-		SelectedTargets: applySelectedTargets(t, selection),
-		Context:         reconcile.ContextApply,
-		Readiness: []reconcilehostroute.DelegateReadinessFact{{
-			Subject: locked.Locked.Subjects()[0].SubjectID(),
-			Runner:  delegatepolicy.RunnerAvailable,
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	delegateActions := applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerAvailable)
 	assessment = assessmentWithDelegates(t, assessment, reconcile.ContextApply, delegateActions)
 	result, err := runWithOptions(
 		t.Context(),
@@ -65,7 +91,7 @@ func TestDelegatePersistsAttemptWithControlBearingStateDir(t *testing.T) {
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				LookupEnv: func(string) (string, bool) { return "secret", true },
 				Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
@@ -105,25 +131,12 @@ func TestRunKeepsProjectionWhenDelegateAttemptFails(t *testing.T) {
 	)
 	locked, canonical := applyMCPLockfile(t, serverID, command, args)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
-	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Contracts:       locked.Locked.Subjects(),
-		SelectedTargets: applySelectedTargets(t, selection),
-		Context:         reconcile.ContextApply,
-		Readiness: []reconcilehostroute.DelegateReadinessFact{
-			{
-				Subject: locked.Locked.Subjects()[0].SubjectID(),
-				Runner:  delegatepolicy.RunnerAvailable,
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build delegate actions: %v", err)
-	}
+	delegateActions := applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerAvailable)
 	assessment = assessmentWithDelegates(t, assessment, reconcile.ContextApply, delegateActions)
 	runnerCalled := false
 	machinePath := filepath.Join(tempDir, "host-cache", "context7")
 
-	result, err := runWithOptions(context.Background(), paths, resources, locked, selection, assessment, applyDelegateRunOptions(t, paths, runOptions{
+	result, err := runWithOptions(context.Background(), paths, resources, locked, selection, assessment, testApplyOptions(t, paths, locked, assessment, runOptions{
 		DelegateExecutor: delegate.NewExecutor(delegate.Options{
 			LookupEnv: func(name string) (string, bool) {
 				if name == "DAEM_TEST_TOKEN" {
@@ -261,31 +274,18 @@ func TestRunPersistsDelegateFailureAttemptsForMissingEnvAndTimeout(t *testing.T)
 			)
 			locked, _ := applyMCPLockfile(t, "context7", command, args)
 			assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
-			delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-				Contracts:       locked.Locked.Subjects(),
-				SelectedTargets: applySelectedTargets(t, selection),
-				Context:         reconcile.ContextApply,
-				Readiness: []reconcilehostroute.DelegateReadinessFact{
-					{
-						Subject: locked.Locked.Subjects()[0].SubjectID(),
-						Runner:  delegatepolicy.RunnerAvailable,
-					},
-				},
-			})
-			if err != nil {
-				t.Fatalf("Build delegate actions: %v", err)
-			}
+			delegateActions := applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerAvailable)
 			assessment = assessmentWithDelegates(t, assessment, reconcile.ContextApply, delegateActions)
 
 			runnerCalled := false
-			_, err = runWithOptions(
+			_, err := runWithOptions(
 				context.Background(),
 				paths,
 				resources,
 				locked,
 				selection,
 				assessment,
-				applyDelegateRunOptions(t, paths, runOptions{DelegateExecutor: test.executor(t, &runnerCalled)}),
+				testApplyOptions(t, paths, locked, assessment, runOptions{DelegateExecutor: test.executor(t, &runnerCalled)}),
 			)
 			if err == nil {
 				t.Fatal("runWithOptions returned nil error, want delegate failure")
@@ -332,20 +332,7 @@ func TestRunPersistsDelegateAttemptsWhenProjectionAlreadyConverged(t *testing.T)
 		t.Fatalf("initial projection run: %v", err)
 	}
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
-	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Contracts:       locked.Locked.Subjects(),
-		SelectedTargets: applySelectedTargets(t, selection),
-		Context:         reconcile.ContextApply,
-		Readiness: []reconcilehostroute.DelegateReadinessFact{
-			{
-				Subject: locked.Locked.Subjects()[0].SubjectID(),
-				Runner:  delegatepolicy.RunnerAvailable,
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build delegate actions: %v", err)
-	}
+	delegateActions := applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerAvailable)
 	assessment = assessmentWithDelegates(t, assessment, reconcile.ContextApply, delegateActions)
 
 	result, err := runWithOptions(
@@ -355,7 +342,7 @@ func TestRunPersistsDelegateAttemptsWhenProjectionAlreadyConverged(t *testing.T)
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				LookupEnv: func(name string) (string, bool) {
 					return "safe", true
@@ -401,31 +388,18 @@ func TestRunPersistsBlockedDelegateAttemptsWithoutRunnerLaunch(t *testing.T) {
 	)
 	locked, _ := applyMCPLockfile(t, "context7", command, args)
 	assessment := buildAggregateApplyAssessment(t, paths, resources, locked, selection, false)
-	delegateActions, err := reconcilehostroute.BuildDelegateActions(reconcilehostroute.DelegateInput{
-		Contracts:       locked.Locked.Subjects(),
-		SelectedTargets: applySelectedTargets(t, selection),
-		Context:         reconcile.ContextApply,
-		Readiness: []reconcilehostroute.DelegateReadinessFact{
-			{
-				Subject: locked.Locked.Subjects()[0].SubjectID(),
-				Runner:  delegatepolicy.RunnerMissing,
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("Build delegate actions: %v", err)
-	}
+	delegateActions := applyMCPDelegateActions(t, locked, selection, delegatepolicy.RunnerMissing)
 	assessment = assessmentWithDelegates(t, assessment, reconcile.ContextApply, delegateActions)
 
 	runnerCalled := false
-	_, err = runWithOptions(
+	_, err := runWithOptions(
 		context.Background(),
 		paths,
 		resources,
 		locked,
 		selection,
 		assessment,
-		applyDelegateRunOptions(t, paths, runOptions{
+		testApplyOptions(t, paths, locked, assessment, runOptions{
 			DelegateExecutor: delegate.NewExecutor(delegate.Options{
 				Runner: func(ctx context.Context, request subprocess.CommandRequest) subprocess.CommandResult {
 					runnerCalled = true

@@ -151,31 +151,29 @@ func TestExecuteReservesCompleteStateDirEnvelopeBeforePackageInvocation(t *testi
 	planned := prepared.lifecycle.planned
 	packageCalls := 0
 	reservationCalls := 0
-	result, err := executeWithDependencies(t.Context(), prepared, ExecuteOptions{
+	result, err := executeWithReservation(t.Context(), prepared, ExecuteOptions{
 		HostRouteExecutor: subprocess.NewCommandExecutor(subprocess.CommandOptions{
 			Runner: func(context.Context, subprocess.CommandRequest) subprocess.CommandResult {
 				packageCalls++
 				return subprocess.CommandResult{Started: true, HasExitCode: true}
 			},
 		}),
-	}, executeDependencies{
-		reserveForwardEffects: func(
-			_ recoverygate.EffectAuthority,
-			structure operationplan.EffectStructure,
-			demand operationplan.Demand,
-		) (*recoverygate.ForwardEffectAuthority, error) {
-			reservationCalls++
-			alternatives, alternativesErr := structure.DemandAlternatives()
-			if alternativesErr != nil || len(alternatives) == 0 {
-				t.Fatalf("forward effect structure alternatives = %d, %v", len(alternatives), alternativesErr)
-			}
-			if demand.EnsureCalls() != 1 || demand.BarrierValidationCalls() != 0 ||
-				demand.DescendantPath() != planned.assessment.StatePath ||
-				demand.DescendantValidations() == 0 || demand.DescendantFileCommits() == 0 {
-				t.Fatalf("forward StateDir demand = %#v, want one ordinary envelope", demand)
-			}
-			return nil, errors.New("injected complete operation capacity refusal")
-		},
+	}, func(
+		_ recoverygate.EffectAuthority,
+		structure operationplan.EffectStructure,
+		path string,
+	) (*recoverygate.ForwardEffectAuthority, error) {
+		demand, err := structure.StatefileDemand(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reservationCalls++
+		if demand.EnsureCalls() != 1 || demand.BarrierValidationCalls() != 0 ||
+			demand.DescendantPath() != planned.assessment.StatePath ||
+			demand.DescendantValidations() == 0 || demand.DescendantFileCommits() == 0 {
+			t.Fatalf("forward StateDir demand = %#v, want one ordinary envelope", demand)
+		}
+		return nil, errors.New("injected complete operation capacity refusal")
 	})
 	if err == nil || !strings.Contains(err.Error(), "injected complete operation capacity refusal") {
 		t.Fatalf("ExecuteWithOptions error = %v, want reservation refusal", err)
@@ -402,18 +400,20 @@ func TestExecuteCompletesInterruptedFirstGlobalPiPackageInstall(t *testing.T) {
 	capacityErr := errors.New("injected pending settlement capacity refusal")
 	beforeState := loadApplyStatefile(t, statePath)
 	reservationCalls := 0
-	result, err := executeWithDependencies(t.Context(), retry, noReplay, executeDependencies{
-		reserveForwardEffects: func(
-			_ recoverygate.EffectAuthority,
-			_ operationplan.EffectStructure,
-			demand operationplan.Demand,
-		) (*recoverygate.ForwardEffectAuthority, error) {
-			reservationCalls++
-			if demand.DescendantPath() != statePath || demand.DescendantValidations() == 0 || demand.DescendantFileCommits() == 0 {
-				t.Fatalf("pending promotion demand=%#v, want reserved statefile work", demand)
-			}
-			return nil, capacityErr
-		},
+	result, err := executeWithReservation(t.Context(), retry, noReplay, func(
+		_ recoverygate.EffectAuthority,
+		structure operationplan.EffectStructure,
+		path string,
+	) (*recoverygate.ForwardEffectAuthority, error) {
+		demand, err := structure.StatefileDemand(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reservationCalls++
+		if demand.DescendantPath() != statePath || demand.DescendantValidations() == 0 || demand.DescendantFileCommits() == 0 {
+			t.Fatalf("pending promotion demand=%#v, want reserved statefile work", demand)
+		}
+		return nil, capacityErr
 	})
 	if !errors.Is(err, capacityErr) || reservationCalls != 1 || result.ExecutionAttempted {
 		t.Fatalf("capacity refusal calls=%d attempted=%t error=%v", reservationCalls, result.ExecutionAttempted, err)

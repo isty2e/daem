@@ -4,21 +4,12 @@ import (
 	"fmt"
 
 	"github.com/isty2e/daem/internal/operationplan"
-	reconciliation "github.com/isty2e/daem/internal/reconcile"
 )
-
-type preparedGlobalCarrierPromotion struct {
-	ref    string
-	action reconciliation.RelationAction
-}
 
 func consumeApplyRoutePreflight(
 	execution *applyContinuationExecution,
 	route applyRouteScheduleFact,
 ) error {
-	if execution == nil || !route.work.InvokesHost {
-		return nil
-	}
 	if err := execution.consume(
 		route.ref+"/preflight",
 		operationplan.EffectStepObservation,

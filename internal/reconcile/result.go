@@ -65,8 +65,8 @@ func NewResult(input ResultInput) (Result, error) {
 	}
 	canonicalManagedPaths := append([]ManagedPathDecision(nil), input.ManagedPaths...)
 	for index, decision := range canonicalManagedPaths {
-		if err := validateManagedPathDecision(decision); err != nil {
-			return Result{}, fmt.Errorf("managed path decision[%d]: %w", index, err)
+		if decision.data == nil {
+			return Result{}, fmt.Errorf("managed path decision[%d] is uninitialized", index)
 		}
 	}
 	sort.Slice(canonicalManagedPaths, func(left int, right int) bool {

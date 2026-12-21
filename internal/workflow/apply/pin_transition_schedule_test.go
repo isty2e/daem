@@ -24,10 +24,10 @@ func TestPinRouteRetainsDescribedBindingForFollowingWork(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				cursor := applyScheduleTestCursor{t: t, cursor: following.Begin()}
-				cursor.consume("following/ensure-validate", operationplan.EffectStepValidateDescendant)
-				cursor.failFastChoice("following/ensure-outcome")
-				cursor.finish()
+				demand, err := following.ReservationDemand()
+				if err != nil || demand.DescendantBindings() != 0 || demand.DescendantValidations() != 1 {
+					t.Fatalf("following work must validate the existing binding: %#v, %v", demand, err)
+				}
 			})
 		}
 	}
@@ -39,7 +39,7 @@ func TestApplyPinScheduleSharesOneRouteBinding(t *testing.T) {
 		for _, global := range []bool{false, true} {
 			t.Run(fmt.Sprintf("initial-pin=%t/global=%t", initialPin, global), func(t *testing.T) {
 				t.Parallel()
-				input := syntheticApplyScheduleInput(t, 0)
+				var input applyScheduleInput
 				input.finalRoutes = []applyRouteScheduleFact{
 					{
 						ref:  "initial",
@@ -49,11 +49,11 @@ func TestApplyPinScheduleSharesOneRouteBinding(t *testing.T) {
 					{ref: "second-pin", work: operationplan.RouteWork{InvokesHost: true, PinChange: true, Global: !global}},
 				}
 				schedule := mustCompileSyntheticApplySchedule(t, input)
-				full, err := schedule.full.LegacyDemand()
+				full, err := schedule.full.ReservationDemand()
 				if err != nil {
 					t.Fatal(err)
 				}
-				final, err := schedule.final.LegacyDemand()
+				final, err := schedule.final.ReservationDemand()
 				if err != nil {
 					t.Fatal(err)
 				}

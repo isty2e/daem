@@ -16,6 +16,7 @@ import (
 	"github.com/isty2e/daem/internal/realization"
 	"github.com/isty2e/daem/internal/target"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
+	"github.com/isty2e/daem/test/testkit/journalfixture"
 )
 
 const promotionOperationID = "20260625T000000.000000000Z-apply"
@@ -78,7 +79,7 @@ func promotionRecordForTest(t *testing.T, manifestPath, namespacePath string, in
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, after := durable.EmptySnapshot(), statefileFor(state)
+	before, after := durable.EmptySnapshot(), journalfixture.Snapshot(t, state)
 	draft, err := journalrecord.NewOrdinaryDraft(promotionOperationID, time.Date(2026, time.June, 25, 0, 0, 0, 0, time.UTC), before, after, manifest, values, demands)
 	if err != nil {
 		t.Fatal(err)

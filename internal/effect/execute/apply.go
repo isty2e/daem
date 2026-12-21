@@ -71,7 +71,6 @@ type ApplyInput struct {
 	Resolver                    mutationnamespace.Resolver
 	ManagedPathEffects          []effectpreparation.ManagedPathEffect
 	AggregateEffects            []effectpreparation.AggregateEffect
-	NativeNarrowings            []reconciliation.NativeNarrowingAction
 	ManagedPathEvidence         []observe.ManagedPathEvidence
 	CurrentState                durable.Snapshot
 	OrdinaryCodexHome           pathauthority.Reference
@@ -123,26 +122,6 @@ type ApplyResult struct {
 	// ExecutionAttempted reports whether apply reached journal capture or a
 	// later mutation boundary.
 	ExecutionAttempted bool
-}
-
-// ApplyWithOptions commits typed executable effects and emits observational execution events.
-func ApplyWithOptions(
-	ctx context.Context,
-	input ApplyInput,
-	options ApplyOptions,
-) (ApplyResult, error) {
-	return applyWithOptions(ctx, input, nil, options)
-}
-
-// ApplyWithEffectPlan commits typed executable effects through the exact
-// operation-prepared structural plan.
-func ApplyWithEffectPlan(
-	ctx context.Context,
-	input ApplyInput,
-	plan applyprogram.Plan,
-	options ApplyOptions,
-) (ApplyResult, error) {
-	return applyWithOptions(ctx, input, &plan, options)
 }
 
 // PreflightApply checks the ordinary successor and its reachable removals
@@ -203,10 +182,11 @@ func (input ApplyInput) prepareRemovals(ctx context.Context, authority *mutation
 	return nil
 }
 
-func applyWithOptions(
+// ApplyWithEffectPlan executes ordinary effects only after matching the prepared plan.
+func ApplyWithEffectPlan(
 	ctx context.Context,
 	input ApplyInput,
-	preparedPlan *applyprogram.Plan,
+	preparedPlan applyprogram.Plan,
 	options ApplyOptions,
 ) (result ApplyResult, resultErr error) {
 	executionAttempted := false
@@ -280,14 +260,11 @@ func applyWithOptions(
 	if err != nil {
 		return ApplyResult{}, fmt.Errorf("marshal statefile: %w", err)
 	}
-	managedMutations, err := effectpreparation.ManagedPathJournalMutations(input.ManagedPathEffects)
-	if err != nil {
-		return ApplyResult{}, err
-	}
 	managedSchedule, err := hostmutation.PlanManagedPaths(input.ManagedPathEffects)
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	managedMutations := managedSchedule.JournalMutations()
 	aggregateMutations, err := effectpreparation.AggregateJournalMutations(input.AggregateEffects)
 	if err != nil {
 		return ApplyResult{}, err
@@ -491,6 +468,12 @@ func applyWithOptions(
 		return ApplyResult{}, effectExecution.SettleFailureWithoutCompensation(err)
 	}
 	events.Emit(executionevent.JournalCaptured, executionevent.StageJournalCapture, nil, nil)
+	rollbackBeforeHost := func(primary error) error {
+		return settlePreHostApplyFailure(
+			ctx, primary, input.Paths, input.CurrentState, mutationAuthority, registryStore,
+			ownershipState.Transitions(), events, input.StateCodec, input.Codecs, compensationGate, effectExecution,
+		)
+	}
 	ownershipPreparationGate := effectExecution.VisibilityGate(
 		visibilityGate,
 		"apply/ownership-preparation",
@@ -504,22 +487,7 @@ func applyWithOptions(
 		ownershipPreparationGate,
 		mutationAuthority.registryReferences()...,
 	); err != nil {
-		return ApplyResult{}, settlePreHostApplyFailure(
-			ctx,
-			err,
-			applyprogram.SettlementClaimPreparation,
-			"before claim-preparation rollback retirement",
-			input.Paths,
-			input.CurrentState,
-			mutationAuthority,
-			registryStore,
-			ownershipState.Transitions(),
-			events,
-			input.StateCodec,
-			input.Codecs,
-			compensationGate,
-			effectExecution,
-		)
+		return ApplyResult{}, rollbackBeforeHost(err)
 	}
 
 	events.Emit(executionevent.RollbackStageStarted, executionevent.StageRollbackStage, nil, nil)
@@ -538,26 +506,11 @@ func applyWithOptions(
 		},
 	); err != nil {
 		events.Emit(executionevent.RollbackStageFailed, executionevent.StageRollbackStage, nil, err)
-		return ApplyResult{}, settlePreHostApplyFailure(
-			ctx,
-			err,
-			applyprogram.SettlementPreparedEffects,
-			"before prepared-effect rollback retirement",
-			input.Paths,
-			input.CurrentState,
-			mutationAuthority,
-			registryStore,
-			ownershipState.Transitions(),
-			events,
-			input.StateCodec,
-			input.Codecs,
-			compensationGate,
-			effectExecution,
-		)
+		return ApplyResult{}, rollbackBeforeHost(err)
 	}
 	events.Emit(executionevent.RollbackStaged, executionevent.StageRollbackStage, nil, nil)
 
-	managedProgress := hostmutation.NewActionProgress(managedSchedule.MutationCount())
+	managedProgress := hostmutation.NewActionProgress(len(managedMutations))
 	promoteManagedOwnership := func(
 		ctx context.Context,
 		effect effectpreparation.ManagedPathEffect,
@@ -769,9 +722,7 @@ func applyWithOptions(
 		mutationAuthority,
 		events,
 		loadRetirementPlan,
-		input.StateCodec,
 		journalRetirementGate,
-		nil,
 	); err != nil {
 		primary := fmt.Errorf(
 			"retire recovery journal: %w",
@@ -901,77 +852,32 @@ func retireRecoveryJournalWithEvents(
 	authority *mutationAuthority,
 	events executionevent.Emitter,
 	loadPlan activeRetirementPlanLoader,
-	stateCodec durable.SnapshotCodec,
 	gate applyprogram.VisibilityGate,
-	execution *activeRecoveryExecution,
 ) error {
-	run := func(step activeRecoveryStep, action func() error) error {
-		if execution == nil {
-			return action()
-		}
-		return execution.runTerminalStep(step, action)
-	}
 	events.Emit(executionevent.JournalCleanupStarted, executionevent.StageJournalCleanup, nil, nil)
 	if loadPlan == nil {
 		err := fmt.Errorf("recovery journal retirement plan loader is required")
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-project-before-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			return gate.Observe(
-				"project-validation",
-				func() error { return authority.validateProjectSelection(paths.ManifestRoot) },
-			)
-		},
-	); err != nil {
+	if err := gate.Observe("project-validation", func() error { return authority.validateProjectSelection(paths.ManifestRoot) }); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/validate-visibility-before-retirement",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error { return gate.ValidateBefore(ctx) },
-	); err != nil {
+	if err := gate.ValidateBefore(ctx); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	plan := recovery.Plan{}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/reload-after-effects",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error {
-			return gate.Observe("reload", func() error {
-				var err error
-				plan, err = loadPlan(ctx)
-				return err
-			})
-		},
-	); err != nil {
+	var plan recovery.Plan
+	if err := gate.Observe("reload", func() error { var err error; plan, err = loadPlan(ctx); return err }); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := gate.ApplyEffect(func() error {
-		return authority.retireActiveJournal(ctx, plan, execution)
-	}); err != nil {
+	if err := gate.ApplyEffect(func() error { return authority.retireActiveJournal(ctx, plan) }); err != nil {
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, err)
 		return err
 	}
-	if err := run(
-		activeRecoveryStep{
-			id:   "active-recovery/outer/accept-visibility",
-			kind: operationplan.EffectStepObservation,
-		},
-		func() error { return gate.AcceptAfter(ctx) },
-	); err != nil {
+	if err := gate.AcceptAfter(ctx); err != nil {
 		retired := &journalRetiredFailure{cause: err}
 		events.Emit(executionevent.JournalCleanupFailed, executionevent.StageJournalCleanup, nil, retired)
 		return retired

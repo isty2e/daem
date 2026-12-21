@@ -34,32 +34,36 @@ type openCodeDirectWorkflowFixture struct {
 	authorityPaths []observerelation.AuthorityPath
 }
 
-func TestRunScheduledCarrierRemovalsDirectProjectionConverges(t *testing.T) {
-	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
-	input := fixture.directInput(t)
-	closeCalls := 0
-	input.CloseBoundRemoval = func(removal *executeconfigrelation.BoundRemoval) error {
-		closeCalls++
-		return removal.Close()
-	}
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
-	if err != nil {
-		t.Fatalf("runScheduledCarrierRemovals: %v", err)
-	}
-	if closeCalls != 1 {
-		t.Fatalf("bound removal close calls = %d, want 1", closeCalls)
-	}
-	if result.ActionCount != 1 ||
-		len(result.State.PendingCarrierRemovals()) != 0 ||
-		len(result.State.ManagedCarrierClaims()) != 0 {
-		t.Fatalf(
-			"scheduled direct removal = actions:%d pending:%#v claims:%#v",
-			result.ActionCount,
-			result.State.PendingCarrierRemovals(),
-			result.State.ManagedCarrierClaims(),
-		)
+func TestRunScheduledCarrierRemovalsClosesDirectBindingAfterRetirement(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		closeErr  error
+		completed int
+	}{
+		{"success", nil, 1},
+		{"close failure", errors.New("release config binding"), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
+			input := fixture.directInput(t)
+			closeCalls := 0
+			input.CloseBoundRemoval = func(removal *executeconfigrelation.BoundRemoval) error {
+				closeCalls++
+				return errors.Join(removal.Close(), tc.closeErr)
+			}
+			result, err := runCarrierRemovals(t.Context(), input)
+			if tc.closeErr != nil {
+				assertOnlyRemovalFailure(t, err, tc.closeErr)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if closeCalls != 1 || result.ActionCount != tc.completed {
+				t.Fatalf("closes=%d actions=%d, want 1 and %d", closeCalls, result.ActionCount, tc.completed)
+			}
+			if len(result.State.PendingCarrierRemovals()) != 0 || len(result.State.ManagedCarrierClaims()) != 0 {
+				t.Fatal("direct removal did not settle before closing the binding")
+			}
+		})
 	}
 }
 
@@ -67,8 +71,7 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingOnCursorMismatch(t *testi
 	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
 	input := fixture.directInput(t)
 	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	carrierPlan := plan.carrierRemovalPlan()
-	ref := carrierPlan.carrierRemovals[0].ref
+	ref := plan.carrierRemovals[0].ref
 
 	var builder operationplan.EffectStructureBuilder
 	mismatched, err := builder.Compile(builder.ForwardPhase(
@@ -108,14 +111,19 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingOnCursorMismatch(t *testi
 func TestPendingRemovalVerificationMayReclassifyRelationOrder(t *testing.T) {
 	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
 	input := fixture.directInput(t)
+	writeErr := errors.New("second config replacement failed")
+	closeErr := errors.New("releasing the config binding failed")
 	input.Filesystem = &failNthReplaceStore{
 		Adapter: storagecommit.Adapter{},
 		failOn:  2,
-		err:     errors.New("injected second config replacement failure"),
+		err:     writeErr,
+	}
+	input.CloseBoundRemoval = func(removal *executeconfigrelation.BoundRemoval) error {
+		return errors.Join(removal.Close(), closeErr)
 	}
 	first, err := runCarrierRemovals(t.Context(), input)
-	if err == nil {
-		t.Fatal("partial OpenCode removal returned nil error")
+	if !errors.Is(err, writeErr) || !errors.Is(err, closeErr) {
+		t.Fatalf("partial OpenCode removal lost a write or cleanup failure: %v", err)
 	}
 	pending := first.State.PendingCarrierRemovals()
 	if len(pending) != 1 {
@@ -146,35 +154,12 @@ func TestPendingRemovalVerificationMayReclassifyRelationOrder(t *testing.T) {
 	if !mayReclassify {
 		t.Fatal("pending-removal verification did not reserve relation-order reclassification")
 	}
-	classID, err := hostrelation.NewOrderClassID("extension:opencode:project:plugins")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sequenceID, err := hostrelation.NewPhysicalSequenceID("opencode:project:server.json.plugins")
-	if err != nil {
-		t.Fatal(err)
-	}
-	alpha := applyOrderMember(t, "alpha", "@acme/alpha")
-	beta := applyOrderMember(t, "beta", "@acme/beta")
-	normalize := relationOrderCapacityDecision(
-		t,
-		target.TargetOpenCode,
-		classID,
-		sequenceID,
-		"opencode-plugin-package-v1",
-		hostrelation.ConfigOrderOnly,
-		[]hostrelation.RelationOrderMember{alpha, beta},
-		[]hostrelation.RelationOrderMember{beta, alpha},
-	)
-	count, err := relationOrderValidationCount(
-		[]reconcile.RelationOrderDecision{normalize},
-		mayReclassify,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("pending-removal OpenCode normalization capacity = %d, want 1", count)
+	schedule := mustCompileSyntheticApplySchedule(t, applyScheduleInput{
+		orderClasses: []applyOrderScheduleFact{{ref: "order"}}, mayReclassifyOrder: mayReclassify,
+	})
+	demand, err := schedule.full.ReservationDemand()
+	if err != nil || demand.EnsureCalls() != 1 {
+		t.Fatalf("pending verification did not reserve an order change: %+v, %v", demand, err)
 	}
 }
 

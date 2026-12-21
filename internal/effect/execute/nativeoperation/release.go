@@ -20,7 +20,6 @@ import (
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-	"github.com/isty2e/daem/internal/operationplan"
 )
 
 // ReleaseOptions has metadata dependencies only. No host resolver, host program
@@ -224,58 +223,44 @@ func (operation *nativeReleaseOperation) settle(source journalinventory.ActiveJo
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, retiring.Close()) }()
-	steps := []nativeRecoveryStep{
-		{name: "native-release/local-files", kind: operationplan.EffectStepPersistence, run: func() error {
-			if err := operation.before(); err != nil {
-				return err
-			}
-			if err := localFiles(); err != nil {
-				return err
-			}
-			return operation.after()
-		}},
-		{name: "native-release/own-metadata", kind: operationplan.EffectStepPersistence, run: func() error {
-			assessment, err := operation.assess(source)
-			if err != nil {
-				return err
-			}
-			if assessment.CleanBefore() || assessment.CleanAfter() {
-				return nil
-			}
-			if !assessment.NeedsOwnRelease() {
-				return fmt.Errorf("native release has no admitted metadata phase")
-			}
-			if err := operation.before(); err != nil {
-				return err
-			}
-			if _, err := operation.store.ConvergeOwnReleaseAfterCommit(ctx, operation.release.Metadata()); err != nil {
-				return err
-			}
-			return operation.after()
-		}},
-		{name: "native-release/retirement", kind: operationplan.EffectStepRetirement, run: func() error {
-			assessment, err := operation.assess(source)
-			if err != nil {
-				return err
-			}
-			if !assessment.CleanBefore() && !assessment.CleanAfter() {
-				return fmt.Errorf("native release is not clean enough to retire")
-			}
-			structure, err := journal.CompileRetirementSchedule()
-			if err != nil {
-				return err
-			}
-			cursor := journal.NewRetirementExecution(structure)
-			gate := nativeRetirementGate{ctx: ctx, before: operation.before, after: operation.after, execution: cursor}
-			err = retiring.ExecuteReleaseWithGate(ctx, assessment, &gate)
-			return errors.Join(err, cursor.Finish(err))
-		}},
+	if err := operation.before(); err != nil {
+		return err
 	}
-	structure, err := compileNativeRecoverySteps(steps)
+	if err := localFiles(); err != nil {
+		return err
+	}
+	if err := operation.after(); err != nil {
+		return err
+	}
+
+	assessment, err := operation.assess(source)
 	if err != nil {
 		return err
 	}
-	return runNativeRecoverySteps(steps, structure)
+	if !assessment.CleanBefore() && !assessment.CleanAfter() {
+		if !assessment.NeedsOwnRelease() {
+			return fmt.Errorf("native release has no admitted metadata phase")
+		}
+		if err := operation.before(); err != nil {
+			return err
+		}
+		if _, err := operation.store.ConvergeOwnReleaseAfterCommit(ctx, operation.release.Metadata()); err != nil {
+			return err
+		}
+		if err := operation.after(); err != nil {
+			return err
+		}
+	}
+
+	final, err := operation.assess(source)
+	if err != nil {
+		return err
+	}
+	if !final.CleanBefore() && !final.CleanAfter() {
+		return fmt.Errorf("native release is not clean enough to retire")
+	}
+	gate := nativeRetirementGate{RetirementExecution: journal.NewActiveRetirementExecution(), before: operation.before, after: operation.after}
+	return gate.Finish(retiring.ExecuteReleaseWithGate(ctx, final, &gate))
 }
 
 func nativeReleaseAuthorityRequests(paths journalrecord.NativeReleaseControlPaths, operationDir, registry string) (mutation.PhysicalAuthoritySet, error) {

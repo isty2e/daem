@@ -13,55 +13,9 @@ import (
 	"github.com/isty2e/daem/internal/subprocess"
 )
 
-func TestInvocationDemandPreparesCompleteScheduleBeforeTransfer(t *testing.T) {
-	first, firstInput, firstBind := invocationFixture(t)
-	second, secondInput, secondBind := invocationFixture(t)
-	_, unreserved, _ := invocationFixture(t)
-	budget := physicalwork.NewCaptureBudget(nil)
-	firstInput, err := PrepareInvocation(t.Context(), firstInput, budget)
-	if err == nil {
-		firstInput, err = firstInput.ReserveWork(budget, physicalwork.InvocationWork{})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondInput, err = PrepareInvocation(t.Context(), secondInput, budget)
-	if err == nil {
-		secondInput, err = secondInput.ReserveWork(budget, physicalwork.InvocationWork{})
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	unreserved, err = PrepareInvocation(t.Context(), unreserved, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := subprocess.CommandAttemptRequest{Command: "/bin/true"}
-	result, err := ExecuteInvocation(t.Context(), firstInput, subprocess.CommandExecutor{}, request, firstBind, nil)
-	if err != nil {
-		t.Fatal("first compiled invocation failed", err)
-	}
-	assertInvocationSettled(t, first, result)
-	if _, err := secondInput.ReserveWork(budget, physicalwork.InvocationWork{}); err == nil {
-		t.Fatal("a copied plan reserved a second allocation")
-	}
-	if _, err := unreserved.ReserveWork(budget, physicalwork.InvocationWork{}); err == nil {
-		t.Fatal("another demand was admitted after transfer")
-	}
-	result, err = ExecuteInvocation(t.Context(), secondInput, subprocess.CommandExecutor{}, request, secondBind, nil)
-	if err != nil {
-		t.Fatal("already reserved second invocation lost its credit", err)
-	}
-	assertInvocationSettled(t, second, result)
-}
-
 func TestInvocationDemandProjectionDoesNotReobserveChangedLayout(t *testing.T) {
-	fixture, input, bind := invocationFixture(t)
-	budget := physicalwork.NewCaptureBudget(nil)
-	input, err := PrepareInvocation(t.Context(), input, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture, input, _ := invocationFixture(t)
+	layout, budget := prospectiveLayoutFixture(t, fixture, input, false, nil)
 	parent := filepath.Dir(fixture.Documents[0])
 	if err := os.Rename(parent, parent+".moved"); err != nil {
 		t.Fatal(err)
@@ -69,16 +23,11 @@ func TestInvocationDemandProjectionDoesNotReobserveChangedLayout(t *testing.T) {
 	if err := os.Symlink(filepath.Base(parent), parent); err != nil {
 		t.Fatal(err)
 	}
-	input, err = input.ReserveWork(budget, physicalwork.InvocationWork{})
-	if err != nil {
+	if err := layout.ReserveWork(budget, physicalwork.InvocationWork{}); err != nil {
 		t.Fatal("pure demand projection consulted the changed layout", err)
 	}
-	result, err := ExecuteInvocation(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, nil)
-	if err == nil {
+	if _, err := layout.AttachProtection(t.Context()); err == nil {
 		t.Fatal("compiled demand bypassed fresh namespace qualification")
-	}
-	if _, attempted := result.Process(); attempted {
-		t.Fatal("unqualified layout reached its command")
 	}
 	if rows, err := fixture.Store.LoadPendingProtections(t.Context()); err != nil || len(rows) != 0 {
 		t.Fatal("pre-Arm layout refusal changed the registry", err)
@@ -86,24 +35,16 @@ func TestInvocationDemandProjectionDoesNotReobserveChangedLayout(t *testing.T) {
 }
 
 func TestInvocationDemandRefusalCannotPublishOrExecute(t *testing.T) {
-	fixture, input, bind := invocationFixture(t)
-	budget := physicalwork.NewCaptureBudget(nil)
-	input, err := PrepareInvocation(t.Context(), input, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture, input, _ := invocationFixture(t)
+	layout, budget := prospectiveLayoutFixture(t, fixture, input, false, nil)
 	if err := budget.AdmitPhysicalWork(0, 0, budget.RemainingBytes()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := input.ReserveWork(budget, physicalwork.InvocationWork{}); err == nil {
+	if err := layout.ReserveWork(budget, physicalwork.InvocationWork{}); err == nil {
 		t.Fatal("insufficient shared capacity admitted the invocation")
 	}
-	result, err := ExecuteInvocation(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/true"}, bind, nil)
-	if err == nil {
-		t.Fatal("unreserved invocation executed")
-	}
-	if _, attempted := result.Process(); attempted {
-		t.Fatal("failed reservation reached command execution")
+	if _, err := layout.AttachProtection(t.Context()); err == nil {
+		t.Fatal("failed reservation issued an invocation")
 	}
 	if rows, err := fixture.Store.LoadPendingProtections(t.Context()); err != nil || len(rows) != 0 {
 		t.Fatal("failed reservation published an obligation", err)
@@ -122,7 +63,7 @@ func TestInvocationDemandCoversReplacementAndAbsenceWithoutRecreation(t *testing
 			if remove {
 				script = `/bin/rm "$1"`
 			}
-			result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{
+			result, err := ExecuteInvocation(t.Context(), prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{
 				Command: "/bin/sh", Args: []string{"-c", script, "protected", fixture.Documents[0], fixture.Documents[1]},
 			}, bind, nil)
 			if err != nil {
@@ -155,7 +96,7 @@ func TestInvocationChangedOwnerBitsRemainPendingWithoutRepair(t *testing.T) {
 	fixture, input, bind := invocationFixture(t)
 	path := fixture.Documents[0]
 	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
-	result, err := invokeFixture(t.Context(), input, subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/sh", Args: []string{"-c", `/bin/chmod 000 "$1"; /bin/chmod 644 "$2"`, "protected", path, fixture.Documents[1]}}, bind, nil)
+	result, err := ExecuteInvocation(t.Context(), prepareInvocationFixture(t, fixture, input), subprocess.CommandExecutor{}, subprocess.CommandAttemptRequest{Command: "/bin/sh", Args: []string{"-c", `/bin/chmod 000 "$1"; /bin/chmod 644 "$2"`, "protected", path, fixture.Documents[1]}}, bind, nil)
 	if err == nil {
 		t.Fatal("changed owner permission bits were treated as qualified")
 	}
