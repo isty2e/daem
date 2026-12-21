@@ -47,11 +47,7 @@ func TestRefreshWorkflowPreservesObservedStateImageAndAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.NewStateImage(snapshot, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := statefile.MarshalImage(image)
+	content, err := statefile.MarshalImage(snapshot, reference)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,8 +73,8 @@ func TestRefreshWorkflowPreservesObservedStateImageAndAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := statefile.UnmarshalImage(content)
-	if err != nil || !after.Reference().Equal(reference) || len(after.Snapshot().HostRouteAttempts()) != 1 || after.Snapshot().NativeDocumentCommit() != 17 {
+	savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+	if err != nil || !savedRef.Equal(reference) || len(savedState.HostRouteAttempts()) != 1 || savedState.NativeDocumentCommit() != 17 {
 		t.Fatal("refresh downgraded State, replaced its alias or lost facts", err)
 	}
 }

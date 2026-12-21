@@ -45,38 +45,17 @@ func TestStateImageRejectsForeignOwnerInEveryFamily(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := NewStateImage(snapshot, reference)
-			if err != nil || !image.Snapshot().Equal(snapshot) || !image.Reference().Equal(reference) {
-				t.Fatal("matching statefile reference changed facts", err)
-			}
-			if _, err := NewStateImage(snapshot, foreign); err == nil {
+			if _, err := MarshalImage(snapshot, foreign); err == nil {
 				t.Fatal("foreign statefile identity was admitted")
 			}
-			content, err := MarshalImage(image)
+			content, err := MarshalImage(snapshot, reference)
 			if err != nil {
 				t.Fatal(err)
 			}
 			assertStateImageWireRejectsReference(t, content, foreign)
 		})
 	}
-	if _, err := NewStateImage(durable.EmptySnapshot(), pathauthority.Reference{}); err == nil {
+	if _, err := MarshalImage(durable.EmptySnapshot(), pathauthority.Reference{}); err == nil {
 		t.Fatal("empty state invented its own reference")
-	}
-}
-
-func TestStateImageDoesNotExposeMutableSnapshotStorage(t *testing.T) {
-	snapshot := testV9Snapshot(t)
-	reference, err := pathauthority.NewReference(snapshot.ManagedCarrierClaims()[0].Owner().StatefileAuthority(), filepath.Join(t.TempDir(), "SelectedState.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err := NewStateImage(snapshot, reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claims := image.Snapshot().ManagedCarrierClaims()
-	claims[0] = durablecarrier.ManagedCarrierClaim{}
-	if !image.Snapshot().Equal(snapshot) || image.Validate() != nil {
-		t.Fatal("snapshot access mutated a state image")
 	}
 }

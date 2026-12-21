@@ -34,7 +34,7 @@ import (
 
 func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec snapshotCodec) (durable.Snapshot, error) {
 	var hookSettings durable.ClaudeHookSettings
-	withEvidence := version == hookEvidenceVersion
+	withEvidence := version == hookEvidenceVersion || version == physicalStateVersion
 	withRetention := version == retainedAssetSnapshotVersion || withEvidence
 	withCodexHome := version == codexHomeSnapshotVersion || withRetention
 	withMembers := version == treeMembersSnapshotVersion || withCodexHome
@@ -187,7 +187,7 @@ func (persisted snapshotDocumentDTO[Aggregate]) canonical(version int, codec sna
 	if err != nil {
 		return durable.Snapshot{}, err
 	}
-	if withEvidence != snapshot.HasHookAssetEvidence() {
+	if persisted.Version != physicalStateVersion && withEvidence != snapshot.HasHookAssetEvidence() {
 		return durable.Snapshot{}, fmt.Errorf("hook evidence does not match statefile v%d", persisted.Version)
 	}
 	if err := codec.validateSnapshotForPersistence(snapshot); err != nil {

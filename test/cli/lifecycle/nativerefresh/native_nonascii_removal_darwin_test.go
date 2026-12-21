@@ -129,7 +129,7 @@ source=%q
 				nativefixture.RunLifecycleCommand(t, "apply", "--yes", "--manifest", manifest)
 				testkit.AssertPathMissing(t, old)
 				nativefixture.RequireSharedValues(t, configdocument.TOML, testkit.ReadFile(t, next), desired, true)
-				state, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+				state, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 				if err != nil || len(state.ManagedPaths()) != 0 || len(state.ManagedAggregates()) != 1 || state.ManagedAggregates()[0].Contribution().Address().Document().AggregateRoot().RelativePath() != ".codex/other.toml" {
 					t.Fatal("apply did not commit only the new key ownership", err)
 				}

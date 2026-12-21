@@ -161,8 +161,8 @@ func TestConversionRelocatesV11StateAndPreservesV10Facts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := statefile.UnmarshalImage(result)
-	if err != nil || !current.Snapshot().Equal(snapshot) || current.Reference().Locator() != paths.StatefilePath {
+	savedState, savedRef, err := statefile.DecodePersisted(t.Context(), result)
+	if err != nil || !savedState.Equal(snapshot) || savedRef.Locator() != paths.StatefilePath {
 		t.Fatal("ordinary State acquired a new immovability rule", err)
 	}
 	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
@@ -299,11 +299,7 @@ func TestLocatedLookupAliasIsQualifiedWithoutReplacingItsStoredSpelling(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.NewStateImage(durable.EmptySnapshot(), reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content, err := statefile.MarshalImage(image)
+	content, err := statefile.MarshalImage(durable.EmptySnapshot(), reference)
 	if err != nil {
 		t.Fatal(err)
 	}

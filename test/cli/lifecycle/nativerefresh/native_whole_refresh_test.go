@@ -99,7 +99,7 @@ func TestNativeWholeRefreshPreservesCurrentOwnership(t *testing.T) {
 	if err := os.Chmod(g.Destination, 0o440); err != nil {
 		t.Fatal(err)
 	}
-	before, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+	before, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestNativeWholeRefreshPreservesCurrentOwnership(t *testing.T) {
 	if _, bound := protection.Execution(); !bound || protection.Phase() != ownership.ProtectionBound || len(protection.Documents()) != 2 {
 		t.Fatal("whole Refresh launched without both actual protected documents")
 	}
-	after, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+	after, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 	if err != nil || !slices.EqualFunc(before.ManagedPaths(), after.ManagedPaths(), durable.ManagedPathState.Equal) || !slices.EqualFunc(before.ManagedAggregates(), after.ManagedAggregates(), durable.ManagedAggregateState.Equal) {
 		t.Fatal("Refresh applied settings or changed their ownership", err)
 	}
@@ -232,7 +232,7 @@ func TestNativeWholeRefreshPreservesRetiringAndCrossScopeFiles(t *testing.T) {
 	f, g, source := nativeWholeRefreshFixture(t, target.TargetCodex, target.ScopeProject, target.ScopeGlobal)
 	f.Require(t, "apply", "--yes")
 	original := string(testkit.ReadFile(t, g.Destination))
-	before, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+	before, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestNativeWholeRefreshPreservesRetiringAndCrossScopeFiles(t *testing.T) {
 	}
 	f.Require(t, "lock")
 	f.Require(t, "refresh", "extension", "tools", "--yes")
-	after, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
+	after, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, g.Paths.StatefilePath))
 	if err != nil || !slices.EqualFunc(before.ManagedPaths(), after.ManagedPaths(), durable.ManagedPathState.Equal) || !slices.EqualFunc(before.ManagedAggregates(), after.ManagedAggregates(), durable.ManagedAggregateState.Equal) {
 		t.Fatal("Refresh retired or reclassified pending file ownership", err)
 	}

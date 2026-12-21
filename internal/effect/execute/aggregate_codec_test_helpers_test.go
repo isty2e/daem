@@ -14,25 +14,6 @@ import (
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 )
 
-type failingStateCodec struct {
-	encodeErr error
-	decodeErr error
-}
-
-func (codec failingStateCodec) Encode(snapshot durable.Snapshot) ([]byte, error) {
-	if codec.encodeErr != nil {
-		return nil, codec.encodeErr
-	}
-	return testStateCodec().Encode(snapshot)
-}
-
-func (codec failingStateCodec) Decode(content []byte) (durable.Snapshot, error) {
-	if codec.decodeErr != nil {
-		return durable.Snapshot{}, codec.decodeErr
-	}
-	return testStateCodec().Decode(content)
-}
-
 func testAggregateCodecs() aggregate.CodecCatalog {
 	return aggregatecodec.Catalog()
 }

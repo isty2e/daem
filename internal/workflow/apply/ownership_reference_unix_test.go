@@ -158,8 +158,8 @@ func TestOwnershipWritersSupplyObservedReferences(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			state, err := statefile.UnmarshalImage(stateBytes)
-			if err != nil || !state.Reference().Equal(owner) {
+			_, savedRef, err := statefile.DecodePersisted(t.Context(), stateBytes)
+			if err != nil || !savedRef.Equal(owner) {
 				t.Fatal("ownership update changed State encoding or self reference", err)
 			}
 		})

@@ -9,31 +9,27 @@ import (
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	reconciliation "github.com/isty2e/daem/internal/reconcile"
+	"github.com/isty2e/daem/test/testkit/stateimage"
 )
 
 func TestActionAttemptPendingInstallWriteAheadAndRetirement(t *testing.T) {
 	owner := testAuthority(t)
 	action := testInvokingActionAttempt(t)
-	current, err := durable.NewSnapshot(durable.SnapshotInput{})
-	if err != nil {
-		t.Fatalf("NewSnapshot returned error: %v", err)
-	}
+	codec := stateimage.NewCodec(t, owner.StatefileKey())
+	var saved durable.Snapshot
 	commits := 0
-	commit := func(context.Context, []byte, os.FileMode) error {
+	commit := func(_ context.Context, content []byte, _ os.FileMode) error {
+		savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+		if err != nil || !savedRef.Equal(codec.StatefileReference()) {
+			t.Fatal("checkpoint lost its State location", err)
+		}
 		commits++
+		saved = savedState
 		return nil
 	}
-
-	pending, err := commitPendingCarrierInstalls(
-		t.Context(),
-		commit,
-		current,
-		owner,
-		[]reconciliation.RelationAction{action},
-		statefile.DefaultPhysicalCodec(),
-	)
-	if err != nil {
-		t.Fatalf("commitPendingCarrierInstalls returned error: %v", err)
+	pending, err := commitPendingCarrierInstalls(t.Context(), commit, durable.EmptySnapshot(), owner, []reconciliation.RelationAction{action}, codec)
+	if err != nil || !saved.Equal(pending) {
+		t.Fatal("write-ahead checkpoint differs from pending State", err)
 	}
 	facts := pending.PendingCarrierInstalls()
 	if commits != 1 || len(facts) != 1 ||
@@ -49,12 +45,12 @@ func TestActionAttemptPendingInstallWriteAheadAndRetirement(t *testing.T) {
 		pending,
 		owner,
 		action,
-		statefile.DefaultPhysicalCodec(),
+		codec,
 	)
 	if err != nil {
 		t.Fatalf("commitRetiredPendingCarrierInstall returned error: %v", err)
 	}
-	if commits != 2 || len(retired.PendingCarrierInstalls()) != 0 {
+	if commits != 2 || !saved.Equal(retired) || len(retired.PendingCarrierInstalls()) != 0 {
 		t.Fatalf("retirement = (%d, %#v), want exact ActionAttempt fact removed", commits, retired)
 	}
 }

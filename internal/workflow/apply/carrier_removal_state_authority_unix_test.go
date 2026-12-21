@@ -51,7 +51,7 @@ func TestCarrierRemovalRejectsStateDirReplacementBeforePostAttemptPersistence(t 
 	if readErr != nil {
 		t.Fatalf("read moved statefile: %v", readErr)
 	}
-	snapshot, decodeErr := (statefile.Codec{}).Decode(content)
+	snapshot, _, decodeErr := statefile.DecodePersisted(t.Context(), content)
 	if decodeErr != nil {
 		t.Fatalf("decode moved statefile: %v", decodeErr)
 	}

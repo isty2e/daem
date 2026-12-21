@@ -392,7 +392,7 @@ command='echo'
 				t.Fatal(err)
 			}
 			fixture := nativefixture.RecoveryFixture{Manifest: manifest, Destination: destination, Paths: paths}
-			stateBefore, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+			stateBefore, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 			if err != nil || len(stateBefore.ManagedAggregates()) != 2 {
 				t.Fatal("fixture did not retain both managed settings", err)
 			}
@@ -432,7 +432,7 @@ command='echo'
 				nativefixture.RunRecoveryCommand(t, fixture, "none", replace...)
 				actual := testkit.ReadFile(t, destination)
 				nativefixture.RequireSharedValues(t, configdocument.TOML, actual, "model='managed'\nuser_setting=true\n", true)
-				stateAfter, err := statefile.DecodePersistedFacts(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
+				stateAfter, _, err := statefile.DecodePersisted(t.Context(), testkit.ReadFile(t, paths.StatefilePath))
 				if err != nil || !slices.EqualFunc(stateBefore.ManagedAggregates(), stateAfter.ManagedAggregates(), durable.ManagedAggregateState.Equal) {
 					t.Fatal("selected-key replacement changed retained management", err)
 				}

@@ -1,14 +1,11 @@
 package execute
 
 import (
-	"context"
 	"os"
 	"testing"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/statefile"
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
-	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/test/testkit/stateimage"
 )
 
@@ -33,8 +30,8 @@ func TestOrdinaryApplySeparatesPhysicalStateAndJournalEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.UnmarshalImage(content)
-	if err != nil || !image.Snapshot().Equal(result.State) {
+	savedState, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+	if err != nil || savedRef.IsZero() || !savedState.Equal(result.State) {
 		t.Fatal("physical publication did not use its selected image encoder", err)
 	}
 	if _, err := input.StateCodec.Decode(content); err == nil {
@@ -44,7 +41,11 @@ func TestOrdinaryApplySeparatesPhysicalStateAndJournalEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := input.StatefileCodec.DecodeState(journalBytes); err == nil {
+	observedState, err := statefile.LoadPhysical(t.Context(), input.Paths.StatefilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := observedState.Codec().DecodeState(journalBytes); err == nil {
 		t.Fatal("image fixture silently accepts journal bytes as a physical State")
 	}
 	assertNoActiveRecoveryOperation(t, input.Paths.RecoveryDir)
@@ -72,32 +73,5 @@ func TestOrdinaryApplyRequiresPhysicalCodecOnlyForChangedState(t *testing.T) {
 			assertHostMissing(t, fixture.paths.StatefilePath)
 			assertNoActiveRecoveryOperation(t, fixture.paths.RecoveryDir)
 		})
-	}
-}
-
-func TestAttemptCheckpointsKeepSelectedPhysicalStateEncoding(t *testing.T) {
-	owner := testAuthority(t)
-	action := testInvokingActionAttempt(t)
-	codec := stateimage.NewCodec(t, owner.StatefileKey())
-	var content []byte
-	commit := func(_ context.Context, next []byte, _ os.FileMode) error {
-		content = next
-		return nil
-	}
-	current, err := commitPendingCarrierInstalls(t.Context(), commit, durable.EmptySnapshot(), owner, []reconciliation.RelationAction{action}, codec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err := statefile.UnmarshalImage(content)
-	if err != nil || !image.Snapshot().Equal(current) {
-		t.Fatal("write-ahead checkpoint did not use the selected State encoder", err)
-	}
-	current, err = commitRetiredPendingCarrierInstall(t.Context(), commit, current, owner, action, codec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err = statefile.UnmarshalImage(content)
-	if err != nil || !image.Snapshot().Equal(current) || len(current.PendingCarrierInstalls()) != 0 {
-		t.Fatal("checkpoint retirement changed the physical State representation", err)
 	}
 }

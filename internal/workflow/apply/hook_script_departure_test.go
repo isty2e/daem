@@ -164,26 +164,18 @@ func TestScriptReleaseWithSurvivingUse(t *testing.T) {
 	}
 }
 
-func readScriptState(t *testing.T, file string) statefile.StateImage {
+func readScriptState(t *testing.T, file string) statefile.PhysicalState {
 	t.Helper()
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
+	state, err := statefile.LoadPhysical(t.Context(), file)
+	if err != nil || state.Codec().StatefileReference().IsZero() {
+		t.Fatal("missing located script State", err)
 	}
-	image, err := statefile.UnmarshalImage(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return image
+	return state
 }
 
-func marshalScriptState(t *testing.T, image statefile.StateImage, state durable.Snapshot) []byte {
+func marshalScriptState(t *testing.T, image statefile.PhysicalState, state durable.Snapshot) []byte {
 	t.Helper()
-	next, err := statefile.NewStateImage(state, image.Reference())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := statefile.MarshalImage(next)
+	data, err := image.Codec().EncodeState(state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,9 +204,14 @@ func writeLegacyScriptUsers(t *testing.T, file string) {
 	}
 
 	data := marshalScriptState(t, image, state)
-	var header struct{ Version int }
-	if err := json.Unmarshal(data, &header); err != nil || header.Version != 15 {
-		t.Fatalf("expected a v15 fixture, got %d: %v", header.Version, err)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["version"] = json.RawMessage("15")
+	data, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
 	}
 	writeApplyFile(t, file, string(data))
 }

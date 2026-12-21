@@ -379,11 +379,7 @@ func (fixture *workflowFixture) input(t *testing.T) carrierRemovalInput {
 
 func (fixture *workflowFixture) persistedState(t *testing.T) durable.Snapshot {
 	t.Helper()
-	content, err := os.ReadFile(fixture.statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := (statefile.Codec{}).Decode(content)
+	snapshot, err := statefile.Load(t.Context(), fixture.statePath)
 	if err != nil {
 		t.Fatal(err)
 	}

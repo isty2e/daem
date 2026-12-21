@@ -7,9 +7,11 @@ model {
         subjects at one physical projection must carry the same shared-set contract. State also holds pending
         carrier work, project carrier claims, and the latest attempt per key. None of these rows is a fresh host observation.
         A native document commit counter can distinguish phases even when the managed membership itself is unchanged.
+        Physical State has one write format with an optional lookup reference. Journal snapshots omit that
+        location and retain their own canonical encoding for recovery.
       '''
       link ../../internal/assurance/durable/snapshot.go 'Snapshot fact families and invariants'
-      link ../../internal/assurance/statefile/image_codec.go 'Persistence format selection'
+      link ../../internal/assurance/statefile/image_codec.go 'Physical State encoding'
       link ../../internal/effect/journal/record/native_commit_test.go 'State-neutral changes and commit evidence'
     }
     pathBaseline = domainObject 'Managed path baseline' 'Projection subject, destination, scope, consumer targets, and installed facts.' {

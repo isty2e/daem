@@ -31,14 +31,10 @@ func compileState(ctx context.Context, path string, entry sourceEntry, reference
 		if !recorded.IsZero() && recorded.Identity().Equal(reference.Identity()) && !recorded.Equal(reference) {
 			return nil, fmt.Errorf("statefile requires an explicit recorded-locator replacement")
 		}
-		image, err := statefile.NewStateImage(snapshot, reference)
-		if err != nil {
-			return nil, err
-		}
 		if recorded.Equal(reference) {
 			return slices.Clone(before), nil
 		}
-		return statefile.MarshalImage(image)
+		return statefile.MarshalImage(snapshot, reference)
 	}
 	return compileTarget(ctx, path, entry, materialize)
 }

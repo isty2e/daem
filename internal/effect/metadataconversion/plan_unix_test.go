@@ -50,8 +50,8 @@ func TestCompilerQualifiesNineOwnersAndMaterializesOnlyOwnBefore(t *testing.T) {
 				t.Fatal("carrier materialization changed facts", err)
 			}
 		} else {
-			image, err := statefile.UnmarshalImage(after)
-			if err != nil || !image.Snapshot().Equal(fixture.snapshots[candidate.Path()]) {
+			savedState, savedRef, err := statefile.DecodePersisted(t.Context(), after)
+			if err != nil || savedRef.IsZero() || !savedState.Equal(fixture.snapshots[candidate.Path()]) {
 				t.Fatal("State materialization changed durable facts", err)
 			}
 		}

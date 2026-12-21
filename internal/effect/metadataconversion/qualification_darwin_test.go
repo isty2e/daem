@@ -172,8 +172,8 @@ func TestCaseAliasSelectionRetainsManifestAndCanonicalNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := statefile.UnmarshalImage(content)
-	if err != nil || image.Reference().Locator() != fixture.paths.StatefilePath {
+	_, savedRef, err := statefile.DecodePersisted(t.Context(), content)
+	if err != nil || savedRef.Locator() != fixture.paths.StatefilePath {
 		t.Fatal("converted State lost its canonical namespace", err)
 	}
 }

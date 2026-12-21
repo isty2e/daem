@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/effect/execute/executionevent"
+	reconciliation "github.com/isty2e/daem/internal/reconcile"
 	"github.com/isty2e/daem/test/testkit/stateimage"
 )
 
@@ -61,14 +62,21 @@ func TestApplyWithOptionsRejectsStateEncodingFailureBeforeEffects(t *testing.T) 
 	fixture := newApplyEventFixture(t)
 	action := fixture.createAction("create", "CREATE.md", "created\n")
 	input := fixture.input([]applyEventAction{action})
-	codecErr := errors.New("injected state encoding failure")
-	input.StatefileCodec = stateimage.Physical(t, failingStateCodec{encodeErr: codecErr})
+	input.StatefileCodec = stateimage.NewCodec(t, input.Paths.StatefilePath)
+	foreign, err := pendingCarrierInstalls(testAuthority(t), []reconciliation.RelationAction{testInvokingActionAttempt(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.CurrentState, _, err = input.CurrentState.WithPreparedCarrierInstalls(foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var events []executionevent.Event
 
-	_, err := ApplyWithOptions(context.Background(), input, ApplyOptions{
+	_, err = ApplyWithOptions(t.Context(), input, ApplyOptions{
 		Events: func(event executionevent.Event) { events = append(events, event) },
 	})
-	if !errors.Is(err, codecErr) {
+	if err == nil || !strings.Contains(err.Error(), "marshal statefile") {
 		t.Fatalf("ApplyWithOptions error = %v, want encoding failure", err)
 	}
 	if len(events) != 0 {

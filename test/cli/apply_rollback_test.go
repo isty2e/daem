@@ -183,11 +183,11 @@ render_to = "CLAUDE.md"
 	if err != nil {
 		t.Fatalf("ReadFile statefile after apply returned error: %v", err)
 	}
-	before, err := statefile.DecodePersistedFacts(t.Context(), stateBefore)
+	before, _, err := statefile.DecodePersisted(t.Context(), stateBefore)
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := statefile.DecodePersistedFacts(t.Context(), stateAfter)
+	after, _, err := statefile.DecodePersisted(t.Context(), stateAfter)
 	if err != nil || !after.Equal(before) {
 		t.Fatal("failed apply changed logical State", err)
 	}

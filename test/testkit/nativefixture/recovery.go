@@ -533,7 +533,7 @@ func (store *nativeRecoveryStore) acceptsStatePublication(content []byte) bool {
 	if !store.waitWholeRecord {
 		return true
 	}
-	state, err := statefile.DecodePersistedFacts(context.Background(), content)
+	state, _, err := statefile.DecodePersisted(context.Background(), content)
 	if err != nil {
 		return false
 	}
