@@ -27,13 +27,6 @@ func TestRemovalCleanupStructureIsCompactDeterministicAndDemandFree(t *testing.T
 	if demand != (operationplan.Demand{}) {
 		t.Fatalf("removal cleanup demand = %#v, want zero", demand)
 	}
-	alternatives, err := first.DemandAlternatives()
-	if err != nil {
-		t.Fatalf("derive removal cleanup demand alternatives: %v", err)
-	}
-	if len(alternatives) != 1 || alternatives[0] != (operationplan.Demand{}) {
-		t.Fatalf("removal cleanup alternatives = %#v, want one zero-demand alternative", alternatives)
-	}
 }
 
 func TestRemovalCleanupExecutionSupportsEmptyIntentSet(t *testing.T) {

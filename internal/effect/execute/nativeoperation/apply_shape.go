@@ -236,26 +236,20 @@ func (shape NativeManagedSuffixShape) requireReservedForwardCapacity(plan applyp
 		return fmt.Errorf("narrowed native suffix changes its failure settlement")
 	}
 
-	var builder operationplan.EffectStructureBuilder
-	alternatives := func(segment operationplan.EffectNode) ([]operationplan.Demand, error) {
-		structure, err := builder.Compile(builder.ForwardPhase("native-suffix", segment))
+	// Native variants differ in forward effects within one phase. Taking all
+	// promotions and succeeding reaches the bound for each candidate.
+	required, err := plan.ReservationDemand()
+	if err != nil {
+		return err
+	}
+	for _, candidate := range shape.plans {
+		reserved, err := candidate.ReservationDemand()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return structure.DemandAlternatives()
-	}
-	reserved, err := alternatives(shape.segment)
-	if err != nil {
-		return err
-	}
-	required, err := alternatives(plan.Segment())
-	if err != nil {
-		return err
-	}
-	for _, demand := range required {
-		if !slices.ContainsFunc(reserved, func(available operationplan.Demand) bool { return available.Covers(demand) }) {
-			return fmt.Errorf("narrowed native program exceeds its reserved forward demand")
+		if reserved.Covers(required) {
+			return nil
 		}
 	}
-	return nil
+	return fmt.Errorf("narrowed native program exceeds its reserved forward demand")
 }

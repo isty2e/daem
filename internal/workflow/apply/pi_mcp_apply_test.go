@@ -168,10 +168,6 @@ func TestExecuteReservesCompleteStateDirEnvelopeBeforePackageInvocation(t *testi
 			t.Fatal(err)
 		}
 		reservationCalls++
-		alternatives, alternativesErr := structure.DemandAlternatives()
-		if alternativesErr != nil || len(alternatives) == 0 {
-			t.Fatalf("forward effect structure alternatives = %d, %v", len(alternatives), alternativesErr)
-		}
 		if demand.EnsureCalls() != 1 || demand.BarrierValidationCalls() != 0 ||
 			demand.DescendantPath() != planned.assessment.StatePath ||
 			demand.DescendantValidations() == 0 || demand.DescendantFileCommits() == 0 {

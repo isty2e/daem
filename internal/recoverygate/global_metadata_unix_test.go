@@ -39,10 +39,6 @@ func TestGlobalMetadataFenceBlocksForeignAndReservedExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, err := authority.ReserveForwardEffectExecution(structure, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	recoverTransaction := leaveGlobalMetadataTransaction(t, paths)
 	for _, test := range []struct {
 		name string
@@ -55,7 +51,6 @@ func TestGlobalMetadataFenceBlocksForeignAndReservedExecution(t *testing.T) {
 		{name: "leased validation", run: func() error { return authority.Validate(t.Context()) }},
 		{name: "local file set recovery", run: func() error { return authority.ValidateFileSetRecovery(t.Context()) }},
 		{name: "reserved validation", run: func() error { return reserved.Validate(t.Context()) }},
-		{name: "structural validation", run: func() error { return execution.ValidateBarrier(t.Context(), "barrier") }},
 		{name: "reserved creation", run: func() error {
 			created, err := reserved.EnsureStateDirForEffect(t.Context(), func(context.Context) error { return nil })
 			if created {
@@ -189,11 +184,15 @@ func TestGlobalMetadataReservationAndValidationRetainTheSelectedRoot(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	aliasWork, err := authority.reachableForwardWork(structure, "", nil)
+	counts, err := structure.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
-	physicalWork, err := physicalAuthority.reachableForwardWork(structure, "", nil)
+	aliasWork, err := authority.lowerForwardPlan(counts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physicalWork, err := physicalAuthority.lowerForwardPlan(counts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,15 +207,6 @@ func TestGlobalMetadataReservationAndValidationRetainTheSelectedRoot(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, err := authority.ReserveForwardEffectExecution(structure, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := execution.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	before, err := authority.IdentityFingerprint()
 	if err != nil {
 		t.Fatal(err)
@@ -242,9 +232,6 @@ func TestGlobalMetadataReservationAndValidationRetainTheSelectedRoot(t *testing.
 	for name, validate := range map[string]func(context.Context) error{
 		"captured": authority.Validate,
 		"reserved": forward.Validate,
-		"cursor": func(ctx context.Context) error {
-			return execution.ValidateBarrier(ctx, "barrier")
-		},
 		"ensure": func(ctx context.Context) error {
 			created, err := forward.EnsureStateDirForEffect(ctx, func(context.Context) error { return nil })
 			if created {

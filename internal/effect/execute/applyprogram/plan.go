@@ -42,6 +42,11 @@ func (plan Plan) Changed() bool { return plan.changed }
 
 func (plan Plan) Segment() operationplan.EffectNode { return plan.segment }
 
+// ReservationDemand returns the capacity needed for this whole Apply phase.
+func (plan Plan) ReservationDemand() (operationplan.Demand, error) {
+	return plan.structure.ReservationDemand()
+}
+
 func (plan Plan) SameStructure(other Plan) bool {
 	return plan.structure.Equal(other.structure)
 }

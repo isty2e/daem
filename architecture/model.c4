@@ -175,7 +175,7 @@ model {
         link ../internal/workflow/apply/effect_schedule_components.go 'Effect order'
       }
       refresh = component 'Refresh' {
-        description 'Qualifies one explicit locked route and an operation-specific frontier, then runs one authorized attempt with the applicable protection. Refresh refuses an overlapping pending Pi Git pin transition; Apply settles it.'
+        description 'Reserves work through persistence for one authorized attempt on a locked route. Refuses overlapping Pi Git pin transitions until Apply settles them.'
         link ../internal/workflow/refresh 'Refresh workflow'
         link ../internal/workflow/refresh/pin_transition.go 'Pending pin exclusion'
         link ../internal/workflow/refresh/codex_claims.go 'Marketplace refresh and recorded homes'
@@ -333,7 +333,7 @@ model {
         The compiler does not discover paths, acquire authority, choose an effect, access storage or execute a host.
 
         Sequences, closed exclusive branches and bounded repetition distinguish visibility, observation, persistence, compensation
-        and cleanup. A proven exclusive branch can reserve its maximum reachable demand instead of summing impossible paths. Existing
+        and cleanup. Choices take the largest count per resource across their branches. Existing
         bounded segments cover core and failed settlement, carrier settlement/removal, final route prefix and recovery. The final
         route prefix ends before prepared host commands. These segments do not replace
         owner-local exact-baseline checks, registry-first publication, retry rules or verified successor preservation.
@@ -344,7 +344,7 @@ model {
       '''
       link ../internal/operationplan 'Compiler and identity projections'
       link ../internal/workflow/apply/effect_schedule_components.go 'Apply stream of obligations'
-      link ../internal/workflow/refresh/effect_schedule.go 'Refresh frontier'
+      link ../internal/workflow/refresh/execute.go 'Refresh attempt and persistence'
     }
 
     barrier = component 'State Barrier' {
@@ -355,9 +355,9 @@ model {
         and persistence; and barrier classification with cancellation precedence. The barrier does not select effect semantics or
         reconstruct successors; journal, filesystem, storage and subprocess mechanisms remain separate.
 
-        Apply derives the initial counters from its scheduled steps, including any pre-effect rechecks. The barrier checks
-        reachable alternatives against that reservation and tracks remaining capacity separately. Refresh couples its frontier
-        to the retained StateDir. File-set-only and RecoveryDir-only paths have narrower admissions.
+        Apply derives conservative counts from its scheduled steps, including any pre-effect rechecks. Refresh reserves
+        the single path through persistence before launch: failures can only shorten that path. The barrier admits the
+        full physical cost and tracks remaining capacity separately. File-set-only and RecoveryDir-only paths have narrower admissions.
         A replan or callback cannot add unreserved work. Read-only checks
         keep command-local refusal semantics without granting write authority. Planning and no-effect execution do not create StateDir.
 

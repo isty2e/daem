@@ -510,21 +510,6 @@ func TestApplyScheduleDelegateStructuralFailureStopsBatch(t *testing.T) {
 	}
 }
 
-func TestApplyScheduleSupportsMoreThanTriggerLimitDelegates(t *testing.T) {
-	t.Parallel()
-	input := syntheticApplyScheduleInput(t, 0)
-	for index := range 65 {
-		input.delegates = append(input.delegates, applyDelegateScheduleFact{
-			ref:  applyOrdinalScheduleReference("delegate", index),
-			work: operationplan.DelegateWork{SchedulesAttempt: true},
-		})
-	}
-	schedule := mustCompileSyntheticApplySchedule(t, input)
-	if _, err := schedule.full.DemandAlternatives(); err != nil {
-		t.Fatalf("delegate schedule demand alternatives: %v", err)
-	}
-}
-
 func TestApplyScheduleRelationOrderExactClassIsNoOp(t *testing.T) {
 	t.Parallel()
 	input := syntheticApplyScheduleInput(t, 0)
@@ -563,19 +548,6 @@ func TestApplyScheduleUsesOneDescendantBindingAcrossFinalRoutes(t *testing.T) {
 	}
 	if finalDemand.DescendantBindings() != 1 {
 		t.Fatalf("reserved final descendant bindings = %d, want one binding", finalDemand.DescendantBindings())
-	}
-	alternatives, err := schedule.full.DemandAlternatives()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for index, alternative := range alternatives {
-		if alternative.DescendantBindings() > 1 {
-			t.Fatalf(
-				"alternative[%d] descendant bindings = %d, want at most 1",
-				index,
-				alternative.DescendantBindings(),
-			)
-		}
 	}
 }
 

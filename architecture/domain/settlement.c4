@@ -175,8 +175,8 @@ model {
       description '''
         An `operationplan.Fact` records authorizing inputs such as path access, a route, a barrier, or a document
         selection. A `DomainStep` either requests a path domain for the State Barrier to resolve or carries a
-        domain an owner already compiled. Apply derives reservation counts from scheduled steps. The Barrier checks
-        reachable alternatives and lowers counts to physical reservations. Fingerprints compare the relevant plan
+        domain an owner already compiled. Apply derives reservation counts from scheduled steps. The Barrier lowers
+        these counts to physical reservations. Fingerprints compare the relevant plan
         inputs across boundaries. They do not establish filesystem identity or hold a lease.
       '''
       link ../../internal/operationplan/fact.go 'Authority fact variants'

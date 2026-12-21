@@ -34,7 +34,7 @@ views {
     daem.commands.refresh -> daem.io.leases 'Acquire the selected domains'
     daem.commands.refresh -> daem.io.observe 'Reobserve inputs and compare the current plan'
     daem.commands.refresh -> daem.services.invocation 'Bind the permitted rewrites to the current aliases'
-    daem.commands.refresh -> daem.barrier 'Reserve the refresh frontier and validate before launch'
+    daem.commands.refresh -> daem.barrier 'Reserve through persistence and validate before launch'
     daem.commands.refresh -> daem.services.invocation 'Consume the prepared native invocation'
     daem.services.invocation -> daem.services.protection 'Execute the prepared protected invocation'
     daem.services.protection -> files.registries 'Publish armed protection'

@@ -136,7 +136,7 @@ func (structure EffectStructure) StatefileDemand(path string) (Demand, error) {
 
 // ReservationDemand projects conservative counters before reservation. It counts
 // suffixes after terminal branches and takes each dimension's maximum across
-// alternatives. Physical admission checks reachable alternatives separately.
+// alternatives. The barrier reserves this entire bound.
 func (structure EffectStructure) ReservationDemand() (Demand, error) {
 	counts, err := structure.upperBound()
 	if err != nil {
