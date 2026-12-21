@@ -6,9 +6,6 @@ import (
 	"testing"
 	"time"
 
-	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
-	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
-
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/statefile"
@@ -26,29 +23,18 @@ import (
 	"github.com/isty2e/daem/internal/target"
 )
 
-func publishedPiOrderFixture(t *testing.T, scope target.Scope) (nativeRecordFixture, piorder.LoadedOrderInput) {
+func publishedPiOrderFixture(t *testing.T) nativeRecordFixture {
 	t.Helper()
-	input, order := piEvidenceFixture(t, scope)
-	if len(input.Relations) == 0 {
-		t.Fatal("Pi order fixture needs lexical relation contexts")
-	}
-	command := input.Relations[0].SourceContext()
-	manifest := nativeNamespaceRoot(t, command.BaseRoot())
-	pi := nativeNamespaceRoot(t, input.SettingsContext.BaseRoot())
-	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: manifest, output.RootPiAgent: pi})
-	if err := os.WriteFile(filepath.Join(pi.SelectedPath, "settings.json"), input.Document.Content(), 0o640); err != nil {
+	manifest := nativeNamespaceRoot(t, t.TempDir())
+	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: manifest})
+	alias := nativeNamespaceAddress(t, target.TargetPi, target.ScopeProject, ".pi/settings.json")
+	original := aggregate.ExistingDocument([]byte(`{"packages":[{"source":"npm:b@1","opaque":{"User-Key":null}},"npm:foreign@1","npm:a@1"],"theme":"day"}`))
+	expected := aggregate.ExistingDocument([]byte(`{"packages":["npm:a@1","npm:foreign@1",{"source":"npm:b@1","opaque":{"User-Key":null}}],"theme":"day"}`))
+	path := filepath.Join(manifest.SelectedPath, ".pi", "settings.json")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	view, err := order.WithHandoffRetirements(nil, observerelation.OrderHandoffs{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	edit, err := selecteddoc.NewPiDocumentEdit(view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	alias := edit.DocumentAddress()
-	if err != nil {
+	if err := os.WriteFile(path, original.Content(), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	setupBudget := nativeFixtureBudget(t)
@@ -77,11 +63,18 @@ func publishedPiOrderFixture(t *testing.T, scope target.Scope) (nativeRecordFixt
 	}
 	mode := recovery.NewPermissionMode(0o640)
 	limits := configdocument.Limits{MaximumBytes: piorder.MaximumSettingsBytes, MaximumDepth: 64}
-	completed, err := selecteddoc.CompleteSelectedImage(t.Context(), input.Document, limits, nil, []selecteddoc.SelectedDocumentEdit{edit})
+	parsed, err := configdocument.Parse(t.Context(), original.Content(), configdocument.JSON, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	array := completed.Sequences()[0].ArrayEdit()
+	packages, err := output.NewKeyPath("packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	array, err := configdocument.PrepareJSONArrayEdit(t.Context(), parsed, packages, nil, []int{2, 1, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
 	witness, err := journalrecord.NewSequenceWitness(alias, array)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +83,7 @@ func publishedPiOrderFixture(t *testing.T, scope target.Scope) (nativeRecordFixt
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{Before: input.Document, Expected: completed.Expected(), BeforeMode: mode, ExpectedMode: mode, Limits: limits}, nil, []configdocument.JSONArrayEdit{array})
+	selected, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{Before: original, Expected: expected, BeforeMode: mode, ExpectedMode: mode, Limits: limits}, nil, []configdocument.JSONArrayEdit{array})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,5 +102,5 @@ func publishedPiOrderFixture(t *testing.T, scope target.Scope) (nativeRecordFixt
 	}
 	codec, codecs := statefile.Codec{}, aggregatecodec.Catalog()
 	decoded, artifacts := publishNativeFixture(t, journal, comparison, journalpublication.StageOptions{StateCodec: codec, Codecs: codecs, Limits: limits, Budget: setupBudget})
-	return nativeRecordFixture{journal: decoded, before: before, after: after, codec: codec, read: journalqualification.ReadOptions{Protection: namespacetest.Reservations(t), Rules: journalqualification.RecordedRuleExpectations(), Artifacts: artifacts, Filesystem: journalTestFilesystem(), Budget: nativeFixtureBudget(t), Limits: limits, Codecs: codecs}, claims: claims, roots: roots, comparison: comparison, capturedGroups: []journalrecord.SealedDocumentGroup{group}}, input
+	return nativeRecordFixture{journal: decoded, before: before, after: after, codec: codec, read: journalqualification.ReadOptions{Protection: namespacetest.Reservations(t), Rules: journalqualification.RecordedRuleExpectations(), Artifacts: artifacts, Filesystem: journalTestFilesystem(), Budget: nativeFixtureBudget(t), Limits: limits, Codecs: codecs}, claims: claims, roots: roots, comparison: comparison, capturedGroups: []journalrecord.SealedDocumentGroup{group}}
 }

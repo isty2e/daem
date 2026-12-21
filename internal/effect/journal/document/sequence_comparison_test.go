@@ -168,8 +168,10 @@ func TestPiRestorationPreservesPostInstallRowsAndIndependentEdits(t *testing.T) 
 	if !bytes.Equal(bytes.TrimSpace(restored.Document().Content()), []byte(want)) {
 		t.Fatalf("unexpected restored settings: %q", restored.Document().Content())
 	}
-	foreign := aggregate.ExistingDocument(bytes.Replace(current.Content(), []byte("1e999"), []byte("2e999"), 1))
-	if restored, err := comparison.RestoreBefore(t.Context(), foreign, &mode); err == nil || restored.Validate() == nil {
-		t.Fatal("restoration accepted changes to an opaque package option")
+	for _, change := range [][2]string{{"1e999", "2e999"}, {`npm:a`, `npm:\u0061`}, {`, "npm:b"`, `,"npm:b"`}} {
+		foreign := aggregate.ExistingDocument(bytes.Replace(current.Content(), []byte(change[0]), []byte(change[1]), 1))
+		if restored, err := comparison.RestoreBefore(t.Context(), foreign, &mode); err == nil || restored.Validate() == nil {
+			t.Fatalf("restoration overwrote a changed package array: %s", foreign.Content())
+		}
 	}
 }

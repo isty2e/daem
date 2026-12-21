@@ -297,7 +297,7 @@ func TestRestorationExclusionUsesMissingPathAncestorAuthority(t *testing.T) {
 func TestProjectRollbackRequiresFreshForeignExclusion(t *testing.T) {
 	for _, overlap := range []bool{true, false} {
 		t.Run(map[bool]string{true: "overlap", false: "disjoint"}[overlap], func(t *testing.T) {
-			fixture, _ := publishedPiOrderFixture(t, target.ScopeProject)
+			fixture := publishedPiOrderFixture(t)
 			after, err := fixture.before.AdvanceNativeDocumentCommit()
 			if err != nil {
 				t.Fatal(err)

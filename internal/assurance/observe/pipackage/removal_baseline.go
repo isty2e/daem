@@ -35,7 +35,7 @@ func CaptureRemovalBaselines(
 	if source.Class() != extensiontopology.CarrierSourceLocal {
 		return durablecarrier.NewEffectBaselineSet(nil)
 	}
-	identity, err := sourceIdentityForInput(
+	identity, err := parseSourceIdentity(
 		input.Carrier.Source().Ref(),
 		input.CommandRoot,
 		input.Carrier.Scope(),
@@ -85,7 +85,7 @@ func observeLocalSourceUnchanged(
 	if !present {
 		return observepostcondition.EvidenceMalformed, nil
 	}
-	identity, err := sourceIdentityForInput(
+	identity, err := parseSourceIdentity(
 		carrier.Source().Ref(),
 		commandRoot,
 		carrier.Scope(),

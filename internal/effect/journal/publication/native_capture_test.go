@@ -817,7 +817,7 @@ func TestCaptureNativeJournalRefusesUnjoinedAndExhaustedWork(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "changed-order":
-				_, order := piEvidenceFixture(t, target.ScopeProject)
+				_, order, _ := piEvidenceFixture(t, target.ScopeProject)
 				input.options.SequenceEdits = append(input.options.SequenceEdits, selectedPiDocument(t, order))
 			case "canceled":
 				cancel()

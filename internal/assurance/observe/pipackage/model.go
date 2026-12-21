@@ -62,19 +62,17 @@ func Correlate(
 	}
 	expectedRelation := expected.key.ExpectedRelation()
 	lockedSource := string(expectedRelation.SubjectKey())
-	storedSource, err := expectedSettingsSource(expected, inventory.settingsBase)
+	expectedIdentity, err := parseSourceIdentity(lockedSource, expected.commandRoot, expected.scope)
 	if err != nil {
 		return observerelation.CorrelationResult{}, fmt.Errorf("derive expected Pi settings source: %w", err)
 	}
-	expectedIdentity, err := sourceIdentityForRelation(expected)
+	storedSource, err := expectedIdentity.SettingsSource(lockedSource, inventory.settingsBase)
 	if err != nil {
-		return observerelation.CorrelationResult{}, fmt.Errorf("parse expected Pi source: %w", err)
+		return observerelation.CorrelationResult{}, fmt.Errorf("derive expected Pi settings source: %w", err)
 	}
 
-	documentEntries := inventory.document.Entries()
-	rows := make([]observerelation.Row, 0, len(documentEntries))
-	for index, entry := range documentEntries {
-		source := entry.Source()
+	rows := make([]observerelation.Row, 0, len(inventory.sources))
+	for index, source := range inventory.sources {
 		observedIdentity, err := inventory.sourceIdentity(source)
 		if err != nil {
 			return observerelation.CorrelationResult{}, fmt.Errorf(

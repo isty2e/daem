@@ -7,7 +7,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe/opencodeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/opencodeorder"
-	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	daempaths "github.com/isty2e/daem/internal/paths"
@@ -24,27 +23,11 @@ func (observation OrderObservation) SelectedEdits(retiring []durablecarrier.Mana
 func (observation OrderObservation) SelectedHandoffEdits(retiring []durablecarrier.ManagedCarrierClaim, handoffs observerelation.OrderHandoffs) ([]selecteddoc.SelectedDocumentEdit, error) {
 	var result []selecteddoc.SelectedDocumentEdit
 	if observation.pi != nil {
-		original, err := observation.pi.CaptureInput()
+		keys, err := selecteddoc.RetiringCorrelations(retiring, target.TargetPi, observation.pi.Scope(), desiredextension.CarrierPiPackage)
 		if err != nil {
 			return nil, err
 		}
-		keys, err := selecteddoc.RetiringCorrelations(retiring, target.TargetPi, original.Scope, desiredextension.CarrierPiPackage)
-		if err != nil {
-			return nil, err
-		}
-		var relations []piorder.ScopedRelation
-		for _, key := range keys {
-			if len(original.Relations) == 0 {
-				return nil, fmt.Errorf("Pi ordered retirement requires its selected command context")
-			}
-			context := original.Relations[0].SourceContext()
-			relation, err := piorder.NewScopedRelation(key, original.Scope, context)
-			if err != nil {
-				return nil, err
-			}
-			relations = append(relations, relation)
-		}
-		view, err := observation.pi.WithHandoffRetirements(relations, handoffs)
+		view, err := observation.pi.WithHandoffRetirements(keys, handoffs)
 		if err != nil {
 			return nil, err
 		}

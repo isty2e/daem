@@ -2,6 +2,7 @@ package piorder
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -9,93 +10,86 @@ import (
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
 )
 
-// SelectedOrderView cannot be passed to a historical16 order encoder. Its base
-// observation remains unchanged while retired correlations select original slots.
-type SelectedOrderView struct {
+// OrderObservation binds the original Pi settings to the selected positional edit.
+type OrderObservation struct {
 	selection orderSelection
 	inventory settingsImage
-	retiring  []ScopedRelation
+	retiring  []observerelation.CorrelationKey
 	selected  observerelation.SelectedSequenceEdit
 	handoffs  observerelation.OrderHandoffs
 }
 
-func (observation OrderObservation) WithHandoffRetirements(retiring []ScopedRelation, handoffs observerelation.OrderHandoffs) (SelectedOrderView, error) {
-	if err := observation.Validate(); err != nil {
-		return SelectedOrderView{}, err
+// WithHandoffRetirements selects removals against the observed file, using the
+// same command context as the desired relations. Later reservations use AfterRetiring.
+func (view OrderObservation) WithHandoffRetirements(keys []observerelation.CorrelationKey, handoffs observerelation.OrderHandoffs) (OrderObservation, error) {
+	if len(view.selection.relations) == 0 || len(view.retiring) != 0 || !view.handoffs.Empty() {
+		return OrderObservation{}, fmt.Errorf("Pi retirement requires an initial order observation")
 	}
-	return newSelectedOrderViewWithHandoffs(observation.selection, observation.inventory, retiring, handoffs)
+	if len(keys) == 0 && handoffs.Empty() {
+		return view, nil
+	}
+	retiring := slices.Clone(keys)
+	slices.SortFunc(retiring, func(a, b observerelation.CorrelationKey) int {
+		return strings.Compare(a.Subject().String(), b.Subject().String())
+	})
+	return selectOrder(view.selection, view.inventory, retiring, handoffs)
 }
 
-func newSelectedOrderViewWithHandoffs(selection orderSelection, inventory settingsImage, retiring []ScopedRelation, handoffs observerelation.OrderHandoffs) (SelectedOrderView, error) {
-	var desired []observerelation.CorrelationKey
-	for _, relation := range selection.relations {
-		desired = append(desired, relation.key)
+func (selection orderSelection) retirementSources(retiring []observerelation.CorrelationKey, handoffs observerelation.OrderHandoffs) (map[string]observerelation.CorrelationKey, error) {
+	if !handoffs.Empty() {
+		if err := handoffs.ValidateDesired(selection.relations); err != nil {
+			return nil, err
+		}
 	}
-	if err := handoffs.ValidateDesired(desired); err != nil {
-		return SelectedOrderView{}, err
+	if len(retiring) == 0 {
+		return nil, nil
 	}
-	desiredSources := make(map[string]observerelation.CorrelationKey, len(selection.relations))
-	desiredSubjects := make(map[topology.SubjectID]observerelation.CorrelationKey, len(selection.relations))
-	desiredIdentities := make(map[hostrelation.HostLoadIdentity]observerelation.CorrelationKey, len(selection.relations))
-	for _, relation := range selection.relations {
-		source, err := expectedSettingsSource(relation, inventory.settingsBase)
+	byLoad := make(map[hostrelation.HostLoadIdentity]observerelation.CorrelationKey, len(selection.relations))
+	for i, member := range selection.constraint.Members() {
+		byLoad[member.HostLoadIdentity()] = selection.relations[i]
+	}
+
+	sources := make(map[string]observerelation.CorrelationKey, len(retiring))
+	identities := make(map[hostrelation.HostLoadIdentity]bool, len(retiring))
+	for i, key := range retiring {
+		if i > 0 && retiring[i-1].Subject() == key.Subject() {
+			return nil, fmt.Errorf("Pi retirement requires unique explicit correlations")
+		}
+		if err := key.Validate(); err != nil {
+			return nil, err
+		}
+		source, load, err := selection.settingsIdentity(key)
 		if err != nil {
-			return SelectedOrderView{}, err
+			return nil, err
 		}
-		desiredSources[source] = relation.key
-		desiredSubjects[relation.key.Subject()] = relation.key
+		_, repeated := sources[source]
+		exact, exactOverlap := selection.bySource[source]
+		identity, identityOverlap := byLoad[load]
+		if repeated || identities[load] ||
+			(exactOverlap && !handoffs.AllowsPair(key, selection.relations[exact])) ||
+			(identityOverlap && !handoffs.AllowsPair(key, identity)) {
+			return nil, fmt.Errorf("Pi retirement overlaps desired or ambiguous source identity")
+		}
+		sources[source], identities[load] = key, true
 	}
-	for _, member := range selection.constraint.Members() {
-		desiredIdentities[member.HostLoadIdentity()] = desiredSubjects[member.Subject()]
+	return sources, nil
+}
+
+func selectOrder(selection orderSelection, inventory settingsImage, retiring []observerelation.CorrelationKey, handoffs observerelation.OrderHandoffs) (OrderObservation, error) {
+	sources, err := selection.retirementSources(retiring, handoffs)
+	if err != nil {
+		return OrderObservation{}, err
 	}
-	retained := slices.Clone(retiring)
-	slices.SortFunc(retained, func(left, right ScopedRelation) int {
-		return strings.Compare(left.key.Subject().String(), right.key.Subject().String())
-	})
-	sources := make(map[string]observerelation.CorrelationKey, len(retained))
-	identities := make(map[hostrelation.HostLoadIdentity]bool, len(retained))
-	for index, relation := range retained {
-		if err := relation.key.Validate(); err != nil {
-			return SelectedOrderView{}, err
-		}
-		if relation.scope != selection.scope || index != 0 && retained[index-1].key.Subject() == relation.key.Subject() {
-			return SelectedOrderView{}, fmt.Errorf("Pi retirement requires unique, scope-matched explicit correlations")
-		}
-		for _, desired := range selection.relations {
-			if relation.sourceContext != desired.sourceContext {
-				return SelectedOrderView{}, fmt.Errorf("Pi retirement differs from the selected command context")
-			}
-		}
-		source, err := expectedSettingsSource(relation, inventory.settingsBase)
-		if err != nil {
-			return SelectedOrderView{}, err
-		}
-		identity, err := sourceIdentityForRelation(relation)
-		if err != nil {
-			return SelectedOrderView{}, err
-		}
-		load := hostrelation.HostLoadIdentity(identity.HostLoadIdentity(selection.scope))
-		_, repeatedSource := sources[source]
-		exact, exactOverlap := desiredSources[source]
-		identityKey, identityOverlap := desiredIdentities[load]
-		if (exactOverlap && !handoffs.AllowsPair(relation.key, exact)) ||
-			(identityOverlap && !handoffs.AllowsPair(relation.key, identityKey)) || repeatedSource || identities[load] {
-			return SelectedOrderView{}, fmt.Errorf("Pi retirement overlaps desired or ambiguous source identity")
-		}
-		sources[source], identities[load] = relation.key, true
-	}
-	entries := inventory.document.Entries()
 	rows, err := normalizedOrderRows(selection, inventory)
 	if err != nil {
-		return SelectedOrderView{}, err
+		return OrderObservation{}, err
 	}
 	var removed []int
 	var slots []observerelation.RetiringSequenceSlot
-	for index, entry := range entries {
-		key, retiring := sources[entry.Source()]
+	for index, source := range inventory.sources {
+		key, retiring := sources[source]
 		if !retiring {
 			continue
 		}
@@ -106,13 +100,13 @@ func newSelectedOrderViewWithHandoffs(selection orderSelection, inventory settin
 			rows[index], err = observerelation.NewCorrelatedObservedRelationRow(rows[index].HostLoadIdentity(), key.Subject())
 		}
 		if err != nil {
-			return SelectedOrderView{}, err
+			return OrderObservation{}, err
 		}
 		removed = append(removed, index)
 	}
 	sequence, err := newObservedOrderSequence(selection, rows, inventory.revision)
 	if err != nil {
-		return SelectedOrderView{}, err
+		return OrderObservation{}, err
 	}
 	var selected observerelation.SelectedSequenceEdit
 	if !handoffs.Empty() {
@@ -121,83 +115,67 @@ func newSelectedOrderViewWithHandoffs(selection orderSelection, inventory settin
 		selected, err = observerelation.NewSelectedSequenceEdit(selection.capability, sequence, selection.constraint, removed)
 	}
 	if err != nil {
-		return SelectedOrderView{}, err
+		return OrderObservation{}, err
 	}
-	return SelectedOrderView{selection: selection, inventory: inventory, retiring: retained, selected: selected, handoffs: handoffs}, nil
+	return OrderObservation{selection: selection, inventory: inventory, retiring: retiring, selected: selected, handoffs: handoffs}, nil
 }
 
-func (view SelectedOrderView) SelectedSequence() observerelation.SelectedSequenceEdit {
+func (view OrderObservation) SelectedSequence() observerelation.SelectedSequenceEdit {
 	return view.selected
 }
 
-func (view SelectedOrderView) OriginalDocument() aggregate.Document { return view.inventory.Document() }
+func (view OrderObservation) OriginalDocument() aggregate.Document { return view.inventory.original }
 
-func (view SelectedOrderView) SettingsPath() string { return view.inventory.settingsPath }
-func (view SelectedOrderView) Scope() target.Scope  { return view.selection.scope }
+func (view OrderObservation) SettingsPath() string {
+	base := view.selection.settingsContext.BaseRoot()
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "settings.json")
+}
 
-func (view SelectedOrderView) AfterRetiring(correlations []observerelation.CorrelationKey) (SelectedOrderView, error) {
+func (view OrderObservation) Scope() target.Scope { return view.selection.capability.Scope() }
+
+func (view OrderObservation) AfterRetiring(correlations []observerelation.CorrelationKey) (OrderObservation, error) {
 	if err := view.selected.Projection().Validate(); err != nil {
-		return SelectedOrderView{}, err
+		return OrderObservation{}, err
 	}
 	if len(correlations) == 0 {
 		return view, nil
 	}
-	selected := make([]observerelation.CorrelationKey, 0, len(view.retiring))
-	for _, relation := range view.retiring {
-		selected = append(selected, relation.key)
-	}
-	retained, err := observerelation.RemainingCorrelations(selected, correlations)
+	retained, err := observerelation.RemainingCorrelations(view.retiring, correlations)
 	if err != nil {
-		return SelectedOrderView{}, err
+		return OrderObservation{}, err
 	}
-	var remaining []ScopedRelation
-	for _, relation := range view.retiring {
-		if _, keep := retained[relation.key]; keep {
-			remaining = append(remaining, relation)
+	remaining := make([]observerelation.CorrelationKey, 0, len(retained))
+	for _, key := range view.retiring {
+		if _, ok := retained[key]; ok {
+			remaining = append(remaining, key)
 		}
 	}
-	return newSelectedOrderViewWithHandoffs(view.selection, view.inventory, remaining, view.handoffs.WithoutRetiring(correlations))
+	return selectOrder(view.selection, view.inventory, remaining, view.handoffs.WithoutRetiring(correlations))
 }
 
-func (view SelectedOrderView) DefinitionRoots() []string {
-	seen := make(map[string]bool)
-	for _, relations := range [][]ScopedRelation{view.selection.relations, view.retiring} {
-		for _, relation := range relations {
-			seen[relation.sourceContext.BaseRoot()] = true
-		}
+func (view OrderObservation) DefinitionRoots() []string {
+	root := view.selection.commandContext.BaseRoot()
+	if root == "" {
+		return nil
 	}
-	roots := make([]string, 0, len(seen))
-	for root := range seen {
-		roots = append(roots, root)
-	}
-	slices.Sort(roots)
-	return roots
+	return []string{root}
 }
 
-func (view SelectedOrderView) SameSelection(other SelectedOrderView) bool {
-	if !view.selected.SameIntent(other.selected) || view.inventory.settingsPath != other.inventory.settingsPath ||
-		view.inventory.sourceContext != other.inventory.sourceContext {
+func (view OrderObservation) SameSelection(other OrderObservation) bool {
+	if !view.selected.SameIntent(other.selected) || view.selection.settingsContext != other.selection.settingsContext || view.selection.commandContext != other.selection.commandContext {
 		return false
 	}
-	return slices.EqualFunc(view.selection.relations, other.selection.relations, ScopedRelation.sameSelection) && slices.EqualFunc(view.retiring, other.retiring, ScopedRelation.sameSelection)
+	return slices.Equal(view.selection.relations, other.selection.relations) && slices.Equal(view.retiring, other.retiring)
 }
 
-func (left ScopedRelation) sameSelection(right ScopedRelation) bool {
-	return left.key.Subject() == right.key.Subject() && left.key.ExpectedRelation().Equal(right.key.ExpectedRelation()) && left.scope == right.scope &&
-		left.sourceContext == right.sourceContext
-}
-
-func (view SelectedOrderView) VerifySelectedExpected(selected observerelation.SelectedSequenceEdit, expected aggregate.Document) error {
+func (view OrderObservation) VerifySelectedExpected(selected observerelation.SelectedSequenceEdit, expected aggregate.Document) error {
 	if !view.selected.SameMutation(selected) || view.selected.Projection().Validate() != nil {
 		return fmt.Errorf("Pi completed image does not have its selected normalizer edit")
 	}
-	if err := expected.Validate(); err != nil {
-		return err
-	}
-	if expected.ContentSize() > MaximumSettingsBytes {
-		return fmt.Errorf("Pi completed image exceeds the settings byte limit")
-	}
-	post, err := inventoryFromContent(view.inventory, expected.Content(), expected.Exists())
+	post, err := readSettingsImage(expected)
 	if err != nil {
 		return err
 	}
@@ -205,15 +183,9 @@ func (view SelectedOrderView) VerifySelectedExpected(selected observerelation.Se
 	if err != nil {
 		return err
 	}
-	observed, err := newObservedOrderSequence(view.selection, rows, post.revision)
-	if err != nil {
-		return err
-	}
-	want, err := newObservedOrderSequence(view.selection, selected.ExpectedRows(), post.revision)
-	if err != nil {
-		return err
-	}
-	if !observed.SameOrdering(want) {
+	// Expected rows are a permutation of a validated sequence with removals.
+	// Equal rows therefore also preserve its identity and cardinality checks.
+	if !slices.Equal(rows, selected.ExpectedRows()) {
 		return fmt.Errorf("Pi completed image differs from its selected removal/order rows")
 	}
 	return nil

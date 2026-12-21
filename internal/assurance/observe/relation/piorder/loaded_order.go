@@ -1,9 +1,7 @@
 package piorder
 
 import (
-	"fmt"
-	"path/filepath"
-
+	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
@@ -14,10 +12,11 @@ import (
 type LoadedOrderInput struct {
 	Scope           target.Scope
 	Capability      profile.ExtensionOrderCapability
+	CommandContext  extensiontopology.LocalSourceContext
 	SettingsContext extensiontopology.LocalSourceContext
 	Document        aggregate.Document
 	Constraint      hostrelation.RelationOrderConstraint
-	Relations       []ScopedRelation
+	Relations       []observerelation.CorrelationKey
 }
 
 // ReconstructOrder uses the supplied contract and explicit lexical contexts,
@@ -27,28 +26,19 @@ func ReconstructOrder(input LoadedOrderInput) (OrderObservation, error) {
 	if err := input.SettingsContext.Validate(); err != nil {
 		return OrderObservation{}, err
 	}
-	if err := input.Document.Validate(); err != nil {
+	if err := input.CommandContext.Validate(); err != nil {
 		return OrderObservation{}, err
 	}
-	for index, relation := range input.Relations {
-		if err := relation.sourceContext.Validate(); err != nil {
-			return OrderObservation{}, fmt.Errorf("Pi order relation[%d]: %w", index, err)
-		}
+	if _, err := CleanPackageRoot("Pi package command root", input.CommandContext.BaseRoot()); err != nil {
+		return OrderObservation{}, err
 	}
-	selection, err := newOrderSelectionWithCapability(input.Scope, input.Constraint, input.Relations, input.Capability)
+	selection, err := newOrderSelection(input)
 	if err != nil {
 		return OrderObservation{}, err
 	}
-	if input.Document.ContentSize() > MaximumSettingsBytes {
-		return OrderObservation{}, fmt.Errorf("Pi settings exceeds %d bytes", MaximumSettingsBytes)
-	}
-	context := input.SettingsContext
-	inventory, err := inventoryFromContent(settingsImage{
-		scope: input.Scope, settingsBase: context.BaseRoot(),
-		settingsPath: filepath.Join(context.BaseRoot(), "settings.json"), sourceContext: context,
-	}, input.Document.Content(), input.Document.Exists())
+	inventory, err := readSettingsImage(input.Document)
 	if err != nil {
 		return OrderObservation{}, err
 	}
-	return observeOrder(selection, inventory)
+	return selectOrder(selection, inventory, nil, observerelation.OrderHandoffs{})
 }

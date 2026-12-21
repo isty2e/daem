@@ -1,7 +1,6 @@
 package relationhost
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +8,6 @@ import (
 	"github.com/isty2e/daem/internal/assurance/observe/opencodeplugin"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/opencodeorder"
-	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
 	desiredextension "github.com/isty2e/daem/internal/desired/extension"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
@@ -21,33 +19,12 @@ import (
 
 func TestSelectedPiHandoffUsesExactSourcesAndKeepsOriginalCAS(t *testing.T) {
 	base := selectedPiFixture(t, t.TempDir(), "pi.package-carrier", `{"packages":[{"source":"npm:b@1","autoload":false},"npm:foreign@1","npm:a@1"],"model":"slow"}`)
-	input, err := base.pi.CaptureInput()
-	if err != nil {
-		t.Fatal(err)
+	key := func(name, source string) observerelation.CorrelationKey {
+		return selectedRetirementKey(t, "pi.package-carrier", name, source)
 	}
-	context := input.Relations[0].SourceContext()
-	var retiring []piorder.ScopedRelation
-	var pairs []observerelation.OrderHandoffSpec
-	for _, desired := range input.Relations {
-		source := "npm:a@1"
-		if desired.CorrelationKey().Subject().Key() == "a" {
-			source = "npm:b@1"
-		}
-		key := selectedRetirementKey(t, "pi.package-carrier", desired.CorrelationKey().Subject().Key(), source)
-		old, err := piorder.NewScopedRelation(key, target.ScopeProject, context)
-		if err != nil {
-			t.Fatal(err)
-		}
-		retiring = append(retiring, old)
-		pairs = append(pairs, observerelation.OrderHandoffSpec{Before: key, After: desired.CorrelationKey()})
-	}
-	extra := selectedRetirementKey(t, "pi.package-carrier", "extra", "npm:foreign@2")
-	foreign, err := piorder.NewScopedRelation(extra, target.ScopeProject, context)
-	if err != nil {
-		t.Fatal(err)
-	}
-	retiring = append(retiring, foreign)
-	pairs = append(pairs, observerelation.OrderHandoffSpec{Before: extra, After: input.Relations[0].CorrelationKey()})
+	a, b := key("a", "npm:a@1"), key("b", "npm:b@1")
+	retiring := []observerelation.CorrelationKey{key("a", "npm:b@1"), key("b", "npm:a@1"), key("extra", "npm:foreign@2")}
+	pairs := []observerelation.OrderHandoffSpec{{Before: retiring[0], After: a}, {Before: retiring[1], After: b}, {Before: retiring[2], After: a}}
 	incomplete, err := observerelation.NewOrderHandoffs(pairs)
 	if err != nil {
 		t.Fatal(err)
@@ -55,13 +32,7 @@ func TestSelectedPiHandoffUsesExactSourcesAndKeepsOriginalCAS(t *testing.T) {
 	if _, err := base.pi.WithHandoffRetirements(retiring, incomplete); err == nil {
 		t.Fatal("handoff removed another desired source without its acquisition association")
 	}
-	for _, old := range retiring[:2] {
-		for _, desired := range input.Relations {
-			if old.CorrelationKey().Subject() != desired.CorrelationKey().Subject() {
-				pairs = append(pairs, observerelation.OrderHandoffSpec{Before: old.CorrelationKey(), After: desired.CorrelationKey()})
-			}
-		}
-	}
+	pairs = append(pairs, observerelation.OrderHandoffSpec{Before: retiring[0], After: b}, observerelation.OrderHandoffSpec{Before: retiring[1], After: a})
 	events, err := observerelation.NewOrderHandoffs(pairs)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +40,7 @@ func TestSelectedPiHandoffUsesExactSourcesAndKeepsOriginalCAS(t *testing.T) {
 	if _, err := base.pi.WithHandoffRetirements(retiring, observerelation.OrderHandoffs{}); err == nil {
 		t.Fatal("ordinary deletion admitted a still-desired source")
 	}
-	before, existed := base.pi.Candidate()
+	before := base.pi.OriginalDocument()
 	view, err := base.pi.WithHandoffRetirements(retiring, events)
 	if err != nil {
 		t.Fatal(err)
@@ -86,8 +57,7 @@ func TestSelectedPiHandoffUsesExactSourcesAndKeepsOriginalCAS(t *testing.T) {
 		len(view.SelectedSequence().RemovedSlots()) != 2 || len(view.SelectedSequence().PrecedenceChanges()) != 0 {
 		t.Fatal("handoff stole an equivalent foreign source or counted retiring rows as foreign precedence")
 	}
-	after, exists := base.pi.Candidate()
-	if existed != exists || !bytes.Equal(before, after) || base.pi.Validate() != nil {
+	if !edit.Original().Equal(before) || len(base.pi.SelectedSequence().RemovedSlots()) != 0 {
 		t.Fatal("conditional retirement replaced the actual baseline")
 	}
 }

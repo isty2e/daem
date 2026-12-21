@@ -163,7 +163,7 @@ func TestInventoryEntriesPreserveStoredSourceAndClassifyLoadIdentity(t *testing.
 		ProjectRoot: root,
 		Scope:       target.ScopeProject,
 	})
-	entries, err := inventory.Entries()
+	entries, err := inventory.EntriesAdmitted(func(string) error { return nil })
 	if err != nil {
 		t.Fatalf("Entries: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestInventoryEntriesUseCanonicalPackageGrammarForAliasesAndGitPlusSources(t
 		ProjectRoot: root,
 		Scope:       target.ScopeProject,
 	})
-	entries, err := inventory.Entries()
+	entries, err := inventory.EntriesAdmitted(func(string) error { return nil })
 	if err != nil {
 		t.Fatalf("Entries: %v", err)
 	}

@@ -31,7 +31,7 @@ type selectedDocumentOrigin interface {
 }
 
 type (
-	piSelectedOrigin       struct{ observation piorder.SelectedOrderView }
+	piSelectedOrigin       struct{ observation piorder.OrderObservation }
 	openCodeSelectedOrigin struct {
 		observation opencodeorder.SelectedDocumentOrderView
 	}
@@ -144,7 +144,7 @@ func (edit SelectedDocumentEdit) AfterRetiringClaims(claims []durablecarrier.Man
 	return edit.origin.afterRetiring(claims)
 }
 
-func NewPiDocumentEdit(view piorder.SelectedOrderView) (SelectedDocumentEdit, error) {
+func NewPiDocumentEdit(view piorder.OrderObservation) (SelectedDocumentEdit, error) {
 	selected := view.SelectedSequence()
 	address, err := aggregate.NewDocumentAddress(target.TargetPi, view.Scope(), selected.Projection().Destination())
 	if err != nil {

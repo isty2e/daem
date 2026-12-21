@@ -20,7 +20,6 @@ import (
 	"github.com/isty2e/daem/internal/realization/profile"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/target"
-	"github.com/isty2e/daem/internal/topology"
 	extensiontopology "github.com/isty2e/daem/internal/topology/extension"
 	topologyprojection "github.com/isty2e/daem/internal/topology/projection"
 )
@@ -39,33 +38,11 @@ func selectedPiFixture(t *testing.T, root, namespace, content string) OrderObser
 	if err != nil {
 		t.Fatal(err)
 	}
-	var relations []piorder.ScopedRelation
+	var relations []observerelation.CorrelationKey
 	var members []hostrelation.RelationOrderMember
 	for _, name := range []string{"a", "b"} {
-		subject, err := topology.NewSubjectID(topology.SubjectHostRelation, namespace, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		source, err := hostrelation.NewSubjectKey("npm:" + name + "@1")
-		if err != nil {
-			t.Fatal(err)
-		}
-		managed, err := hostrelation.NewManagedInstanceKey("host-relation:v1:" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		expected, err := hostrelation.NewExpectedRelation(source, managed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		key, err := observerelation.NewCorrelationKey(subject, expected)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relation, err := piorder.NewScopedRelation(key, target.ScopeProject, commandContext)
-		if err != nil {
-			t.Fatal(err)
-		}
+		key := selectedRetirementKey(t, namespace, name, "npm:"+name+"@1")
+		subject := key.Subject()
 		identity, err := piorder.HostLoadIdentityForContext("npm:"+name+"@1", target.ScopeProject, commandContext)
 		if err != nil {
 			t.Fatal(err)
@@ -74,13 +51,13 @@ func selectedPiFixture(t *testing.T, root, namespace, content string) OrderObser
 		if err != nil {
 			t.Fatal(err)
 		}
-		members, relations = append(members, member), append(relations, relation)
+		members, relations = append(members, member), append(relations, key)
 	}
 	constraint, err := hostrelation.NewRelationOrderConstraint(capability.ClassID(), capability.MemberIdentityContract(), capability.RuntimeMeaning(), members)
 	if err != nil {
 		t.Fatal(err)
 	}
-	observation, err := piorder.ReconstructOrder(piorder.LoadedOrderInput{Scope: target.ScopeProject, Capability: capability, SettingsContext: settingsContext, Document: aggregate.ExistingDocument([]byte(content)), Constraint: constraint, Relations: relations})
+	observation, err := piorder.ReconstructOrder(piorder.LoadedOrderInput{Scope: target.ScopeProject, Capability: capability, CommandContext: commandContext, SettingsContext: settingsContext, Document: aggregate.ExistingDocument([]byte(content)), Constraint: constraint, Relations: relations})
 	if err != nil {
 		t.Fatal(err)
 	}
