@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/isty2e/daem/internal/assurance/durable"
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 	"github.com/isty2e/daem/internal/encoding/configdocument"
 	"github.com/isty2e/daem/internal/output"
@@ -15,8 +14,6 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
-// Version envelopes own immutable interpretation. This body is the only mutable
-// source for promotion, ordinary evidence and prepared image references.
 type nativeRecordBody struct {
 	OperationID         string                             `json:"operation_id"`
 	Operation           string                             `json:"operation"`
@@ -49,27 +46,11 @@ type nativeDocumentBody struct {
 }
 
 type nativeDocumentRecord struct {
-	nativeDocumentBody
+	nativeDocument
 	namespace documentNamespaceFacts
-	replay    selectedSequenceReplay
 }
 
-type native16Envelope struct {
-	groups []native16DocumentEnvelope
-}
-
-type native16DocumentEnvelope struct {
-	writer  recoveryDocumentWriter
-	aliases []recoveryDocumentAlias
-	order   *recoveryDocumentPiOrder
-}
-
-// The closed replay forms retain16's semantic adapter without manufacturing
-// planning observations from17's positional witnesses.
-type selectedSequenceReplay struct {
-	legacy *recoveryDocumentPiOrder
-	arrays []nativeSequenceWitness
-}
+type selectedSequenceReplay []nativeSequenceWitness
 
 type nativeSequenceWitness struct {
 	Alias   recoveryDocumentAliasRef `json:"document"`
@@ -80,15 +61,8 @@ type nativeSequenceWitness struct {
 }
 
 func (replay selectedSequenceReplay) reconstruct(ctx context.Context, input journaldocument.ComparisonInput, participants []compose.Participant) (journaldocument.SelectedCandidate, error) {
-	if replay.legacy != nil {
-		order, err := replay.legacy.Evidence.canonical(ctx, input.Before)
-		if err != nil {
-			return journaldocument.SelectedCandidate{}, err
-		}
-		return ReconstructNative16Selected(ctx, input, participants, &order)
-	}
-	arrays := make([]configdocument.JSONArrayEdit, 0, len(replay.arrays))
-	for _, witness := range replay.arrays {
+	arrays := make([]configdocument.JSONArrayEdit, 0, len(replay))
+	for _, witness := range replay {
 		edit, err := witness.reconstruct(ctx, input)
 		if err != nil {
 			return journaldocument.SelectedCandidate{}, err
@@ -99,103 +73,15 @@ func (replay selectedSequenceReplay) reconstruct(ctx context.Context, input jour
 }
 
 func (replay selectedSequenceReplay) documents() ([]aggregate.DocumentAddress, error) {
-	var references []recoveryDocumentAliasRef
-	if replay.legacy != nil {
-		references = append(references, replay.legacy.Alias)
-	}
-	for _, witness := range replay.arrays {
-		references = append(references, witness.Alias)
-	}
-	result := make([]aggregate.DocumentAddress, 0, len(references))
-	for _, reference := range references {
-		address, err := reference.canonical()
+	result := make([]aggregate.DocumentAddress, 0, len(replay))
+	for _, witness := range replay {
+		address, err := witness.Alias.canonical()
 		if err != nil {
 			return nil, err
 		}
 		result = append(result, address)
 	}
 	return result, nil
-}
-
-func native16RecordBody(record nativeJournalRecord) nativeRecordBody {
-	return nativeRecordBody{
-		OperationID: record.OperationID, Operation: record.Operation, CreatedAt: record.CreatedAt,
-		StateAuthority: record.StateAuthority, Entries: record.Entries,
-		StatefileBefore: record.StatefileBefore, StatefileAfter: record.StatefileAfter,
-		ClaimTransitions: record.ClaimTransitions, ProvisionalAcquires: record.ProvisionalAcquires, RemovalIntents: record.RemovalIntents,
-	}
-}
-
-func native16GroupBody(group recoveryDocumentGroup) nativeDocumentBody {
-	return nativeDocumentBody{
-		CapturedTarget: group.CapturedTarget, Extent: group.Extent, SelectedSubjects: group.SelectedSubjects,
-		Original: group.Original, Expected: group.Expected, ExclusiveClaims: group.ExclusiveClaims,
-		BindingIntents: group.BindingIntents, Removal: group.Removal,
-	}
-}
-
-func (journal Native) native16Record() nativeJournalRecord {
-	body := journal.record
-	groups := make([]recoveryDocumentGroup, len(body.DocumentGroups))
-	for index, group := range body.DocumentGroups {
-		envelope := journal.legacy.groups[index]
-		groups[index] = assembleNative16Document(group.nativeDocumentBody, envelope)
-	}
-	return nativeJournalRecord{
-		Version: body.Version, OperationID: body.OperationID, Operation: body.Operation, CreatedAt: body.CreatedAt,
-		StateAuthority: body.StateAuthority, ManifestRootProvenance: body.ManifestRootProvenance,
-		Entries: body.Entries, StatefileBefore: body.StatefileBefore, StatefileAfter: body.StatefileAfter,
-		ClaimTransitions: body.ClaimTransitions, ProvisionalAcquires: body.ProvisionalAcquires,
-		RemovalIntents: body.RemovalIntents, DocumentGroups: groups,
-	}
-}
-
-func assembleNative16Document(group nativeDocumentBody, envelope native16DocumentEnvelope) recoveryDocumentGroup {
-	return recoveryDocumentGroup{
-		CapturedTarget: group.CapturedTarget, Writer: envelope.writer, Aliases: envelope.aliases,
-		Extent: group.Extent, SelectedSubjects: group.SelectedSubjects, PiOrder: envelope.order,
-		Original: group.Original, Expected: group.Expected, ExclusiveClaims: group.ExclusiveClaims,
-		BindingIntents: group.BindingIntents, Removal: group.Removal,
-	}
-}
-
-func (journal Native) encode(ctx context.Context, codec durable.SnapshotCodec) ([]byte, error) {
-	if err := journal.requireNativeValue(); err != nil {
-		return nil, err
-	}
-	if journal.legacy != nil {
-		return marshalNativeJournalRecord(ctx, journal.native16Record(), journal.before, journal.after, codec)
-	}
-	if journal.current != nil {
-		return journal.encodeNative17(ctx, codec)
-	}
-	return nil, fmt.Errorf("native journal has no admitted version envelope")
-}
-
-// Legacy test/capture admission also uses the runtime's canonical namespace.
-func lowerNative16Record(record nativeJournalRecord, documents []documentNamespaceFacts) (nativeRuntimeRecord, *native16Envelope) {
-	body := nativeRuntimeRecord{
-		nativeRecordBody: native16RecordBody(record), Version: record.Version,
-		ManifestRootProvenance: record.ManifestRootProvenance,
-		DocumentGroups:         make([]nativeDocumentRecord, len(record.DocumentGroups)),
-	}
-	envelope := &native16Envelope{groups: make([]native16DocumentEnvelope, len(record.DocumentGroups))}
-	for index, group := range record.DocumentGroups {
-		body.DocumentGroups[index] = nativeDocumentRecord{
-			nativeDocumentBody: native16GroupBody(group), namespace: documents[index],
-			replay: selectedSequenceReplay{legacy: group.PiOrder},
-		}
-		envelope.groups[index] = native16DocumentEnvelope{writer: group.Writer, aliases: group.Aliases, order: group.PiOrder}
-	}
-	return body, envelope
-}
-
-func (document nativeDocumentRecord) piQualification() (PiQualification, bool, error) {
-	if document.replay.legacy == nil {
-		return PiQualification{}, false, nil
-	}
-	facts, err := document.replay.legacy.qualificationContext()
-	return facts, err == nil, err
 }
 
 func (witness nativeSequenceWitness) reconstruct(ctx context.Context, input journaldocument.ComparisonInput) (configdocument.JSONArrayEdit, error) {
@@ -226,18 +112,6 @@ func (witness nativeSequenceWitness) reconstruct(ctx context.Context, input jour
 	return configdocument.NewJSONArrayEdit(ctx, before, expected, path, witness.Removed, witness.Order)
 }
 
-func legacyDocumentAliasFacts(aliases []recoveryDocumentAlias) ([]documentAliasFacts, error) {
-	result := make([]documentAliasFacts, 0, len(aliases))
-	for _, alias := range aliases {
-		address, err := alias.Address.canonical()
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, documentAliasFacts{address: address, before: alias.ObservedBefore, selected: alias.SelectedObservation})
-	}
-	return result, nil
-}
-
 func (document nativeDocumentRecord) writerPath() (string, error) {
 	if err := document.namespace.writer.Validate(); err != nil {
 		return "", err
@@ -258,7 +132,7 @@ func (document nativeDocumentRecord) validate() error {
 	if document.Extent != "whole" && document.Extent != "selected" {
 		return fmt.Errorf("unsupported document comparison extent")
 	}
-	if document.Extent == "whole" && (len(document.SelectedSubjects) != 0 || document.replay.legacy != nil || len(document.replay.arrays) != 0) {
+	if document.Extent == "whole" && (len(document.SelectedSubjects) != 0 || len(document.Sequences) != 0) {
 		return fmt.Errorf("whole document cannot share selected writers")
 	}
 	subjects := make(map[topology.SubjectID]bool, len(document.SelectedSubjects))

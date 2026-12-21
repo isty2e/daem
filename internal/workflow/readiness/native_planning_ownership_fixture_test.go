@@ -86,7 +86,7 @@ func (fixture *nativePreparationFixture) persistBefore(t *testing.T, before dura
 		t.Fatal("fixture persistence requires an existing exact document")
 	}
 	claims := append([]ownership.Claim(nil), extra...)
-	index, err := journaldocument.IndexSnapshotForClaims(t.Context(), before, journaldocument.NativeClaims)
+	index, err := journaldocument.IndexSnapshot(t.Context(), before)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
@@ -32,7 +31,7 @@ func marshalRecoveryJournal(journal recoveryJournal, stateEncoder durable.Snapsh
 	return encodeRecoveryJournal(journal, before, after)
 }
 
-func TestRecoveryJournalV15GoldenBytesAndFingerprint(t *testing.T) {
+func TestRecoveryJournalGoldenBytesAndFingerprint(t *testing.T) {
 	t.Parallel()
 
 	journal := defaultRecoveryJournal()
@@ -41,8 +40,7 @@ func TestRecoveryJournalV15GoldenBytesAndFingerprint(t *testing.T) {
 		t.Fatalf("marshalRecoveryJournal() error = %v", err)
 	}
 
-	wantContent := []byte(strings.ReplaceAll(legacyV14StateV9Golden, `"version": 9`, `"version": 10`))
-	wantContent = bytes.Replace(wantContent, []byte(`"version": 14`), []byte(`"version": 15`), 1)
+	wantContent := []byte(ordinaryGolden)
 	if !bytes.Equal(content, wantContent) {
 		t.Fatalf("journal bytes changed:\n%s", content)
 	}
@@ -54,13 +52,13 @@ func TestRecoveryJournalV15GoldenBytesAndFingerprint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("recoveryJournalAuthorityFingerprint() error = %v", err)
 	}
-	const wantFingerprint = "sha256:ba3def4bc4eac380ecf9c291ff89db29d49afbeea0a669d875f5284fba3e62b7"
+	const wantFingerprint = "sha256:89fe2b1cc60d65eec6a43aec1c01380833d6229eb91d1381e570e5bf1254557f"
 	if fingerprint != wantFingerprint {
 		t.Fatalf("journal fingerprint = %q, want %q", fingerprint, wantFingerprint)
 	}
 }
 
-func TestRecoveryJournalV15PersistsRemovalTransitionAuthority(t *testing.T) {
+func TestRecoveryJournalPersistsRemovalTransitionAuthority(t *testing.T) {
 	t.Parallel()
 
 	removedEntry := defaultRecoveryEntry()
@@ -96,7 +94,7 @@ func TestRecoveryJournalV15PersistsRemovalTransitionAuthority(t *testing.T) {
 	}
 }
 
-func TestRecoveryJournalV15PathDTOConversionOwnsExplicitZeroMode(t *testing.T) {
+func TestRecoveryJournalPathDTOConversionOwnsExplicitZeroMode(t *testing.T) {
 	t.Parallel()
 
 	zero := recovery.PermissionMode(0)
@@ -124,9 +122,8 @@ func TestRecoveryJournalV15PathDTOConversionOwnsExplicitZeroMode(t *testing.T) {
 	}
 }
 
-// Retain old authority bytes independently from the current writer golden.
-const legacyV14StateV9Golden = `{
-  "version": 14,
+const ordinaryGolden = `{
+  "version": 23,
   "operation_id": "20260625T000000.000000000Z-apply",
   "operation": "apply",
   "created_at": "2026-06-25T00:00:00Z",
@@ -172,7 +169,7 @@ const legacyV14StateV9Golden = `{
     }
   ],
   "statefile_before": {
-    "version": 9,
+    "version": 10,
     "managed_paths": [
       {
         "subject": {
@@ -198,7 +195,7 @@ const legacyV14StateV9Golden = `{
     "host_route_attempts": []
   },
   "statefile_after": {
-    "version": 9,
+    "version": 10,
     "managed_paths": [
       {
         "subject": {

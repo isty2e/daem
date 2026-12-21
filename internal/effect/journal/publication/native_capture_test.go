@@ -353,7 +353,7 @@ func TestCaptureNativeJournalPublishesAndReloadsActualSelectedWork(t *testing.T)
 				t.Fatal(err)
 			}
 			if _, err := journalrecord.DecodeOrdinarySnapshot(t.Context(), snapshot, captured.CaptureResult().JournalPath, input.options.StateCodec); err == nil {
-				t.Fatal("default journal15 reader admitted native16")
+				t.Fatal("default ordinary journal reader admitted native")
 			}
 			document := captured.Documents()[0]
 			original, mode := document.Original()
@@ -734,7 +734,7 @@ func TestCaptureNativeJournalInventoryFamilyAdmission(t *testing.T) {
 				if err != nil || captured.Validate() != nil || len(captured.Documents()) != 1 {
 					t.Fatalf("inert legacy residue prevented native publication/reload: %v", err)
 				}
-				if err := journalinventory.RequireClear(t.Context(), input.paths.RecoveryDir, journalinventory.Options{Filesystem: filesystem, StateCodec: input.options.StateCodec, PhysicalPathBudget: input.batch.budget, Decoder: decodeNativeCaptureInventoryJournal}); !errors.Is(err, journalinventory.ErrInterruptedApply) {
+				if err := journalinventory.RequireClear(t.Context(), input.paths.RecoveryDir, journalinventory.Options{Filesystem: filesystem, StateCodec: input.options.StateCodec, PhysicalPathBudget: input.batch.budget, Decoder: journalinventory.FamilyDecoder(input.options.StateCodec, false)}); !errors.Is(err, journalinventory.ErrInterruptedApply) {
 					t.Fatalf("published native journal was not recognized as active: %v", err)
 				}
 			} else {

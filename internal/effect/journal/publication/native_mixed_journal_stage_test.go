@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
-
 	journalqualification "github.com/isty2e/daem/internal/effect/journal/qualification"
 
 	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
@@ -306,7 +304,7 @@ func TestNativeMixedJournalAllowsEmptyOrdinaryBackupSource(t *testing.T) {
 }
 
 func TestNativeMixedJournalRefusesMisjoinedFactsBeforeWriter(t *testing.T) {
-	for _, change := range []string{"operation", "time", "provenance", "before state", "after state", "source identity", "missing backup", "changed backup", "extra backup", "invalid native", "combined bytes", "combined entries"} {
+	for _, change := range []string{"time", "source identity", "missing backup", "changed backup", "extra backup", "invalid native", "combined bytes", "combined entries"} {
 		t.Run(change, func(t *testing.T) {
 			fixture := mixedStageFixture(t)
 			budget := imageBudget(t)
@@ -314,62 +312,18 @@ func TestNativeMixedJournalRefusesMisjoinedFactsBeforeWriter(t *testing.T) {
 			journal := fixture.journal
 			comparisons := []journaldocument.Comparison{fixture.comparison}
 			switch change {
-			case "operation", "time", "provenance", "before state", "after state":
+			case "time":
 				basis, err := fixture.journal.OrdinaryCaptureBasis()
 				if err != nil {
 					t.Fatal(err)
 				}
-				authority, err := namespacetest.LegacyRoot(t, fixture.whole.roots, output.RootProject).Root.Authority()
+				roots, err := fixture.whole.roots.Qualify(t.Context(), budget)
 				if err != nil {
 					t.Fatal(err)
 				}
-				manifest, err := authority.Provenance()
+				journal, err = journalrecord.NewNativeCapture(t.Context(), basis.OperationID(), basis.CreatedAt().Add(time.Second), fixture.whole.input.Owner(), roots, basis.Before(), basis.After(), fixture.groups, fixture.whole.envelope.codec)
 				if err != nil {
 					t.Fatal(err)
-				}
-				operationID, created, before, after := basis.OperationID(), basis.CreatedAt(), basis.Before(), basis.After()
-				groups := []journalrecord.SealedDocumentGroup(nil)
-				control, err := journalrecord.NewNativeCapture(operationID, created, fixture.whole.input.Owner(), manifest, before, after, groups)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := control.WithOrdinaryEvidence(source.record); err != nil {
-					t.Fatal("frozen header-only control did not admit matching ordinary evidence", err)
-				}
-				switch change {
-				case "operation":
-					operationID = "other"
-				case "time":
-					created = created.Add(time.Second)
-				case "provenance":
-					// Isolate the header join from contradictory project-alias facts.
-					other := nativeNamespaceRoot(t, t.TempDir())
-					otherAuthority, err := other.Root.Authority()
-					if err != nil {
-						t.Fatal(err)
-					}
-					otherProvenance, err := otherAuthority.Provenance()
-					if err != nil {
-						t.Fatal(err)
-					}
-					if manifest.ObjectFingerprint() == otherProvenance.ObjectFingerprint() {
-						t.Fatal("foreign root fixture reused the captured object fingerprint")
-					}
-					manifest, err = rootedpath.NewAuthorityProvenance(manifest.PhysicalRoot(), otherProvenance.ObjectFingerprint(), manifest.MountFingerprint())
-					if err != nil {
-						t.Fatal(err)
-					}
-				case "before state":
-					before = durable.EmptySnapshot()
-				case "after state":
-					after = durable.EmptySnapshot()
-				}
-				journal, err = journalrecord.NewNativeCapture(operationID, created, fixture.whole.input.Owner(), manifest, before, after, groups)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := journal.WithOrdinaryEvidence(source.record); err == nil {
-					t.Fatal("foreign capture header passed the ordinary evidence join")
 				}
 			case "source identity":
 				source.identity = artifact.ExactIdentity{}

@@ -12,7 +12,6 @@ import (
 	journalnamespace "github.com/isty2e/daem/internal/effect/journal/namespace"
 	"github.com/isty2e/daem/internal/effect/journal/namespace/namespacetest"
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
-	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
@@ -148,10 +147,7 @@ func nativeOrderCaptureInput(t *testing.T, scope target.Scope) (nativeCaptureTes
 	if err != nil {
 		t.Fatal(err)
 	}
-	alias, err := journalrecord.PiOrderDocumentAlias(scope)
-	if err != nil {
-		t.Fatal(err)
-	}
+	alias := selectedPiDocument(t, order).DocumentAddress()
 	host := filepath.Join(selectedRoot.SelectedPath, filepath.FromSlash(alias.AggregateRoot().RelativePath()))
 	requireWholeGroupWrite(t, host, loaded.Document.Content(), 0o644)
 	batch, err := ObserveNativeDocuments(t.Context(), journalobservation.Input{Owner: owner, Before: before, Aliases: []aggregate.DocumentAddress{alias}, Roots: roots, Protection: namespacetest.Reservations(t), Filesystem: journalTestFilesystem(), Registry: reader, Limits: fixture.read.Limits, Budget: budget})

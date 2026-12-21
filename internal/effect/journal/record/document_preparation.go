@@ -74,7 +74,7 @@ func reconstructNativeDocumentComparison(ctx context.Context, record nativeDocum
 		}
 		participants = append(participants, participant)
 	}
-	candidate, err := record.replay.reconstruct(ctx, input, participants)
+	candidate, err := record.Sequences.reconstruct(ctx, input, participants)
 	if err != nil {
 		return journaldocument.Comparison{}, err
 	}
@@ -83,7 +83,7 @@ func reconstructNativeDocumentComparison(ctx context.Context, record nativeDocum
 	for _, selection := range selections {
 		relations = append(relations, selection.DocumentAddress())
 	}
-	sequenceDocuments, err := record.replay.documents()
+	sequenceDocuments, err := record.Sequences.documents()
 	if err != nil {
 		return journaldocument.Comparison{}, err
 	}

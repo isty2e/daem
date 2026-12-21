@@ -115,7 +115,7 @@ func (alias DocumentAlias) Location() (configuration.AliasLocation, error) {
 	if !alias.initialized {
 		return configuration.AliasLocation{}, fmt.Errorf("recorded document alias is required")
 	}
-	return alias.facts.location, nil
+	return alias.facts.binding.Location(), nil
 }
 
 func (alias DocumentAlias) Binding() (configuration.AliasBinding, bool) {
@@ -156,13 +156,6 @@ func (alias DocumentAlias) RequireObservations(current mutation.DirectoryEntryAu
 		return err
 	}
 	return matchRetainedNativeObservation(alias.facts.before, current)
-}
-
-func (document Document) PiQualification() (PiQualification, bool, error) {
-	if err := document.require(); err != nil {
-		return PiQualification{}, false, err
-	}
-	return document.record.piQualification()
 }
 
 func (document Document) Removal() (recovery.DocumentRemoval, bool, error) {

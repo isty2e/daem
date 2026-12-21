@@ -35,8 +35,11 @@ type selectedGroupCaptureFixture struct {
 
 func (capture selectedGroupCaptureFixture) recordForGroups(t *testing.T, groups []journalrecord.SealedDocumentGroup) journalrecord.Native {
 	t.Helper()
-	manifest, roots := native17FixtureRoots(t, capture.roots, capture.input.Budget())
-	journal, err := journalrecord.NewNative17Capture(t.Context(), capture.input.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), capture.input.Owner(), manifest, roots, capture.fixture.before, capture.fixture.after, groups, capture.fixture.codec)
+	roots, err := capture.roots.Qualify(t.Context(), capture.input.Budget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := journalrecord.NewNativeCapture(t.Context(), capture.input.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), capture.input.Owner(), roots, capture.fixture.before, capture.fixture.after, groups, capture.fixture.codec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +96,7 @@ func selectedCaptureFixture(t *testing.T, fixture nativeRecordFixture, original 
 	if order != nil {
 		input.sequences = []selecteddoc.SelectedDocumentEdit{selectedPiDocument(t, *order)}
 	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(t.Context(), fixture.before, fixture.after, journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshots(t.Context(), fixture.before, fixture.after)
 	if err != nil {
 		t.Fatal(err)
 	}

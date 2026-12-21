@@ -50,11 +50,10 @@ func newStateReleaseFixture(t *testing.T) stateReleaseFixture {
 	requireNoError(t, os.WriteFile(paths.State, before, 0o600))
 	input := journalrecord.ManagementReleaseInput{
 		OperationID: "release-state", Owner: owner,
-		Controls: []journalrecord.ReleaseControl{{
-			Role: journalrecord.ReleaseState, Namespace: owner.StatefileAuthority(), BeforeMode: 0o600,
+		Storage: journalrecord.StateStorage{
+			Parent: parent, BeforeBytes: int64(len(before)), AfterBytes: int64(len(after)), BeforeMode: 0o600,
 			BeforeSHA256: journalrecord.Fingerprint(before), AfterSHA256: journalrecord.Fingerprint(after),
-		}},
-		Storage: &journalrecord.StateStorage{Parent: parent, BeforeBytes: int64(len(before)), AfterBytes: int64(len(after))},
+		},
 	}
 	entry, err := rootedpath.BindSelectedEntryAuthorityBounded(root, dir, filepath.Join(paths.RecoveryDir, input.OperationID), physicalwork.MaximumPhysicalPathDepth, work)
 	requireNoError(t, err)
@@ -78,10 +77,8 @@ func TestManagementReleaseImageJournal(t *testing.T) {
 	ctx := t.Context()
 	f := newStateReleaseFixture(t)
 	for _, size := range []int64{0, -1, journalrecord.MaximumReleaseStateBytes + 1} {
-		storage := *f.input.Storage
-		storage.BeforeBytes = size
 		input := f.input
-		input.Storage = &storage
+		input.Storage.BeforeBytes = size
 		if _, err := journalrecord.NewManagementRelease(input); err == nil {
 			t.Fatalf("accepted before image size %d", size)
 		}
@@ -314,7 +311,7 @@ func TestManagementReleaseStateLostAfterWitness(t *testing.T) {
 
 func TestManagementReleaseRetainsExistingState(t *testing.T) {
 	f := newCarrierReleaseFixture(t)
-	f.input.Controls[0].AfterSHA256 = ""
+	f.input.Storage.AfterSHA256 = ""
 	f.input.Storage.AfterBytes = 0
 	delete(f.images, journalrecord.StateAfterName)
 	before, err := os.Stat(f.paths.State)

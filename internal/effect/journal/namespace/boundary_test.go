@@ -97,11 +97,18 @@ func TestEndpointAnchorsCannotAuthorizeUnrelatedAliasGroups(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					relative, err := rootedpath.NewRelativeDestination("sibling.json")
+					coordinate, err := configuration.NewDirectoryChild("sibling.json")
 					if err != nil {
 						t.Fatal(err)
 					}
-					pin, err := NewWriterPin(provenance, relative)
+					reference := contract.Reference()
+					if mode == "coincident pinned directory" {
+						reference, err = configuration.RootReferenceForScope(target.TargetCodex, target.ScopeGlobal)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					pin, err := NewBoundWriterPin(reference, provenance, coordinate)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -109,11 +116,7 @@ func TestEndpointAnchorsCannotAuthorizeUnrelatedAliasGroups(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					var recorded []RecordedAlias
-					for _, input := range inputs {
-						recorded = append(recorded, RecordedAlias{Address: input.address, Location: input.location()})
-					}
-					value, observationErr = Reobserve(t.Context(), recorded, roots, fixtureProtection(t), reader, budget, pin)
+					value, observationErr = Reobserve(t.Context(), inputs, roots, fixtureProtection(t), reader, budget, pin)
 				} else {
 					value, observationErr = Observe(t.Context(), aliases, roots, fixtureProtection(t), reader, budget)
 				}
@@ -173,9 +176,13 @@ func TestAliasRouteUsesItsAdmittedRootRelativeDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	inputs, err := currentAliasInputs(t.Context(), []aggregate.DocumentAddress{nativeNamespaceAddress(t, target.TargetClaudeCode, target.ScopeGlobal, "~/.claude/settings.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	alias := Alias{
-		address: nativeNamespaceAddress(t, target.TargetClaudeCode, target.ScopeGlobal, "~/.claude/settings.json"),
-		root:    qualified.grants[reference], relative: relative,
+		selection: inputs[0],
+		root:      qualified.grants[reference], relative: relative,
 	}
 	observed, err := alias.ObserveRoute(t.Context(), budget)
 	if err != nil {
@@ -210,35 +217,16 @@ func TestWriterPinRetainsOnlyItsObservedSelectedRoot(t *testing.T) {
 	if _, bound := pin.RootReference(); !bound {
 		t.Fatal("fresh observation did not retain its selected root reference")
 	}
-	child, directory := pin.Coordinate().DirectoryChild()
-	if !directory {
-		t.Fatal("directory fixture produced a point-self writer")
-	}
-	relative, err := rootedpath.NewRelativeDestination(child)
+	recorded, err := currentAliasInputs(t.Context(), []aggregate.DocumentAddress{alias})
 	if err != nil {
 		t.Fatal(err)
-	}
-	pin, err = NewWriterPin(pin.Provenance(), relative)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var recorded []RecordedAlias
-	for _, alias := range original.Aliases() {
-		recorded = append(recorded, RecordedAlias{Address: alias.Address(), Location: alias.Location()})
 	}
 	current, err := Reobserve(t.Context(), recorded, roots, fixtureProtection(t), reader, budget, pin)
 	if err != nil || !original.Observation().Equal(current.Observation()) {
 		t.Fatalf("canonical pin lost the selected namespace: %v", err)
 	}
-	if _, inferred := current.WriterPin().RootReference(); inferred {
-		t.Fatal("legacy reobservation inferred a writer reference absent from its record")
-	}
-	bound, err := Reobserve(t.Context(), recorded, roots, fixtureProtection(t), reader, budget, original.WriterPin())
-	if err != nil {
-		t.Fatal(err)
-	}
 	originalReference, _ := original.WriterPin().RootReference()
-	if reference, present := bound.WriterPin().RootReference(); !present || reference != originalReference {
+	if reference, present := current.WriterPin().RootReference(); !present || reference != originalReference {
 		t.Fatal("referenced reobservation lost its recorded reference")
 	}
 	aliases := current.Aliases()
@@ -270,7 +258,7 @@ func TestWriterPinRetainsOnlyItsObservedSelectedRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := NewWriterPin(provenance, relative)
+	foreign, err := NewBoundWriterPin(originalReference, provenance, pin.Coordinate())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,9 +296,6 @@ func TestZeroCustodyValuesCannotAuthorizeWork(t *testing.T) {
 	}
 	if value, err := (RootGrant{}).ObserveRoute(t.Context(), nativeNamespaceAddress(t, target.TargetPi, target.ScopeProject, ".pi/settings.json").AggregateRoot(), budget); err == nil || value.Validate() == nil {
 		t.Fatal("zero grant supplied a route observation")
-	}
-	if _, err := NewWriterPin(rootedpath.AuthorityProvenance{}, rootedpath.RelativeDestination{}); err == nil {
-		t.Fatal("zero writer pin was admitted")
 	}
 	reader := &nativeNamespaceReader{RootedReader: journalTestFilesystem()}
 	if value, err := Reobserve(t.Context(), nil, Roots{}, fixtureProtection(t), reader, budget, WriterPin{}); err == nil || value.Observation().Validate() == nil || len(reader.capabilities) != 0 {

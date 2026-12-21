@@ -25,7 +25,7 @@ type managementReleaseWire struct {
 	OperationID string                 `json:"operation_id"`
 	Owner       recoveryStateAuthority `json:"owner"`
 	Controls    []releaseControlWire   `json:"local_controls"`
-	Storage     *stateStorageWire      `json:"state_storage,omitempty"`
+	Storage     stateStorageWire       `json:"state_storage"`
 	Outputs     *releaseOutputsWire    `json:"outputs,omitempty"`
 	Carriers    *releaseCarriersWire   `json:"carriers,omitempty"`
 }
@@ -37,11 +37,11 @@ type stateStorageWire struct {
 }
 
 type releaseControlWire struct {
-	Role         ReleaseControlRole `json:"role"`
-	Namespace    pathAuthorityDTO   `json:"namespace"`
-	BeforeSHA256 string             `json:"before_sha256"`
-	BeforeMode   uint32             `json:"before_mode"`
-	AfterSHA256  string             `json:"after_sha256"`
+	Role         string           `json:"role"`
+	Namespace    pathAuthorityDTO `json:"namespace"`
+	BeforeSHA256 string           `json:"before_sha256"`
+	BeforeMode   uint32           `json:"before_mode"`
+	AfterSHA256  string           `json:"after_sha256"`
 }
 
 type releaseOutputsWire struct {
@@ -73,20 +73,14 @@ func encodeManagementRelease(input ManagementReleaseInput) ([]byte, error) {
 	wire := managementReleaseWire{
 		Version: ManagementReleaseVersion, Purpose: managementReleasePurpose,
 		OperationID: input.OperationID, Owner: persistedReleaseOwner(input.Owner),
-		Controls: make([]releaseControlWire, 0, len(input.Controls)),
-	}
-	if storage := input.Storage; storage != nil {
-		wire.Version = StateReleaseVersion
-		wire.Storage = &stateStorageWire{
-			Parent:      persistedRecoveryRootProvenance(storage.Parent),
-			BeforeBytes: storage.BeforeBytes, AfterBytes: storage.AfterBytes,
-		}
-	}
-	for _, control := range input.Controls {
-		wire.Controls = append(wire.Controls, releaseControlWire{
-			Role: control.Role, Namespace: *persistedPathAuthority(control.Namespace),
-			BeforeSHA256: control.BeforeSHA256, BeforeMode: uint32(control.BeforeMode), AfterSHA256: control.AfterSHA256,
-		})
+		Storage: stateStorageWire{
+			Parent:      persistedRecoveryRootProvenance(input.Storage.Parent),
+			BeforeBytes: input.Storage.BeforeBytes, AfterBytes: input.Storage.AfterBytes,
+		},
+		Controls: []releaseControlWire{{
+			Role: "state", Namespace: *persistedPathAuthority(input.Owner.StatefileAuthority()),
+			BeforeSHA256: input.Storage.BeforeSHA256, BeforeMode: uint32(input.Storage.BeforeMode), AfterSHA256: input.Storage.AfterSHA256,
+		}},
 	}
 	var err error
 	if input.Outputs != nil {
@@ -96,7 +90,7 @@ func encodeManagementRelease(input ManagementReleaseInput) ([]byte, error) {
 		}
 	}
 	if input.Carriers != nil {
-		content, err := carrierclaim.EncodeReleaseClaimsV28(input.Carriers.Selected)
+		content, err := carrierclaim.EncodeReleaseClaims(input.Carriers.Selected)
 		if err != nil {
 			return nil, err
 		}
@@ -120,14 +114,21 @@ func encodeReleaseOutputs(outputs ReleaseOutputs) (*releaseOutputsWire, error) {
 	wire := &releaseOutputsWire{Registry: *persistedPathAuthority(outputs.Registry), Unbound: unbound, Documents: []releaseDocumentWire{}}
 	for _, document := range outputs.Selected.Documents() {
 		exact, missing := document.Namespace()
-		var namespace NativeReleaseNamespace
+		var namespace recoveryDocumentObservation
 		if !exact.IsZero() {
-			namespace, err = NewNativeReleaseExactNamespace(exact)
+			if err := exact.Validate(); err != nil {
+				return nil, err
+			}
+			namespace = recoveryDocumentObservation{Kind: "exact", Authority: persistedPathAuthority(exact)}
 		} else {
-			namespace, err = NewNativeReleaseProvisionalNamespace(missing)
-		}
-		if err != nil {
-			return nil, err
+			if err := missing.Validate(); err != nil {
+				return nil, err
+			}
+			namespace = recoveryDocumentObservation{
+				Kind:               "provisional",
+				Authority:          &pathAuthorityDTO{Key: missing.CandidateKey(), Witness: missing.CandidateWitness()},
+				NamespaceAuthority: persistedPathAuthority(missing.Namespace()),
+			}
 		}
 		before, err := persistedDocumentClaims(document.BeforeClaims())
 		if err != nil {
@@ -138,7 +139,7 @@ func encodeReleaseOutputs(outputs ReleaseOutputs) (*releaseOutputsWire, error) {
 			return nil, err
 		}
 		row := releaseDocumentWire{
-			Destination: document.BindingDestination().String(), Namespace: namespace.value, Before: before, Removed: removed,
+			Destination: document.BindingDestination().String(), Namespace: namespace, Before: before, Removed: removed,
 		}
 		if binding, present := document.BindingBefore().Get(); present {
 			_, retain := document.BindingAfter().Get()
@@ -198,30 +199,31 @@ func decodeManagementRelease(content []byte) (ManagementRelease, error) {
 	if err := decodeRecoveryJSONStrict(content, &wire); err != nil {
 		return ManagementRelease{}, err
 	}
-	if !SupportsManagementReleaseVersion(wire.Version) || (wire.Version == StateReleaseVersion) != (wire.Storage != nil) || wire.Purpose != managementReleasePurpose {
+	if wire.Version != ManagementReleaseVersion || wire.Purpose != managementReleasePurpose {
 		return ManagementRelease{}, fmt.Errorf("invalid management release journal purpose or version")
 	}
 	owner, err := wire.Owner.canonical()
 	if err != nil {
 		return ManagementRelease{}, err
 	}
-	input := ManagementReleaseInput{OperationID: wire.OperationID, Owner: owner}
-	if storage := wire.Storage; storage != nil {
-		parent, err := storage.Parent.canonical()
-		if err != nil {
-			return ManagementRelease{}, err
-		}
-		input.Storage = &StateStorage{Parent: parent, BeforeBytes: storage.BeforeBytes, AfterBytes: storage.AfterBytes}
+	if len(wire.Controls) != 1 || wire.Controls[0].Role != "state" {
+		return ManagementRelease{}, fmt.Errorf("management release requires exactly one State control")
 	}
-	for _, row := range wire.Controls {
-		namespace, err := canonicalPathAuthority(row.Namespace)
-		if err != nil {
-			return ManagementRelease{}, err
-		}
-		input.Controls = append(input.Controls, ReleaseControl{
-			Role: row.Role, Namespace: namespace,
+	row := wire.Controls[0]
+	namespace, err := canonicalPathAuthority(row.Namespace)
+	if err != nil || !namespace.Equal(owner.StatefileAuthority()) {
+		return ManagementRelease{}, fmt.Errorf("management release State differs from its owner namespace")
+	}
+	parent, err := wire.Storage.Parent.canonical()
+	if err != nil {
+		return ManagementRelease{}, err
+	}
+	input := ManagementReleaseInput{
+		OperationID: wire.OperationID, Owner: owner,
+		Storage: StateStorage{
+			Parent: parent, BeforeBytes: wire.Storage.BeforeBytes, AfterBytes: wire.Storage.AfterBytes,
 			BeforeSHA256: row.BeforeSHA256, BeforeMode: fs.FileMode(row.BeforeMode), AfterSHA256: row.AfterSHA256,
-		})
+		},
 	}
 	if wire.Outputs != nil {
 		input.Outputs, err = wire.Outputs.canonical(owner)
@@ -332,9 +334,33 @@ func (wire releaseCarriersWire) canonical(owner stateauthority.Authority) (*Rele
 	if err != nil {
 		return nil, err
 	}
-	selected, err := carrierclaim.DecodeReleaseClaimsV28(wire.Selected, owner)
+	selected, err := carrierclaim.DecodeReleaseClaims(wire.Selected, owner)
 	if err != nil {
 		return nil, err
 	}
 	return &ReleaseCarriers{Registry: registry, Selected: selected}, nil
+}
+
+func persistedReleaseOwner(owner stateauthority.Authority) recoveryStateAuthority {
+	return recoveryStateAuthority{StatefileAuthority: *persistedPathAuthority(owner.StatefileAuthority()), ManifestPath: owner.ManifestPath()}
+}
+
+func releaseClaims(records []recoveryClaimValue) ([]ownership.Claim, error) {
+	claims := make([]ownership.Claim, 0, len(records))
+	for _, record := range records {
+		value, err := canonicalClaimValue(record)
+		if err != nil {
+			return nil, err
+		}
+		claim, present := value.Get()
+		if !present {
+			return nil, fmt.Errorf("release claim arrays cannot contain absent rows")
+		}
+		claims = append(claims, claim)
+	}
+	registry, err := ownership.NewRegistry(claims)
+	if err != nil {
+		return nil, err
+	}
+	return registry.Claims(), nil
 }

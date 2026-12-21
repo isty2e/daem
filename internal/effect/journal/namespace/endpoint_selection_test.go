@@ -106,10 +106,11 @@ func TestCapturedEndpointWitnessCannotBecomeAParentDirectoryGrant(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = selection.Close() })
-	reference, err := output.NewRootReference("selected-endpoint", "endpoint-fixture-v1")
+	inputs, err := currentAliasInputs(t.Context(), []aggregate.DocumentAddress{nativeNamespaceAddress(t, target.TargetClaudeCode, target.ScopeGlobal, "~/.claude.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
+	reference := inputs[0].Binding().RootReference()
 	if _, err := (Roots{}).With(reference, RootSelection{SelectedPath: selection.SelectedPath, Root: selection.Root}); err == nil {
 		t.Fatal("a point selection exposed a reusable parent-directory capability")
 	}
@@ -138,7 +139,11 @@ func TestCapturedEndpointWitnessCannotBecomeAParentDirectoryGrant(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin, err := NewWriterPin(grant.Provenance(), sibling)
+	coordinate, err := configuration.NewDirectoryChild(sibling.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := NewBoundWriterPin(reference, grant.Provenance(), coordinate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,11 +154,7 @@ func TestCapturedEndpointWitnessCannotBecomeAParentDirectoryGrant(t *testing.T) 
 	if routeErr == nil || capability != nil {
 		t.Fatal("a point witness supplied a directory-relative route capability", routeErr)
 	}
-	location, err := configuration.NewPointAliasLocation(reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	alias := Alias{root: grant, location: location}
+	alias := Alias{root: grant, selection: inputs[0]}
 	route, err := alias.ObserveRoute(t.Context(), budget)
 	if err != nil {
 		t.Fatal("point metadata observation required a directory route", err)

@@ -108,7 +108,7 @@ func observeOutputRelease(ctx context.Context, paths daempaths.Paths, barrier re
 	if err != nil {
 		return outputReleasePreparation{}, outputRegistryFailure(err)
 	}
-	registry, err := store.LoadRecordedRegistry(ctx)
+	registry, err := store.LoadProtectionRegistry(ctx)
 	if err != nil {
 		return outputReleasePreparation{}, outputRegistryFailure(err)
 	}

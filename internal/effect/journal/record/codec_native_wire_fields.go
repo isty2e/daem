@@ -2,67 +2,67 @@ package record
 
 import "fmt"
 
-func (record *native17Root) UnmarshalJSON(content []byte) error {
+func (record *nativeRoot) UnmarshalJSON(content []byte) error {
 	if record == nil {
-		return fmt.Errorf("native17 root destination is nil")
+		return fmt.Errorf("native root destination is nil")
 	}
 	if err := requireDocumentEvidenceFields(content, "reference", "kind", "provenance"); err != nil {
 		return err
 	}
-	type wire native17Root
+	type wire nativeRoot
 	var value wire
 	if err := decodeRecoveryJSONStrict(content, &value); err != nil {
 		return err
 	}
-	*record = native17Root(value)
+	*record = nativeRoot(value)
 	return nil
 }
 
-func (record *native17Document) UnmarshalJSON(content []byte) error {
+func (record *nativeDocument) UnmarshalJSON(content []byte) error {
 	if record == nil {
-		return fmt.Errorf("native17 document destination is nil")
+		return fmt.Errorf("native document destination is nil")
 	}
 	if err := requireDocumentEvidenceFields(content, "captured_target", "writer", "aliases", "extent", "selected_subjects", "original", "expected", "exclusive_claims", "binding_intents", "sequences"); err != nil {
 		return err
 	}
-	type wire native17Document
+	type wire nativeDocument
 	var value wire
 	if err := decodeRecoveryJSONStrict(content, &value); err != nil {
 		return err
 	}
-	*record = native17Document(value)
+	*record = nativeDocument(value)
 	return nil
 }
 
-func (record *native17Writer) UnmarshalJSON(content []byte) error {
+func (record *nativeWriter) UnmarshalJSON(content []byte) error {
 	if record == nil {
-		return fmt.Errorf("native17 writer destination is nil")
+		return fmt.Errorf("native writer destination is nil")
 	}
 	if err := requireDocumentEvidenceFields(content, "root", "coordinate"); err != nil {
 		return err
 	}
-	type wire native17Writer
+	type wire nativeWriter
 	var value wire
 	if err := decodeRecoveryJSONStrict(content, &value); err != nil {
 		return err
 	}
-	*record = native17Writer(value)
+	*record = nativeWriter(value)
 	return nil
 }
 
-func (record *native17Alias) UnmarshalJSON(content []byte) error {
+func (record *nativeAlias) UnmarshalJSON(content []byte) error {
 	if record == nil {
-		return fmt.Errorf("native17 alias destination is nil")
+		return fmt.Errorf("native alias destination is nil")
 	}
 	if err := requireDocumentEvidenceFields(content, "address", "root", "coordinate", "policy", "selected_observation", "observed_before"); err != nil {
 		return err
 	}
-	type wire native17Alias
+	type wire nativeAlias
 	var value wire
 	if err := decodeRecoveryJSONStrict(content, &value); err != nil {
 		return err
 	}
-	*record = native17Alias(value)
+	*record = nativeAlias(value)
 	return nil
 }
 

@@ -60,13 +60,10 @@ func captureManagementRelease(ctx context.Context, recoveryDir string, release j
 	if err := work.AdmitTree(cost); err != nil {
 		return journalinventory.ActiveJournal{}, err
 	}
-	if storage, ok := release.StateStorage(); ok {
-		err := work.CheckPhysicalCapacity(func(probe *physicalwork.Budget) error {
-			return reserveReleaseTree(probe, recoveryDir, storage, cost, int64(len(content)))
-		})
-		if err != nil {
-			return journalinventory.ActiveJournal{}, fmt.Errorf("management release needs capacity through retirement: %w", err)
-		}
+	if err := work.CheckPhysicalCapacity(func(probe *physicalwork.Budget) error {
+		return reserveReleaseTree(probe, recoveryDir, release.StateStorage(), cost, int64(len(content)))
+	}); err != nil {
+		return journalinventory.ActiveJournal{}, fmt.Errorf("management release needs capacity through retirement: %w", err)
 	}
 
 	capability, err := entry.Acquire()

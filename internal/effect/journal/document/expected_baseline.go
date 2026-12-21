@@ -40,14 +40,7 @@ func (index SnapshotIndex) WholePath(subject topology.SubjectID) (durable.Manage
 	return row, found
 }
 
-type WholeFileModeBaseline uint8
-
-const (
-	RecordedStateMode WholeFileModeBaseline = iota
-	PreserveExistingMode
-)
-
-func (indexes SnapshotIndexes) ValidateExpectedBaselines(ctx context.Context, groups []StateGroup, codecs aggregate.CodecCatalog, images []ImageIdentity, modeBaseline WholeFileModeBaseline) error {
+func (indexes SnapshotIndexes) ValidateExpectedBaselines(ctx context.Context, groups []StateGroup, codecs aggregate.CodecCatalog, images []ImageIdentity) error {
 	if ctx == nil {
 		return fmt.Errorf("document state context is required")
 	}
@@ -99,7 +92,7 @@ func (indexes SnapshotIndexes) ValidateExpectedBaselines(ctx context.Context, gr
 					}
 				}
 				wantMode := row.FileMode().Perm()
-				if original := comparison.BeforeMode(); modeBaseline == PreserveExistingMode && original != nil {
+				if original := comparison.BeforeMode(); original != nil {
 					wantMode = original.FileMode()
 				}
 				if !file || image.digest != row.ContentHash() || mode.FileMode() != wantMode {

@@ -56,12 +56,9 @@ func TestNativeMissingHistoryDoesNotUseNewPromotionEnvelopeForStoredRecords(t *t
 		if err != nil {
 			t.Fatal(err)
 		}
-		group := recoveryDocumentGroup{
-			CapturedTarget: observed,
-			Aliases:        []recoveryDocumentAlias{{Address: persistedDocumentAlias(fixture.alias), ObservedBefore: observed}},
-			BindingIntents: []recoveryDocumentBindingIntent{encoded},
-		}
-		intents, err := group.canonicalBindingIntents(t.Context(), fixture.owner)
+		group := nativeDocumentBody{CapturedTarget: observed, BindingIntents: []recoveryDocumentBindingIntent{encoded}}
+		aliases := []documentAliasFacts{{address: fixture.alias, before: observed}}
+		intents, err := canonicalDocumentBindingIntents(t.Context(), group, aliases, fixture.owner, nil)
 		if valid && (err != nil || len(intents) != 1 || !intents[0].Equal(intent)) {
 			t.Fatalf("matching retained binding became unpromoted: %v", err)
 		}

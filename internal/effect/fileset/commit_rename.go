@@ -6,25 +6,28 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"slices"
 	"strings"
 
-	"github.com/isty2e/daem/internal/contractversion"
-	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 )
 
+type CommitPointPhase string
+
+const (
+	CommitPointBefore CommitPointPhase = "before"
+	CommitPointAfter  CommitPointPhase = "after"
+)
+
 // CommitRename binds one immutable commit-point file to two names in a
 // caller-selected, retained parent. The caller owns the root and leases the
-// parent, transaction evidence and all selected targets through settlement.
+// parent and State directory through settlement.
 type CommitRename struct {
 	root      *rootedpath.CapturedRoot
 	ready     rootedpath.Destination
 	committed rootedpath.Destination
 	parent    string
-	target    FileTarget
 	image     PublicationImage
 	work      PhysicalWorkBudget
 }
@@ -57,29 +60,7 @@ func BindCommitRename(root *rootedpath.CapturedRoot, ready, committed string, co
 			return CommitRename{}, err
 		}
 	}
-	rename.target = FileTarget{
-		path: filepath.Join(rename.parent, committed), content: slices.Clone(content), write: true, commitPoint: true,
-	}
 	return rename, nil
-}
-
-// Commit publishes the selected controls and moves the retained file last.
-// It never replaces either name or removes the retained file on rollback.
-func (rename CommitRename) Commit(ctx context.Context, input FileSetInput, expected []RecoveryTarget) error {
-	stateDir, rows, err := rename.selection(ctx, input.StateDir, expected)
-	if err != nil {
-		return err
-	}
-	for _, control := range rows {
-		if pathsOverlap(control.Path, transactionDir(stateDir)) {
-			return fmt.Errorf("%w: control overlaps transaction evidence", ErrRecoveryIntentMismatch)
-		}
-	}
-	if phase, _, err := rename.observe(ctx); err != nil || phase != CommitPointBefore {
-		return errors.Join(fmt.Errorf("fresh commit rename requires its ready file"), err)
-	}
-	input = FileSetInput{StateDir: stateDir, Targets: append(slices.Clone(input.Targets), rename.target)}
-	return commitWithOperationsIntentVersion(ctx, input, operations{commitRename: &rename}, contractversion.MetadataTransaction, false, rows)
 }
 
 // CommitWitness advances only the phase file after the caller has persisted
@@ -89,7 +70,7 @@ func (rename CommitRename) CommitWitness(ctx context.Context, stateDir string, f
 	if err != nil || phase != CommitPointBefore {
 		return mutationfs.CommitOutcome{}, errors.Join(fmt.Errorf("%w: commit requires its ready witness", ErrRecoveryIntentMismatch), err)
 	}
-	outcome, err := rename.moveWithOutcome(ctx, CommitPointAfter, filesystem)
+	outcome, err := rename.advance(ctx, filesystem)
 	if err != nil {
 		return outcome, err
 	}
@@ -97,15 +78,6 @@ func (rename CommitRename) CommitWitness(ctx context.Context, stateDir string, f
 		return outcome, fmt.Errorf("witness rename has outcome %q", outcome.State())
 	}
 	return outcome, rename.ConfirmWitness(ctx, stateDir, CommitPointAfter)
-}
-
-// InspectRecovery previews a pending, exact file set without settling it.
-func (rename CommitRename) InspectRecovery(ctx context.Context, stateDir string, expected []RecoveryTarget) (RecoveryDisposition, error) {
-	_, marker, err := rename.pendingMarker(ctx, stateDir, expected)
-	if err != nil {
-		return "", err
-	}
-	return (operations{commitRename: &rename}).previewDisposition(ctx, marker)
 }
 
 // ObserveSettled reads the phase only with a clear fence, without acquiring
@@ -122,26 +94,7 @@ func (rename CommitRename) ObserveSettled(ctx context.Context, stateDir string) 
 	return phase, err
 }
 
-// ConfirmSettled observes a clear fence and persists absence at the shared
-// file-set parent before any following registry effects or journal retirement.
-func (rename CommitRename) ConfirmSettled(ctx context.Context, stateDir string) (_ CommitPointPhase, resultErr error) {
-	root, err := rename.openCleanupRoot(ctx, stateDir)
-	if err != nil {
-		return "", err
-	}
-	defer func() { resultErr = errors.Join(resultErr, root.root.Close()) }()
-	phase, err := rename.ObserveSettled(ctx, root.authority.PhysicalRoot())
-	if err != nil {
-		return "", err
-	}
-	if err := root.confirmAbsent(ctx, commitCleanupName); err != nil {
-		return "", err
-	}
-	return phase, nil
-}
-
 // ConfirmWitness persists the selected file and its sibling's absence.
-// Unlike Recover it neither claims nor settles a pending file set.
 func (rename CommitRename) ConfirmWitness(ctx context.Context, stateDir string, expected CommitPointPhase) error {
 	phase, err := rename.ObserveSettled(ctx, stateDir)
 	if err != nil || phase != expected {
@@ -165,22 +118,6 @@ func (rename CommitRename) ConfirmWitness(ctx context.Context, stateDir string, 
 	return rename.confirm(ctx, phase)
 }
 
-// Recover settles a still-pending file set in the direction the caller qualified.
-func (rename CommitRename) Recover(ctx context.Context, stateDir string, expected []RecoveryTarget, approved RecoveryDisposition) (CommitPointPhase, error) {
-	if approved != RecoveryRollback && approved != RecoveryFinalize {
-		return "", fmt.Errorf("%w: retained commit recovery requires a selected disposition", ErrRecoveryIntentMismatch)
-	}
-	canonical, marker, err := rename.pendingMarker(ctx, stateDir, expected)
-	if err != nil {
-		return "", err
-	}
-	ops := operations{commitRename: &rename, approvedRecovery: approved}
-	if err := recoverLoadedFileSet(ctx, canonical, marker, ops); err != nil {
-		return "", err
-	}
-	return rename.ObserveSettled(ctx, canonical)
-}
-
 func (rename CommitRename) canonicalStateDir(ctx context.Context, stateDir string) (string, error) {
 	if ctx == nil || rename.root == nil {
 		return "", fmt.Errorf("file-set commit rename requires context and bound authority")
@@ -196,67 +133,6 @@ func (rename CommitRename) canonicalStateDir(ctx context.Context, stateDir strin
 		return "", fmt.Errorf("%w: commit rename overlaps disposable file-set evidence", ErrRecoveryIntentMismatch)
 	}
 	return canonical, nil
-}
-
-func (rename CommitRename) selection(ctx context.Context, stateDir string, expected []RecoveryTarget) (string, map[string]RecoveryTarget, error) {
-	canonical, err := rename.canonicalStateDir(ctx, stateDir)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := admitFileSetTargetCount(len(expected) + 1); err != nil {
-		return "", nil, err
-	}
-	witness := RecoveryTarget{Path: rename.target.path, AfterHash: rename.image.Hash(), Write: true, CommitPoint: true}
-	targets, err := canonicalRecoveryTargetsWithResolver(append(slices.Clone(expected), witness), func(path string) (string, error) {
-		return mutation.CanonicalDirectoryEntryPathBounded(path, mutationfs.MaximumPhysicalPathDepth, rename.work)
-	})
-	if err != nil {
-		return "", nil, err
-	}
-	for _, control := range targets {
-		if control == witness {
-			continue
-		}
-		if control.CommitPoint || pathsOverlap(control.Path, rename.parent) || pathsOverlap(control.Path, commitCleanupPath(canonical)) {
-			return "", nil, fmt.Errorf("%w: control overlaps commit rename authority", ErrRecoveryIntentMismatch)
-		}
-	}
-	return canonical, targets, nil
-}
-
-// Both preview and leased recovery require the complete private evidence set.
-// Only a separately qualified terminal seal permits missing members.
-func (rename CommitRename) pendingMarker(ctx context.Context, stateDir string, expected []RecoveryTarget) (_ string, _ transactionMarker, resultErr error) {
-	canonical, targets, err := rename.selection(ctx, stateDir, expected)
-	if err != nil {
-		return "", transactionMarker{}, err
-	}
-	if err := observeCommitCleanupFence(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work); err != nil {
-		return "", transactionMarker{}, err
-	}
-	if err := rejectAbandonedFileSetResidueWithBudget(ctx, canonical, mutationfs.MaximumPhysicalPathDepth, rename.work); err != nil {
-		return "", transactionMarker{}, err
-	}
-
-	root, err := rename.openCleanupRoot(ctx, canonical)
-	if err != nil {
-		return "", transactionMarker{}, err
-	}
-	defer func() { resultErr = errors.Join(resultErr, root.root.Close()) }()
-	marker, digests, err := root.readMarker(ctx)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", transactionMarker{}, fmt.Errorf("%w: selected local transaction is no longer pending: %w", ErrRecoveryIntentMismatch, err)
-	}
-	if err != nil {
-		return "", transactionMarker{}, err
-	}
-	if err := matchFileSetIntent(marker, targets); err != nil {
-		return "", transactionMarker{}, err
-	}
-	if _, err := root.inspectEntries(ctx, digests, false); err != nil {
-		return "", transactionMarker{}, err
-	}
-	return canonical, marker, nil
 }
 
 func pathsOverlap(left, right string) bool {
@@ -302,31 +178,19 @@ func (rename CommitRename) readSlot(ctx context.Context, destination rootedpath.
 	return identity, true, nil
 }
 
-func (rename CommitRename) move(ctx context.Context, to CommitPointPhase) error {
-	_, err := rename.moveWithOutcome(ctx, to, storagecommit.Adapter{})
-	return err
-}
-
-func (rename CommitRename) moveWithOutcome(ctx context.Context, to CommitPointPhase, filesystem mutationfs.RootedEntryCommitter) (mutationfs.CommitOutcome, error) {
+func (rename CommitRename) advance(ctx context.Context, filesystem mutationfs.RootedEntryCommitter) (mutationfs.CommitOutcome, error) {
 	phase, identity, err := rename.observe(ctx)
 	if err != nil {
 		return mutationfs.CommitOutcome{}, err
 	}
-	if phase == to {
-		if to == CommitPointBefore {
-			return mutationfs.CommitOutcome{}, nil
-		}
+	if phase != CommitPointBefore {
 		return mutationfs.CommitOutcome{}, fmt.Errorf("%w: commit rename is already committed", ErrRecoveryIntentMismatch)
 	}
-	source, destination := rename.ready, rename.committed
-	if to == CommitPointBefore {
-		source, destination = destination, source
-	}
-	capability, err := rename.root.AcquireBounded(source, mutationfs.MaximumPhysicalPathDepth, rename.work)
+	capability, err := rename.root.AcquireBounded(rename.ready, mutationfs.MaximumPhysicalPathDepth, rename.work)
 	if err != nil {
 		return mutationfs.CommitOutcome{}, err
 	}
-	return filesystem.RenameRootedEntry(ctx, capability, destination.Relative().Path(), identity)
+	return filesystem.RenameRootedEntry(ctx, capability, rename.committed.Relative().Path(), identity)
 }
 
 func (rename CommitRename) confirm(ctx context.Context, phase CommitPointPhase) error {
@@ -346,36 +210,4 @@ func (rename CommitRename) confirm(ctx context.Context, phase CommitPointPhase) 
 		return errors.Join(fmt.Errorf("commit rename did not confirm the selected phase"), err)
 	}
 	return nil
-}
-
-func (ops operations) renameFor(target targetMarker) *CommitRename {
-	if ops.commitRename != nil && target.Path == ops.commitRename.target.path {
-		return ops.commitRename
-	}
-	return nil
-}
-
-// confirmTerminalImages applies only to the retained-witness transaction.
-func (ops operations) confirmTerminalImages(ctx context.Context, marker transactionMarker, phase CommitPointPhase) error {
-	if ops.commitRename == nil {
-		return nil
-	}
-	confirm := ops.confirmControlFile
-	if confirm == nil {
-		confirm = storagecommit.ConfirmRootedFilePersistence
-	}
-
-	for _, target := range marker.Targets {
-		if ops.renameFor(target) != nil {
-			continue
-		}
-		digest := target.Before.Hash
-		if phase == CommitPointAfter && target.Write {
-			digest = target.AfterHash
-		}
-		if err := requireControlImage(ctx, target.Path, digest, 0, ops.commitRename.work, confirm); err != nil {
-			return fmt.Errorf("confirm terminal file-set control %q: %w", target.Path, err)
-		}
-	}
-	return ops.commitRename.confirm(ctx, phase)
 }

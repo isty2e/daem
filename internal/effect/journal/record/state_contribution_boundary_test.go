@@ -13,7 +13,7 @@ import (
 	aggregatecodec "github.com/isty2e/daem/internal/realization/aggregate/codec"
 )
 
-func TestJournalV15RefusesNativeSnapshotsDespiteExplicitStateCodec(t *testing.T) {
+func TestOrdinaryJournalRefusesNativeSnapshotsDespiteExplicitStateCodec(t *testing.T) {
 	set := blockedJournalDesiredSet(t, "ordinary")
 	parsed, err := configdocument.Parse(t.Context(), []byte(`{"value":true}`), configdocument.JSON, configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 16})
 	if err != nil {

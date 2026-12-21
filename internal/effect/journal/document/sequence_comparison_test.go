@@ -10,7 +10,6 @@ import (
 	"github.com/isty2e/daem/internal/output"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/aggregate/compose"
-	piconfig "github.com/isty2e/daem/internal/realization/configrelation/pi"
 )
 
 func sequencePermutation(t *testing.T, before, expected string, field string, positions ...int) configdocument.JSONArrayEdit {
@@ -149,53 +148,28 @@ func TestNativeComparisonKeepsMembershipAndOrderInOneArrayPhase(t *testing.T) {
 	}
 }
 
-func TestGenericArrayInverseRetainsLegacyPiPermutationEffects(t *testing.T) {
-	beforeBytes := []byte("{\n \"packages\":[\"npm:b\", {\"source\":\"./local\",\"extensions\":[\"*.ts\"]}, \"npm:a\"],\"outside\":1\n}")
-	before, err := piconfig.Parse(beforeBytes)
+func TestPiRestorationPreservesPostInstallRowsAndIndependentEdits(t *testing.T) {
+	const before = `{"packages":["npm:b", {"source":"npm:a","opaque":{"n":1e999}}],"outside":1}`
+	const expected = `{"packages":[{"source":"npm:a","opaque":{"n":1e999}}, "npm:b"],"outside":1,"model":"fast"}`
+	mode := recovery.PermissionMode(0o600)
+	order := comparisonOrder(t, before, expected, 1, 0)
+	comparison, err := document.NewSelectedComparison(t.Context(), comparisonInput(before, expected, &mode, &mode),
+		[]compose.Participant{comparisonParticipant(t, "model")}, []configdocument.JSONArrayEdit{order})
 	if err != nil {
 		t.Fatal(err)
 	}
-	expectedBytes, _, err := before.PermutePackageRows([]int{2, 1, 0})
+
+	current := aggregate.ExistingDocument([]byte(`{"outside":2,"\u0070ackages":[{"source":"npm:a","opaque":{"n":1e999}}, "npm:b"],"model":"fast"}`))
+	restored, err := comparison.RestoreBefore(t.Context(), current, &mode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected, err := piconfig.Parse(expectedBytes)
-	if err != nil {
-		t.Fatal(err)
+	want := `{"outside":2,"\u0070ackages":["npm:b", {"source":"npm:a","opaque":{"n":1e999}}]}`
+	if !bytes.Equal(bytes.TrimSpace(restored.Document().Content()), []byte(want)) {
+		t.Fatalf("unexpected restored settings: %q", restored.Document().Content())
 	}
-	legacy, err := piconfig.NewPackagePermutation(before, expected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	neutral := comparisonOrder(t, string(beforeBytes), string(expectedBytes), 2, 1, 0)
-	currentBytes := bytes.Replace(expectedBytes, []byte(`"outside":1`), []byte(`"outside":2`), 1)
-	current, err := piconfig.Parse(currentBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldRestored, oldChanged, oldErr := legacy.Restore(current)
-	limits := configdocument.Limits{MaximumBytes: 4096, MaximumDepth: 32}
-	loaded, err := configdocument.Parse(t.Context(), currentBytes, configdocument.JSON, limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	newRestored, newChanged, newErr := neutral.Restore(t.Context(), loaded)
-	if oldErr != nil || newErr != nil || oldChanged != newChanged || !bytes.Equal(oldRestored, newRestored.Bytes()) {
-		t.Fatal("native16 Pi inverse and neutral array inverse differ", oldErr, newErr)
-	}
-	foreignBytes := bytes.Replace(currentBytes, []byte(`"*.ts"`), []byte(`"*.js"`), 1)
-	foreign, err := piconfig.Parse(foreignBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := legacy.Restore(foreign); err == nil {
-		t.Fatal("legacy parity fixture does not discriminate foreign-row changes")
-	}
-	foreignLoaded, err := configdocument.Parse(t.Context(), foreignBytes, configdocument.JSON, limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if restored, changed, err := neutral.Restore(t.Context(), foreignLoaded); err == nil || changed || restored.Bytes() != nil {
-		t.Fatal("neutral inverse overwrote a foreign row refused by native16")
+	foreign := aggregate.ExistingDocument(bytes.Replace(current.Content(), []byte("1e999"), []byte("2e999"), 1))
+	if restored, err := comparison.RestoreBefore(t.Context(), foreign, &mode); err == nil || restored.Validate() == nil {
+		t.Fatal("restoration accepted changes to an opaque package option")
 	}
 }

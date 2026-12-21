@@ -134,17 +134,19 @@ func TestPreparedNativeDocumentsRejectMismatchedImagesAndWholeOperation(t *testi
 }
 
 func TestPreparedNativeDocumentsDiscardEarlierGroupOnLaterFailure(t *testing.T) {
-	fixture, decoded, comparison := preparedNativeFixture(t)
-	wire := decoded.native16Record()
+	fixture, _, comparison := preparedNativeFixture(t)
+	wire := fixture.wire(t)
 	late := wire.DocumentGroups[0]
-	late.Aliases = append([]recoveryDocumentAlias(nil), late.Aliases...)
+	late.Aliases = append([]nativeAlias(nil), late.Aliases...)
 	late.Aliases[0].Address.Destination = "@pi-agent/settings.json"
+	late.Aliases[0].Coordinate.Child = "settings.json"
+	late.Writer.Coordinate.Child = "settings.json"
 	late.SelectedSubjects = []persistedSubjectRef{}
 	late.BindingIntents = []recoveryDocumentBindingIntent{}
 	late.ExclusiveClaims = recoveryDocumentClaimSet{Kind: "absent"}
 	late.Original, late.Expected = recoveryDocumentImage{Kind: "absent"}, recoveryDocumentImage{Kind: "absent"}
 	wire.DocumentGroups = append(slices.Clone(wire.DocumentGroups), late)
-	decoded, err := newNative16Value(wire, decoded.owner, decoded.before, decoded.after)
+	decoded, err := wire.reconstruct(t.Context(), fixture.codec)
 	if err != nil {
 		t.Fatal(err)
 	}

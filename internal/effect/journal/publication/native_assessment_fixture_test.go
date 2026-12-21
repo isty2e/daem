@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
+	"github.com/isty2e/daem/internal/encoding/configdocument"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/stateauthority"
@@ -95,11 +98,7 @@ func (setup *nativeAssessmentFixture) publish(t *testing.T) {
 	}
 	fixture := &setup.fixture
 	budget := physicalwork.NewCaptureBudget(nil)
-	manifest, err := namespacetest.LegacyRoot(t, setup.roots, output.RootProject).Root.Authority()
-	if err != nil {
-		t.Fatal(err)
-	}
-	provenance, err := manifest.Provenance()
+	roots, err := setup.roots.Qualify(t.Context(), budget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +138,21 @@ func (setup *nativeAssessmentFixture) publish(t *testing.T) {
 			expectedMode = recovery.NewPermissionMode(0o600)
 		}
 		images := journaldocument.ComparisonInput{Before: group.original, Expected: group.expected, BeforeMode: beforeMode, ExpectedMode: expectedMode, Limits: fixture.read.Limits}
+		var arrays []configdocument.JSONArrayEdit
+		if group.order != nil {
+			edit := selectedPiDocument(t, *group.order)
+			completed, err := selecteddoc.CompleteSelectedImage(t.Context(), group.original, images.Limits, nil, []selecteddoc.SelectedDocumentEdit{edit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			arrays = []configdocument.JSONArrayEdit{completed.Sequences()[0].ArrayEdit()}
+		}
 		var comparison journaldocument.Comparison
 		if group.whole {
 			comparison, err = journaldocument.NewWholeComparison(t.Context(), images)
 		} else {
 			var selected journaldocument.SelectedCandidate
-			selected, err = journalrecord.ReconstructNative16Selected(t.Context(), images, participants, group.order)
+			selected, err = journaldocument.ReconstructSelected(t.Context(), images, participants, arrays)
 			comparison = selected.Comparison()
 		}
 		if err != nil {
@@ -154,30 +162,17 @@ func (setup *nativeAssessmentFixture) publish(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		aliases := make([]journalrecord.DocumentGroupAlias, 0, len(group.namespace.Aliases()))
-		for _, alias := range group.namespace.Aliases() {
-			aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
-		}
-		pin := group.namespace.WriterPin()
-		draft, err = draft.WithNamespace(t.Context(), group.namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, provenance)
+		draft, err = draft.WithNamespace(t.Context(), group.namespace)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if group.order != nil {
-			var qualification journalrecord.PiQualification
-			draft, qualification, err = draft.WithPiOrder(*group.order)
+		if len(arrays) != 0 {
+			witness, err := journalrecord.NewSequenceWitness(group.namespace.Addresses()[0], arrays[0])
 			if err != nil {
 				t.Fatal(err)
 			}
-			grants, err := group.namespace.QualifyRoots(t.Context(), budget)
+			draft, err = draft.WithSequences([]journalrecord.SequenceWitness{witness})
 			if err != nil {
-				t.Fatal(err)
-			}
-			manifest, present := grants.Manifest()
-			if !present {
-				t.Fatal("assessment Pi fixture has no manifest grant")
-			}
-			if err := journalqualification.QualifyPiContext(t.Context(), qualification, manifest, group.namespace, budget); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -191,7 +186,7 @@ func (setup *nativeAssessmentFixture) publish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal, err := journalrecord.NewNativeCapture(fixture.journal.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.claims.owner, provenance, fixture.before, fixture.after, groups)
+	journal, err := journalrecord.NewNativeCapture(t.Context(), fixture.journal.OperationID(), time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.claims.owner, roots, fixture.before, fixture.after, groups, fixture.codec)
 	if err != nil {
 		t.Fatal(err)
 	}

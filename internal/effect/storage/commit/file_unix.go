@@ -157,7 +157,7 @@ func commitFileWithFaultsAndParentRefresh(
 		return newFailure(failureUncommitted, phaseValidate, request.path, err)
 	}
 
-	anchor, err := openCommitParent(request.path, request.capability, !request.noAncestorCreation)
+	anchor, err := openCommitParent(request.path, request.capability, true)
 	if anchor != nil {
 		defer anchor.close()
 		defer cleanup.capture(anchor)
@@ -252,11 +252,7 @@ func commitFileWithFaultsAndParentRefresh(
 		}
 	}
 
-	if request.stream != nil {
-		err = request.stream.verify(fdWriter{fd: temporaryFD}, request.stream.copy)
-	} else {
-		err = faults.writePayload(ctx, fdWriter{fd: temporaryFD}, request.payload)
-	}
+	err = faults.writePayload(ctx, fdWriter{fd: temporaryFD}, request.payload)
 	temporaryIdentity, err = refreshedTemporaryIdentity(temporaryFD, temporaryIdentity, err)
 	if err != nil {
 		_ = unix.Close(temporaryFD)
@@ -569,9 +565,6 @@ func verifyFileAt(
 	if err != nil {
 		return err
 	}
-	if request.stream != nil && formatSkillGID(stat.Gid) != request.stream.group {
-		return fmt.Errorf("skill file staging did not reconstruct the recorded group")
-	}
 	if !temporary.sameObject(observed) {
 		return fmt.Errorf("entry does not identify the prepared payload")
 	}
@@ -594,11 +587,11 @@ func verifyFileAt(
 	if !observed.sameEntry(opened) {
 		return fmt.Errorf("entry differs from retained payload descriptor")
 	}
-	if stat.Size != request.payloadSize() {
+	if stat.Size != int64(len(request.payload)) {
 		return fmt.Errorf("payload size differs")
 	}
 	if afterPublication || !temporary.sameEntry(observed) {
-		if err := verifyCommittedFileRequest(ctx, verificationFD, request); err != nil {
+		if err := verifyCommittedPayload(ctx, verificationFD, request.payload); err != nil {
 			return err
 		}
 	}
@@ -614,36 +607,6 @@ func verifyFileAt(
 	}
 	_, _, err = anchor.requireExpected(name, path, observed)
 	return err
-}
-
-func verifyCommittedFileRequest(ctx context.Context, fd int, request FileCommit) error {
-	if request.stream == nil {
-		return verifyCommittedPayload(ctx, fd, request.payload)
-	}
-	return request.stream.verify(io.Discard, func(w io.Writer) error {
-		var offset int64
-		buffer := make([]byte, 32<<10)
-		for offset < request.stream.size {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			n, err := unix.Pread(fd, buffer[:min(int64(len(buffer)), request.stream.size-offset)], offset)
-			if err == unix.EINTR {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return io.ErrUnexpectedEOF
-			}
-			if _, err := w.Write(buffer[:n]); err != nil {
-				return err
-			}
-			offset += int64(n)
-		}
-		return nil
-	})
 }
 
 func verifyCommittedPayload(ctx context.Context, fd int, payload []byte) error {

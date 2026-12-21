@@ -34,7 +34,7 @@ func (record Ordinary) RecordedEntries() ([]PathEntry, error) {
 }
 
 func (record Ordinary) Validate() error {
-	if !SupportsOrdinaryVersion(record.record.Version) {
+	if record.record.Version != OrdinaryVersion {
 		return fmt.Errorf("ordinary journal record is required")
 	}
 	return nil

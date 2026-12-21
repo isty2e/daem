@@ -242,7 +242,7 @@ type protectionAlias struct {
 func protectionAliases(aliases []Alias) []protectionAlias {
 	result := make([]protectionAlias, 0, len(aliases))
 	for _, alias := range aliases {
-		result = append(result, protectionAlias{address: alias.address, route: alias.route, observation: alias.observation})
+		result = append(result, protectionAlias{address: alias.Address(), route: alias.route, observation: alias.observation})
 	}
 	return result
 }

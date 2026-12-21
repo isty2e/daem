@@ -127,7 +127,6 @@ type NativeRecoveryOperation struct {
 	captured             *journalpublication.CapturedNativeJournal
 	borrowedManifest     *rootedpath.CapturedRoot
 	closed               bool
-	inventoryProfile     RecoveryInventoryProfile
 	resolver             func(output.Destination) (string, error)
 	ordinaryCapabilities journalnamespace.CapabilityResolver
 	demand               *journalqualification.RecoveryRootDemand
@@ -176,7 +175,7 @@ func loadNativeRecoveryOperation(ctx context.Context, paths journalpublication.P
 	}
 	journal, ok := active.Record().Native()
 	if !ok {
-		return nil, fmt.Errorf("native recovery requires a native16 inventory record")
+		return nil, fmt.Errorf("native recovery requires a native inventory record")
 	}
 	if profile.Budget.RequireCapturePending() == nil {
 		demands, err := journal.RemovalDemands()
@@ -194,7 +193,7 @@ func loadNativeRecoveryOperation(ctx context.Context, paths journalpublication.P
 	if err != nil || !observed.Exact().Equal(journal.Owner().StatefileAuthority()) {
 		return nil, errors.Join(fmt.Errorf("native recovery state authority differs from its selected owner"), err)
 	}
-	operation := &NativeRecoveryOperation{profile: profile, resolver: options.Resolver, inventoryProfile: RecoveryInventoryProfile{decoder: nativeRecoveryInventoryDecoder(options.StateCodec, profile.StateCodec)}}
+	operation := &NativeRecoveryOperation{profile: profile, resolver: options.Resolver}
 	defer func() {
 		if resultErr != nil {
 			resultErr = errors.Join(resultErr, operation.Close())
@@ -312,9 +311,9 @@ func OpenNativeRecovery(ctx context.Context, paths journalpublication.Paths, sel
 		return nil, fmt.Errorf("native recovery profile is required")
 	}
 	options.TreeBaseline = options.TreeBaseline.With(selected.assessment.OrdinaryTreeBaseline())
-	inventoryOptions := inventoryOptionsFromPlan(options)
-	inventoryOptions.Decoder = nativeRecoveryInventoryDecoder(options.StateCodec, options.NativeDocuments.StateCodec)
-	inventory, err := journalinventory.LoadRoot(ctx, paths.RecoveryDir, inventoryOptions)
+	inventory, err := journalinventory.LoadNativeRoot(ctx, paths.RecoveryDir, journalinventory.Options{
+		Filesystem: options.Filesystem, StateCodec: options.NativeDocuments.StateCodec, PhysicalPathBudget: options.PhysicalPathBudget,
+	})
 	if err != nil {
 		return nil, err
 	}

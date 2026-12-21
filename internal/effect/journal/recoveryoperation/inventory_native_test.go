@@ -83,7 +83,7 @@ func TestNativeAndDefaultInventoryKeepGenerationIsolation(t *testing.T) {
 	identity, _ := captureInventoryJournal(t, root, "ordinary-native-reader")
 	inventory, err := journalinventory.LoadRoot(t.Context(), root, journalinventory.Options{Filesystem: journalTestFilesystem(), StateCodec: testStateCodec()})
 	if err != nil || inventory.Active() == nil || inventory.Decision().State() != retirement.StateActive {
-		t.Fatalf("default reader lost ordinary v15 recovery: %v", err)
+		t.Fatalf("default reader lost ordinary recovery: %v", err)
 	}
 	legacy, ok := inventory.Active().Record().Ordinary()
 	if !ok || legacy.OperationID() != identity.OperationID() || inventory.Active().Identity().JournalAuthorityFingerprint() != identity.JournalAuthorityFingerprint() {
@@ -96,7 +96,7 @@ func TestNativeAndDefaultInventoryKeepGenerationIsolation(t *testing.T) {
 	probe := &nativeInventoryCodecProbe{SnapshotCodec: native}
 	rejected, err := journalinventory.LoadNativeRoot(t.Context(), root, journalinventory.Options{Filesystem: journalTestFilesystem(), StateCodec: probe})
 	if err != nil || rejected.Decision().State() != retirement.StateBlocked || rejected.Active() != nil || probe.decodes != 0 {
-		t.Fatalf("native reader admitted pending v15 or decoded its state: %v, decodes=%d", err, probe.decodes)
+		t.Fatalf("native reader admitted pending ordinary journal or decoded its state: %v, decodes=%d", err, probe.decodes)
 	}
 }
 
@@ -132,11 +132,7 @@ func TestNativeInventoryCorrelatesCompleteRecordWithControlAndResidue(t *testing
 			if err != nil || inventory.Decision().State() != state || (inventory.Active() != nil) != (state == retirement.StatePrepared) {
 				t.Fatalf("native control/residue state=%s want=%s: %v, %s", inventory.Decision().State(), state, err, inventory.Decision().Detail())
 			}
-			profile, err := NewNativeRecoveryInventoryProfile(testStateCodec(), setup.fixture.codec)
-			if err != nil {
-				t.Fatal(err)
-			}
-			selected, err := ObserveJournalCleanup(t.Context(), root, journalTestFilesystem(), nil, profile)
+			selected, err := ObserveJournalCleanup(t.Context(), root, journalTestFilesystem(), nil, setup.fixture.codec)
 			if state == retirement.StatePrepared {
 				if !errors.Is(err, ErrInterruptedApply) || selected != nil {
 					t.Fatalf("active native journal granted cleanup-only authority: %v", err)

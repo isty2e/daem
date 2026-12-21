@@ -41,7 +41,7 @@ func (batch Batch) SelectCaptureMembers(ctx context.Context, after durable.Snaps
 	if err := batch.Validate(); err != nil {
 		return Batch{}, err
 	}
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, batch.before, after, journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, batch.before, after)
 	if err != nil {
 		return Batch{}, err
 	}

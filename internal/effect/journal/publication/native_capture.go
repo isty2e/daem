@@ -93,7 +93,7 @@ func CaptureNativeJournalWithOptions(
 		return CapturedNativeJournal{}, err
 	}
 	if err := journalinventory.RequireClear(ctx, paths.RecoveryDir, journalinventory.Options{
-		Filesystem: options.Filesystem, StateCodec: options.StateCodec, PhysicalPathBudget: batch.budget, Decoder: decodeNativeCaptureInventoryJournal,
+		Filesystem: options.Filesystem, StateCodec: options.StateCodec, PhysicalPathBudget: batch.budget, Decoder: journalinventory.FamilyDecoder(options.StateCodec, false),
 	}); err != nil {
 		return CapturedNativeJournal{}, err
 	}
@@ -194,7 +194,7 @@ func prepareNativeCapture(ctx context.Context, operationID string, createdAt tim
 	if err != nil {
 		return journalrecord.Native{}, nil, err
 	}
-	afterIndex, err := journaldocument.IndexSnapshotForClaims(ctx, after, journaldocument.NativeClaims)
+	afterIndex, err := journaldocument.IndexSnapshot(ctx, after)
 	if err != nil {
 		return journalrecord.Native{}, nil, err
 	}
@@ -310,11 +310,11 @@ func prepareNativeCapture(ctx context.Context, operationID string, createdAt tim
 	if err != nil {
 		return journalrecord.Native{}, nil, err
 	}
-	manifest, roots, err := nativeCaptureRootFacts(ctx, batch)
+	roots, err := batch.roots.Qualify(ctx, batch.budget)
 	if err != nil {
 		return journalrecord.Native{}, nil, err
 	}
-	journal, err := journalrecord.NewNative17Capture(ctx, operationID, createdAt, batch.owner, manifest, roots, batch.Evidence().BeforeState(), after, groups, stateCodec)
+	journal, err := journalrecord.NewNativeCapture(ctx, operationID, createdAt, batch.owner, roots, batch.Evidence().BeforeState(), after, groups, stateCodec)
 	if err != nil {
 		return journalrecord.Native{}, nil, err
 	}

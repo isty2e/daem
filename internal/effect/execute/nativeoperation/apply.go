@@ -230,7 +230,7 @@ func prepareNativeApplyEffectPlan(input NativeApplyInput, work nativeApplyWork) 
 	if err != nil {
 		return applyprogram.Plan{}, err
 	}
-	// Native16 finalizes the complete metadata set unconditionally.
+	// Native apply finalizes the complete metadata set unconditionally.
 	nodes := []operationplan.EffectNode{
 		applyprogram.ForwardObligation(&builder, "apply/native-journal-publication", operationplan.EffectStepPersistence),
 		applyprogram.CheckedStep(&builder, "apply/native-preparation", operationplan.EffectStepObservation),

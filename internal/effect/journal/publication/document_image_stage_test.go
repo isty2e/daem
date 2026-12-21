@@ -111,7 +111,7 @@ func TestDocumentImageStageFeedsStrictNativeRecordReconstruction(t *testing.T) {
 	fixture.read.Artifacts, fixture.read.Budget = root, imageBudget(t)
 	reconstructed, err := journalqualification.LoadDocuments(decoded, t.Context(), fixture.read)
 	if err != nil || reconstructed.Len() != 1 {
-		t.Fatalf("actual staged native16 images cannot reconstruct: %v", err)
+		t.Fatalf("actual staged native images cannot reconstruct: %v", err)
 	}
 	if !requireLoadedNativeDocument(t, reconstructed, 0).Images().Original().Document().Equal(requireLoadedNativeDocument(t, loaded, 0).Images().Original().Document()) || !requireLoadedNativeDocument(t, reconstructed, 0).Images().Expected().Document().Equal(requireLoadedNativeDocument(t, loaded, 0).Images().Expected().Document()) {
 		t.Fatal("native record reconstruction lost staged comparison witnesses")

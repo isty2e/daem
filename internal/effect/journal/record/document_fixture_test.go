@@ -3,7 +3,10 @@ package record
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/isty2e/daem/internal/realization/profile/configuration"
 
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -43,9 +46,65 @@ type nativeRecordFixture struct {
 	original, expected aggregate.Document
 }
 
+func (fixture *nativeRecordFixture) bindAlias(t *testing.T, root recoveryRootProvenance) {
+	t.Helper()
+	manifest, err := configuration.ProjectRootReference()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := fixture.claims.alias
+	binding, err := configuration.RootBindingForAlias(configuration.AliasInput{Target: address.Target(), Scope: address.Scope(), Destination: address.AggregateRoot()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := persistedRootReference(binding.RootReference())
+	record := &fixture.record
+	record.Manifest = persistedRootReference(manifest)
+	record.Roots = []nativeRoot{{Reference: record.Manifest, Kind: "directory", Provenance: root}}
+	if reference != record.Manifest {
+		record.Roots = append(record.Roots, nativeRoot{Reference: reference, Kind: "directory", Provenance: root})
+		slices.SortFunc(record.Roots, func(left, right nativeRoot) int {
+			a, _ := left.Reference.canonical()
+			b, _ := right.Reference.canonical()
+			return a.Compare(b)
+		})
+	}
+	group := &record.DocumentGroups[0]
+	group.Writer.Root = reference
+	group.Aliases = []nativeAlias{{
+		Address: persistedDocumentAlias(address), Root: reference, Coordinate: persistedCoordinate(binding.Coordinate()), Policy: binding.PolicyID(),
+		SelectedObservation: group.CapturedTarget, ObservedBefore: group.CapturedTarget,
+	}}
+}
+
+func (fixture nativeRecordFixture) wire(t *testing.T) nativeJournalRecord {
+	t.Helper()
+	record := fixture.record
+	before, after, err := EncodeSnapshots(fixture.before, fixture.after, fixture.codec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.StatefileBefore, record.StatefileAfter = before, after
+	record.Roots = slices.Clone(record.Roots)
+	record.DocumentGroups = slices.Clone(record.DocumentGroups)
+	for i := range record.DocumentGroups {
+		record.DocumentGroups[i].Aliases = slices.Clone(record.DocumentGroups[i].Aliases)
+	}
+	return record
+}
+
+func (fixture nativeRecordFixture) encode(t *testing.T) ([]byte, error) {
+	t.Helper()
+	journal, err := fixture.wire(t).reconstruct(t.Context(), fixture.codec)
+	if err != nil {
+		return nil, err
+	}
+	return journal.Encode(t.Context(), fixture.codec)
+}
+
 func (fixture nativeRecordFixture) nativeValue(t *testing.T) Native {
 	t.Helper()
-	value, err := newNative16Value(fixture.record, fixture.claims.owner, fixture.before, fixture.after)
+	value, err := fixture.wire(t).reconstruct(t.Context(), fixture.codec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,17 +134,23 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	observation := recoveryDocumentObservation{Kind: "exact", Authority: persistedPathAuthority(claims.exact)}
 	fixture := nativeRecordFixture{
 		record: nativeJournalRecord{
-			Version: native16Version, Operation: OperationApply, OperationID: "native-record-apply", CreatedAt: "2026-01-01T00:00:00Z",
-			StateAuthority:         recoveryStateAuthority{StatefileAuthority: *persistedPathAuthority(claims.owner.StatefileAuthority()), ManifestPath: claims.owner.ManifestPath()},
-			ManifestRootProvenance: root, Entries: []recoveryEntry{}, ClaimTransitions: []recoveryClaimTransition{}, ProvisionalAcquires: []recoveryProvisionalAcquireIntent{}, RemovalIntents: []recoveryRemovalIntent{},
-			DocumentGroups: []recoveryDocumentGroup{{
-				CapturedTarget: observation, Writer: recoveryDocumentWriter{Root: root, RelativePath: "host/custom.json"},
-				Aliases: []recoveryDocumentAlias{{Address: persistedDocumentAlias(claims.alias), LogicalRoot: recoveryDocumentLogicalRoot{Role: "global-root", Provenance: root}, SelectedObservation: observation, ObservedBefore: observation}},
-				Extent:  "selected",
+			Version: NativeVersion, Purpose: "host-mutation",
+			nativeRecordBody: nativeRecordBody{
+				Operation: OperationApply, OperationID: "native-record-apply", CreatedAt: "2026-01-01T00:00:00Z",
+				StateAuthority: recoveryStateAuthority{StatefileAuthority: *persistedPathAuthority(claims.owner.StatefileAuthority()), ManifestPath: claims.owner.ManifestPath()},
+				Entries:        []recoveryEntry{}, ClaimTransitions: []recoveryClaimTransition{}, ProvisionalAcquires: []recoveryProvisionalAcquireIntent{}, RemovalIntents: []recoveryRemovalIntent{},
+			},
+			DocumentGroups: []nativeDocument{{
+				nativeDocumentBody: nativeDocumentBody{CapturedTarget: observation, Extent: "selected"},
+				nativeDocumentEnvelope: nativeDocumentEnvelope{
+					Writer:    nativeWriter{Coordinate: nativeCoordinate{Kind: "directory-child", Child: "host/custom.json"}},
+					Sequences: []nativeSequenceWitness{},
+				},
 			}},
 		},
 		codec: codec, codecs: codecs, limits: limits, claims: claims,
 	}
+	fixture.bindAlias(t, root)
 	fixture.withSelectedRows(t, beforeRow, afterRow)
 	fixture.withImages(t, aggregate.ExistingDocument([]byte(`{"model":true,"outside":1}`)), aggregate.ExistingDocument([]byte(`{"model":"fast","outside":1}`)))
 	return fixture
@@ -161,10 +226,10 @@ func (fixture *nativeRecordFixture) withImages(t *testing.T, original, expected 
 			group.Expected = image
 		}
 	}
-	fixtureDocumentRemoval(t, group, original, expected)
+	fixtureDocumentRemoval(t, group, fixture.record.Roots[0].Provenance, original, expected)
 }
 
-func fixtureDocumentRemoval(t *testing.T, group *recoveryDocumentGroup, before, expected aggregate.Document) {
+func fixtureDocumentRemoval(t *testing.T, group *nativeDocument, writerRoot recoveryRootProvenance, before, expected aggregate.Document) {
 	t.Helper()
 	states, err := journaldocument.RemovalStates(before, group.Original.Mode, expected, group.Expected.Mode)
 	if err != nil {
@@ -190,8 +255,12 @@ func fixtureDocumentRemoval(t *testing.T, group *recoveryDocumentGroup, before, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent := filepath.Dir(filepath.Join(group.Writer.Root.PhysicalRoot, filepath.FromSlash(group.Writer.RelativePath)))
-	root, err := recovery.NewRootProvenance(parent, testContentHashString("record writer parent"), group.Writer.Root.MountFingerprint)
+	path := group.Writer.Spelling
+	if path == "" {
+		path = filepath.Join(writerRoot.PhysicalRoot, filepath.FromSlash(group.Writer.Coordinate.Child))
+	}
+	parent := filepath.Dir(path)
+	root, err := recovery.NewRootProvenance(parent, testContentHashString("record writer parent"), writerRoot.MountFingerprint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +450,7 @@ func preparedNativeFixtureFor(t *testing.T, fixture nativeRecordFixture, before 
 		t.Fatal(err)
 	}
 	fixture.withImages(t, before, candidate.Document())
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}

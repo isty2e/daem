@@ -288,9 +288,7 @@ func Execute(
 		return ExecutionResult{}, ErrPreparedRecoveryUnavailable
 	}
 	result, err = retainedExecutionResult(execution.plan)
-	if execution.fileSetFence != fileset.FileSetFencePublishedTransaction || !ownsPublishedRecoveryFileSet(execution.plan) {
-		result = result.withFileSetFence(execution.fileSetFence)
-	}
+	result = result.withFileSetFence(execution.fileSetFence)
 	if err != nil {
 		return ExecutionResult{}, err
 	}
@@ -402,9 +400,8 @@ func Execute(
 		if !matches {
 			return mutation.StaleSnapshotError{}
 		}
-		_, nativeRelease := journal.NativeReleaseActiveRecoveryPlan(current.plan)
 		_, commonRelease := journal.ManagementReleaseActiveRecoveryPlan(current.plan)
-		if nativeRelease || commonRelease {
+		if commonRelease {
 			if err := recoverygate.RequireGlobalMetadataClear(ctx, effectPaths); err != nil {
 				return err
 			}
@@ -460,19 +457,6 @@ func Execute(
 			})
 			return classifyPostExecutionAuthority(ctx, execution, filesystem, result, err)
 		}
-		if release, ok := journal.NativeReleaseActiveRecoveryPlan(current.plan); ok {
-			loadOptions, err := recoveryLoadOptions(ctx, effectPaths, filesystem, execution.physicalPathBudget)
-			if err != nil {
-				return result, err
-			}
-			budget, _ := execution.physicalPathBudget.(*physicalwork.Budget)
-			err = nativeoperation.ExecuteNativeReleaseRecovery(ctx, release, executePaths(effectPaths), nativeoperation.ReleaseOptions{
-				ValidateBeforeEffects: validateBeforeActiveEffects, ValidateVisibilityAuthority: validateVisibilityAuthority,
-				AcceptVisibilityChanges: acceptVisibilityChanges, Filesystem: filesystem, RegistryBinder: ownershipstore.BindOwnReleaseRooted,
-				Budget: budget, StateCodec: loadOptions.NativeDocuments.StateCodec, StateReader: loadOptions.NativeDocuments.StateReader,
-			})
-			return classifyPostExecutionAuthority(ctx, execution, filesystem, result, err)
-		}
 		if native, ok := journal.NativeActiveRecoveryPlan(current.plan); ok {
 			loadOptions, err := recoveryLoadOptions(ctx, effectPaths, filesystem, execution.physicalPathBudget)
 			if err != nil {
@@ -525,13 +509,9 @@ func Execute(
 		if !ok {
 			return result, fmt.Errorf("journal cleanup selection is unavailable")
 		}
-		inventoryProfile, err := recoveryInventoryProfile(ctx)
-		if err != nil {
-			return result, err
-		}
 		physicalBudget, _ := execution.physicalPathBudget.(*physicalwork.Budget)
-		err = execute.ExecuteJournalCleanupWithOptions(ctx, cleanup, execute.JournalCleanupPaths{RecoveryDir: effectPaths.RecoveryDir}, execute.JournalCleanupOptions{
-			ValidateBeforeEffects: func(ctx context.Context) error { return validateCurrentAuthority(ctx) }, Filesystem: filesystem, InventoryProfile: inventoryProfile, PhysicalBudget: physicalBudget,
+		err := execute.ExecuteJournalCleanupWithOptions(ctx, cleanup, execute.JournalCleanupPaths{RecoveryDir: effectPaths.RecoveryDir}, execute.JournalCleanupOptions{
+			ValidateBeforeEffects: func(ctx context.Context) error { return validateCurrentAuthority(ctx) }, Filesystem: filesystem, PhysicalBudget: physicalBudget,
 		})
 		return classifyPostExecutionAuthority(
 			ctx,
@@ -577,9 +557,7 @@ func classifyPostExecutionAuthority(
 				fmt.Errorf("recovery authority changed operation identity after execution"),
 			)
 		}
-		if !fileSetFence.Known() || fileSetFence.Kind() != fileset.FileSetFencePublishedTransaction || !ownsPublishedRecoveryFileSet(current) {
-			result = result.withFileSetFenceObservation(fileSetFence)
-		}
+		result = result.withFileSetFenceObservation(fileSetFence)
 		if executionErr == nil {
 			executionErr = fmt.Errorf(
 				"recovery execution returned success while durable authority remains",

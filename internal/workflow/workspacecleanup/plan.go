@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/isty2e/daem/internal/assurance/durable"
+
 	"github.com/isty2e/daem/internal/declaration/transaction"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
@@ -67,7 +69,7 @@ type Pending struct {
 	marker       string
 	recoveryRoot string
 	journal      journal.RecoverablePlan
-	profile      journal.RecoveryInventoryProfile
+	nativeCodec  durable.SnapshotCodec
 	pair         *transaction.SettledPair
 }
 
@@ -98,11 +100,10 @@ func Observe(ctx context.Context, barrier recoverygate.EffectAuthority, barrierE
 		if err != nil {
 			return nil, err
 		}
-		pending.profile, err = nativeconfig.RecoveryInventoryProfile(ctx)
+		pending.nativeCodec, err = nativeconfig.StateCodec(ctx)
 		if err != nil {
 			return nil, err
 		}
-		pending.profile = pending.profile.WithManagementRelease()
 		pending.journal, err = pending.observeJournal(ctx, storagecommit.Adapter{}, budget)
 		if err != nil {
 			return nil, err
@@ -147,7 +148,7 @@ func (pending *Pending) observeJournal(ctx context.Context, filesystem mutationf
 	if root != pending.recoveryRoot {
 		return nil, mutation.StaleSnapshotError{}
 	}
-	return journal.ObserveJournalCleanup(ctx, root, filesystem, budget, pending.profile)
+	return journal.ObserveJournalCleanup(ctx, root, filesystem, budget, pending.nativeCodec)
 }
 
 func (pending *Pending) validateAxes(ctx context.Context, journalPending bool) (observed, refusal error) {

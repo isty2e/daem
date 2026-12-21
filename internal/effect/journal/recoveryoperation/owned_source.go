@@ -29,7 +29,7 @@ func journalHasOwnedSource(journal journalrecord.Native) (bool, error) {
 }
 
 func selectOwnedSource(ctx context.Context, journal journalrecord.Native, records journalrecord.LoadedDocuments, registry ownership.Registry, resolver func(output.Destination) (string, error), after bool) (string, pathauthority.Exact, error) {
-	indexes, err := journaldocument.IndexSnapshotsForClaims(ctx, journal.Before(), journal.After(), journaldocument.NativeClaims)
+	indexes, err := journaldocument.IndexSnapshots(ctx, journal.Before(), journal.After())
 	if err != nil {
 		return "", pathauthority.Exact{}, err
 	}

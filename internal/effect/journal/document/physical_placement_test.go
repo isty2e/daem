@@ -138,11 +138,11 @@ func TestCarrierStateReconstructionUsesTheCorrectExpectedPhysicalGroup(t *testin
 		if len(groups[source].AfterAliases()) != 0 || len(groups[targetIndex].BeforeAliases()) != 0 {
 			t.Fatal("carrier membership was inferred from the global row in both groups")
 		}
-		index, err := IndexSnapshotsForClaims(t.Context(), state, state, NativeClaims)
+		index, err := IndexSnapshots(t.Context(), state, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := index.ValidateExpectedBaselines(t.Context(), groups, codecs, nil, PreserveExistingMode); err != nil {
+		if err := index.ValidateExpectedBaselines(t.Context(), groups, codecs, nil); err != nil {
 			t.Fatal("after baseline was checked against the retired source", err)
 		}
 		retained := slices.Clone(inputs)
@@ -185,7 +185,7 @@ func TestCarrierStateReconstructionUsesTheCorrectExpectedPhysicalGroup(t *testin
 			}
 		}
 		groups[targetIndex].comparison = inputs[source].comparison
-		if err := index.ValidateExpectedBaselines(t.Context(), groups, codecs, nil, PreserveExistingMode); err == nil {
+		if err := index.ValidateExpectedBaselines(t.Context(), groups, codecs, nil); err == nil {
 			t.Fatal("target without its managed after value passed baseline validation")
 		}
 		slices.Reverse(inputs)
@@ -233,11 +233,11 @@ func TestCarrierTransferKeepsAnotherCurrentContributorsSourceCreation(t *testing
 	if err != nil {
 		t.Fatal("MCP retirement blocked the other current contributor's repair", err)
 	}
-	index, err := IndexSnapshotsForClaims(t.Context(), state, state, NativeClaims)
+	index, err := IndexSnapshots(t.Context(), state, state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := index.ValidateExpectedBaselines(t.Context(), groups, codecs, nil, PreserveExistingMode); err != nil {
+	if err := index.ValidateExpectedBaselines(t.Context(), groups, codecs, nil); err != nil {
 		t.Fatal("mixed source creation lost a managed after value", err)
 	}
 	unselected := source

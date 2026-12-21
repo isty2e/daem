@@ -14,7 +14,7 @@ import (
 	"github.com/isty2e/daem/internal/output/ownership"
 )
 
-func storedOwnRelease(t *testing.T, binding ownership.DocumentBinding, before []ownership.Claim, remove []ownership.ManagedAddress, retain bool) ownership.OwnDocumentRelease {
+func storedOwnRelease(t *testing.T, binding ownership.DocumentBinding, before []ownership.Claim, remove []ownership.ManagedAddress, retain bool) ownership.OwnOutputRelease {
 	t.Helper()
 	scope, err := ownership.NewDocumentScope([]pathauthority.Exact{binding.PathAuthority()}, nil)
 	if err != nil {
@@ -31,7 +31,33 @@ func storedOwnRelease(t *testing.T, binding ownership.DocumentBinding, before []
 	if err != nil {
 		t.Fatal(err)
 	}
-	return release
+	result, err := ownership.NewOwnOutputRelease(binding.Owner(), nil, []ownership.OwnDocumentRelease{release})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func releaseStore(t *testing.T, store Store) (Store, pathauthority.Exact) {
+	t.Helper()
+	budget, err := physicalwork.NewBudget(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured, destination, err := rootedpath.CaptureDestinationBounded(store.Path(), physicalwork.MaximumPhysicalPathDepth, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := captured.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	rooted, err := NewRooted(captured, destination, physicalwork.MaximumPhysicalPathDepth, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rooted, observedStoreReference(t, store.Path()).Identity()
 }
 
 func writeOwnReleaseRegistry(t *testing.T, store Store, registry ownership.Registry, located bool, references ...pathauthority.Reference) {
@@ -74,6 +100,7 @@ func TestStoreOwnReleaseDoesNotReobserveHostOrOwnerLocators(t *testing.T) {
 		store := mustStore(t, filepath.Join(root, "claims.json"))
 		pool := append(storeClaimReferences(t, own), storeClaimReferences(t, foreign)...)
 		writeOwnReleaseRegistry(t, store, registry, located, pool...)
+		rooted, original := releaseStore(t, store)
 		release := storedOwnRelease(t, binding, []ownership.Claim{own, retained}, []ownership.ManagedAddress{own.Address()}, true)
 		if err := os.Remove(host); err != nil {
 			t.Fatal(err)
@@ -81,7 +108,7 @@ func TestStoreOwnReleaseDoesNotReobserveHostOrOwnerLocators(t *testing.T) {
 		if err := os.Mkdir(host, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		result, err := store.ConvergeOwnReleaseAfterCommit(t.Context(), release)
+		result, err := rooted.ConvergeOwnOutputReleaseAfterCommit(t.Context(), original, release)
 		want, _ := ownership.NewRegistry([]ownership.Claim{retained, foreign}, binding, foreignBinding)
 		if err != nil || !result.Equal(want) {
 			t.Fatal("own release required a current host file or discarded survivors", located, err)
@@ -94,7 +121,7 @@ func TestStoreOwnReleaseDoesNotReobserveHostOrOwnerLocators(t *testing.T) {
 		if err != nil || !actual.Equal(want) {
 			t.Fatal("release persisted a different own/foreign fragment", err)
 		}
-		if _, err := store.ConvergeOwnReleaseAfterCommit(t.Context(), release); err != nil {
+		if _, err := rooted.ConvergeOwnOutputReleaseAfterCommit(t.Context(), original, release); err != nil {
 			t.Fatal(err)
 		}
 		imageAfter, err := os.ReadFile(store.Path())
@@ -125,25 +152,9 @@ func TestRootedStoreOwnReleaseKeepsANewForeignOwnerAndItsReferences(t *testing.T
 	store := mustStore(t, filepath.Join(root, "claims.json"))
 	pool := append(storeClaimReferences(t, old), storeClaimReferences(t, foreign)...)
 	writeOwnReleaseRegistry(t, store, registry, true, pool...)
-	budget, err := physicalwork.NewBudget(0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	captured, destination, err := rootedpath.CaptureDestinationBounded(store.Path(), physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := captured.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	rooted, err := NewRooted(captured, destination, physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rooted, original := releaseStore(t, store)
 	release := storedOwnRelease(t, oldBinding, []ownership.Claim{old}, []ownership.ManagedAddress{old.Address()}, false)
-	result, err := rooted.ConvergeOwnReleaseAfterCommit(t.Context(), release)
+	result, err := rooted.ConvergeOwnOutputReleaseAfterCommit(t.Context(), original, release)
 	want, _ := ownership.NewRegistry([]ownership.Claim{foreign}, foreignBinding)
 	if err != nil || !result.Equal(want) {
 		t.Fatal("rooted release reacquired or deleted foreign ownership", err)
@@ -186,11 +197,12 @@ func TestStoreOwnReleaseRefusesProtectionAndOwnDriftWithoutPublishing(t *testing
 	for _, registry := range []ownership.Registry{protected, drift} {
 		store := mustStore(t, filepath.Join(root, "claims.json"))
 		writeOwnReleaseRegistry(t, store, registry, true, storeClaimReferences(t, own)...)
+		rooted, original := releaseStore(t, store)
 		before, err := os.ReadFile(store.Path())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result, err := store.ConvergeOwnReleaseAfterCommit(t.Context(), release); err == nil || result.Equal(result) {
+		if result, err := rooted.ConvergeOwnOutputReleaseAfterCommit(t.Context(), original, release); err == nil || result.Equal(result) {
 			t.Fatal("refused release exposed a partial successor", err)
 		}
 		after, err := os.ReadFile(store.Path())
@@ -201,7 +213,8 @@ func TestStoreOwnReleaseRefusesProtectionAndOwnDriftWithoutPublishing(t *testing
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	store := mustStore(t, filepath.Join(root, "claims.json"))
-	if _, err := store.ConvergeOwnReleaseAfterCommit(ctx, release); !errors.Is(err, context.Canceled) {
+	rooted, original := releaseStore(t, store)
+	if _, err := rooted.ConvergeOwnOutputReleaseAfterCommit(ctx, original, release); !errors.Is(err, context.Canceled) {
 		t.Fatal("release lost cancellation", err)
 	}
 }

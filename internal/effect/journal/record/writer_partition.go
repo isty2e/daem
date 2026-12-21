@@ -51,15 +51,6 @@ func (partition *WriterPartition) Validate(ctx context.Context) error {
 }
 
 // Metadata partitioning does not qualify current roots or replace alias leases.
-func (record nativeJournalRecord) validateWriterSpellingPartition(ctx context.Context) error {
-	_, documents, err := lowerNative16Namespace(record)
-	if err != nil {
-		return err
-	}
-	body, _ := lowerNative16Record(record, documents)
-	return body.validateWriterSpellingPartition(ctx)
-}
-
 func (record nativeRuntimeRecord) validateWriterSpellingPartition(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("document writer partition context is required")
@@ -94,7 +85,7 @@ func (record nativeRuntimeRecord) validateWriterSpellingPartition(ctx context.Co
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			address, location := alias.address, alias.location
+			address, location := alias.address, alias.binding.Location()
 			// A global provenance may identify an ancestor anchor, not the
 			// selected root. Its alias route is qualified live before effects;
 			// these bytes cannot reconstruct that missing prefix.

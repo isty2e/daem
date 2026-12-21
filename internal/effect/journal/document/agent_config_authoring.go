@@ -22,7 +22,7 @@ func RequireAgentConfigAuthoringOnly(ctx context.Context, snapshot durable.Snaps
 	if len(managements) != 0 {
 		return fmt.Errorf("authoring-only agent-config removal has retained management")
 	}
-	index, err := IndexSnapshotForClaims(ctx, snapshot, NativeClaims)
+	index, err := IndexSnapshot(ctx, snapshot)
 	if err != nil {
 		return err
 	}

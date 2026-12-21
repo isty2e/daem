@@ -62,7 +62,7 @@ func reconstructRecordFixture(ctx context.Context, journal Native, fixture nativ
 
 func TestNativeJournalRecordRoundtripsFullStateAndActualImages(t *testing.T) {
 	fixture := nativeJournalFixture(t)
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,18 +97,18 @@ func TestNativeJournalRecordRoundtripsFullStateAndActualImages(t *testing.T) {
 	if result, err := decodeNativeJournalRecord(t.Context(), content, restricted); err == nil || result.record.Version != 0 {
 		t.Fatal("native record bypassed explicitly restricted Snapshot admission")
 	}
-	if result, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, restricted); err == nil || result != nil {
+	if result, err := fixture.nativeValue(t).Encode(t.Context(), restricted); err == nil || result != nil {
 		t.Fatal("restricted Snapshot codec emitted native baselines")
 	}
 }
 
 func TestNativeJournalVersionGatePrecedesNestedSnapshotDecoding(t *testing.T) {
 	fixture := nativeJournalFixture(t)
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []int{15, 17} {
+	for _, version := range []int{15, 16, 17, 21, 22, 23, 29} {
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(content, &object); err != nil {
 			t.Fatal(err)
@@ -131,7 +131,7 @@ func TestNativeJournalVersionGatePrecedesNestedSnapshotDecoding(t *testing.T) {
 
 func TestNativeJournalRecordRejectsClosedGrammarCorruption(t *testing.T) {
 	fixture := nativeJournalFixture(t)
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,9 +155,9 @@ func TestNativeJournalRecordRejectsClosedGrammarCorruption(t *testing.T) {
 			case "alias spelling":
 				groups[0]["Original"] = groups[0]["original"]
 			case "nested null":
-				groups[0]["writer"] = json.RawMessage(`{"root_provenance":null,"relative_path":"host/custom.json"}`)
+				groups[0]["writer"] = json.RawMessage(`{"root":null,"coordinate":{"kind":"directory-child","child":"host/custom.json"}}`)
 			case "missing root":
-				groups[0]["writer"] = json.RawMessage(`{"relative_path":"host/custom.json"}`)
+				groups[0]["writer"] = json.RawMessage(`{"coordinate":{"kind":"directory-child","child":"host/custom.json"}}`)
 			case "ambiguous observation":
 				var observed map[string]json.RawMessage
 				if err := json.Unmarshal(groups[0]["captured_target"], &observed); err != nil {
@@ -172,7 +172,7 @@ func TestNativeJournalRecordRejectsClosedGrammarCorruption(t *testing.T) {
 				if err := json.Unmarshal(groups[0]["writer"], &writer); err != nil {
 					t.Fatal(err)
 				}
-				writer["relative_path"] = json.RawMessage(`"host/../custom.json"`)
+				writer["coordinate"] = json.RawMessage(`{"kind":"directory-child","child":"host/../custom.json"}`)
 				groups[0]["writer"] = nativeRecordJSON(t, writer)
 			case "duplicate alias":
 				var aliases []json.RawMessage
@@ -195,16 +195,18 @@ func TestNativeJournalReconstructionRejectsLateGroupWithoutPartialPrefix(t *test
 	fixture := nativeJournalFixture(t)
 	record := fixture.record
 	late := record.DocumentGroups[0]
-	late.Writer.RelativePath = "late.json"
-	late.Aliases = []recoveryDocumentAlias{late.Aliases[0]}
+	late.Writer.Coordinate.Child = "late.json"
+	late.Aliases = []nativeAlias{late.Aliases[0]}
 	late.Aliases[0].Address.Destination = "@pi-agent/late.json"
+	late.Aliases[0].Coordinate.Child = "late.json"
 	late.BindingIntents = []recoveryDocumentBindingIntent{late.BindingIntents[0]}
 	late.BindingIntents[0].Destination = "@pi-agent/late.json"
 	missing := late.SelectedSubjects[0]
 	missing.Name += "-missing"
 	late.SelectedSubjects = []persistedSubjectRef{missing}
 	record.DocumentGroups = append(record.DocumentGroups, late)
-	content, err := marshalNativeJournalRecord(t.Context(), record, fixture.before, fixture.after, fixture.codec)
+	fixture.record = record
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,12 +248,12 @@ func TestNativeJournalReconstructionRefusesClaimAndBindingForeignKeys(t *testing
 			case "unselected change":
 				group.SelectedSubjects = []persistedSubjectRef{}
 			case "missing changed group":
-				fixture.record.DocumentGroups = []recoveryDocumentGroup{}
+				fixture.record.DocumentGroups = []nativeDocument{}
 			case "wrong after baseline":
 				row := fixture.after.ManagedAggregates()[0]
 				fixture.after = selectionState(t, selectionNativeRow(t, row.Contribution().Contract(), nativeRecordCanonical(t, `"different"`)))
 			}
-			content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+			content, err := fixture.encode(t)
 			if err != nil {
 				// Header/shape admission may reject earlier than semantic reconstruction.
 				return
@@ -269,7 +271,7 @@ func TestNativeJournalReconstructionRefusesClaimAndBindingForeignKeys(t *testing
 
 func TestNativeJournalCancellationReturnsNoRecordOrGroup(t *testing.T) {
 	fixture := nativeJournalFixture(t)
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}

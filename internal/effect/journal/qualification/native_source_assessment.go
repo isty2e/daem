@@ -29,7 +29,7 @@ type NativeRecoveryAssessment struct {
 func ReadNativeSourceAssessment(ctx context.Context, source journalinventory.ActiveJournal, options NativeReadOptions) (NativeRecoveryAssessment, error) {
 	journal, native := source.Record().Native()
 	if !native {
-		return NativeRecoveryAssessment{}, fmt.Errorf("native recovery requires a native16 inventory record")
+		return NativeRecoveryAssessment{}, fmt.Errorf("native recovery requires a native inventory record")
 	}
 	options.Directory, options.Active = source.OperationDir(), source.PhysicalAuthority()
 	read := options.Documents
@@ -59,7 +59,7 @@ func ReadNativeSourceAssessment(ctx context.Context, source journalinventory.Act
 func ReassessNativeSource(ctx context.Context, source journalinventory.ActiveJournal, options NativeReadOptions, entry *rootedpath.EntryAuthority) (result NativeRecoveryAssessment, resultErr error) {
 	journal, native := source.Record().Native()
 	if !native {
-		return NativeRecoveryAssessment{}, fmt.Errorf("native recovery requires a native16 inventory record")
+		return NativeRecoveryAssessment{}, fmt.Errorf("native recovery requires a native inventory record")
 	}
 	options.Directory, options.Active = source.OperationDir(), source.PhysicalAuthority()
 	read := options.Documents

@@ -16,24 +16,17 @@ func TestDocumentMembershipAndBindingTraversalHonorMidOperationCancellation(t *t
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	traversal := &documentTraversalContext{Context: ctx, cancel: cancel, cancelAt: 12}
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := decodeNativeJournalRecord(t.Context(), content, fixture.codec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wire := decoded.native16Record()
+	wire := fixture.wire(t)
 	group := &wire.DocumentGroups[0]
 	for index := 1; index < 8; index++ {
 		alias, binding := group.Aliases[0], group.BindingIntents[0]
-		alias.Address.Destination = fmt.Sprintf("@pi-agent/cancel-%d.json", index)
+		alias.Coordinate.Child = fmt.Sprintf("extra-%d.json", index)
+		alias.Address.Destination = "@pi-agent/" + alias.Coordinate.Child
 		binding.Destination = alias.Address.Destination
 		group.Aliases = append(group.Aliases, alias)
 		group.BindingIntents = append(group.BindingIntents, binding)
 	}
-	decoded, err = newNative16Value(wire, decoded.owner, decoded.before, decoded.after)
+	decoded, err := wire.reconstruct(t.Context(), fixture.codec)
 	if err != nil {
 		t.Fatal(err)
 	}

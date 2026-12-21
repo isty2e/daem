@@ -84,11 +84,6 @@ func retainedExecutionResult(selection journal.RecoverablePlan) (ExecutionResult
 		result.operationID = release.OperationID()
 		return result, nil
 	}
-	if release, ok := journal.NativeReleaseActiveRecoveryPlan(selection); ok {
-		result.authorityState = durableAuthorityActive
-		result.operationID = release.OperationID()
-		return result, nil
-	}
 	if native, ok := journal.NativeActiveRecoveryPlan(selection); ok {
 		result.authorityState = durableAuthorityActive
 		result.operationID = native.OperationID()

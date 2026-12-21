@@ -18,7 +18,7 @@ func TestNativeRemovalWireRoundtripAndSingularShapeRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded recoveryDocumentGroup
+	var decoded nativeDocument
 	if err := json.Unmarshal(content, &decoded); err != nil {
 		t.Fatal(err)
 	}
@@ -50,14 +50,15 @@ func TestNativeRemovalWireRoundtripAndSingularShapeRefusal(t *testing.T) {
 
 func TestNativeRemovalChecksActualImageHashAndMode(t *testing.T) {
 	fixture := nativeJournalFixture(t)
+	group := fixture.nativeValue(t).record.DocumentGroups[0]
 	fixture.withImages(t, fixture.original, aggregate.AbsentDocument())
-	group := fixture.record.DocumentGroups[0]
+	group.nativeDocument = fixture.record.DocumentGroups[0]
 	group.Extent = "whole"
 	comparison, err := journaldocument.NewWholeComparison(t.Context(), journaldocument.ComparisonInput{Before: fixture.original, BeforeMode: group.Original.Mode, Expected: aggregate.AbsentDocument(), Limits: fixture.limits})
 	if err != nil {
 		t.Fatal(err)
 	}
-	images, err := preparedNativeDocumentImages(t.Context(), native16GroupBody(group), comparison, fixture.limits)
+	images, err := preparedNativeDocumentImages(t.Context(), group.nativeDocumentBody, comparison, fixture.limits)
 	if err != nil {
 		t.Fatal(err)
 	}

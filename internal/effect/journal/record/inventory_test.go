@@ -30,7 +30,7 @@ func privateJournalSnapshotForTest(t *testing.T, content []byte) mutationfs.Regu
 
 func TestLoadedRecordKeepsNativeAdmissionCodecAndOrdinaryCallerCodec(t *testing.T) {
 	fixture := nativeJournalFixture(t)
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}

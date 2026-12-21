@@ -16,7 +16,7 @@ import (
 	"github.com/isty2e/daem/test/outputtest"
 )
 
-func TestJournalV15RefusesNativeWholeFileSnapshotsBeforeStateEncoding(t *testing.T) {
+func TestOrdinaryJournalRefusesNativeWholeFileSnapshotsBeforeStateEncoding(t *testing.T) {
 	for _, selectedTarget := range []target.Target{target.TargetPi, target.TargetCodex} {
 		for _, scope := range []target.Scope{target.ScopeGlobal, target.ScopeProject} {
 			for _, side := range []string{"before", "after"} {
@@ -63,7 +63,7 @@ func TestJournalV15RefusesNativeWholeFileSnapshotsBeforeStateEncoding(t *testing
 	}
 }
 
-func TestJournalV15RetainsOrdinaryWholeFileSnapshotsWithSelectedStateCodec(t *testing.T) {
+func TestOrdinaryJournalRetainsOrdinaryWholeFileSnapshotsWithSelectedStateCodec(t *testing.T) {
 	journal := defaultRecoveryJournal()
 	codec := &nativeWholeFileFixtureCodec{before: journal.StatefileBefore, after: journal.StatefileAfter}
 	if err := validateRecoveryJournal(journal, codec); err != nil {

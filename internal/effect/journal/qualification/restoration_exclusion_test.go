@@ -294,7 +294,7 @@ func TestRestorationExclusionUsesMissingPathAncestorAuthority(t *testing.T) {
 	}
 }
 
-func TestNative16ProjectRollbackRequiresFreshForeignExclusion(t *testing.T) {
+func TestProjectRollbackRequiresFreshForeignExclusion(t *testing.T) {
 	for _, overlap := range []bool{true, false} {
 		t.Run(map[bool]string{true: "overlap", false: "disjoint"}[overlap], func(t *testing.T) {
 			fixture, _ := publishedPiOrderFixture(t, target.ScopeProject)
@@ -306,11 +306,7 @@ func TestNative16ProjectRollbackRequiresFreshForeignExclusion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			manifest, present := qualified.Manifest()
-			if !present {
-				t.Fatal("native16 fixture has no manifest root")
-			}
-			journal, err := journalrecord.NewNativeCapture("native-project-exclusion", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.claims.owner, manifest.Provenance(), fixture.before, after, fixture.capturedGroups)
+			journal, err := journalrecord.NewNativeCapture(t.Context(), "native-project-exclusion", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.claims.owner, qualified, fixture.before, after, fixture.capturedGroups, fixture.codec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -326,7 +322,7 @@ func TestNative16ProjectRollbackRequiresFreshForeignExclusion(t *testing.T) {
 			}
 			claims := requireLoadedNativeDocument(t, loaded, 0).Claims()
 			if len(claims.Before())+len(claims.After()) != 0 {
-				t.Fatal("native16 project control invented ownership history")
+				t.Fatal("native project control invented ownership history")
 			}
 			path := filepath.Join(namespacetest.LegacyRoot(t, fixture.roots, output.RootProject).SelectedPath, ".pi", "settings.json")
 			expected := fixture.comparison.ExpectedDocument().Content()
@@ -350,7 +346,7 @@ func TestNative16ProjectRollbackRequiresFreshForeignExclusion(t *testing.T) {
 			assessment, err := journalqualification.AssessNativeDocuments(journal, t.Context(), options)
 			var conflict *ownership.ForeignClaimError
 			if overlap && !errors.As(err, &conflict) || !overlap && (err != nil || assessment.Facts().Classification() != recovery.ClassificationNeedsRollback) {
-				t.Fatal("native16 project restoration did not use the fresh foreign envelope", err)
+				t.Fatal("native project restoration did not use the fresh foreign envelope", err)
 			}
 			options.State = func(context.Context) (durable.Snapshot, error) { return after, nil }
 			committed, err := journalqualification.AssessNativeDocuments(journal, t.Context(), options)

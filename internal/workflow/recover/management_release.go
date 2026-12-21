@@ -8,7 +8,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute/managementrelease"
 	"github.com/isty2e/daem/internal/effect/fileset"
 	journalinventory "github.com/isty2e/daem/internal/effect/journal/inventory"
-	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
@@ -22,7 +21,7 @@ import (
 
 func selectedManagementReleasePaths(paths daempaths.Paths) managementrelease.Paths {
 	return managementrelease.Paths{
-		State: paths.StatefilePath, Manifest: paths.ManifestPath, DefaultLock: paths.LockfilePath, RecoveryDir: paths.RecoveryDir,
+		State: paths.StatefilePath, RecoveryDir: paths.RecoveryDir,
 		OutputRegistry: paths.OwnershipRegistryPath, CarrierRegistry: paths.CarrierClaimRegistryPath,
 	}
 }
@@ -86,38 +85,18 @@ func buildManagementReleaseRecoveryAuthority(paths daempaths.Paths, plan journal
 	if !ok {
 		return recoveryAuthorityEvidence{}, fmt.Errorf("management release recovery requires its recorded metadata scope")
 	}
-	controls := plan.LocalControls()
 	stateDecision := plan.Inspection().State
 	if _, present := release.Outputs(); present {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
-	} else if len(controls) != 0 || stateDecision.Writes() {
+	} else if stateDecision.Writes() {
 		if err := builder.AddLogicalPair(paths.OwnershipRegistryPath, mutation.AccessShared, mutation.AccessShared); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
 	}
 	if _, present := release.Carriers(); present {
 		if err := builder.AddLogicalPair(paths.CarrierClaimRegistryPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
-			return recoveryAuthorityEvidence{}, err
-		}
-	}
-
-	// State already has a logical lease. Keep logical names separate from
-	// the qualified entries a rollback may write.
-	for _, control := range controls {
-		if control.Role == journalrecord.ReleaseState {
-			continue
-		}
-		if err := builder.AddLogicalPair(control.LogicalPath, mutation.AccessExclusive, mutation.AccessExclusive); err != nil {
-			return recoveryAuthorityEvidence{}, err
-		}
-	}
-	for _, control := range controls {
-		if !control.Target.Write {
-			continue
-		}
-		if err := builder.AddDocumentWritePair(control.Target.Path, "metadata", "project"); err != nil {
 			return recoveryAuthorityEvidence{}, err
 		}
 	}

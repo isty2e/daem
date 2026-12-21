@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
+	"github.com/isty2e/daem/internal/assurance/observe/relation/selecteddoc"
+
 	"github.com/isty2e/daem/internal/assurance/durable"
 	"github.com/isty2e/daem/internal/assurance/observe/relation/piorder"
 	"github.com/isty2e/daem/internal/assurance/statefile"
@@ -25,28 +28,26 @@ import (
 
 func publishedPiOrderFixture(t *testing.T, scope target.Scope) (nativeRecordFixture, piorder.LoadedOrderInput) {
 	t.Helper()
-	return publishedPiOrderFixtureWithManifest(t, scope, nil)
-}
-
-func publishedPiOrderFixtureWithManifest(t *testing.T, scope target.Scope, selectManifest func(string) journalnamespace.RootSelection) (nativeRecordFixture, piorder.LoadedOrderInput) {
-	t.Helper()
 	input, order := piEvidenceFixture(t, scope)
 	if len(input.Relations) == 0 {
 		t.Fatal("Pi order fixture needs lexical relation contexts")
 	}
 	command := input.Relations[0].SourceContext()
-	var manifest journalnamespace.RootSelection
-	if selectManifest == nil {
-		manifest = nativeNamespaceRoot(t, command.BaseRoot())
-	} else {
-		manifest = selectManifest(command.BaseRoot())
-	}
+	manifest := nativeNamespaceRoot(t, command.BaseRoot())
 	pi := nativeNamespaceRoot(t, input.SettingsContext.BaseRoot())
 	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: manifest, output.RootPiAgent: pi})
 	if err := os.WriteFile(filepath.Join(pi.SelectedPath, "settings.json"), input.Document.Content(), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	alias, err := journalrecord.PiOrderDocumentAlias(scope)
+	view, err := order.WithHandoffRetirements(nil, observerelation.OrderHandoffs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit, err := selecteddoc.NewPiDocumentEdit(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := edit.DocumentAddress()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,34 +71,26 @@ func publishedPiOrderFixtureWithManifest(t *testing.T, scope target.Scope, selec
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestGrant, present := grants.Manifest()
-	if !present {
-		t.Fatal("Pi order fixture has no manifest grant")
-	}
-	aliases := make([]journalrecord.DocumentGroupAlias, 0, len(namespace.Aliases()))
-	for _, alias := range namespace.Aliases() {
-		aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
-	}
-	pin := namespace.WriterPin()
-	draft, err = draft.WithNamespace(t.Context(), namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, manifestGrant.Provenance())
+	draft, err = draft.WithNamespace(t.Context(), namespace)
 	if err != nil {
 		t.Fatal(err)
-	}
-	var qualification journalrecord.PiQualification
-	draft, qualification, err = draft.WithPiOrder(order)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := journalqualification.QualifyPiContext(t.Context(), qualification, manifestGrant, namespace, setupBudget); err != nil {
-		t.Fatal(err)
-	}
-	expectedBytes, exists := order.Candidate()
-	if !exists {
-		t.Fatal("Pi order candidate is absent")
 	}
 	mode := recovery.NewPermissionMode(0o640)
 	limits := configdocument.Limits{MaximumBytes: piorder.MaximumSettingsBytes, MaximumDepth: 64}
-	selected, err := journalrecord.ReconstructNative16Selected(t.Context(), journaldocument.ComparisonInput{Before: input.Document, Expected: aggregate.ExistingDocument(expectedBytes), BeforeMode: mode, ExpectedMode: mode, Limits: limits}, nil, &order)
+	completed, err := selecteddoc.CompleteSelectedImage(t.Context(), input.Document, limits, nil, []selecteddoc.SelectedDocumentEdit{edit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	array := completed.Sequences()[0].ArrayEdit()
+	witness, err := journalrecord.NewSequenceWitness(alias, array)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err = draft.WithSequences([]journalrecord.SequenceWitness{witness})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := journaldocument.ReconstructSelected(t.Context(), journaldocument.ComparisonInput{Before: input.Document, Expected: completed.Expected(), BeforeMode: mode, ExpectedMode: mode, Limits: limits}, nil, []configdocument.JSONArrayEdit{array})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +103,7 @@ func publishedPiOrderFixtureWithManifest(t *testing.T, scope target.Scope, selec
 		t.Fatal(err)
 	}
 	before, after := durable.EmptySnapshot(), durable.EmptySnapshot()
-	journal, err := journalrecord.NewNativeCapture("native-pi-order", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, manifestGrant.Provenance(), before, after, []journalrecord.SealedDocumentGroup{group})
+	journal, err := journalrecord.NewNativeCapture(t.Context(), "native-pi-order", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, grants, before, after, []journalrecord.SealedDocumentGroup{group}, statefile.Codec{})
 	if err != nil {
 		t.Fatal(err)
 	}

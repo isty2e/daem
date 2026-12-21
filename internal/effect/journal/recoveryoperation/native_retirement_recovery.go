@@ -2,8 +2,6 @@ package recoveryoperation
 
 import (
 	"fmt"
-
-	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 )
 
 // BindRecoveryOperation changes only context-bound readers of the same reserved
@@ -22,10 +20,6 @@ func (retiring *NativeJournalRetirement) BindRecoveryOperation(operation *Native
 		return fmt.Errorf("native retirement reader belongs to another operation")
 	}
 	prepared.stateCodec = operation.profile.StateCodec
-	prepared.journalDecoder = journalrecord.DecodeNativeSnapshot
-	if operation.inventoryProfile.decoder != nil {
-		prepared.journalDecoder = operation.inventoryProfile.decoder
-	}
 	return nil
 }
 

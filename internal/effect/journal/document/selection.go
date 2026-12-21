@@ -22,13 +22,6 @@ type SnapshotIndex struct {
 	claimFootprints map[aggregate.DocumentAddress]map[output.Footprint]topology.SubjectID
 }
 
-type ClaimSelection uint8
-
-const (
-	LegacyGlobalClaims ClaimSelection = iota + 1
-	NativeClaims
-)
-
 type SnapshotIndexes struct {
 	before SnapshotIndex
 	after  SnapshotIndex
@@ -66,18 +59,14 @@ func (indexes SnapshotIndexes) SelectedContractsForPlacement(ctx context.Context
 }
 
 func IndexSnapshots(ctx context.Context, before, after durable.Snapshot) (SnapshotIndexes, error) {
-	return IndexSnapshotsForClaims(ctx, before, after, LegacyGlobalClaims)
-}
-
-func IndexSnapshotsForClaims(ctx context.Context, before, after durable.Snapshot, claims ClaimSelection) (SnapshotIndexes, error) {
 	if ctx == nil {
 		return SnapshotIndexes{}, fmt.Errorf("document state context is required")
 	}
-	beforeIndex, err := IndexSnapshotForClaims(ctx, before, claims)
+	beforeIndex, err := IndexSnapshot(ctx, before)
 	if err != nil {
 		return SnapshotIndexes{}, err
 	}
-	afterIndex, err := IndexSnapshotForClaims(ctx, after, claims)
+	afterIndex, err := IndexSnapshot(ctx, after)
 	if err != nil {
 		return SnapshotIndexes{}, err
 	}
@@ -85,18 +74,11 @@ func IndexSnapshotsForClaims(ctx context.Context, before, after durable.Snapshot
 }
 
 func IndexSnapshot(ctx context.Context, snapshot durable.Snapshot) (SnapshotIndex, error) {
-	return IndexSnapshotForClaims(ctx, snapshot, LegacyGlobalClaims)
-}
-
-func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, claims ClaimSelection) (SnapshotIndex, error) {
 	if ctx == nil {
 		return SnapshotIndex{}, fmt.Errorf("document state context is required")
 	}
 	if err := ctx.Err(); err != nil {
 		return SnapshotIndex{}, err
-	}
-	if claims != LegacyGlobalClaims && claims != NativeClaims {
-		return SnapshotIndex{}, fmt.Errorf("document claim membership requires its admitted selection rule")
 	}
 	paths, rows := snapshot.ManagedPaths(), snapshot.ManagedAggregates()
 	index := SnapshotIndex{
@@ -111,8 +93,7 @@ func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, clai
 		index.paths[row.Subject()] = row
 		id, native := topologyprojection.EntityID(row.Subject())
 		native = native && id.Kind() == entity.KindAgentConfig
-		selected := native && (claims == NativeClaims || row.Scope() == target.ScopeGlobal) || claims == NativeClaims && row.Scope() == target.ScopeGlobal
-		if !selected {
+		if !native && row.Scope() != target.ScopeGlobal {
 			continue
 		}
 		for _, selected := range row.ConsumerTargets() {
@@ -137,7 +118,7 @@ func IndexSnapshotForClaims(ctx context.Context, snapshot durable.Snapshot, clai
 		index.aggregates[row.Subject()] = row
 		contract := row.Contribution().Contract()
 		_, native := aggregate.AgentConfigSyntaxForCodec(contract.CodecContractID())
-		if contract.Address().Document().Scope() == target.ScopeGlobal || claims == NativeClaims && native {
+		if contract.Address().Document().Scope() == target.ScopeGlobal || native {
 			document := contract.Address().Document()
 			var declaration topology.SubjectID
 			if native {

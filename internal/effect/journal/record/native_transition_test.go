@@ -1,7 +1,6 @@
 package record
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
@@ -29,7 +28,7 @@ func TestNativeRecordAliasAndAnchorQueriesReturnCompleteIndependentFacts(t *test
 	if referenceErr != nil {
 		t.Fatal(referenceErr)
 	}
-	manifest, manifestErr := fixture.record.ManifestRootProvenance.canonical()
+	manifest, manifestErr := fixture.record.Roots[0].Provenance.canonical()
 	if err != nil || manifestErr != nil || anchors[manifestReference] != manifest {
 		t.Fatal("recorded manifest anchor changed", err, manifestErr)
 	}
@@ -41,7 +40,7 @@ func TestNativeRecordAliasAndAnchorQueriesReturnCompleteIndependentFacts(t *test
 	bad := fixture.record.DocumentGroups[0].Aliases[0]
 	bad.Address.Destination = ""
 	fixture.record.DocumentGroups[0].Aliases = append(fixture.record.DocumentGroups[0].Aliases, bad)
-	invalid, err := newNative16Value(fixture.record, fixture.claims.owner, fixture.before, fixture.after)
+	invalid, err := fixture.wire(t).reconstruct(t.Context(), fixture.codec)
 	if err == nil || invalid.requireNativeValue() == nil {
 		t.Fatal("invalid trailing alias supplied a partially lowered journal", err)
 	}
@@ -50,14 +49,6 @@ func TestNativeRecordAliasAndAnchorQueriesReturnCompleteIndependentFacts(t *test
 func TestNativeRecordEncodingKeepsTheExistingFamilyAdmission(t *testing.T) {
 	fixture := nativeJournalFixture(t)
 	value := fixture.nativeValue(t)
-	want, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := value.Encode(t.Context(), fixture.codec)
-	if err != nil || !bytes.Equal(got, want) {
-		t.Fatal("native encode changed admitted bytes", err)
-	}
 	value.record.OperationID = ""
 	if content, err := value.Encode(t.Context(), fixture.codec); err == nil || content != nil {
 		t.Fatal("native encode bypassed header admission")
@@ -90,7 +81,7 @@ func TestNativeOrdinaryPromotionKeepsFactsSeparateFromFamilyAdmission(t *testing
 	fixture := ordinaryPromotionRecordFixture(t)
 	ordinary := fixture.record
 	value := Native{record: nativeRuntimeRecord{
-		Version: native16Version, nativeRecordBody: nativeRecordBody{
+		Version: NativeVersion, nativeRecordBody: nativeRecordBody{
 			OperationID: ordinary.OperationID(),
 			Entries:     ordinary.record.Entries, ClaimTransitions: ordinary.record.ClaimTransitions, ProvisionalAcquires: ordinary.record.ProvisionalAcquires,
 		},

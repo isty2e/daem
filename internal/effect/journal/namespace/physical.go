@@ -293,7 +293,7 @@ func (observer *physicalObserver) documents(ctx context.Context, aliases []Alias
 
 func (observer *physicalObserver) rootDocuments(ctx context.Context, aliases []Alias, selector ReservationSelector, host target.Target, envelope configuration.NativeEnvelope) (physicalDocumentFacts, error) {
 	failure := func(selected target.Target, reason ProtectionUncertainty, endpoint string, cause error) *ProtectionError {
-		return &ProtectionError{kind: ProtectionUnverified, uncertainty: reason, address: aliases[0].address, host: selected, reference: selector.reference, source: selector.source, endpoint: endpoint, documents: true, cause: cause}
+		return &ProtectionError{kind: ProtectionUnverified, uncertainty: reason, address: aliases[0].Address(), host: selected, reference: selector.reference, source: selector.source, endpoint: endpoint, documents: true, cause: cause}
 	}
 	if err := ctx.Err(); err != nil {
 		return physicalDocumentFacts{}, err

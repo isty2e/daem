@@ -1,4 +1,4 @@
-// Package namespacetest adapts native16 root fixtures to selected binding identities.
+// Package namespacetest adapts native root fixtures to selected binding identities.
 package namespacetest
 
 import (
@@ -87,7 +87,7 @@ func legacyReference(t testing.TB, role output.RootRole) output.RootReference {
 	case output.RootCodexHome:
 		reference, err = configuration.RootReferenceForScope(target.TargetCodex, target.ScopeGlobal)
 	default:
-		t.Fatalf("unknown native16 fixture root role %q", role)
+		t.Fatalf("unknown native fixture root role %q", role)
 	}
 	if err != nil {
 		t.Fatal(err)

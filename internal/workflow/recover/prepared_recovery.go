@@ -84,10 +84,6 @@ func (prepared *PreparedRecovery) ContinuingFileSetFence() (fileset.FileSetFence
 	if prepared == nil {
 		return fileset.FileSetFenceClear, false
 	}
-	if selected, ok := prepared.disclosure.(recoveryPreparation); ok &&
-		prepared.fileSetFence == fileset.FileSetFencePublishedTransaction && ownsPublishedRecoveryFileSet(selected.plan) {
-		return fileset.FileSetFenceClear, false
-	}
 	switch prepared.fileSetFence {
 	case fileset.FileSetFencePublishedTransaction,
 		fileset.FileSetFenceAbandonedResidue,
@@ -96,16 +92,6 @@ func (prepared *PreparedRecovery) ContinuingFileSetFence() (fileset.FileSetFence
 	default:
 		return fileset.FileSetFenceClear, false
 	}
-}
-
-func ownsPublishedRecoveryFileSet(selection journal.RecoverablePlan) bool {
-	if release, ok := journal.ManagementReleaseActiveRecoveryPlan(selection); ok {
-		return release.FileSetDisposition() != "" || release.FileSetCleanupPending()
-	}
-	if release, ok := journal.NativeReleaseActiveRecoveryPlan(selection); ok {
-		return release.FileSetFence() == fileset.FileSetFencePublishedTransaction
-	}
-	return false
 }
 
 // Disclosure returns the journal snapshot, or nil for a non-journal operation.

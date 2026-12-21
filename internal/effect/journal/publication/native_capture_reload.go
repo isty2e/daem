@@ -17,12 +17,11 @@ import (
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-	"github.com/isty2e/daem/internal/encoding/jsonstrict"
 )
 
 func reloadNativePublication(ctx context.Context, directory, operationID, fingerprint string, batch nativePublicationContext, after durable.Snapshot, options CaptureOptions) (result CapturedNativeJournal, resultErr error) {
 	inventory, err := journalinventory.LoadRoot(ctx, filepath.Dir(directory), journalinventory.Options{
-		Filesystem: options.Filesystem, StateCodec: options.StateCodec, PhysicalPathBudget: batch.budget, Decoder: decodeNativeCaptureInventoryJournal,
+		Filesystem: options.Filesystem, StateCodec: options.StateCodec, PhysicalPathBudget: batch.budget, Decoder: journalinventory.FamilyDecoder(options.StateCodec, false),
 	})
 	if err != nil {
 		return CapturedNativeJournal{}, err
@@ -88,24 +87,6 @@ func reloadNativePublication(ctx context.Context, directory, operationID, finger
 		capture: capture,
 		journal: journal, qualified: qualified, active: active.PhysicalAuthority(), budget: batch.budget, publication: batch, initialized: true,
 	}, nil
-}
-
-func decodeNativeCaptureInventoryJournal(ctx context.Context, snapshot mutationfs.RegularFileSnapshot, path string, codec durable.SnapshotCodec) (journalrecord.Loaded, error) {
-	if err := ctx.Err(); err != nil {
-		return journalrecord.Loaded{}, err
-	}
-	version, err := jsonstrict.ValidateVersionedObject(snapshot.Content(), "capture recovery inventory journal", journalrecord.MaximumJSONDepth)
-	if err != nil {
-		return journalrecord.Loaded{}, err
-	}
-	switch {
-	case journalrecord.SupportsOrdinaryVersion(version):
-		return journalrecord.DecodeOrdinarySnapshot(ctx, snapshot, path, codec)
-	case journalrecord.SupportsNativeVersion(version):
-		return journalrecord.DecodeNativeSnapshot(ctx, snapshot, path, codec)
-	default:
-		return journalrecord.Loaded{}, journalrecord.UnsupportedVersion(version)
-	}
 }
 
 // ValidateActive checks the selected directory identity and exact published

@@ -2,6 +2,7 @@ package nativeconfig
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -252,21 +253,11 @@ func (fixture pointDocumentFixture) recorded(t *testing.T, spelling string) poin
 	if !present {
 		t.Fatal("point fixture lost its independent manifest root")
 	}
-	aliases := namespace.Aliases()
-	if len(aliases) != 1 {
-		t.Fatal("point fixture has competing aliases")
-	}
-	alias := aliases[0]
-	binding, bound := alias.Binding()
-	if !bound {
-		t.Fatal("point fixture has no recorded binding policy")
-	}
-	groupAlias := journalrecord.NewBoundDocumentGroupAlias(alias.Address(), binding, alias.Root().Provenance(), alias.Observation())
 	draft, err := journalrecord.BeginDocumentGroup(fixture.input.Owner, "point-read-fixture", nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err = draft.WithBoundNamespace(ctx, namespace.Observation(), namespace.WriterPin(), spelling, []journalrecord.DocumentGroupAlias{groupAlias}, manifest.Provenance())
+	draft, err = draft.WithNamespace(ctx, namespace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,15 +279,6 @@ func (fixture pointDocumentFixture) recorded(t *testing.T, spelling string) poin
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := make([]journalrecord.RootCapture, 0, 2)
-	for _, grant := range []journalnamespace.RootGrant{manifest, alias.Root()} {
-		alternative, _ := grant.PointAlternative()
-		row, err := journalrecord.NewRootCapture(grant.RootReference(), grant.Provenance(), alternative)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows = append(rows, row)
-	}
 	codecs, err := Codecs(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +288,7 @@ func (fixture pointDocumentFixture) recorded(t *testing.T, spelling string) poin
 		t.Fatal(err)
 	}
 	before := fixture.input.Documents.Evidence().BeforeState()
-	journal, err := journalrecord.NewNative17Capture(ctx, "point-read-fixture", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.input.Owner, manifest.RootReference(), rows, before, before, []journalrecord.SealedDocumentGroup{group}, codec)
+	journal, err := journalrecord.NewNativeCapture(ctx, "point-read-fixture", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), fixture.input.Owner, qualified, before, before, []journalrecord.SealedDocumentGroup{group}, codec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +299,16 @@ func (fixture pointDocumentFixture) recorded(t *testing.T, spelling string) poin
 	content, err := prepared.Encode(ctx, codec)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if spelling != "" {
+		actual, err := namespace.WriterPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		from, _ := json.Marshal(actual)
+		to, _ := json.Marshal(spelling)
+		field := `"spelling": `
+		content = bytes.Replace(content, []byte(field+string(from)), []byte(field+string(to)), 1)
 	}
 	artifacts, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -394,7 +386,7 @@ func TestRecordedPointRecoveryKeepsFallbackAfterPreferredAppears(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorded := fixture.recorded(t, spelling)
+	recorded := fixture.recorded(t, "")
 	if err := os.WriteFile(fixture.preferred, []byte(`{"source":"preferred"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ import (
 	"github.com/isty2e/daem/internal/topology"
 )
 
-// CapturedNativeJournal can only be produced by publication followed by native16
+// CapturedNativeJournal can only be produced by publication followed by native
 // reload and qualification. Host namespaces remain borrowed from the containing
 // operation. This value is capture evidence, not a lease or execution grant.
 type CapturedNativeJournal struct {

@@ -2,37 +2,45 @@ package record
 
 import (
 	"fmt"
+	"io/fs"
 
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 )
 
 const (
-	StateReleaseVersion            = 29
 	StateBeforeName                = "state.before"
 	StateAfterName                 = "state.after"
 	MaximumReleaseStateBytes int64 = 16 << 20
 )
 
-func SupportsManagementReleaseVersion(version int) bool {
-	return version == ManagementReleaseVersion || version == StateReleaseVersion
-}
-
 // StateStorage binds the single State control to its existing parent and
 // private journal members. A zero length denotes an omitted image.
 type StateStorage struct {
-	Parent      rootedpath.AuthorityProvenance
-	BeforeBytes int64
-	AfterBytes  int64
+	BeforeSHA256 string
+	BeforeMode   fs.FileMode
+	AfterSHA256  string
+	Parent       rootedpath.AuthorityProvenance
+	BeforeBytes  int64
+	AfterBytes   int64
 }
 
-func (storage StateStorage) validate(controls []ReleaseControl) error {
+func (storage StateStorage) validate() error {
 	if err := storage.Parent.Validate(); err != nil {
 		return err
 	}
-	if len(controls) != 1 || controls[0].Role != ReleaseState {
-		return fmt.Errorf("a State release requires exactly one State control")
+	if storage.BeforeSHA256 != "" {
+		if !isReleaseSHA256(storage.BeforeSHA256) || storage.BeforeMode == 0 || storage.BeforeMode&^fs.ModePerm != 0 {
+			return fmt.Errorf("management release has invalid before-image facts")
+		}
+	} else if storage.BeforeMode != 0 {
+		return fmt.Errorf("management release absent before-image carries mode")
 	}
-	for _, image := range storage.images(controls[0]) {
+	if storage.AfterSHA256 != "" {
+		if storage.BeforeSHA256 == "" || !isReleaseSHA256(storage.AfterSHA256) || storage.BeforeSHA256 == storage.AfterSHA256 {
+			return fmt.Errorf("management release writes require distinct existing file images")
+		}
+	}
+	for _, image := range storage.images() {
 		if image.Size < 0 || image.Size > MaximumReleaseStateBytes || (image.Size == 0) != (image.SHA256 == "") {
 			return fmt.Errorf("management release has invalid %s size or digest", image.Name)
 		}
@@ -53,28 +61,19 @@ func (image StateImage) Verify(content []byte) error {
 	return nil
 }
 
-func (storage StateStorage) images(control ReleaseControl) [2]StateImage {
+func (storage StateStorage) images() [2]StateImage {
 	return [2]StateImage{
-		{Name: StateAfterName, Size: storage.AfterBytes, SHA256: control.AfterSHA256},
-		{Name: StateBeforeName, Size: storage.BeforeBytes, SHA256: control.BeforeSHA256},
+		{Name: StateAfterName, Size: storage.AfterBytes, SHA256: storage.AfterSHA256},
+		{Name: StateBeforeName, Size: storage.BeforeBytes, SHA256: storage.BeforeSHA256},
 	}
 }
 
-func (release ManagementRelease) StateStorage() (StateStorage, bool) {
-	if release.input.Storage == nil {
-		return StateStorage{}, false
-	}
-	return *release.input.Storage, true
-}
+func (release ManagementRelease) StateStorage() StateStorage { return release.input.Storage }
 
 // StateImages lists the exact private files in journal traversal order.
 func (release ManagementRelease) StateImages() []StateImage {
-	storage, ok := release.StateStorage()
-	if !ok {
-		return nil
-	}
 	var files []StateImage
-	for _, image := range storage.images(release.input.Controls[0]) {
+	for _, image := range release.input.Storage.images() {
 		if image.Size != 0 {
 			files = append(files, image)
 		}
@@ -85,12 +84,8 @@ func (release ManagementRelease) StateImages() []StateImage {
 // RequiredStateImage selects the journal member for this phase. Recorded
 // absence has no member. Retention uses the same image in both phases.
 func (release ManagementRelease) RequiredStateImage(committed bool) StateImage {
-	storage, ok := release.StateStorage()
-	if !ok {
-		return StateImage{}
-	}
 	required := StateBeforeName
-	if committed && storage.AfterBytes != 0 {
+	if committed && release.input.Storage.AfterBytes != 0 {
 		required = StateAfterName
 	}
 	for _, image := range release.StateImages() {

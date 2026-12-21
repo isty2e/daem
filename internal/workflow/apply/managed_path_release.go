@@ -48,7 +48,7 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 	if err != nil {
 		return nil, err
 	}
-	control := journalrecord.ReleaseControl{Role: journalrecord.ReleaseState, Namespace: release.Owner.StatefileAuthority()}
+	var storage journalrecord.StateStorage
 	images := make(map[string][]byte)
 	if missing := loaded.PersistenceEpoch.MissingState(); missing.Path() != "" {
 		current, err := statefile.ObserveMissingState(ctx, missing.Path(), work)
@@ -74,15 +74,15 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 		}
 		original := raw.Content()
 		images[journalrecord.StateBeforeName] = original
-		control.BeforeSHA256 = journalrecord.Fingerprint(original)
-		control.BeforeMode = raw.Mode().Perm()
+		storage.BeforeSHA256 = journalrecord.Fingerprint(original)
+		storage.BeforeMode = raw.Mode().Perm()
 		if !before.Equal(release.After) {
 			content, err := physical.Codec().EncodeState(release.After)
 			if err != nil {
 				return nil, err
 			}
 			images[journalrecord.StateAfterName] = content
-			control.AfterSHA256 = journalrecord.Fingerprint(content)
+			storage.AfterSHA256 = journalrecord.Fingerprint(content)
 		}
 	}
 
@@ -99,15 +99,12 @@ func preparePathRelease(ctx context.Context, loaded commandContext, release *rea
 		return nil, err
 	}
 
+	storage.Parent = provenance
+	storage.BeforeBytes = int64(len(images[journalrecord.StateBeforeName]))
+	storage.AfterBytes = int64(len(images[journalrecord.StateAfterName]))
 	input := journalrecord.ManagementReleaseInput{
 		OperationID: journalpublication.PlanningOperationID(),
-		Owner:       release.Owner,
-		Controls:    []journalrecord.ReleaseControl{control},
-		Storage: &journalrecord.StateStorage{
-			Parent:      provenance,
-			BeforeBytes: int64(len(images[journalrecord.StateBeforeName])),
-			AfterBytes:  int64(len(images[journalrecord.StateAfterName])),
-		},
+		Owner:       release.Owner, Storage: storage,
 	}
 	if release.Outputs != nil {
 		registry, err := mutation.ObservePersistedDirectoryEntryAuthorityBounded(loaded.Paths.OwnershipRegistryPath, physicalwork.MaximumPhysicalPathDepth, work)

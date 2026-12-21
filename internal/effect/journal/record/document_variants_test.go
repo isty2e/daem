@@ -23,7 +23,7 @@ import (
 
 func nativeRecordLoadFixture(t *testing.T, fixture nativeRecordFixture) LoadedDocuments {
 	t.Helper()
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,9 +98,7 @@ func TestNativeJournalMixedCodexRecordProtectsForeignMCPValues(t *testing.T) {
 	expected := aggregate.ExistingDocument([]byte("model='fast'\n[mcp_servers.search]\ncommand='node'\n[mcp_servers.foreign]\ncommand='foreign' # retained\n"))
 	fixture.withImages(t, original, expected)
 	group := &fixture.record.DocumentGroups[0]
-	group.Aliases[0].Address = persistedDocumentAlias(fixture.claims.alias)
-	group.Aliases[0].LogicalRoot.Role = "manifest-root"
-	group.ExclusiveClaims = recoveryDocumentClaimSet{Kind: "absent"}
+	fixture.bindAlias(t, fixture.record.Roots[0].Provenance)
 	group.SelectedSubjects = []persistedSubjectRef{
 		{Kind: string(native.Subject().Kind()), Namespace: native.Subject().Namespace(), Name: native.Subject().Key()},
 		{Kind: string(subject.Kind()), Namespace: subject.Namespace(), Name: subject.Key()},
@@ -123,7 +121,7 @@ func TestNativeJournalMixedCodexRecordProtectsForeignMCPValues(t *testing.T) {
 		t.Fatal("mixed record lost a semantic participant")
 	}
 	fixture.withImages(t, original, aggregate.ExistingDocument([]byte("model='fast'\n[mcp_servers.search]\ncommand='node'\n[mcp_servers.foreign]\ncommand='corrupt' # retained\n")))
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +134,7 @@ func TestNativeJournalMixedCodexRecordProtectsForeignMCPValues(t *testing.T) {
 	}
 }
 
-func TestNativeJournalPreservesOrdinarySiblingEntriesWithoutSharingTheirWriter(t *testing.T) {
+func TestNativeJournalPreservesOrdinarySiblingEntries(t *testing.T) {
 	fixture := nativeJournalFixture(t)
 	legacy := defaultRecoveryJournal()
 	fixture.record.Entries, fixture.record.RemovalIntents = legacy.Entries, legacy.RemovalIntents
@@ -152,13 +150,6 @@ func TestNativeJournalPreservesOrdinarySiblingEntriesWithoutSharingTheirWriter(t
 	loaded := nativeRecordLoadFixture(t, fixture)
 	if len(loaded.groups) != 1 || len(fixture.before.ManagedPaths()) != len(legacy.StatefileBefore.ManagedPaths()) {
 		t.Fatal("native reconstruction lost ordinary complete-Snapshot state")
-	}
-	group := &fixture.record.DocumentGroups[0]
-	group.Aliases[0].Address.Scope = legacy.Entries[0].Scope
-	group.Aliases[0].Address.Destination = legacy.Entries[0].Path
-	group.Aliases[0].LogicalRoot.Role = "manifest-root"
-	if content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec); err == nil || content != nil {
-		t.Fatal("ordinary entry and group acquired the same logical writer")
 	}
 }
 
@@ -207,7 +198,7 @@ func TestNativeJournalWholeExtentDoesNotParseOpaqueImages(t *testing.T) {
 		t.Fatalf("opaque whole witness was parsed or re-encoded: %v", err)
 	}
 	*group.Expected.Mode = 0o640
-	content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec)
+	content, err := fixture.encode(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,41 +208,6 @@ func TestNativeJournalWholeExtentDoesNotParseOpaqueImages(t *testing.T) {
 	}
 	if loaded, err := reconstructRecordFixture(t.Context(), decoded, fixture); err == nil || loaded.groups != nil || loaded.images != nil {
 		t.Fatal("whole expected mode disagreed with the durable after baseline")
-	}
-}
-
-func TestNativeJournalPiOnlyGroupReplaysEqualStateWithoutSyntheticNativeMembers(t *testing.T) {
-	fixture := nativeJournalFixture(t)
-	input, order := piEvidenceFixture(t, target.ScopeGlobal)
-	evidence, err := persistedPiOrderEvidence(order)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expected, err := order.Project(input.Document)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.withImages(t, input.Document, expected)
-	group := &fixture.record.DocumentGroups[0]
-	alias := recoveryDocumentAliasRef{Target: "pi", Scope: "global", Destination: "@pi-agent/settings.json"}
-	group.Aliases[0].Address = alias
-	group.SelectedSubjects = []persistedSubjectRef{}
-	group.BindingIntents = []recoveryDocumentBindingIntent{}
-	group.ExclusiveClaims = recoveryDocumentClaimSet{Kind: "absent"}
-	group.PiOrder = &recoveryDocumentPiOrder{Alias: alias, CommandRoot: recoveryDocumentLogicalRoot{Role: "manifest-root", Provenance: fixture.record.ManifestRootProvenance}, Evidence: evidence}
-	fixture.before, fixture.after = durable.EmptySnapshot(), durable.EmptySnapshot()
-	loaded := nativeRecordLoadFixture(t, fixture)
-	if len(loaded.groups[0].Selections()) != 0 || !loaded.groups[0].Comparison().Changed() {
-		t.Fatal("Pi-only work became native membership or lost its real inverse")
-	}
-	restored, err := loaded.groups[0].Comparison().RestoreBefore(t.Context(), expected, recovery.NewPermissionMode(0o600))
-	if err != nil || !restored.Document().Equal(input.Document) {
-		t.Fatalf("record-backed Pi semantic replay: %v", err)
-	}
-	group.PiOrder.Alias.Destination = "@pi-agent/custom.json"
-	group.Aliases[0].Address = group.PiOrder.Alias
-	if content, err := marshalNativeJournalRecord(t.Context(), fixture.record, fixture.before, fixture.after, fixture.codec); err == nil || content != nil {
-		t.Fatal("Pi order acquired an arbitrary JSON document")
 	}
 }
 
@@ -268,7 +224,7 @@ func TestNativeJournalProvisionalClaimsPromoteWithinTheSameCompleteRecord(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	group.ExclusiveClaims, err = persistedDocumentProvisionalClaims([]journaldocument.ProvisionalAcquire{journaldocument.NewProvisionalAcquire(fixture.claims.alias, intent)}, journaldocument.LegacyGlobalClaims)
+	group.ExclusiveClaims, err = persistedDocumentProvisionalClaims([]journaldocument.ProvisionalAcquire{journaldocument.NewProvisionalAcquire(fixture.claims.alias, intent)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +254,7 @@ func TestNativeJournalProvisionalClaimsPromoteWithinTheSameCompleteRecord(t *tes
 	if err != nil || !bytes.Equal(original, unchanged) {
 		t.Fatal("promotion changed its input record", err)
 	}
-	fixture.record = promoted.native16Record()
+	fixture.record.DocumentGroups[0] = promoted.record.DocumentGroups[0].nativeDocument
 	group = &fixture.record.DocumentGroups[0]
 	loaded = nativeRecordLoadFixture(t, fixture)
 	if len(loaded.provisional[0]) != 0 || len(loaded.claims[0].Prepared()) != 1 || loaded.images[0].original.document.Exists() {

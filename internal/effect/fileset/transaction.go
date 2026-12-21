@@ -15,6 +15,33 @@ import (
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
 )
 
+const newFileSetFileMode os.FileMode = 0o600
+
+var ErrRecoveryIntentMismatch = errors.New("file-set evidence differs from the containing intent")
+
+func commitCleanupPath(stateDir string) string {
+	return filepath.Join(stateDir, "metadata-transaction-cleanup.json")
+}
+
+// An obsolete cleanup seal still fences new work. No current operation owns it.
+func observeCommitCleanupFence(ctx context.Context, stateDir string, depth int, work PhysicalWorkBudget) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path := commitCleanupPath(stateDir)
+	if err := admitFileSetFenceObservation(path, depth, work, 1, 0); err != nil {
+		return err
+	}
+	_, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return wrapFileSetAccessUnprovable(fmt.Errorf("inspect file-set cleanup seal: %w", err))
+	}
+	return wrapFileSetEvidenceInvalid(fmt.Errorf("unsupported file-set cleanup seal at %s", path))
+}
+
 // FileSetInput names the exact files and private evidence root for one transaction.
 type FileSetInput struct {
 	StateDir string
@@ -22,10 +49,7 @@ type FileSetInput struct {
 }
 
 type operations struct {
-	writeFile          func(context.Context, string, []byte, os.FileMode) error
-	commitRename       *CommitRename
-	confirmControlFile confirmControlFile
-	approvedRecovery   RecoveryDisposition
+	writeFile func(context.Context, string, []byte, os.FileMode) error
 }
 
 // FileSetAuthorityPath returns the stable evidence root a caller must lease before
@@ -106,25 +130,11 @@ func commitWithOperationsVersion(
 	version int,
 	retainReference bool,
 ) error {
-	return commitWithOperationsIntentVersion(ctx, input, ops, version, retainReference, nil)
-}
-
-func commitWithOperationsIntentVersion(
-	ctx context.Context,
-	input FileSetInput,
-	ops operations,
-	version int,
-	retainReference bool,
-	expected map[string]RecoveryTarget,
-) error {
 	if ctx == nil {
 		return fmt.Errorf("file-set transaction context is required")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if expected != nil && version != contractversion.MetadataTransaction {
-		return fmt.Errorf("containing file-set intent requires transaction version %d", contractversion.MetadataTransaction)
 	}
 	maximumPhysicalDepth := 0
 	var physicalWorkBudget *fenceObservationBudget
@@ -163,9 +173,7 @@ func commitWithOperationsIntentVersion(
 		allowed = append(allowed, target.path)
 	}
 	var recoveryErr error
-	if expected != nil {
-		recoveryErr = ObserveClearFenceAt(ctx, stateDir, mutationfs.MaximumPhysicalPathDepth, &fenceObservationBudget{})
-	} else if version == contractversion.MetadataTransactionReference {
+	if version == contractversion.MetadataTransactionReference {
 		recoveryErr = recoverFileSet4WithBudget(
 			ctx,
 			stateDir,
@@ -180,17 +188,14 @@ func commitWithOperationsIntentVersion(
 	if recoveryErr != nil {
 		return recoveryErr
 	}
-	marker, err := prepareMarkerIntentVersion(ctx, stateDir, targets, version, retainReference, expected)
+	marker, err := prepareMarkerVersion(ctx, stateDir, targets, version, retainReference)
 	if err != nil {
 		return err
 	}
 	activeMarkerPath := markerPath(stateDir)
 	if err := ctx.Err(); err != nil {
 		rollbackContext := context.WithoutCancel(ctx)
-		if confirmErr := ops.confirmTerminalImages(rollbackContext, marker, CommitPointBefore); confirmErr != nil {
-			return errors.Join(err, confirmErr)
-		}
-		if cleanupErr := ops.retireTerminalFileSet(rollbackContext, stateDir, marker, CommitPointBefore); cleanupErr != nil {
+		if cleanupErr := removeTransactionDir(rollbackContext, stateDir); cleanupErr != nil {
 			return fmt.Errorf("%w; remove file-set transaction marker: %v", err, cleanupErr)
 		}
 		return err
@@ -210,10 +215,7 @@ func commitWithOperationsIntentVersion(
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%w; file-set after-images committed; transaction marker remains at %s", err, activeMarkerPath)
 	}
-	if err := ops.confirmTerminalImages(ctx, marker, CommitPointAfter); err != nil {
-		return err
-	}
-	if err := ops.retireTerminalFileSet(ctx, stateDir, marker, CommitPointAfter); err != nil {
+	if err := removeTransactionDir(ctx, stateDir); err != nil {
 		return fmt.Errorf("remove file-set transaction marker: %w", err)
 	}
 	return nil
@@ -401,25 +403,14 @@ func recoverWithOperationsVersion(
 }
 
 func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transactionMarker, ops operations) error {
-	classification, err := ops.classifyTargets(ctx, marker)
+	classification, err := classifyTargets(ctx, marker)
 	if err != nil {
 		return err
 	}
-	disposition := classification.disposition()
-	if ops.approvedRecovery != "" && disposition != ops.approvedRecovery {
-		return fmt.Errorf("%w: local recovery no longer matches %q; preview recovery again", ErrRecoveryIntentMismatch, ops.approvedRecovery)
-	}
-
-	var phase CommitPointPhase
 	retireCtx := ctx
-	switch disposition {
+	switch classification.disposition() {
 	case RecoveryFinalize:
-		phase = CommitPointAfter
-		if err := ops.confirmTerminalImages(ctx, marker, phase); err != nil {
-			return err
-		}
 	case RecoveryRollback:
-		phase = CommitPointBefore
 		retireCtx = context.WithoutCancel(ctx)
 		if err := restoreTransaction(retireCtx, marker, ops); err != nil {
 			return fmt.Errorf("restore interrupted file-set transaction: %w", err)
@@ -428,12 +419,8 @@ func recoverLoadedFileSet(ctx context.Context, stateDir string, marker transacti
 		return fmt.Errorf("interrupted file-set transaction at %s cannot be recovered automatically", markerPath(stateDir))
 	}
 
-	if err := ops.retireTerminalFileSet(retireCtx, stateDir, marker, phase); err != nil {
+	if err := removeTransactionDir(retireCtx, stateDir); err != nil {
 		return err
-	}
-	if ops.commitRename != nil {
-		// CommitRename.Recover checks the entire fence with its shared budget in ObserveSettled.
-		return nil
 	}
 	return rejectAbandonedFileSetResidue(ctx, stateDir)
 }
@@ -532,13 +519,9 @@ func (classification targetClassification) disposition() RecoveryDisposition {
 }
 
 func classifyTargets(ctx context.Context, marker transactionMarker) (targetClassification, error) {
-	return (operations{}).classifyTargets(ctx, marker)
-}
-
-func (ops operations) classifyTargets(ctx context.Context, marker transactionMarker) (targetClassification, error) {
 	result := targetClassification{cleanAfter: true, recoverable: true}
 	for index, target := range marker.Targets {
-		before, after, err := ops.targetPositions(ctx, target)
+		before, after, err := targetPositions(ctx, target)
 		if err != nil {
 			return targetClassification{}, fmt.Errorf("inspect target[%d]: %w", index, err)
 		}
@@ -548,11 +531,7 @@ func (ops operations) classifyTargets(ctx context.Context, marker transactionMar
 	return result, nil
 }
 
-func (ops operations) targetPositions(ctx context.Context, target targetMarker) (before, after bool, err error) {
-	if rename := ops.renameFor(target); rename != nil {
-		phase, _, err := rename.observe(ctx)
-		return phase == CommitPointBefore, phase == CommitPointAfter, err
-	}
+func targetPositions(ctx context.Context, target targetMarker) (before, after bool, err error) {
 	current, _, _, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
 	if err != nil {
 		return false, false, err
@@ -565,16 +544,13 @@ func restoreTransaction(ctx context.Context, marker transactionMarker, ops opera
 	if err := preflightRestorableBackups(ctx, marker); err != nil {
 		return err
 	}
-	if err := restoreTargets(ctx, marker, ops, func(target targetMarker) ([]byte, error) {
+	return restoreTargets(ctx, marker, ops, func(target targetMarker) ([]byte, error) {
 		content, _, err := readTransactionFile(ctx, target.Before.BackupPath)
 		if err == nil && hashBytes(content) != target.Before.Hash {
 			return nil, fmt.Errorf("backup %q does not match recorded hash", target.Before.BackupPath)
 		}
 		return content, err
-	}); err != nil {
-		return err
-	}
-	return ops.confirmTerminalImages(ctx, marker, CommitPointBefore)
+	})
 }
 
 func restoreTransactionWithBudget(
@@ -691,9 +667,6 @@ func (target targetMarker) positions(exists bool, hash string) (before, after bo
 }
 
 func (target targetMarker) publish(ctx context.Context, content []byte, ops operations) error {
-	if rename := ops.renameFor(target); rename != nil {
-		return rename.move(ctx, CommitPointAfter)
-	}
 	current, _, identity, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
 	if err != nil {
 		return err
@@ -718,12 +691,6 @@ func (ops operations) commit(ctx context.Context, path string, current Publicati
 func restoreTargets(ctx context.Context, marker transactionMarker, ops operations, readBackup func(targetMarker) ([]byte, error)) error {
 	var failures []error
 	for _, target := range marker.Targets {
-		if rename := ops.renameFor(target); rename != nil {
-			if err := rename.move(ctx, CommitPointBefore); err != nil {
-				failures = append(failures, fmt.Errorf("restore commit point: %w", err))
-			}
-			continue
-		}
 		current, _, identity, err := readPublicationTarget(ctx, target.Path, maximumTargetBytes)
 		if err == nil {
 			before, after := target.positions(current.exists, current.hash)
@@ -758,7 +725,7 @@ func rollbackFailure(
 	ops operations,
 ) error {
 	rollbackContext := context.WithoutCancel(ctx)
-	classification, classificationErr := ops.classifyTargets(rollbackContext, marker)
+	classification, classificationErr := classifyTargets(rollbackContext, marker)
 	if classificationErr != nil || !classification.recoverable {
 		if classificationErr != nil {
 			return fmt.Errorf("%w; rollback classification failed: %v; transaction marker remains at %s", primary, classificationErr, activeMarkerPath)
@@ -768,7 +735,7 @@ func rollbackFailure(
 	if rollbackErr := restoreTransaction(rollbackContext, marker, ops); rollbackErr != nil {
 		return fmt.Errorf("%w; rollback failed: %v; transaction marker remains at %s", primary, rollbackErr, activeMarkerPath)
 	}
-	if cleanupErr := ops.retireTerminalFileSet(rollbackContext, stateDir, marker, CommitPointBefore); cleanupErr != nil {
+	if cleanupErr := removeTransactionDir(rollbackContext, stateDir); cleanupErr != nil {
 		return fmt.Errorf("%w; rolled back file set; remove transaction marker: %v", primary, cleanupErr)
 	}
 	return fmt.Errorf("%w; rolled back file set", primary)

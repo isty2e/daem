@@ -139,8 +139,7 @@ func (pending *Pending) retireJournal(ctx context.Context, filesystem mutationfs
 			started = true
 			return nil
 		},
-		Filesystem:       filesystem,
-		InventoryProfile: pending.profile,
+		Filesystem: filesystem,
 	})
 	if !started {
 		return NotAttempted, err

@@ -21,7 +21,7 @@ import (
 	topologymcp "github.com/isty2e/daem/internal/topology/mcp"
 )
 
-func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, native17JournalRecord, [][2]aggregate.Document) {
+func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, nativeJournalRecord, [][2]aggregate.Document) {
 	t.Helper()
 	fixture := nativeJournalFixture(t)
 	placement, ok := aggregate.ImplementedMCPPlacement(target.TargetClaudeCode, target.ScopeGlobal)
@@ -109,13 +109,13 @@ func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, na
 		fixture.after = selectionState(t, after)
 		images = [][2]aggregate.Document{{sourceImage, render(sourceImage, &after)}}
 	}
-	wire := native17PointMetadata(t, fixture)
+	wire := nativePointMetadata(t, fixture)
 	sourceReference := nativeRootReference{Identity: "claude-account-owned-source", Locator: "claude-owned-source-point-v1"}
 	currentReference := wire.DocumentGroups[0].Writer.Root
 	root := wire.Roots[0]
 	root.Reference, root.Alternative = sourceReference, ""
 	wire.Roots = append(wire.Roots, root)
-	slices.SortFunc(wire.Roots, func(left, right native17Root) int {
+	slices.SortFunc(wire.Roots, func(left, right nativeRoot) int {
 		a, _ := left.Reference.canonical()
 		b, _ := right.Reference.canonical()
 		return a.Compare(b)
@@ -148,7 +148,7 @@ func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, na
 		t.Fatal(err)
 	}
 	template := wire.DocumentGroups[0]
-	wire.DocumentGroups = make([]native17Document, len(images))
+	wire.DocumentGroups = make([]nativeDocument, len(images))
 	for index, pair := range images {
 		group := template
 		group.SelectedSubjects = []persistedSubjectRef{{Kind: string(row.Subject().Kind()), Namespace: row.Subject().Namespace(), Name: row.Subject().Key()}}
@@ -159,7 +159,7 @@ func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, na
 		alias.SelectedObservation, alias.ObservedBefore = group.CapturedTarget, group.CapturedTarget
 		alias.Root, alias.Policy = sourceReference, "claude-owned-mcp-source-v1"
 		group.Writer.Root = sourceReference
-		group.Aliases = []native17Alias{alias}
+		group.Aliases = []nativeAlias{alias}
 		beforeClaims, afterClaims := []ownership.Claim{claims[0]}, []ownership.Claim(nil)
 		if index == 1 || coalesced {
 			alias.Root, alias.Policy = currentReference, "claude-account-carrier-v2"
@@ -167,12 +167,12 @@ func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, na
 			if coalesced {
 				group.Aliases = append(group.Aliases, alias)
 			} else {
-				group.Aliases, beforeClaims = []native17Alias{alias}, nil
+				group.Aliases, beforeClaims = []nativeAlias{alias}, nil
 			}
 			afterClaims = []ownership.Claim{claims[1]}
 			group.BindingIntents = []recoveryDocumentBindingIntent{persistedBinding}
 		}
-		slices.SortFunc(group.Aliases, compareNative17Aliases)
+		slices.SortFunc(group.Aliases, compareNativeAliases)
 		transition, err := ownershipmutation.NewDocumentClaimTransition(beforeClaims, afterClaims, wire.OperationID)
 		if err != nil {
 			t.Fatal(err)
@@ -197,7 +197,7 @@ func carrierRecordFixture(t *testing.T, coalesced bool) (nativeRecordFixture, na
 	return fixture, wire, images
 }
 
-func TestNative17CarrierRecordReconstructsPhysicalPhasesAndRefusesUnsplitClaims(t *testing.T) {
+func TestNativeCarrierRecordReconstructsPhysicalPhasesAndRefusesUnsplitClaims(t *testing.T) {
 	fixture, wire, images := carrierRecordFixture(t, false)
 	content, err := json.Marshal(wire)
 	if err != nil {
@@ -229,18 +229,18 @@ func TestNative17CarrierRecordReconstructsPhysicalPhasesAndRefusesUnsplitClaims(
 	if !beforePresent || !afterPresent || !targetBeforePresent || !targetAfterPresent || !sourceBefore.Present() || sourceAfter.Present() || targetBefore.Present() || !targetAfter.Present() {
 		t.Fatal("carrier frontier selection used the other physical phase")
 	}
-	for name, mutate := range map[string]func(*native17JournalRecord){
-		"source after claims": func(record *native17JournalRecord) {
+	for name, mutate := range map[string]func(*nativeJournalRecord){
+		"source after claims": func(record *nativeJournalRecord) {
 			record.DocumentGroups[0].ExclusiveClaims.After = record.DocumentGroups[0].ExclusiveClaims.Before
 		},
-		"target before claims": func(record *native17JournalRecord) {
+		"target before claims": func(record *nativeJournalRecord) {
 			record.DocumentGroups[1].ExclusiveClaims.Before = record.DocumentGroups[1].ExclusiveClaims.After
 		},
-		"binding at source": func(record *native17JournalRecord) {
+		"binding at source": func(record *nativeJournalRecord) {
 			record.DocumentGroups[0].BindingIntents = record.DocumentGroups[1].BindingIntents
 			record.DocumentGroups[1].BindingIntents = []recoveryDocumentBindingIntent{}
 		},
-		"retained binding at source": func(record *native17JournalRecord) {
+		"retained binding at source": func(record *nativeJournalRecord) {
 			intent := record.DocumentGroups[1].BindingIntents[0]
 			intent.Before = recoveryDocumentBindingPhase{Kind: "exact", Authority: record.DocumentGroups[0].CapturedTarget.Authority}
 			intent.After = intent.Before
@@ -307,7 +307,7 @@ func reconstructCarrierImages(t *testing.T, journal Native, fixture nativeRecord
 	return loaded
 }
 
-func TestNative17FreshManagementCannotInventOwnedSource(t *testing.T) {
+func TestNativeFreshManagementCannotInventOwnedSource(t *testing.T) {
 	fixture, wire, images := carrierRecordFixture(t, true)
 	before, after, err := EncodeSnapshots(durable.EmptySnapshot(), fixture.after, fixture.codec)
 	if err != nil {
@@ -328,10 +328,10 @@ func TestNative17FreshManagementCannotInventOwnedSource(t *testing.T) {
 	if value, err := decodeNativeJournalRecord(t.Context(), content, fixture.codec); err == nil || value.requireNativeValue() == nil {
 		t.Fatal("fresh management acquired a fabricated historical source", err)
 	}
-	wire.DocumentGroups[0].Aliases = slices.DeleteFunc(wire.DocumentGroups[0].Aliases, func(alias native17Alias) bool {
+	wire.DocumentGroups[0].Aliases = slices.DeleteFunc(wire.DocumentGroups[0].Aliases, func(alias nativeAlias) bool {
 		return alias.Policy == "claude-owned-mcp-source-v1"
 	})
-	wire.Roots = slices.DeleteFunc(wire.Roots, func(root native17Root) bool {
+	wire.Roots = slices.DeleteFunc(wire.Roots, func(root nativeRoot) bool {
 		return root.Reference.Identity == "claude-account-owned-source"
 	})
 	content, err = json.Marshal(wire)
@@ -345,7 +345,7 @@ func TestNative17FreshManagementCannotInventOwnedSource(t *testing.T) {
 	reconstructCarrierImages(t, current, fixture, images)
 }
 
-func TestNative17BoundCarrierBindingNeedsItsSourceAndPromotesWithinThePair(t *testing.T) {
+func TestNativeBoundCarrierBindingNeedsItsSourceAndPromotesWithinThePair(t *testing.T) {
 	for _, pending := range []bool{false, true} {
 		t.Run(fmt.Sprintf("pending=%t", pending), func(t *testing.T) {
 			fixture, wire, images := carrierRecordFixture(t, false)
@@ -387,7 +387,7 @@ func TestNative17BoundCarrierBindingNeedsItsSourceAndPromotesWithinThePair(t *te
 				if err != nil {
 					t.Fatal(err)
 				}
-				targetGroup.ExclusiveClaims, err = persistedDocumentProvisionalClaims([]journaldocument.ProvisionalAcquire{journaldocument.NewProvisionalAcquire(address.Document(), acquire)}, journaldocument.NativeClaims)
+				targetGroup.ExclusiveClaims, err = persistedDocumentProvisionalClaims([]journaldocument.ProvisionalAcquire{journaldocument.NewProvisionalAcquire(address.Document(), acquire)})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -410,10 +410,7 @@ func TestNative17BoundCarrierBindingNeedsItsSourceAndPromotesWithinThePair(t *te
 				if err != nil {
 					t.Fatal(err)
 				}
-				removal := recoveryDocumentGroup{Aliases: []recoveryDocumentAlias{{Address: persistedDocumentAlias(address.Document())}}, Original: targetGroup.Original, Expected: targetGroup.Expected, Writer: fixture.record.DocumentGroups[0].Writer}
-				removal.Writer.RelativePath = "current/Caf\u00e9.json"
-				fixtureDocumentRemoval(t, &removal, images[1][0], images[1][1])
-				targetGroup.Removal = removal.Removal
+				fixtureDocumentRemoval(t, targetGroup, fixture.record.Roots[0].Provenance, images[1][0], images[1][1])
 			}
 			recorded, err := persistedDocumentBindingIntent(intent)
 			if err != nil {

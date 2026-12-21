@@ -186,7 +186,7 @@ func caseAliasedMixedFixture(t *testing.T) mixedJournalFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims, err := ownershipmutation.NewDocumentClaimTransition(native17FixtureClaims(t, fixture.whole.input.Owner(), namespace, fixture.whole.envelope.before), native17FixtureClaims(t, fixture.whole.input.Owner(), namespace, fixture.whole.envelope.after), fixture.whole.input.OperationID())
+	claims, err := ownershipmutation.NewDocumentClaimTransition(nativeFixtureClaims(t, fixture.whole.input.Owner(), namespace, fixture.whole.envelope.before), nativeFixtureClaims(t, fixture.whole.input.Owner(), namespace, fixture.whole.envelope.after), fixture.whole.input.OperationID())
 	if err != nil {
 		t.Fatal(err)
 	}

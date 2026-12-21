@@ -59,9 +59,6 @@ func ExecuteFresh(ctx context.Context, request FreshRelease, options Options) (P
 	if err != nil {
 		return progress, err
 	}
-	if _, bound := planned.release.StateStorage(); !bound {
-		return progress, fmt.Errorf("new management releases require State storage authority")
-	}
 	original, err := planned.qualifyFresh(ctx)
 	if err != nil {
 		return progress, err
@@ -88,8 +85,8 @@ func (operation *operation) qualifyFresh(ctx context.Context) (*observedState, e
 	if err := fileset.ObserveClearFenceAt(ctx, operation.stateDir, physicalwork.MaximumPhysicalPathDepth, operation.options.Work); err != nil {
 		return nil, err
 	}
-	control := operation.release.Controls()[0]
-	if control.AfterSHA256 != "" {
+	storage := operation.release.StateStorage()
+	if storage.AfterSHA256 != "" {
 		if err := operation.requireStateWritable(ctx); err != nil {
 			return nil, err
 		}
@@ -106,7 +103,7 @@ func (operation *operation) qualifyFresh(ctx context.Context) (*observedState, e
 	if err != nil {
 		return nil, err
 	}
-	if state.digest != control.BeforeSHA256 || state.mode.Perm() != control.BeforeMode {
+	if state.digest != storage.BeforeSHA256 || state.mode.Perm() != storage.BeforeMode {
 		return nil, errors.Join(mutation.StaleSnapshotError{}, state.close())
 	}
 	return state, nil

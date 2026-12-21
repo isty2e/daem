@@ -3,7 +3,8 @@ package qualification
 import (
 	"context"
 	"fmt"
-	"path/filepath"
+
+	journaldocument "github.com/isty2e/daem/internal/effect/journal/document"
 
 	journalrecord "github.com/isty2e/daem/internal/effect/journal/record"
 
@@ -12,10 +13,7 @@ import (
 	"github.com/isty2e/daem/internal/assurance/pathauthority"
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
 	"github.com/isty2e/daem/internal/effect/physicalwork"
-	"github.com/isty2e/daem/internal/output"
-	"github.com/isty2e/daem/internal/realization/aggregate"
 	"github.com/isty2e/daem/internal/realization/profile/configuration"
 )
 
@@ -67,7 +65,7 @@ func loadDemandedNamespaces(journal journalrecord.Native, ctx context.Context, o
 		if len(recordedAliases) == 0 {
 			return nil, fmt.Errorf("live document requires a current selector witness")
 		}
-		aliases := make([]journalnamespace.RecordedAlias, 0, len(recordedAliases))
+		aliases := make([]journaldocument.AliasRoute, 0, len(recordedAliases))
 		for _, alias := range recordedAliases {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -76,15 +74,12 @@ func loadDemandedNamespaces(journal journalrecord.Native, ctx context.Context, o
 			if err != nil {
 				return nil, err
 			}
-			location, err := alias.Location()
+			binding, _ := alias.Binding()
+			route, err := journaldocument.NewAliasRoute(address, binding)
 			if err != nil {
 				return nil, err
 			}
-			if binding, recorded := alias.Binding(); recorded {
-				aliases = append(aliases, journalnamespace.RecordedAlias{Address: address, Binding: binding})
-			} else {
-				aliases = append(aliases, journalnamespace.RecordedAlias{Address: address, Location: location})
-			}
+			aliases = append(aliases, route)
 		}
 		pin, err := record.WriterPin()
 		if err != nil {
@@ -120,40 +115,19 @@ func loadDemandedNamespaces(journal journalrecord.Native, ctx context.Context, o
 		if err := record.RequireRetainedNamespace(ctx, namespace.Observation()); err != nil {
 			return nil, err
 		}
-		type selector struct {
-			address aggregate.DocumentAddress
-			root    output.RootReference
-		}
-		currentAliases := make(map[selector]journalnamespace.Alias, len(namespace.Aliases()))
+		currentAliases := make(map[journaldocument.AliasRoute]journalnamespace.Alias, len(aliases))
 		for _, alias := range namespace.Aliases() {
-			currentAliases[selector{alias.Address(), alias.Location().RootReference()}] = alias
+			currentAliases[alias.Route()] = alias
 		}
-		for _, alias := range recordedAliases {
+		for i, alias := range recordedAliases {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			address, err := alias.Address()
-			if err != nil {
-				return nil, err
-			}
-			location, err := alias.Location()
-			if err != nil {
-				return nil, err
-			}
-			current, present := currentAliases[selector{address, location.RootReference()}]
+			current, present := currentAliases[aliases[i]]
 			if !present || !alias.MatchesRoot(current.Root().Provenance()) {
 				return nil, fmt.Errorf("native document alias root incarnation changed")
 			}
 			if err := alias.RequireObservations(current.Observation()); err != nil {
-				return nil, err
-			}
-		}
-		pi, present, err := record.PiQualification()
-		if err != nil {
-			return nil, err
-		}
-		if present {
-			if err := QualifyPiContext(ctx, pi, manifest, namespace, options.Budget); err != nil {
 				return nil, err
 			}
 		}
@@ -171,7 +145,7 @@ func loadDemandedNamespaces(journal journalrecord.Native, ctx context.Context, o
 			}
 		}
 		if options.Rules.mode == forwardNamespaceRules {
-			original, present := expected[aliases[0].Address]
+			original, present := expected[aliases[0].Address()]
 			if !present {
 				return nil, fmt.Errorf("native forward document has no original rule observation")
 			}
@@ -212,31 +186,4 @@ func loadDemandedNamespaces(journal journalrecord.Native, ctx context.Context, o
 		return nil, err
 	}
 	return namespaces, nil
-}
-
-func QualifyPiContext(ctx context.Context, facts journalrecord.PiQualification, manifest journalnamespace.RootGrant, namespace journalnamespace.DocumentNamespace, budget rootedpath.PhysicalTraversalBudget) error {
-	if manifest.Provenance() != facts.CommandRoot() {
-		return fmt.Errorf("Pi command root differs from the selected manifest incarnation")
-	}
-	for _, root := range facts.RelationBaseRoots() {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := manifest.ValidateSelection(root, budget); err != nil {
-			return err
-		}
-	}
-	settingsPath := filepath.Join(facts.SettingsBaseRoot(), "settings.json")
-	referent, err := rootedpath.ResolveReferentPathBounded(settingsPath, physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil {
-		return err
-	}
-	observation, err := mutation.ObserveDirectoryEntryAuthorityBounded(referent, physicalwork.MaximumPhysicalPathDepth, budget)
-	if err != nil {
-		return err
-	}
-	if !observation.Equal(namespace.Observation()) {
-		return fmt.Errorf("captured Pi settings context does not identify the current settings referent")
-	}
-	return ctx.Err()
 }

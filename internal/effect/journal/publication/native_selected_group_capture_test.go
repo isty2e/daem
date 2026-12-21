@@ -192,7 +192,7 @@ func TestSelectedGroupCaptureRetainsRealPiContextAndOrderOnlyWork(t *testing.T) 
 				roots = namespacetest.WithLegacyRoot(t, roots, output.RootPiAgent, nativeNamespaceRoot(t, loaded.SettingsContext.BaseRoot()))
 			}
 			fixture := nativeJournalFixture(t)
-			fixture.claims.alias, _ = journalrecord.PiOrderDocumentAlias(scope)
+			fixture.claims.alias = selectedPiDocument(t, order).DocumentAddress()
 			fixture.before, fixture.after = durable.EmptySnapshot(), durable.EmptySnapshot()
 			capture := selectedCaptureFixture(t, fixture, loaded.Document, nil, &order, roots)
 			group, comparison, err := prepareSelectedDocumentGroup(t.Context(), capture.namespace, capture.input, capture.subjects)
@@ -200,9 +200,8 @@ func TestSelectedGroupCaptureRetainsRealPiContextAndOrderOnlyWork(t *testing.T) 
 				t.Fatal(err)
 			}
 			recorded := capture.recordedGroup(t, group)
-			_, hasOrder, err := recorded.PiQualification()
-			if err != nil || hasOrder || !comparison.Changed() {
-				t.Fatalf("real Pi-only group failed: %v", err)
+			if !comparison.Changed() {
+				t.Fatal("real Pi-only group failed")
 			}
 			want, exists := order.Candidate()
 			if comparison.ExpectedDocument().Exists() != exists || !bytes.Equal(comparison.ExpectedDocument().Content(), want) {
@@ -227,9 +226,8 @@ func TestSelectedGroupCaptureRetainsRealPiContextAndOrderOnlyWork(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, hasOrder, err = capture.recordedGroup(t, group).PiQualification()
-			if err != nil || hasOrder || comparison.Changed() || !comparison.ExpectedDocument().Equal(loaded.Document) {
-				t.Fatalf("unchanged order acquired recovery ownership: %v", err)
+			if comparison.Changed() || !comparison.ExpectedDocument().Equal(loaded.Document) {
+				t.Fatal("unchanged order acquired recovery ownership")
 			}
 		})
 	}
@@ -240,7 +238,7 @@ func TestSelectedGroupCaptureCombinesActualNativeAndPiOrder(t *testing.T) {
 	command := loaded.Relations[0].SourceContext()
 	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: nativeNamespaceRoot(t, command.BaseRoot()), output.RootPiAgent: nativeNamespaceRoot(t, loaded.SettingsContext.BaseRoot())})
 	fixture := nativeJournalFixture(t)
-	fixture.claims.alias, _ = journalrecord.PiOrderDocumentAlias(target.ScopeGlobal)
+	fixture.claims.alias = selectedPiDocument(t, order).DocumentAddress()
 	before := membershipNativeRow(t, fixture.claims.alias, "native-json-v1", "theme")
 	before = selectionNativeRow(t, before.Contribution().Contract(), nativeRecordCanonical(t, `"day"`))
 	after := selectionNativeRow(t, before.Contribution().Contract(), nativeRecordCanonical(t, `"night"`))
@@ -256,9 +254,8 @@ func TestSelectedGroupCaptureCombinesActualNativeAndPiOrder(t *testing.T) {
 	if err != nil || len(subjects) != 1 {
 		t.Fatal("native/Pi group lost its selected subject", err)
 	}
-	_, hasOrder, err := recorded.PiQualification()
-	if err != nil || hasOrder || !comparison.Changed() {
-		t.Fatalf("actual native/Pi plans did not form one group: %v", err)
+	if !comparison.Changed() {
+		t.Fatal("actual native/Pi plans did not form one group")
 	}
 	if err := order.VerifyPackageContent(comparison.ExpectedDocument().Content(), comparison.ExpectedDocument().Exists()); err != nil {
 		t.Fatal("native key completion lost its selected package order", err)
@@ -306,11 +303,7 @@ func TestSelectedGroupCaptureRejectsWrongPiCommandRootBeforeRead(t *testing.T) {
 	loaded, order := piEvidenceFixture(t, target.ScopeGlobal)
 	roots := namespacetest.LegacyRoots(t, map[output.RootRole]journalnamespace.RootSelection{output.RootProject: nativeNamespaceRoot(t, t.TempDir()), output.RootPiAgent: nativeNamespaceRoot(t, loaded.SettingsContext.BaseRoot())})
 	fixture := nativeJournalFixture(t)
-	var err error
-	fixture.claims.alias, err = journalrecord.PiOrderDocumentAlias(target.ScopeGlobal)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture.claims.alias = selectedPiDocument(t, order).DocumentAddress()
 	fixture.before, fixture.after = durable.EmptySnapshot(), durable.EmptySnapshot()
 	capture := selectedCaptureFixture(t, fixture, loaded.Document, nil, &order, roots)
 	group, comparison, err := prepareSelectedDocumentGroup(t.Context(), capture.namespace, capture.input, capture.subjects)
@@ -339,10 +332,7 @@ func TestSelectedGroupCaptureRejectsDifferentSelectedReferentWithEqualBytes(t *t
 		output.RootPiAgent: nativeNamespaceRoot(t, settingsBase),
 	})
 	fixture := nativeJournalFixture(t)
-	fixture.claims.alias, err = journalrecord.PiOrderDocumentAlias(target.ScopeGlobal)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture.claims.alias = selectedPiDocument(t, order).DocumentAddress()
 	fixture.before, fixture.after = durable.EmptySnapshot(), durable.EmptySnapshot()
 	capture := selectedCaptureFixture(t, fixture, loaded.Document, nil, &order, roots)
 	group, comparison, err := prepareSelectedDocumentGroup(t.Context(), capture.namespace, capture.input, capture.subjects)

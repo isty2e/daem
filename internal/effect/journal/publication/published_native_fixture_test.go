@@ -128,16 +128,7 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestGrant, present := grants.Manifest()
-	if !present {
-		t.Fatal("published fixture requires a manifest grant")
-	}
-	aliases := make([]journalrecord.DocumentGroupAlias, 0, len(namespace.Aliases()))
-	for _, alias := range namespace.Aliases() {
-		aliases = append(aliases, journalrecord.NewDocumentGroupAlias(alias.Address(), alias.Root().Provenance(), alias.Observation()))
-	}
-	pin := namespace.WriterPin()
-	draft, err = draft.WithNamespace(t.Context(), namespace.Observation(), pin.Provenance(), pin.Coordinate(), aliases, manifestGrant.Provenance())
+	draft, err = draft.WithNamespace(t.Context(), namespace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +141,7 @@ func nativeJournalFixture(t *testing.T) nativeRecordFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	journal, err := journalrecord.NewNativeCapture("native-record-apply", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, manifestGrant.Provenance(), before, after, []journalrecord.SealedDocumentGroup{group})
+	journal, err := journalrecord.NewNativeCapture(t.Context(), "native-record-apply", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), claims.owner, grants, before, after, []journalrecord.SealedDocumentGroup{group}, codec)
 	if err != nil {
 		t.Fatal(err)
 	}

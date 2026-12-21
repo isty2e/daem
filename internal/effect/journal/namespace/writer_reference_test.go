@@ -89,16 +89,6 @@ func TestWriterReferenceDoesNotCollapseCoincidentDirectoryGrants(t *testing.T) {
 	if _, _, err := nativeDocumentWriterGrant(onlyFirst, nil, referent, observation, &versioned); !errors.Is(err, ErrNoTrustedWriterRoot) {
 		t.Fatal("a pin matched the root identity but lost its locator revision", err)
 	}
-	legacy, err := NewWriterPin(provenance, relative)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, referenced := legacy.RootReference(); referenced {
-		t.Fatal("legacy provenance-only evidence acquired an inferred reference")
-	}
-	if _, _, err := nativeDocumentWriterGrant(onlyFirst, nil, referent, observation, &legacy); err != nil {
-		t.Fatal("legacy provenance-only pin semantics changed", err)
-	}
 	if pin, err := NewBoundWriterPin(output.RootReference{}, provenance, coordinate); err == nil || pin != (WriterPin{}) {
 		t.Fatal("a referenced pin retained partial identity")
 	}
