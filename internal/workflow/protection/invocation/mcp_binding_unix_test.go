@@ -54,7 +54,7 @@ func TestProspectiveInvocationProtectsBoundMCPInItsPhysicalCohort(t *testing.T) 
 		t.Fatal(err)
 	}
 	cohort := false
-	for _, document := range attached.Protection.Documents() {
+	for _, document := range attached.protection.Documents() {
 		if document.PathAuthority().Equal(physical) {
 			cohort = len(document.Bindings()) == 2
 		}

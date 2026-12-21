@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	journalobservation "github.com/isty2e/daem/internal/effect/journal/observation"
 
@@ -66,8 +65,7 @@ func PrepareInvocationLayout(ctx context.Context, input InvocationLayoutInput, b
 		return InvocationLayout{}, err
 	}
 	controls := []string{input.Paths.StatefilePath, input.Paths.OwnershipRegistryPath, input.Paths.RecoveryDir}
-	requests := slices.Clone(input.Requests)
-	authority, err := input.Leases.PrepareCurrentExclusiveRequestsBounded(ctx, controls, requests, physicalwork.MaximumPhysicalPathDepth, budget)
+	authority, err := input.Leases.PrepareCurrentExclusiveRequestsBounded(ctx, controls, input.Requests, physicalwork.MaximumPhysicalPathDepth, budget)
 	if err != nil {
 		return InvocationLayout{}, err
 	}
@@ -79,8 +77,8 @@ func PrepareInvocationLayout(ctx context.Context, input InvocationLayoutInput, b
 		return InvocationLayout{}, errors.Join(mutation.StaleSnapshotError{}, err)
 	}
 	qualified := &invocationQualification{
-		paths: input.Paths, leases: input.Leases, requests: requests, authority: authority,
-		owners: make(map[stateauthority.Authority]mutation.DirectoryEntryObservationPlan),
+		authority: authority,
+		owners:    make(map[stateauthority.Authority]mutation.DirectoryEntryObservationPlan),
 	}
 	qualified.registry, err = ownershipstore.PrepareProtectionStore(ctx, input.Paths.OwnershipRegistryPath, physicalwork.MaximumPhysicalPathDepth, budget)
 	if err != nil {
@@ -91,11 +89,12 @@ func PrepareInvocationLayout(ctx context.Context, input InvocationLayoutInput, b
 		return InvocationLayout{}, err
 	}
 	prepared := &prospectiveInvocation{qualification: qualified, owner: input.Owner, invocation: input.Invocation, correlation: input.Correlation}
+	resolution := namespace.NewResolution(input.Paths, input.Owner)
 	for _, member := range input.Members {
 		if err := member.RegistryScope().RequireWritable(current); err != nil {
 			return InvocationLayout{}, err
 		}
-		document, err := prepared.prepareDocument(ctx, member, current, budget)
+		document, err := prepared.prepareDocument(ctx, member, current, resolution, budget)
 		if err != nil {
 			return InvocationLayout{}, err
 		}
@@ -116,7 +115,7 @@ func readInvocationRegistry(ctx context.Context, prepared ownershipstore.Prepare
 	return store.LoadProtectionRegistry(ctx)
 }
 
-func (prepared *prospectiveInvocation) prepareDocument(ctx context.Context, member journalobservation.Member, current ownership.Registry, budget *physicalwork.Budget) (prospectiveInvocationDocument, error) {
+func (prepared *prospectiveInvocation) prepareDocument(ctx context.Context, member journalobservation.Member, current ownership.Registry, resolution namespace.Resolution, budget *physicalwork.Budget) (prospectiveInvocationDocument, error) {
 	observation := member.Namespace().Observation()
 	intents, err := prospectiveBindingCohort(current, observation, prepared.owner, member.BindingIntents())
 	if err != nil {
@@ -128,7 +127,7 @@ func (prepared *prospectiveInvocation) prepareDocument(ctx context.Context, memb
 	}
 	document := prospectiveInvocationDocument{intents: intents}
 	for _, intent := range intents {
-		paths, err := namespace.NewResolution(prepared.qualification.paths, prepared.owner).BindingContext(intent.Owner(), budget)
+		paths, err := resolution.BindingContext(intent.Owner(), budget)
 		if err != nil {
 			return prospectiveInvocationDocument{}, err
 		}
@@ -319,8 +318,8 @@ func (layout InvocationLayout) AttachProtection(ctx context.Context) (Invocation
 	if err := ctx.Err(); err != nil {
 		return InvocationInput{}, err
 	}
-	qualified.row, qualified.documents = row, targets
-	return InvocationInput{Paths: qualified.paths, Protection: row, Leases: qualified.leases, Requests: slices.Clone(qualified.requests), qualification: qualified}, nil
+	qualified.documents = targets
+	return InvocationInput{protection: row, qualification: qualified}, nil
 }
 
 func (prepared *prospectiveInvocation) attachDocument(ctx context.Context, prospective prospectiveInvocationDocument, budget *physicalwork.Budget) (document ownership.ProtectedDocument, target invocationDocument, returnErr error) {

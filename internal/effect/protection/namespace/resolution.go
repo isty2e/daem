@@ -98,26 +98,6 @@ func (resolution Resolution) CaptureDocument(ctx context.Context, document owner
 	return root, destination, nil
 }
 
-func (resolution Resolution) BindingContexts(ctx context.Context, row ownership.PendingProtection, budget rootedpath.PhysicalTraversalBudget) (map[stateauthority.Authority]daempaths.Paths, error) {
-	contexts := make(map[stateauthority.Authority]daempaths.Paths)
-	for _, document := range row.Documents() {
-		for _, binding := range document.Bindings() {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if _, present := contexts[binding.Owner()]; present {
-				continue
-			}
-			paths, err := resolution.BindingContext(binding.Owner(), budget)
-			if err != nil {
-				return nil, protection.Refusal(protection.ResolutionContextUnqualified, err)
-			}
-			contexts[binding.Owner()] = paths
-		}
-	}
-	return contexts, nil
-}
-
 func (resolution Resolution) BindingContext(owner stateauthority.Authority, budget rootedpath.PhysicalTraversalBudget) (daempaths.Paths, error) {
 	if resolution.owner.Equal(owner) {
 		return resolution.paths, nil
